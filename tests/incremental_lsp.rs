@@ -94,6 +94,74 @@ fn lib_summary(record: &Value) -> &Value {
 }
 
 #[test]
+fn bundled_source_resolves_through_facades_and_preserves_cache_reuse() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let lib_source = r#"
+import std as bundled
+pub import std.path as lexical
+pub fn label(p: Str) -> Str? from p { bundled.path.stem(p) }
+"#;
+    let (lib, app) = pair(
+        temp.path(),
+        lib_source,
+        r#"
+import lib.{label, lexical}
+fn main() -> i64 {
+    assert(lexical.is_absolute("/file"))
+    let name = label("some/file.txt") ?? ""
+    i64.from(name.len())
+}
+"#,
+    );
+    // A file in the worktree cannot override the compiler-owned module.
+    #[cfg(unix)]
+    write(&app, "<std>/path.vro", "not valid Vero source");
+    success(vero(&app, &["check"]));
+    let cache = cache_dir(&app);
+    let check = cache.join("check.json");
+    assert!(record(&check)["guard"].is_string());
+    assert_eq!(
+        record(&check)["dependency_modules"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    age(&check);
+    success(vero(&app, &["check"]));
+    assert_eq!(mtime(&check), OLD);
+    let run = || vero(&app, &["run"]).status.code();
+    assert_eq!(run(), Some(4));
+    age(&check);
+    fs::write(&lib, lib_source.replace("path.stem", "path.file_name")).unwrap();
+    success(vero(&app, &["check"]));
+    assert_eq!(
+        mtime(&check),
+        OLD,
+        "bundled module disabled dependency check reuse"
+    );
+    assert_eq!(
+        run(),
+        Some(8),
+        "native build did not reflect the dependency body edit"
+    );
+
+    write(
+        &app,
+        "src/main.vro",
+        "import std.path.component_start\nfn main() {}\n",
+    );
+    let failed = vero(&app, &["check", "--message-format", "json"]);
+    assert!(!failed.status.success());
+    let diagnostic: Value = serde_json::from_slice(&failed.stderr).unwrap();
+    let message = diagnostic["message"].as_str().unwrap();
+    assert!(
+        message.contains("component_start") && message.contains("private"),
+        "{diagnostic}"
+    );
+}
+
+#[test]
 fn dependency_body_rechecks_only_dependency_and_rebuilds_native_output() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let lib_v1 = "fn hidden() -> i64 { 17 }\npub fn value() -> i64 { hidden() }\n";

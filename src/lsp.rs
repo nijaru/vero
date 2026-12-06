@@ -422,6 +422,10 @@ impl Server {
             let location = target.and_then(|target| {
                 let (name, span) = target.site(program)?;
                 let source = analysis.sources.try_get(span.file)?;
+                // Bundled sources have no editor-openable file URI.
+                if source.bundled {
+                    return None;
+                }
                 let tokens = lexer::lex(&source.text, span.file).unwrap_or_default();
                 let name = name_span(&tokens, span, name).unwrap_or(span);
                 Some(json!({"uri": self.uri(source), "range": span_range(source, name)}))

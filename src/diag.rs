@@ -29,6 +29,7 @@ pub struct Source {
     pub path: PathBuf,
     pub package: Option<String>,
     pub text: String,
+    pub(crate) bundled: bool,
     lines: OnceLock<Vec<usize>>,
 }
 
@@ -111,6 +112,22 @@ impl SourceMap {
                 "source path must be absolute and UTF-8",
             ));
         }
+        self.insert(path, package, text, false)
+    }
+
+    /// Insert compiler-bundled source under its private virtual path.
+    pub(crate) fn add_bundled(&mut self, path: PathBuf, text: &str) -> Result<FileId> {
+        debug_assert!(!path.is_absolute() && path.to_str().is_some());
+        self.insert(path, Some("std".into()), text.into(), true)
+    }
+
+    fn insert(
+        &mut self,
+        path: PathBuf,
+        package: Option<String>,
+        text: String,
+        bundled: bool,
+    ) -> Result<FileId> {
         let id = u32::try_from(self.0.len())
             .ok()
             .filter(|_| u32::try_from(text.len()).is_ok())
@@ -125,6 +142,7 @@ impl SourceMap {
             path,
             package,
             text,
+            bundled,
             lines: OnceLock::new(),
         });
         Ok(FileId(id))

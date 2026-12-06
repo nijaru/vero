@@ -1,6 +1,6 @@
 //! Lower checked hosted primitives to the native runtime ABI.
 
-use super::{Function, Span, Type, UNIT, Value, VariantId, layout};
+use super::{Function, Span, Type, UNIT, Value, VariantId};
 use crate::checked::{CheckedArgument, FsChange, FsProbe, HostedOp};
 
 const PTR: &str = "!llvm.ptr";
@@ -16,9 +16,6 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_fs_write(!llvm.ptr,
   llvm.func @__vero_fs_rename(!llvm.ptr, i64, !llvm.ptr, i64) -> i32
   llvm.func @__vero_fs_read_dir(!llvm.ptr, i64, i64, !llvm.ptr) -> i32
   llvm.func @__vero_fs_file_size(!llvm.ptr, i64, !llvm.ptr) -> i32
-  llvm.func @__vero_path_join(!llvm.ptr, i64, !llvm.ptr, i64) -> !llvm.ptr
-  llvm.func @__vero_path_component(!llvm.ptr, i64, i32, !llvm.ptr) -> i1
-  llvm.func @__vero_path_is_absolute(!llvm.ptr, i64) -> i1
   llvm.func @__vero_env_get_var(!llvm.ptr, i64) -> !llvm.ptr
   llvm.func @__vero_env_current_dir(!llvm.ptr) -> i32
   llvm.func @__vero_env_temp_dir() -> !llvm.ptr
@@ -40,14 +37,8 @@ impl<'p> Function<'_, 'p> {
         use HostedOp::*;
         self.module.host_runtime = true;
         match op {
-            PathJoin | TempDir => {
-                let text = if matches!(op, PathJoin) {
-                    let [a, n] = self.host_view_arg(args, 0)?;
-                    let [b, m] = self.host_view_arg(args, 1)?;
-                    self.call("__vero_path_join", &[a, n, b, m], PTR)
-                } else {
-                    self.call("__vero_env_temp_dir", &[], PTR)
-                };
+            TempDir => {
+                let text = self.call("__vero_env_temp_dir", &[], PTR);
                 let null = self.zero(PTR);
                 let ok = self.icmp("ne", &text, &null);
                 self.require(&ok, span, "text allocation refused");
@@ -71,13 +62,11 @@ impl<'p> Function<'_, 'p> {
                 let status = self.call(symbol, &operands, "i32");
                 self.host_outcome(ty, &status, |_| None)
             }
-            Probe(_) | PathIsAbsolute => {
-                let symbol = match op {
-                    Probe(FsProbe::Exists) => "__vero_fs_exists",
-                    Probe(FsProbe::IsFile) => "__vero_fs_is_file",
-                    Probe(FsProbe::IsDir) => "__vero_fs_is_dir",
-                    PathIsAbsolute => "__vero_path_is_absolute",
-                    _ => unreachable!(),
+            Probe(probe) => {
+                let symbol = match probe {
+                    FsProbe::Exists => "__vero_fs_exists",
+                    FsProbe::IsFile => "__vero_fs_is_file",
+                    FsProbe::IsDir => "__vero_fs_is_dir",
                 };
                 let args = self.host_view_arg(args, 0)?;
                 Some(self.call(symbol, &args, "i1"))
@@ -108,21 +97,6 @@ impl<'p> Function<'_, 'p> {
                 operands.push(out.clone());
                 let status = self.call(symbol, &operands, "i32");
                 self.host_outcome(ty, &status, |this| Some(this.load(&out, &ir)))
-            }
-            PathComponent(part) => {
-                let [p, n] = self.host_view_arg(args, 0)?;
-                let part = self.int("i32", part as i32);
-                let out = self.io_slot(layout::VIEW);
-                let found = self.call("__vero_path_component", &[p, n, part, out.clone()], "i1");
-                self.choose(
-                    &found,
-                    &self.ty(ty),
-                    |this| {
-                        let view = this.load(&out, layout::VIEW);
-                        Some(this.sum(ty, VariantId::Some, &[(0, view)]))
-                    },
-                    |this| Some(this.sum(ty, VariantId::None, &[])),
-                )
             }
             EnvGetVar => {
                 let args = self.host_view_arg(args, 0)?;

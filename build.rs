@@ -26,6 +26,13 @@ fn main() {
         println!("cargo:rerun-if-changed={}", path.display());
     }
     files(Path::new("src"), &mut inputs);
+    for entry in fs::read_dir("stdlib").unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|ext| ext == "vro") {
+            println!("cargo:rerun-if-changed={}", path.display());
+            inputs.push(path);
+        }
+    }
     inputs.sort_unstable();
     let mut manifest = String::new();
     for path in inputs {

@@ -919,7 +919,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     }
 
     for (path, module) in &hir.modules {
-        let package = &graph.packages[&module.package];
+        let package = graph.package(&module.package);
         checker.checked.modules.push(CheckedModule {
             path: path.clone(),
             package_id: package.id.clone(),
@@ -931,7 +931,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                 .iter()
                 .filter_map(|(name, binding)| match binding {
                     Binding::Module(path) => {
-                        let package = &graph.packages[&hir.modules[path].package];
+                        let package = graph.package(&hir.modules[path].package);
                         Some((
                             name.clone(),
                             Some(package.id.clone()),
@@ -1089,7 +1089,9 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         let module = &hir.files[&id.file].module;
         checker.checked.tests.push(CheckedTest {
             name: name.clone(),
-            id_json: graph.packages[&hir.modules[module].package].test_id(module, name),
+            id_json: graph
+                .package(&hir.modules[module].package)
+                .test_id(module, name),
             err_ty: err,
             locals,
             body,

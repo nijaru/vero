@@ -3,7 +3,7 @@
 use crate::checked::{CheckedProgram, inspect};
 use crate::diag::SourceMap;
 use crate::hir::{self, Overlay};
-use crate::pkg::{PackageGraph, Target};
+use crate::pkg::{PackageGraph, Target, standard_library};
 use crate::util::{TempDir, sha256_hex};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::BTreeMap;
@@ -176,6 +176,9 @@ impl<'a> Cache<'a> {
             .map(|id| (id.clone(), Hashes::new()))
             .collect();
         for module in &program.modules {
+            if module.package_id == standard_library().id {
+                continue;
+            }
             let api = inspect::render(
                 program,
                 &module.path,
@@ -221,7 +224,12 @@ impl<'a> Cache<'a> {
         }
         let mut replacements = Hashes::new();
         for (file, mut ranges) in ranges {
-            let path = &sources.get(file).path;
+            let source = sources.get(file);
+            // Bundled bodies are immutable for this compiler fingerprint.
+            if source.bundled {
+                continue;
+            }
+            let path = &source.path;
             let text = self.overlay.get(path)?;
             ranges.sort_unstable_by_key(|&(start, end)| (start, std::cmp::Reverse(end)));
             let mut chunks = Vec::new();
@@ -318,7 +326,9 @@ impl<'a> Cache<'a> {
             selection: checked
                 .modules
                 .iter()
-                .filter(|m| m.package_id != self.graph.root)
+                .filter(|m| {
+                    m.package_id != self.graph.root && m.package_id != standard_library().id
+                })
                 .map(|m| m.path.clone())
                 .collect(),
             public_summaries: summaries,

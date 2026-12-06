@@ -1,4 +1,4 @@
-//! Checked interfaces for filesystem, path, environment and process operations.
+//! Checked interfaces for filesystem, environment, and process operations.
 
 use super::io::{io_function, params, trait_ref};
 use super::*;
@@ -74,37 +74,6 @@ impl Checker<'_> {
             "fs",
             io_function("file_size", params(path_arg), Type::Int, fallible.clone()),
             FileSize,
-            None,
-        );
-        self.host_function(
-            "path",
-            io_function(
-                "join",
-                params(&[("base", Read, Type::Str), ("part", Read, Type::Str)]),
-                Type::Text,
-                None,
-            ),
-            PathJoin,
-            None,
-        );
-        let p = [("p", Read, Type::Str)];
-        for (name, part) in [
-            ("parent", PathPart::Parent),
-            ("file_name", PathPart::FileName),
-            ("extension", PathPart::Extension),
-            ("stem", PathPart::Stem),
-        ] {
-            self.host_function(
-                "path",
-                io_function(name, params(&p), Type::Option(Box::new(Type::Str)), None),
-                PathComponent(part),
-                Some(0),
-            );
-        }
-        self.host_function(
-            "path",
-            io_function("is_absolute", params(&p), Type::Bool, None),
-            PathIsAbsolute,
             None,
         );
         self.host_function(

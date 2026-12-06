@@ -4,10 +4,39 @@ use crate::util::sha256_hex16;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use toml_edit::{Document, Item, TableLike};
 
 const OS: &[&str] = &["linux", "macos", "windows", "freebsd", "wasi", "none"];
 const ARCH: &[&str] = &["x86_64", "aarch64", "wasm32", "riscv64"];
+
+// Bundle ordinary Vero sources with the compiler. Virtual paths are relative
+// and cannot collide with the canonical absolute paths of user packages.
+const STD_ROOT: &str = "<std>";
+const STD_SOURCES: &[(&str, &str)] = &[("path", include_str!("../stdlib/path.vro"))];
+
+pub(crate) fn standard_modules() -> impl Iterator<Item = PathBuf> {
+    STD_SOURCES
+        .iter()
+        .map(|(module, _)| Path::new(STD_ROOT).join(module))
+}
+
+pub(crate) fn standard_module(name: &str) -> Option<PathBuf> {
+    STD_SOURCES
+        .iter()
+        .any(|(module, _)| *module == name)
+        .then(|| Path::new(STD_ROOT).join(name))
+}
+
+pub(crate) fn embedded_source(path: &Path) -> Option<&'static str> {
+    if path.parent()? != Path::new(STD_ROOT) || path.extension()? != "vro" {
+        return None;
+    }
+    let module = path.file_stem()?.to_str()?;
+    STD_SOURCES
+        .iter()
+        .find_map(|(name, text)| (*name == module).then_some(*text))
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Target<'a> {
@@ -120,6 +149,38 @@ impl PackageGraph {
     pub fn root_package(&self) -> &Package {
         &self.packages[&self.root]
     }
+
+    pub(crate) fn package(&self, id: &Path) -> &Package {
+        if standard_library().id == id {
+            standard_library()
+        } else {
+            &self.packages[id]
+        }
+    }
+}
+
+// This package has no disk manifest, filesystem search path, or user overlays.
+pub(crate) fn standard_library() -> &'static Package {
+    static STANDARD: OnceLock<Package> = OnceLock::new();
+    STANDARD.get_or_init(|| {
+        let root = PathBuf::from(STD_ROOT);
+        Package {
+            id: root.join("vero.toml"),
+            name: Some("std".into()),
+            root,
+            entry: None,
+            dependencies: BTreeMap::new(),
+            links: Vec::new(),
+            modules: standard_modules()
+                .map(|module| {
+                    let source = module.with_extension("vro");
+                    (module, vec![source])
+                })
+                .collect(),
+            include_tests: false,
+            manifest_hash: None,
+        }
+    })
 }
 
 pub fn load(

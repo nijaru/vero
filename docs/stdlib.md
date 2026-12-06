@@ -986,6 +986,9 @@ and directory changes as `Write`, and an explicit close failure as `Close`.
 
 ## `std.path`
 
+These functions are implemented in [Vero source](../stdlib/path.vro),
+bundled with the compiler and checked like other imported modules.
+
 ```vero
 fn join(base: Str, part: Str) -> Text
 fn parent(p: Str) -> Option[Str] from p

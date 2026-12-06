@@ -1,5 +1,5 @@
 use crate::diag::{Diagnostic, FileId, Result, SourceMap, Span};
-use crate::pkg::PackageGraph;
+use crate::pkg::{self, PackageGraph};
 use crate::syntax::ast::{
     Decl, DeclKind, Expr, ExprKind, FunctionFlavor, Import, ImportItem, ImportOrigin,
 };
@@ -19,6 +19,18 @@ pub enum Binding {
     Module(PathBuf),
     Declaration(DeclId),
     Standard(Vec<String>),
+}
+
+impl Binding {
+    pub(crate) fn standard_member(mut prefix: Vec<String>, name: &str) -> Self {
+        if prefix.is_empty()
+            && let Some(module) = pkg::standard_module(name)
+        {
+            return Self::Module(module);
+        }
+        prefix.push(name.to_owned());
+        Self::Standard(prefix)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -159,7 +171,7 @@ pub(crate) fn build_selected(
         pending: Vec::new(),
         owners: BTreeMap::new(),
     };
-    for package in graph.packages.values() {
+    for package in graph.packages.values().chain([pkg::standard_library()]) {
         for module in package.modules.keys() {
             builder.owners.insert(module.clone(), package.id.clone());
         }
@@ -221,21 +233,25 @@ impl Builder<'_> {
         if self.program.modules.contains_key(path) {
             return Ok(());
         }
-        let package = &self.graph.packages[&self.owners[path]];
+        let package = self.graph.package(&self.owners[path]);
         let mut module = Module {
             package: package.id.clone(),
             ..Module::default()
         };
         for source in &package.modules[path] {
-            let text = match self.overlay.get(source) {
-                Some(text) => text.clone(),
-                None => fs::read_to_string(source).map_err(|e| {
-                    Diagnostic::invalid("V0401", format!("{}: {e}", source.display()))
-                })?,
+            let file = if let Some(text) = pkg::embedded_source(source) {
+                self.sources.add_bundled(source.clone(), text)?
+            } else {
+                let text = if let Some(text) = self.overlay.get(source) {
+                    text.clone()
+                } else {
+                    fs::read_to_string(source).map_err(|e| {
+                        Diagnostic::invalid("V0401", format!("{}: {e}", source.display()))
+                    })?
+                };
+                self.sources
+                    .add(source.clone(), package.name.clone(), text)?
             };
-            let file = self
-                .sources
-                .add(source.clone(), package.name.clone(), text)?;
             let mut ast = syntax::parse(&self.sources.get(file).text, file)?;
             if package.id != self.graph.root {
                 ast.declarations
@@ -328,11 +344,11 @@ impl Builder<'_> {
                 let name = parts
                     .next()
                     .ok_or_else(|| invalid(*span, "import requires a module path"))?;
-                let current = &self.graph.packages[&package];
+                let current = self.graph.package(&package);
                 let binding = if name == "std" {
                     Binding::Standard(Vec::new())
                 } else if let Some(dependency) = current.dependencies.get(name) {
-                    Binding::Module(self.graph.packages[dependency].root.clone())
+                    Binding::Module(self.graph.package(dependency).root.clone())
                 } else {
                     self.program.lookup(*file, name, *span)?.ok_or_else(|| {
                         unresolved(
@@ -344,7 +360,7 @@ impl Builder<'_> {
                 (binding, Some(name.clone()))
             }
             ImportOrigin::Quoted(path) => {
-                if self.graph.packages[&package].name.is_none() {
+                if self.graph.package(&package).name.is_none() {
                     return Err(invalid(
                         *span,
                         "standalone source cannot import relative modules",
@@ -364,7 +380,7 @@ impl Builder<'_> {
                 (Binding::Module(real), alias)
             }
             ImportOrigin::Relative(up) => {
-                if self.graph.packages[&package].name.is_none() {
+                if self.graph.package(&package).name.is_none() {
                     return Err(invalid(
                         *span,
                         "standalone source cannot import relative modules",
@@ -451,6 +467,13 @@ impl Builder<'_> {
         }
         if let Binding::Module(path) = &binding {
             self.load_module(path)?;
+        } else if matches!(&binding, Binding::Standard(parts) if parts.is_empty())
+            && import.items.is_empty()
+        {
+            // A bare std alias can later qualify any bundled module.
+            for path in pkg::standard_modules() {
+                self.load_module(&path)?;
+            }
         }
         for (_, binding) in &bindings {
             if let Binding::Module(path) = binding {
@@ -501,8 +524,8 @@ impl Builder<'_> {
             )
         })?;
         if owner != caller {
-            let caller = &self.graph.packages[caller];
-            let dep = &self.graph.packages[owner];
+            let caller = self.graph.package(caller);
+            let dep = self.graph.package(owner);
             if dep.root != module || !caller.dependencies.values().any(|id| id == owner) {
                 return Err(invalid(
                     span,
@@ -521,10 +544,7 @@ impl Builder<'_> {
         span: Span,
     ) -> Result<Binding> {
         match binding {
-            Binding::Standard(mut path) => {
-                path.push(name.to_owned());
-                Ok(Binding::Standard(path))
-            }
+            Binding::Standard(path) => Ok(Binding::standard_member(path, name)),
             Binding::Module(path) => {
                 self.load_module(&path)?;
                 let module = &self.program.modules[&path];
@@ -622,13 +642,11 @@ impl Folder<'_> {
     fn resolve_expr(&self, expr: &Expr) -> Result<Option<Binding>> {
         match &expr.kind {
             ExprKind::Name(name) => self.program.lookup(expr.span.file, name, expr.span),
-            ExprKind::Field(base, field) => {
-                if let Some(Binding::Module(path)) = self.resolve_expr(base)? {
-                    self.program.public_member(&path, field, expr.span)
-                } else {
-                    Ok(None)
-                }
-            }
+            ExprKind::Field(base, field) => match self.resolve_expr(base)? {
+                Some(Binding::Module(path)) => self.program.public_member(&path, field, expr.span),
+                Some(Binding::Standard(path)) => Ok(Some(Binding::standard_member(path, field))),
+                _ => Ok(None),
+            },
             _ => Ok(None),
         }
     }

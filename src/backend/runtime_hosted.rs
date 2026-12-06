@@ -1,7 +1,7 @@
-//! Hosted filesystem, POSIX path, environment, and child-process operations.
+//! Hosted filesystem, environment, and child-process operations.
 
 use super::file_io::{close_fd, retry};
-use super::runtime_text::{__vero_text_release, Buffer, NativeList, View, bytes, new_buffer};
+use super::runtime_text::{__vero_text_release, Buffer, NativeList, bytes, new_buffer};
 use std::alloc::{Layout, handle_alloc_error};
 use std::ffi::OsStr;
 use std::fs;
@@ -156,90 +156,6 @@ unsafe extern "C" fn __vero_fs_file_size(p: *const u8, n: usize, out: *mut i64) 
         unsafe { out.write(size) };
         Ok(())
     })())
-}
-
-fn absolute(path: &[u8]) -> bool {
-    path.starts_with(b"/")
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_path_join(
-    a: *const u8,
-    n: usize,
-    b: *const u8,
-    m: usize,
-) -> *mut Buffer {
-    let right = unsafe { bytes(b, m) };
-    let left = if absolute(right) {
-        &[]
-    } else {
-        unsafe { bytes(a, n) }
-    };
-    let slash = !left.is_empty() && !right.is_empty() && !left.ends_with(b"/");
-    let mut joined = Vec::new();
-    if joined
-        .try_reserve_exact(left.len() + usize::from(slash) + right.len())
-        .is_err()
-    {
-        return ptr::null_mut();
-    }
-    joined.extend_from_slice(left);
-    if slash {
-        joined.push(b'/');
-    }
-    joined.extend_from_slice(right);
-    new_buffer(joined)
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_path_is_absolute(p: *const u8, n: usize) -> bool {
-    absolute(unsafe { bytes(p, n) })
-}
-
-fn path_component(path: &[u8], part: i32) -> Option<&[u8]> {
-    // Searching only for ASCII delimiters keeps every slice on UTF-8 scalar
-    // boundaries. Trailing separators do not create a final empty component.
-    let end = path.iter().rposition(|&c| c != b'/')? + 1;
-    let start = path[..end]
-        .iter()
-        .rposition(|&c| c == b'/')
-        .map_or(0, |i| i + 1);
-    let name = &path[start..end];
-    let dot = || {
-        (name != b"..")
-            .then(|| name.iter().rposition(|&c| c == b'.'))
-            .flatten()
-            .filter(|&i| i != 0)
-    };
-    match part {
-        0 if start == 0 => None,
-        0 => {
-            let parent = path[..start]
-                .iter()
-                .rposition(|&c| c != b'/')
-                .map_or(1, |i| i + 1);
-            Some(&path[..parent])
-        }
-        1 => Some(name),
-        2 => dot().map(|i| &name[i + 1..]),
-        3 => Some(&name[..dot().unwrap_or(name.len())]),
-        _ => unreachable!("checked path component"),
-    }
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_path_component(
-    p: *const u8,
-    n: usize,
-    part: i32,
-    out: *mut View,
-) -> bool {
-    if let Some(component) = path_component(unsafe { bytes(p, n) }, part) {
-        unsafe { out.write(View::of(component)) };
-        true
-    } else {
-        false
-    }
 }
 
 #[unsafe(no_mangle)]

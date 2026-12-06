@@ -196,10 +196,7 @@ impl Checker<'_> {
                         }
                     }
                 }
-                Some(Binding::Standard(mut prefix)) => {
-                    prefix.push(name.into());
-                    Some(Binding::Standard(prefix))
-                }
+                Some(Binding::Standard(prefix)) => Some(Binding::standard_member(prefix, name)),
                 _ => return Ok(None),
             };
             if let Some(binding) = &binding {

@@ -898,9 +898,6 @@ pub enum HostedOp {
     Change(FsChange),
     ReadDir,
     FileSize,
-    PathJoin,
-    PathComponent(PathPart),
-    PathIsAbsolute,
     EnvGetVar,
     CurrentDir,
     TempDir,
@@ -926,15 +923,6 @@ pub enum FsChange {
     RemoveFile,
     RemoveDir,
     Rename,
-}
-
-#[derive(Clone, Copy, Debug)]
-#[repr(i32)]
-pub enum PathPart {
-    Parent,
-    FileName,
-    Extension,
-    Stem,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

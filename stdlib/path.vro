@@ -1,0 +1,100 @@
+# POSIX lexical path operations. Only ASCII delimiters become slice boundaries.
+
+fn component_end(bytes: Span[u8]) -> int {
+    var end = bytes.len()
+    while end > 0 and bytes[end - 1] == b'/' {
+        end -= 1
+    }
+    end
+}
+
+fn component_start(bytes: Span[u8], end: int) -> int {
+    var start = end
+    while start > 0 and bytes[start - 1] != b'/' {
+        start -= 1
+    }
+    start
+}
+
+fn extension_dot(bytes: Span[u8], start: int, end: int) -> int? {
+    if end - start == 2 and bytes[start] == b'.' and bytes[start + 1] == b'.' {
+        return None
+    }
+    var i = end
+    while i > start + 1 {
+        i -= 1
+        if bytes[i] == b'.' {
+            return Some(i)
+        }
+    }
+    None
+}
+
+pub fn is_absolute(p: Str) -> bool {
+    let bytes = p.bytes()
+    not bytes.is_empty() and bytes[0] == b'/'
+}
+
+pub fn join(base: Str, part: Str) -> Text {
+    if is_absolute(part) or base.is_empty() {
+        return Text.from(part)
+    }
+    if part.is_empty() {
+        return Text.from(base)
+    }
+    let bytes = base.bytes()
+    let separator = bytes[bytes.len() - 1] != b'/'
+    var capacity = base.len() + part.len()
+    if separator {
+        capacity += 1
+    }
+    var out = TextBuilder.with_capacity(capacity)
+    out.push_str(base)
+    if separator {
+        out.push_str("/")
+    }
+    out.push_str(part)
+    out.finish()
+}
+
+pub fn parent(p: Str) -> Str? from p {
+    let bytes = p.bytes()
+    let end = component_end(bytes)
+    let start = component_start(bytes, end)
+    if start == 0 {
+        return None
+    }
+    let parent_end = max(1, component_end(bytes.slice(0..start)))
+    Some(p.slice(0..parent_end))
+}
+
+pub fn file_name(p: Str) -> Str? from p {
+    let bytes = p.bytes()
+    let end = component_end(bytes)
+    if end == 0 {
+        return None
+    }
+    let start = component_start(bytes, end)
+    Some(p.slice(start..end))
+}
+
+pub fn extension(p: Str) -> Str? from p {
+    let bytes = p.bytes()
+    let end = component_end(bytes)
+    let start = component_start(bytes, end)
+    let Some(dot) = extension_dot(bytes, start, end) else {
+        return None
+    }
+    Some(p.slice(dot + 1..end))
+}
+
+pub fn stem(p: Str) -> Str? from p {
+    let bytes = p.bytes()
+    let end = component_end(bytes)
+    if end == 0 {
+        return None
+    }
+    let start = component_start(bytes, end)
+    let stop = extension_dot(bytes, start, end) ?? end
+    Some(p.slice(start..stop))
+}
