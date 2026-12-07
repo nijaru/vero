@@ -495,6 +495,10 @@ impl Specializer<'_> {
         let e = &self.src.enums[id.0];
         let mono_id = EnumId(self.out.enums.len());
         self.enum_map.insert(key, mono_id);
+        // Hosted lowering checks the native identity, not the source enum index.
+        if id == self.src.builtins.io_error_enum {
+            self.out.builtins.io_error_enum = mono_id;
+        }
         if self.src.zeroable_enums.contains(&id) {
             self.out.zeroable_enums.insert(mono_id);
         }

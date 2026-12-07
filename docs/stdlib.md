@@ -9,6 +9,7 @@
 | [`std.ffi`](#stdffi) | Raw pointer types and C ABI types | Raw pointer operations are also described under `std.mem`. |
 | [`std.ops`](#core-traits) | Core comparison, hashing, and cloning traits and comparison `Ordering` | `Hasher` is in `std.collections`. |
 | [`std.text`](#stdtext) | UTF-8 and byte text types, text sinks, parsing, presentation, and formatting | `Bytes` is `List[u8]`; `print_to` writes through `std.io.Write`. |
+| [`std.json`](#stdjson) | Bounded JSON syntax validation | Borrows UTF-8 `Str`; does not read files or construct values. |
 | [`std.io`](#stdio) | `IoError`, writer traits, progress helpers, and process standard streams | Re-exports `File` and provides legacy whole-file read aliases. |
 | [`std.fs`](#stdfs) | Files, directory operations, and filesystem metadata | Uses `std.io.IoError`, `Write`, and `Output`. |
 | [`std.path`](#stdpath) | Lexical path operations | Does not access the filesystem. |
@@ -777,6 +778,37 @@ rendering and preserves earlier accepted output. `try_print` returns the
 error; `print` traps on it, terminating immediately without unwinding.
 Hosted Vero executables ignore `SIGPIPE` so writes to a closed pipe
 can report `IoError.Write` rather than terminating by signal.
+
+## `std.json`
+
+```vero
+@derive(Debug)
+pub enum JsonError { Argument, Syntax(int), Depth(int) }
+
+fn validate(input: Str, max_depth: int = 64) -> void ! JsonError
+```
+
+Validate one complete [JSON text](https://www.rfc-editor.org/rfc/rfc8259),
+including scalar roots, without building a value tree. Only space, tab, LF,
+and CR count as whitespace. A leading BOM is not skipped. Numbers are
+checked against the JSON grammar, not converted to a machine number, so
+large integers and exponents do not overflow validation. Object names may
+repeat; callers that interpret objects choose their own duplicate-name policy.
+Strings must represent Unicode scalar values: paired UTF-16 escapes are
+accepted, but isolated surrogate escapes are rejected.
+
+`Syntax(offset)` gives a zero-based UTF-8 byte offset, including
+`input.len()` when a byte is required at EOF. An escaped low surrogate
+without a preceding high surrogate reports its backslash; a syntactically
+valid non-low escape after a high surrogate reports the second backslash.
+`Depth(offset)` identifies the opening bracket or brace that would exceed
+the limit. A root container counts as one, even when empty. The limit can
+be set from 0 through 64; zero permits only scalars. Other limits return
+`Argument` before parsing.
+
+Validation borrows the input through the call, scans in linear time, and uses
+a fixed 64-entry stack without heap allocation. It returns no view or decoded
+text. File reading and UTF-8 decoding are separate operations.
 
 ## `std.io`
 

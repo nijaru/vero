@@ -13,7 +13,10 @@ const ARCH: &[&str] = &["x86_64", "aarch64", "wasm32", "riscv64"];
 // Bundle ordinary Vero sources with the compiler. Virtual paths are relative
 // and cannot collide with the canonical absolute paths of user packages.
 const STD_ROOT: &str = "<std>";
-const STD_SOURCES: &[(&str, &str)] = &[("path", include_str!("../stdlib/path.vro"))];
+const STD_SOURCES: &[(&str, &str)] = &[
+    ("json", include_str!("../stdlib/json.vro")),
+    ("path", include_str!("../stdlib/path.vro")),
+];
 
 pub(crate) fn standard_modules() -> impl Iterator<Item = PathBuf> {
     STD_SOURCES

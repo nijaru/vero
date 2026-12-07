@@ -36,6 +36,24 @@ Run `python3 tests/check_docs.py` and confirm each specimen is reachable
 from the owner map. Use a focused reduction when the published interface
 or cleanup order leaves a real ambiguity.
 
+## Current priorities
+
+1. Build a bounded, source-authored JSON validator. Qualify complete JSON
+   texts, resource refusal, and byte-offset errors through a native caller.
+2. Use a JSON summary tool and a typed configuration reader to choose a
+   value-reading API. Keep numeric conversion, decoded string ownership,
+   and duplicate-key policy explicit. Evaluate serialization derives only
+   after these consumers can use the library without compiler privileges.
+3. Measure bare `std` imports on real workloads as the source bundle grows.
+   The current eager loader adds about 3.4 ms to a tiny uncached check on
+   macOS arm64 (50 runs per import form). Narrow loading when workload
+   measurements or a concrete failure justify it; keep archive reachability
+   tied to checked exports.
+
+Append and crash durability, broader editor and hardware qualification, and
+new language mechanisms can proceed when a workload or available target
+justifies them. Keep their qualification separate from the library work.
+
 ## Open design evaluations
 
 These questions remain open. Evaluate each on a specific caller and a
@@ -352,7 +370,10 @@ including facades and public methods, without emitting unused functions
 from private imports. Explicit C exports remain available. The
 [atomic-write witness](../tests/fs_atomic.rs) publishes snapshots through
 an imported helper, checks old handles and concurrent readers, and forces
-a partial staging write without changing the old destination.
+a partial staging write without changing the old destination. The
+[JSON validation witness](../tests/json.rs) calls bundled Vero source through
+a separate module and publishes only complete, valid input. It checks typed
+byte offsets, UTF-8 separation, and exact nesting limits.
 
 The [Tree-sitter grammar](../editors/README.md) parses the complete specimens
 and application fixtures and provides queries for editor syntax support.

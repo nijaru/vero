@@ -1,0 +1,242 @@
+@derive(Debug)
+pub enum JsonError {
+    Argument,
+    Syntax(int),
+    Depth(int),
+}
+
+@derive(Copy)
+enum State {
+    Value,
+    Key,
+    AfterValue
+}
+
+fn peek(input: Span[u8], pos: int) -> u8 {
+    if pos < input.len() {
+        input[pos]
+    } else {
+        0
+    }
+}
+
+fn space(input: Span[u8], mut pos: int) {
+    loop {
+        let byte = peek(input, pos)
+        if byte != b' ' and byte != b'\t' and byte != b'\n' and byte != b'\r' {
+            return
+        }
+        pos += 1
+    }
+}
+
+fn expect(input: Span[u8], mut pos: int, byte: u8) -> ! JsonError {
+    if peek(input, pos) != byte {
+        fail .Syntax(pos)
+    }
+    pos += 1
+}
+
+fn word(input: Span[u8], mut pos: int, literal: Span[u8]) -> ! JsonError {
+    for byte in literal {
+        expect(input, mut pos, byte)?
+    }
+}
+
+fn digits(input: Span[u8], mut pos: int) {
+    while peek(input, pos).is_ascii_digit() {
+        pos += 1
+    }
+}
+
+fn number(input: Span[u8], mut pos: int) -> ! JsonError {
+    if peek(input, pos) == b'-' {
+        pos += 1
+    }
+    let byte = peek(input, pos)
+    if not byte.is_ascii_digit() {
+        fail .Syntax(pos)
+    }
+    if byte == b'0' {
+        pos += 1
+        if peek(input, pos).is_ascii_digit() {
+            fail .Syntax(pos)
+        }
+    } else {
+        digits(input, mut pos)
+    }
+    if peek(input, pos) == b'.' {
+        pos += 1
+        if not peek(input, pos).is_ascii_digit() {
+            fail .Syntax(pos)
+        }
+        digits(input, mut pos)
+    }
+    let exponent = peek(input, pos)
+    if exponent == b'e' or exponent == b'E' {
+        pos += 1
+        let sign = peek(input, pos)
+        if sign == b'+' or sign == b'-' {
+            pos += 1
+        }
+        if not peek(input, pos).is_ascii_digit() {
+            fail .Syntax(pos)
+        }
+        digits(input, mut pos)
+    }
+}
+
+fn hex4(input: Span[u8], mut pos: int) -> int ! JsonError {
+    var code = 0
+    for _ in 0..4 {
+        let byte = peek(input, pos)
+        let digit = match byte {
+            b'0'..=b'9' => int.from(byte - b'0'),
+            b'A'..=b'F' => int.from(byte - b'A') + 10,
+            b'a'..=b'f' => int.from(byte - b'a') + 10,
+            _ => fail .Syntax(pos),
+        }
+        code = code * 16 + digit
+        pos += 1
+    }
+    code
+}
+
+fn escape(input: Span[u8], mut pos: int) -> ! JsonError {
+    let start = pos - 1 # The caller consumed the backslash.
+    let byte = peek(input, pos)
+    if byte == b'u' {
+        pos += 1
+        let code = hex4(input, mut pos)?
+        if code >= 0xdc00 and code <= 0xdfff {
+            fail .Syntax(start)
+        }
+        if code >= 0xd800 and code <= 0xdbff {
+            let second = pos
+            expect(input, mut pos, b'\\')?
+            expect(input, mut pos, b'u')?
+            let low = hex4(input, mut pos)?
+            if low < 0xdc00 or low > 0xdfff {
+                fail .Syntax(second)
+            }
+        }
+        return
+    }
+    match byte {
+        b'"' => {},
+        b'\\' => {},
+        b'/' => {},
+        b'b' => {},
+        b'f' => {},
+        b'n' => {},
+        b'r' => {},
+        b't' => {},
+        _ => fail .Syntax(pos),
+    }
+    pos += 1
+}
+
+fn string(input: Span[u8], mut pos: int) -> ! JsonError {
+    expect(input, mut pos, b'"')?
+    while pos < input.len() {
+        let byte = input[pos]
+        if byte < 32 {
+            fail .Syntax(pos)
+        }
+        pos += 1
+        if byte == b'"' {
+            return
+        }
+        if byte == b'\\' {
+            escape(input, mut pos)?
+        }
+    }
+    fail .Syntax(pos)
+}
+
+pub fn validate(input: Str, max_depth: int = 64) -> ! JsonError {
+    if max_depth < 0 or max_depth > 64 {
+        fail .Argument
+    }
+    let bytes = input.bytes()
+    # A frame remembers only the container kind; the current state is separate.
+    var objects: Array[bool, 64] = [false; 64]
+    var depth = 0
+    var pos = 0
+    var state = State.Value
+    loop {
+        space(bytes, mut pos)
+        let byte = peek(bytes, pos)
+        match state {
+            .Value => {
+                if byte == b'[' or byte == b'{' {
+                    if depth == max_depth {
+                        fail .Depth(pos)
+                    }
+                    let object = byte == b'{'
+                    let end = if object {
+                        b'}'
+                    } else {
+                        b']'
+                    }
+                    pos += 1
+                    space(bytes, mut pos)
+                    if peek(bytes, pos) == end {
+                        pos += 1
+                        state = .AfterValue
+                    } else {
+                        objects[depth] = object
+                        depth += 1
+                        state = if object {
+                            State.Key
+                        } else {
+                            State.Value
+                        }
+                    }
+                } else {
+                    match byte {
+                        b'"' => string(bytes, mut pos)?,
+                        b'n' => word(bytes, mut pos, b"null")?,
+                        b't' => word(bytes, mut pos, b"true")?,
+                        b'f' => word(bytes, mut pos, b"false")?,
+                        b'-' => number(bytes, mut pos)?,
+                        b'0'..=b'9' => number(bytes, mut pos)?,
+                        _ => fail .Syntax(pos),
+                    }
+                    state = .AfterValue
+                }
+            },
+            .Key => {
+                string(bytes, mut pos)?
+                space(bytes, mut pos)
+                expect(bytes, mut pos, b':')?
+                state = .Value
+            },
+            .AfterValue => {
+                if depth == 0 {
+                    if pos != bytes.len() {
+                        fail .Syntax(pos)
+                    }
+                    return
+                }
+                let object = objects[depth - 1]
+                let end = if object {
+                    b'}'
+                } else {
+                    b']'
+                }
+                if byte == end {
+                    pos += 1
+                    depth -= 1
+                } else {
+                    expect(bytes, mut pos, b',')?
+                    state = if object {
+                        State.Key
+                    } else {
+                        State.Value
+                    }
+                }
+            },
+        }
+    }
+}
