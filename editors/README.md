@@ -15,13 +15,14 @@ tree-sitter --version
 tree-sitter generate
 tree-sitter test
 
-find ../../examples/hello.vro ../../docs/specimens ../../tests/fixtures \
+find ../../examples/hello.vro ../../stdlib ../../docs/specimens ../../tests/fixtures \
   -name '*.vro' -type f | sort | tree-sitter parse --paths /dev/stdin --stat --quiet
 
 for query in queries/*.scm; do
   tree-sitter query --quiet "$query" \
     ../../docs/specimens/kv-server/server/src/main.vro \
-    ../../docs/specimens/gpu-transpose/kernels/lib.vro
+    ../../docs/specimens/gpu-transpose/kernels/lib.vro \
+    ../../stdlib/*.vro ../../tests/fixtures/journal/*.vro
 done
 ```
 

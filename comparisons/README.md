@@ -122,7 +122,7 @@ Rust loans, Swift 6.2 non-escapable spans, and Goose's draft root and storage
 rules. Bend 2 isolates reusable versus affine values. For runtime and target
 boundaries, compare Zig's explicit resource policy, Go's concurrency model,
 and C++/CUDA's launch and completion contracts.
-[Contract analysis and primary sources](contracts.md)
+[Contract analysis and primary sources](contracts.md) · [December 2026 research review and compiler controls](research-2026-12.md)
 
 ## Standard library organization
 
