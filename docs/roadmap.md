@@ -71,7 +71,11 @@ position in two records, repairs, and appends from a new process.
 This caller keeps one snapshot of at most 64 KiB and scans it on each open.
 It owns a regular file at a stable path; it does not coordinate other writers
 or preserve inode identity on repair. LF is a framing rule, not a storage
-barrier. Explicit storage sync and power-loss recovery remain unqualified.
+barrier. The journal's `append-sync` command acknowledges a record only after
+`File.sync_all` and `close` succeed. A missing acknowledgement does not mean
+the append failed to write. The [file tests](../tests/io.rs) distinguish sync
+from flush on a pipe. Neither directory sync nor recovery after power loss
+has been qualified.
 
 ## Open design evaluations
 

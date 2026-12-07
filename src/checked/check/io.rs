@@ -78,6 +78,7 @@ impl Checker<'_> {
             Close,
             InvalidUtf8,
             Timeout,
+            Sync,
         ];
         self.checked.enums.push(CheckedEnum {
             name: "IoError".into(),
@@ -219,15 +220,17 @@ impl Checker<'_> {
                 false,
             );
         }
-        self.io_primitive(
-            "close",
-            IoOp::Close,
-            Some(File),
-            &file_receiver,
-            Type::Void,
-            Some(io_error.clone()),
-            false,
-        );
+        for (name, op) in [("sync_all", IoOp::SyncAll), ("close", IoOp::Close)] {
+            self.io_primitive(
+                name,
+                op,
+                Some(File),
+                &file_receiver,
+                Type::Void,
+                Some(io_error.clone()),
+                false,
+            );
+        }
         self.io_primitive(
             "read_into",
             IoOp::Read,

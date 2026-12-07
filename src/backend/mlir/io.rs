@@ -5,6 +5,7 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_file_open(!llvm.ptr
   llvm.func @__vero_file_read(i64, !llvm.ptr, i64, !llvm.ptr) -> i32
   llvm.func @__vero_file_write(i64, !llvm.ptr, i64) -> i32
   llvm.func @__vero_file_flush(i64) -> i32
+  llvm.func @__vero_file_sync_all(i64) -> i32
   llvm.func @__vero_file_close(!llvm.ptr) -> i32
   llvm.func @__vero_file_drop(!llvm.ptr)
   llvm.func @__vero_file_lines(i64, i64) -> !llvm.ptr
@@ -75,10 +76,15 @@ impl<'p> Function<'_, 'p> {
                 let status = self.call("__vero_file_write", &[handle, ptr, len], "i32");
                 self.io_result(ty, &status, IoErrorTag::Write, |_| None)
             }
-            IoOp::Flush => {
+            IoOp::Flush | IoOp::SyncAll => {
+                let (symbol, error) = if op == IoOp::Flush {
+                    ("__vero_file_flush", IoErrorTag::Write)
+                } else {
+                    ("__vero_file_sync_all", IoErrorTag::Sync)
+                };
                 let handle = self.expr(receiver())?;
-                let status = self.call("__vero_file_flush", &[handle], "i32");
-                self.io_result(ty, &status, IoErrorTag::Write, |_| None)
+                let status = self.call(symbol, &[handle], "i32");
+                self.io_result(ty, &status, error, |_| None)
             }
             IoOp::Close => {
                 let slot = self.address(receiver())?;

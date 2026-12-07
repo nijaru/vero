@@ -64,7 +64,7 @@ pub fn repair(path: Str, limit: int) -> ! Error {
     }
 }
 
-pub fn append(path: Str, message: Str, limit: int) -> ! Error {
+pub fn append(path: Str, message: Str, limit: int, sync: bool) -> ! Error {
     let record = quote(message)?
     if record.len() >= limit {
         fail .Full
@@ -80,5 +80,8 @@ pub fn append(path: Str, message: Str, limit: int) -> ! Error {
     }
     log.write_all(record.bytes())?
     log.write_all(b"\n")?
+    if sync {
+        log.sync_all()?
+    }
     log.close()?
 }

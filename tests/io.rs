@@ -93,6 +93,53 @@ fn main() -> ! IoError {
     assert_eq!(bytes, fs::read(root.join("alias")).unwrap());
 }
 
+#[test]
+fn file_sync_reports_host_refusal_without_consuming_the_handle() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("sync.vro"),
+        r#"
+import std.fs.File
+import std.io.{IoError, Output}
+fn main() -> ! IoError {
+    var file = File.create("data")?
+    file.write_all(b"first")?
+    file.sync_all()?
+    file.write_all(b"second")?
+    file.close()?
+    let Err(.Sync) = file.sync_all() else { assert(false); return }
+
+    var input = File.open("data")?
+    let Err(.Sync) = input.sync_all() else { assert(false); return }
+    var buf: Array[u8, 1] = [0]
+    assert(input.read_into(mut buf)? == 1 and buf[0] == b'f')
+
+    var sink = File.open_append("/dev/fd/1")?
+    sink.write_all(b"PQ")?
+    sink.flush()?
+    let Err(.Sync) = sink.sync_all() else { assert(false); return }
+    sink.write_all(b"RS")?
+    sink.close()?
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["build", "sync.vro", "-o", "sync"]));
+    // Capture stdout in an anonymous pipe: writes succeed but fsync fails.
+    let out = Command::new(root.join("sync"))
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.stdout, b"PQRS");
+    assert_eq!(fs::read(root.join("data")).unwrap(), b"firstsecond");
+}
+
 const FILES: &str = r#"
 fn flush_output[S: Output](mut sink: S) -> ! S.Error {
     sink.flush()?

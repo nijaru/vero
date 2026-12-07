@@ -451,6 +451,7 @@ mod file_io {
 
     unsafe extern "C" {
         fn close(fd: c_int) -> c_int;
+        fn fsync(fd: c_int) -> c_int;
         fn read(fd: c_int, buf: *mut c_void, len: usize) -> isize;
     }
 
@@ -585,6 +586,22 @@ mod file_io {
     extern "C" fn __vero_file_flush(handle: i64) -> i32 {
         // Unbuffered output, no durability guarantee.
         i32::from(handle >= 0)
+    }
+
+    #[unsafe(no_mangle)]
+    extern "C" fn __vero_file_sync_all(handle: i64) -> i32 {
+        if handle >= 0 {
+            return 1;
+        }
+        let result = retry(|| {
+            // SAFETY: the checked receiver keeps this writable descriptor live.
+            if unsafe { fsync(fd(handle)) } == 0 {
+                Ok(())
+            } else {
+                Err(io::Error::last_os_error())
+            }
+        });
+        i32::from(result.is_err())
     }
 
     #[unsafe(no_mangle)]

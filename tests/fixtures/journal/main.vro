@@ -16,8 +16,12 @@ fn main() -> ! Error {
     let mode = (argv.get(0) catch _ => fail .Usage) ?? fail .Usage
     if mode == "repair" {
         repair(path, limit)?
-    } else if mode == "append" {
-        append(path, fs.read("message", max_bytes: limit)?, limit)?
+    } else if mode == "append" or mode == "append-sync" {
+        let sync = mode == "append-sync"
+        append(path, fs.read("message", max_bytes: limit)?, limit, sync: sync)?
+        if sync {
+            try_print("file synced")?
+        }
     } else {
         fail .Usage
     }

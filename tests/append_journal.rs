@@ -78,6 +78,32 @@ fn journal_reopens_without_replacing_existing_records() {
 }
 
 #[test]
+fn append_sync_acknowledges_only_after_success() {
+    let tmp = journal();
+    let root = tmp.path();
+    let path = root.join("journal.jsonl");
+    fs::write(&path, b"\"before\"\n").unwrap();
+    fs::write(root.join("message"), "after").unwrap();
+    assert_eq!(success(run(root, &["append-sync"])), b"file synced\n");
+    assert_eq!(fs::read(&path).unwrap(), b"\"before\"\n\"after\"\n");
+    fs::write(&path, b"\"unfinished\"").unwrap();
+    let out = run(root, &["append-sync"]);
+    assert!(out.stdout.is_empty());
+    refused(out, "Tail(0)");
+
+    // Linux /dev/null accepts writes but rejects fsync. Darwin accepts both.
+    #[cfg(target_os = "linux")]
+    {
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink("/dev/null", &path).unwrap();
+        assert!(success(run(root, &["append"])).is_empty());
+        let out = run(root, &["append-sync"]);
+        assert!(out.stdout.is_empty());
+        refused(out, "File(Sync)");
+    }
+}
+
+#[test]
 fn every_byte_cut_retains_only_committed_records_and_can_resume() {
     let tmp = journal();
     let root = tmp.path();

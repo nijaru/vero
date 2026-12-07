@@ -146,6 +146,9 @@ and [Go's `os.ReadFile`](https://pkg.go.dev/os@go1.26.0#ReadFile) return bytes.
 For an append-only journal, Vero's `File.open_append` corresponds to Rust's
 [`OpenOptions::append(true)`](https://doc.rust-lang.org/1.96.0/std/fs/struct.OpenOptions.html#method.append)
 with `create(true)`. Neither API turns a multi-write record into an atomic unit.
+Vero's `File.sync_all` requests [POSIX.1-2024 `fsync`](https://pubs.opengroup.org/onlinepubs/9799919799/functions/fsync.html)
+on the open descriptor. This separates synchronization of the file from
+synchronization of the directory that names it.
 
 The [hosted tests](../tests/stdlib_modules.rs) exercise a command that exceeds
 its combined capture cap and a listing that runs over its entry limit.

@@ -872,6 +872,7 @@ pub enum IoErrorTag {
     Close,
     InvalidUtf8,
     Timeout,
+    Sync,
 }
 
 /// Mode argument of the native __vero_file_open ABI.
@@ -889,6 +890,7 @@ pub enum IoOp {
     Read,
     Write,
     Flush,
+    SyncAll,
     Close,
     DropFile,
     Lines,

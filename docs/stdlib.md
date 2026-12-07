@@ -932,7 +932,7 @@ error, never a partial result.
 ## `std.io`
 
 ```vero
-pub enum IoError { Argument, Open, Read, TooLarge, Write, Cancelled, InvalidPath, Close, InvalidUtf8, Timeout }
+pub enum IoError { Argument, Open, Read, TooLarge, Write, Cancelled, InvalidPath, Close, InvalidUtf8, Timeout, Sync }
 
 pub trait Write {
     type Error
@@ -1025,6 +1025,7 @@ writer when buffering is required.
 fn open(path: Str) -> File ! IoError
 fn create(path: Str) -> File ! IoError
 fn open_append(path: Str) -> File ! IoError
+fn sync_all(mut self) -> void ! IoError
 fn read_into(mut self, mut buffer: MutSpan[u8]) -> int ! IoError
 fn lines(mut self, max_bytes: int = 67108864) -> opaque EachStream[Str, IoError] from self
 fn close(mut self) -> void ! IoError
@@ -1058,7 +1059,17 @@ other open failures return `IoError.Open`. Reads and writes that require
 a different mode report `IoError.Read` and `IoError.Write`, respectively.
 `File` has no Vero write buffer. Its `flush` on a writable file
 reaches the same OS acceptance boundary as a successful `write_all`.
-Durability requires a separate operation.
+Neither `flush` nor `close` requests storage synchronization.
+
+`file.sync_all()` on a live writable file makes a blocking POSIX `fsync`
+request for that file's data and metadata. It returns when the host reports
+completion or failure; it does not close the file. A closed or read-only
+handle, or a host refusal, returns `IoError.Sync`. Failure does not roll
+back accepted writes. Do not blindly repeat an append if sync fails.
+
+Syncing a file does not sync its parent directory after creation or rename.
+The filesystem and device determine what survives power loss. On macOS this
+operation requests `fsync`, not `F_FULLFSYNC`.
 
 `lines` lends a buffered line cursor with exclusive access to the file.
 It may read ahead, validates UTF-8, and omits line terminators. Each `Str`
