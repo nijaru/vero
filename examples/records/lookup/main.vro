@@ -2,6 +2,7 @@ import std.io.read_file
 import std.process
 import parser as rows
 import "../report"
+
 fn find_value[origin a](index: ref[a] rows.Index, key: ByteView) -> Option[ByteView[origin a]] {
     let entry = index.find(key)?
     Some(entry.value)
@@ -12,6 +13,7 @@ fn main() -> Result[i64, IoError] {
     let path = args.get(0).ok_or(IoError.Argument)?
     let key = args.get(1).ok_or(IoError.Argument)?
     let input = read_file(path.view(), 1048576)?
+
     match move rows.parse(input) {
         Ok(index) => {
             match find_value(index, key.view()) {
