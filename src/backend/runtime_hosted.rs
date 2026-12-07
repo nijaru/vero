@@ -1,5 +1,6 @@
 //! Hosted filesystem, environment, and child-process operations.
 
+mod atomic_write;
 mod dir_entries;
 
 use super::file_io::{close_fd, retry};
@@ -45,14 +46,17 @@ fn path(bytes: &[u8]) -> Result<&OsStr, Error> {
 unsafe extern "C" fn __vero_fs_write(p: *const u8, n: usize, data: *const u8, len: usize) -> i32 {
     status((|| {
         let p = path(unsafe { bytes(p, n) })?;
-        let mut file = retry(|| fs::File::create(p)).map_err(|_| Error::Open)?;
-        file.write_all(unsafe { bytes(data, len) })
-            .map_err(|_| Error::Write)?;
-        if !unsafe { close_fd(file.into_raw_fd()) } {
-            return Err(Error::Close);
-        }
-        Ok(())
+        let file = retry(|| fs::File::create(p)).map_err(|_| Error::Open)?;
+        write_payload(file, unsafe { bytes(data, len) })
     })())
+}
+
+fn write_payload(mut file: fs::File, data: &[u8]) -> Result<(), Error> {
+    file.write_all(data).map_err(|_| Error::Write)?;
+    if !unsafe { close_fd(file.into_raw_fd()) } {
+        return Err(Error::Close);
+    }
+    Ok(())
 }
 
 fn metadata(bytes: &[u8]) -> Result<fs::Metadata, Error> {

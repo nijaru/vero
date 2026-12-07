@@ -3,10 +3,10 @@
 The [language specification](spec/README.md) and [library reference](stdlib.md)
 define the selected design. The [constitution](constitution.md) governs
 trade-offs. The Clean-Slate language design and all four cross-module
-soundness gates are signed off. The project is moving into Clean-Slate
-compiler and tooling architecture and implementation. Native qualification
-is ahead. The [paused V1 prototype](language.md) provides execution evidence
-for its own subset.
+soundness gates are signed off. The initial Clean-Slate delivery slices are
+implemented and qualified on the [recorded routes](#native-implementation-checkpoints).
+Library, compiler, and platform work continue. The [paused V1 prototype](language.md)
+provides execution evidence for its own subset.
 
 ## Language design review
 
@@ -349,7 +349,10 @@ inform further work on stream composition, OS-name fidelity, and moving pure
 utilities out of compiler primitives. The [native archive test](../tests/ffi.rs)
 checks that a library follows the selected module's checked exports,
 including facades and public methods, without emitting unused functions
-from private imports. Explicit C exports remain available.
+from private imports. Explicit C exports remain available. The
+[atomic-write witness](../tests/fs_atomic.rs) publishes snapshots through
+an imported helper, checks old handles and concurrent readers, and forces
+a partial staging write without changing the old destination.
 
 The [Tree-sitter grammar](../editors/README.md) parses the complete specimens
 and application fixtures and provides queries for editor syntax support.

@@ -6,6 +6,7 @@ use crate::checked::{CheckedArgument, FsChange, FsProbe, HostedOp};
 const PTR: &str = "!llvm.ptr";
 
 pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_fs_write(!llvm.ptr, i64, !llvm.ptr, i64) -> i32
+  llvm.func @__vero_fs_write_atomic(!llvm.ptr, i64, !llvm.ptr, i64) -> i32
   llvm.func @__vero_fs_exists(!llvm.ptr, i64) -> i1
   llvm.func @__vero_fs_is_file(!llvm.ptr, i64) -> i1
   llvm.func @__vero_fs_is_dir(!llvm.ptr, i64) -> i1
@@ -52,14 +53,15 @@ impl<'p> Function<'_, 'p> {
                 self.require(&ok, span, "text allocation refused");
                 Some(text)
             }
-            WriteFile | Change(_) => {
+            WriteFile { .. } | Change(_) => {
                 let [p, n] = self.host_view_arg(args, 0)?;
                 let mut operands = vec![p, n];
-                if matches!(op, WriteFile | Change(FsChange::Rename)) {
+                if matches!(op, WriteFile { .. } | Change(FsChange::Rename)) {
                     operands.extend(self.host_view_arg(args, 1)?);
                 }
                 let symbol = match op {
-                    WriteFile => "__vero_fs_write",
+                    WriteFile { atomic: false } => "__vero_fs_write",
+                    WriteFile { atomic: true } => "__vero_fs_write_atomic",
                     Change(FsChange::CreateDir) => "__vero_fs_create_dir",
                     Change(FsChange::CreateDirAll) => "__vero_fs_create_dir_all",
                     Change(FsChange::RemoveFile) => "__vero_fs_remove_file",

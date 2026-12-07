@@ -12,9 +12,11 @@ impl Checker<'_> {
         let byte_span = Type::Span(Box::new(Type::U8));
         let path = ("path", Read, Type::Str);
         let path_arg = std::slice::from_ref(&path);
-        for (name, arg, ty) in [
-            ("write", "text", Type::Str),
-            ("write_bytes", "data", byte_span),
+        for (name, arg, ty, atomic) in [
+            ("write", "text", Type::Str, false),
+            ("write_bytes", "data", byte_span.clone(), false),
+            ("write_atomic", "text", Type::Str, true),
+            ("write_bytes_atomic", "data", byte_span, true),
         ] {
             self.host_function(
                 "fs",
@@ -24,7 +26,7 @@ impl Checker<'_> {
                     Type::Void,
                     fallible.clone(),
                 ),
-                WriteFile,
+                WriteFile { atomic },
                 None,
             );
         }

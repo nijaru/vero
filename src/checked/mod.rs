@@ -895,7 +895,7 @@ pub enum IoOp {
 
 #[derive(Clone, Copy, Debug)]
 pub enum HostedOp {
-    WriteFile,
+    WriteFile { atomic: bool },
     Probe(FsProbe),
     Change(FsChange),
     ReadDir,

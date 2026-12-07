@@ -958,6 +958,8 @@ File operations are synchronous and can block the calling worker.
 ```vero
 fn write(path: Str, text: Str) -> void ! IoError
 fn write_bytes(path: Str, data: Span[u8]) -> void ! IoError
+fn write_atomic(path: Str, text: Str) -> void ! IoError
+fn write_bytes_atomic(path: Str, data: Span[u8]) -> void ! IoError
 fn exists(path: Str) -> bool
 fn is_file(path: Str) -> bool
 fn is_dir(path: Str) -> bool
@@ -973,12 +975,40 @@ fn file_size(path: Str) -> int ! IoError
 
 Both create or truncate a file. `write` writes the UTF-8 bytes of `text`
 unchanged; `write_bytes` writes the supplied bytes. These calls are neither
-atomic nor necessarily durable. An error after opening can leave a truncated or
-partially written file. `create_dir` creates one directory; `create_dir_all`
-creates missing ancestors, succeeds for an existing directory, and may leave
-created directories on failure. `remove_dir` removes only an empty directory.
-`rename` uses the host filesystem's rename rules, including any restrictions
-on replacement or moves across filesystems.
+atomic nor necessarily durable. An error after opening can leave a truncated
+or partially written file.
+
+Use `write_atomic` or `write_bytes_atomic` to publish a complete replacement.
+The operation opens the parent directory once, writes to a new file in that
+directory, closes it, then publishes it with one same-directory rename. When
+replacing an existing file on a filesystem that supports atomic rename, a
+concurrent open sees either the old file or the complete new file, not an
+intermediate version. Existing handles
+and other hard links still refer to the old file. If the destination is a
+symlink, replacement changes the link's directory entry, not its target.
+Replacement requires write and search access to the parent directory, but not
+permission to list it or write to the old file. It cannot replace a directory. The new file is created with mode
+bits no broader than `0600`; it does not preserve destination permissions,
+ownership, or other metadata.
+
+Empty paths, embedded NUL, trailing slashes, and final `.` or `..` report
+`IoError.InvalidPath`. Failure to open the parent or create the staging file
+reports `IoError.Open`. Data writes and the rename report `IoError.Write`;
+closing the staging file reports `IoError.Close`. A failed write or close
+never attempts the rename. On failure the operation attempts to remove the
+staging file without masking the original error. A crash or cleanup failure
+can leave a `.vero-atomic-` staging file. The filesystem determines whether
+a failed rename can have taken effect, for example on some network mounts.
+This synchronous operation borrows the payload and does not buffer another
+copy of it. It does not sync file data or directory metadata for crash
+durability. Use a parent directory whose writers you trust; this is not a
+sandbox or a way to coordinate concurrent writers.
+
+`create_dir` creates one directory; `create_dir_all` creates missing ancestors,
+succeeds for an existing directory, and may leave created directories on
+failure. `remove_dir` removes only an empty directory. `rename` uses the host
+filesystem's rename rules, including restrictions on replacement or moves
+across filesystems.
 
 The metadata probes follow symlinks and return `false` when metadata is
 unavailable, including for invalid paths or dangling symlinks. `file_size`
