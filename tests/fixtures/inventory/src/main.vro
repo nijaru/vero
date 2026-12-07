@@ -2,28 +2,38 @@ import .diff.diff
 import .entries.scan
 import .error.Failure
 import .manifest.{encode, load}
+import .report.write_report
 import std.env.{Args, args}
+import std.io.stdout
 
 fn arg(argv: Args, index: int) -> Str ! Failure from argv {
     (argv.get(index) catch _ => fail .Usage) ?? fail .Usage
 }
 
-fn run(argv: Args) -> Text ! Failure {
+fn write_json(output: Text) -> ! Failure {
+    # The caller finishes validation and encoding before writing to stdout.
+    try_print(output) catch err => fail .Output(err)
+}
+
+fn main() -> ! Failure {
+    let argv = args()
     let command = arg(argv, 0)?
     if command == "scan" and argv.len() == 2 {
         let rows = scan(arg(argv, 1)?)?
-        return encode(rows)?
+        write_json(encode(rows)?)?
+        return
     }
     if command == "diff" and argv.len() == 3 {
         let old = load(arg(argv, 1)?)?
         let new = load(arg(argv, 2)?)?
-        return diff(old, new)?
+        write_json(diff(old, new)?)?
+        return
+    }
+    if command == "report" and argv.len() == 2 {
+        let rows = scan(arg(argv, 1)?)?
+        var out = stdout()
+        write_report(mut out, rows) catch err => fail .Output(err)
+        return
     }
     fail .Usage
-}
-
-fn main() -> ! Failure {
-    # Finish validation and encoding before writing to stdout.
-    let output = run(args())?
-    try_print(output) catch err => fail .Output(err)
 }

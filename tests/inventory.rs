@@ -11,7 +11,7 @@ use vero::util::TempDir;
 struct Inventory(TempDir);
 
 impl Inventory {
-    fn build() -> Self {
+    fn stage() -> Self {
         let app = Self(TempDir::new(&std::env::temp_dir()).unwrap());
         let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/inventory");
         for file in [
@@ -21,20 +21,31 @@ impl Inventory {
             "src/entries/lib.vro",
             "src/error/lib.vro",
             "src/manifest/lib.vro",
+            "src/report/lib.vro",
+            "src/report/report_test.vro",
         ] {
             let path = app.root().join(file);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::copy(project.join(file), path).unwrap();
         }
-        for args in [&["check"][..], &["build", "-o", "inventory"]] {
-            let out = Command::new(env!("CARGO_BIN_EXE_vero"))
-                .current_dir(app.root())
-                .args(args)
-                .output()
-                .unwrap();
-            assert!(out.status.success(), "vero {args:?}: {out:?}");
-        }
         app
+    }
+
+    fn build() -> Self {
+        let app = Self::stage();
+        app.vero(&["check"]);
+        app.vero(&["build", "-o", "inventory"]);
+        app
+    }
+
+    fn vero(&self, args: &[&str]) -> Output {
+        let out = Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(self.root())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "vero {args:?}: {out:?}");
+        out
     }
 
     fn root(&self) -> &Path {
@@ -136,6 +147,46 @@ fn scan_and_diff_have_exact_byte_order_and_json_spelling() {
         app.run(&["diff", "composed.json", "decomposed.json"]),
         "[{\"change\":\"added\",\"name\":\"e\u{301}\",\"old\":null,\"new\":0},{\"change\":\"removed\",\"name\":\"é\",\"old\":0,\"new\":null}]\n",
     );
+}
+
+#[test]
+fn report_aligns_decimal_byte_counts_and_streams_to_stdout() {
+    let app = Inventory::build();
+    fs::create_dir(app.root().join("dir")).unwrap();
+    accepted(app.run(&["report", "dir"]), "");
+
+    app.write("dir/雪\nbird", b"0123456789");
+    app.write("dir/Z", b"");
+    app.write("dir/a-longer-name", b"data");
+    accepted(
+        app.run(&["report", "dir"]),
+        concat!(
+            "                  0 \"Z\"\n",
+            "                  4 \"a-longer-name\"\n",
+            "                 10 \"雪\\nbird\"\n",
+        ),
+    );
+    rejected(app.run(&["report"]), "Usage\n");
+    let dangling = app.root().join("dir/zzz");
+    symlink("missing", &dangling).unwrap();
+    rejected(app.run(&["report", "dir"]), "Metadata(\"zzz\", Read)\n");
+    fs::remove_file(dangling).unwrap();
+
+    let read_only = fs::File::open(app.root().join("dir/Z")).unwrap();
+    let out = app
+        .command(&["report", "dir"])
+        .stdout(Stdio::from(read_only))
+        .output()
+        .unwrap();
+    rejected(out, "Output(Write)\n");
+}
+
+#[test]
+fn report_stops_at_partial_sink_refusal() {
+    let app = Inventory::stage();
+    let out = app.vero(&["test"]);
+    let report = std::str::from_utf8(&out.stdout).unwrap();
+    assert!(report.contains("2 passed, 0 failed"), "{report}");
 }
 
 #[test]

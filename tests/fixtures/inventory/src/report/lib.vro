@@ -1,0 +1,52 @@
+import ..entries.Entry
+import std.io.Write
+import std.json.write_string
+
+# A nonnegative int has at most 19 decimal digits.
+const SIZE_WIDTH: int = 19
+
+const SPACES: Str = "                                "
+
+struct RightAlignedBytes {
+    bytes: int,
+    width: int,
+}
+
+impl Display for RightAlignedBytes {
+    fn display[S: TextSink] (self, mut sink: S) -> ! S.Error {
+        assert(self.bytes >= 0)
+        var remaining = self.bytes
+        var digits = 1
+        while remaining >= 10 {
+            remaining /= 10
+            digits += 1
+        }
+        if self.width > digits {
+            var padding = self.width - digits
+            while padding >= SPACES.len() {
+                sink.write_str(SPACES)?
+                padding -= SPACES.len()
+            }
+            if padding > 0 {
+                sink.write_str(SPACES.slice(0..padding))?
+            }
+        }
+        self.bytes.display(mut sink)?
+    }
+}
+
+view struct Filename {
+    text: Str,
+}
+
+impl Display for Filename {
+    fn display[S: TextSink] (self, mut sink: S) -> ! S.Error {
+        write_string(mut sink, self.text)?
+    }
+}
+
+pub fn write_report[W: Write] (mut out: W, rows: List[Entry]) -> ! W.Error {
+    for row in rows {
+        print_to(mut out, RightAlignedBytes { bytes: row.size, width: SIZE_WIDTH }, Filename { text: row.name.str() })?
+    }
+}

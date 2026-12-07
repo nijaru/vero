@@ -88,9 +88,9 @@ refactor that makes the trade-off observable.
 
 | Evaluation | Discriminating case |
 |---|---|
-| Parametric mutability | The [page projection test](../tests/span_reborrow.rs) shares one header validator between read and in-place edit paths. Keep the two result types explicit; the remaining duplication is the slice, not validation. Reopen a mode parameter for a caller whose *projection logic itself* must be shared, with mixed-origin and check-once generic controls. |
+| Parametric mutability | The [page parser](../tests/span_reborrow.rs) shares one validator between read and edit paths. A second caller returns a valid shared payload immediately, or repairs a short page before borrowing it again. Inlining the validation and calling it across a module boundary agree on both the repair and the rejected write to the page while its payload is still borrowed. Keep the two result types explicit unless a caller must duplicate the projection algorithm, not just the final slice. |
 | Overloads | Try a set of same-name library operations with overlapping conversions and contextual results. Test whether adding a candidate can change a previously resolved call across a module boundary. |
-| Rich format specs | Render a padded, aligned field to a fallible sink. Compare compact format syntax and explicit adapters for rendering order, temporary storage, and partial acceptance. |
+| Rich format specs | The [inventory report](../tests/fixtures/inventory/README.md#formatting-workload) aligns decimal byte counts with a `Display` adapter and streams quoted filenames. A short write can leave part of a field on stdout, but later fields do not render after refusal. Keep this in ordinary code for now; interpolation that builds `Text` before a write has a different failure boundary. |
 | Bounded-stack tail calls | Refactor a recursive scanner whose final call crosses `defer` and ownership transfer. Establish the conditions under which a portable bounded-stack promise could hold. |
 | Custom arena allocator hooks | Back a request arena with caller-supplied policy and inject allocation refusal. Establish hook ownership, live dependency rules, and whether bulk reclamation retains its stated cost. |
 | General multi-send `select` | Defer until a concrete server workload needs two affine sends in one selection. Check that only the winner transfers ownership and that the loser returns the actual unaccepted item. |
@@ -180,8 +180,12 @@ those routes are available.
   `drop(take x)`, reassignment, abandoned temporaries, and owned/once closures
   capturing `Drop` values. The checker rejects `Copy`+`Drop` conflicts, partial
   moves out of custom-`Drop` types, and direct `Drop.drop` calls or function
-  values; native lowering refuses partial moves out of non-`Drop` places needing
-  field-level drop flags (`V0610`) instead of leaking or double-dropping.
+  values. [Partial-field cleanup](../tests/fixtures/partial_fields.vro) tracks
+  the live parts of owned record and tuple locals, parameters and temporaries
+  along static field paths. After a conditional move, typed exit or failed
+  replacement, only the remaining fields drop, in reverse declaration order.
+  Unsplit owners keep their original representation and single cleanup flag.
+  This does not admit moves through borrowed or indexed storage.
 - [Gate 1 traversal regressions](../tests/each.rs) qualify `Control`, the four
   `std.collections` traversal traits (`Each`, `EachStream`, `EachMut`,
   `EachTake` with `E = never` defaults), scoped `for`-loop desugaring,

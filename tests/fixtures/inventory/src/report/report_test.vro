@@ -1,0 +1,75 @@
+import ..entries.Entry
+import std.io.Write
+
+enum Refusal {
+    Full(int)
+}
+
+struct Limited {
+    accepted: TextBuilder,
+    limit: int,
+    refused_in_offer: int?,
+}
+
+# These probes use ASCII so a byte cut can fall anywhere in an offer.
+impl Write for Limited {
+    type Error = Refusal
+    fn write_all(mut self, input: Span[u8]) -> ! Refusal {
+        # Even a write after accepting zero bytes in the failed offer is a bug.
+        assert(self.refused_in_offer == None and not input.is_empty())
+        let room = self.limit - self.accepted.str().len()
+        let n = if room < input.len() {
+            room
+        } else {
+            input.len()
+        }
+        let Ok(prefix) = Str.try_from_bytes(input.slice(0..n)) else {
+            assert(false);
+            return
+        }
+        self.accepted.push_str(prefix)
+        if n < input.len() {
+            self.refused_in_offer = Some(n)
+            fail .Full(self.limit)
+        }
+    }
+}
+
+test "report preserves the accepted prefix and stops at refusal" {
+    let rows = List.of(
+        Entry { name: Text.from("a"), size: 83 },
+        Entry { name: Text.from("two"), size: int.max },
+    )
+    let expected = "                 83 \"a\"\n9223372036854775807 \"two\"\n"
+    for n in 0..expected.len() + 1 {
+        var out = Limited { accepted: TextBuilder.new(), limit: n, refused_in_offer: None }
+        match write_report(mut out, rows) {
+            .Ok(_) => assert(n == expected.len()),
+            .Err(.Full(at)) => assert(at == n and n < expected.len()),
+        }
+        assert(out.accepted.str() == expected.slice(0..n))
+        if n == 1 or n == 18 {
+            # Refused after one byte inside the padding or digit offer.
+            assert(out.refused_in_offer == Some(1))
+        }
+    }
+}
+
+struct MustNotRender {}
+
+impl Display for MustNotRender {
+    fn display[S: TextSink] (self, mut sink: S) -> ! S.Error {
+        assert(false)
+    }
+}
+
+test "wide padding streams in chunks and skips later rendering on refusal" {
+    var out = Limited { accepted: TextBuilder.new(), limit: 33, refused_in_offer: None }
+    let Err(.Full(at)) = print_to(mut out, RightAlignedBytes { bytes: 7, width: int.max }, MustNotRender {}) else {
+        assert(false);
+        return
+    }
+    # The first 32-space offer succeeds; the second accepts one byte then fails.
+    assert(at == 33 and out.refused_in_offer == Some(1))
+    assert(out.accepted.str() == "                                 ")
+}
