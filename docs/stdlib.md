@@ -9,7 +9,7 @@
 | [`std.ffi`](#stdffi) | Raw pointer types and C ABI types | Raw pointer operations are also described under `std.mem`. |
 | [`std.ops`](#core-traits) | Core comparison, hashing, and cloning traits and comparison `Ordering` | `Hasher` is in `std.collections`. |
 | [`std.text`](#stdtext) | UTF-8 and byte text types, text sinks, parsing, presentation, and formatting | `Bytes` is `List[u8]`; `print_to` writes through `std.io.Write`. |
-| [`std.json`](#stdjson) | Bounded validation and indexed JSON views | Borrows UTF-8 `Str`; file reading and typed interpretation are separate. |
+| [`std.json`](#stdjson) | Bounded validation, indexed views, and JSON string escaping | Borrows UTF-8 `Str`; file I/O and typed interpretation are separate. |
 | [`std.io`](#stdio) | `IoError`, writer traits, progress helpers, and process standard streams | Re-exports `File` and provides legacy whole-file read aliases. |
 | [`std.fs`](#stdfs) | Files, directory operations, and filesystem metadata | Uses `std.io.IoError`, `Write`, and `Output`. |
 | [`std.path`](#stdpath) | Lexical path operations | Does not access the filesystem. |
@@ -849,12 +849,35 @@ numbers from `raw()` with a caller-selected numeric parser when needed.
 string form; it decodes escapes and can report allocation refusal. A
 non-string returns `None`.
 
+`Items` implements `EachStream[Value]`; `Members` implements
+`EachStream[(Value, Value)]`. A `for item in mut cursor` loop and explicit
+`next()` calls advance the same cursor. Breaking leaves it just past the
+item that was visited.
+
 Cursors advance in source order in constant time per item or member, skipping
 each indexed subtree without rescanning it. Member visits return the string
 key and value; repeated names remain visible. Once exhausted, a cursor stays
 at EOF. Finish using a returned view before advancing the same cursor again.
 Keep the document and source live while reading their dependent views; copy or
 decode the pieces that must outlive them.
+
+### Writing a JSON string
+
+```vero
+fn write_string[S: TextSink](mut sink: S, input: Str) -> void ! S.Error
+fn quote(input: Str) -> Text ! AllocationError
+```
+
+Both produce one JSON string literal, including its quotes. They escape
+`"`, `\`, and the five controls with short JSON escapes; other bytes below
+0x20 become lowercase `\u00xx`. Slash and all other Unicode scalars are
+preserved. This is JSON escaping, not HTML or shell escaping.
+
+`write_string` takes linear time and needs no growing buffer of its own.
+It stops at the first sink error; bytes already accepted by the sink remain
+written. Use it to write a key or value into a larger document. `quote`
+writes to a new builder and returns the finished text or an allocation
+error, never a partial result.
 
 ## `std.io`
 

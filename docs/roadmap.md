@@ -38,18 +38,25 @@ or cleanup order leaves a real ambiguity.
 
 ## Current priorities
 
-1. Build source-authored JSON validation and value reading. The native
-   summary and typed configuration callers now exercise the same bounded
-   index, with numeric conversion, decoded string ownership, and duplicate
-   handling left explicit.
-2. Evaluate checked serialization derives on real nested records and enums
-   using the ordinary JSON reader as a control. Do not require compiler
-   privileges to parse JSON.
-3. Measure bare `std` imports on real workloads as the source bundle grows.
-   At `f4500bf`, eager loading added about 3.4 ms to a tiny uncached check on
-   macOS arm64 (50 runs per import form). Narrow loading when workload
-   measurements or a concrete failure justify it; keep archive reachability
-   tied to checked exports.
+1. Reduce the repeated work of reading strict JSON objects. Use the
+   [configuration reader](../tests/fixtures/e2e_apps/json_config.vro) and
+   [route codec](../tests/fixtures/json_codec/codec.vro) to test a library
+   helper for field dispatch, decoded-name duplicates, and missing fields.
+   Compare error order on an invalid value followed by a duplicate. Keep
+   numeric conversions, wire names, and constructor errors visible.
+2. Keep serialization derives out of the compiler for now. The route's
+   `Forward` case is spelled `upstream` on the wire, and its endpoint must
+   refuse port zero even though zero fits in the field. A structural derive
+   alone cannot replace that codec. Reconsider a closed derive on a plain
+   wire record once it can generate the equivalent of short, checked library
+   calls. Don't choose a format-independent interface from JSON alone.
+3. Track bare `std` imports as the source bundle grows. At `3db62f5`,
+   qualifying the same call through a bare alias instead of a direct import
+   raised median uncached `vero check` time from 9.6 to 15.9 ms on the log
+   aggregator and from 13.6 to 14.3 ms on the JSON summary. These were
+   release binaries on macOS arm64, with 30 interleaved samples per form;
+   the summary already needed `std.json`. Keep archive reachability tied to
+   checked exports. Revisit loading when the measured cost merits a change.
 
 Append and crash durability, broader editor and hardware qualification, and
 new language mechanisms can proceed when a workload or available target
@@ -374,7 +381,11 @@ an imported helper, checks old handles and concurrent readers, and forces
 a partial staging write without changing the old destination. The
 [JSON validation witness](../tests/json.rs) calls bundled Vero source through
 a separate module and publishes only complete, valid input. It checks typed
-byte offsets, UTF-8 separation, and exact nesting limits.
+byte offsets, UTF-8 separation, and exact nesting limits. The indexed reader
+serves a summary and typed configuration reader. The [route codec
+witness](../tests/json_codec.rs) reads the original wire names into renamed
+record fields, checks a private invariant through its defining module,
+and writes both enum cases without intermediate quoted strings.
 
 The [Tree-sitter grammar](../editors/README.md) parses the complete specimens
 and application fixtures and provides queries for editor syntax support.

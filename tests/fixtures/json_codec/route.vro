@@ -1,0 +1,32 @@
+@derive(Debug)
+pub enum EndpointError {
+    ZeroPort
+}
+
+pub struct Endpoint {
+    pub host: Text,
+    port: u16
+}
+
+impl Endpoint {
+    pub fn new(take host: Text, port: u16) -> Endpoint ! EndpointError {
+        if port == 0 {
+            fail .ZeroPort
+        }
+        Endpoint { host: take host, port: port }
+    }
+    pub fn port(self) -> u16 {
+        self.port
+    }
+}
+
+pub enum Action {
+    Forward(Endpoint),
+    Moved(Text)
+}
+
+pub struct Route {
+    pub label: Text,
+    pub listener: Endpoint,
+    pub action: Action
+}

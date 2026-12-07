@@ -23,6 +23,88 @@ fn success(out: Output) -> Output {
 }
 
 #[test]
+fn quote_matches_json_string_spelling() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("main.vro"),
+        r#"
+import std.fs
+import std.io.IoError
+import std.json.quote
+@derive(Debug)
+enum Error { @from File(IoError), @from Alloc(AllocationError) }
+fn main() -> ! Error {
+    let input = fs.read("input")?
+    try_print(quote(input)?, end: "")?
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["build", "main.vro", "-o", "app"]));
+    let controls: String = ('\0'..='\u{1f}').collect();
+    for text in [
+        "",
+        "a/b",
+        "é\"雪\\🐦",
+        "\"\n\0\t/\u{7f}",
+        &controls,
+        &format!("{controls}🐦é{controls}"),
+    ] {
+        fs::write(root.join("input"), text).unwrap();
+        let out = success(
+            Command::new(root.join("app"))
+                .current_dir(root)
+                .output()
+                .unwrap(),
+        );
+        assert_eq!(out.stdout, serde_json::to_vec(text).unwrap(), "{text:?}");
+    }
+}
+
+// Refuse after exactly N accepted ASCII bytes, including inside a fragment.
+// The writer must propagate this sink's error and stop, not retry or roll back.
+#[test]
+fn json_writer_preserves_sink_progress_on_refusal() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    fs::write(
+        dir.path().join("sink.vro"),
+        r#"
+import std.json.write_string
+
+enum Stop { Full(int) }
+struct Limited { capacity: int, accepted: TextBuilder, refused: bool }
+impl TextSink for Limited {
+    type Error = Stop
+    fn write_str(mut self, fragment: Str) -> ! Stop {
+        assert(not self.refused)
+        let n = self.accepted.str().len()
+        if fragment.len() > self.capacity - n {
+            self.accepted.push_str(fragment.slice(0..self.capacity - n))
+            self.refused = true
+            fail .Full(self.capacity)
+        }
+        self.accepted.push_str(fragment)
+    }
+}
+fn main() {
+    let expected = "\"xy\\n\\\"z\\u0000\""
+    for n in 0..expected.len() + 1 {
+        var sink = Limited { capacity: n, accepted: TextBuilder.new(), refused: false }
+        match write_string(mut sink, "xy\n\"z\0") {
+            .Ok(_) => assert(n == expected.len()),
+            .Err(.Full(at)) => assert(at == n and n < expected.len()),
+        }
+        assert(sink.accepted.str() == expected.slice(0..n))
+    }
+}
+"#,
+    )
+    .unwrap();
+    success(vero(dir.path(), &["run", "sink.vro"]));
+}
+
+#[test]
 fn bounded_json_validation_precedes_snapshot_publication() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
@@ -229,13 +311,27 @@ fn bounds() -> ! JsonError {
     let Some((key, value)) = cursor.next() else { assert(false); return }
     assert(key.string_view() == Some("a"))
     assert(value.raw() == "[1]")
-    let items = value.items() ?? return
-    var children = items
-    let Some(item) = children.next() else { assert(false); return }
-    assert(item.raw() == "1" and item.boolean() == None)
+    var children = value.items() ?? return
+    var visits = 0
+    for item in mut children {
+        assert(item.raw() == "1" and item.boolean() == None)
+        visits += 1
+    }
+    assert(visits == 1)
     let None = children.next() else { assert(false); return }
     let None = cursor.next() else { assert(false); return }
     let None = cursor.next() else { assert(false); return }
+
+    let more = parse("{\"x\":[{},0],\"y\":false}")?
+    let more_root = more.root()
+    var rest = more_root.members() ?? return
+    for pair in mut rest {
+        let (key, item) = pair
+        assert(key.string_view() == Some("x") and item.raw() == "[{},0]")
+        break
+    }
+    let Some((key, item)) = rest.next() else { assert(false); return }
+    assert(key.string_view() == Some("y") and item.boolean() == Some(false))
 }
 
 fn main() -> ! Error {

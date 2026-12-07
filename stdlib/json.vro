@@ -368,6 +368,58 @@ pub fn parse(input: Str, max_depth: int = 64, max_nodes: int = 65536) -> Documen
     Document { source: input, nodes: take nodes }
 }
 
+# Write one JSON string literal, including the surrounding quotes, to a sink.
+# Runs of ordinary bytes are copied whole; the first sink refusal propagates
+# and fragments accepted before it remain in the sink.
+pub fn write_string[S: TextSink] (mut sink: S, input: Str) -> ! S.Error {
+    sink.write_str("\"")?
+    let bytes = input.bytes()
+    var pos = 0
+    var start = 0
+    while pos < bytes.len() {
+        let byte = bytes[pos]
+        if byte < 32 or byte == b'"' or byte == b'\\' {
+            if pos > start {
+                sink.write_str(input.slice(start..pos))?
+            }
+            write_escape(mut sink, byte)?
+            start = pos + 1
+        }
+        pos += 1
+    }
+    if start < bytes.len() {
+        sink.write_str(input.slice(start..bytes.len()))?
+    }
+    sink.write_str("\"")?
+}
+
+fn write_escape[S: TextSink] (mut sink: S, byte: u8) -> ! S.Error {
+    let spelling = match byte {
+        b'"' => "\\\"",
+        b'\\' => "\\\\",
+        8 => "\\b",
+        9 => "\\t",
+        10 => "\\n",
+        12 => "\\f",
+        13 => "\\r",
+        _ => {
+            let hex = "0123456789abcdef"
+            let hi = int.from(byte) / 16
+            let lo = int.from(byte) % 16
+            sink.write_str("\\u00")?
+            sink.write_str(hex.slice(hi..hi + 1))?
+            hex.slice(lo..lo + 1)
+        },
+    }
+    sink.write_str(spelling)?
+}
+
+pub fn quote(input: Str) -> Text ! AllocationError {
+    var sink = TextBuilder.new()
+    write_string(mut sink, input)?
+    sink.finish()
+}
+
 impl Document {
     pub fn root(self) -> Value from self {
         Value { source: self.source, nodes: self.nodes.span() }
@@ -398,6 +450,26 @@ impl Members {
         let value = key + 1
         self.pos = value + self.nodes[value].width
         Some((value_at(self.source, self.nodes, key), value_at(self.source, self.nodes, value)))
+    }
+}
+
+impl EachStream[Value] for Items {
+    fn each_stream(mut self, visit) {
+        while let Some(item) = self.next() {
+            if let .Stop = visit(item) {
+                return
+            }
+        }
+    }
+}
+
+impl EachStream[(Value, Value)] for Members {
+    fn each_stream(mut self, visit) {
+        while let Some(pair) = self.next() {
+            if let .Stop = visit(pair) {
+                return
+            }
+        }
     }
 }
 

@@ -49,13 +49,9 @@ fn key_kind(key: Value) -> Key ! ConfigError {
 }
 
 fn read_labels(value: Value) -> List[Text] ! ConfigError {
-    let items = value.items() ?? fail .Shape(value.offset())
-    var cursor = items
+    var cursor = value.items() ?? fail .Shape(value.offset())
     var labels = List[Text].new()
-    loop {
-        let Some(item) = cursor.next() else {
-            break
-        }
+    for item in mut cursor {
         let label = item.decode_string()? ?? fail .Shape(item.offset())
         labels.push(take label)
     }
@@ -66,15 +62,12 @@ pub fn load(path: Str) -> Config ! ConfigError {
     let input = fs.read(path)?
     let doc = parse(input)?
     let root = doc.root()
-    let members = root.members() ?? fail .Shape(root.offset())
-    var cursor = members
+    var cursor = root.members() ?? fail .Shape(root.offset())
     var port: u16? = None
     var enabled: bool? = None
     var labels: List[Text]? = None
-    loop {
-        let Some((key, value)) = cursor.next() else {
-            break
-        }
+    for member in mut cursor {
+        let (key, value) = member
         match key_kind(key)? {
             .Port => {
                 if port != None {

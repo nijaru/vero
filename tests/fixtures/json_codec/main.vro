@@ -1,0 +1,23 @@
+import .codec.{CodecError, decode, encode}
+import .route.Route
+import std.fs
+import std.io.IoError
+
+@derive(Debug)
+enum Failure {
+    @from Codec(CodecError),
+    @from File(IoError),
+    @from Allocation(AllocationError)
+}
+
+fn load() -> Route ! Failure {
+    let input = fs.read("input.json")?
+    decode(input)?
+}
+
+fn main() -> ! Failure {
+    # Both the document and its input have been dropped before encoding.
+    let route = load()?
+    let wire = encode(route)?
+    try_print(wire)?
+}

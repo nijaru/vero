@@ -29,13 +29,10 @@ fn main() -> ! CliError {
     let input = fs.read(path)?
     let document = parse(input)?
     let root = document.root()
-    let members = root.members() ?? fail .ObjectRequired
-    var cursor = members
+    var cursor = root.members() ?? fail .ObjectRequired
     var fields = List[Field].new()
-    loop {
-        let Some((key, value)) = cursor.next() else {
-            break
-        }
+    for member in mut cursor {
+        let (key, value) = member
         let name = key.decode_string()? ?? fail .ObjectRequired
         let start = value.offset()
         fields.push(Field {
