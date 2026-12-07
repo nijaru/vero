@@ -1,0 +1,37 @@
+import .codec.{decode, encode}
+import .rehost.{rehost, try_rehost}
+import .route.{Endpoint, EndpointError, Route}
+
+fn rebuilt(take route: Route, take host: Text) -> Route {
+    var listener = take route.listener
+    listener.host = take host
+    Route { label: take route.label, listener: take listener, action: take route.action }
+}
+
+test "changing a listener preserves the route and its validated port" -> void ! Failure {
+    let old = "{\"name\":\"primary\",\"bind\":{\"host\":\"localhost\",\"port\":8443},\"delivery\":{\"redirect\":\"/health\"}}"
+    let expected = "{\"name\":\"primary\",\"bind\":{\"host\":\"edge\",\"port\":8443},\"delivery\":{\"redirect\":\"/health\"}}"
+    var route = decode(old)?
+    let Err(.Empty) = try_rehost(mut route, "") else {
+        assert(false);
+        return
+    }
+    assert(encode(route)?.str() == old)
+    let original_host = Text.from(route.listener.host.str())
+    let Ok(_) = try_rehost(mut route, "edge") else {
+        assert(false);
+        return
+    }
+    assert(encode(route)?.str() == expected)
+    let restored = rehost(take route, take original_host)
+    assert(encode(restored)?.str() == old)
+    let other = rebuilt(decode(expected)?, Text.from("localhost"))
+    assert(encode(other)?.str() == old)
+}
+
+test "keep the original endpoint when only a copied port is needed" -> void ! EndpointError {
+    let original = Endpoint.new(Text.from("localhost"), 8443)?
+    let other = Endpoint.new(Text.from("edge"), original.port())?
+    assert(original.host.str() == "localhost" and other.host.str() == "edge")
+    assert(original.port() == other.port())
+}

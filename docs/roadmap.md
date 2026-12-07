@@ -95,7 +95,7 @@ refactor that makes the trade-off observable.
 | Custom arena allocator hooks | Back a request arena with caller-supplied policy and inject allocation refusal. Establish hook ownership, live dependency rules, and whether bulk reclamation retains its stated cost. |
 | General multi-send `select` | Defer until a concrete server workload needs two affine sends in one selection. Check that only the winner transfers ownership and that the loser returns the actual unaccepted item. |
 | Checked serialization derives | Evaluate opt-in `@derive(Serialize, Deserialize)` on nested records and enums across modules. Check field bounds, privacy, wire compatibility, and validation of refused input with a closed derive set. Exclude Zig-style duck-typed field reflection and Rust proc macros. |
-| Struct update | Compare `..take base` and `..base` across a helper boundary. Check which fields move or copy, privacy, and destruction of overridden affine fields. |
+| Struct update | Defer spread syntax. The [route update](../comparisons/contracts.md#updating-a-route-without-rebuilding-it) changes a public hostname without reconstructing its endpoint or copying its route. When the caller needs two endpoints, it copies the port through the public API and supplies a new host. Reopen for repeated updates where the caller needs to transfer some affine fields but keep others in the original. |
 
 ## Clean-Slate Vero implementation and qualification
 

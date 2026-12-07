@@ -107,6 +107,7 @@ the executable or checker route, or for the source review in Clean's case.
 
 | Clean-Slate program | Related evidence |
 |---|---|
+| [JSON route codec](../tests/fixtures/json_codec/codec.vro) | [Updating a route without rebuilding it](contracts.md#updating-a-route-without-rebuilding-it) |
 | [Fixed-page parser](../docs/specimens/fixed-page/README.md) | [Retained rows and source validity](contracts.md#lazy-selection-and-retained-rows) |
 | [Log aggregator](../docs/specimens/log-aggregator/README.md) | [Writer progress](contracts.md#writer-progress-invariants-and-native-schedules) and [batch recovery](contracts.md#stored-runtime-policy-composition). The [text, set, and environment suite](../tests/text_set_env.rs) checks, runs, and builds the full log aggregator on macOS arm64, verifies its native output and invalid-UTF-8 error path, and the [KV server suite](../tests/kv_server.rs) verifies its Gate 2 overlapping-insert rejection witness. |
 | [Request arena](../docs/specimens/request-arena/README.md) | [Refusal and ownership](contracts.md#actual-owner-refusal) |

@@ -1,12 +1,11 @@
-//! Cross-module control for evaluating serialization derives: a hand-written codec.
+//! A hand-written route codec and record updates across module boundaries.
 
 use serde_json::{Value, json};
 use std::fs;
 use std::process::Command;
 use vero::util::TempDir;
 
-#[test]
-fn nested_route_codec_preserves_the_wire_contract() {
+fn route_project() -> TempDir {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     fs::write(
@@ -29,7 +28,13 @@ fn nested_route_codec_preserves_the_wire_contract() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, source).unwrap();
     }
+    dir
+}
 
+#[test]
+fn nested_route_codec_preserves_the_wire_contract() {
+    let dir = route_project();
+    let root = dir.path();
     for args in [&["check"][..], &["build", "-o", "route-codec"][..]] {
         let out = Command::new(env!("CARGO_BIN_EXE_vero"))
             .current_dir(root)
@@ -197,4 +202,84 @@ fn nested_route_codec_preserves_the_wire_contract() {
         diagnostic["primary"]["file"].as_str().unwrap(),
         codec.canonicalize().unwrap().to_str().unwrap()
     );
+}
+
+#[test]
+fn route_updates_respect_ownership_and_field_visibility() {
+    let dir = route_project();
+    let root = dir.path();
+    fs::create_dir(root.join("src/rehost")).unwrap();
+    fs::write(
+        root.join("src/rehost/lib.vro"),
+        include_str!("fixtures/json_codec/rehost.vro"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/rehost_test.vro"),
+        include_str!("fixtures/json_codec/rehost_test.vro"),
+    )
+    .unwrap();
+    let cli = |command| {
+        Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(root)
+            .args([command, "--message-format", "json"])
+            .output()
+            .unwrap()
+    };
+    let out = cli("test");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = std::str::from_utf8(&out.stdout).unwrap();
+    let summary: Value = serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
+    assert_eq!(summary["passed"], 2, "{stdout}");
+
+    // Ordinary client code, not proposed spread syntax. Never execute these edits.
+    let client = root.join("src/client.vro");
+    for (body, code, message) in [
+        (
+            "fn bad(mut route: Route) { route.listener.port = 0 }",
+            "V1010",
+            "field port is private",
+        ),
+        (
+            "fn bad(route: Route) -> Route { route }",
+            "V1002",
+            "cannot move out of a borrowed parameter",
+        ),
+        (
+            "fn bad(take route: Route) -> Route { rehost(take route, Text.from(route.listener.host.str())) }",
+            "V1001",
+            "moved",
+        ),
+    ] {
+        let source = format!("import .route.Route\nimport .rehost.rehost\n{body}\n");
+        fs::write(&client, &source).unwrap();
+        let out = cli("check");
+        assert!(!out.status.success(), "accepted {body}");
+        let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diag["code"], code, "{diag}");
+        assert!(
+            diag["message"].as_str().unwrap().contains(message),
+            "{diag}"
+        );
+        assert_eq!(
+            diag["primary"]["file"],
+            client.canonicalize().unwrap().to_str().unwrap()
+        );
+        assert_eq!(diag["primary"]["line"], 3);
+        if code == "V1001" {
+            let span = &diag["related"][0];
+            assert_eq!(
+                span["byte_start"],
+                source.find("rehost(take route").unwrap() + "rehost(take ".len()
+            );
+            assert_eq!(
+                diag["primary"]["byte_start"],
+                source.find("route.listener.host").unwrap()
+            );
+        }
+    }
 }

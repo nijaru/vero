@@ -113,6 +113,16 @@ wrappers. The different guarantees matter when moved into task captures.
 
 ## Data, containers, and text reload
 
+### Updating a route without rebuilding it
+
+The [route codec](../tests/fixtures/json_codec/route.vro) has an affine `Route`: its label, listener and delivery action own data. Changing the listener's public `host` must preserve its privately validated `port`. The [client tests](../tests/fixtures/json_codec/rehost_test.vro) compare a full record literal with a [helper](../tests/fixtures/json_codec/rehost.vro) that takes the route, assigns the new host, and returns the route. Both produce the same wire bytes. The literal has to name and transfer the unchanged label and action. In a growth control, adding a private generation field to `Route` and moving construction into its module made the client literal incomplete. The consuming helper ran unchanged and preserved the generation.
+
+Keeping the original is a different operation. A caller can build a second endpoint from a new `Text` and the original's `u16` port through its constructor; it doesn't need to clone the old hostname. It cannot return a borrowed *route* as a second owner of the affine fields. For a caller that needs its route back on refusal, `try_rehost(mut route, host)` rejects an empty host before assigning. A consuming call instead transfers the route when its `take` argument is evaluated; a later argument cannot read the old hostname. Prepare any replacement that depends on the base first.
+
+[Rust functional update](https://doc.rust-lang.org/reference/expressions/struct-expr.html#functional-update-syntax) is not shorthand for mutating and returning the whole owner. In a Rust 1.100.1 control, `Route { name: new, ..old }` moved the affine action but left `old.name` readable; its destructor ran *after* the new route was dropped. Using `..old` on an endpoint from another module was rejected (E0451) because the omitted port was private. In a corresponding native Vero whole-owner update, assignment dropped the overridden field *before* the helper returned. It did not require construction privileges.
+
+A proposed `..take base` could abbreviate the consuming helper, but whole-owner transfer and moving only omitted fields leave different survivors. If `..base` meant copying the whole base and assigning, it would not work here: `Endpoint` owns a `Text`. Copying only the omitted fields would suffice for the data, but as a record constructor it would still need access to the private port. Neither spelling is part of Vero. Revisit update syntax for a caller that repeatedly builds new owners while retaining selected affine fields in the original; this route only needs ordinary assignment, transfer and construction.
+
 ### Persistent data and document reload
 
 #### Native reload/cache controls
