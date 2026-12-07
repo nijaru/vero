@@ -283,10 +283,7 @@ fn dependency_body_rechecks_only_dependency_and_rebuilds_native_output() {
     );
 }
 
-#[test]
-fn kv_server_reuses_linked_artifacts_and_invalidates_transitive_changes() {
-    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
-    let root = temp.path();
+fn copy_kv_server(root: &Path) {
     let specimen = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specimens/kv-server");
     for package in ["server", "storage", "checksum"] {
         let manifest = format!("{package}/vero.toml");
@@ -306,6 +303,13 @@ fn kv_server_reuses_linked_artifacts_and_invalidates_transitive_changes() {
             }
         }
     }
+}
+
+#[test]
+fn kv_server_reuses_linked_artifacts_and_invalidates_transitive_changes() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    copy_kv_server(root);
     let server = root.join("server");
     let execute = |path: &Path| Command::new(path).output().unwrap();
     let build = || success(vero(root, &["build", "--manifest", "server/vero.toml"]));
@@ -578,6 +582,9 @@ fn select(src: Str) -> Str from src {
         lib_summary(&before)["hash"]
     );
 }
+
+#[path = "incremental_lsp/edit_latency.rs"]
+mod edit_latency;
 
 fn column(line: &str, token: &str) -> usize {
     line[..line.find(token).unwrap()].encode_utf16().count()

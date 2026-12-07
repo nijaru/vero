@@ -90,15 +90,29 @@ impl Client {
     }
 
     pub fn request(&mut self, method: &str, params: Value) -> Value {
+        self.request_observing(method, params, |_| {})
+    }
+
+    pub fn request_observing(
+        &mut self,
+        method: &str,
+        params: Value,
+        mut notify: impl FnMut(&Value),
+    ) -> Value {
         self.next_id += 1;
         let id = self.next_id;
         self.send(json!({"method": method, "params": params, "id": id}));
-        let response = self.receive(|msg| msg["id"] == id);
+        let response = self.receive(|msg| {
+            if msg.get("method").is_some() {
+                notify(msg);
+            }
+            msg["id"] == id
+        });
         assert!(response.get("error").is_none(), "{response}");
         response["result"].clone()
     }
 
-    fn receive(&self, matches: impl Fn(&Value) -> bool) -> Value {
+    fn receive(&self, mut matches: impl FnMut(&Value) -> bool) -> Value {
         let deadline = Instant::now() + TIMEOUT;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());

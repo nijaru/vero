@@ -439,3 +439,36 @@ every implementation claim. Qualify failures and diagnostics independently
 of success cases. Use measurements for speed, latency, and allocation claims.
 The [comparison evidence](../comparisons/contracts.md) can supply controls
 for a slice. Prototype runs and external ports qualify their recorded routes.
+
+#### Editing a dependency
+
+The [stdio edit regression](../tests/incremental_lsp/edit_latency.rs) opens one
+file in each of the KV specimen's three packages. Its unsaved overlays extract
+a checksum helper and call it from a `Drop` body in the server. Making the
+helper's private callee sleep changes no written signature. The checksum and
+storage packages stay valid, but the editor must report the now-suspending
+call in the server. Undo clears that error. Go-to-definition must land on the
+helper's *current* line, not the line where it first appeared in the editor.
+
+Release `vero` at `eee696a`, 30 fresh servers per platform after one warmup.
+Times are median / p90 in milliseconds. Each edit runs from sending the
+full text to receiving hover for the new revision, including the diagnostic
+notifications in between. Open covers three opens and the first hover after
+initialization; definition is a separate round trip after repair.
+
+| Operation | macOS arm64, M3 Max | Linux x86-64 container, i9-13900KF |
+| --- | ---: | ---: |
+| Open three documents | 18.39 / 19.58 | 23.25 / 37.17 |
+| Insert a blank line | 10.43 / 11.46 | 11.12 / 15.77 |
+| Edit a private body, same effect | 10.22 / 11.26 | 11.15 / 23.33 |
+| Introduce suspension | 10.00 / 11.43 | 11.24 / 18.44 |
+| Undo the suspension | 9.40 / 10.21 | 10.92 / 20.23 |
+| Go to definition after repair | 0.085 / 0.107 | 0.141 / 0.262 |
+
+Reproduce with `cargo test --locked --release --test incremental_lsp measure_edit_latency -- --ignored --nocapture`.
+A separate trace of `check_package` showed three target checks per edit,
+including `storage`, which does not depend on `checksum`; the final definition
+query ran none. These numbers do not measure an editor UI or a large workspace.
+Keep the full check as the reference. If a larger workload shows slow edits,
+measure the cost of rechecking unrelated open targets first. Reusing a caller
+just because the dependency's written signature is unchanged would be wrong.
