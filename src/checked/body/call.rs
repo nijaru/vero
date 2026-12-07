@@ -601,6 +601,9 @@ impl Body<'_, '_> {
             }
         }
 
+        // Only receiver/interface bindings and written type arguments may fix
+        // a bare parameter to Span. Result and value inference come later.
+        let fixed = solved.clone();
         self.infer_box_constructor(&f, expected, &mut solved);
         let call_ret_template = f.call_type();
         if let Some(exp) = expected {
@@ -656,7 +659,7 @@ impl Body<'_, '_> {
             }
             let p = &f.params[index];
             if matches!(p.ty, Type::Callable(_)) {
-                checked.push(self.trait_argument(p, &arg.value, &mut solved)?);
+                checked.push(self.trait_argument(p, &arg.value, &fixed, &mut solved)?);
                 continue;
             }
             let mut hint = self.argument_hint(p, &solved, arg.value.span)?;
@@ -671,7 +674,13 @@ impl Body<'_, '_> {
                     len: Box::new(Type::const_integer(items.len() as i128)),
                 });
             }
-            let mut checked_arg = self.argument(&arg.value, index, p.intent, hint.as_ref())?;
+            let mut checked_arg = self.argument_with_span_view(
+                &arg.value,
+                index,
+                p.intent,
+                hint.as_ref(),
+                self.requests_read_span(&p.ty, &fixed),
+            )?;
             let norm_arg_ty = self.normalize(&checked_arg.value.ty);
             unify_arg_with_coercion(&p.ty, &norm_arg_ty, p.intent, &mut solved);
             // If hint was None (generic param) and array->span coercion applies now that we know p.ty:
@@ -850,10 +859,22 @@ impl Body<'_, '_> {
         Ok(())
     }
 
+    fn requests_read_span(&self, ty: &Type, fixed: &[Option<Type>]) -> bool {
+        match ty {
+            Type::Span(_) => true,
+            Type::Param(_) | Type::AssocProj { .. } => matches!(
+                partial_subst_and_norm(self.program(), &self.env.generics, ty, fixed),
+                Some(Type::Span(_))
+            ),
+            _ => false,
+        }
+    }
+
     pub(super) fn trait_argument(
         &mut self,
         param: &CheckedParam,
         source: &ast::Expr,
+        fixed: &[Option<Type>],
         solved: &mut [Option<Type>],
     ) -> Result<CheckedArgument> {
         // A projecting callback can infer its result type once the visit's
@@ -914,7 +935,13 @@ impl Body<'_, '_> {
             return self.callback_argument(value, param.local.0, param.intent);
         }
         let hint = self.argument_hint(param, solved, source.span)?;
-        let checked = self.argument(source, param.local.0, param.intent, hint.as_ref())?;
+        let checked = self.argument_with_span_view(
+            source,
+            param.local.0,
+            param.intent,
+            hint.as_ref(),
+            self.requests_read_span(&param.ty, fixed),
+        )?;
         let actual = self.normalize(&checked.value.ty);
         unify_arg_with_coercion(&param.ty, &actual, param.intent, solved);
         Ok(checked)
@@ -1001,6 +1028,25 @@ impl Body<'_, '_> {
         intent: ParamIntent,
         expected: Option<&Type>,
     ) -> Result<CheckedArgument> {
+        self.argument_with_span_view(
+            source,
+            parameter,
+            intent,
+            expected,
+            matches!(expected, Some(Type::Span(_))),
+        )
+    }
+
+    // Generic callers opt in from the parameter template, not the hint: an
+    // expected result can solve a bare T to Span, but cannot select this view.
+    fn argument_with_span_view(
+        &mut self,
+        source: &ast::Expr,
+        parameter: usize,
+        intent: ParamIntent,
+        expected: Option<&Type>,
+        read_span: bool,
+    ) -> Result<CheckedArgument> {
         let (source, written) = argument_intent(source);
         if (intent == ParamIntent::Mut && written != Some(ParamIntent::Mut))
             || written.is_some_and(|written| written != intent)
@@ -1049,8 +1095,21 @@ impl Body<'_, '_> {
             expected
         };
         let mut value = self.expr_with_access(source, hint, intent == ParamIntent::Mut)?;
-        if intent == ParamIntent::Read && matches!(expected, Some(Type::Span(_))) {
+        if intent == ParamIntent::Read && (read_span || matches!(expected, Some(Type::Span(_)))) {
             Self::share_column(&mut value);
+        }
+        if read_span
+            && intent == ParamIntent::Read
+            && let Type::MutSpan(elem) = &value.ty
+            && expected.is_none_or(
+                |ty| matches!(ty, Type::Span(want) if self.normalize(elem) == self.normalize(want)),
+            )
+        {
+            // Give the reborrow its own node, just like an explicit .as_span().
+            let span = value.span;
+            let elem = elem.clone();
+            let (ty, kind) = Self::read_span_call(value, elem);
+            value = self.node(span, ty, kind);
         }
         if matches!(expected, Some(Type::Callable(_))) {
             self.expect(source.span, &value.ty, expected)?;

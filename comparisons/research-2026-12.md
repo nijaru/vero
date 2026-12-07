@@ -25,6 +25,30 @@ mojo build comparisons/mojo/controls/forward_origins.mojo -o "$tmp/pick" && "$tm
 rm -rf "$tmp"
 ```
 
+### Follow-up: one binary page, two access modes
+
+The subsequent [Vero page test](../tests/span_reborrow.rs) separates validation
+from the authority to edit. A single shared validator computes an end offset;
+the two public projections return `Span` and `MutSpan`, respectively. The
+caller can edit after its last read without a new lexical block. A forwarded
+shared result keeps both possible backings protected without gaining write
+permission. The conversion removes an explicit `.as_span()` at a known
+read parameter, not the two projection signatures. The cost is a loan less
+visible at the call site; the parameter type still tells the caller exactly
+what access is granted.
+
+In the [matched Mojo control](mojo/controls/page_projection.mojo), one
+`payload[o: Origin]` returns `Span[UInt8, o]`. Mojo 1.2.0 compiled and
+ran both modes (`65 67`: the initial byte, then the edited byte). Writing
+through the same result inside `inspect`, whose input is read-only, failed
+to compile. That is a real advantage over two Vero entry points. In this
+parser, however, the mode-specific code is one slice per entry point;
+parsing, refusal and offset computation are shared. A new mode parameter
+would also need rules for generic bounds, callable signatures and which
+operations a body may use *before* specialization. Keep that cost off every
+interface until a second caller needs to share more than construction of
+the final view.
+
 ## Ownership, representation and checking generics once
 
 - **Move, OOPSLA 2026:** [Tracking Borrows with Regular Expressions](https://2026.splashcon.org/details/oopsla-2026/147/Tracking-Borrows-with-Regular-Expressions) represents access paths as regular languages. Derivatives describe reborrows, star summarizes chains, and emptiness decides overlap. The authors report use in Sui's bytecode verifier and a mechanized model. Move restricts where references can live. Before borrowing the algorithm, try a branch that rejoins two field projections and a loop that repeatedly reborrows one; retain a negative case for an overlapping write. A proof about Move does not cover Vero's stored dependent views.

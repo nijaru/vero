@@ -265,6 +265,7 @@ impl Body<'_, '_> {
         if tm.params.len() != args.len() {
             return Err(invalid(span, "incorrect number of arguments"));
         }
+        let fixed = solved.clone();
         // Ch 1: Qualified call treats ALL parameters (including `self`) as written arguments!
         let mut checked = Vec::with_capacity(args.len());
         let mut used = BTreeSet::new();
@@ -282,7 +283,12 @@ impl Body<'_, '_> {
             if !used.insert(index) {
                 return Err(invalid(arg.value.span, "parameter supplied twice"));
             }
-            checked.push(self.trait_argument(&tm.params[index], &arg.value, &mut solved)?);
+            checked.push(self.trait_argument(
+                &tm.params[index],
+                &arg.value,
+                &fixed,
+                &mut solved,
+            )?);
         }
         let call_ret_template = match &tm.result_header_err {
             Some(err) => Type::result(tm.return_ty.clone(), err.clone()),
@@ -503,6 +509,7 @@ impl Body<'_, '_> {
                 Acquisition::Move
             }
         };
+        let fixed = solved.clone();
         if tm.params.len() != args.len() + 1 {
             return Err(invalid(span, "incorrect number of arguments"));
         }
@@ -539,7 +546,12 @@ impl Body<'_, '_> {
             if !used.insert(index) {
                 return Err(invalid(arg.value.span, "parameter supplied twice"));
             }
-            checked.push(self.trait_argument(&tm.params[index], &arg.value, &mut solved)?);
+            checked.push(self.trait_argument(
+                &tm.params[index],
+                &arg.value,
+                &fixed,
+                &mut solved,
+            )?);
         }
         let call_ret_template = match &tm.result_header_err {
             Some(err) => Type::result(tm.return_ty.clone(), err.clone()),

@@ -1,0 +1,176 @@
+//! Reading a writable page through another module never grants a mutable result.
+
+use std::fs;
+use std::process::Command;
+use vero::util::TempDir;
+
+const PAGE: &str = r#"
+pub enum PageError { WrongSize, BadTag, ShortPayload }
+
+fn payload_end(page: Span[u8]) -> int ! PageError {
+    if page.len() != 8 { fail .WrongSize }
+    if page[0] != b'P' { fail .BadTag }
+    let end = 3 + int.from(page.read_u16_be(1))
+    if end > page.len() { fail .ShortPayload }
+    end
+}
+
+pub fn payload(page: Span[u8]) -> Span[u8] ! PageError from page {
+    let end = payload_end(page)?
+    page.slice(3..end)
+}
+
+pub fn payload_mut(mut page: MutSpan[u8]) -> MutSpan[u8] ! PageError from page {
+    let end = payload_end(page)?
+    page.slice(3..end)
+}
+
+pub fn selected[T](first: bool, a: Span[T], b: Span[T]) -> Span[T] from (a, b) {
+    if first { return a }
+    b
+}
+"#;
+
+const MAIN: &str = r#"import .page.{payload, payload_mut, selected}
+fn length(bytes: Span[u8]) -> int { bytes.len() }
+fn counted(mut bytes: MutSpan[u8], mut calls: int) -> MutSpan[u8] from bytes {
+    calls += 1
+    bytes.slice(0..)
+}
+fn main() {
+    var page: Array[u8, 8] = [b'P', 0, 2, b'A', b'B', 0, 0, 0]
+    var bytes = page.span_mut()
+    let body = payload(bytes) catch _ => { assert(false); return }
+    assert(body.len() == 2 and body[1] == b'B')
+    var edit = payload_mut(mut bytes) catch _ => { assert(false); return }
+    edit[0] = b'C'
+    let chosen = selected(true, bytes, b"fallback")
+    assert(chosen[3] == b'C')
+    var calls = 0
+    let f: fn(Span[u8]) -> int = length
+    assert(f(counted(mut bytes, mut calls)) == 8 and calls == 1)
+    var (lo, hi) = bytes.split_at(4)
+    let kept = selected(true, lo, lo)
+    hi[0] = 88
+    assert(kept[3] == b'C' and hi[0] == 88)
+    bytes[2] = 6
+    let Err(.ShortPayload) = payload_mut(mut bytes) else { assert(false); return }
+    assert(page[3] == b'C')
+}
+"#;
+
+#[test]
+fn inferred_column_and_dispatch_paths_share_the_selected_span() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let src = tmp.path().join("dispatch.vro");
+    fs::write(&src, r#"struct Row { x: int }
+struct Counter {}
+trait Measure[Input] { fn size(self, input: Input) -> int }
+impl Measure[Span[int]] for Counter { fn size(self, input: Span[int]) -> int { input.len() } }
+fn direct[R: Measure[Span[int]]](r: R, xs: MutSpan[int]) -> int { r.size(xs) }
+fn qualified[R: Measure[Span[int]]](r: R, xs: MutSpan[int]) -> int { Measure[Span[int]].size(r, xs) }
+fn erased(r: dyn Measure[Span[int]], xs: MutSpan[int]) -> int { r.size(xs) }
+fn both[T](a: Span[T], b: Span[T]) -> int { a.len() + b.len() }
+fn columns(mut rows: MutTableSpan[Row]) -> int { both(rows.x, rows.x) }
+fn copy_count[T: Copy](x: T) -> int { 1 }
+fn main() {
+    var vals: Array[int, 3] = [1, 2, 3]
+    var xs = vals.span_mut()
+    let r = Counter {}
+    assert(direct(r, xs) == 3 and erased(r, xs) == 3 and qualified(r, xs) == 3)
+    assert(copy_count[Span[int]](xs) == 1)
+    var rows = Table[Row].new()
+    rows.push(Row { x: 5 })
+    var grid = rows.span_mut()
+    assert(columns(mut grid) == 2)
+}
+"#).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .args(["run"])
+        .arg(src)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn page_projections_share_validation_not_write_access() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    fs::create_dir_all(root.join("src/page")).unwrap();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname='page-probe'\nentry='src'\n",
+    )
+    .unwrap();
+    fs::write(root.join("src/page/lib.vro"), PAGE).unwrap();
+    let main = root.join("src/main.vro");
+    fs::write(&main, MAIN).unwrap();
+    let vero = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(root)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let out = vero(&["run"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let reject = |source: String, code: &str, at: &str| {
+        fs::write(&main, &source).unwrap();
+        let out = vero(&["check", "--message-format", "json"]);
+        assert!(!out.status.success(), "accepted: {source}");
+        let diag: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diag["code"], code, "{diag}");
+        let line = source.lines().position(|s| s.contains(at)).unwrap() + 1;
+        assert_eq!(diag["primary"]["line"], line, "{diag}");
+    };
+    reject(
+        MAIN.replace(
+            "    assert(body.len()",
+            "    bytes[0] = 0\n    assert(body.len()",
+        ),
+        "V1004",
+        "bytes[0] = 0",
+    );
+    reject(
+        MAIN.replace(
+            "    assert(chosen[3]",
+            "    page[0] = 0\n    assert(chosen[3]",
+        ),
+        "V1004",
+        "page[0] = 0",
+    );
+    reject("import .page.selected\nfn bad(mut a: MutSpan[u8], b: Span[u8]) -> Span[u8] from a {\n    selected(true, a, b)\n}\nfn main() {}\n".into(), "V1005", "selected(true");
+    reject(
+        MAIN.replace("let chosen =", "var chosen =").replace(
+            "    assert(chosen[3]",
+            "    chosen[0] = 0\n    assert(chosen[3]",
+        ),
+        "V1003",
+        "chosen[0] = 0",
+    );
+    for (statement, code) in [
+        ("let v: Span[u8] = m", "V1010"),
+        ("let v: Span[u8] = echo(m)", "V1010"),
+        ("consume(take m)", "V1010"),
+        ("length(mut m)", "V1003"),
+    ] {
+        reject(
+            format!(
+                "fn echo[T: Copy](x: T) -> T {{ x }}\nfn consume(take x: Span[u8]) {{}}\nfn length(x: Span[u8]) -> int {{ x.len() }}\nfn main() {{\n    var a: Array[u8, 2] = [0; 2]\n    var m = a.span_mut()\n    {statement}\n}}"
+            ),
+            code,
+            statement,
+        );
+    }
+    reject("import .page.payload\nfn bad(fallback: Span[u8]) -> Span[u8] from fallback {\n    var local: Array[u8, 8] = [0; 8]\n    let m = local.span_mut()\n    payload(m) catch _ => fallback\n}\nfn main() {}\n".into(), "V1005", "payload(m)");
+}

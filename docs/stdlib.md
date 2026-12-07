@@ -163,8 +163,9 @@ with `mut` for exclusive access. Both forms preserve the backing
 dependency and allocate no storage.
 
 `MutSpan[T].as_span(self) -> Span[T] from self` lends a shared view
-of the same range in constant time. The loan excludes overlapping writes
-while live. `Span[T]` and `MutSpan[T]` also provide `len(self) -> int` and
+of the same range in constant time. Passing a mutable span directly to a
+read `Span[T]` parameter makes that same shared reborrow. In either form
+the loan excludes overlapping writes until the shared view's last use. `Span[T]` and `MutSpan[T]` also provide `len(self) -> int` and
 `is_empty(self) -> bool`, plus `contains(self, target: T) -> bool` when
 `T: Equal` (linear scan, short-circuiting on the first match, zero
 allocation). `Array[T, N]` and `List[T]` expose the same `contains`

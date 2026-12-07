@@ -88,7 +88,7 @@ refactor that makes the trade-off observable.
 
 | Evaluation | Discriminating case |
 |---|---|
-| Parametric mutability | Factor shared and exclusive projections through one helper. Check whether inferring a mode preserves a readable public footprint, dependency, and dispatch contract. |
+| Parametric mutability | The [page projection test](../tests/span_reborrow.rs) shares one header validator between read and in-place edit paths. Keep the two result types explicit; the remaining duplication is the slice, not validation. Reopen a mode parameter for a caller whose *projection logic itself* must be shared, with mixed-origin and check-once generic controls. |
 | Overloads | Try a set of same-name library operations with overlapping conversions and contextual results. Test whether adding a candidate can change a previously resolved call across a module boundary. |
 | Rich format specs | Render a padded, aligned field to a fallible sink. Compare compact format syntax and explicit adapters for rendering order, temporary storage, and partial acceptance. |
 | Bounded-stack tail calls | Refactor a recursive scanner whose final call crosses `defer` and ownership transfer. Establish the conditions under which a portable bounded-stack promise could hold. |

@@ -89,7 +89,10 @@ replacement, and vectorization.
 
 At a read parameter whose type is independently known to be `Span[T]`,
 an argument of type `Array[T, N]` or `List[T]` supplies the same view
-as `arg.span()`. At a `mut` parameter independently known to have type
+as `arg.span()`. Passing a `MutSpan[T]` to a read `Span[T]` parameter
+instead reborrows its elements as if the caller wrote `arg.as_span()`.
+Neither operation transfers the owner or the mutable descriptor. At a
+`mut` parameter independently known to have type
 `MutSpan[T]`, `mut arg` borrows a writable array or list exclusively,
 as if the caller formed a local descriptor with `arg.span_mut()` and
 passed that descriptor with `mut`. Reassigning the descriptor changes
@@ -104,6 +107,16 @@ has no cost beyond forming the explicit span. It allocates and copies no
 elements. The view carries the exact backing dependency of the explicit
 view, including through a dependent return. The ordinary lifetime rules
 still apply to temporary sources.
+
+For a mutable-to-shared reborrow it is the **parameter**, not a later use
+of the result, that requests the shared span. A signature can fix the target
+through the receiver's interface or explicit type arguments. An unconstrained
+`T` does not request a shared view of a `MutSpan`; inferring `Span` from
+an expected result is not enough either. Assignment, `take` and return do
+not apply this conversion. There is no reverse conversion. A result declared
+`Span[T] from (a, b)` protects both possible backings but grants no write
+access, even if both arguments are writable. `from` describes backing,
+not permission.
 
 ### Read text views
 

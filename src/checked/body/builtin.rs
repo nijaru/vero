@@ -105,6 +105,20 @@ impl Body<'_, '_> {
         ))
     }
 
+    pub(super) fn read_span_call(base: CheckedExpr, elem: Box<Type>) -> (Type, C) {
+        (
+            Type::Span(elem),
+            C::Call(
+                CallTarget::Builtin(BuiltinOp::Span),
+                vec![CheckedArgument {
+                    parameter: 0,
+                    acquisition: Acquisition::Span,
+                    value: base,
+                }],
+            ),
+        )
+    }
+
     pub(super) fn try_builtin_method(
         &mut self,
         base: &CheckedExpr,
@@ -186,25 +200,22 @@ impl Body<'_, '_> {
                     Some(elem),
                 )
             }
-            "span"
-                if matches!(
-                    base.ty,
-                    Type::Array { .. } | Type::Span(_) | Type::MutSpan(_) | Type::List(_)
-                ) =>
+            "span" | "as_span"
+                if matches!(base.ty, Type::MutSpan(_))
+                    || (name == "span"
+                        && matches!(
+                            base.ty,
+                            Type::Array { .. } | Type::Span(_) | Type::List(_)
+                        )) =>
             {
-                (
-                    BuiltinOp::Span,
-                    Type::Span(Box::new(elem.unwrap().clone())),
-                    Acquisition::Span,
-                    None,
-                )
+                if !args.is_empty() {
+                    return Err(invalid(span, "incorrect method arity"));
+                }
+                return Ok(Some(Self::read_span_call(
+                    base.clone(),
+                    Box::new(elem.unwrap().clone()),
+                )));
             }
-            "as_span" if matches!(base.ty, Type::MutSpan(_)) => (
-                BuiltinOp::Span,
-                Type::Span(Box::new(elem.unwrap().clone())),
-                Acquisition::Span,
-                None,
-            ),
             "span_mut"
                 if matches!(
                     base.ty,
