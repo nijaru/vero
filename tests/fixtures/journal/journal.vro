@@ -1,0 +1,84 @@
+import std.fs
+import std.io.{Write, IoError}
+import std.json.{JsonError, parse, quote}
+
+@derive(Debug)
+pub enum Error {
+    @from File(IoError),
+    @from Alloc(AllocationError),
+    BadRecord(int),
+    Tail(int),
+    Full,
+    Usage,
+}
+
+struct Scan {
+    end: int,
+    count: int
+}
+
+fn record_error(at: int, err: JsonError) -> Error {
+    match err {
+        .Allocation(reason) => .Alloc(reason),
+        _ => .BadRecord(at),
+    }
+}
+
+# Bytes following the last LF are not a record, even if they parse as JSON.
+fn scan(data: Span[u8], emit: bool) -> Scan ! Error {
+    var start = 0
+    var count = 0
+    for i in 0..data.len() {
+        if data[i] == b'\n' {
+            let line = Str.try_from_bytes(data.slice(start..i)) catch _ => fail .BadRecord(start)
+            let doc = parse(line, max_depth: 0, max_nodes: 1) catch e => fail record_error(start, e)
+            let value = doc.root()
+            if value.kind() != .String {
+                fail .BadRecord(start)
+            }
+            if emit {
+                let message = (value.decode_string() catch e => fail record_error(start, e)) ?? fail .BadRecord(start)
+                try_print(message.len(), ":", message, sep: "")?
+            }
+            count += 1
+            start = i + 1
+        }
+    }
+    Scan { end: start, count: count }
+}
+
+pub fn replay(path: Str, limit: int) -> ! Error {
+    let bytes = fs.read_bytes(path, max_bytes: limit)?
+    let result = scan(bytes.span(), true)?
+    try_print("records:", result.count)?
+    if result.end < bytes.len() {
+        try_print("tail:", result.end)?
+    }
+}
+
+pub fn repair(path: Str, limit: int) -> ! Error {
+    let bytes = fs.read_bytes(path, max_bytes: limit)?
+    let result = scan(bytes.span(), false)?
+    if result.end < bytes.len() {
+        fs.write_bytes_atomic(path, bytes.span().slice(0..result.end))?
+    }
+}
+
+pub fn append(path: Str, message: Str, limit: int) -> ! Error {
+    let record = quote(message)?
+    if record.len() >= limit {
+        fail .Full
+    }
+    var log = fs.File.open_append(path)?
+    let bytes = fs.read_bytes(path, max_bytes: limit)?
+    let result = scan(bytes.span(), false)?
+    if result.end != bytes.len() {
+        fail .Tail(result.end)
+    }
+    if bytes.len() >= limit - record.len() {
+        fail .Full
+    }
+    log.write_all(record.bytes())?
+    log.write_all(b"\n")?
+    log.close()?
+}

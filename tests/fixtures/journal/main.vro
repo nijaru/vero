@@ -1,0 +1,24 @@
+import .journal.{Error, append, repair, replay}
+import std.env.args
+import std.fs
+
+fn main() -> ! Error {
+    let limit = 65536
+    let path = "journal.jsonl"
+    let argv = args()
+    if argv.len() == 0 {
+        replay(path, limit)?;
+        return
+    }
+    if argv.len() != 1 {
+        fail .Usage
+    }
+    let mode = (argv.get(0) catch _ => fail .Usage) ?? fail .Usage
+    if mode == "repair" {
+        repair(path, limit)?
+    } else if mode == "append" {
+        append(path, fs.read("message", max_bytes: limit)?, limit)?
+    } else {
+        fail .Usage
+    }
+}

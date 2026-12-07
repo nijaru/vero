@@ -60,11 +60,18 @@ or cleanup order leaves a real ambiguity.
    the summary already needed `std.json`. Keep archive reachability tied to
    checked exports. Revisit loading when the measured cost merits a change.
 
-The [JSON Lines journal](../tests/append_journal.rs) exercises write-only
-`File.open_append` across process invocations. Appending preserves prior
-bytes; it does not establish atomic records or crash durability. Keep
-explicit storage sync, broader editor and hardware qualification, and new
-language mechanisms separate until a workload or target justifies them.
+The [single-writer journal](../tests/fixtures/journal/journal.vro) treats LF
+as the commit marker for a JSON string. Replay reports the byte offset of an
+unfinished tail, even if the tail is valid JSON. Append refuses that tail;
+explicit repair uses `fs.write_bytes_atomic` to replace the file with the exact
+committed prefix. A malformed **terminated** record blocks both operations.
+The [native test](../tests/append_journal.rs) cuts the wire bytes at every
+position in two records, repairs, and appends from a new process.
+
+This caller keeps one snapshot of at most 64 KiB and scans it on each open.
+It owns a regular file at a stable path; it does not coordinate other writers
+or preserve inode identity on repair. LF is a framing rule, not a storage
+barrier. Explicit storage sync and power-loss recovery remain unqualified.
 
 ## Open design evaluations
 
