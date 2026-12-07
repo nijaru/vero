@@ -42,6 +42,57 @@ fn file_io_and_cleanup() {
     assert_eq!(fs::read(root.join("output.txt")).unwrap(), b"abc");
 }
 
+#[test]
+fn independent_append_handles_follow_eof_and_preserve_accepted_bytes() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let log = root.join("log");
+    fs::write(&log, b"\xff\x00").unwrap();
+    fs::hard_link(&log, root.join("alias")).unwrap();
+    fs::write(
+        root.join("append.vro"),
+        r#"
+import std.fs.File
+import std.io.{IoError, Output}
+fn main() -> ! IoError {
+    let Err(.InvalidPath) = File.open_append("") else { assert(false); return }
+    let Err(.InvalidPath) = File.open_append("log\0suffix") else { assert(false); return }
+    let Err(.Open) = File.open_append(".") else { assert(false); return }
+    var a = File.open_append("log")?
+    var b = File.open_append(path: "alias")?
+    a.write_all(b"A")?
+    b.write_all(b"B")?
+    a.write_all(b"C")?
+    a.flush()?
+    var buf: Array[u8, 1] = [0]
+    let Err(.Read) = a.read_into(mut buf) else { assert(false); return }
+    a.close()?
+    let Err(.Write) = a.write_all(b"D") else { assert(false); return }
+    let large: Array[u8, 4096] = [b'x'; 4096]
+    let Err(.Write) = b.write_all(large.span()) else { assert(false); return }
+    b.close()?
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["build", "append.vro", "-o", "append"]));
+    // A POSIX regular-file write fills the remaining space below RLIMIT_FSIZE;
+    // the next write fails. Ignore SIGXFSZ only in this child so Vero sees the error.
+    success(
+        Command::new("/bin/sh")
+            .current_dir(root)
+            .args(["-c", "trap '' XFSZ; ulimit -f 1 || exit; exec ./append"])
+            .output()
+            .unwrap(),
+    );
+    let bytes = fs::read(&log).unwrap();
+    let suffix = bytes
+        .strip_prefix(b"\xff\x00ABC")
+        .expect("append overwrote earlier bytes");
+    assert!(!suffix.is_empty() && suffix.len() < 4096 && suffix.iter().all(|b| *b == b'x'));
+    assert_eq!(bytes, fs::read(root.join("alias")).unwrap());
+}
+
 const FILES: &str = r#"
 fn flush_output[S: Output](mut sink: S) -> ! S.Error {
     sink.flush()?

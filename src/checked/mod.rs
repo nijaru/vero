@@ -874,10 +874,18 @@ pub enum IoErrorTag {
     Timeout,
 }
 
+/// Mode argument of the native __vero_file_open ABI.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(i32)]
+pub enum FileOpenMode {
+    Read = 0,
+    Truncate = 1,
+    Append = 2,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IoOp {
-    Open,
-    Create,
+    Open(FileOpenMode),
     Read,
     Write,
     Flush,

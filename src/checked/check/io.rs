@@ -204,10 +204,14 @@ impl Checker<'_> {
         });
         let opaque_lines = Type::Opaque(opaque, vec![]);
 
-        for (name, op) in [("open", IoOp::Open), ("create", IoOp::Create)] {
+        for (name, mode) in [
+            ("open", FileOpenMode::Read),
+            ("create", FileOpenMode::Truncate),
+            ("open_append", FileOpenMode::Append),
+        ] {
             self.io_primitive(
                 name,
-                op,
+                IoOp::Open(mode),
                 Some(File),
                 &[("path", Read, Type::Str)],
                 File,

@@ -479,7 +479,7 @@ mod file_io {
     unsafe extern "C" fn __vero_file_open(
         path: *const u8,
         len: usize,
-        create: i32,
+        mode: i32,
         out: &mut i64,
     ) -> i32 {
         if len == 0 {
@@ -490,17 +490,19 @@ mod file_io {
             return 2;
         }
         let path = OsStr::from_bytes(bytes);
-        let file = retry(|| {
-            if create == 0 {
-                File::open(path)
-            } else {
-                File::create(path)
-            }
-        });
+        let mut options = File::options();
+        // FileOpenMode ABI. Append is a descriptor flag, not an initial seek.
+        match mode {
+            0 => options.read(true),
+            1 => options.write(true).create(true).truncate(true),
+            2 => options.append(true).create(true),
+            _ => return 1,
+        };
+        let file = retry(|| options.open(path));
         match file {
             Ok(file) => {
                 let encoded = i64::from(file.into_raw_fd()) + 1;
-                *out = if create == 0 { encoded } else { -encoded };
+                *out = if mode == 0 { encoded } else { -encoded };
                 0
             }
             Err(_) => 1,

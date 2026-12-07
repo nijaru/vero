@@ -48,12 +48,12 @@ impl<'p> Function<'_, 'p> {
             }
             // Like print, standard streams write straight to the descriptor.
             IoOp::StandardFlush => Some(self.sum(ty, VariantId::Ok, &[])),
-            IoOp::Open | IoOp::Create => {
+            IoOp::Open(mode) => {
                 let path = self.expr(receiver())?;
                 let (ptr, len) = self.view_parts(&path);
-                let create = self.int("i32", i32::from(op == IoOp::Create));
+                let mode = self.int("i32", mode as i32);
                 let out = self.io_slot("i64");
-                let status = self.call("__vero_file_open", &[ptr, len, create, out.clone()], "i32");
+                let status = self.call("__vero_file_open", &[ptr, len, mode, out.clone()], "i32");
                 self.io_result(ty, &status, IoErrorTag::Open, |this| {
                     Some(this.load(&out, "i64"))
                 })

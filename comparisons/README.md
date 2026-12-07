@@ -143,6 +143,10 @@ also default to text, but Vero fixes the encoding to UTF-8 and preserves line
 endings on whole-file reads. [Rust's `fs::read`](https://doc.rust-lang.org/1.96.0/std/fs/fn.read.html)
 and [Go's `os.ReadFile`](https://pkg.go.dev/os@go1.26.0#ReadFile) return bytes.
 
+For an append-only journal, Vero's `File.open_append` corresponds to Rust's
+[`OpenOptions::append(true)`](https://doc.rust-lang.org/1.96.0/std/fs/struct.OpenOptions.html#method.append)
+with `create(true)`. Neither API turns a multi-write record into an atomic unit.
+
 The [hosted tests](../tests/stdlib_modules.rs) exercise a command that exceeds
 its combined capture cap and a listing that runs over its entry limit.
 Like Rust's `ReadDir`, Vero's `std.fs.entries` advances a directory cursor

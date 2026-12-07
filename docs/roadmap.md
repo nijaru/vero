@@ -60,9 +60,11 @@ or cleanup order leaves a real ambiguity.
    the summary already needed `std.json`. Keep archive reachability tied to
    checked exports. Revisit loading when the measured cost merits a change.
 
-Append and crash durability, broader editor and hardware qualification, and
-new language mechanisms can proceed when a workload or available target
-justifies them. Keep their qualification separate from the library work.
+The [JSON Lines journal](../tests/append_journal.rs) exercises write-only
+`File.open_append` across process invocations. Appending preserves prior
+bytes; it does not establish atomic records or crash durability. Keep
+explicit storage sync, broader editor and hardware qualification, and new
+language mechanisms separate until a workload or target justifies them.
 
 ## Open design evaluations
 

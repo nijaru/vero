@@ -1024,6 +1024,7 @@ writer when buffering is required.
 ```vero
 fn open(path: Str) -> File ! IoError
 fn create(path: Str) -> File ! IoError
+fn open_append(path: Str) -> File ! IoError
 fn read_into(mut self, mut buffer: MutSpan[u8]) -> int ! IoError
 fn lines(mut self, max_bytes: int = 67108864) -> opaque EachStream[Str, IoError] from self
 fn close(mut self) -> void ! IoError
@@ -1044,8 +1045,18 @@ remainder untouched. A zero count on a nonempty offer means EOF.
 An empty offer performs no I/O.
 
 `File.create` opens a write-mode file, creating it if absent and truncating
-it if present. Reads and writes that require a different mode report
-`IoError`. `File` has no Vero write buffer. Its `flush` on a writable file
+it if present. `File.open_append` also opens for writing and creates the
+file if absent, but never truncates it. On a regular file it requests OS
+append mode: each underlying write starts at the then-current end, not at
+an offset saved when the handle opened. `write_all` can issue more than
+one write. Other writers can interleave, and a failure can leave an accepted
+prefix. This is not an atomic record or a crash-durability guarantee.
+Use `File.open` separately to read back the file.
+
+Empty paths and paths containing NUL return `IoError.InvalidPath`;
+other open failures return `IoError.Open`. Reads and writes that require
+a different mode report `IoError.Read` and `IoError.Write`, respectively.
+`File` has no Vero write buffer. Its `flush` on a writable file
 reaches the same OS acceptance boundary as a successful `write_all`.
 Durability requires a separate operation.
 
