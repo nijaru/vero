@@ -1,0 +1,27 @@
+pub struct Ledger {
+    pub balance: int
+}
+
+impl Drop for Ledger {
+    fn drop(mut self) {
+        print("drop:", self.balance, sep: "", end: " ")
+    }
+}
+
+pub fn apply_logged(mut ledger: Ledger, byte: u8, at: int) -> ! int {
+    defer print(at, end: " ")
+    apply(mut ledger, byte, at)?
+}
+
+# One byte is one deposit or withdrawal; refuse an unknown entry at its byte offset.
+pub fn apply(mut ledger: Ledger, byte: u8, at: int) -> ! int {
+    match byte {
+        b'+' => {
+            ledger.balance += 1
+        },
+        b'-' => {
+            ledger.balance -= 1
+        },
+        _ => fail at,
+    }
+}

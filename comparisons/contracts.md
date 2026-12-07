@@ -210,6 +210,14 @@ boundaries for view validity. [Swift typed throws](https://github.com/swiftlang/
 [Zig port](zig/README.md), [Go defer](https://go.dev/ref/spec#Defer_statements),
 [C++ port](cpp/README.md)
 
+### A scanner's final call and its caller's cleanup
+
+The [scanner](../tests/fixtures/scan_cleanup/main.vro) transfers its ledger into each recursive call and logs the current byte offset with `defer`. For `++-`, it logs `2 1 0` before returning the ledger with balance 1. For `++?`, the refusing call logs `2` and drops the ledger with balance 2; only then do its callers log `1 0`. Turning that call into a jump and running cleanup before the jump would change both traces. Moving the log into the per-entry helper *intentionally* changes the contract: now recursive and iterative callers both log `0 1 2`, on success and refusal. The [native control](../tests/drop.rs) also checks that a caller's defer cannot read the transferred ledger on return.
+
+A checked tail transfer can give mutually recursive functions bounded call depth without a dispatch loop, but it is a different contract from a return. As a control, Clang 23.1.7 at `-O0` emitted an LLVM `musttail` call for `[[clang::musttail]] return step(n);` between two `int(int)` functions. Adding a local with a nontrivial destructor made the same statement ill-formed. [Clang `musttail`](https://clang.llvm.org/docs/AttributeReference.html#musttail)
+
+[Vero guarantees iteration, not tail-call elimination](../docs/spec/04-control-and-errors.md#recursion-and-stack-bounds). A state machine can keep its next state in a loop instead of depending on an ABI or moving cleanup across a call. The iterative scanner checked a final balance of 65,536 for that many deposits on macOS arm64 and Linux x86-64 with a 512 KiB soft stack limit. That exercises the loop, not a stack bound for arbitrary callees or recursive code.
+
 ### Writer progress invariants and native schedules
 
 The strongest repeated result is exact write accounting. For a fixed message

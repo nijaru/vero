@@ -1,0 +1,48 @@
+import .ledger.{Ledger, apply, apply_logged}
+
+fn recursive(input: Span[u8], at: int, take ledger: Ledger) -> Ledger ! int {
+    if at == input.len() {
+        return take ledger
+    }
+    defer print(at, end: " ")
+    apply(mut ledger, input[at], at)?
+    recursive(input, at + 1, take ledger)?
+}
+
+fn per_entry(input: Span[u8], at: int, take ledger: Ledger) -> Ledger ! int {
+    if at == input.len() {
+        return take ledger
+    }
+    apply_logged(mut ledger, input[at], at)?
+    per_entry(input, at + 1, take ledger)?
+}
+
+fn iterative(input: Span[u8], take ledger: Ledger) -> Ledger ! int {
+    var at = 0
+    while at < input.len() {
+        apply_logged(mut ledger, input[at], at)?
+        at += 1
+    }
+    take ledger
+}
+
+fn report(take result: Result[Ledger, int]) {
+    match take result {
+        Ok(ledger) => {
+            print("ok:", ledger.balance, sep: "", end: " ")
+        },
+        Err(at) => {
+            print("bad:", at, sep: "", end: " ")
+        },
+    }
+    print("")
+}
+
+fn main() {
+    report(recursive("++-".bytes(), 0, Ledger { balance: 0 }))
+    report(per_entry("++-".bytes(), 0, Ledger { balance: 0 }))
+    report(iterative("++-".bytes(), Ledger { balance: 0 }))
+    report(recursive("++?".bytes(), 0, Ledger { balance: 0 }))
+    report(per_entry("++?".bytes(), 0, Ledger { balance: 0 }))
+    report(iterative("++?".bytes(), Ledger { balance: 0 }))
+}

@@ -126,6 +126,20 @@ for line in mut file.lines() {
 } catch e => fail .File(e)
 ```
 
+### Recursion and stack bounds
+
+A call in return position is an ordinary call, including a call to the
+same function. Vero has no required-tail-call form and does not promise
+frame reuse. A backend may eliminate a frame only if it preserves argument
+acquisition, live backing storage, the outgoing result and all crossed
+cleanup. In particular, `return step(...)` does not run the caller's
+`defer` before `step` or drop its remaining owners early.
+
+Use `loop` or `while` when repetition must not accumulate call frames:
+control returns to the loop head after iteration cleanup. The bound is on
+loop control, not on calls made by the body or condition, storage the
+program retains, or the implementation of a user-defined traversal.
+
 ## Result-first error handling
 
 `T?` is `Option[T]`, and `T ! E` is `Result[T, E]`. A result can

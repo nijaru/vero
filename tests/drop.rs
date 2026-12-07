@@ -466,6 +466,55 @@ fn restoring_a_moved_hook_receiver_requires_a_whole_value() {
 }
 
 #[test]
+fn recursive_scan_preserves_cleanup_across_the_final_call() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let dir = tmp.path();
+    fs::create_dir_all(dir.join("src/ledger")).unwrap();
+    fs::write(
+        dir.join("vero.toml"),
+        "[package]\nname = 'scan-cleanup'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("src/ledger/lib.vro"),
+        include_str!("fixtures/scan_cleanup/ledger.vro"),
+    )
+    .unwrap();
+    let main = dir.join("src/main.vro");
+    let source = include_str!("fixtures/scan_cleanup/main.vro");
+    fs::write(&main, source).unwrap();
+    let out = vero(dir, &["run"]);
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        concat!(
+            "2 1 0 ok:1 drop:1 \n",  // caller defers run as the recursion returns
+            "0 1 2 ok:1 drop:1 \n",  // helper scope ends before the recursive call
+            "0 1 2 ok:1 drop:1 \n",  // same helper in an iterative scanner
+            "2 drop:2 1 0 bad:2 \n", // only the refusing callee still owns the ledger
+            "0 1 2 drop:2 bad:2 \n",
+            "0 1 2 drop:2 bad:2 \n",
+        ),
+        "{out:?}"
+    );
+    success(out);
+
+    let bad = source.replace("defer print(at,", "defer print(ledger.balance,");
+    fs::write(main, &bad).unwrap();
+    let out = vero(dir, &["check", "--message-format", "json"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let err: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(err["code"], "V1001");
+    assert_eq!(
+        err["primary"]["byte_start"],
+        bad.find("ledger.balance").unwrap()
+    );
+    assert_eq!(
+        err["related"][0]["byte_start"],
+        bad.find("at + 1, take ledger").unwrap() + "at + 1, take ".len()
+    );
+}
+
+#[test]
 fn native_partial_fields_transfer_restore_and_drop_in_reverse_order() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     fs::write(
