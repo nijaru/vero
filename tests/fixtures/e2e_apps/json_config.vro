@@ -1,0 +1,107 @@
+import std.fs
+import std.io.IoError
+import std.json.{JsonError, Value, parse}
+import std.text.ParseIntError
+
+@derive(Debug)
+pub enum ConfigError {
+    @from File(IoError),
+    @from Json(JsonError),
+    @from Number(ParseIntError),
+    Shape(int),
+    Unknown(int),
+    Duplicate(int),
+    Missing,
+}
+
+pub struct Config {
+    pub port: u16,
+    pub enabled: bool,
+    pub labels: List[Text]
+}
+
+enum Key {
+    Port,
+    Enabled,
+    Labels,
+    Unknown
+}
+
+fn identify(name: Str) -> Key {
+    if name == "port" {
+        return .Port
+    }
+    if name == "enabled" {
+        return .Enabled
+    }
+    if name == "labels" {
+        return .Labels
+    }
+    .Unknown
+}
+
+fn key_kind(key: Value) -> Key ! ConfigError {
+    if let Some(name) = key.string_view() {
+        return identify(name)
+    }
+    let name = key.decode_string()? ?? fail .Shape(key.offset())
+    identify(name)
+}
+
+fn read_labels(value: Value) -> List[Text] ! ConfigError {
+    let items = value.items() ?? fail .Shape(value.offset())
+    var cursor = items
+    var labels = List[Text].new()
+    loop {
+        let Some(item) = cursor.next() else {
+            break
+        }
+        let label = item.decode_string()? ?? fail .Shape(item.offset())
+        labels.push(take label)
+    }
+    take labels
+}
+
+pub fn load(path: Str) -> Config ! ConfigError {
+    let input = fs.read(path)?
+    let doc = parse(input)?
+    let root = doc.root()
+    let members = root.members() ?? fail .Shape(root.offset())
+    var cursor = members
+    var port: u16? = None
+    var enabled: bool? = None
+    var labels: List[Text]? = None
+    loop {
+        let Some((key, value)) = cursor.next() else {
+            break
+        }
+        match key_kind(key)? {
+            .Port => {
+                if port != None {
+                    fail .Duplicate(key.offset())
+                }
+                if value.kind() != .Number {
+                    fail .Shape(value.offset())
+                }
+                port = Some(u16.parse(value.raw())?)
+            },
+            .Enabled => {
+                if enabled != None {
+                    fail .Duplicate(key.offset())
+                }
+                enabled = Some(value.boolean() ?? fail .Shape(value.offset()))
+            },
+            .Labels => {
+                if let Some(_) = labels {
+                    fail .Duplicate(key.offset())
+                }
+                labels = Some(read_labels(value)?)
+            },
+            .Unknown => fail .Unknown(key.offset()),
+        }
+    }
+    let port = port ?? fail .Missing
+    let enabled = enabled ?? fail .Missing
+    let labels = (take labels) ?? fail .Missing
+    Config { port: port, enabled: enabled, labels: take labels }
+}

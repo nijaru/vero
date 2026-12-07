@@ -1,199 +1,55 @@
 import std.env.args
 import std.fs
 import std.io.IoError
-import std.mem.Arena
-import std.text.ParseIntError
-
-@derive(Debug)
-enum JsonError { Syntax(int), Depth, Nodes }
+import std.json.{JsonError, parse}
 
 @derive(Debug)
 enum CliError {
     @from File(IoError),
-    @from Number(ParseIntError),
     @from Json(JsonError),
+    ObjectRequired,
     Usage,
 }
 
-# Inter-node links use indices in a single arena allocation. Strings store
-# byte ranges, not owned copies or dependent views in arena storage.
-@derive(Copy)
-enum Value {
-    Null,
-    Bool(bool),
-    Num(int),
-    Str(int, int),
-    Arr(int),
+struct Field {
+    name: Text,
+    key_start: int,
+    key_end: int,
+    start: int,
+    end: int
 }
-
-@derive(Copy)
-struct Node { value: Value, next: int }
-struct Tree {
-    nodes: Array[Node, 128],
-    len: int,
-}
-
-impl Tree {
-    fn add(mut self, value: Value) -> int ! JsonError {
-        if self.len == self.nodes.len() { fail .Nodes }
-        let id = self.len
-        self.nodes[id] = Node { value, next: -1 }
-        self.len += 1
-        id
-    }
-}
-
-fn peek(input: Str, pos: int) -> u8 {
-    if pos < input.len() { input.bytes()[pos] } else { 0 }
-}
-
-fn space(input: Str, mut pos: int) {
-    loop {
-        let byte = peek(input, pos)
-        # ASCII whitespace includes form feed; JSON does not.
-        if not byte.is_ascii_whitespace() or byte == 12 { break }
-        pos += 1
-    }
-}
-
-fn eat(input: Str, mut pos: int, byte: u8) -> bool {
-    space(input, mut pos)
-    if peek(input, pos) != byte { return false }
-    pos += 1
-    true
-}
-
-fn word(input: Str, mut pos: int, expected: Str) -> ! JsonError {
-    if not input.slice(pos..).starts_with(expected) { fail .Syntax(pos) }
-    pos += expected.len()
-}
-
-# JSON subset: plain UTF-8 strings (no escapes), integer numbers, arrays,
-# booleans and null. An object of these values is the CLI's input format.
-fn string(input: Str, mut pos: int) -> Str ! JsonError from input {
-    if not eat(input, mut pos, b'"') { fail .Syntax(pos) }
-    let start = pos
-    while pos < input.len() {
-        let byte = input.bytes()[pos]
-        if byte == b'"' {
-            let text = input.slice(start..pos)
-            pos += 1
-            return text
-        }
-        if byte == b'\\' or byte < 32 { fail .Syntax(pos) }
-        pos += 1
-    }
-    fail .Syntax(pos)
-}
-
-fn number(input: Str, mut pos: int) -> Value ! CliError {
-    let start = pos
-    if peek(input, pos) == b'-' { pos += 1 }
-    let digit = peek(input, pos)
-    if not digit.is_ascii_digit() { fail .Json(.Syntax(pos)) }
-    pos += 1
-    if digit != b'0' {
-        while peek(input, pos).is_ascii_digit() { pos += 1 }
-    }
-    Value.Num(int.parse(input.slice(start..pos))?)
-}
-
-fn value(input: Str, mut pos: int, mut tree: Tree, depth: int) -> int ! CliError {
-    if depth == 16 { fail .Json(.Depth) }
-    space(input, mut pos)
-    let item = match peek(input, pos) {
-        b'n' => { word(input, mut pos, "null")?; Value.Null },
-        b't' => { word(input, mut pos, "true")?; Value.Bool(true) },
-        b'f' => { word(input, mut pos, "false")?; Value.Bool(false) },
-        b'"' => {
-            let start = pos + 1
-            let text = string(input, mut pos)?
-            Value.Str(start, start + text.len())
-        },
-        b'-' => number(input, mut pos)?,
-        b'0'..=b'9' => number(input, mut pos)?,
-        b'[' => {
-            pos += 1
-            var first = -1
-            var last = -1
-            if not eat(input, mut pos, b']') {
-                loop {
-                    let id = value(input, mut pos, mut tree, depth + 1)?
-                    if last == -1 { first = id } else { tree.nodes[last].next = id }
-                    last = id
-                    if not eat(input, mut pos, b',') { break }
-                }
-                if not eat(input, mut pos, b']') { fail .Json(.Syntax(pos)) }
-            }
-            Value.Arr(first)
-        },
-        _ => fail .Json(.Syntax(pos)),
-    }
-    tree.add(item)?
-}
-
-@derive(Copy)
-struct Field { start: int, end: int, node: int }
-
-fn key(input: Str, field: Field) -> Str from input { input.slice(field.start..field.end) }
-
-fn document(input: Str, mut tree: Tree) -> List[Field] ! CliError {
-    var pos = 0
-    var fields = List[Field].new()
-    if not eat(input, mut pos, b'{') { fail .Json(.Syntax(pos)) }
-    if not eat(input, mut pos, b'}') {
-        loop {
-            space(input, mut pos)
-            let start = pos + 1
-            let text = string(input, mut pos)?
-            let end = start + text.len()
-            if not eat(input, mut pos, b':') { fail .Json(.Syntax(pos)) }
-            let node = value(input, mut pos, mut tree, 0)?
-            fields.push(Field { start, end, node })
-            if not eat(input, mut pos, b',') { break }
-        }
-        if not eat(input, mut pos, b'}') { fail .Json(.Syntax(pos)) }
-    }
-    space(input, mut pos)
-    if pos != input.len() { fail .Json(.Syntax(pos)) }
-    fields.sort_by(|a, b| Order.cmp(key(input, a), key(input, b)))
-    fields
-}
-
-fn render(tree: Tree, input: Str, id: int) {
-    match tree.nodes[id].value {
-        .Null => print("null", end: ""),
-        .Bool(b) => print(b, end: ""),
-        .Num(n) => print(n, end: ""),
-        .Str(start, end) => print("\"", input.slice(start..end), "\"", sep: "", end: ""),
-        .Arr(first) => {
-            print("[", end: "")
-            var child = first
-            while child != -1 {
-                if child != first { print(",", end: "") }
-                render(tree, input, child)
-                child = tree.nodes[child].next
-            }
-            print("]", end: "")
-        },
-    }
-}
-
-struct Workspace { tree: Tree }
 
 fn main() -> ! CliError {
     let argv = args()
     let marker = argv.get(0) catch _ => fail .Usage
-    if argv.len() != 2 or marker != Some("--") { fail .Usage }
+    if argv.len() != 2 or marker != Some("--") {
+        fail .Usage
+    }
     let path = (argv.get(1) catch _ => fail .Usage) ?? fail .Usage
     let input = fs.read(path)?
-    let arena = Arena.new(8192)
-    var workspace = arena.alloc(Workspace { tree: Tree { nodes: [Node { value: .Null, next: -1 }; 128], len: 0 } })
-    let fields = document(input, mut workspace.tree)?
-    print(f"keys: {fields.len()}")
+    let document = parse(input)?
+    let root = document.root()
+    let members = root.members() ?? fail .ObjectRequired
+    var cursor = members
+    var fields = List[Field].new()
+    loop {
+        let Some((key, value)) = cursor.next() else {
+            break
+        }
+        let name = key.decode_string()? ?? fail .ObjectRequired
+        let start = value.offset()
+        fields.push(Field {
+            name: take name,
+            key_start: key.offset() + 1,
+            key_end: key.offset() + key.raw().len() - 1,
+            start: start,
+            end: start + value.raw().len(),
+        })
+    }
+    fields.sort_by(|a, b| Order.cmp(a.name.str(), b.name.str()))
+    try_print(f"keys: {fields.len()}")?
     for field in fields {
-        print(f"{key(input, field)}=", end: "")
-        render(workspace.tree, input, field.node)
-        print()
+        let key = input.str().slice(field.key_start..field.key_end)
+        try_print(key, "=", input.str().slice(field.start..field.end), sep: "")?
     }
 }

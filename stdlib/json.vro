@@ -3,6 +3,55 @@ pub enum JsonError {
     Argument,
     Syntax(int),
     Depth(int),
+    Nodes(int),
+    @from Allocation(AllocationError),
+}
+
+@derive(Copy, Equal, Debug)
+pub enum Kind {
+    Null,
+    Bool,
+    Number,
+    String,
+    Array,
+    Object
+}
+
+@derive(Copy)
+struct Node {
+    kind: Kind,
+    start: int,
+    end: int,
+    width: int,
+    escaped: bool
+}
+
+pub view struct Document {
+    source: Str,
+    nodes: List[Node]
+}
+
+pub view struct Value {
+    source: Str,
+    nodes: Span[Node]
+}
+
+pub view struct Items {
+    source: Str,
+    nodes: Span[Node],
+    pos: int
+}
+
+pub view struct Members {
+    source: Str,
+    nodes: Span[Node],
+    pos: int
+}
+
+@derive(Copy)
+struct Frame {
+    object: bool,
+    index: int
 }
 
 @derive(Copy)
@@ -102,7 +151,7 @@ fn hex4(input: Span[u8], mut pos: int) -> int ! JsonError {
     code
 }
 
-fn escape(input: Span[u8], mut pos: int) -> ! JsonError {
+fn escape(input: Span[u8], mut pos: int) -> int ! JsonError {
     let start = pos - 1 # The caller consumed the backslash.
     let byte = peek(input, pos)
     if byte == b'u' {
@@ -119,25 +168,28 @@ fn escape(input: Span[u8], mut pos: int) -> ! JsonError {
             if low < 0xdc00 or low > 0xdfff {
                 fail .Syntax(second)
             }
+            return 0x10000 + (code - 0xd800) * 1024 + (low - 0xdc00)
         }
-        return
+        return code
     }
-    match byte {
-        b'"' => {},
-        b'\\' => {},
-        b'/' => {},
-        b'b' => {},
-        b'f' => {},
-        b'n' => {},
-        b'r' => {},
-        b't' => {},
+    let code = match byte {
+        b'"' => 34,
+        b'\\' => 92,
+        b'/' => 47,
+        b'b' => 8,
+        b'f' => 12,
+        b'n' => 10,
+        b'r' => 13,
+        b't' => 9,
         _ => fail .Syntax(pos),
     }
     pos += 1
+    code
 }
 
-fn string(input: Span[u8], mut pos: int) -> ! JsonError {
+fn string(input: Span[u8], mut pos: int) -> bool ! JsonError {
     expect(input, mut pos, b'"')?
+    var escaped = false
     while pos < input.len() {
         let byte = input[pos]
         if byte < 32 {
@@ -145,22 +197,50 @@ fn string(input: Span[u8], mut pos: int) -> ! JsonError {
         }
         pos += 1
         if byte == b'"' {
-            return
+            return escaped
         }
         if byte == b'\\' {
-            escape(input, mut pos)?
+            let _ = escape(input, mut pos)?
+            escaped = true
         }
     }
     fail .Syntax(pos)
 }
 
-pub fn validate(input: Str, max_depth: int = 64) -> ! JsonError {
+# A negative limit is only used internally: validate never records a node.
+struct Tape {
+    nodes: List[Node],
+    limit: int
+}
+
+impl Tape {
+    fn add(mut self, kind: Kind, start: int, end: int, escaped: bool) -> int ! JsonError {
+        if self.limit < 0 {
+            return 0
+        }
+        let index = self.nodes.len()
+        if index == self.limit {
+            fail .Nodes(start)
+        }
+        let node = Node { kind: kind, start: start, end: end, width: 1, escaped: escaped }
+        self.nodes.try_push(node) catch (reason, _) => fail .Allocation(reason)
+        index
+    }
+    fn close(mut self, index: int, end: int) {
+        if self.limit < 0 {
+            return
+        }
+        let width = self.nodes.len() - index
+        self.nodes[index].end = end
+        self.nodes[index].width = width
+    }
+}
+
+fn scan(bytes: Span[u8], max_depth: int, mut tape: Tape) -> ! JsonError {
     if max_depth < 0 or max_depth > 64 {
         fail .Argument
     }
-    let bytes = input.bytes()
-    # A frame remembers only the container kind; the current state is separate.
-    var objects: Array[bool, 64] = [false; 64]
+    var frames: Array[Frame, 64] = [Frame { object: false, index: 0 }; 64]
     var depth = 0
     var pos = 0
     var state = State.Value
@@ -174,6 +254,12 @@ pub fn validate(input: Str, max_depth: int = 64) -> ! JsonError {
                         fail .Depth(pos)
                     }
                     let object = byte == b'{'
+                    let kind = if object {
+                        Kind.Object
+                    } else {
+                        Kind.Array
+                    }
+                    let index = tape.add(kind, pos, pos, false)?
                     let end = if object {
                         b'}'
                     } else {
@@ -183,9 +269,10 @@ pub fn validate(input: Str, max_depth: int = 64) -> ! JsonError {
                     space(bytes, mut pos)
                     if peek(bytes, pos) == end {
                         pos += 1
+                        tape.close(index, pos)
                         state = .AfterValue
                     } else {
-                        objects[depth] = object
+                        frames[depth] = Frame { object: object, index: index }
                         depth += 1
                         state = if object {
                             State.Key
@@ -194,20 +281,43 @@ pub fn validate(input: Str, max_depth: int = 64) -> ! JsonError {
                         }
                     }
                 } else {
-                    match byte {
-                        b'"' => string(bytes, mut pos)?,
-                        b'n' => word(bytes, mut pos, b"null")?,
-                        b't' => word(bytes, mut pos, b"true")?,
-                        b'f' => word(bytes, mut pos, b"false")?,
-                        b'-' => number(bytes, mut pos)?,
-                        b'0'..=b'9' => number(bytes, mut pos)?,
+                    let start = pos
+                    var escaped = false
+                    let kind = match byte {
+                        b'"' => {
+                            escaped = string(bytes, mut pos)?;
+                            Kind.String
+                        },
+                        b'n' => {
+                            word(bytes, mut pos, b"null")?;
+                            Kind.Null
+                        },
+                        b't' => {
+                            word(bytes, mut pos, b"true")?;
+                            Kind.Bool
+                        },
+                        b'f' => {
+                            word(bytes, mut pos, b"false")?;
+                            Kind.Bool
+                        },
+                        b'-' => {
+                            number(bytes, mut pos)?;
+                            Kind.Number
+                        },
+                        b'0'..=b'9' => {
+                            number(bytes, mut pos)?;
+                            Kind.Number
+                        },
                         _ => fail .Syntax(pos),
                     }
+                    let _ = tape.add(kind, start, pos, escaped)?
                     state = .AfterValue
                 }
             },
             .Key => {
-                string(bytes, mut pos)?
+                let start = pos
+                let escaped = string(bytes, mut pos)?
+                let _ = tape.add(.String, start, pos, escaped)?
                 space(bytes, mut pos)
                 expect(bytes, mut pos, b':')?
                 state = .Value
@@ -219,8 +329,8 @@ pub fn validate(input: Str, max_depth: int = 64) -> ! JsonError {
                     }
                     return
                 }
-                let object = objects[depth - 1]
-                let end = if object {
+                let frame = frames[depth - 1]
+                let end = if frame.object {
                     b'}'
                 } else {
                     b']'
@@ -228,9 +338,10 @@ pub fn validate(input: Str, max_depth: int = 64) -> ! JsonError {
                 if byte == end {
                     pos += 1
                     depth -= 1
+                    tape.close(frame.index, pos)
                 } else {
                     expect(bytes, mut pos, b',')?
-                    state = if object {
+                    state = if frame.object {
                         State.Key
                     } else {
                         State.Value
@@ -239,4 +350,145 @@ pub fn validate(input: Str, max_depth: int = 64) -> ! JsonError {
             },
         }
     }
+}
+
+pub fn validate(input: Str, max_depth: int = 64) -> ! JsonError {
+    var tape = Tape { nodes: List[Node].new(), limit: -1 }
+    scan(input.bytes(), max_depth, mut tape)?
+}
+
+pub fn parse(input: Str, max_depth: int = 64, max_nodes: int = 65536) -> Document ! JsonError from input {
+    if max_nodes < 0 {
+        fail .Argument
+    }
+    var tape = Tape { nodes: List[Node].new(), limit: max_nodes }
+    scan(input.bytes(), max_depth, mut tape)?
+    # Move the tape's owner as a whole before extracting its list.
+    let Tape { nodes, limit: _ } = take tape
+    Document { source: input, nodes: take nodes }
+}
+
+impl Document {
+    pub fn root(self) -> Value from self {
+        Value { source: self.source, nodes: self.nodes.span() }
+    }
+}
+
+fn value_at(source: Str, nodes: Span[Node], index: int) -> Value from (source, nodes) {
+    Value { source: source, nodes: nodes.slice(index..index + nodes[index].width) }
+}
+
+impl Items {
+    pub fn next(mut self) -> Value? from self {
+        let i = self.pos
+        if i == self.nodes.len() {
+            return None
+        }
+        self.pos += self.nodes[i].width
+        Some(value_at(self.source, self.nodes, i))
+    }
+}
+
+impl Members {
+    pub fn next(mut self) -> (Value, Value)? from self {
+        let key = self.pos
+        if key == self.nodes.len() {
+            return None
+        }
+        let value = key + 1
+        self.pos = value + self.nodes[value].width
+        Some((value_at(self.source, self.nodes, key), value_at(self.source, self.nodes, value)))
+    }
+}
+
+impl Value {
+    pub fn kind(self) -> Kind {
+        self.nodes[0].kind
+    }
+    pub fn offset(self) -> int {
+        self.nodes[0].start
+    }
+    pub fn raw(self) -> Str from self {
+        let node = self.nodes[0]
+        self.source.slice(node.start..node.end)
+    }
+    pub fn boolean(self) -> bool? {
+        if self.kind() != .Bool {
+            return None
+        }
+        Some(self.source.bytes()[self.offset()] == b't')
+    }
+    pub fn string_view(self) -> Str? from self {
+        let node = self.nodes[0]
+        if node.kind != .String or node.escaped {
+            return None
+        }
+        Some(self.source.slice(node.start + 1..node.end - 1))
+    }
+    pub fn items(self) -> Items? from self {
+        if self.kind() != .Array {
+            return None
+        }
+        Some(Items { source: self.source, nodes: self.nodes, pos: 1 })
+    }
+    pub fn members(self) -> Members? from self {
+        if self.kind() != .Object {
+            return None
+        }
+        Some(Members { source: self.source, nodes: self.nodes, pos: 1 })
+    }
+    pub fn decode_string(self) -> Text? ! JsonError {
+        if self.kind() != .String {
+            return None
+        }
+        let node = self.nodes[0]
+        let end = node.end - 1
+        let bytes = self.source.bytes()
+        var output = TextBuilder.new()
+        var start = node.start + 1
+        var pos = start
+        if node.escaped {
+            while pos < end {
+                if bytes[pos] == b'\\' {
+                    output.try_push_str(self.source.slice(start..pos))?
+                    pos += 1
+                    let code = escape(bytes, mut pos)?
+                    append_scalar(mut output, code)?
+                    start = pos
+                } else {
+                    pos += 1
+                }
+            }
+        }
+        output.try_push_str(self.source.slice(start..end))?
+        Some(output.finish())
+    }
+}
+
+fn append_scalar(mut output: TextBuilder, c: int) -> ! AllocationError {
+    var bytes: Array[u8, 4] = [0; 4]
+    let n = if c < 128 {
+        bytes[0] = u8.from(c)
+        1
+    } else if c < 2048 {
+        bytes[0] = u8.from(192 + c / 64)
+        bytes[1] = u8.from(128 + c % 64)
+        2
+    } else if c < 65536 {
+        bytes[0] = u8.from(224 + c / 4096)
+        bytes[1] = u8.from(128 + (c / 64) % 64)
+        bytes[2] = u8.from(128 + c % 64)
+        3
+    } else {
+        bytes[0] = u8.from(240 + c / 262144)
+        bytes[1] = u8.from(128 + (c / 4096) % 64)
+        bytes[2] = u8.from(128 + (c / 64) % 64)
+        bytes[3] = u8.from(128 + c % 64)
+        4
+    }
+    let Ok(text) = Str.try_from_bytes(bytes.span().slice(0..n)) else {
+        assert(false);
+        return
+    }
+    output.try_push_str(text)?
 }

@@ -390,7 +390,12 @@ fn json_cli_sorts_keys_and_preserves_typed_errors_and_input_lifetimes() {
     );
     write(root, "bad.json", "{\"a\":[1,]}\n");
     write(root, "form-feed.json", "{\u{c}}\n");
-    write(root, "overflow.json", "{\"a\":9223372036854775808}\n");
+    write(
+        root,
+        "numbers.json",
+        r#"{"n":9223372036854775808,"\u0061":{"x":-1.5e+300},"x":"\ud83d\udc26"}"#,
+    );
+    write(root, "scalar.json", "true");
     let run = |file| {
         execute(
             Command::new(root.join("json-summary"))
@@ -402,10 +407,14 @@ fn json_cli_sorts_keys_and_preserves_typed_errors_and_input_lifetimes() {
         success(run("input data.json")),
         "keys: 3\na=130\nmiddle=\"𐐷\"\nz=[null,[true,false],-27,\"café\",[]]\n"
     );
+    assert_eq!(
+        success(run("numbers.json")),
+        "keys: 3\n\\u0061={\"x\":-1.5e+300}\nn=9223372036854775808\nx=\"\\ud83d\\udc26\"\n"
+    );
     for (file, error) in [
         ("bad.json", "Json(Syntax(8))\n"),
         ("form-feed.json", "Json(Syntax(1))\n"),
-        ("overflow.json", "Number(Overflow)\n"),
+        ("scalar.json", "ObjectRequired\n"),
         ("missing.json", "File(Open)\n"),
     ] {
         let out = run(file);
@@ -419,14 +428,15 @@ fn json_cli_sorts_keys_and_preserves_typed_errors_and_input_lifetimes() {
         r#"
 fn leak() -> Str ! JsonError {
     let scratch = Text.from("\"borrowed\"")
-    var pos = 0
-    return string(scratch, mut pos)?
+    let doc = parse(scratch)?
+    let value = doc.root()
+    return value.raw()
 }
 "#,
     );
     fs::write(source, &escaping).unwrap();
     let error = rejection(root, "main.vro");
-    let (line, _) = token(&escaping, "return string(scratch, mut pos)?", "string");
+    let (line, _) = token(&escaping, "return value.raw()", "value");
     let (owner, _) = token(&escaping, "let scratch =", "scratch");
     assert_eq!(error["code"], "V1005", "{error}");
     assert_eq!(

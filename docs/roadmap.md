@@ -38,14 +38,15 @@ or cleanup order leaves a real ambiguity.
 
 ## Current priorities
 
-1. Build a bounded, source-authored JSON validator. Qualify complete JSON
-   texts, resource refusal, and byte-offset errors through a native caller.
-2. Use a JSON summary tool and a typed configuration reader to choose a
-   value-reading API. Keep numeric conversion, decoded string ownership,
-   and duplicate-key policy explicit. Evaluate serialization derives only
-   after these consumers can use the library without compiler privileges.
+1. Build source-authored JSON validation and value reading. The native
+   summary and typed configuration callers now exercise the same bounded
+   index, with numeric conversion, decoded string ownership, and duplicate
+   handling left explicit.
+2. Evaluate checked serialization derives on real nested records and enums
+   using the ordinary JSON reader as a control. Do not require compiler
+   privileges to parse JSON.
 3. Measure bare `std` imports on real workloads as the source bundle grows.
-   The current eager loader adds about 3.4 ms to a tiny uncached check on
+   At `f4500bf`, eager loading added about 3.4 ms to a tiny uncached check on
    macOS arm64 (50 runs per import form). Narrow loading when workload
    measurements or a concrete failure justify it; keep archive reachability
    tied to checked exports.
@@ -338,7 +339,7 @@ those routes are available.
   including `@from` variants and cross-package targets, `documentSymbol`,
   `formatting`, live UTF-16 diagnostics, and unsaved multi-file overlays),
   and two native end-to-end apps (an 8-client TCP KV server and a zero-copy
-  recursive JSON-subset CLI). On macOS arm64 (release `vero`, LLVM 23,
+  JSON summary CLI using the standard reader). On macOS arm64 (release `vero`, LLVM 23,
   medians of 5 runs): `kv-server` `vero check` takes 9.1 ms cold / 3.6 ms
   warm; `vero build` drops from 1,110 ms cold to 34.2 ms warm (32.5×);
   10,000 fiber spawns/joins complete in 29.8 ms (`VERO_WORKERS=1`) /

@@ -191,3 +191,101 @@ fn main() -> ! Failure {
     reject(b"null", Some("-1"), "Json(Argument)");
     reject(b"null", Some("65"), "Json(Argument)");
 }
+
+#[test]
+fn indexed_json_serves_typed_config_and_tracks_document_loans() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'json-config'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src/config")).unwrap();
+    fs::write(
+        root.join("src/config/lib.vro"),
+        include_str!("fixtures/e2e_apps/json_config.vro"),
+    )
+    .unwrap();
+    let main = root.join("src/main.vro");
+    fs::write(
+        &main,
+        r#"
+import .config.{load, ConfigError}
+import std.json.{JsonError, parse}
+
+@derive(Debug)
+enum Error { @from Config(ConfigError), @from Json(JsonError) }
+
+fn bounds() -> ! JsonError {
+    let Err(.Nodes(7)) = parse("{\"a\": [1]}", max_nodes: 3) else { assert(false); return }
+    let Err(.Nodes(1)) = parse(" true", max_nodes: 0) else { assert(false); return }
+    let Err(.Argument) = parse("true", max_nodes: -1) else { assert(false); return }
+    let Err(.Depth(1)) = parse("[[]]", max_depth: 1) else { assert(false); return }
+    let doc = parse("{\"a\": [1]}", max_nodes: 4)?
+    let root = doc.root()
+    let members = root.members() ?? return
+    var cursor = members
+    let Some((key, value)) = cursor.next() else { assert(false); return }
+    assert(key.string_view() == Some("a"))
+    assert(value.raw() == "[1]")
+    let items = value.items() ?? return
+    var children = items
+    let Some(item) = children.next() else { assert(false); return }
+    assert(item.raw() == "1" and item.boolean() == None)
+    let None = children.next() else { assert(false); return }
+    let None = cursor.next() else { assert(false); return }
+    let None = cursor.next() else { assert(false); return }
+}
+
+fn main() -> ! Error {
+    bounds()?
+    let cfg = load("config.json")?
+    print(cfg.port, cfg.enabled, cfg.labels[0], cfg.labels[1], cfg.labels[2])
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["check"]));
+    success(vero(root, &["build", "-o", "config-reader"]));
+    let run = |text: &str| {
+        fs::write(root.join("config.json"), text).unwrap();
+        Command::new(root.join("config-reader"))
+            .current_dir(root)
+            .output()
+            .unwrap()
+    };
+    assert_eq!(
+        success(run(r#"{"labels":["西","\u00e9\u0000","\uD83D\uDC26\n\/\\\""],"enabled":true,"po\u0072t":8210}"#)).stdout,
+        "8210 true 西 é\0 🐦\n/\\\"\n".as_bytes(),
+    );
+    for (input, error) in [
+        (r#"{"port":99999}"#, "Config(Number(Overflow))\n"),
+        (r#"{"port":80,"p\u006frt":81}"#, "Config(Duplicate(11))\n"),
+        (r#"{"enabled":0}"#, "Config(Shape(11))\n"),
+        (r#"{"enabled":true}"#, "Config(Missing)\n"),
+    ] {
+        let out = run(input);
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+        assert_eq!(String::from_utf8_lossy(&out.stderr), error, "{input}");
+    }
+
+    let source = fs::read_to_string(&main).unwrap();
+    for (action, later) in [
+        (
+            "text = Text.from(\"[]\")",
+            "assert(value.raw() == \"[true]\")",
+        ),
+        ("drop(take doc)", "assert(value.raw() == \"[true]\")"),
+    ] {
+        fs::write(&main, format!("{source}\nfn overwrite() -> ! JsonError {{\n    var text = Text.from(\"[true]\")\n    let doc = parse(text)?\n    let value = doc.root()\n    {action}\n    {later}\n}}\n")).unwrap();
+        let out = vero(root, &["check", "--message-format", "json"]);
+        assert!(
+            !out.status.success(),
+            "accepted {action} with later use {later}"
+        );
+        let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(error["code"], "V1004", "{error}");
+    }
+}

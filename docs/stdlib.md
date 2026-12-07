@@ -9,7 +9,7 @@
 | [`std.ffi`](#stdffi) | Raw pointer types and C ABI types | Raw pointer operations are also described under `std.mem`. |
 | [`std.ops`](#core-traits) | Core comparison, hashing, and cloning traits and comparison `Ordering` | `Hasher` is in `std.collections`. |
 | [`std.text`](#stdtext) | UTF-8 and byte text types, text sinks, parsing, presentation, and formatting | `Bytes` is `List[u8]`; `print_to` writes through `std.io.Write`. |
-| [`std.json`](#stdjson) | Bounded JSON syntax validation | Borrows UTF-8 `Str`; does not read files or construct values. |
+| [`std.json`](#stdjson) | Bounded validation and indexed JSON views | Borrows UTF-8 `Str`; file reading and typed interpretation are separate. |
 | [`std.io`](#stdio) | `IoError`, writer traits, progress helpers, and process standard streams | Re-exports `File` and provides legacy whole-file read aliases. |
 | [`std.fs`](#stdfs) | Files, directory operations, and filesystem metadata | Uses `std.io.IoError`, `Write`, and `Output`. |
 | [`std.path`](#stdpath) | Lexical path operations | Does not access the filesystem. |
@@ -783,9 +783,10 @@ can report `IoError.Write` rather than terminating by signal.
 
 ```vero
 @derive(Debug)
-pub enum JsonError { Argument, Syntax(int), Depth(int) }
+pub enum JsonError { Argument, Syntax(int), Depth(int), Nodes(int), @from Allocation(AllocationError) }
 
 fn validate(input: Str, max_depth: int = 64) -> void ! JsonError
+fn parse(input: Str, max_depth: int = 64, max_nodes: int = 65536) -> Document ! JsonError from input
 ```
 
 Validate one complete [JSON text](https://www.rfc-editor.org/rfc/rfc8259),
@@ -809,6 +810,51 @@ be set from 0 through 64; zero permits only scalars. Other limits return
 Validation borrows the input through the call, scans in linear time, and uses
 a fixed 64-entry stack without heap allocation. It returns no view or decoded
 text. File reading and UTF-8 decoding are separate operations.
+
+`parse` uses the same syntax rules and owns a flat index, not a copy of the
+input. The node limit counts each value (including containers) and each
+object key. A nonnegative limit can override the default; `Nodes(offset)`
+identifies the first node over the limit at its starting byte. A negative
+limit returns `Argument`. Allocation refusal returns `Allocation` and drops
+any partial index. Parsing takes linear time with index space proportional
+to the accepted node count and a fixed container stack.
+
+```vero
+pub enum Kind { Null, Bool, Number, String, Array, Object }
+
+# Document
+fn root(self) -> Value from self
+
+# Value
+fn kind(self) -> Kind
+fn offset(self) -> int
+fn raw(self) -> Str from self
+fn boolean(self) -> bool?
+fn string_view(self) -> Str? from self
+fn decode_string(self) -> Text? ! JsonError
+fn items(self) -> Items? from self
+fn members(self) -> Members? from self
+
+# Items, Members
+fn Items.next(mut self) -> Value? from self
+fn Members.next(mut self) -> (Value, Value)? from self
+```
+
+`offset` is the start of the value in UTF-8 bytes. `raw` is its original
+spelling, including string quotes and whitespace inside containers. Convert
+numbers from `raw()` with a caller-selected numeric parser when needed.
+`boolean`, `items`, and `members` return `None` on a different kind.
+`string_view` lends the unquoted contents of an unescaped string and returns
+`None` otherwise. `decode_string` returns owned, unquoted text for either
+string form; it decodes escapes and can report allocation refusal. A
+non-string returns `None`.
+
+Cursors advance in source order in constant time per item or member, skipping
+each indexed subtree without rescanning it. Member visits return the string
+key and value; repeated names remain visible. Once exhausted, a cursor stays
+at EOF. Finish using a returned view before advancing the same cursor again.
+Keep the document and source live while reading their dependent views; copy or
+decode the pieces that must outlive them.
 
 ## `std.io`
 
