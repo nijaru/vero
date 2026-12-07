@@ -60,6 +60,77 @@ fn main() {
 "#;
 
 #[test]
+fn extracting_a_conditional_page_projection_preserves_repair_and_loans() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    fs::create_dir_all(root.join("src/page")).unwrap();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname='repair'\nentry='src'\n",
+    )
+    .unwrap();
+    fs::write(root.join("src/page/lib.vro"), PAGE).unwrap();
+    let main = root.join("src/main.vro");
+    let template = r#"import .page.{payload, PageError}
+fn recover(mut page: MutSpan[u8], fix: bool) -> Span[u8] ! PageError from page {
+    READ_OR_RETURN
+    if not fix { fail .ShortPayload }
+    page[1] = 0
+    page[2] = 1
+    READ_REPAIRED
+}
+fn main() {
+    var bytes: Array[u8, 8] = [b'P', 0, 2, b'A', b'B', 0, 0, 0]
+    let first = recover(mut bytes, true) catch _ => { assert(false); return }
+    assert(first.len() == 2 and first[1] == b'B')
+    bytes[2] = 9
+    let Err(.ShortPayload) = recover(mut bytes, false) else { assert(false); return }
+    assert(bytes[2] == 9)
+    let kept = recover(mut bytes, true) catch _ => { assert(false); return }
+    assert(kept.len() == 1 and kept[0] == b'A')
+    bytes[0] = 0
+    let Err(.BadTag) = recover(mut bytes, true) else { assert(false); return }
+}
+"#;
+    let inline = "if page.len() != 8 { fail .WrongSize }\n    if page[0] != b'P' { fail .BadTag }\n    let end = 3 + int.from(page.read_u16_be(1))\n    if end <= page.len() { return page.as_span().slice(3..end) }";
+    let extracted = "match payload(page) {\n        .Ok(body) => return body,\n        .Err(.ShortPayload) => {},\n        .Err(other) => fail other,\n    }";
+    for (probe, recovered) in [
+        (inline, "page.as_span().slice(3..4)"),
+        (extracted, "payload(page)?"),
+    ] {
+        let source = template
+            .replace("READ_OR_RETURN", probe)
+            .replace("READ_REPAIRED", recovered);
+        fs::write(&main, &source).unwrap();
+        let vero = |args: &[&str]| {
+            Command::new(env!("CARGO_BIN_EXE_vero"))
+                .current_dir(root)
+                .args(args)
+                .output()
+                .unwrap()
+        };
+        let out = vero(&["run"]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let invalid = source.replace(
+            "    assert(kept.len()",
+            "    bytes[3] = 0\n    assert(kept.len()",
+        );
+        fs::write(&main, &invalid).unwrap();
+        let out = vero(&["check", "--message-format", "json"]);
+        assert!(!out.status.success());
+        let diag: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+        let line = |needle: &str| invalid.lines().position(|l| l.contains(needle)).unwrap() + 1;
+        assert_eq!(diag["code"], "V1004", "{diag}");
+        assert_eq!(diag["primary"]["line"], line("bytes[3] = 0"));
+        assert_eq!(diag["related"][0]["line"], line("let kept = recover"));
+    }
+}
+
+#[test]
 fn inferred_column_and_dispatch_paths_share_the_selected_span() {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     let src = tmp.path().join("dispatch.vro");
