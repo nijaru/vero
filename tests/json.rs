@@ -357,7 +357,24 @@ fn main() -> ! Error {
     );
     for (input, error) in [
         (r#"{"port":99999}"#, "Config(Number(Overflow))\n"),
-        (r#"{"port":80,"p\u006frt":81}"#, "Config(Duplicate(11))\n"),
+        (
+            r#"{"port":80,"p\u006frt":81}"#,
+            "Config(Fields(Duplicate(11)))\n",
+        ),
+        // Validate the first value before advancing; reject a duplicate before reading its value.
+        (
+            r#"{"port":99999,"p\u006frt":81}"#,
+            "Config(Number(Overflow))\n",
+        ),
+        (
+            r#"{"port":80,"p\u006frt":"wrong"}"#,
+            "Config(Fields(Duplicate(11)))\n",
+        ),
+        (
+            r#" {"labels":["雪"],"extra":0}"#,
+            "Config(Fields(Unknown(19)))\n",
+        ),
+        (" []", "Config(Fields(NotObject(1)))\n"),
         (r#"{"enabled":0}"#, "Config(Shape(11))\n"),
         (r#"{"enabled":true}"#, "Config(Missing)\n"),
     ] {

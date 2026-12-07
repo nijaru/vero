@@ -48,6 +48,21 @@ pub view struct Members {
     pos: int
 }
 
+@derive(Debug)
+pub enum FieldsError {
+    NotObject(int),
+    Unknown(int),
+    Duplicate(int),
+    Schema(int),
+    @from Json(JsonError),
+}
+
+pub view struct Fields[K: Copy, const N: int] {
+    members: Members,
+    schema: Array[(Str, K), N],
+    seen: Array[bool, N],
+}
+
 @derive(Copy)
 struct Frame {
     object: bool,
@@ -447,9 +462,15 @@ impl Members {
         if key == self.nodes.len() {
             return None
         }
-        let value = key + 1
-        self.pos = value + self.nodes[value].width
+        let value = self.advance()
         Some((value_at(self.source, self.nodes, key), value_at(self.source, self.nodes, value)))
+    }
+
+    # The key at pos always occupies one index entry.
+    fn advance(mut self) -> int {
+        let value = self.pos + 1
+        self.pos = value + self.nodes[value].width
+        value
     }
 }
 
@@ -473,7 +494,54 @@ impl EachStream[(Value, Value)] for Members {
     }
 }
 
+fn lookup_field[K: Copy, const N: int] (schema: Array[(Str, K), N], name: Str, offset: int) -> int ! FieldsError {
+    for i in 0..N {
+        if schema[i].0 == name {
+            return i
+        }
+    }
+    fail .Unknown(offset)
+}
+
+fn field_index[K: Copy, const N: int] (schema: Array[(Str, K), N], key: Value) -> int ! FieldsError {
+    if let Some(name) = key.string_view() {
+        return lookup_field(schema, name, key.offset())?
+    }
+    let name = key.decoded()?
+    lookup_field(schema, name, key.offset())?
+}
+
+impl[K: Copy, const N: int] EachStream[(K, Value), FieldsError] for Fields[K, N] {
+    fn each_stream(mut self, visit) {
+        while self.members.pos < self.members.nodes.len() {
+            let key = value_at(self.members.source, self.members.nodes, self.members.pos)
+            let i = field_index(self.schema, key)?
+            if self.seen[i] {
+                fail .Duplicate(key.offset())
+            }
+            self.seen[i] = true
+            let pos = self.members.advance()
+            let tag = self.schema[i].1
+            let pair = (tag, value_at(self.members.source, self.members.nodes, pos))
+            if let .Stop = visit(pair) {
+                return
+            }
+        }
+    }
+}
+
 impl Value {
+    pub fn fields[K: Copy, const N: int] (self, take schema: Array[(Str, K), N]) -> Fields[K, N] ! FieldsError from (self, schema) {
+        let members = self.members() ?? fail .NotObject(self.offset())
+        for i in 0..N {
+            for j in 0..i {
+                if schema[i].0 == schema[j].0 {
+                    fail .Schema(i)
+                }
+            }
+        }
+        Fields { members: members, schema: take schema, seen: [false; N] }
+    }
     pub fn kind(self) -> Kind {
         self.nodes[0].kind
     }
@@ -513,6 +581,11 @@ impl Value {
         if self.kind() != .String {
             return None
         }
+        Some(self.decoded()?)
+    }
+
+    # The caller has established that this node is a string.
+    fn decoded(self) -> Text ! JsonError {
         let node = self.nodes[0]
         let end = node.end - 1
         let bytes = self.source.bytes()
@@ -533,7 +606,7 @@ impl Value {
             }
         }
         output.try_push_str(self.source.slice(start..end))?
-        Some(output.finish())
+        output.finish()
     }
 }
 

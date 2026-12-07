@@ -38,12 +38,14 @@ or cleanup order leaves a real ambiguity.
 
 ## Current priorities
 
-1. Reduce the repeated work of reading strict JSON objects. Use the
-   [configuration reader](../tests/fixtures/e2e_apps/json_config.vro) and
-   [route codec](../tests/fixtures/json_codec/codec.vro) to test a library
-   helper for field dispatch, decoded-name duplicates, and missing fields.
-   Compare error order on an invalid value followed by a duplicate. Keep
-   numeric conversions, wire names, and constructor errors visible.
+1. The [config reader](../tests/fixtures/e2e_apps/json_config.vro),
+   [route codec](../tests/fixtures/json_codec/codec.vro), and
+   [configuration patch](../tests/fixtures/json_patch.vro) share
+   [`Value.fields`](stdlib.md#reading-a-closed-set-of-object-fields) for
+   decoded-name dispatch and duplicate rejection. Required-field checks
+   belong with the typed output slots: an absent patch field isn't an error
+   and isn't the same as a present `null`. Keep the ordinary codecs as the
+   baseline for future serialization work.
 2. Keep serialization derives out of the compiler for now. The route's
    `Forward` case is spelled `upstream` on the wire, and its endpoint must
    refuse port zero even though zero fits in the field. A structural derive

@@ -861,6 +861,56 @@ at EOF. Finish using a returned view before advancing the same cursor again.
 Keep the document and source live while reading their dependent views; copy or
 decode the pieces that must outlive them.
 
+### Reading a closed set of object fields
+
+```vero
+pub enum FieldsError { NotObject(int), Schema(int), Unknown(int), Duplicate(int), @from Json(JsonError) }
+fn Value.fields[K: Copy, const N: int](self, take schema: Array[(Str, K), N]) -> Fields[K, N] ! FieldsError from (self, schema)
+# Fields[K, N] implements EachStream[(K, Value), FieldsError].
+```
+
+`fields` accepts wire names paired with caller-chosen tags. For example, a
+patch reader can use the same field to distinguish an absent title from an
+explicit `null` without allocating a table of object members:
+
+```vero
+var fields = object.fields([("title", Key.Title), ("labels", Key.Labels)])?
+for pair in mut fields {
+    let (key, value) = pair
+    match key {
+        .Title => { title = if value.kind() == .Null { .Clear } else { .Replace(read_text(value)?) } },
+        .Labels => { labels = if value.kind() == .Null { .Clear } else { .Replace(read_labels(value)?) } },
+    }
+}?
+```
+
+A slot initialized to `.Keep` remains untouched when its name is absent.
+A required-field reader instead checks its typed output slots after exhausting
+`fields`. The schema declares **allowed** names, not required names. Tags need
+not be distinct: duplicate detection compares decoded UTF-8 names exactly,
+without case folding or Unicode normalization.
+
+Construction first rejects a non-object with `NotObject(value.offset())`.
+Repeated names in the *schema* return `Schema(i)`, the zero-based index of
+the second declaration. The cursor owns its schema array, not the backing
+storage of the `Str` names or any dependent tags. Construction does not
+inspect the object's members.
+
+Traversal follows source order. An unlisted name returns `Unknown(offset)`;
+revisiting a name returns `Duplicate(offset)`. Both offsets point to the
+opening quote in the input. The cursor does not advance on either error or
+on a key decoding failure. It advances before visiting an accepted field,
+so a caller can break and resume without seeing that field again. A break
+does **not** certify the rest of the object. A caller's value-conversion
+error therefore need not lose to a later duplicate; JSON *syntax* errors
+are still reported earlier by `parse`.
+
+This cursor is for small fixed schemas. It stores `N` entries and `N` seen
+flags inline, checks schema uniqueness with at most `N(N-1)/2` name
+comparisons, and makes at most `N` comparisons per member. Unescaped keys
+are borrowed; an escaped key is decoded once per visit attempt into temporary
+owned text, with allocation refusal reported through `FieldsError.Json`.
+
 ### Writing a JSON string
 
 ```vero

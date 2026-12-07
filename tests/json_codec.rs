@@ -103,15 +103,29 @@ fn nested_route_codec_preserves_the_wire_contract() {
         );
     };
 
+    reject(" []", "Fields(NotObject(1))");
     for (endpoint, error) in [
+        ("[]", "Fields(NotObject(19))"),
         (r#"{"host":"localhost"}"#, "Missing"),
         (r#"{"host":"localhost","port":"80"}"#, "Shape"),
         (r#"{"host":"localhost","port":65536}"#, "Number(Overflow)"),
         (
             r#"{"host":"localhost","port":80,"p\u006frt":81}"#,
-            "Duplicate",
+            "Fields(Duplicate(49))",
         ),
-        (r#"{"host":"localhost","port":80,"tls":true}"#, "Unknown"),
+        // Validate the first value before advancing; reject a duplicate before reading its value.
+        (
+            r#"{"host":"localhost","port":65536,"p\u006frt":81}"#,
+            "Number(Overflow)",
+        ),
+        (
+            r#"{"host":"localhost","port":80,"p\u006frt":"wrong"}"#,
+            "Fields(Duplicate(49))",
+        ),
+        (
+            r#"{"host":"localhost","port":80,"tls":true}"#,
+            "Fields(Unknown(49))",
+        ),
         (r#"{"host":"localhost","port":0}"#, "Endpoint(ZeroPort)"),
     ] {
         reject(
@@ -130,6 +144,11 @@ fn nested_route_codec_preserves_the_wire_contract() {
             r#"{"redirect":"/","upstream":{"host":"edge","port":443}}"#,
             "Shape",
         ),
+        (r#"{"redirect":"/","Moved":false}"#, "Shape"),
+        (
+            r#"{"upstream":{"host":"edge","port":0},"upstream":[]}"#,
+            "Endpoint(ZeroPort)",
+        ),
         (r#"{"Moved":"/"}"#, "Unknown"),
     ] {
         reject(
@@ -142,8 +161,8 @@ fn nested_route_codec_preserves_the_wire_contract() {
     for (label, error) in [
         ("", "Missing"),
         (r#", "name":false"#, "Shape"),
-        (r#", "name":"r", "n\u0061me":"s""#, "Duplicate"),
-        (r#", "label":"r""#, "Unknown"),
+        (r#", "name":"r", "n\u0061me":"s""#, "Fields(Duplicate(80))"),
+        (r#", "label":"r""#, "Fields(Unknown(68))"),
     ] {
         reject(
             &format!(
@@ -156,12 +175,11 @@ fn nested_route_codec_preserves_the_wire_contract() {
     // A codec in a sibling module has no construction privilege. Check only.
     let codec = root.join("src/codec/lib.vro");
     let source = fs::read_to_string(&codec).unwrap();
+    let constructor = "Endpoint.new(take host, port ?? fail .Missing)?";
+    assert_eq!(source.matches(constructor).count(), 1);
     fs::write(
         &codec,
-        source.replace(
-            "Endpoint.new(take host, port ?? fail .Missing)?",
-            "Endpoint { host: take host, port: 0 }",
-        ),
+        source.replace(constructor, "Endpoint { host: take host, port: 0 }"),
     )
     .unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_vero"))

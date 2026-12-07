@@ -1,10 +1,11 @@
 import ..route.{Action, Endpoint, EndpointError, Route}
-import std.json.{JsonError, Value, parse, write_string}
+import std.json.{FieldsError, JsonError, Value, parse, write_string}
 import std.text.ParseIntError
 
 @derive(Debug)
 pub enum CodecError {
     @from Json(JsonError),
+    @from Fields(FieldsError),
     @from Number(ParseIntError),
     @from Endpoint(EndpointError),
     Shape,
@@ -13,35 +14,41 @@ pub enum CodecError {
     Unknown
 }
 
+@derive(Copy)
+enum EndpointTag {
+    Host,
+    Port
+}
+
+@derive(Copy)
+enum RouteTag {
+    Label,
+    Listener,
+    Action
+}
+
 fn read_text(value: Value) -> Text ! CodecError {
     value.decode_string()? ?? fail .Shape
 }
 
 fn read_endpoint(value: Value) -> Endpoint ! CodecError {
-    var fields = value.members() ?? fail .Shape
+    var fields = value.fields([("host", EndpointTag.Host), ("port", EndpointTag.Port)])?
     var host: Text? = None
     var port: u16? = None
-    for member in mut fields {
-        let (key, field) = member
-        let key_text = read_text(key)?
-        let name = key_text.str()
-        if name == "host" {
-            if let Some(_) = host {
-                fail .Duplicate
-            }
-            host = Some(read_text(field)?)
-        } else if name == "port" {
-            if port != None {
-                fail .Duplicate
-            }
-            if field.kind() != .Number {
-                fail .Shape
-            }
-            port = Some(u16.parse(field.raw())?)
-        } else {
-            fail .Unknown
+    for pair in mut fields {
+        let (tag, field) = pair
+        match tag {
+            .Host => {
+                host = Some(read_text(field)?)
+            },
+            .Port => {
+                if field.kind() != .Number {
+                    fail .Shape
+                }
+                port = Some(u16.parse(field.raw())?)
+            },
         }
-    }
+    }?
     let host = (take host) ?? fail .Missing
     Endpoint.new(take host, port ?? fail .Missing)?
 }
@@ -58,6 +65,7 @@ fn read_action(value: Value) -> Action ! CodecError {
     } else {
         fail .Unknown
     }
+    # Only one tag is allowed; a different second tag is a shape error.
     if let Some((key, _)) = tags.next() {
         if read_text(key)?.str() == tag {
             fail .Duplicate
@@ -70,34 +78,25 @@ fn read_action(value: Value) -> Action ! CodecError {
 pub fn decode(input: Str) -> Route ! CodecError {
     let doc = parse(input)?
     let root = doc.root()
-    var fields = root.members() ?? fail .Shape
+    # The wire name predates the label member's rename.
+    var fields = root.fields([("name", RouteTag.Label), ("bind", RouteTag.Listener), ("delivery", RouteTag.Action)])?
     var label: Text? = None
     var listener: Endpoint? = None
     var action: Action? = None
-    for member in mut fields {
-        let (key, value) = member
-        let key_text = read_text(key)?
-        let name = key_text.str()
-        # The wire name predates the label member's rename.
-        if name == "name" {
-            if let Some(_) = label {
-                fail .Duplicate
-            }
-            label = Some(read_text(value)?)
-        } else if name == "bind" {
-            if let Some(_) = listener {
-                fail .Duplicate
-            }
-            listener = Some(read_endpoint(value)?)
-        } else if name == "delivery" {
-            if let Some(_) = action {
-                fail .Duplicate
-            }
-            action = Some(read_action(value)?)
-        } else {
-            fail .Unknown
+    for pair in mut fields {
+        let (tag, value) = pair
+        match tag {
+            .Label => {
+                label = Some(read_text(value)?)
+            },
+            .Listener => {
+                listener = Some(read_endpoint(value)?)
+            },
+            .Action => {
+                action = Some(read_action(value)?)
+            },
         }
-    }
+    }?
     let label = (take label) ?? fail .Missing
     let listener = (take listener) ?? fail .Missing
     let action = (take action) ?? fail .Missing

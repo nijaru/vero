@@ -1,0 +1,187 @@
+import std.json.{FieldsError, JsonError, Value, parse}
+
+@derive(Copy)
+enum Key {
+    Title,
+    Labels
+}
+
+@derive(Debug)
+enum PatchError {
+    @from Fields(FieldsError),
+    @from Json(JsonError),
+    InvalidValue(int),
+}
+
+enum Change[T] {
+    Keep,
+    Clear,
+    Replace(T)
+}
+
+struct Patch {
+    title: Change[Text],
+    labels: Change[List[Text]],
+}
+
+struct BoardConfig {
+    title: Text?,
+    labels: List[Text]?,
+}
+
+fn read_text(value: Value) -> Text ! PatchError {
+    value.decode_string()? ?? fail .InvalidValue(value.offset())
+}
+
+fn read_labels(value: Value) -> List[Text] ! PatchError {
+    var items = value.items() ?? fail .InvalidValue(value.offset())
+    var labels = List[Text].new()
+    for item in mut items {
+        let label = read_text(item)?
+        labels.try_push(take label) catch (err, _) => fail .Json(.Allocation(err))
+    }
+    take labels
+}
+
+fn decode_patch(input: Str) -> Patch ! PatchError {
+    let doc = parse(input)?
+    let root = doc.root()
+    var fields = root.fields([("title", Key.Title), ("labels", Key.Labels)])?
+    var title: Change[Text] = .Keep
+    var labels: Change[List[Text]] = .Keep
+    for pair in mut fields {
+        let (key, value) = pair
+        match key {
+            .Title => {
+                title = if value.kind() == .Null {
+                    .Clear
+                } else {
+                    .Replace(read_text(value)?)
+                }
+            },
+            .Labels => {
+                labels = if value.kind() == .Null {
+                    .Clear
+                } else {
+                    .Replace(read_labels(value)?)
+                }
+            },
+        }
+    }?
+    Patch { title: take title, labels: take labels }
+}
+
+fn update(mut config: BoardConfig, input: Str) -> ! PatchError {
+    let Patch { title, labels } = decode_patch(input)?
+    # No fallible work remains. The decoded values no longer borrow the JSON.
+    match take title {
+        .Keep => {},
+        .Clear => {
+            config.title = None
+        },
+        .Replace(title) => {
+            config.title = Some(take title)
+        },
+    }
+    match take labels {
+        .Keep => {},
+        .Clear => {
+            config.labels = None
+        },
+        .Replace(labels) => {
+            config.labels = Some(take labels)
+        },
+    }
+}
+
+fn expect_title(config: BoardConfig, expected: Str) {
+    let Some(title) = config.title else {
+        assert(false);
+        return
+    }
+    assert(title.str() == expected)
+}
+
+fn expect_labels(config: BoardConfig, expected: Span[Str]) {
+    let Some(labels) = config.labels else {
+        assert(false);
+        return
+    }
+    assert(labels.len() == expected.len())
+    for i in 0..expected.len() {
+        assert(labels[i].str() == expected[i])
+    }
+}
+
+fn expect_original(config: BoardConfig) {
+    expect_title(config, "Sprint board")
+    expect_labels(config, ["triage", "planned"])
+}
+
+fn reject_patches(mut config: BoardConfig) {
+    # The title and the first array element decode before the second element fails.
+    let Err(.InvalidValue(42)) = update(mut config, "{\"title\":\"Not applied\",\"labels\":[\"staged\",false]}") else {
+        assert(false);
+        return
+    }
+    expect_original(config)
+
+    # Source order wins: the invalid labels value precedes the duplicate title.
+    let Err(.InvalidValue(10)) = update(mut config, "{\"labels\":false,\"title\":null,\"titl\\u0065\":null}") else {
+        assert(false);
+        return
+    }
+    expect_original(config)
+    let Err(.Fields(.Duplicate(19))) = update(mut config, "{\"title\":\"候補\", \"titl\\u0065\":null}") else {
+        assert(false);
+        return
+    }
+    expect_original(config)
+    let Err(.Fields(.Unknown(15))) = update(mut config, "{\"title\":null, \"other\":[]}") else {
+        assert(false);
+        return
+    }
+    expect_original(config)
+    let Err(.Fields(.NotObject(2))) = update(mut config, "  []") else {
+        assert(false);
+        return
+    }
+    let Err(.Json(.Syntax(9))) = update(mut config, "{\"title\":") else {
+        assert(false);
+        return
+    }
+    expect_original(config)
+}
+
+fn main() -> ! PatchError {
+    var labels = List[Text].new()
+    labels.push(Text.from("triage"))
+    labels.push(Text.from("planned"))
+    var config = BoardConfig { title: Some(Text.from("Sprint board")), labels: Some(take labels) }
+    reject_patches(mut config)
+    update(mut config, "{}")?
+    expect_original(config)
+    update(mut config, "{\"titl\\u0065\":\"Launch \\u00e9\"}")?
+    expect_title(config, "Launch é")
+    expect_labels(config, ["triage", "planned"])
+    update(mut config, "{\"labels\":[\"ready\",\"\\u96ea\"],\"title\":null}")?
+    let None = config.title else {
+        assert(false);
+        return
+    }
+    expect_labels(config, ["ready", "雪"])
+
+    # Empty is a replacement, not a clear. An absent title stays cleared.
+    update(mut config, "{\"labels\":[]}")?
+    let None = config.title else {
+        assert(false);
+        return
+    }
+    expect_labels(config, [])
+    update(mut config, "{\"title\":\"Release board\",\"labels\":null}")?
+    expect_title(config, "Release board")
+    let None = config.labels else {
+        assert(false);
+        return
+    }
+}
