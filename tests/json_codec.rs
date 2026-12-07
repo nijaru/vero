@@ -234,25 +234,34 @@ fn route_updates_respect_ownership_and_field_visibility() {
     );
     let stdout = std::str::from_utf8(&out.stdout).unwrap();
     let summary: Value = serde_json::from_str(stdout.lines().last().unwrap()).unwrap();
-    assert_eq!(summary["passed"], 2, "{stdout}");
+    assert_eq!(summary["passed"], 3, "{stdout}");
 
     // Ordinary client code, not proposed spread syntax. Never execute these edits.
     let client = root.join("src/client.vro");
-    for (body, code, message) in [
+    for (body, code, message, move_sites) in [
         (
             "fn bad(mut route: Route) { route.listener.port = 0 }",
             "V1010",
             "field port is private",
+            None,
         ),
         (
             "fn bad(route: Route) -> Route { route }",
             "V1002",
             "cannot move out of a borrowed parameter",
+            None,
         ),
         (
             "fn bad(take route: Route) -> Route { rehost(take route, Text.from(route.listener.host.str())) }",
             "V1001",
             "moved",
+            Some(("route.listener.host", "route")),
+        ),
+        (
+            "fn bad(take old: Route) -> Route { drop(take old.action); take old }",
+            "V1001",
+            "partially moved",
+            Some(("take old", "old.action")),
         ),
     ] {
         let source = format!("import .route.Route\nimport .rehost.rehost\n{body}\n");
@@ -270,16 +279,15 @@ fn route_updates_respect_ownership_and_field_visibility() {
             client.canonicalize().unwrap().to_str().unwrap()
         );
         assert_eq!(diag["primary"]["line"], 3);
-        if code == "V1001" {
-            let span = &diag["related"][0];
-            assert_eq!(
-                span["byte_start"],
-                source.find("rehost(take route").unwrap() + "rehost(take ".len()
-            );
-            assert_eq!(
-                diag["primary"]["byte_start"],
-                source.find("route.listener.host").unwrap()
-            );
+        if let Some((used, moved)) = move_sites {
+            let snippet = |span: &Value| {
+                &source[span["byte_start"].as_u64().unwrap() as usize
+                    ..span["byte_end"].as_u64().unwrap() as usize]
+            };
+            assert_eq!(snippet(&diag["primary"]), used);
+            let cause = &diag["related"][0];
+            assert_eq!(cause["label"], "value moved here");
+            assert_eq!(snippet(cause), moved);
         }
     }
 }

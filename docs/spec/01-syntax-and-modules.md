@@ -164,8 +164,15 @@ See [parameter intents and regions](02-ownership-and-borrowing.md).
 Declarations are private to their module by default. `pub` exposes a
 declaration through the module's accessible import paths. Fields have
 individual visibility. Enum cases and trait members inherit the visibility
-of their declaration. Record construction supplies each field once,
-with `Record { field }` short for `Record { field: field }`.
+of their declaration.
+
+A record literal names every field once; `Record { field }` is short for
+`Record { field: field }`. There is no `..base` or `..take base` spread.
+A field assignment changes an existing record without requiring its
+other fields to be visible. To construct a new record using parts of
+another, supply the fields individually under the ordinary
+[ownership rules](02-ownership-and-borrowing.md#partial-field-moves-and-readiness),
+respecting field visibility, or call a constructor that does so.
 
 A module-level test has a zero-argument body. `test "name" { ... }`
 returns `void`. `test "name" -> void ! E { ... }` requires `E: Debug`
