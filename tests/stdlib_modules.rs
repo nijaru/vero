@@ -115,7 +115,7 @@ fn main() {
 fn line_limits_bound_read_ahead_and_reject_before_reading() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
-    fs::write(root.join("input"), b"\na\r\nbc\nlonger\nrest").unwrap();
+    fs::write(root.join("input"), b"\na\r\nbc\n\xffonger\nrest").unwrap();
     fs::write(root.join("tail"), b"tail").unwrap();
     fs::write(
         root.join("main.vro"),
@@ -170,6 +170,75 @@ fn main() -> ! IoError {
             .unwrap(),
     );
     assert_eq!(out.stdout, b"ok");
+}
+
+#[test]
+fn malformed_lines_are_consumed_without_losing_the_valid_prefix_or_suffix() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    // The first multibyte scalar crosses the native cursor's 4096-byte refill.
+    let mut data = vec![b'a'; 4095];
+    data.extend_from_slice("é\n".as_bytes());
+    data.extend_from_slice(b"\xff\n\xfe\nsuffix\r\n\xc3");
+    fs::write(root.join("input"), data).unwrap();
+    fs::write(
+        root.join("main.vro"),
+        r#"
+import std.fs.{File, read_bytes}
+import std.fs
+import std.io.{IoError, stdin}
+
+fn exercise[S: EachStream[Str, IoError]](mut cursor: S) -> ! IoError {
+    var visits = 0
+    let first = for line in mut cursor {
+        visits += 1
+        assert(line.len() == 4097 and line.ends_with("é"))
+    }
+    let Err(.InvalidUtf8) = first else { assert(false); return }
+    assert(visits == 1)
+
+    let Err(.InvalidUtf8) = cursor.find(|_| true, |_| { assert(false) }) else { assert(false); return }
+    let second = for line in mut cursor {
+        visits += 1
+        assert(line == "suffix")
+    }
+    let Err(.InvalidUtf8) = second else { assert(false); return }
+    assert(visits == 2)
+    assert(not cursor.find(|_| true, |_| {})?)
+}
+
+fn main() -> ! IoError {
+    let Err(.InvalidUtf8) = fs.read("input") else { assert(false); return }
+    assert(read_bytes("input")?.len() > 4097)
+    var file = File.open("input")?
+    {
+        var cursor = file.lines()
+        exercise(mut cursor)?
+    }
+    file.close()?
+    var closed = file.lines()
+    let Err(.Read) = closed.find(|_| true, |_| {}) else { assert(false); return }
+
+    var input = stdin()
+    var cursor = input.lines()
+    exercise(mut cursor)?
+}
+"#,
+    )
+    .unwrap();
+    success(
+        cli(root)
+            .args(["build", "main.vro", "-o", "app"])
+            .output()
+            .unwrap(),
+    );
+    success(
+        Command::new(root.join("app"))
+            .current_dir(root)
+            .stdin(fs::File::open(root.join("input")).unwrap())
+            .output()
+            .unwrap(),
+    );
 }
 
 #[test]

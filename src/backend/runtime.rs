@@ -608,10 +608,11 @@ mod file_io {
         Read = 1,
         TooLarge = 2,
         Argument = 3,
+        InvalidUtf8 = 4,
     }
 
     fn line_text(bytes: &[u8]) -> Result<&str, LineError> {
-        std::str::from_utf8(bytes).map_err(|_| LineError::Read)
+        std::str::from_utf8(bytes).map_err(|_| LineError::InvalidUtf8)
     }
 
     const REFILL: usize = 4096;

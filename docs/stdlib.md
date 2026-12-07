@@ -908,11 +908,16 @@ allowed. If a line exceeds the limit, the cursor reads at most one byte
 beyond it and reports `IoError.TooLarge` on this and later traversals
 without reading further. It does not scan for the next line.
 
-Read failure, allocation refusal while refilling, and invalid UTF-8
-stop the current traversal with `IoError.Read`.
+Read failure or allocation refusal while refilling returns `IoError.Read`.
+A malformed line within the byte limit returns `IoError.InvalidUtf8` and
+consumes that line without visiting it. Effects from earlier visits remain.
+A later traversal of the same cursor resumes with the next line, or reaches
+EOF if there is none. An overlong line returns `IoError.TooLarge` even if it also
+contains invalid UTF-8.
+
 A `for line in mut file.lines() { ... }` returns `void ! IoError`
-for explicit propagation or recovery. Unread buffered
-bytes remain with the live cursor between traversals. Dropping the cursor
+for explicit propagation or recovery. Unread buffered bytes remain with
+the live cursor between traversals. Dropping the cursor
 discards unread buffered bytes and leaves the file at the position reached
 by read-ahead. For exact byte resumption, keep the cursor for subsequent
 traversals or use `File.read_into` directly.

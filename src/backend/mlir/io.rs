@@ -128,7 +128,11 @@ impl<'p> Function<'_, 'p> {
                         let tag = |e: IoErrorTag| VariantId::Enum(id, e as usize);
                         let read = this.sum(err, tag(IoErrorTag::Read), &[]);
                         let mut cause = read;
-                        for (code, kind) in [(2, IoErrorTag::TooLarge), (3, IoErrorTag::Argument)] {
+                        for (code, kind) in [
+                            (2, IoErrorTag::TooLarge),
+                            (3, IoErrorTag::Argument),
+                            (4, IoErrorTag::InvalidUtf8),
+                        ] {
                             let code = this.int("i32", code);
                             let is_kind = this.icmp("eq", &status, &code);
                             let value = this.sum(err, tag(kind), &[]);

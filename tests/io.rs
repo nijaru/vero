@@ -81,7 +81,7 @@ fn main() -> ! IoError {
     for _ in 0..128 {
         var scoped = File.open("output.txt")?
         assert(scoped.read_into(mut buf)? == 2)
-        let .Err(.Read) = read_bad() else { assert(false); return }
+        let .Err(.InvalidUtf8) = read_bad() else { assert(false); return }
     }
 }
 "#;
@@ -172,7 +172,7 @@ fn exercise() -> ! IoError {
     var bad = File.open("bad.log")?
     var bad_lines = bad.lines()
     assert(bad_lines.find(|line| line == "ok", |_| {})?)
-    let .Err(.Read) = bad_lines.find_map(|line| Some(line.len())) else { assert(false); return }
+    let .Err(.InvalidUtf8) = bad_lines.find_map(|line| Some(line.len())) else { assert(false); return }
 }
 fn main() -> ! IoError { exercise()? }
 test "file lines" -> ! IoError { exercise()? }

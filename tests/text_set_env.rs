@@ -47,7 +47,7 @@ fn log_aggregator_and_storage_specimens() {
     let bad = launch();
     assert!(!bad.status.success());
     assert!(bad.stdout.is_empty());
-    assert!(String::from_utf8_lossy(&bad.stderr).contains("File(Read)"));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("File(InvalidUtf8)"));
     let storage = specimens.join("kv-server/storage/vero.toml");
     let output = success(vero(
         root,

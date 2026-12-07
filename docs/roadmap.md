@@ -331,8 +331,11 @@ those routes are available.
 
 The [stdlib module map](stdlib.md#module-map) makes `std.io` the owner of
 streams and `std.fs` the owner of filesystem operations, retaining existing
-file imports through `std.io`. The [hosted library suite](../tests/stdlib_modules.rs)
-checks standard streams, closed pipes, bounded line and directory reads,
+file imports through `std.io`. The whole-file conveniences are text-first:
+`fs.read` and `fs.write` handle UTF-8, and their `_bytes` counterparts handle
+raw bytes. The [hosted library suite](../tests/stdlib_modules.rs) checks these
+routes, recovery after malformed lines from files and stdin, standard streams,
+closed pipes, bounded line and directory reads,
 lexical path views, environment lookups, child output limits and deadlines,
 scalar math, and affine List mutation. It also covers the existing endian
 read and Table removal contracts. The [directory cursor suite](../tests/dir_entries.rs)

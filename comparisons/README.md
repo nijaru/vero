@@ -136,6 +136,13 @@ This is an API comparison, not a benchmark or a claim of equivalent coverage.
 | [Zig 0.15.2 `Child`](https://github.com/ziglang/zig/blob/0.15.2/lib/std/process/Child.zig) | `Child.run` makes the output cap and allocator visible. Document both the resource bound and what happens to the child on failure. | Keep a bounded hosted convenience and an explicit override rather than requiring allocator plumbing for every call. |
 
 The [Vero module map](../docs/stdlib.md) is the authority on import paths.
+
+Vero's text-first read follows the naming of [Mojo's `FileHandle`](https://mojolang.org/docs/std/io/file/FileHandle/):
+`read` returns text and `read_bytes` returns raw bytes. [Python 3.12 streams](https://docs.python.org/3.12/tutorial/inputoutput.html#reading-and-writing-files)
+also default to text, but Vero fixes the encoding to UTF-8 and preserves line
+endings on whole-file reads. [Rust's `fs::read`](https://doc.rust-lang.org/1.96.0/std/fs/fn.read.html)
+and [Go's `os.ReadFile`](https://pkg.go.dev/os@go1.26.0#ReadFile) return bytes.
+
 The [hosted tests](../tests/stdlib_modules.rs) exercise a command that exceeds
 its combined capture cap and a listing that runs over its entry limit.
 Like Rust's `ReadDir`, Vero's `std.fs.entries` advances a directory cursor
