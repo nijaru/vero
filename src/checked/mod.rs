@@ -177,6 +177,8 @@ pub struct CheckedProgram {
     pub opaques: Vec<CheckedOpaque>,
     pub tests: Vec<CheckedTest>,
     pub entry: Option<FnId>,
+    /// Concrete native entry points of the selected module's public surface.
+    pub(crate) library_roots: std::collections::BTreeSet<FnId>,
     pub inspected_exprs: Vec<InspectedExpr>,
     pub(crate) source_index: inspect::SourceIndex,
     /// Cross-module passes that require more than the current public interface.

@@ -120,12 +120,12 @@ pub(super) fn lower_with_ffi(
         let mut emitter = Function::new(&mut module, ret);
         emitter.locals(&function.locals, &function.params, &function.once_captures);
         emitter.block(&function.body);
-        let linkage = if function.is_pub && !function.is_builtin && matches!(entry, Entry::Library)
-        {
-            ""
-        } else {
-            "internal "
-        };
+        let linkage =
+            if matches!(entry, Entry::Library) && native.library_exports.contains(&FnId(index)) {
+                ""
+            } else {
+                "internal "
+            };
         emitter.finish(&format!("{linkage}@vero_fn_{index}"), &function.params);
     }
     match entry {

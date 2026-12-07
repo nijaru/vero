@@ -189,6 +189,15 @@ executable, via its `main`. `test` defaults to all modules in the package.
 | `vero fmt [PATH...] [--check]` | Applies canonical, idempotent formatting or checks for drift. |
 | `vero inspect [TARGET] [--decl NAME \| --at LINE:COL] [--json \| --api]` | Inspects the checked module, a named declaration, or an operation at a one-based line and Unicode-scalar column in a file target. |
 
+A native library emits the selected module's concrete public functions,
+including re-exported functions and public inherent methods of exported
+nominal types. Public module aliases expose their checked exports in turn.
+Generic and scoped-callable bodies specialize when reached by checked calls;
+accessors lower at their use sites. Private imports do not make their
+functions exports. Reachable helpers still compile, and explicit C exports
+in the loaded module graph remain roots. This does not define a stable Vero
+binary ABI.
+
 Default output paths are relative to the manifest directory.
 An entry executable uses `build/bin/<package-name>` with its target
 platform suffix. A non-entry module's library uses

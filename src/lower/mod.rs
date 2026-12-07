@@ -58,8 +58,17 @@ pub struct NativeProgram {
     pub checked: CheckedProgram,
     pub drop_hooks: BTreeMap<Type, FnId>,
     pub(crate) vtables: Vec<Vtable>,
+    pub(crate) library_exports: BTreeSet<FnId>,
 }
+
 pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
+    specialize_for_artifact(program, program.entry.is_none())
+}
+
+pub(crate) fn specialize_for_artifact(
+    program: &CheckedProgram,
+    library: bool,
+) -> Result<NativeProgram> {
     let mut spec = Specializer {
         src: program,
         out: CheckedProgram {
@@ -78,6 +87,7 @@ pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
             opaques: Vec::new(),
             tests: Vec::new(),
             entry: None,
+            library_roots: Default::default(),
             inspected_exprs: Vec::new(),
             source_index: Default::default(),
             body_sensitive_checks: false,
@@ -125,18 +135,21 @@ pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
         });
     }
 
-    // Seed roots: entry point, all tests, and public non-generic library functions.
+    // Explicit C exports remain roots, independent of ordinary Vero visibility.
     if let Some(entry) = program.entry {
         spec.out.entry = Some(spec.request_fn(entry, Vec::new()));
     }
+    let library_exports = if library {
+        program
+            .library_roots
+            .iter()
+            .map(|id| spec.request_fn(*id, Vec::new()))
+            .collect()
+    } else {
+        BTreeSet::new()
+    };
     for (i, f) in program.functions.iter().enumerate() {
-        if f.boundary == FunctionBoundary::CExport
-            || (program.entry.is_none()
-                && !f.is_builtin
-                && f.generics.params.is_empty()
-                && f.is_pub
-                && f.params.iter().all(|p| !matches!(p.ty, Type::Callable(_))))
-        {
+        if f.boundary == FunctionBoundary::CExport {
             spec.request_fn(FnId(i), Vec::new());
         }
     }
@@ -180,6 +193,7 @@ pub fn specialize(program: &CheckedProgram) -> Result<NativeProgram> {
         checked: spec.out,
         drop_hooks: spec.drop_hooks,
         vtables: spec.vtables,
+        library_exports,
     })
 }
 

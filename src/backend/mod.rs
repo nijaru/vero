@@ -648,11 +648,11 @@ fn native(
     entry: mlir::Entry<'_>,
     directory: &Path,
 ) -> DiagnosticResult<PathBuf> {
-    let mono = crate::lower::specialize(program)?;
+    let library = matches!(entry, mlir::Entry::Library);
+    let mono = crate::lower::specialize_for_artifact(program, library)?;
     let gpu = mono.checked.gpu.compute_runtime || !mono.checked.gpu.types.is_empty();
     let runtime =
         prepare_runtime_for_target(include_str!("runtime.rs"), gpu).map_err(native_error)?;
-    let library = matches!(entry, mlir::Entry::Library);
     let mono_entry = match entry {
         mlir::Entry::Executable(_) => {
             mlir::Entry::Executable(mono.checked.entry.expect("monomorphized entry point"))

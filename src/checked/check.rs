@@ -1113,7 +1113,75 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     }
     checker.checked.source_index.declarations = checker.declarations.values().copied().collect();
     checker.checked.source_index.references = checker.references.into_inner();
+    checker.checked.library_roots = native_library_roots(&checker.checked, &graph.selected);
     Ok(checker.checked)
+}
+
+// Import resolution has already applied visibility and wildcard precedence.
+// Follow those checked exports rather than treating every loaded module as
+// part of the native library's public surface.
+fn native_library_roots(
+    program: &CheckedProgram,
+    selected: &[std::path::PathBuf],
+) -> BTreeSet<FnId> {
+    let by_identity: BTreeMap<_, _> = program
+        .modules
+        .iter()
+        .map(|module| ((&module.package_id, &module.module_id), module))
+        .collect();
+    let mut modules: Vec<_> = program
+        .modules
+        .iter()
+        .filter(|module| selected.contains(&module.path))
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut exposed_structs = BTreeSet::new();
+    let mut exposed_enums = BTreeSet::new();
+    let mut roots = BTreeSet::new();
+    while let Some(module) = modules.pop() {
+        if !seen.insert(&module.path) {
+            continue;
+        }
+        for (_, declaration) in &module.exports {
+            match declaration {
+                Declaration::Function(id) => {
+                    roots.insert(*id);
+                }
+                Declaration::Struct(id) => {
+                    exposed_structs.insert(*id);
+                }
+                Declaration::Enum(id) => {
+                    exposed_enums.insert(*id);
+                }
+                _ => {}
+            }
+        }
+        for (_, package, id) in &module.module_exports {
+            if let Some(package) = package {
+                modules.push(by_identity[&(package, id)]);
+            }
+        }
+    }
+    for (i, f) in program.functions.iter().enumerate() {
+        if f.is_pub
+            && match &f.inherent_on {
+                Some(Type::Struct(id, _)) => exposed_structs.contains(id),
+                Some(Type::Enum(id, _)) => exposed_enums.contains(id),
+                _ => false,
+            }
+        {
+            roots.insert(FnId(i));
+        }
+    }
+    roots.retain(|id| {
+        let f = &program.functions[id.0];
+        !f.is_builtin
+            && f.boundary.abi() != CallableAbi::C
+            && f.accessor.is_none()
+            && f.generics.params.is_empty()
+            && f.params.iter().all(|p| !matches!(p.ty, Type::Callable(_)))
+    });
+    roots
 }
 
 // Accessor activations are inlined as stack slots and static continuation

@@ -54,6 +54,96 @@ fn rejects(source: &str, diagnostic: &str) -> serde_json::Value {
 }
 
 #[test]
+fn native_library_emits_selected_exports_but_not_private_imports() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'facade'\nentry = 'src/app'\n[dependencies]\nsupport = { path = 'support' }\n",
+    );
+    write(root, "src/app/main.vro", "fn main() {}\n");
+    write(root, "support/vero.toml", "[package]\nname = 'support'\n");
+    write(
+        root,
+        "src/lib.vro",
+        r#"
+import std.path
+import support.used
+pub import support.{renamed as exposed, Item}
+pub import .facade.*
+pub fn selected() -> i64 { used() }
+"#,
+    );
+    write(
+        root,
+        "src/facade/lib.vro",
+        "pub import ..nest as accessible\n",
+    );
+    write(root, "src/nest/lib.vro", "pub import .leaf as leaf\n");
+    write(
+        root,
+        "src/nest/leaf/lib.vro",
+        r#"
+extern "C" fn from_leaf() -> i64
+pub fn leaf() -> i64 { unsafe { from_leaf() } }
+"#,
+    );
+    write(
+        root,
+        "support/src/lib.vro",
+        r#"
+extern "C" fn from_selected_callee() -> i64
+extern "C" fn from_reexport() -> i64
+extern "C" fn from_method() -> i64
+extern "C" fn from_unreachable() -> i64
+pub fn used() -> i64 { unsafe { from_selected_callee() } }
+pub fn renamed() -> i64 { unsafe { from_reexport() } }
+pub fn unused() -> i64 { unsafe { from_unreachable() } }
+pub struct Item { value: i64 }
+impl Item {
+    pub fn value(self) -> i64 { self.value + unsafe { from_method() } }
+}
+extern "C" fn explicit_publication() -> i64 { 123 }
+"#,
+    );
+    ok(&mut vero(root, &["build", "src", "-o", "facade.a"]));
+    ok(Command::new("ar")
+        .current_dir(root)
+        .args(["-x", "facade.a", "program.o", "ffi.o"]));
+    let undefined = ok(Command::new("nm")
+        .current_dir(root)
+        .args(["-u", "program.o"]));
+    let undefined = String::from_utf8(undefined.stdout).unwrap();
+    for name in [
+        "from_selected_callee",
+        "from_reexport",
+        "from_method",
+        "from_leaf",
+    ] {
+        assert!(undefined.contains(name), "missing {name}:\n{undefined}");
+    }
+    assert!(!undefined.contains("from_unreachable"), "{undefined}");
+    let symbols = ok(Command::new("nm")
+        .current_dir(root)
+        .args(["-g", "program.o", "ffi.o"]));
+    let symbols = String::from_utf8(symbols.stdout).unwrap();
+    let mut definitions = symbols.lines().filter(|line| line.contains(" T "));
+    assert_eq!(
+        definitions
+            .clone()
+            .filter(|line| line.contains("vero_fn_"))
+            .count(),
+        4,
+        "{symbols}"
+    );
+    assert!(
+        definitions.any(|line| line.ends_with("explicit_publication")),
+        "{symbols}"
+    );
+}
+
+#[test]
 fn checksum_specimen_checks_tests_builds_and_links_from_a_dependent_entry() {
     let dir = temp();
     let root = dir.path();

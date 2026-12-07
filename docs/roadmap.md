@@ -346,10 +346,10 @@ The [path module](../stdlib/path.vro) is Vero source bundled with the compiler;
 it uses the ordinary loading and checking route and is sealed by the compiler
 fingerprint. [Reference libraries](../comparisons/README.md#standard-library-organization)
 inform further work on stream composition, OS-name fidelity, and moving pure
-utilities out of compiler primitives. Before growing the source bundle,
-restrict native library roots to the selected public surface and explicit C
-exports; today public functions in imported modules can be emitted even when
-unused.
+utilities out of compiler primitives. The [native archive test](../tests/ffi.rs)
+checks that a library follows the selected module's checked exports,
+including facades and public methods, without emitting unused functions
+from private imports. Explicit C exports remain available.
 
 The [Tree-sitter grammar](../editors/README.md) parses the complete specimens
 and application fixtures and provides queries for editor syntax support.
