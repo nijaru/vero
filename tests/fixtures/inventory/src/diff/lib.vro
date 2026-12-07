@@ -1,0 +1,67 @@
+import ..entries.Entry
+import std.json.write_string
+
+fn write_size(mut out: TextBuilder, size: int?) -> ! AllocationError {
+    match size {
+        .Some(bytes) => bytes.display(mut out)?,
+        .None => out.try_push_str("null")?,
+    }
+}
+
+fn write_change(mut out: TextBuilder, name: Str, old: int?, new: int?) -> ! AllocationError {
+    if out.str().len() > 1 {
+        out.try_push_str(",")?
+    }
+    let kind = if old == None {
+        "added"
+    } else if new == None {
+        "removed"
+    } else {
+        "size-changed"
+    }
+    out.try_push_str("{\"change\":")?
+    write_string(mut out, kind)?
+    out.try_push_str(",\"name\":")?
+    write_string(mut out, name)?
+    out.try_push_str(",\"old\":")?
+    write_size(mut out, old)?
+    out.try_push_str(",\"new\":")?
+    write_size(mut out, new)?
+    out.try_push_str("}")?
+}
+
+# Merge two validated, sorted manifests. An absent side is null, not zero.
+pub fn diff(old: List[Entry], new: List[Entry]) -> Text ! AllocationError {
+    var out = TextBuilder.new()
+    out.try_push_str("[")?
+    var i = 0
+    var j = 0
+    while i < old.len() or j < new.len() {
+        let order = if i == old.len() {
+            Ordering.Greater
+        } else if j == new.len() {
+            Ordering.Less
+        } else {
+            Order.cmp(old[i].name.str(), new[j].name.str())
+        }
+        match order {
+            .Less => {
+                write_change(mut out, old[i].name, Some(old[i].size), None)?
+                i += 1
+            },
+            .Greater => {
+                write_change(mut out, new[j].name, None, Some(new[j].size))?
+                j += 1
+            },
+            .Equal => {
+                if old[i].size != new[j].size {
+                    write_change(mut out, old[i].name, Some(old[i].size), Some(new[j].size))?
+                }
+                i += 1
+                j += 1
+            },
+        }
+    }
+    out.try_push_str("]")?
+    out.finish()
+}

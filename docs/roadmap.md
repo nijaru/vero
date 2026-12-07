@@ -51,7 +51,11 @@ or cleanup order leaves a real ambiguity.
    refuse port zero even though zero fits in the field. A structural derive
    alone cannot replace that codec. Reconsider a closed derive on a plain
    wire record once it can generate the equivalent of short, checked library
-   calls. Don't choose a format-independent interface from JSON alone.
+   calls. The [directory inventory](../tests/fixtures/inventory/README.md)
+   now supplies the plain `{name, size}` case: field dispatch, output slots and
+   object punctuation are mechanical; filename validation, integer syntax and
+   duplicate rows are not. A derive still needs a way to compose with those
+   checks. Don't choose a format-independent interface from JSON alone.
 3. Track bare `std` imports as the source bundle grows. At `3db62f5`,
    qualifying the same call through a bare alias instead of a direct import
    raised median uncached `vero check` time from 9.6 to 15.9 ms on the log

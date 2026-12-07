@@ -1,0 +1,82 @@
+import ..entries.{Entry, MAX_ROWS, check_name, normalize}
+import ..error.Failure
+import std.fs
+import std.json.{Value, parse, write_string}
+
+# A manifest is a JSON array of {"name": string, "size": integer} records.
+# Input order is immaterial. Field and entry names are compared after decoding,
+# with no case folding or normalization. Sizes are nonnegative signed-64-bit
+# byte counts in decimal integer notation (no minus, fraction, or exponent).
+const MAX_BYTES: int = 512 * 1024
+
+fn read_size(value: Value) -> int ! Failure {
+    if value.kind() != .Number {
+        fail .SizeRequired(value.offset())
+    }
+    let raw = value.raw()
+    for byte in raw.bytes() {
+        if not byte.is_ascii_digit() {
+            fail .SizeRequired(value.offset())
+        }
+    }
+    int.parse(raw)?
+}
+
+fn read_entry(value: Value) -> Entry ! Failure {
+    var fields = value.fields([("name", true), ("size", false)])?
+    var name: Text? = None
+    var size: int? = None
+    for pair in mut fields {
+        let (is_name, field) = pair
+        if is_name {
+            let decoded = field.decode_string()? ?? fail .NameRequired(field.offset())
+            check_name(decoded)?
+            name = Some(take decoded)
+        } else {
+            size = Some(read_size(field)?)
+        }
+    }?
+    let name = (take name) ?? fail .MissingField(value.offset())
+    Entry { name: take name, size: size ?? fail .MissingField(value.offset()) }
+}
+
+fn decode(input: Str) -> List[Entry] ! Failure {
+    let doc = parse(input, max_depth: 2, max_nodes: 2048)?
+    let root = doc.root()
+    var items = root.items() ?? fail .ArrayRequired(root.offset())
+    var rows = List[Entry].new()
+    for item in mut items {
+        if rows.len() == MAX_ROWS {
+            fail .TooManyRows
+        }
+        let row = read_entry(item)?
+        rows.try_push(take row) catch (err, _) => fail .Allocation(err)
+    }
+    normalize(mut rows)?
+    take rows
+}
+
+pub fn load(path: Str) -> List[Entry] ! Failure {
+    # Like scan, this assumes trusted, quiescent paths. Refuse nonregular
+    # manifests before reading (in particular, don't open a named pipe).
+    let _ = fs.file_size(path) catch err => fail .ManifestFile(err)
+    let input = fs.read(path, max_bytes: MAX_BYTES) catch err => fail .ManifestFile(err)
+    decode(input)?
+}
+
+pub fn encode(rows: List[Entry]) -> Text ! AllocationError {
+    var out = TextBuilder.new()
+    out.try_push_str("[")?
+    for i in 0..rows.len() {
+        if i > 0 {
+            out.try_push_str(",")?
+        }
+        out.try_push_str("{\"name\":")?
+        write_string(mut out, rows[i].name)?
+        out.try_push_str(",\"size\":")?
+        rows[i].size.display(mut out)?
+        out.try_push_str("}")?
+    }
+    out.try_push_str("]")?
+    out.finish()
+}

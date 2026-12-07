@@ -1,0 +1,23 @@
+import std.io.IoError
+import std.json.{FieldsError, JsonError}
+import std.text.ParseIntError
+
+@derive(Debug)
+pub enum Failure {
+    Usage,
+    Directory(IoError),
+    Metadata(Text, IoError),
+    ManifestFile(IoError),
+    @from Json(JsonError),
+    @from Fields(FieldsError),
+    @from Number(ParseIntError),
+    @from Allocation(AllocationError),
+    Output(IoError),
+    ArrayRequired(int),
+    NameRequired(int),
+    SizeRequired(int),
+    MissingField(int),
+    InvalidName,
+    DuplicateName(Text),
+    TooManyRows,
+}

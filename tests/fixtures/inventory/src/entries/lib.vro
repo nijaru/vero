@@ -1,0 +1,45 @@
+import ..error.Failure
+import std.fs
+import std.path
+
+pub const MAX_ROWS: int = 256
+
+pub struct Entry {
+    pub name: Text,
+    pub size: int,
+}
+
+pub fn check_name(name: Str) -> ! Failure {
+    if name.is_empty() or name.len() > 255 or name == "." or name == ".." or name.contains("/") or name.contains("\0") {
+        fail .InvalidName
+    }
+}
+
+pub fn normalize(mut rows: List[Entry]) -> ! Failure {
+    rows.sort_by(|a, b| Order.cmp(a.name.str(), b.name.str()))
+    for i in 1..rows.len() {
+        if rows[i - 1].name.str() == rows[i].name.str() {
+            fail .DuplicateName(rows[i].name.share())
+        }
+    }
+}
+
+# Trusted, quiescent directory; neither a snapshot nor a sandbox. Both probes
+# follow links, even outside DIR. Skip confirmed directories (never recurse).
+# Every other entry must size successfully as a regular file: unavailable
+# metadata and special files are refusals, not silently omitted entries.
+pub fn scan(dir: Str) -> List[Entry] ! Failure {
+    var names = fs.read_dir(dir, max_entries: MAX_ROWS) catch err => fail .Directory(err)
+    var rows = List[Entry].new()
+    while let Some(name) = names.pop() {
+        check_name(name)?
+        let full = path.join(dir, name)
+        if fs.is_dir(full) {
+            continue
+        }
+        let size = fs.file_size(full) catch err => fail .Metadata(take name, err)
+        rows.try_push(Entry { name: take name, size: size }) catch (err, _) => fail .Allocation(err)
+    }
+    normalize(mut rows)?
+    take rows
+}

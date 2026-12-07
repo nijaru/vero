@@ -22,7 +22,8 @@ for query in queries/*.scm; do
   tree-sitter query --quiet "$query" \
     ../../docs/specimens/kv-server/server/src/main.vro \
     ../../docs/specimens/gpu-transpose/kernels/lib.vro \
-    ../../stdlib/*.vro ../../tests/fixtures/journal/*.vro
+    ../../stdlib/*.vro ../../tests/fixtures/journal/*.vro \
+    ../../tests/fixtures/inventory/src/*/lib.vro
 done
 ```
 
