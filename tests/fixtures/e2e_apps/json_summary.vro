@@ -1,5 +1,6 @@
 import std.env.args
-import std.io.{IoError, read_text}
+import std.fs
+import std.io.IoError
 import std.mem.Arena
 import std.text.ParseIntError
 
@@ -185,7 +186,7 @@ fn main() -> ! CliError {
     let marker = argv.get(0) catch _ => fail .Usage
     if argv.len() != 2 or marker != Some("--") { fail .Usage }
     let path = (argv.get(1) catch _ => fail .Usage) ?? fail .Usage
-    let input = read_text(path)?
+    let input = fs.read(path)?
     let arena = Arena.new(8192)
     var workspace = arena.alloc(Workspace { tree: Tree { nodes: [Node { value: .Null, next: -1 }; 128], len: 0 } })
     let fields = document(input, mut workspace.tree)?

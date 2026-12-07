@@ -147,7 +147,7 @@ fn stop_and_visitor_error_close_and_reap_without_rolling_back() {
         root.join("main.vro"),
         r#"
 import std.collections.Control
-import std.fs.{exists, File, write_text}
+import std.fs.{exists, File, write}
 import std.io.{IoError, Write}
 import std.process.{Command, OutputChannel}
 
@@ -189,7 +189,7 @@ fn main() -> void ! IoError {
     file.close()?
     assert(not child_alive()?)
 
-    write_text("finish", "")?
+    write("finish", "")?
     assert(cmd.stream(unexpected_chunk)? == Some(19))
     assert(not child_alive()?)
 
@@ -212,7 +212,7 @@ fn deadline_covers_pipe_drain_child_wait_and_resuming_after_visit() {
     fs::write(
         root.join("main.vro"),
         r#"
-import std.fs.{remove_file, write_text}
+import std.fs.{remove_file, write}
 import std.io.IoError
 import std.process.Command
 
@@ -233,13 +233,13 @@ fn main() -> void ! IoError {
     let Err(.Timeout) = cmd.stream(|channel, chunk| Ok(.More), timeout_ms: 500) else { assert(false); return }
     assert(probe.output()?.success())
     remove_file("child.pid")?
-    write_text("wait", "")?
+    write("wait", "")?
     let Err(.Timeout) = cmd.stream(|channel, chunk| Ok(.More), timeout_ms: 500) else { assert(false); return }
     assert(probe.output()?.success())
 
     remove_file("wait")?
     remove_file("child.pid")?
-    write_text("visit", "")?
+    write("visit", "")?
     var calls = 0
     let Err(.Timeout) = cmd.stream(|channel, chunk| {
         calls += 1
@@ -249,7 +249,7 @@ fn main() -> void ! IoError {
     assert(calls == 1 and probe.output()?.success())
 
     remove_file("visit")?
-    write_text("finish", "")?
+    write("finish", "")?
     assert(cmd.stream(|channel, chunk| { assert(false); Ok(.More) })? == Some(19))
 }
 "#,

@@ -9,7 +9,7 @@
 | [`std.ffi`](#stdffi) | Raw pointer types and C ABI types | Raw pointer operations are also described under `std.mem`. |
 | [`std.ops`](#core-traits) | Core comparison, hashing, and cloning traits and comparison `Ordering` | `Hasher` is in `std.collections`. |
 | [`std.text`](#stdtext) | UTF-8 and byte text types, text sinks, parsing, presentation, and formatting | `Bytes` is `List[u8]`; `print_to` writes through `std.io.Write`. |
-| [`std.io`](#stdio) | `IoError`, writer traits, progress helpers, and process standard streams | Re-exports `File`, `read_file`, and `read_text` from `std.fs`. |
+| [`std.io`](#stdio) | `IoError`, writer traits, progress helpers, and process standard streams | Re-exports `File` and provides legacy whole-file read aliases. |
 | [`std.fs`](#stdfs) | Files, directory operations, and filesystem metadata | Uses `std.io.IoError`, `Write`, and `Output`. |
 | [`std.path`](#stdpath) | Lexical path operations | Does not access the filesystem. |
 | [`std.env`](#stdenv) | Process arguments, environment variables, and directory discovery | Does not mutate the process environment. |
@@ -925,26 +925,34 @@ suspending. Call `file.close()?` when the caller needs to observe
 close errors, including any flush error the close operation reports.
 
 ```vero
-fn read_file(path: Str, max_bytes: int = 67108864) -> Bytes ! IoError
-fn read_text(path: Str, max_bytes: int = 67108864) -> Text ! IoError
+fn read(path: Str, max_bytes: int = 67108864) -> Text ! IoError
+fn read_bytes(path: Str, max_bytes: int = 67108864) -> Bytes ! IoError
 ```
+
+Import `std.fs` and call `fs.read(path)` for text or `fs.read_bytes(path)`
+for bytes. `read` is a reserved access keyword, so call it through the module
+rather than importing it as a bare name.
 
 Both read an entire file into owned storage with a default limit of 64 MiB.
 Pass the limit positionally or as `max_bytes: limit`. Invalid paths and
 negative limits are rejected before opening. Exactly the limit is allowed,
 with at most one additional byte read to detect excess (`IoError.TooLarge`).
-`read_text` validates the complete input as UTF-8 before returning `Text`
-without copying to another byte buffer. Invalid UTF-8 returns
-`IoError.InvalidUtf8`. Failure drops partial storage and releases the file.
+`read` validates the complete input as UTF-8 before returning `Text`,
+without copying to another byte buffer. It preserves the input bytes,
+including any BOM or line endings. Invalid UTF-8 returns
+`IoError.InvalidUtf8`. `read_bytes` returns the raw bytes without validation.
+Failure drops partial storage and releases the file.
 
-`File`, `read_file`, and `read_text` are also available through `std.io`.
+`std.io.File` still refers to `File`. The legacy `std.io.read_text` and
+`std.io.read_file` names are aliases for `std.fs.read` and
+`std.fs.read_bytes`, respectively. Use `std.fs` in new code.
 File operations are synchronous and can block the calling worker.
 
 ### Filesystem operations
 
 ```vero
-fn write_file(path: Str, data: Span[u8]) -> void ! IoError
-fn write_text(path: Str, text: Str) -> void ! IoError
+fn write(path: Str, text: Str) -> void ! IoError
+fn write_bytes(path: Str, data: Span[u8]) -> void ! IoError
 fn exists(path: Str) -> bool
 fn is_file(path: Str) -> bool
 fn is_dir(path: Str) -> bool
@@ -958,9 +966,9 @@ fn read_dir(path: Str, max_entries: int = 65536) -> List[Text] ! IoError
 fn file_size(path: Str) -> int ! IoError
 ```
 
-`write_file` creates or truncates a file and writes the bytes; `write_text`
-writes the UTF-8 bytes unchanged. These calls are neither atomic nor
-necessarily durable. An error after opening can leave a truncated or
+Both create or truncate a file. `write` writes the UTF-8 bytes of `text`
+unchanged; `write_bytes` writes the supplied bytes. These calls are neither
+atomic nor necessarily durable. An error after opening can leave a truncated or
 partially written file. `create_dir` creates one directory; `create_dir_all`
 creates missing ancestors, succeeds for an existing directory, and may leave
 created directories on failure. `remove_dir` removes only an empty directory.

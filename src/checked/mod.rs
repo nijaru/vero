@@ -89,7 +89,7 @@ pub struct Builtins {
     pub io_error_enum: EnumId,
     pub utf8_error: EnumId,
     pub parse_int_error: EnumId,
-    pub read_file: FnId,
+    pub read_bytes: FnId,
     pub read_text: FnId,
     pub text_view: FnId,
     pub builder_view: FnId,

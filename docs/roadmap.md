@@ -247,7 +247,7 @@ those routes are available.
   potentially view-bearing values are not implemented; construct a checked
   owner-backed span to access such storage.
 - The [text, set, and environment regressions](../tests/text_set_env.rs) qualify
-  `Text`, `TextBuilder`, `Bytes`, `std.io.read_file`, `Set[T]`, `Map[K, V]`
+  `Text`, `TextBuilder`, `Bytes`, `std.fs.read_bytes`, `Set[T]`, `Map[K, V]`
   traversal (`Each`/`EachTake`/`.keys()`/`.values()`/`.values_mut()`/
   `.each_entry_mut`), `Str`/`Span[u8]` zero-copy splitting, trimming, and
   predicates, `T.parse`/`T.parse_radix` (`ParseIntError`), `Display`/`TextSink`/
@@ -283,7 +283,7 @@ those routes are available.
 - The [ergonomics regressions](../tests/ergonomics.rs) and
   [stress-fix regressions](../tests/stress_fixes.rs) exercise `@from`
   propagation, borrowed text views (`Text` → `Str`, `.str()`, `.bytes()`),
-  `print`/`try_print`, bounded `read_file`/`read_text` defaults,
+  `print`/`try_print`, bounded `std.fs.read`/`read_bytes` defaults,
   `Map.entry_or_insert`, `List.of`/`Map.of`/`Set.of`, O(n log n) stable
   sorting, `swap`, `split_whitespace`, integer/byte range `match` patterns,
   `from (a, b)` and `<=` writeback dependencies, and `Table.span_mut()`.

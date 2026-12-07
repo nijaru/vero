@@ -218,8 +218,8 @@ impl Checker<'_> {
                 from,
             )
         };
-        let read_file = make(
-            "read_file",
+        let read_bytes = make(
+            "read_bytes",
             ReadFile,
             None,
             &[("path", Read, str.clone()), ("max_bytes", Read, Type::Int)],
@@ -228,7 +228,7 @@ impl Checker<'_> {
             None,
         );
         let read_text_file = make(
-            "read_text",
+            "read",
             ReadText,
             None,
             &[("path", Read, str.clone()), ("max_bytes", Read, Type::Int)],
@@ -463,14 +463,14 @@ impl Checker<'_> {
                 None,
             );
         }
-        self.checked.builtins.read_file = read_file;
+        self.checked.builtins.read_bytes = read_bytes;
         self.checked.builtins.read_text = read_text_file;
         self.checked.builtins.text_view = text_view;
         self.checked.builtins.builder_view = builder_view;
         let Type::Const(limit) = Type::const_integer(67_108_864) else {
             unreachable!()
         };
-        for id in [read_file, read_text_file] {
+        for id in [read_bytes, read_text_file] {
             self.checked
                 .parameter_defaults
                 .insert(id, vec![None, Some((*limit).clone())]);

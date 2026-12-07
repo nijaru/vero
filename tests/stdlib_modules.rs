@@ -441,6 +441,7 @@ mod hosted {
     fn hosted_filesystem_and_path_round_trip() {
         let dir = hosted_project(
             r#"
+    import .input.load
     import .paths.{parent, file_name, extension, stem, final_part}
     import std.fs
     import std.io as legacy
@@ -482,15 +483,20 @@ mod hosted {
         let Err(.Write) = fs.create_dir("tree") else { assert(false); return }
         let Err(.Write) = fs.remove_dir("tree") else { assert(false); return }
         assert(fs.exists("tree/nested") and fs.is_dir("tree/nested") and not fs.is_file("tree/nested"))
-        fs.write_file("tree/nested/bytes", b"\xff\0")?
-        let raw = fs.read_file("tree/nested/bytes", max_bytes: 2)?
+        # Both APIs treat this path the same regardless of its name.
+        fs.write_bytes(path: "tree/nested/bytes", data: b"\xff\0")?
+        let raw = fs.read_bytes("tree/nested/bytes", max_bytes: 2)?
         assert(raw.len() == 2 and raw[0] == 255 and raw[1] == 0)
-        let Err(.InvalidUtf8) = fs.read_text("tree/nested/bytes") else { assert(false); return }
-        let Err(.TooLarge) = fs.read_file("tree/nested/bytes", 1) else { assert(false); return }
-        let Err(.InvalidPath) = fs.write_text("\0", "ignored") else { assert(false); return }
-        let Err(.Open) = fs.write_file("no-parent/f", b"") else { assert(false); return }
-        fs.write_text("tree/nested/bytes", "éclair")?
-        fs.write_text("tree/nested/bytes", "é")?
+        let Err(.InvalidUtf8) = fs.read("tree/nested/bytes") else { assert(false); return }
+        let Err(.TooLarge) = fs.read_bytes("tree/nested/bytes", 1) else { assert(false); return }
+        let Err(.InvalidPath) = fs.write("\0", "ignored") else { assert(false); return }
+        let Err(.Open) = fs.write_bytes("no-parent/f", b"") else { assert(false); return }
+        fs.write(path: "tree/nested/bytes", text: "\u{FEFF}é\r\n")?
+        let exact = fs.read("tree/nested/bytes")?
+        assert(exact.str() == "\u{FEFF}é\r\n")
+        let encoded = fs.read_bytes("tree/nested/bytes")?
+        assert(encoded.len() == 7 and encoded[0] == 239 and encoded[5] == 13 and encoded[6] == 10)
+        fs.write("tree/nested/bytes", "é")?
         let size = fs.file_size("tree/nested/bytes")?
         assert(size == 2)
         let Err(.Read) = fs.file_size("tree/nested") else { assert(false); return }
@@ -498,7 +504,7 @@ mod hosted {
         fs.rename(from: "tree/nested/bytes", to: "tree/nested/名")?
         assert(not fs.exists("tree/nested/bytes") and fs.is_file("tree/nested/名"))
         let text = legacy.read_text("tree/nested/名", 2)?
-        let current = fs.read_text("tree/nested/名")?
+        let current = load("tree/nested/名")?
         assert(text.str() == "é" and current.str() == "é")
         {
             var f: legacy.File = fs.File.open("tree/nested/名")?
@@ -536,6 +542,12 @@ mod hosted {
     "#,
         );
         let root = dir.path();
+        fs::create_dir(root.join("app/input")).unwrap();
+        fs::write(
+            root.join("app/input/lib.vro"),
+            "import std.fs\nimport std.io.IoError\npub fn load(path: Str) -> Text ! IoError { fs.read(path)? }\n",
+        )
+        .unwrap();
         fs::write(root.join("target-file"), "abc").unwrap();
         symlink("target-file", root.join("link")).unwrap();
         symlink("missing", root.join("dangling")).unwrap();

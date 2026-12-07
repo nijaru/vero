@@ -211,22 +211,23 @@ fn bounded_files_and_printing() {
     source(
         root,
         r#"
-import std.io.{read_file, read_text, File}
+import std.fs
+import std.fs.{read_bytes, File}
 fn main() {
-    let Ok(bytes) = read_file("valid") else { assert(false); return }
-    let Ok(bytes2) = read_file("valid", max_bytes: 3) else { assert(false); return }
+    let Ok(bytes) = read_bytes("valid") else { assert(false); return }
+    let Ok(bytes2) = read_bytes("valid", max_bytes: 3) else { assert(false); return }
     assert(bytes.len() == 3 and bytes2[1] == 169)
-    let Err(.TooLarge) = read_file("valid", 2) else { assert(false); return }
-    let Ok(text) = read_text("valid") else { assert(false); return }
-    let Ok(named) = read_text("valid", max_bytes: 3) else { assert(false); return }
-    let Ok(positional) = read_text("valid", 3) else { assert(false); return }
+    let Err(.TooLarge) = read_bytes("valid", 2) else { assert(false); return }
+    let Ok(text) = fs.read("valid") else { assert(false); return }
+    let Ok(named) = fs.read(path: "valid", max_bytes: 3) else { assert(false); return }
+    let Ok(positional) = fs.read("valid", 3) else { assert(false); return }
     assert(text == named and named == positional and text.str() == "é\n")
-    let Err(.TooLarge) = read_text("valid", max_bytes: 2) else { assert(false); return }
-    let Err(.InvalidUtf8) = read_text("bad") else { assert(false); return }
-    let Err(.Argument) = read_text("valid", -1) else { assert(false); return }
-    let Err(.TooLarge) = read_text("large") else { assert(false); return }
-    let Err(.TooLarge) = read_file("large") else { assert(false); return }
-    let Ok(large) = read_text("large", max_bytes: 67108865) else { assert(false); return }
+    let Err(.TooLarge) = fs.read("valid", max_bytes: 2) else { assert(false); return }
+    let Err(.InvalidUtf8) = fs.read("bad") else { assert(false); return }
+    let Err(.Argument) = fs.read("missing", -1) else { assert(false); return }
+    let Err(.TooLarge) = fs.read("large") else { assert(false); return }
+    let Err(.TooLarge) = read_bytes("large") else { assert(false); return }
+    let Ok(large) = fs.read("large", max_bytes: 67108865) else { assert(false); return }
     assert(large.len() == 67108865)
     let Ok(file) = File.create("output") else { assert(false); return }
     var writer = take file
@@ -483,13 +484,31 @@ fn main() {
 }
 
 #[test]
+fn whole_file_operations_have_one_canonical_fs_spelling() {
+    let dir = fixture();
+    let root = dir.path();
+    for (name, args) in [
+        ("read_file", r#""unused""#),
+        ("read_text", r#""unused""#),
+        ("write_file", r#""unused", b"""#),
+        ("write_text", r#""unused", """#),
+    ] {
+        source(
+            root,
+            &format!("import std.fs.{name}\nfn main() {{ let _ = {name}({args}) }}"),
+        );
+        failure(vero(root, &["check", "main.vro"]), "unresolved callable");
+    }
+}
+
+#[test]
 fn modern_day_one_program_runs_natively() {
-    const DAY_ONE: &str = r#"import std.io.{read_text, IoError}
+    const DAY_ONE: &str = r#"import std.{fs, io}
 @derive(Debug)
-enum Error { @from File(IoError), @from Number(ParseIntError), Columns }
+enum Error { @from File(io.IoError), @from Number(ParseIntError), Columns }
 
 fn main() -> ! Error {
-    let input = read_text("input.txt")?
+    let input = fs.read("input.txt")?
     var left = List[int].new()
     var right = List[int].new()
     for line in input.lines() {
