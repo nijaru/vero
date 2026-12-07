@@ -322,11 +322,18 @@ impl<'p> Function<'_, 'p> {
                 value,
                 cleanup,
             } => {
+                let (exit, value) = if *exit == Exit::ReturnOk
+                    && let Some(call) = self.forwarded_result(value.as_deref(), cleanup)
+                {
+                    (Exit::Return, Some(call))
+                } else {
+                    (*exit, value.as_deref())
+                };
                 let payload = match value {
                     Some(value) => self.expr(value)?,
                     None => self.unit(),
                 };
-                self.cleanup_transfer(cleanup, *exit, payload);
+                self.cleanup_transfer(cleanup, exit, payload);
                 return None;
             }
         };

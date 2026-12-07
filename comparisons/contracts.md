@@ -216,7 +216,7 @@ The [scanner](../tests/fixtures/scan_cleanup/main.vro) transfers its ledger into
 
 A checked tail transfer can give mutually recursive functions bounded call depth without a dispatch loop, but it is a different contract from a return. As a control, Clang 23.1.7 at `-O0` emitted an LLVM `musttail` call for `[[clang::musttail]] return step(n);` between two `int(int)` functions. Adding a local with a nontrivial destructor made the same statement ill-formed. [Clang `musttail`](https://clang.llvm.org/docs/AttributeReference.html#musttail)
 
-[Vero guarantees iteration, not tail-call elimination](../docs/spec/04-control-and-errors.md#recursion-and-stack-bounds). A state machine can keep its next state in a loop instead of depending on an ABI or moving cleanup across a call. The iterative scanner checked a final balance of 65,536 for that many deposits on macOS arm64 and Linux x86-64 with a 512 KiB soft stack limit. That exercises the loop, not a stack bound for arbitrary callees or recursive code.
+[Vero guarantees iteration, not tail-call elimination](../docs/spec/04-control-and-errors.md#recursion-and-stack-bounds). A state machine can keep its next state in a loop instead of depending on an ABI or moving cleanup across a call. The iterative scanner checked a final balance of 65,536 for that many deposits on macOS arm64 and Linux x86-64 with a 512 KiB soft stack limit. That exercises the loop, not a stack bound for arbitrary callees or recursive code. The [native optimization plan](../docs/roadmap.md#native-tail-call-optimization-plan) separately qualifies the *recursive* per-entry scanner on runtime input, including a late refusal. Its per-entry cleanup has already run before the next call.
 
 ### Writer progress invariants and native schedules
 

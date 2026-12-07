@@ -1,4 +1,7 @@
 import .ledger.{Ledger, apply, apply_logged}
+import std.env.args
+import std.fs
+import std.io.IoError
 
 fn recursive(input: Span[u8], at: int, take ledger: Ledger) -> Ledger ! int {
     if at == input.len() {
@@ -26,6 +29,21 @@ fn iterative(input: Span[u8], take ledger: Ledger) -> Ledger ! int {
     take ledger
 }
 
+# The child reads a caller-local array. Each caller also owes a separate drop
+# after the child returns, even though its Result passes through unchanged.
+fn nested(depth: int, parent: Array[int, 1], take ledger: Ledger, refuse: bool) -> Ledger ! int {
+    let marker = Ledger { balance: depth }
+    let local = [depth]
+    ledger.balance += parent[0]
+    if depth == 0 {
+        if refuse {
+            fail ledger.balance
+        }
+        return take ledger
+    }
+    nested(depth - 1, local, take ledger, refuse)?
+}
+
 fn report(take result: Result[Ledger, int]) {
     match take result {
         Ok(ledger) => {
@@ -38,11 +56,18 @@ fn report(take result: Result[Ledger, int]) {
     print("")
 }
 
-fn main() {
+fn main() -> ! IoError {
+    if args().len() == 1 {
+        let input = fs.read("entries", max_bytes: 131072)?
+        report(per_entry(input.str().bytes(), 0, Ledger { balance: 0 }));
+        return
+    }
     report(recursive("++-".bytes(), 0, Ledger { balance: 0 }))
     report(per_entry("++-".bytes(), 0, Ledger { balance: 0 }))
     report(iterative("++-".bytes(), Ledger { balance: 0 }))
     report(recursive("++?".bytes(), 0, Ledger { balance: 0 }))
     report(per_entry("++?".bytes(), 0, Ledger { balance: 0 }))
     report(iterative("++?".bytes(), Ledger { balance: 0 }))
+    report(nested(2, [90], Ledger { balance: 0 }, false))
+    report(nested(2, [90], Ledger { balance: 0 }, true))
 }

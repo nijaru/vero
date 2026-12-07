@@ -493,10 +493,53 @@ fn recursive_scan_preserves_cleanup_across_the_final_call() {
             "2 drop:2 1 0 bad:2 \n", // only the refusing callee still owns the ledger
             "0 1 2 drop:2 bad:2 \n",
             "0 1 2 drop:2 bad:2 \n",
+            "drop:0 drop:1 drop:2 ok:93 drop:93 \n",
+            "drop:0 drop:93 drop:1 drop:2 bad:93 \n",
         ),
         "{out:?}"
     );
     success(out);
+
+    // Native backend qualification, not a source guarantee. Read the input at
+    // runtime so a fixed recursion depth cannot disappear by constant folding.
+    for refuse in [false, true] {
+        if refuse {
+            // Spelling out the final return must not lose the optimization.
+            let tail = "    per_entry(input, at + 1, take ledger)?";
+            assert_eq!(source.matches(tail).count(), 1);
+            fs::write(
+                &main,
+                source.replace(tail, &format!("    return {}", tail.trim())),
+            )
+            .unwrap();
+        }
+        success(vero(dir, &["build", "-o", "scan"]));
+        let mut input = vec![b'+'; 65536];
+        if refuse {
+            input.push(b'?');
+        }
+        fs::write(dir.join("entries"), input).unwrap();
+        let out = Command::new("sh")
+            .args(["-c", "ulimit -s 512 && exec ./scan deep"])
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        let suffix = if refuse {
+            "65536 drop:65536 bad:65536 \n"
+        } else {
+            "65535 ok:65536 drop:65536 \n"
+        };
+        assert!(
+            out.status.success(),
+            "deep scan exited with {}: {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            out.stdout.ends_with(suffix.as_bytes()),
+            "wrong deep scan outcome"
+        );
+    }
 
     let bad = source.replace("defer print(at,", "defer print(ledger.balance,");
     fs::write(main, &bad).unwrap();

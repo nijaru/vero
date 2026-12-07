@@ -81,6 +81,29 @@ the append failed to write. The [file tests](../tests/io.rs) distinguish sync
 from flush on a pipe. Neither directory sync nor recovery after power loss
 has been qualified.
 
+### Native tail-call optimization plan
+
+Optimize ordinary calls without changing the [recursion contract](spec/04-control-and-errors.md#recursion-and-stack-bounds).
+The [ledger scanner](../tests/fixtures/scan_cleanup/main.vro) transfers an
+owner to its next step and returns the same `Result`. Native lowering forwards
+that result for both `step(...)?` and `return step(...)?` when the checked
+exits have the same ordinary cleanup. The numeric formatter does not retain
+its scratch pointer. With both facts visible, LLVM can reuse the scanner
+frame; no change to call semantics is needed.
+
+Keep the [512 KiB stack test](../tests/drop.rs) as the baseline. It reads
+runtime input, takes 65,536 recursive steps, and checks both the returned
+owner and refusal. Short controls check the opposite case: a pending defer
+runs on return, a caller-local array remains readable by its child, and each
+still-owned local drops in order.
+
+Next, qualify tail calls between two functions, such as mutually recursive
+parser states. Compare a direct `Result` return with `?` propagation on both
+native targets. Inspect the optimized code and run the same stack-limited
+success and error cases before changing lowering. An indirect call or a
+different ABI needs its own evidence. A source-level *required* tail call
+would be a separate language proposal, not a prerequisite for this work.
+
 ## Open design evaluations
 
 These questions remain open. Evaluate each on a specific caller and a

@@ -5,17 +5,57 @@ impl<'p> Function<'_, 'p> {
         for statement in &block.statements {
             self.full_expression(|this| this.statement(statement))?;
         }
-        let value = match &block.tail {
+        let mut tail = block.tail.as_deref();
+        let mut exit = block.exit;
+        if exit == Some(Exit::ReturnOk)
+            && let Some(call) = self.forwarded_result(tail, &block.cleanup)
+        {
+            tail = Some(call);
+            exit = Some(Exit::Return);
+        }
+        let value = match tail {
             Some(tail) => self.full_expression(|this| this.expr(tail))?,
             None => self.unit(),
         };
         self.cleanup(&block.cleanup)?;
-        if let Some(exit) = block.exit {
+        if let Some(exit) = exit {
             self.transfer(exit, value);
             None
         } else {
             Some(value)
         }
+    }
+
+    /// `callee(...)?` at the end of a fallible body can forward the complete
+    /// Result rather than unpacking and rebuilding it. Do not remove cleanup
+    /// or force a tail call: LLVM decides whether the caller frame is needed.
+    pub(super) fn forwarded_result(
+        &self,
+        payload: Option<&'p CheckedExpr>,
+        on_success: &[CleanupStep],
+    ) -> Option<&'p CheckedExpr> {
+        let Expr::Propagate {
+            value,
+            failure: Some(Exit::Fail),
+            cleanup,
+        } = &payload?.kind
+        else {
+            return None;
+        };
+        // Limit this to identical exits and ordinary local destruction. Other
+        // failure paths can cancel scopes or unwind enclosing temporaries.
+        (self.frame.suspension.is_none()
+            && self.frame.temporaries.is_empty()
+            && matches!(value.kind, Expr::Call(..))
+            && value.ty == self.ret
+            && cleanup == on_success
+            && cleanup.iter().all(|s| {
+                matches!(
+                    s,
+                    CleanupStep::ProtectOutgoing | CleanupStep::DropInitialized(_)
+                )
+            }))
+        .then_some(value)
     }
 
     fn statement(&mut self, statement: &'p CheckedStmt) -> Option<()> {

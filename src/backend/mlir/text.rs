@@ -175,7 +175,16 @@ impl<'p> Function<'_, 'p> {
         };
         let kind = self.int("i32", kind);
         let slot = self.slot("!llvm.array<512 x i8>");
-        let len = self.call("__vero_format_number", &[slot.clone(), bits, kind], "i64");
+        // The runtime formats synchronously into this scratch buffer and returns
+        // only its length. Keep that contract on the call across runtime linking.
+        let len = self.value(
+            "i64",
+            format_args!(
+                "llvm.call @__vero_format_number({}, {}, {}) \
+             {{arg_attrs = [{{llvm.nocapture}}, {{}}, {{}}]}} : (!llvm.ptr, i64, i32) -> i64",
+                slot.name, bits.name, kind.name,
+            ),
+        );
         self.view(&slot, &len)
     }
 
