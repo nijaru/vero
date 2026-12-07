@@ -342,7 +342,22 @@ A partial move out of an owned aggregate makes the selected place
 uninitialized. It remains possible to use initialized, disjoint places.
 Using the whole value requires restoring full initialization. Partial
 moves out of a value with custom `Drop` are forbidden because its cleanup
-needs the whole value. Moving out of a borrowed place requires a checked
+needs the whole value. The same boundary applies to restoration: after
+moving a value with custom `Drop`, assign the **whole** receiver before
+writing its fields. A field assignment on an already live receiver is
+unchanged. For example, after `drop(take packet.handle)`, assigning a new
+`packet.handle` is valid; assigning only `packet.handle.fd` cannot create a
+new owner. A plain record or tuple can still be restored field by field.
+On an early exit cleanup visits only the fields that are initialized;
+no custom hook ever receives a partly initialized `self`.
+
+Assigning through a box requires a live box; it cannot recreate a moved
+box by writing into its former payload. When a place has already borrowed
+storage to reach an indexed field (for example, `owner.rows[i]` through a
+box), that storage stays borrowed while evaluating `i`. If computing the
+index needs exclusive access to the owner, compute it first, then index.
+
+Moving out of a borrowed place requires a checked
 replacement or a proved restoration before access returns. `replace`
 and `swap` keep their places initialized on ordinary exit.
 

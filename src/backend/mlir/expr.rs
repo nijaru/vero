@@ -36,15 +36,7 @@ impl<'p> Function<'_, 'p> {
             Expr::Place(place) => {
                 let ptr = self.place(place)?;
                 if expr.acquisition == Some(Acquisition::Move) {
-                    if place.projections.is_empty() {
-                        self.set_local_live(place.root, false);
-                    } else if self
-                        .module
-                        .drop_id(&self.frame.local_types[place.root.0].ty)
-                        .is_some()
-                    {
-                        self.partial_drop_limit(expr.span);
-                    }
+                    self.move_place(place);
                 }
                 self.load(&ptr, &ir)
             }
@@ -111,6 +103,9 @@ impl<'p> Function<'_, 'p> {
                     self.relinquish(owner);
                 }
                 self.sum(ty, *variant, &payload)
+            }
+            Expr::Project(..) if expr.acquisition == Some(Acquisition::Move) => {
+                return self.move_projected_temporary(expr);
             }
             Expr::Project(..) => {
                 let ptr = self.address(expr)?;

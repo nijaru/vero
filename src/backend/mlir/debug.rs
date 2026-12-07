@@ -25,7 +25,7 @@ impl Module<'_> {
                 None => Type::Void,
             };
             let mut emit = Function::new(self, ret);
-            emit.locals(&test.locals, &[], &[]);
+            emit.locals(super::DropBody::Test(index), &test.locals, &[], &[]);
             emit.block(&test.body);
             emit.finish(&format!("internal @vero_test_{index}"), &[]);
         }

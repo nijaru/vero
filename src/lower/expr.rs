@@ -37,11 +37,16 @@ impl Specializer<'_> {
                 value: self.lower_expr(value, src_subst),
                 otherwise: otherwise.as_ref().map(|b| self.lower_block(b, src_subst)),
             },
-            CheckedStmt::Assign { place, op, value } => CheckedStmt::Assign {
-                place: self.lower_place(place, src_subst),
-                op: *op,
-                value: self.lower_expr(value, src_subst),
-            },
+            CheckedStmt::Assign { place, op, value } => {
+                if self.src.partial_initializations.contains(&value.id) {
+                    self.record_drop_path(place);
+                }
+                CheckedStmt::Assign {
+                    place: self.lower_place(place, src_subst),
+                    op: *op,
+                    value: self.lower_expr(value, src_subst),
+                }
+            }
             CheckedStmt::Defer(id, expr) => {
                 CheckedStmt::Defer(*id, self.lower_expr(expr, src_subst))
             }
@@ -52,6 +57,31 @@ impl Specializer<'_> {
             CheckedStmt::YieldIfPresent(place) => {
                 CheckedStmt::YieldIfPresent(self.lower_expr(place, src_subst))
             }
+        }
+    }
+
+    fn record_drop_path(&mut self, place: &CheckedPlace) {
+        if !place.projections.is_empty()
+            && let Some(path) = place
+                .projections
+                .iter()
+                .map(|part| match part {
+                    Projection::Field(index) => Some(*index),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+        {
+            self.pending_drop_paths
+                .entry(place.root)
+                .or_default()
+                .insert(path);
+        }
+    }
+
+    pub(super) fn finish_drop_paths(&mut self, body: DropBody) {
+        if !self.pending_drop_paths.is_empty() {
+            self.drop_paths
+                .insert(body, std::mem::take(&mut self.pending_drop_paths));
         }
     }
 
@@ -260,6 +290,9 @@ impl Specializer<'_> {
                 }
             }
             CheckedExprKind::Place(place) => {
+                if expr.acquisition == Some(Acquisition::Move) {
+                    self.record_drop_path(place);
+                }
                 CheckedExprKind::Place(self.lower_place(place, src_subst))
             }
             CheckedExprKind::Closure(captures) => CheckedExprKind::Closure(

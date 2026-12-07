@@ -28,6 +28,7 @@ type Path = Vec<Part>;
 enum Slot {
     Local(LocalId),
     Expr(ExprId),
+    IndexBase(ExprId),
 }
 
 use LoanProjection as Part;
@@ -52,6 +53,7 @@ struct Loan {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum LoanId {
     Argument(ExprId),
+    IndexBase(ExprId),
     Parameter(usize),
     Split(ExprId, bool),
 }
@@ -359,7 +361,10 @@ pub(super) fn check(
             ..
         } = event
             && !place.path.is_empty()
-            && state.moved.keys().any(|moved| moved.root == place.root)
+            && state
+                .moved
+                .keys()
+                .any(|moved| overlaps(program, moved, place))
         {
             partial_initializations.insert(*id);
         }

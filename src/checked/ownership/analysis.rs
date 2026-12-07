@@ -260,8 +260,11 @@ impl Analyzer<'_> {
                     },
                 ..
             } => {
-                let Slot::Expr(id) = out else { unreachable!() };
-                let id = LoanId::Argument(*id);
+                let id = match *out {
+                    Slot::Expr(id) => LoanId::Argument(id),
+                    Slot::IndexBase(id) => LoanId::IndexBase(id),
+                    Slot::Local(_) => unreachable!(),
+                };
                 let exclusive = matches!(acquisition, Acquisition::Mut | Acquisition::MutSpan);
                 let moving = *acquisition == Acquisition::Move;
                 let slot = Slot::Local(place.root);
@@ -505,6 +508,7 @@ impl Analyzer<'_> {
                     {
                         self.ready(state, place, *span)?;
                     }
+                    self.check_field_restoration(state, place, *span)?;
                     self.conflict(node, state, place, *span, true, &BTreeSet::new())?;
                     for (actual, authority) in &dereference {
                         self.conflict(node, state, actual, *span, true, authority)?;
@@ -923,6 +927,39 @@ impl Analyzer<'_> {
         } else {
             Origin::Local(id)
         }
+    }
+
+    /// A custom destructor owns a complete receiver. Writing a field of a
+    /// live receiver is fine; rebuilding a moved receiver starts with a whole
+    /// value, not a sequence of field writes that can exit halfway through.
+    fn check_field_restoration(&self, state: &State, place: &Footprint, site: Span) -> Result<()> {
+        let Some((moved, source)) = state.moved.iter().find(|(moved, _)| {
+            moved.root == place.root
+                && moved.path.len() < place.path.len()
+                && place.path.starts_with(&moved.path)
+        }) else {
+            return Ok(());
+        };
+        let mut ty = self.locals[place.root.0].ty.clone();
+        for (depth, part) in place.path.iter().enumerate() {
+            if depth >= moved.path.len() && may_have_custom_drop(self.program, self.generics, &ty) {
+                let mut err = Diagnostic::invalid(
+                    "V1001",
+                    "restore the whole moved value with custom Drop before assigning its fields",
+                )
+                .at(site);
+                err.related.push((*source, "value moved here".into()));
+                return Err(err);
+            }
+            ty = match (part, ty.normalize(self.program, self.generics)) {
+                (Part::Field(i), Type::Struct(id, args)) => self.program.structs[id.0].fields[*i]
+                    .ty
+                    .substitute_and_normalize(self.program, self.generics, &args),
+                (Part::Field(i), Type::Tuple(fields)) => fields[*i].clone(),
+                _ => break,
+            };
+        }
+        Ok(())
     }
 
     fn ready(&self, state: &State, place: &Footprint, site: Span) -> Result<()> {

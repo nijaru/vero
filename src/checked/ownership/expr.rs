@@ -85,10 +85,62 @@ impl Builder<'_> {
             place.root = *local;
             place.projections.drain(..capture.fields.len());
         }
-        Footprint {
+        let mut base = Footprint {
             root: place.root,
-            path: place.projections.iter_mut().map(|p| self.part(p)).collect(),
+            path: Vec::new(),
+        };
+        // Native evaluation walks the place left to right. After an indirect
+        // projection we already have an address into someone else's storage;
+        // evaluating a later index must not invalidate that address.
+        let indirect = place
+            .projections
+            .iter()
+            .rposition(|p| matches!(p, Projection::Index(_)))
+            .and_then(|last| {
+                self.projection_bases(place).take(last).position(|(p, ty)| {
+                    matches!(
+                        p,
+                        Projection::BoxPayload | Projection::Index(_) | Projection::Column(..)
+                    ) || matches!(ty, Type::ArenaVal(_) | Type::Pool(PoolKind::PoolView, _))
+                })
+            });
+        let derefs = indirect
+            .map(|_| self.deref_projections(place))
+            .unwrap_or_default();
+        for (i, projection) in place.projections.iter_mut().enumerate() {
+            let pin = if let Projection::Index(index) = projection
+                && indirect.is_some_and(|first| first < i)
+            {
+                let out = Slot::IndexBase(index.id);
+                self.emit(Event::Access {
+                    out,
+                    whole_receiver: false,
+                    access: Access {
+                        place: base.clone(),
+                        deref_projections: derefs
+                            .iter()
+                            .copied()
+                            .take_while(|pos| *pos < i)
+                            .collect(),
+                        acquisition: Acquisition::Read,
+                        span: place.span,
+                        carry: false,
+                        descriptor: false,
+                        shared_backing: true,
+                        lifetime_only: false,
+                        loan: true,
+                    },
+                });
+                Some(out)
+            } else {
+                None
+            };
+            base.path.push(self.part(projection));
+            if let Some(pin) = pin {
+                self.emit(Event::Use(vec![pin]));
+            }
         }
+        base
     }
 
     fn part(&mut self, projection: &mut Projection) -> Part {
@@ -912,9 +964,10 @@ impl Builder<'_> {
         }
     }
 
-    pub(super) fn projects_arena_payload(&self, place: &CheckedPlace) -> bool {
-        self.projection_bases(place)
-            .any(|(_, ty)| matches!(ty, Type::ArenaVal(_)))
+    pub(super) fn projects_owned_storage(&self, place: &CheckedPlace) -> bool {
+        self.projection_bases(place).any(|(part, ty)| {
+            matches!(ty, Type::ArenaVal(_)) || matches!(part, Projection::BoxPayload)
+        })
     }
 
     pub(super) fn deref_projections(&self, place: &CheckedPlace) -> Vec<usize> {

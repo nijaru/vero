@@ -186,7 +186,7 @@ pub struct CheckedProgram {
     /// Nominal declarations whose defining modules opt in to zero initialization.
     pub(crate) zeroable_structs: std::collections::BTreeSet<StructId>,
     pub(crate) zeroable_enums: std::collections::BTreeSet<EnumId>,
-    /// RHS IDs of projected assignments whose root might not be fully initialized.
+    /// RHS IDs of projected assignments whose destination might not be fully initialized.
     pub partial_initializations: std::collections::BTreeSet<ExprId>,
     /// Array index operands proved in bounds by checking, not by lowering.
     pub(crate) proven_indexes: std::collections::BTreeSet<ExprId>,

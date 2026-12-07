@@ -4,20 +4,7 @@ impl<'p> Function<'_, 'p> {
     pub(super) fn address(&mut self, expr: &'p CheckedExpr) -> Option<Value> {
         match &expr.kind {
             Expr::Place(place) if expr.acquisition != Some(Acquisition::Move) => self.place(place),
-            Expr::Project(base, projection) => {
-                if expr.acquisition == Some(Acquisition::Move) {
-                    let mut ancestor = base.as_ref();
-                    loop {
-                        if self.module.drop_id(&ancestor.ty).is_some() {
-                            self.partial_drop_limit(expr.span);
-                            break;
-                        }
-                        let Expr::Project(parent, _) = &ancestor.kind else {
-                            break;
-                        };
-                        ancestor = parent;
-                    }
-                }
+            Expr::Project(base, projection) if expr.acquisition != Some(Acquisition::Move) => {
                 let ptr = self.address(base)?;
                 Some(self.project_ptr(ptr, &base.ty, projection, expr.span)?.0)
             }
@@ -28,6 +15,55 @@ impl<'p> Function<'_, 'p> {
                 Some(ptr)
             }
         }
+    }
+
+    pub(super) fn move_projected_temporary(&mut self, expr: &'p CheckedExpr) -> Option<Value> {
+        let mut root = expr;
+        let mut projections = Vec::new();
+        let mut needs_drop = self.module.drop_id(&expr.ty).is_some();
+        while let Expr::Project(base, part) = &root.kind {
+            needs_drop |= self.module.drop_id(&base.ty).is_some();
+            projections.push(part);
+            root = base;
+        }
+        if needs_drop {
+            if drop::owns_value(root)
+                && let Some(path) = self
+                    .module
+                    .static_drop_path(&root.ty, projections.into_iter().rev())
+            {
+                let value = self.expr(root)?;
+                return Some(self.split_temporary(value, &root.ty, &path));
+            }
+            self.partial_drop_limit(expr.span);
+        }
+        let Expr::Project(base, projection) = &expr.kind else {
+            unreachable!()
+        };
+        let ptr = self.address(base)?;
+        let ptr = self.project_ptr(ptr, &base.ty, projection, expr.span)?.0;
+        Some(self.load(&ptr, &self.ty(&expr.ty)))
+    }
+
+    // The enclosing expression takes the selected value. Register disjoint
+    // siblings in field order so full-expression cleanup drops them in reverse
+    // order, even if evaluating a later operand propagates a typed exit.
+    fn split_temporary(&mut self, value: Value, ty: &Type, path: &[usize]) -> Value {
+        let Some((&taken, rest)) = path.split_first() else {
+            return value;
+        };
+        let mut selected = None;
+        for index in 0..self.module.splittable_fields(ty).unwrap() {
+            let field = layout::field(self.module.program, ty, index);
+            if index == taken {
+                let child = self.extract(&value, index, &self.ty(field));
+                selected = Some(self.split_temporary(child, field, rest));
+            } else if self.module.drop_id(field).is_some() {
+                let child = self.extract(&value, index, &self.ty(field));
+                self.prepare_owner(&child, field);
+            }
+        }
+        selected.unwrap()
     }
 
     pub(super) fn place(&mut self, place: &'p CheckedPlace) -> Option<Value> {
@@ -164,7 +200,7 @@ impl<'p> Function<'_, 'p> {
             .filter(|(i, param)| *i == 0 || indirect(param))
             .map(|(_, param)| param.local)
             .collect();
-        self.allocate_locals(&function.locals);
+        self.allocate_locals(DropBody::Function(accessor), &function.locals);
         for (param, argument) in function
             .params
             .iter()
@@ -174,7 +210,7 @@ impl<'p> Function<'_, 'p> {
         }
         for (i, param) in function.params.iter().enumerate() {
             if i == 0 || param.intent != ParamIntent::Take {
-                self.frame.live_flags[param.local.0] = None;
+                self.frame.drop_readiness[param.local.0] = None;
             } else {
                 self.set_local_live(param.local, true);
             }

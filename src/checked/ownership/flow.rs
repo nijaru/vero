@@ -60,7 +60,7 @@ impl Builder<'_> {
                         deref_projections: this.deref_projections(place),
                         value: Slot::Expr(value.id),
                         span: place.span,
-                        requires_live: op.is_some() || this.projects_arena_payload(place),
+                        requires_live: op.is_some() || this.projects_owned_storage(place),
                         alias: this.locals[place.root.0].borrowed,
                     });
                 }),

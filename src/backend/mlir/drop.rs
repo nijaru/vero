@@ -3,19 +3,70 @@
 
 use super::{Function, Module, PoolKind, Span, Type, UNIT, Value, layout};
 use crate::checked::{
-    CheckedExpr, CheckedExprKind, CheckedPattern, CheckedPatternKind, LocalId, SyncKind, TableKind,
+    CheckedExpr, CheckedExprKind, CheckedPattern, CheckedPatternKind, CheckedPlace, LocalId,
+    Projection, SyncKind, TableKind,
 };
 use crate::diag::{DiagClass, Diagnostic};
+use std::collections::BTreeSet;
 use std::fmt::Write;
 
 #[derive(Clone)]
 pub(super) struct Temporary {
     ptr: Value,
+    state: LiveDrop,
+}
+
+#[derive(Clone)]
+pub(super) struct LiveDrop {
     flag: Value,
     glue: usize,
 }
 
+// Each leaf owns exactly the initialized storage covered by its glue. Only
+// prefixes of a projected move or reinitialization split; intact subtrees use
+// one flag and ordinary glue. Leaves are stored in destruction order.
+#[derive(Clone)]
+pub(super) enum DropReadiness {
+    Whole(LiveDrop),
+    Fields(Vec<(Vec<usize>, LiveDrop)>),
+}
+
 impl Module<'_> {
+    pub(super) fn splittable_fields(&self, ty: &Type) -> Option<usize> {
+        if self.drop_hooks.contains_key(ty)
+            || self
+                .program
+                .gpu
+                .kind(ty)
+                .is_some_and(crate::checked::gpu::GpuType::owns_resource)
+        {
+            return None;
+        }
+        match ty {
+            Type::Struct(id, _) => Some(self.program.structs[id.0].fields.len()),
+            Type::Tuple(fields) => Some(fields.len()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn static_drop_path<'a>(
+        &self,
+        ty: &Type,
+        path: impl IntoIterator<Item = &'a Projection>,
+    ) -> Option<Vec<usize>> {
+        let mut ty = ty;
+        path.into_iter()
+            .map(|part| {
+                let Projection::Field(index) = *part else {
+                    return None;
+                };
+                self.splittable_fields(ty)?;
+                ty = layout::field(self.program, ty, index);
+                Some(index)
+            })
+            .collect()
+    }
+
     pub(super) fn drop_id(&mut self, ty: &Type) -> Option<usize> {
         if let Some(id) = self.drop_ids.get(ty) {
             return *id;
@@ -174,20 +225,154 @@ impl Function<'_, '_> {
         self.store(flag, &live);
     }
 
-    pub(super) fn set_local_live(&mut self, local: LocalId, live: bool) {
-        if let Some(flag) = self.frame.live_flags[local.0].clone() {
-            self.set_flag(&flag, live);
+    pub(super) fn allocate_drop_readiness(
+        &mut self,
+        ty: &Type,
+        paths: Option<&BTreeSet<Vec<usize>>>,
+    ) -> Option<DropReadiness> {
+        let glue = self.module.drop_id(ty)?;
+        let mut splits = BTreeSet::new();
+        for path in paths.into_iter().flatten() {
+            let mut target = ty;
+            if path.iter().all(|&index| {
+                if self.module.splittable_fields(target).is_none() {
+                    return false;
+                }
+                target = layout::field(self.module.program, target, index);
+                true
+            }) && self.module.drop_id(target).is_some()
+            {
+                splits.extend((0..path.len()).map(|len| &path[..len]));
+            }
+        }
+        if splits.is_empty() {
+            Some(DropReadiness::Whole(LiveDrop {
+                flag: self.flag(),
+                glue,
+            }))
+        } else {
+            let mut leaves = Vec::new();
+            self.allocate_drop_fields(ty, &splits, &mut Vec::new(), &mut leaves);
+            Some(DropReadiness::Fields(leaves))
         }
     }
 
+    fn allocate_drop_fields(
+        &mut self,
+        ty: &Type,
+        splits: &BTreeSet<&[usize]>,
+        path: &mut Vec<usize>,
+        leaves: &mut Vec<(Vec<usize>, LiveDrop)>,
+    ) {
+        let Some(glue) = self.module.drop_id(ty) else {
+            return;
+        };
+        if splits.contains(path.as_slice()) {
+            for index in (0..self.module.splittable_fields(ty).unwrap()).rev() {
+                path.push(index);
+                let field = layout::field(self.module.program, ty, index);
+                self.allocate_drop_fields(field, splits, path, leaves);
+                path.pop();
+            }
+        } else {
+            leaves.push((
+                path.clone(),
+                LiveDrop {
+                    flag: self.flag(),
+                    glue,
+                },
+            ));
+        }
+    }
+
+    pub(super) fn set_local_live(&mut self, local: LocalId, live: bool) {
+        self.set_place_live(local, &[], live);
+    }
+
+    pub(super) fn set_place_live(&mut self, local: LocalId, path: &[usize], live: bool) {
+        match self.frame.drop_readiness[local.0].clone() {
+            Some(DropReadiness::Whole(state)) => {
+                assert!(path.is_empty());
+                self.set_flag(&state.flag, live);
+            }
+            Some(DropReadiness::Fields(leaves)) => {
+                let mut matched = false;
+                for (field, state) in leaves {
+                    if field.starts_with(path) {
+                        self.set_flag(&state.flag, live);
+                        matched = true;
+                    }
+                }
+                assert!(matched, "checked drop-readiness path must cover a leaf");
+            }
+            None => {}
+        }
+    }
+
+    pub(super) fn move_place(&mut self, place: &CheckedPlace) {
+        if place.projections.is_empty() {
+            self.set_local_live(place.root, false);
+        } else if let Some(path) = self.tracked_drop_path(place) {
+            self.set_place_live(place.root, &path, false);
+        }
+    }
+
+    // For operations that change readiness, not ordinary accesses to an
+    // initialized subplace. Do not guess when a projection crosses an alias
+    // boundary, a dynamic path, or an aggregate with indivisible cleanup.
+    pub(super) fn tracked_drop_path(&mut self, place: &CheckedPlace) -> Option<Vec<usize>> {
+        let local_ty = &self.frame.local_types[place.root.0].ty;
+        let needs_drop = self.module.drop_id(&place.ty).is_some();
+        let owned = self.frame.drop_readiness[place.root.0].is_some();
+        if let Some(path) = self.module.static_drop_path(local_ty, &place.projections) {
+            if owned && needs_drop {
+                return Some(path);
+            }
+            if !needs_drop {
+                return None;
+            }
+        }
+        if needs_drop || self.module.drop_id(local_ty).is_some() {
+            self.partial_drop_limit(place.span);
+        }
+        None
+    }
+
     pub(super) fn drop_local(&mut self, local: LocalId) {
-        if let Some(flag) = self.frame.live_flags[local.0].clone() {
-            let ptr = self.frame.locals[local.0].clone();
-            let glue = self
-                .module
-                .drop_id(&self.frame.local_types[local.0].ty)
-                .unwrap();
-            self.drop_if_live(&Temporary { ptr, flag, glue });
+        let ptr = self.frame.locals[local.0].clone();
+        let ty = &self.frame.local_types[local.0].ty;
+        self.drop_live_place(local, &[], &ptr, ty);
+    }
+
+    pub(super) fn drop_live_place(
+        &mut self,
+        local: LocalId,
+        path: &[usize],
+        ptr: &Value,
+        ty: &Type,
+    ) {
+        match self.frame.drop_readiness[local.0].clone() {
+            Some(DropReadiness::Whole(state)) => {
+                assert!(path.is_empty());
+                self.drop_if_live(ptr, &state);
+            }
+            Some(DropReadiness::Fields(leaves)) => {
+                let mut matched = false;
+                for (field, state) in leaves {
+                    if let Some(suffix) = field.strip_prefix(path) {
+                        let mut ptr = ptr.clone();
+                        let mut ty = ty;
+                        for index in suffix {
+                            ptr = self.field_ptr(&ptr, ty, *index);
+                            ty = layout::field(self.module.program, ty, *index);
+                        }
+                        self.drop_if_live(&ptr, &state);
+                        matched = true;
+                    }
+                }
+                assert!(matched, "checked drop-readiness path must cover a leaf");
+            }
+            None => {}
         }
     }
 
@@ -215,19 +400,23 @@ impl Function<'_, '_> {
     pub(super) fn drop_field(&mut self, ptr: &Value, ty: &Type, index: usize) {
         let field = layout::field(self.module.program, ty, index);
         if self.module.drop_id(field).is_some() {
-            let ptr = self.gep(ptr, &self.ty(ty), &format!("0, {index}"), "");
+            let ptr = self.field_ptr(ptr, ty, index);
             self.drop_ptr(&ptr, field);
         }
     }
 
-    fn drop_if_live(&mut self, temp: &Temporary) {
-        let live = self.load(&temp.flag, "i1");
+    pub(super) fn field_ptr(&mut self, ptr: &Value, ty: &Type, index: usize) -> Value {
+        self.gep(ptr, &self.ty(ty), &format!("0, {index}"), "")
+    }
+
+    fn drop_if_live(&mut self, ptr: &Value, state: &LiveDrop) {
+        let live = self.load(&state.flag, "i1");
         let yes = self.label();
         let done = self.label();
         self.conditional(&live, yes, done);
         self.begin(yes);
-        self.set_flag(&temp.flag, false);
-        self.call_glue(&temp.ptr, temp.glue);
+        self.set_flag(&state.flag, false);
+        self.call_glue(ptr, state.glue);
         self.jump(done);
         self.begin(done);
     }
@@ -239,7 +428,7 @@ impl Function<'_, '_> {
     pub(super) fn drop_temporary_range(&mut self, range: std::ops::Range<usize>) {
         for i in range.rev() {
             let temp = self.frame.temporaries[i].clone();
-            self.drop_if_live(&temp);
+            self.drop_if_live(&temp.ptr, &temp.state);
         }
     }
 
@@ -260,7 +449,7 @@ impl Function<'_, '_> {
                     .any(|projection| projection.arg_temporaries.contains(&i));
             if !protected {
                 let temp = self.frame.temporaries[i].clone();
-                self.drop_if_live(&temp);
+                self.drop_if_live(&temp.ptr, &temp.state);
             }
         }
     }
@@ -272,8 +461,7 @@ impl Function<'_, '_> {
         let index = self.frame.temporaries.len();
         self.frame.temporaries.push(Temporary {
             ptr: ptr.clone(),
-            flag,
-            glue,
+            state: LiveDrop { flag, glue },
         });
         Some(index)
     }
@@ -286,7 +474,7 @@ impl Function<'_, '_> {
 
     pub(super) fn relinquish(&mut self, index: Option<usize>) {
         if let Some(index) = index {
-            let flag = self.frame.temporaries[index].flag.clone();
+            let flag = self.frame.temporaries[index].state.flag.clone();
             self.set_flag(&flag, false);
         }
     }
@@ -296,7 +484,7 @@ impl Function<'_, '_> {
             Diagnostic::new(
                 "V0610",
                 DiagClass::ImplementationLimit,
-                "native partial moves from a place needing drop require field-level drop flags",
+                "native partial drop readiness requires an owned struct or tuple field path without indirection or custom Drop ancestors",
             )
             .at(span)
         });

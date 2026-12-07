@@ -499,6 +499,39 @@ fn main() {
 }
 
 #[test]
+fn assigning_through_a_box_requires_a_live_owner() {
+    let source = "struct Row { value: int }\nfn bad() {\n    var owner = Box.new(Row { value: 1 })\n    drop(take owner)\n    owner.value = 2\n}\n";
+    reject(
+        "assignment requires box storage",
+        source,
+        "V1001",
+        "moved",
+        5,
+        Some(4),
+    );
+}
+
+#[test]
+fn an_index_cannot_exclusively_borrow_its_already_projected_owner() {
+    let source = "struct Row { cells: Array[int, 1] }\nfn index(mut owner: Box[Row]) -> int { 0 }\nfn main() {\n    var owner = Box.new(Row { cells: [1] })\n    owner.cells[index(mut owner)] = 2\n}\n";
+    reject(
+        "prepared box projection",
+        source,
+        "V1004",
+        "live loan",
+        5,
+        Some(5),
+    );
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let safe = source.replace(
+        "owner.cells[index(mut owner)] = 2",
+        "let i = index(mut owner)\n    owner.cells[i] = 2\n    assert(owner.cells[i] == 2)",
+    );
+    put(tmp.path(), "main.vro", &safe);
+    success(vero(tmp.path(), "run", &["main.vro"]));
+}
+
+#[test]
 fn borrowed_patterns_protect_their_source_and_guards_cannot_move_bindings() {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     let source = r#"

@@ -43,35 +43,38 @@ impl<'p> Function<'_, 'p> {
                 self.commit_pattern(pattern, &input);
             }
             CheckedStmt::Assign { place, op, value } => {
-                if self
+                let partial = self
                     .module
                     .program
                     .partial_initializations
-                    .contains(&value.id)
-                    && self.frame.live_flags[place.root.0].is_some()
-                {
-                    self.partial_drop_limit(place.span);
-                }
+                    .contains(&value.id);
                 let rhs = self.expr(value)?;
                 let owner = self.prepare_owner(&rhs, &value.ty);
                 let ptr = self.place(place)?;
-                let value = rhs;
-                let value = if let Some(op) = op {
-                    let previous = self.load(&ptr, &value.ir);
-                    self.binary(*op, &place.ty, &previous, &value, place.span)
+                let tracked = if place.projections.is_empty() {
+                    self.frame.drop_readiness[place.root.0]
+                        .is_some()
+                        .then(Vec::new)
+                } else if partial {
+                    self.tracked_drop_path(place)
                 } else {
-                    if place.projections.is_empty() && self.frame.live_flags[place.root.0].is_some()
-                    {
-                        self.drop_local(place.root);
-                    } else {
+                    None
+                };
+                let value = if let Some(op) = op {
+                    let previous = self.load(&ptr, &rhs.ir);
+                    self.binary(*op, &place.ty, &previous, &rhs, place.span)
+                } else {
+                    if let Some(path) = &tracked {
+                        self.drop_live_place(place.root, path, &ptr, &place.ty);
+                    } else if !partial {
                         self.drop_ptr(&ptr, &place.ty);
                     }
-                    value
+                    rhs
                 };
                 self.relinquish(owner);
                 self.store(&ptr, &value);
-                if place.projections.is_empty() {
-                    self.set_local_live(place.root, true);
+                if let Some(path) = &tracked {
+                    self.set_place_live(place.root, path, true);
                 }
             }
             CheckedStmt::Defer(id, body) => {

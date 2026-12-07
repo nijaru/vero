@@ -45,8 +45,8 @@ use crate::checked::{
     Projection, Type, UnaryOp, VariantId,
 };
 use crate::diag::{DiagClass, Diagnostic, Result, SourceMap, Span};
-use crate::lower::NativeProgram;
-use drop::Temporary;
+use crate::lower::{DropBody, NativeProgram};
+use drop::{DropReadiness, Temporary};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -77,6 +77,7 @@ pub(super) fn lower_with_ffi(
     let program = &native.checked;
     let mut module = Module {
         program,
+        drop_paths: &native.drop_paths,
         drop_hooks: &native.drop_hooks,
         drop_ids: BTreeMap::new(),
         drop_worklist: Vec::new(),
@@ -118,7 +119,12 @@ pub(super) fn lower_with_ffi(
         }
         let ret = function.call_type();
         let mut emitter = Function::new(&mut module, ret);
-        emitter.locals(&function.locals, &function.params, &function.once_captures);
+        emitter.locals(
+            DropBody::Function(FnId(index)),
+            &function.locals,
+            &function.params,
+            &function.once_captures,
+        );
         emitter.block(&function.body);
         let linkage =
             if matches!(entry, Entry::Library) && native.library_exports.contains(&FnId(index)) {
@@ -238,6 +244,7 @@ pub(super) fn lower_with_ffi(
 
 struct Module<'p> {
     program: &'p CheckedProgram,
+    drop_paths: &'p BTreeMap<DropBody, crate::lower::DropPaths>,
     drop_hooks: &'p BTreeMap<Type, FnId>,
     drop_ids: BTreeMap<Type, Option<usize>>,
     drop_worklist: Vec<Type>,
@@ -300,7 +307,7 @@ struct Frame<'p> {
     loops: BTreeMap<LoopId, LoopTarget>,
     suspension: Option<Suspension>,
     projections: Vec<ProjectionContinuation>,
-    live_flags: Vec<Option<Value>>,
+    drop_readiness: Vec<Option<DropReadiness>>,
     temporaries: Vec<Temporary>,
     guard_inputs: BTreeMap<ExprId, std::ops::Range<usize>>,
     cancel_contexts: BTreeMap<ExprId, Value>,
@@ -394,19 +401,18 @@ impl<'m, 'p> Function<'m, 'p> {
         self.finish_abi(symbol, &args);
     }
 
-    fn allocate_locals(&mut self, locals: &'p [CheckedLocal]) {
+    fn allocate_locals(&mut self, body: DropBody, locals: &'p [CheckedLocal]) {
         self.frame.local_types = locals;
-        self.frame.live_flags = locals
+        let paths = self.module.drop_paths.get(&body);
+        self.frame.drop_readiness = locals
             .iter()
             .enumerate()
             .map(|(index, local)| {
-                (!local.borrowed
-                    && !self
-                        .frame
-                        .indirect_slots
-                        .contains(&crate::checked::LocalId(index))
-                    && self.module.drop_id(&local.ty).is_some())
-                .then(|| self.flag())
+                let id = LocalId(index);
+                if local.borrowed || self.frame.indirect_slots.contains(&id) {
+                    return None;
+                }
+                self.allocate_drop_readiness(&local.ty, paths.and_then(|p| p.get(&id)))
             })
             .collect();
         for (index, local) in locals.iter().enumerate() {
@@ -427,11 +433,12 @@ impl<'m, 'p> Function<'m, 'p> {
 
     fn locals(
         &mut self,
+        body: DropBody,
         locals: &'p [CheckedLocal],
         params: &[CheckedParam],
         once_captures: &[crate::checked::LocalId],
     ) {
-        self.allocate_locals(locals);
+        self.allocate_locals(body, locals);
         for (i, param) in params.iter().enumerate() {
             let arg = Value {
                 name: format!("%arg{i}"),
@@ -445,7 +452,7 @@ impl<'m, 'p> Function<'m, 'p> {
         }
         for param in params {
             if param.intent != ParamIntent::Take && !once_captures.contains(&param.local) {
-                self.frame.live_flags[param.local.0] = None;
+                self.frame.drop_readiness[param.local.0] = None;
             } else {
                 self.set_local_live(param.local, true);
             }

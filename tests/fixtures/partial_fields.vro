@@ -1,0 +1,155 @@
+struct Token {
+    id: int
+}
+
+impl Drop for Token {
+    fn drop(mut self) {
+        print(self.id, end: ",")
+    }
+}
+
+fn token(id: int) -> Token {
+    Token { id }
+}
+
+struct Pair[T] {
+    left: T,
+    right: T
+}
+
+struct Mail {
+    payload: Pair[Token],
+    receipt: Token
+}
+
+fn mail(base: int) -> Mail {
+    Mail { payload: Pair { left: token(base), right: token(base + 1) }, receipt: token(base + 2) }
+}
+
+fn deliver(take m: Mail, refuse: bool) -> Token ! Token {
+    if refuse {
+        fail take m.payload.left
+    }
+    take m.payload.right
+}
+
+fn overwrite(branch: bool) {
+    var m = mail(10)
+    if branch {
+        drop(take m.payload.left)
+    }
+    m.payload.left = token(13)
+    drop(take m)
+}
+
+fn whole(branch: bool) {
+    var m = mail(20)
+    if branch {
+        drop(take m.payload.right)
+    }
+    m = mail(30)
+}
+
+fn restore() {
+    var m = mail(40)
+    drop(take m)
+    m.payload.right = token(43)
+}
+
+fn replacement(refuse: bool) -> Token ! int {
+    if refuse {
+        fail 7
+    }
+    token(53)
+}
+
+fn failed_restore() -> ! int {
+    var m = mail(50)
+    drop(take m.payload.left)
+    m.payload.left = replacement(true)?
+}
+
+fn consume(take selected: Token, n: int) {
+    print("call", end: ":")
+}
+
+fn next(refuse: bool) -> int ! int {
+    print("next", end: ":")
+    if refuse {
+        fail 8
+    }
+    0
+}
+
+fn temporary(refuse: bool) -> ! int {
+    consume(mail(60).payload.left, next(refuse)?)
+}
+
+fn first[T] (take pair: Pair[T]) -> T {
+    take pair.left
+}
+
+struct Slot {
+    value: int
+}
+
+impl Slot {
+    accessor field(mut self) -> mut int {
+        let hold = mail(80)
+        drop(take hold.payload.left)
+        yield mut self.value
+    }
+}
+
+fn take_projection() {
+    let m = mail(70)
+    let part = (take m).payload.right
+    print("kept", end: ":")
+    drop(take part)
+}
+
+fn main() {
+    let Err(refused) = deliver(mail(0), true) else {
+        assert(false);
+        return
+    }
+    print("error", end: ":")
+    drop(take refused)
+    let Ok(delivered) = deliver(mail(4), false) else {
+        assert(false);
+        return
+    }
+    print("ok", end: ":")
+    drop(take delivered)
+    overwrite(true)
+    overwrite(false)
+    whole(true)
+    whole(false)
+    restore()
+    assert(first(Pair { left: 1, right: 2 }) == 1)
+    drop(first(Pair { left: token(90), right: token(91) }))
+    var slot = Slot { value: 0 }
+    if let mut field = slot.field() {
+        field = 1;
+        print("yield", end: ":")
+    }
+    assert(slot.value == 1)
+    {
+        var pair = (token(100), token(101))
+        drop(take pair.0)
+        pair.0 = token(102)
+    }
+    take_projection()
+    temporary(false) catch _ => {
+        assert(false);
+        return
+    }
+    let Err(8) = temporary(true) else {
+        assert(false);
+        return
+    }
+    let Err(7) = failed_restore() else {
+        assert(false);
+        return
+    }
+}

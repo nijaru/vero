@@ -427,30 +427,74 @@ fn rejects_drop_copy_conflicts_and_retains_backing_until_destruction() {
 }
 
 #[test]
-fn native_refuses_partial_place_move_requiring_field_flags() {
-    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
-    let dir = dir.path();
-    fs::write(
-        dir.join("main.vro"),
-        r#"
-struct Token {}
-impl Drop for Token { fn drop(mut self) {} }
-struct Pair { first: Token, last: Token }
-fn main() {
-    let pair = Pair { first: Token {}, last: Token {} }
-    drop(take pair.first)
+fn restoring_a_moved_hook_receiver_requires_a_whole_value() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let dir = tmp.path();
+    let prefix = "struct Handle { fd: int }\nimpl Drop for Handle { fn drop(mut self) { print(self.fd) } }\nstruct Envelope { handle: Handle, other: Handle }\nfn go(branch: bool) {\n    var packet = Envelope { handle: Handle { fd: 1 }, other: Handle { fd: 2 } }\n";
+    for movement in [
+        "drop(take packet)",
+        "drop(take packet.handle)",
+        "if branch { drop(take packet.handle) }",
+    ] {
+        fs::write(
+            dir.join("main.vro"),
+            format!(
+                "{prefix}    {movement}\n    packet.handle.fd = 3\n}}\nfn main() {{ go(true) }}\n"
+            ),
+        )
+        .unwrap();
+        let out = vero(dir, &["check", "main.vro", "--message-format", "json"]);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        let err: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(err["code"], "V1001");
+        assert_eq!(err["primary"]["line"], 7);
+        assert_eq!(err["related"][0]["line"], 6);
+        assert!(
+            err["message"]
+                .as_str()
+                .unwrap()
+                .contains("restore the whole"),
+            "{err}"
+        );
+    }
+    // Moving a sibling must not freeze this handle. Moving the handle itself
+    // allows whole replacement; neither path can run a hook on stale bits.
+    fs::write(dir.join("main.vro"), format!("{prefix}    drop(take packet.other)\n    packet.handle.fd = 3\n    drop(take packet.handle)\n    packet.handle = Handle {{ fd: 4 }}\n}}\nfn main() {{ go(true) }}\n")).unwrap();
+    let out = vero(dir, &["run", "main.vro"]);
+    assert_eq!(out.stdout, b"2\n3\n4\n", "{out:?}");
+    success(out);
 }
-"#,
+
+#[test]
+fn native_partial_fields_transfer_restore_and_drop_in_reverse_order() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    fs::write(
+        dir.path().join("main.vro"),
+        include_str!("fixtures/partial_fields.vro"),
     )
     .unwrap();
-    success(vero(dir, &["check", "main.vro"]));
-    let result = vero(dir, &["build", "main.vro", "-o", "drop-bin"]);
-    assert_eq!(result.status.code(), Some(1), "{result:?}");
-    assert!(
-        String::from_utf8_lossy(&result.stderr).contains("implementation_limit[V0610]"),
-        "{result:?}"
+    success(vero(dir.path(), &["check", "main.vro"]));
+    let out = vero(dir.path(), &["run", "main.vro"]);
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        concat!(
+            "2,1,error:0,",
+            "6,4,ok:5,", // outgoing owner survives cleanup even on fail
+            "10,12,11,13,",
+            "10,12,11,13,", // restore a hole vs replace a live field
+            "21,22,20,32,31,30,",
+            "22,21,20,32,31,30,",    // whole replacement after a join
+            "42,41,40,43,",          // only one nested field restored after whole move
+            "91,90,80,yield:82,81,", // specialized generic and suspended accessor frame
+            "100,101,102,",          // restore tuple element 0, then drop 1 before 0
+            "72,70,kept:71,",        // explicit whole move followed by a projection
+            "next:call:60,62,61,",   // siblings live through the callee
+            "next:60,62,61,",        // a later argument fails before the call
+            "50,52,51,",             // failed RHS leaves the field uninitialized
+        ),
+        "{out:?}"
     );
-    assert!(!dir.join("drop-bin").exists());
+    success(out);
 }
 
 #[test]
