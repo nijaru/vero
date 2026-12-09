@@ -9,33 +9,47 @@ Design-only programs belong in `docs/specimens/`, not this executable corpus.
 
 ## Suites
 
-- `semantics.rs` loads topic modules from `semantics/`: source acceptance/rejection,
-  ownership and cleanup, and native behavior required by those contracts.
-- `native.rs` covers end-to-end compiler/CLI and lowering, toolchain independence,
-  failed-build artifact preservation, output/source protection, and the current
-  ownership walkthrough compiled directly from its Markdown source.
-- `runtime.rs` compiles and exercises the standalone Rust allocator/I/O boundary.
-- `core_model.rs` and `core_model/` provide an independent bounded transition model,
-  not another source checker or evidence that a Vero program executes.
-- `check_docs.py` checks maintained Markdown links and anchors offline;
-  `test_check_docs.py` protects code-span handling, URI decoding and anchor collisions.
-  These are documentation checks, not Vero acceptance or execution evidence.
-- Internal algorithm and representation tests stay beside their Rust implementation
-  under `src/` when source-level tests cannot directly expose the invariant.
+Each `tests/*.rs` file is its own Cargo test target against the Clean-Slate
+compiler. Grouped by area:
 
-The topic modules share `support/` for temporary projects, real compiler builds,
-output checks and independently located trap expectations. They are modules of one
-semantic test executable, not separately linked Cargo targets. Individual test names
-remain available to Rust's ordinary filtering:
+- Checker, ownership, and views: `checker.rs`, `generics.rs`, `drop.rs`,
+  `span_reborrow.rs`, `regions.rs`, `accessors.rs`, `nested_accessors.rs`,
+  `closures.rs`, `callback_methods.rs`, `opaque.rs`, `erasure.rs`.
+- Collections and data: `arena_list.rs`, `deque.rs`, `table.rs`, `pool.rs`,
+  `map_gate2.rs`, `each.rs`, `stress_fixes.rs`, `ergonomics.rs`.
+- Hosted standard library and concurrency: `stdlib_modules.rs`, `io.rs`,
+  `fs_atomic.rs`, `append_journal.rs`, `dir_entries.rs`, `process_stream.rs`,
+  `sync_time.rs`, `scope_gate3.rs`, `mutex_channel.rs`, `net_io.rs`,
+  `text_set_env.rs`, `json.rs`, `json_codec.rs`, `json_fields.rs`,
+  `json_patch.rs`, `inventory.rs`.
+- Compute and GPU: `compute_foundation.rs`, `compute.rs`, `gpu_gate4.rs`,
+  `gpu_compute.rs`.
+- Tooling, native lowering, and FFI: `native.rs`, `frontend.rs`, `fmt.rs`,
+  `incremental_lsp.rs`, `ffi.rs`, `kv_server.rs`, `e2e_apps.rs`.
+- Benchmarks and documentation checks: `bench.py` runs release-binary medians;
+  `check_docs.py` checks maintained Markdown links and anchors offline and
+  `test_check_docs.py` protects its code-span handling, URI decoding and anchor
+  collisions. These are documentation checks, not Vero acceptance or execution
+  evidence.
+- Internal backend probes stay beside their Rust implementation under
+  `src/backend/` (for example `map_tests.rs`, `table_tests.rs`) when
+  source-level tests cannot directly expose the invariant.
+
+Suites share `support/` for temporary projects, real compiler builds, output
+checks and independently located trap expectations. Individual test names remain
+available to Rust's ordinary filtering:
 
 ```sh
-cargo test --locked --test semantics borrowed_lease_lending::
-cargo test --locked --test native value_arguments_snapshot
-cargo test --locked --test core_model
+cargo test --locked --test checker
+cargo test --locked --test drop recursive_scan
+cargo test --locked --test incremental_lsp
 ```
 
-[Conformance](../docs/conformance.md#required-commands) owns the full required gates,
-LLVM setup and platform evidence.
+The [roadmap](../docs/roadmap.md#native-implementation-checkpoints) records which
+routes each suite qualifies; [tooling routes](../docs/spec/09-representation-and-tooling.md#project-and-target-selection)
+own the commands themselves. The paused V1 record in
+[conformance](../docs/conformance.md#required-commands) applies only to the
+prototype preserved in Git history below.
 
 ## Source and expectations
 
