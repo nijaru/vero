@@ -38,6 +38,34 @@ or cleanup order leaves a real ambiguity.
 
 ## Current priorities
 
+### Dependent-view composition qualification
+
+At `17f19e2`, checker-only regressions closed the observed stale-descriptor
+reads after indirect stores, including a copied element, generic and trait
+writeback, and failure after the write. Full suites were reported as 338
+passes on macOS arm64 and 340 on Linux x86-64 (one ignored each). This is
+revision-specific evidence, not a general proof of dependent-view soundness.
+
+Before extending ownership-sensitive APIs, qualify the
+[writable-view contract](spec/02-ownership-and-borrowing.md#writable-view-dependencies)
+under subsequent overwrites, nested projections, distinct fields and indices,
+split/reborrow, branch joins and imported helpers. An earlier copied view
+must retain its actual backing dependency even after its source slot is
+overwritten. A definite overwrite must not erase dependencies of untouched
+cells. Include positive controls that release the descriptor and its owner
+while retaining an independently backed copied view. Distinguish copying a
+view from copying a scalar through it. The current implementation's
+backing-root reachability and singleton-array update are conservative
+mechanisms, not a complete element-sensitive proof. Reproduce any suspected
+acceptance hole with the checker only; do not execute it natively.
+
+Keep the current checked-program architecture. If these cases fail, resolve
+the canonical indirect read/write representation before adding local loan
+exceptions or lowering changes. Preserve the four cross-module gates and
+qualify the actual backend routes for GPU retirement and partial destruction.
+
+### Library and tooling priorities
+
 1. The [config reader](../tests/fixtures/e2e_apps/json_config.vro),
    [route codec](../tests/fixtures/json_codec/codec.vro), and
    [configuration patch](../tests/fixtures/json_patch.vro) share

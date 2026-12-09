@@ -235,9 +235,14 @@ element place, updates the backing element's stored dependency. A later
 read through any descriptor or alias of that backing observes the stored
 dependency, including a descriptor formed before the store, so a stored
 view cannot outlive its backing through a pre-formed descriptor or a copy
-of one of its elements. A definite assignment replaces the stored
-dependency when the written element is uniquely identified; otherwise
-stored dependencies accumulate conservatively until the backing ends.
+of one of its elements. A copied view retains the dependencies of the value
+read, independently of subsequent writes to the slot that contained it.
+Replacing a slot neither changes the backing of an earlier copy nor extends
+its validity. The checker may conservatively merge possible stored
+dependencies when a destination is ambiguous. It may discard an old stored
+dependency only to the extent that the write definitely replaces the
+corresponding value on every relevant path; uniqueness of an enclosing
+aggregate alone does not establish uniqueness of a projected element.
 
 <a id="public-disjoint-splits"></a>
 
