@@ -3,8 +3,6 @@
 - Work on `main` and preserve concurrent changes.
 - The Clean-Slate language design and all four cross-module
   [soundness gates](docs/roadmap.md#language-design-review) are signed off.
-  The project is moving into Clean-Slate compiler and tooling architecture
-  and implementation.
 - Follow the [constitution](docs/constitution.md) and [owner map](docs/README.md).
   `docs/spec/` owns language rules, `docs/stdlib.md` owns standard APIs and
   costs, and `docs/specimens/` owns whole-program design evidence.
