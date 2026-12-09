@@ -230,6 +230,15 @@ cannot be represented by that parameter's signature, the call is
 rejected. These checks apply on every ordinary exit, including failure
 after assignment, because completed writes remain in effect.
 
+Storing a view through a mutable descriptor, or through writeback into an
+element place, updates the backing element's stored dependency. A later
+read through any descriptor or alias of that backing observes the stored
+dependency, including a descriptor formed before the store, so a stored
+view cannot outlive its backing through a pre-formed descriptor or a copy
+of one of its elements. A definite assignment replaces the stored
+dependency when the written element is uniquely identified; otherwise
+stored dependencies accumulate conservatively until the backing ends.
+
 <a id="public-disjoint-splits"></a>
 
 ### Disjoint views

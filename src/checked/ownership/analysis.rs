@@ -34,9 +34,30 @@ impl Analyzer<'_> {
             self.apply(node, &mut state, false)?;
             for &next in &self.graph[node].next {
                 let mut incoming = state.clone();
-                incoming
-                    .values
-                    .retain(|slot, _| self.live[next].contains(slot));
+                // A live view reaches its backing cell: retain backing slots
+                // transitively so later reads and invalidation checks still
+                // see provenance written through another alias.
+                let mut retained = self.live[next].clone();
+                loop {
+                    let mut added = Vec::new();
+                    for slot in &retained {
+                        for dep in incoming.values.get(slot).into_iter().flatten() {
+                            if let Some(loan) = &dep.loan {
+                                let backing = Slot::Local(loan.backing.root);
+                                if incoming.values.contains_key(&backing)
+                                    && !retained.contains(&backing)
+                                {
+                                    added.push(backing);
+                                }
+                            }
+                        }
+                    }
+                    if added.is_empty() {
+                        break;
+                    }
+                    retained.extend(added);
+                }
+                incoming.values.retain(|slot, _| retained.contains(slot));
                 let changed = match &mut states[next] {
                     Some(prior) => prior.merge(incoming),
                     slot @ None => {
@@ -595,6 +616,24 @@ impl Analyzer<'_> {
                             }
                         } else {
                             let target = state.values.entry(Slot::Local(actual.root)).or_default();
+                            // A definite write into a one-element backing
+                            // replaces its only element: drop the stale
+                            // provenance instead of unioning over it. Larger
+                            // wildcard-indexed cells stay weak updates.
+                            if dereference.len() == 1
+                                && matches!(
+                                    self.locals[actual.root.0]
+                                        .ty
+                                        .normalize(self.program, self.generics),
+                                    Type::Array { len, .. } if len.as_const_integer() == Some(1)
+                                )
+                            {
+                                let mut prefix = actual.path.clone();
+                                prefix.push(Part::Index(None));
+                                target.retain(|dep| {
+                                    dep.role.is_token() || !starts_with(&dep.component, &prefix)
+                                });
+                            }
                             target.retain(|dep| {
                                 !dep.role.is_token()
                                     || !paths_overlap(self.program, &dep.component, &actual.path)
@@ -992,7 +1031,32 @@ impl Analyzer<'_> {
         exclusive: bool,
         authority: &BTreeSet<LoanId>,
     ) -> Result<()> {
-        let live = self.live[node]
+        // Provenance dependencies reach their backing cells: a descriptor
+        // live at this node makes the backing slot's stored dependencies
+        // visible here too. Copied scalars carry only CallAccess loans, so
+        // following Provenance roles does not poison values copied out
+        // while their backing was alive.
+        let mut slots: BTreeSet<Slot> = self.live[node].iter().copied().collect();
+        loop {
+            let mut added = Vec::new();
+            for slot in &slots {
+                for dep in state.values.get(slot).into_iter().flatten() {
+                    if dep.role == DependencyRole::Provenance
+                        && let Some(loan) = &dep.loan
+                    {
+                        let backing = Slot::Local(loan.backing.root);
+                        if state.values.contains_key(&backing) && !slots.contains(&backing) {
+                            added.push(backing);
+                        }
+                    }
+                }
+            }
+            if added.is_empty() {
+                break;
+            }
+            slots.extend(added);
+        }
+        let live = slots
             .iter()
             .filter_map(|slot| state.values.get(slot))
             .flatten()

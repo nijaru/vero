@@ -532,6 +532,211 @@ fn an_index_cannot_exclusively_borrow_its_already_projected_owner() {
 }
 
 #[test]
+fn provenance_written_through_a_mutable_view_reaches_descriptor_reads() {
+    let direct = r#"fn main() {
+    var outer: Array[Span[u8], 1] = [b""]
+    var ms = outer.span_mut()
+    {
+        let local: Array[u8, 1] = [1]
+        ms[0] = local.span()
+    }
+    assert(ms[0][0] == 1)
+}
+"#;
+    reject(
+        "descriptor read after backing ends",
+        direct,
+        "V1004",
+        "live loan",
+        line(direct, "let local"),
+        Some(line(direct, "ms[0] = local.span()")),
+    );
+    let alias = r#"fn main() {
+    var outer: Array[Span[u8], 1] = [b""]
+    var ms = outer.span_mut()
+    var slot_ref: Span[u8] = b""
+    {
+        let local: Array[u8, 1] = [42]
+        ms[0] = local.span()
+        slot_ref = ms[0]
+    }
+    assert(slot_ref[0] == 42)
+}
+"#;
+    reject(
+        "alias copy read after backing ends",
+        alias,
+        "V1004",
+        "live loan",
+        line(alias, "let local"),
+        Some(line(alias, "ms[0] = local.span()")),
+    );
+    let helper_head = "fn save(mut dst: Span[u8] <= src, src: Span[u8]) { dst = src }\n";
+    let helper_tail = r#"fn main() {
+    var outer: Array[Span[u8], 1] = [b""]
+    var ms = outer.span_mut()
+    {
+        let local: Array[u8, 1] = [1]
+        save(mut ms[0], local.span())
+    }
+    assert(ms[0][0] == 1)
+}
+"#;
+    let helper = format!("{helper_head}{helper_tail}");
+    reject(
+        "helper write read through descriptor",
+        &helper,
+        "V1004",
+        "live loan",
+        line(&helper, "let local"),
+        Some(line(&helper, "save(mut ms[0]")),
+    );
+    let fallible = r#"fn save_fallible(mut dst: Span[u8] <= src, src: Span[u8]) -> ! int {
+    dst = src
+    fail 7
+}
+fn main() {
+    var outer: Array[Span[u8], 1] = [b""]
+    var ms = outer.span_mut()
+    {
+        let local: Array[u8, 1] = [1]
+        save_fallible(mut ms[0], local.span()) catch _ => ()
+    }
+    assert(ms[0][0] == 1)
+}
+"#;
+    reject(
+        "failure after write read through descriptor",
+        fallible,
+        "V1004",
+        "live loan",
+        line(fallible, "let local"),
+        Some(line(fallible, "save_fallible(mut ms[0]")),
+    );
+    let generic = r#"fn save[G](mut dst: G <= src, take src: G) { dst = take src }
+fn main() {
+    var outer: Array[Span[u8], 1] = [b""]
+    var ms = outer.span_mut()
+    {
+        let local: Array[u8, 1] = [1]
+        save(mut ms[0], local.span())
+    }
+    assert(ms[0][0] == 1)
+}
+"#;
+    reject(
+        "generic helper write read through descriptor",
+        generic,
+        "V1004",
+        "live loan",
+        line(generic, "let local"),
+        Some(line(generic, "save(mut ms[0]")),
+    );
+    let trait_mediated = r#"pub trait Writer {
+    fn write(self, mut dst: Span[u8] <= src, src: Span[u8])
+}
+struct S { dummy: int }
+impl Writer for S {
+    fn write(self, mut dst: Span[u8] <= src, src: Span[u8]) { dst = src }
+}
+fn forward[W: Writer](w: W, mut dst: Span[u8] <= src, src: Span[u8]) { w.write(mut dst, src) }
+fn main() {
+    var outer: Array[Span[u8], 1] = [b""]
+    var ms = outer.span_mut()
+    {
+        let local: Array[u8, 1] = [1]
+        forward(S { dummy: 0 }, mut ms[0], local.span())
+    }
+    assert(ms[0][0] == 1)
+}
+"#;
+    reject(
+        "trait-mediated write read through descriptor",
+        trait_mediated,
+        "V1004",
+        "live loan",
+        line(trait_mediated, "let local"),
+        Some(line(trait_mediated, "forward(S")),
+    );
+    let second = r#"fn main() {
+    var outer: Array[Span[u8], 2] = [b"", b""]
+    var ms = outer.span_mut()
+    {
+        let local: Array[u8, 1] = [7]
+        ms[1] = local.span()
+    }
+    assert(ms[1][0] == 7)
+}
+"#;
+    reject(
+        "second element read through descriptor",
+        second,
+        "V1004",
+        "live loan",
+        line(second, "let local"),
+        Some(line(second, "ms[1] = local.span()")),
+    );
+    let valid = [
+        (
+            "read inside backing scope",
+            direct.replace(
+                "    }\n    assert(ms[0][0] == 1)",
+                "        assert(ms[0][0] == 1)\n    }",
+            ),
+        ),
+        (
+            "static element",
+            direct
+                .replace("ms[0] = local.span()", "ms[0] = \"ok\".bytes()")
+                .replace("},\n    assert(ms[0][0] == 1)", "}")
+                .replace("assert(ms[0][0] == 1)", "assert(ms[0][0] == 111)"),
+        ),
+        (
+            "scalar copied inside scope",
+            r#"fn main() {
+    var outer: Array[Span[u8], 1] = [b""]
+    var ms = outer.span_mut()
+    var n: u8 = 0
+    {
+        let local: Array[u8, 1] = [1]
+        ms[0] = local.span()
+        n = ms[0][0]
+    }
+    assert(n == 1)
+}
+"#
+            .to_string(),
+        ),
+        (
+            "overwritten inside backing scope",
+            direct
+                .replace(
+                    "ms[0] = local.span()",
+                    "ms[0] = local.span()\n        ms[0] = \"ok\".bytes()",
+                )
+                .replace("assert(ms[0][0] == 1)", "assert(ms[0][0] == 111)"),
+        ),
+        (
+            "helper write read inside scope",
+            helper.replace(
+                "    }\n    assert(ms[0][0] == 1)",
+                "        assert(ms[0][0] == 1)\n    }",
+            ),
+        ),
+    ];
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    for (name, source) in valid {
+        put(tmp.path(), "main.vro", &source);
+        let out = vero(tmp.path(), "check", &["main.vro"]);
+        assert!(
+            out.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
+#[test]
 fn borrowed_patterns_protect_their_source_and_guards_cannot_move_bindings() {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     let source = r#"
