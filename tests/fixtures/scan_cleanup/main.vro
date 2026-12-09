@@ -20,6 +20,41 @@ fn per_entry(input: Span[u8], at: int, take ledger: Ledger) -> Ledger ! int {
     per_entry(input, at + 1, take ledger)?
 }
 
+# Two parser states call each other once per entry. The `?` pair forwards the
+# same Result through both states.
+fn mutual_even(input: Span[u8], at: int, take ledger: Ledger) -> Ledger ! int {
+    if at == input.len() {
+        return take ledger
+    }
+    apply_logged(mut ledger, input[at], at)?
+    mutual_odd(input, at + 1, take ledger)?
+}
+
+fn mutual_odd(input: Span[u8], at: int, take ledger: Ledger) -> Ledger ! int {
+    if at == input.len() {
+        return take ledger
+    }
+    apply_logged(mut ledger, input[at], at)?
+    mutual_even(input, at + 1, take ledger)?
+}
+
+# The same pair spelling the inter-state call as a direct Result return.
+fn mutual_result_even(input: Span[u8], at: int, take ledger: Ledger) -> Result[Ledger, int] {
+    if at == input.len() {
+        return Ok(take ledger)
+    }
+    apply_logged(mut ledger, input[at], at)?
+    return mutual_result_odd(input, at + 1, take ledger)
+}
+
+fn mutual_result_odd(input: Span[u8], at: int, take ledger: Ledger) -> Result[Ledger, int] {
+    if at == input.len() {
+        return Ok(take ledger)
+    }
+    apply_logged(mut ledger, input[at], at)?
+    return mutual_result_even(input, at + 1, take ledger)
+}
+
 fn iterative(input: Span[u8], take ledger: Ledger) -> Ledger ! int {
     var at = 0
     while at < input.len() {
@@ -59,7 +94,15 @@ fn report(take result: Result[Ledger, int]) {
 fn main() -> ! IoError {
     if args().len() == 1 {
         let input = fs.read("entries", max_bytes: 131072)?
-        report(per_entry(input.str().bytes(), 0, Ledger { balance: 0 }));
+        let bytes = input.str().bytes()
+        let mode = args().get(0) catch _ => None
+        if (mode ?? "") == "mutual" {
+            report(mutual_even(bytes, 0, Ledger { balance: 0 }));
+        } else if (mode ?? "") == "mutual-result" {
+            report(mutual_result_even(bytes, 0, Ledger { balance: 0 }));
+        } else {
+            report(per_entry(bytes, 0, Ledger { balance: 0 }));
+        }
         return
     }
     report(recursive("++-".bytes(), 0, Ledger { balance: 0 }))

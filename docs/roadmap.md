@@ -97,12 +97,16 @@ owner and refusal. Short controls check the opposite case: a pending defer
 runs on return, a caller-local array remains readable by its child, and each
 still-owned local drops in order.
 
-Next, qualify tail calls between two functions, such as mutually recursive
-parser states. Compare a direct `Result` return with `?` propagation on both
-native targets. Inspect the optimized code and run the same stack-limited
-success and error cases before changing lowering. An indirect call or a
-different ABI needs its own evidence. A source-level *required* tail call
-would be a separate language proposal, not a prerequisite for this work.
+Mutually recursive parser states are qualified the same way. Both a
+`?`-propagating pair and a direct-`Result` pair alternate per entry and
+complete 65,536 steps under the 512 KiB limit on macOS arm64 and Linux
+x86-64, including late refusal and the `return step(...)?` spelling. Cycle
+members are emitted `noinline`: inlining one state into another replaced
+the sibling call with a self-call behind a phi exit block and blocked frame
+reuse, while outlined states take a sibling branch after ordinary epilogue
+cleanup. An indirect call or a different ABI still needs its own evidence.
+A source-level *required* tail call would be a separate language proposal,
+not a prerequisite for this work.
 
 ## Open design evaluations
 

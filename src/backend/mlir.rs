@@ -101,6 +101,7 @@ pub(super) fn lower_with_ffi(
         net_runtime: false,
         host_runtime: false,
         gpu_runtime: false,
+        cyclic: cyclic_functions(program),
         gpu_dialect: super::shader::Dialect::for_target(triple),
         ffi: ffi::Foreign::default(),
     };
@@ -119,6 +120,7 @@ pub(super) fn lower_with_ffi(
         }
         let ret = function.call_type();
         let mut emitter = Function::new(&mut module, ret);
+        emitter.noinline = emitter.module.cyclic.contains(&index);
         emitter.locals(
             DropBody::Function(FnId(index)),
             &function.locals,
@@ -268,6 +270,7 @@ struct Module<'p> {
     net_runtime: bool,
     host_runtime: bool,
     gpu_runtime: bool,
+    cyclic: BTreeSet<usize>,
     gpu_dialect: Option<super::shader::Dialect>,
     ffi: ffi::Foreign,
 }
@@ -296,6 +299,7 @@ struct Function<'m, 'p> {
     prologue: String,
     code: String,
     frame: Frame<'p>,
+    noinline: bool,
 }
 
 #[derive(Default)]
@@ -335,6 +339,231 @@ struct ProjectionContinuation {
     // Each ordinary early exit has a static continuation containing the
     // remainder of that exit's checked cleanup and its original transfer.
     early: Vec<usize>,
+}
+
+/// Direct static callees in a checked body. Accessors count too; they are
+/// not emitted, so a false cycle through one only adds `noinline`.
+fn collect_callee(id: FnId, out: &mut BTreeSet<usize>, count: usize) {
+    if id.0 < count {
+        out.insert(id.0);
+    }
+}
+
+fn collect_projection(projection: &Projection, out: &mut BTreeSet<usize>, count: usize) {
+    if let Projection::Index(index) = projection {
+        collect_expr(index, out, count);
+    }
+}
+
+fn collect_condition(condition: &CheckedCondition, out: &mut BTreeSet<usize>, count: usize) {
+    match condition {
+        CheckedCondition::Value(expr) | CheckedCondition::Let(_, expr) => {
+            collect_expr(expr, out, count)
+        }
+        CheckedCondition::Comptime(predicate) => {
+            if let crate::checked::ComptimePredicate::Scalar(expr) = predicate {
+                collect_expr(expr, out, count);
+            }
+        }
+    }
+}
+
+fn collect_block(block: &CheckedBlock, out: &mut BTreeSet<usize>, count: usize) {
+    for statement in &block.statements {
+        match statement {
+            CheckedStmt::Bind {
+                value, otherwise, ..
+            } => {
+                collect_expr(value, out, count);
+                if let Some(otherwise) = otherwise {
+                    collect_block(otherwise, out, count);
+                }
+            }
+            CheckedStmt::Assign { place, value, .. } => {
+                for projection in &place.projections {
+                    collect_projection(projection, out, count);
+                }
+                collect_expr(value, out, count);
+            }
+            CheckedStmt::Defer(_, expr)
+            | CheckedStmt::Yield(expr)
+            | CheckedStmt::YieldIfPresent(expr)
+            | CheckedStmt::Expression(expr) => collect_expr(expr, out, count),
+        }
+    }
+    if let Some(tail) = &block.tail {
+        collect_expr(tail, out, count);
+    }
+}
+
+fn collect_expr(expr: &CheckedExpr, out: &mut BTreeSet<usize>, count: usize) {
+    match &expr.kind {
+        Expr::Literal(_) | Expr::Const(_) | Expr::ConstParam(_) | Expr::ConstValue(_) => {}
+        Expr::Place(place) => {
+            for projection in &place.projections {
+                collect_projection(projection, out, count);
+            }
+        }
+        Expr::Block(block) | Expr::Traversal(block) => collect_block(block, out, count),
+        Expr::Scope { deadline, body, .. } => {
+            if let Some(deadline) = deadline {
+                collect_expr(deadline, out, count);
+            }
+            collect_block(body, out, count);
+        }
+        Expr::Spawn {
+            registrar,
+            task,
+            direct,
+        } => {
+            collect_callee(*direct, out, count);
+            collect_expr(registrar, out, count);
+            collect_expr(task, out, count);
+        }
+        Expr::Tuple(values) | Expr::Array(values) => {
+            for value in values {
+                collect_expr(value, out, count);
+            }
+        }
+        Expr::Repeat(value, _) => collect_expr(value, out, count),
+        Expr::Record(_, fields) | Expr::Variant(_, fields) => {
+            for (_, value) in fields {
+                collect_expr(value, out, count);
+            }
+        }
+        Expr::Project(value, projection) => {
+            collect_expr(value, out, count);
+            collect_projection(projection, out, count);
+        }
+        Expr::Call(target, args) => {
+            match target {
+                CallTarget::Function(id, _) => collect_callee(*id, out, count),
+                CallTarget::Callable { callee, direct, .. } => {
+                    collect_expr(callee, out, count);
+                    if let Some(id) = direct {
+                        collect_callee(*id, out, count);
+                    }
+                }
+                _ => {}
+            }
+            for arg in args {
+                collect_expr(&arg.value, out, count);
+            }
+        }
+        Expr::Closure(captures) => {
+            for capture in captures {
+                collect_expr(&capture.value, out, count);
+            }
+        }
+        Expr::FunctionAddress(id, _) => collect_callee(*id, out, count),
+        Expr::Unary(_, value) => collect_expr(value, out, count),
+        Expr::Binary(_, lhs, rhs) => {
+            collect_expr(lhs, out, count);
+            collect_expr(rhs, out, count);
+        }
+        Expr::Range { start, end, .. } => {
+            for value in [start, end].into_iter().flatten() {
+                collect_expr(value, out, count);
+            }
+        }
+        Expr::Propagate { value, .. } => collect_expr(value, out, count),
+        Expr::Catch(value, arm) => {
+            collect_expr(value, out, count);
+            if let Some(guard) = &arm.guard {
+                collect_expr(guard, out, count);
+            }
+            collect_expr(&arm.body, out, count);
+        }
+        Expr::Coalesce(lhs, rhs) => {
+            collect_expr(lhs, out, count);
+            collect_expr(rhs, out, count);
+        }
+        Expr::If(condition, then, otherwise, _) => {
+            collect_condition(condition, out, count);
+            collect_block(then, out, count);
+            if let Some(otherwise) = otherwise {
+                collect_expr(otherwise, out, count);
+            }
+        }
+        Expr::WithProjection {
+            accessor,
+            args,
+            body,
+            otherwise,
+            ..
+        } => {
+            collect_callee(*accessor, out, count);
+            for arg in args {
+                collect_expr(&arg.value, out, count);
+            }
+            collect_block(body, out, count);
+            if let Some(otherwise) = otherwise {
+                collect_expr(otherwise, out, count);
+            }
+        }
+        Expr::Match(scrutinee, arms) => {
+            collect_expr(scrutinee, out, count);
+            for arm in arms {
+                if let Some(guard) = &arm.guard {
+                    collect_expr(guard, out, count);
+                }
+                collect_expr(&arm.body, out, count);
+            }
+        }
+        Expr::Loop(_, head, body, _) => {
+            match head.as_ref() {
+                CheckedLoopHead::Loop => {}
+                CheckedLoopHead::While(condition) => collect_condition(condition, out, count),
+                CheckedLoopHead::For(_, expr) | CheckedLoopHead::ComptimeFor(_, expr) => {
+                    collect_expr(expr, out, count)
+                }
+                CheckedLoopHead::Expanded(blocks) => {
+                    for block in blocks {
+                        collect_block(block, out, count);
+                    }
+                }
+            }
+            collect_block(body, out, count);
+        }
+        Expr::Transfer { value, .. } => {
+            if let Some(value) = value {
+                collect_expr(value, out, count);
+            }
+        }
+    }
+}
+
+/// Functions that can call themselves again through direct static calls.
+/// Outlining them keeps an inter-state call a sibling call: inlining one
+/// member of a mutual pair into another leaves the call behind a phi exit
+/// block, which blocks sibling-call code generation. A direct self-call
+/// still loop-transforms in `opt`. Call semantics do not change; whether a
+/// frame is reused remains LLVM's decision.
+fn cyclic_functions(program: &CheckedProgram) -> BTreeSet<usize> {
+    let count = program.functions.len();
+    let mut edges = vec![BTreeSet::new(); count];
+    for (index, function) in program.functions.iter().enumerate() {
+        collect_block(&function.body, &mut edges[index], count);
+    }
+    let mut cyclic = BTreeSet::new();
+    for start in 0..count {
+        if edges[start].contains(&start) {
+            cyclic.insert(start);
+            continue;
+        }
+        let mut seen = BTreeSet::new();
+        let mut work: Vec<usize> = edges[start].iter().copied().collect();
+        while let Some(node) = work.pop() {
+            if node == start {
+                cyclic.insert(start);
+                break;
+            }
+            if seen.insert(node) {
+                work.extend(edges[node].iter().copied());
+            }
+        }
+    }
+    cyclic
 }
 
 fn abi_type(ir: &str) -> Option<&str> {
@@ -388,6 +617,7 @@ impl<'m, 'p> Function<'m, 'p> {
             prologue: String::new(),
             code: String::new(),
             frame: Frame::default(),
+            noinline: false,
         }
     }
 
@@ -666,9 +896,14 @@ impl<'m, 'p> Function<'m, 'p> {
         assert!(!self.live, "checked function must terminate");
         let result = self.ty(&self.ret);
         let result = abi_type(&result).map_or(String::new(), |ty| format!(" -> {ty}"));
+        let attrs = if self.noinline {
+            " attributes {passthrough = [\"noinline\"]}"
+        } else {
+            ""
+        };
         writeln!(
             self.module.functions,
-            "  llvm.func {symbol}({args}){result} {{\n{}{}  }}",
+            "  llvm.func {symbol}({args}){result}{attrs} {{\n{}{}  }}",
             self.prologue, self.code
         )
         .unwrap();

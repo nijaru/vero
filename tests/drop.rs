@@ -502,43 +502,55 @@ fn recursive_scan_preserves_cleanup_across_the_final_call() {
 
     // Native backend qualification, not a source guarantee. Read the input at
     // runtime so a fixed recursion depth cannot disappear by constant folding.
-    for refuse in [false, true] {
-        if refuse {
-            // Spelling out the final return must not lose the optimization.
-            let tail = "    per_entry(input, at + 1, take ledger)?";
-            assert_eq!(source.matches(tail).count(), 1);
-            fs::write(
-                &main,
-                source.replace(tail, &format!("    return {}", tail.trim())),
-            )
-            .unwrap();
+    for mode in ["deep", "mutual", "mutual-result"] {
+        for refuse in [false, true] {
+            if refuse {
+                // Spelling out the final return must not lose the optimization.
+                // The direct-Result pair already spells its tail call that way.
+                let mut variant = source.to_string();
+                let tails: &[&str] = match mode {
+                    "mutual-result" => &[],
+                    "mutual" => &[
+                        "    mutual_odd(input, at + 1, take ledger)?",
+                        "    mutual_even(input, at + 1, take ledger)?",
+                    ],
+                    _ => &["    per_entry(input, at + 1, take ledger)?"],
+                };
+                for tail in tails {
+                    assert_eq!(variant.matches(tail).count(), 1, "{tail}");
+                    variant = variant.replace(tail, &format!("    return {}", tail.trim()));
+                }
+                fs::write(&main, variant).unwrap();
+            } else {
+                fs::write(&main, source).unwrap();
+            }
+            success(vero(dir, &["build", "-o", "scan"]));
+            let mut input = vec![b'+'; 65536];
+            if refuse {
+                input.push(b'?');
+            }
+            fs::write(dir.join("entries"), input).unwrap();
+            let out = Command::new("sh")
+                .args(["-c", &format!("ulimit -s 512 && exec ./scan {mode}")])
+                .current_dir(dir)
+                .output()
+                .unwrap();
+            let suffix = if refuse {
+                "65536 drop:65536 bad:65536 \n"
+            } else {
+                "65535 ok:65536 drop:65536 \n"
+            };
+            assert!(
+                out.status.success(),
+                "deep scan exited with {}: {}",
+                out.status,
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(
+                out.stdout.ends_with(suffix.as_bytes()),
+                "wrong deep scan outcome for {mode} refuse={refuse}"
+            );
         }
-        success(vero(dir, &["build", "-o", "scan"]));
-        let mut input = vec![b'+'; 65536];
-        if refuse {
-            input.push(b'?');
-        }
-        fs::write(dir.join("entries"), input).unwrap();
-        let out = Command::new("sh")
-            .args(["-c", "ulimit -s 512 && exec ./scan deep"])
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        let suffix = if refuse {
-            "65536 drop:65536 bad:65536 \n"
-        } else {
-            "65535 ok:65536 drop:65536 \n"
-        };
-        assert!(
-            out.status.success(),
-            "deep scan exited with {}: {}",
-            out.status,
-            String::from_utf8_lossy(&out.stderr)
-        );
-        assert!(
-            out.stdout.ends_with(suffix.as_bytes()),
-            "wrong deep scan outcome"
-        );
     }
 
     let bad = source.replace("defer print(at,", "defer print(ledger.balance,");
