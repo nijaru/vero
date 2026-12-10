@@ -305,6 +305,21 @@ impl Body<'_, '_> {
                                 }
                                 _ => unreachable!("guarded scalar conversion names"),
                             }
+                        } else if let E::Name(target) = &base.kind
+                            && self.lookup(base)?.is_none()
+                            && self.find_local(target).is_none()
+                            && let Some(param) = self
+                                .env
+                                .generics
+                                .params
+                                .iter()
+                                .position(|p| p.name == *target && p.const_ty.is_none())
+                        {
+                            // Static trait call on a generic type parameter: `T.name(...)`
+                            // resolves associated functions through the declared bounds.
+                            self.static_param_trait_call(
+                                param, target, name, written, args, expected, span,
+                            )?
                         } else {
                             // Dot method call: Ch 1 order:
                             // 1. Inherent method on receiver type

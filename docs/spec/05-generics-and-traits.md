@@ -56,6 +56,12 @@ A trait declares method requirements, default bodies, and ordinary associated
 types such as `type Error`. A uniquely resolved projection can be written
 `T.Error`. Use `type[T as Trait[Args]].Error` to name the trait explicitly.
 
+A trait method without a receiver is an associated function. It can be called
+as `T.name(...)` when `T`'s declared bounds uniquely provide it; the call is
+checked once against those bounds and dispatched per instantiation. A method
+with a receiver is called on a value, or qualified with the trait name and an
+explicit receiver. An ambiguous or undeclared associated name rejects.
+
 An implementation belongs in the defining module of the trait or the nominal
 type. Aliases do not change ownership of an implementation. Implementations
 must be disjoint for all allowed substitutions, and their binders must be

@@ -586,6 +586,158 @@ impl Body<'_, '_> {
         ))
     }
 
+    /// Static (associated) trait function call on a generic type parameter,
+    /// `T.name(...)`: resolves only against the parameter's declared bounds
+    /// (check-once generics) and only to trait methods without a receiver.
+    /// The call keeps the parameter as its receiver type; lowering
+    /// concretizes it per instantiation, exactly like an instance call on a
+    /// value of type `T`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn static_param_trait_call(
+        &mut self,
+        param: usize,
+        param_name: &str,
+        name: &str,
+        explicit_fn_args: Option<&[TypeArgument]>,
+        args: &[ast::Argument],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<(Type, C)> {
+        let recv_ty = Type::Param(param);
+        let mut candidates: Vec<(TraitRef, usize)> = Vec::new();
+        let mut receiver_method: Option<String> = None;
+        for tr in collect_bound_traits(self.program(), &self.env.generics, &recv_ty) {
+            let Some(m_idx) = self.program().traits[tr.trait_id.0]
+                .methods
+                .iter()
+                .position(|m| m.name == name)
+            else {
+                continue;
+            };
+            let tm = &self.program().traits[tr.trait_id.0].methods[m_idx];
+            if tm.params.first().is_some_and(|p| p.name == "self") {
+                receiver_method
+                    .get_or_insert_with(|| self.program().traits[tr.trait_id.0].name.clone());
+                continue;
+            }
+            if !candidates.iter().any(|(c, _)| c == &tr) {
+                candidates.push((tr, m_idx));
+            }
+        }
+        if candidates.is_empty() {
+            if let Some(trait_name) = receiver_method {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "{param_name}.{name} requires a receiver; call it on a value or qualify {trait_name}.{name}(...)"
+                    ),
+                ));
+            }
+            return Err(invalid(
+                span,
+                format!(
+                    "type parameter {param_name} has no associated function {name} in its declared bounds"
+                ),
+            ));
+        }
+        if candidates.len() > 1 {
+            return Err(invalid(
+                span,
+                format!(
+                    "ambiguous associated function {name} for {param_name}; qualify with Trait.{name}(...)"
+                ),
+            ));
+        }
+        let (trait_ref, method_index) = candidates.pop().unwrap();
+        if trait_ref.trait_id == self.program().builtins.drop_trait {
+            return Err(Diagnostic::invalid(
+                "V1011",
+                "Drop.drop cannot be called directly; use drop(take x)",
+            )
+            .at(span));
+        }
+        let tr = self.program().traits[trait_ref.trait_id.0].clone();
+        let tm = tr.methods[method_index].clone();
+        let trait_arity = tr.generics.params.len();
+        let fn_arity = tm.generics.params.len();
+        let mut solved: Vec<Option<Type>> = vec![None; 1 + trait_arity + fn_arity];
+        solved[0] = Some(recv_ty.clone());
+        for (i, a) in trait_ref.args.iter().enumerate() {
+            solved[1 + i] = Some(a.clone());
+        }
+        if let Some(written) = explicit_fn_args {
+            let fargs = self.resolve_method_generics(
+                &tm.generics.params,
+                written,
+                &solved[..1 + trait_arity],
+                span,
+            )?;
+            for (i, t) in fargs.into_iter().enumerate() {
+                solved[1 + trait_arity + i] = Some(t);
+            }
+        }
+        if tm.params.len() != args.len() {
+            return Err(invalid(span, "incorrect number of arguments"));
+        }
+        let fixed = solved.clone();
+        let mut checked = Vec::with_capacity(args.len());
+        let mut used = BTreeSet::new();
+        for (pos, arg) in args.iter().enumerate() {
+            let index = match &arg.name {
+                Some(label) => {
+                    tm.params
+                        .iter()
+                        .position(|p| &p.name == label)
+                        .ok_or_else(|| {
+                            invalid(arg.value.span, format!("unknown parameter label {label}"))
+                        })?
+                }
+                None => pos,
+            };
+            if !used.insert(index) {
+                return Err(invalid(arg.value.span, "parameter supplied twice"));
+            }
+            checked.push(self.trait_argument(
+                &tm.params[index],
+                &arg.value,
+                &fixed,
+                &mut solved,
+            )?);
+        }
+        let call_ret_template = match &tm.result_header_err {
+            Some(err) => Type::result(tm.return_ty.clone(), err.clone()),
+            None => tm.return_ty.clone(),
+        };
+        if let Some(exp) = expected {
+            let norm_exp = self.normalize(exp);
+            unify_pattern(&call_ret_template, &norm_exp, &mut solved);
+        }
+        let full_subst = self.finish_trait_subst(&tr, &tm, solved, span)?;
+        let trait_args = full_subst[1..1 + trait_arity].to_vec();
+        let fn_args = full_subst[1 + trait_arity..].to_vec();
+        self.check_method_bounds(&tm.generics, &fn_args, &full_subst, span)?;
+        for checked_arg in &checked {
+            let want = tm.params[checked_arg.parameter]
+                .ty
+                .substitute_and_normalize(self.program(), &self.env.generics, &full_subst);
+            self.verify_arg_type(checked_arg, tm.params[checked_arg.parameter].intent, &want)?;
+        }
+        let ret_ty = self.method_result(&tm, &full_subst);
+        Ok((
+            ret_ty,
+            C::Call(
+                CallTarget::TraitMethod {
+                    trait_id: trait_ref.trait_id,
+                    method_index,
+                    receiver_ty: recv_ty,
+                    trait_args,
+                    fn_args,
+                },
+                checked,
+            ),
+        ))
+    }
+
     fn finish_trait_subst(
         &self,
         tr: &CheckedTrait,

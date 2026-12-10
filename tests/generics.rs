@@ -1275,3 +1275,185 @@ fn main() {
     );
     expect_ok(vero(dir.path(), &["run", "main.vro"]));
 }
+
+#[test]
+fn static_trait_calls_on_generic_params_resolve_through_declared_bounds() {
+    // Positive: `T.decode(...)` resolves the associated trait function
+    // through `T`'s declared bound only (check-once), and each concrete
+    // instantiation dispatches to its own impl at native run.
+    let dir = temp();
+    write(
+        dir.path(),
+        "main.vro",
+        r#"
+trait Decode {
+    fn decode(x: int) -> int
+}
+struct Wrap { v: int }
+impl Decode for Wrap {
+    fn decode(x: int) -> int { x * 2 }
+}
+struct Other { v: int }
+impl Decode for Other {
+    fn decode(x: int) -> int { x + 100 }
+}
+fn via_t[T: Decode](x: int) -> int { T.decode(x) }
+fn main() {
+    assert(via_t[Wrap](21) == 42)
+    assert(via_t[Other](21) == 121)
+}
+"#,
+    );
+    expect_ok(vero(dir.path(), &["run", "main.vro"]));
+
+    // Associated functions with trait type arguments and fallible results
+    // propagate through the static call like any trait method call.
+    let dir = temp();
+    write(
+        dir.path(),
+        "main.vro",
+        r#"
+trait Convert[Out] {
+    fn convert(x: int) -> Out
+}
+trait Parse {
+    fn parse(x: int) -> int ! Str
+}
+struct W { v: int }
+impl Convert[int] for W {
+    fn convert(x: int) -> int { x + 1 }
+}
+impl Parse for W {
+    fn parse(x: int) -> int ! Str { x }
+}
+fn via_convert[T: Convert[int]](x: int) -> int { T.convert(x) }
+fn via_parse[T: Parse](x: int) -> int ! Str { T.parse(x)? }
+fn main() {
+    assert(via_convert[W](41) == 42)
+    let _ = via_parse[W](3)
+}
+"#,
+    );
+    expect_ok(vero(dir.path(), &["run", "main.vro"]));
+
+    // Cross-module: trait and impl are published from a helper module; the
+    // generic envelope in the entry module delegates through the bound.
+    let dir = temp();
+    write(
+        dir.path(),
+        "vero.toml",
+        "[package]\nname = \"app\"\nroot = \"src\"\nentry = \"src\"\n",
+    );
+    write(
+        dir.path(),
+        "src/codec/lib.vro",
+        r#"
+pub trait Decode {
+    fn decode(x: int) -> int
+}
+pub struct Wrap { pub v: int }
+impl Decode for Wrap {
+    fn decode(x: int) -> int { x * 3 }
+}
+"#,
+    );
+    write(
+        dir.path(),
+        "src/main.vro",
+        r#"
+import .codec.{Decode, Wrap}
+fn envelope[T: Decode](x: int) -> int { T.decode(x) }
+fn main() {
+    assert(envelope[Wrap](14) == 42)
+}
+"#,
+    );
+    expect_ok(vero(dir.path(), &["run"]));
+
+    // Negatives are checker decisions made once, even for uncalled generics:
+    // no bound, a bound without the method, a receiver method addressed
+    // statically, and two bounds offering the same associated name.
+    expect_reject(
+        "static call without bound",
+        r#"
+trait Decode {
+    fn decode(x: int) -> int
+}
+struct Wrap { v: int }
+impl Decode for Wrap {
+    fn decode(x: int) -> int { x }
+}
+fn via_t[T](x: int) -> int { T.decode(x) }
+fn main() {}
+"#,
+        "V1010",
+        "has no associated function decode",
+    );
+    expect_reject(
+        "static call not in declared bound",
+        r#"
+trait Only {
+    fn other(x: int) -> int
+}
+trait Decode {
+    fn decode(x: int) -> int
+}
+struct Wrap { v: int }
+impl Decode for Wrap {
+    fn decode(x: int) -> int { x }
+}
+fn via_t[T: Only](x: int) -> int { T.decode(x) }
+fn main() {
+    let _ = via_t[Wrap](1)
+}
+"#,
+        "V1010",
+        "has no associated function decode",
+    );
+    expect_reject(
+        "receiver method addressed statically",
+        r#"
+trait Metric {
+    fn score(self) -> int
+}
+struct Plain { n: int }
+impl Metric for Plain {
+    fn score(self) -> int { self.n }
+}
+fn via_t[T: Metric](x: int) -> int { T.score(x) }
+fn main() {}
+"#,
+        "V1010",
+        "requires a receiver",
+    );
+    expect_reject(
+        "ambiguous associated function across bounds",
+        r#"
+trait A { fn make(x: int) -> int }
+trait B { fn make(x: int) -> int }
+struct W { v: int }
+impl A for W { fn make(x: int) -> int { x } }
+impl B for W { fn make(x: int) -> int { x } }
+fn via_t[T: A + B](x: int) -> int { T.make(x) }
+fn main() {}
+"#,
+        "V1010",
+        "ambiguous associated function make",
+    );
+    expect_reject(
+        "static call argument mismatch",
+        r#"
+trait Decode {
+    fn decode(x: int) -> int
+}
+struct Wrap { v: int }
+impl Decode for Wrap {
+    fn decode(x: int) -> int { x }
+}
+fn via_t[T: Decode](x: Str) -> int { T.decode(x) }
+fn main() {}
+"#,
+        "V1010",
+        "expected int, found Str",
+    );
+}
