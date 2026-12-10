@@ -83,8 +83,9 @@ source terms so public summaries invalidate on effect changes. The
 are regression-covered in
 `sound_targets_and_modular_dependency_effects` (`tests/checker.rs`),
 including the offset/split/nested/dynamic target controls. Full
-macOS suite at this revision: 344 passed, one ignored; Linux re-run
-pending. The prior GPU/defer controls and specialized-representation
+macOS suite at this revision: 344 passed, one ignored; focused Linux
+x86-64 suites (checker, frontend, generics, stress fixes) pass in the
+LLVM 23 container at the same revision. The prior GPU/defer controls and specialized-representation
 audit remain revision-specific evidence; CUDA/Vulkan hardware
 qualification remains separate.
 
