@@ -63,7 +63,9 @@ backed copies now survive destruction of their former container, while
 scalar copies carry no view dependency. Regression coverage is in
 `copied_elements_retain_loaded_provenance_and_stores_only_kill_covered_cells`
 (`tests/checker.rs`), including cross-module helper cases. The four
-cross-module soundness gates still pass.
+cross-module soundness gates still pass. Full suites at `902531c`
+(which also lands W1-2 below): 340 passed on macOS arm64 and 342 on
+Linux x86-64, one ignored each.
 
 Before extending ownership-sensitive APIs, continue qualifying the
 [writable-view contract](spec/02-ownership-and-borrowing.md#writable-view-dependencies)
@@ -208,7 +210,9 @@ those routes are available.
 - The fixed-page parser runs natively via MLIR and LLVM. Its checker rejects
   returning a payload view backed by a local page array.
 - The first specialization checkpoint adds check-once generics, static trait
-  dispatch, and derived operations. The
+  dispatch, and derived operations. Static calls on a generic parameter
+  (`T.name(...)`) resolve associated trait functions through the declared
+  bounds only, checked once and dispatched per instantiation (`902531c`). The
   [native regression suite](../tests/generics.rs) exercises imported generic
   calls, parameterized associated types, and the streaming processor's
   `ProgressWrite` retry and failure paths in isolation. It also checks that
