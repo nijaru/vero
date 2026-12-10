@@ -1457,3 +1457,155 @@ fn main() {}
         "expected int, found Str",
     );
 }
+
+#[test]
+fn specialized_representation_covers_nested_dispatch_and_cleanup_shapes() {
+    // Structural guard for the monomorphic representation: every shape
+    // below must reach native code with all types concrete and dispatch
+    // resolved. A substitution leak reaches mono_type/layout
+    // unreachables and fails the run with a compiler panic instead of
+    // succeeding here.
+    let dir = temp();
+    for source in [
+        // Nested generic instantiation chains (outer -> middle -> leaf).
+        r#"
+fn leaf[T: Copy](x: T) -> T { x }
+fn middle[U: Copy](y: U) -> U { leaf(y) }
+fn outer[V: Copy](z: V) -> V { middle(z) }
+@derive(Copy)
+struct Pt { x: int, y: int }
+fn main() {
+    assert(outer(41) + 1 == 42)
+    let p = outer(Pt { x: 3, y: 4 })
+    assert(p.x + p.y == 7)
+}
+"#,
+        // Generic Drop instantiations at two type arguments; cleanup
+        // hooks resolve per monomorphic type.
+        r#"
+view struct Counter { cell: MutSpan[int] }
+impl Drop for Counter { fn drop(mut self) { self.cell[0] += 1 } }
+fn counter(mut cell: Array[int, 1]) -> Counter from cell {
+    Counter { cell: cell.span_mut() }
+}
+struct Token { v: int }
+impl Drop for Token { fn drop(mut self) { } }
+struct Pair[T, U] { a: T, tag: U }
+impl[T, U] Drop for Pair[T, U] {
+    fn drop(mut self) { }
+}
+fn main() {
+    var p = Pair { a: Token { v: 7 }, tag: 5 }
+    var q = Pair { a: 9, tag: 6 }
+    assert(p.a.v == 7 and p.tag == 5)
+    assert(q.a + q.tag == 15)
+    var log = [0]
+    {
+        let c = counter(mut log)
+        let _ = c
+    }
+    assert(log[0] == 1)
+}
+"#,
+        // Closure capturing and mutating state across a generic callee.
+        r#"
+fn apply[T: Copy](x: T, visit: (T) -> void) { visit(x) }
+fn run_with[T: Copy](x: T, base: int) -> int {
+    var total = base
+    apply(x, |n| { total += 1 })
+    total
+}
+fn main() {
+    assert(run_with(9, 40) == 41)
+    assert(run_with(true, 1) == 2)
+}
+"#,
+        // Method on a generic struct dispatching a trait method on T.
+        r#"
+trait Render { fn render(self) -> int }
+struct N { v: int }
+impl Render for N { fn render(self) -> int { self.v * 2 } }
+struct Wrap[T] { inner: T }
+impl[T: Render] Wrap[T] {
+    fn via(self) -> int { self.inner.render() }
+}
+fn main() {
+    let w = Wrap { inner: N { v: 21 } }
+    assert(w.via() == 42)
+}
+"#,
+        // Static trait dispatch nested through another generic fn.
+        r#"
+trait Decode {
+    type Value
+    fn decode(x: int) -> Self.Value
+}
+struct D {}
+impl Decode for D {
+    type Value = int
+    fn decode(x: int) -> int { x * 3 }
+}
+fn via_static[T: Decode](x: int) -> T.Value { T.decode(x) }
+fn via_method[T: Decode](x: int) -> T.Value { via_static[T](x) }
+fn main() {
+    assert(via_method[D](14) == 42)
+}
+"#,
+        // Sort dispatch (Order) through a generic wrapper.
+        r#"
+fn sort_all[T: Order](mut xs: Array[T, 3]) {
+    xs.sort()
+}
+fn main() {
+    var xs: Array[int, 3] = [3, 1, 2]
+    sort_all(mut xs)
+    assert(xs[0] == 1 and xs[1] == 2 and xs[2] == 3)
+}
+"#,
+        // Fn-pointer parameter over a plain function.
+        r#"
+fn inc(x: int) -> int { x + 1 }
+fn apply_ptr(f: (int) -> int, x: int) -> int { f(x) }
+fn main() {
+    assert(apply_ptr(inc, 41) == 42)
+}
+"#,
+        // Trait default-method dispatch through a generic bound.
+        r#"
+trait Greeter {
+    fn base(self) -> int
+    fn doubled(self) -> int { self.base() * 2 }
+}
+struct G { v: int }
+impl Greeter for G { fn base(self) -> int { self.v } }
+fn via[T: Greeter](g: T) -> int { g.doubled() }
+fn main() {
+    assert(via(G { v: 21 }) == 42)
+}
+"#,
+    ] {
+        write(dir.path(), "main.vro", source);
+        expect_ok(vero(dir.path(), &["run", "main.vro"]));
+    }
+
+    // Root shapes stay non-generic in the checker, so empty-substitution
+    // instantiation at roots can never leak a parameter type.
+    expect_reject(
+        "generic main",
+        "fn main[T](x: T) {}\n",
+        "V1010",
+        "main must take no generic",
+    );
+    expect_reject(
+        "aggregate const above scalar ceiling",
+        "@derive(Copy)\nstruct Pt[T] { x: T, y: T }\nconst ORIGIN: Pt[int] = Pt { x: 0, y: 0 }\nfn main() {}\n",
+        "V1010",
+        "scalar constant evaluation ceiling",
+    );
+    expect_reject(
+        "Box of generic may-carry-view type",
+        "enum Tree[T] { Leaf(T), Node(Box[Tree[T]], Box[Tree[T]]) }\nfn main() {}\n",
+        "V1006",
+        "Box cannot store a dependent view",
+    );
+}
