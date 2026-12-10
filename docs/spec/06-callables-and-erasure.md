@@ -29,6 +29,21 @@ scoped parameter. Its environment stays valid through the call that accepts
 it. A callee cannot store it in surviving state, return it, or invoke it
 after that call. A scoped closure requires no heap allocation.
 
+A callable adaptation or erasure must preserve the dependency effects
+its caller can observe. A function or trait method with a `from` or
+`<=` contract cannot be converted to a function pointer or erased
+callable interface that cannot express that contract. Use a named
+function or an effect-bearing trait interface instead. The type of a
+concrete generic callable does not excuse check-once checking: calls
+through a bound use the bound's published guarantees. A scoped closure's
+captured-to-captured dependency effects can be checked and conservatively
+accounted for at formation against the actual captures; it may not
+publish a new invocation-input dependency into surviving captures
+without a contract that represents the effect at that invocation.
+Return a dependent result or pass an explicit writable argument through
+a named effect-bearing interface instead. No callable mode or capture
+may extend the lifetime of an invocation-local value.
+
 | Form | Permission |
 |---|---|
 | `(T) -> R` | Repeated serial calls, including mutation of captured places when the closure has exclusive access. |

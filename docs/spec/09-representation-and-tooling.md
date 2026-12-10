@@ -254,7 +254,7 @@ writes [test events](#test-runner-vero-test) on stdout.
 
 `vero inspect` can render checked interfaces and selected operations
 as readable text or structured JSON. It reports resolved signatures,
-`from` dependencies, public regions, inferred closure moves and access
+`from` and `<=` dependency effects, including source selectors, public regions, inferred closure moves and access
 intents, `Send`/`Share`/`Transfer`/`Zeroable` facts, and `comptime` and placement
 ceilings. Selected-operation inspection may include private details
 from the source being inspected.

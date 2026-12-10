@@ -73,7 +73,8 @@ call permissions, result dependencies, and the error type.
 <a id="public-proof-forwarding"></a>
 
 Across module boundaries, callers use the declared access modes, `from`
-dependencies, and checked disjoint projections. A wrapper can forward these
+and `<=` dependency effects (including source selectors), and checked
+disjoint projections. A wrapper can forward these
 guarantees when its own body establishes them.
 
 ## Scoped iteration

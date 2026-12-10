@@ -71,6 +71,56 @@ fn suffix(text: Str) -> Str from text {
 [Dependent views](spec/02-ownership-and-borrowing.md#dependent-views) ·
 [Fixed-page parser](specimens/fixed-page/README.md)
 
+## Modular dependent-value publication
+
+These are selected design outcomes, not compiler support claims. The
+dependency sources in the imported helper's signature alone decide the
+caller-visible guarantees.
+
+```vero
+pub fn first(xs: Span[Span[u8]]) -> Span[u8] from value xs[*] {
+    xs[0]
+}
+
+pub fn save(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) {
+    dst[0] = src
+}
+
+pub fn remember(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) -> ! int {
+    save(mut dst, src)
+    fail 7
+}
+```
+
+- **Accept** a caller copying a view of a longer-lived owner through
+  `first`, destroying the containing array and descriptor, then using the
+  copied view. **Reject** using the copy after its actual backing ends.
+  A broad `from xs` may retain the container. The precise clause cannot
+  authorize returning a loan of the storage of a selected element.
+- **Accept** storing a longer-lived view through `save` and observing it
+  through the original array after the descriptor ends. **Reject**
+  publishing a local view that dies in the helper, omitting the necessary
+  `<=` source, or using the stored view after its backing ends. The same
+  holds for `remember` after catching the error: the write completed.
+- **Accept** a consuming descriptor with an explicit `take dst: MutSpan[Span[u8]] <= value src`
+  contract writing through its external referent; the caller's descriptor
+  is moved, not its owner. **Reject** dropping the contract or treating
+  descriptor destruction as disposal of the referenced storage.
+- **Reject** a helper that overwrites a parameter with a view from another
+  input and returns or publishes it under the old parameter's incoming
+  source alone. Include the original source in the contract. Check
+  independent cases for direct/indirect writes, wrapping in `Option`
+  or `Result`, retargeting, and forwarding through a generic or trait.
+- **Reject** an offset slice that stores a local view at its relative
+  element zero, writes a different owner element, then uses the
+  original stored view beyond its backing. **Accept** an exact overwrite
+  of that same physical cell before the backing ends, if no live copy
+  preserves the old dependency. A may-writeback helper is not proof of
+  such an overwrite.
+
+[Return dependencies](spec/02-ownership-and-borrowing.md#return-dependencies) ·
+[Writable view dependencies](spec/02-ownership-and-borrowing.md#writable-view-dependencies)
+
 ## Mutable span calls and list splits
 
 ```vero

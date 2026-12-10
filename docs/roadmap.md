@@ -67,12 +67,25 @@ cross-module soundness gates still pass. Full suites at `8337fd6`
 (1C, W1-2, and the 1A D2/D3/E discriminating controls): 342 passed on
 macOS arm64 and 344 on Linux x86-64, one ignored each.
 
-Before extending ownership-sensitive APIs, continue qualifying the
-[writable-view contract](spec/02-ownership-and-borrowing.md#writable-view-dependencies)
-under split/reborrow, branch-selected backings, and further imported
-helpers. Reproduce any suspected acceptance hole with the checker only;
-do not execute it natively. Qualify the actual backend routes for GPU
-retirement and partial destruction (see below).
+The remaining ownership milestone is the modular dependency-effect
+contract in [return dependencies](spec/02-ownership-and-borrowing.md#return-dependencies)
+and [writable view dependencies](spec/02-ownership-and-borrowing.md#writable-view-dependencies).
+The selected design distinguishes broad sources from inherited value
+sources (with optional field and element selectors), and permits explicit
+publication into surviving writable referents through `mut` and `take`
+parameters. These are design contracts, not implemented features at
+`b5e3f30`. Qualify the
+[modular publication witnesses](design-witnesses.md#modular-dependent-value-publication)
+across real module boundaries. First retire offset translation and
+incomplete-target strong-update candidates in the current resolver;
+check split/reborrow, branch-selected backings, and wrapped return
+dependencies. Unify the transfer model instead of adding result-type
+heuristics. Preserve strict acquisition, affine mutable views, check-once
+generics, and the existing checked program. Reproduce suspected holes
+with checker-only probes; do not execute intended rejections natively.
+The prior GPU/defer controls and specialized-representation audit remain
+revision-specific evidence; CUDA/Vulkan hardware qualification remains
+separate.
 
 ### Library and tooling priorities
 

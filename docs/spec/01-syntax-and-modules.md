@@ -5,10 +5,11 @@
 Source is UTF-8. Identifiers are case-sensitive ASCII letters, digits, and
 underscores. The first character must be a letter or underscore. Reserved
 keywords and primitive type spellings cannot name ordinary identifiers.
-Contextual keywords (`from`, `accessor`, `yield`, and `requires`) carry
+Contextual keywords (`from`, `value`, `accessor`, `yield`, and `requires`) carry
 special meaning only in their grammatical positions—for example, `from`
 introduces a return dependency clause after a function or method return
-type—and remain valid as parameter, field, binding, and method names
+type, and `value` introduces a restricted incoming dependency source
+in a `from` or `<=` clause when followed by its parameter name—and remain valid as parameter, field, binding, and method names
 everywhere else. `#` starts a comment through the end of the line. Braces
 delimit blocks. Indentation is formatting.
 

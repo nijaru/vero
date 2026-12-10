@@ -180,29 +180,77 @@ fn suffix(s: Str) -> Str {
 }
 ```
 
-`from (a, b)` and `from a, b` both declare a conservative dependency on both inputs. An
-eligible input supplies borrowed storage or an existing view dependency
-that can survive the call. A function may select a narrower declared
-source only if every returning path satisfies it. At the call site a
-possible dependency remains protected until the value carrying it is
-used for the last time or is proved absent, for example in a `None` arm.
+A dependency source names an input, or the dependencies of selected
+incoming values. Use `from p` for the ordinary conservative form,
+`from value p` for inherited dependencies only, and
+`from value p.field` or `from value p[*]` to narrow inherited dependencies
+to selected fields or elements. Sources can be combined, for example
+`from (value p.payload, fallback)`; the existing unparenthesized comma
+list is equivalent.
 
-Borrowing storage and forwarding a dependency have different effects.
-`bytes(owner)` borrows the storage of `owner`. Returning a slice of
-`s: Str` forwards the loan of the bytes backing `s`, so the view can
-survive the local parameter binding. Borrowing a callee-owned local or
-temporary cannot yield a view that survives its cleanup. The return
-contract never extends the backing storage.
+A bare source `p` permits both borrowing the caller's storage accessible
+through that parameter and inheriting the dependencies of its incoming
+values, including views in reachable cells. A `value` source permits only
+inheriting dependencies already carried by the selected incoming value
+or values, including reborrowing their existing referents within the
+original access permission. It does not permit forming a new dependency
+on the selected value's own storage merely because it was read there.
+A consuming input can forward the dependencies of the value transferred
+to it, but neither form permits a loan into callee-owned storage that
+will be destroyed or moved on exit.
 
-An input that lends storage containing views can also supply the
-dependencies of values read from that storage. A return dependency on
-such an input accounts for the possible stored view dependencies during
-the call, not just those known when the input descriptor was formed.
-The caller uses the published contract conservatively, including possible
-changes through declared writebacks. A result that copies an element
-retains its backing dependency; a local copy need not keep the containing
-storage alive merely because that was where the element was read.
-The dependency declaration grants no additional access permission.
+The optional selectors on a `value` source are checked field names,
+tuple field numbers, and `[*]` for all elements of a checked array or
+span. Selectors compose, such as `value p[*].payload`; they are not
+runtime expressions or a new access permission. A selector must be
+well-typed under the declaration's visibility and generic bounds; a
+public contract may name only publicly visible projections. Opaque
+representations use the whole-value form. Selecting elements through
+a descriptor does not by itself inherit the descriptor's access loan:
+the selected values supply the dependencies. If a selected value really
+depends on that same storage, its dependency still survives.
+
+```vero
+view struct Packet {
+    data: Array[u8, 8],
+    payload: Span[u8],
+}
+
+fn bytes(p: Packet) -> Span[u8] from p {
+    p.data.span()
+}
+
+fn payload(p: Packet) -> Span[u8] from value p.payload {
+    p.payload
+}
+
+fn first(xs: Span[Span[u8]]) -> Span[u8] from value xs[*] {
+    xs[0]
+}
+```
+
+These clauses are upper bounds on dependencies, not on the exact address
+or identity of the result. A caller of `payload` or `first` can release
+the containing packet or element array if the inherited dependencies
+allow it. A caller of a broad `from p` contract must allow the storage
+borrow as well, even if a particular implementation only copies an
+independently backed view. Type equality between a result and an input's
+element is not proof of the narrower guarantee. An opaque function
+cannot acquire exclusivity or a definite target merely by naming a
+dependency source. A result that lends a subrange carries its actual
+access authority, including any independently proved disjointness.
+
+All source terms refer to incoming dependencies and eligible storage
+at argument acquisition, not to a name's final contents after mutation.
+If a function assigns `src` into `p` and returns that new value, it must
+declare `src` as a possible result source (unless already covered by
+another declared incoming source). A local copy preserves the
+dependencies of the value it read. A call uses its checked public
+contract, not the private body; possible dependencies remain protected
+until their last use or proof of absence, including within `Option`,
+`Result`, and other aggregate results. A wrapper cannot silently narrow
+or erase the contract. The return contract never extends the backing
+storage.
 
 `-> ViewType from src` returns a view such as `Str`, `Span[T]`, or a
 `view struct`, possibly carried in a result or aggregate. It borrows
@@ -217,30 +265,65 @@ it already owns.
 
 ### Writable view dependencies
 
-A `mut` view parameter lets the callee replace the view stored in the
-caller's place. To assign a view parameter into that place, the
-signature must declare the possible dependency on the source.
+Publishing a dependency into caller-visible storage is a writeback
+effect. A writable parameter can change the value in the caller's
+place (if passed with `mut`) or change storage through a writable
+dependent view it carries. Both use the same dependency rules. Taking
+a mutable descriptor transfers the descriptor, not its referent;
+writes to external storage reachable through a `take` parameter
+are also writeback effects.
 
 ```vero
 fn save(mut dst: Str <= src, src: Str) {
     dst = src
 }
+
+fn replace(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) {
+    dst[0] = src
+}
 ```
 
-`mut dst: Str <= src` allows the value written back to `dst` to carry
-the backing dependency of `src`. Use `mut dst: Str <= (a, b)` to allow
-multiple sources. At the call site the checker accounts for
-that possible dependency as well as any incoming dependency that can
-remain. In `fn save(mut dst: Str, src: Str)`, assigning `src` into
-`dst` is rejected. The same requirement applies when the dependency
-travels through a wrapper or a generic type. The checker maps the
-callee's writeback dependencies to the caller's places, including both
-directions of a `swap`. If a writeback into an outer `mut` parameter
-cannot be represented by that parameter's signature, the call is
-rejected. These checks apply on every ordinary exit, including failure
-after assignment, because completed writes remain in effect. A possible writeback
-is not a promise of replacement: existing dependencies that can survive
-the call must remain accounted for.
+`dst <= src` permits publishing dependencies from the incoming source
+into surviving view-bearing storage that the incoming destination grants
+permission to mutate. The source forms and source lists are the same
+as for `from`, including `value` selectors. A `mut` parameter can
+declare this effect for its caller place and writable reachable cells;
+a `take` parameter can declare it only for surviving external cells
+reachable through its transferred value. A read parameter cannot be a
+writeback destination. A generic declaration checks these conditions
+against its bounds and signature; an instantiated non-view-bearing
+route needs no dependency propagation. Merely marking a destination
+does not grant access, permit moving an indexed affine value, or permit
+a new self-referential owner.
+
+Without a declared source, a destination may retain or redistribute
+its own incoming value dependencies, or receive independent static
+values; it cannot acquire another input's dependency or publish a fresh
+loan of its own owning storage. Source terms name the incoming values,
+not later assignments to parameter names. If a descriptor is rebound
+or transferred within a body, writes are attributed to the original
+caller-visible storage reached by the current descriptor, not to the
+variable holding it. A write to a local owner has no caller writeback
+effect; escaping a loan of that owner remains invalid. Every possible
+surviving destination must be covered by its own contract, including
+a write through a nested view, a yielded place, a forwarded helper, or a
+generic/trait call. A published effect does not permit violating
+exclusivity or storage eligibility.
+
+At a call, snapshot incoming source dependencies before applying any
+writebacks. A source that selects cells reachable through a view uses
+the incoming cells, not a stale descriptor-formation snapshot. Effects
+are conservative may-publish effects: apply all declared sources to
+all possible permitted destinations, retaining any incoming dependency
+that can remain. This covers swaps, competing destinations, retargeted
+descriptors, and completed writes before typed failure. A function
+that forwards a newly published dependency must name its original
+incoming source; a chain of parameter mutations cannot launder it into
+a different source name. Check every ordinary exit, including failure.
+No writeback clause promises a definite replacement. A caller that
+needs the stronger release guarantee can assign an explicitly returned
+replacement value to its own place. The language does not infer a
+must-replace contract from a callee body.
 
 Storing a view through a mutable descriptor, or through writeback into an
 element place, updates the backing element's stored dependency. A later
@@ -265,7 +348,14 @@ such as `MutSpan[T]` and `MutTableSpan[T]` are affine. Reborrow a mutable
 view to narrow access. A checked `split_at` on a list or mutable span yields two
 disjoint child views on success. The checker preserves their established
 disjointness while restricting the parent. A failed split yields no
-child loans. Two arbitrary runtime indices give no disjointness proof.
+child loans. Two arbitrary runtime indices give no disjointness proof. A span's
+index is relative to the start of its current range. Slicing, splitting
+and reborrowing preserve actual backing coordinates and access authority;
+a constant index into a shifted span is not a constant index into its
+owner. A checker that lacks a proved translation conservatively accounts
+for all possible cells within the permitted range. A possible target is
+not a definite one merely because it is the only target the checker
+resolved.
 
 ## Yielding accessors
 
