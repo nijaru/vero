@@ -194,6 +194,16 @@ survive the local parameter binding. Borrowing a callee-owned local or
 temporary cannot yield a view that survives its cleanup. The return
 contract never extends the backing storage.
 
+An input that lends storage containing views can also supply the
+dependencies of values read from that storage. A return dependency on
+such an input accounts for the possible stored view dependencies during
+the call, not just those known when the input descriptor was formed.
+The caller uses the published contract conservatively, including possible
+changes through declared writebacks. A result that copies an element
+retains its backing dependency; a local copy need not keep the containing
+storage alive merely because that was where the element was read.
+The dependency declaration grants no additional access permission.
+
 `-> ViewType from src` returns a view such as `Str`, `Span[T]`, or a
 `view struct`, possibly carried in a result or aggregate. It borrows
 storage or forwards a view dependency. Acquiring an owned non-view
@@ -228,7 +238,9 @@ callee's writeback dependencies to the caller's places, including both
 directions of a `swap`. If a writeback into an outer `mut` parameter
 cannot be represented by that parameter's signature, the call is
 rejected. These checks apply on every ordinary exit, including failure
-after assignment, because completed writes remain in effect.
+after assignment, because completed writes remain in effect. A possible writeback
+is not a promise of replacement: existing dependencies that can survive
+the call must remain accounted for.
 
 Storing a view through a mutable descriptor, or through writeback into an
 element place, updates the backing element's stored dependency. A later
