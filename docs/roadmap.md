@@ -63,9 +63,9 @@ backed copies now survive destruction of their former container, while
 scalar copies carry no view dependency. Regression coverage is in
 `copied_elements_retain_loaded_provenance_and_stores_only_kill_covered_cells`
 (`tests/checker.rs`), including cross-module helper cases. The four
-cross-module soundness gates still pass. Full suites at `902531c`
-(which also lands W1-2 below): 340 passed on macOS arm64 and 342 on
-Linux x86-64, one ignored each.
+cross-module soundness gates still pass. Full suites at `8337fd6`
+(1C, W1-2, and the 1A D2/D3/E discriminating controls): 342 passed on
+macOS arm64 and 344 on Linux x86-64, one ignored each.
 
 Before extending ownership-sensitive APIs, continue qualifying the
 [writable-view contract](spec/02-ownership-and-borrowing.md#writable-view-dependencies)
