@@ -154,7 +154,7 @@ pub(super) fn projected(deps: Option<&Dependencies>, path: &[Part]) -> Dependenc
         .collect()
 }
 
-fn column_parts(path: &[Part]) -> impl Iterator<Item = Part> + '_ {
+pub(super) fn column_parts(path: &[Part]) -> impl Iterator<Item = Part> + '_ {
     path.iter()
         .copied()
         .filter(|part| matches!(part, Part::Column(_)))

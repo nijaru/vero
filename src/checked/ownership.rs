@@ -17,12 +17,16 @@ mod scope;
 use analysis::liveness;
 use annotate::annotate_block;
 use loans::{
-    alias_backing, carrier_paths, definite_prefix, dereferenced, input_paths, may_own_backing,
-    overlaps, paths_overlap, payload_path, projected, refine_variant, span_key, starts_with,
+    alias_backing, carrier_paths, column_parts, definite_prefix, dereferenced, input_paths,
+    may_own_backing, overlaps, paths_overlap, payload_path, projected, refine_variant, span_key,
+    starts_with,
 };
 
 type Node = usize;
 type Path = Vec<Part>;
+/// Resolved storage footprints paired with the loan authority that
+/// reaches them through descriptor dereferences.
+type ResolvedTargets = Vec<(Footprint, BTreeSet<LoanId>)>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Slot {
@@ -177,6 +181,7 @@ enum Event {
     ReadIndex {
         source: Slot,
         span: Span,
+        part: Part,
     },
     Split {
         out: Slot,

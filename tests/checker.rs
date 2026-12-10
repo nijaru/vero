@@ -737,6 +737,293 @@ fn main() {
 }
 
 #[test]
+fn copied_elements_retain_loaded_provenance_and_stores_only_kill_covered_cells() {
+    // A copy taken through a descriptor materializes the loaded element's
+    // dependencies: overwriting the slot afterwards does not release them.
+    let copy_survives = r#"fn main() {
+    var outer: Array[Span[u8], 1] = [b""]
+    var ms = outer.span_mut()
+    var saved: Span[u8] = b""
+    {
+        let local: Array[u8, 1] = [1]
+        ms[0] = local.span()
+        saved = ms[0]
+        ms[0] = b""
+    }
+    assert(saved[0] == 1)
+}
+"#;
+    reject(
+        "copy survives slot overwrite",
+        copy_survives,
+        "V1004",
+        "live loan",
+        line(copy_survives, "let local"),
+        Some(line(copy_survives, "ms[0] = local.span()")),
+    );
+    let field_copy = r#"view struct Pair {
+    first: Span[u8],
+    second: Span[u8],
+}
+fn main() {
+    var outer: Array[Pair, 1] = [Pair { first: b"", second: b"" }]
+    var ms = outer.span_mut()
+    var saved: Span[u8] = b""
+    {
+        let local: Array[u8, 1] = [1]
+        ms[0].first = local.span()
+        saved = ms[0].first
+        ms[0].first = b""
+    }
+    assert(saved[0] == 1)
+}
+"#;
+    reject(
+        "field copy survives overwrite",
+        field_copy,
+        "V1004",
+        "live loan",
+        line(field_copy, "let local"),
+        Some(line(field_copy, "ms[0].first = local.span()")),
+    );
+    // Writing one field or inner element of a one-element root must not
+    // erase the stored dependency of an untouched sibling cell.
+    let sibling_field = r#"view struct Pair {
+    first: Span[u8],
+    second: Span[u8],
+}
+fn main() {
+    var outer: Array[Pair, 1] = [Pair { first: b"", second: b"" }]
+    var ms = outer.span_mut()
+    {
+        let local: Array[u8, 1] = [1]
+        ms[0].first = local.span()
+        ms[0].second = b""
+    }
+    assert(ms[0].first[0] == 1)
+}
+"#;
+    reject(
+        "sibling field under singleton root",
+        sibling_field,
+        "V1004",
+        "live loan",
+        line(sibling_field, "let local"),
+        Some(line(sibling_field, "ms[0].first = local.span()")),
+    );
+    let nested = r#"fn main() {
+    var outer: Array[Array[Span[u8], 2], 1] = [[b"", b""]]
+    var ms = outer.span_mut()
+    {
+        let local: Array[u8, 1] = [1]
+        ms[0][0] = local.span()
+        ms[0][1] = b""
+    }
+    assert(ms[0][0][0] == 1)
+}
+"#;
+    reject(
+        "inner sibling element under singleton root",
+        nested,
+        "V1004",
+        "live loan",
+        line(nested, "let local"),
+        Some(line(nested, "ms[0][0] = local.span()")),
+    );
+    // The same loaded facts arrive through `get`, a non-place argument,
+    // an element-returning helper, and MutateArg writeback.
+    let via_get = copy_survives.replace("saved = ms[0]", "saved = ms.get(0) ?? b\"\"");
+    reject(
+        "copy through get survives overwrite",
+        &via_get,
+        "V1004",
+        "live loan",
+        line(&via_get, "let local"),
+        Some(line(&via_get, "ms[0] = local.span()")),
+    );
+    let via_arg = r#"fn idv(x: Span[u8]) -> Span[u8] from x { x }
+fn main() {
+    var outer: Array[Span[u8], 1] = [b""]
+    var ms = outer.span_mut()
+    var saved: Span[u8] = b""
+    {
+        let local: Array[u8, 1] = [1]
+        ms[0] = local.span()
+        saved = idv(ms[0])
+        ms[0] = b""
+    }
+    assert(saved[0] == 1)
+}
+"#;
+    reject(
+        "copy through non-place argument survives overwrite",
+        via_arg,
+        "V1004",
+        "live loan",
+        line(via_arg, "let local"),
+        Some(line(via_arg, "saved = idv(ms[0])")),
+    );
+    let via_helper = r#"fn first(mut ms: MutSpan[Span[u8]]) -> Span[u8] from ms { ms[0] }
+fn main() {
+    var outer: Array[Span[u8], 1] = [b""]
+    var ms = outer.span_mut()
+    var saved: Span[u8] = b""
+    {
+        let local: Array[u8, 1] = [1]
+        ms[0] = local.span()
+        saved = first(mut ms)
+        ms[0] = b""
+    }
+    assert(saved[0] == 1)
+}
+"#;
+    reject(
+        "copy from element-returning helper survives overwrite",
+        via_helper,
+        "V1004",
+        "live loan",
+        line(via_helper, "let local"),
+        Some(line(via_helper, "ms[0] = local.span()")),
+    );
+    let mutatearg_sibling = r#"view struct Pair {
+    first: Span[u8],
+    second: Span[u8],
+}
+fn set_second(mut dst: Span[u8] <= src, src: Span[u8]) { dst = src }
+fn main() {
+    var outer: Array[Pair, 1] = [Pair { first: b"", second: b"" }]
+    var ms = outer.span_mut()
+    {
+        let local: Array[u8, 1] = [1]
+        ms[0].first = local.span()
+        set_second(mut ms[0].second, b"")
+    }
+    assert(ms[0].first[0] == 1)
+}
+"#;
+    reject(
+        "mutate-arg write to sibling field",
+        mutatearg_sibling,
+        "V1004",
+        "live loan",
+        line(mutatearg_sibling, "let local"),
+        Some(line(mutatearg_sibling, "ms[0].first = local.span()")),
+    );
+    let valid = [
+        (
+            "independent backing copy",
+            copy_survives
+                .replace(
+                    "var saved: Span[u8] = b\"\"",
+                    "let backing: Array[u8, 1] = [1]\n    var saved: Span[u8] = b\"\"",
+                )
+                .replace("ms[0] = local.span()", "ms[0] = backing.span()")
+                .to_string(),
+        ),
+        (
+            "independent field copy",
+            field_copy
+                .replace(
+                    "var saved: Span[u8] = b\"\"",
+                    "let backing: Array[u8, 1] = [1]\n    var saved: Span[u8] = b\"\"",
+                )
+                .replace("ms[0].first = local.span()", "ms[0].first = backing.span()")
+                .to_string(),
+        ),
+        (
+            "same field overwritten",
+            sibling_field
+                .replace("ms[0].second = b\"\"", "ms[0].first = b\"\"")
+                .replace(
+                    "assert(ms[0].first[0] == 1)",
+                    "assert(ms[0].first.len() == 0)",
+                )
+                .to_string(),
+        ),
+        (
+            "same inner element overwritten",
+            nested
+                .replace("ms[0][1] = b\"\"", "ms[0][0] = b\"\"")
+                .replace("assert(ms[0][0][0] == 1)", "assert(ms[0][0].len() == 0)")
+                .to_string(),
+        ),
+        (
+            "scalar copy only",
+            r#"fn main() {
+    var outer: Array[Span[u8], 1] = [b""]
+    var ms = outer.span_mut()
+    var n: u8 = 0
+    {
+        let local: Array[u8, 1] = [1]
+        ms[0] = local.span()
+        n = ms[0][0]
+        ms[0] = b""
+    }
+    assert(n == 1)
+}
+"#
+            .to_string(),
+        ),
+    ];
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    for (name, source) in valid {
+        put(tmp.path(), "main.vro", &source);
+        let out = vero(tmp.path(), "check", &["main.vro"]);
+        assert!(
+            out.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    // Cross-module: the published `from` summary loads the element through
+    // the descriptor at the call site.
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(
+        tmp.path(),
+        "vero.toml",
+        "[package]\nname = \"pkt\"\nroot = \"src\"\nentry = \"src\"\n",
+    );
+    put(
+        tmp.path(),
+        "src/helper/lib.vro",
+        "pub fn first(mut ms: MutSpan[Span[u8]]) -> Span[u8] from ms { ms[0] }\n",
+    );
+    let main = r#"import .helper.first
+fn main() {
+    var outer: Array[Span[u8], 1] = [b""]
+    var ms = outer.span_mut()
+    var saved: Span[u8] = b""
+    {
+        let local: Array[u8, 1] = [1]
+        ms[0] = local.span()
+        saved = first(mut ms)
+        ms[0] = b""
+    }
+    assert(saved[0] == 1)
+}
+"#;
+    put(tmp.path(), "src/main.vro", main);
+    let out = vero(tmp.path(), "check", &["--message-format", "json"]);
+    assert!(!out.status.success());
+    let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(diag["code"], "V1004", "{diag}");
+    assert_eq!(diag["primary"]["line"], line(main, "let local"), "{diag}");
+    let valid_main = main
+        .replace(
+            "var saved: Span[u8] = b\"\"",
+            "let backing: Array[u8, 1] = [1]\n    var saved: Span[u8] = b\"\"",
+        )
+        .replace("ms[0] = local.span()", "ms[0] = backing.span()");
+    put(tmp.path(), "src/main.vro", &valid_main);
+    let out = vero(tmp.path(), "check", &[]);
+    assert!(
+        out.status.success(),
+        "cross-module independent copy: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
 fn borrowed_patterns_protect_their_source_and_guards_cannot_move_bindings() {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     let source = r#"

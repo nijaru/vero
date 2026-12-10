@@ -290,8 +290,23 @@ impl Analyzer<'_> {
                 let moving = *acquisition == Acquisition::Move;
                 let slot = Slot::Local(place.root);
                 let prior = state.values.get(&slot);
+                // An indirect load materializes the current stored facts of
+                // the landed cell; the descriptor snapshot is only the
+                // fallback for unresolved or externally symbolic targets.
+                let resolved_load = self.load_through(state, prior, &place.path, deref_projections);
                 let mut values = if *carry {
-                    regions::projected_access(self.program, prior, &place.path)
+                    match &resolved_load {
+                        Some((loaded, _)) if !loaded.is_empty() => {
+                            let mut values = loaded.clone();
+                            values.extend(
+                                regions::projected_access(self.program, prior, &place.path)
+                                    .into_iter()
+                                    .filter(|dep| dep.role.is_token()),
+                            );
+                            values
+                        }
+                        _ => regions::projected_access(self.program, prior, &place.path),
+                    }
                 } else {
                     Dependencies::new()
                 };
@@ -301,8 +316,15 @@ impl Analyzer<'_> {
                     .filter(|dep| dep.role == DependencyRole::Alias)
                     .filter_map(|dep| Some((dep.origin, dep.loan.as_ref()?)))
                     .collect();
-                let dereference =
+                let mut dereference =
                     dereferenced(prior, &place.path, deref_projections.iter().copied());
+                if let Some((_, targets)) = &resolved_load {
+                    for target in targets {
+                        if !dereference.contains(target) {
+                            dereference.push(target.clone());
+                        }
+                    }
+                }
                 let invalidated = exclusive.then(|| {
                     std::iter::once(place.clone())
                         .chain(
@@ -517,11 +539,25 @@ impl Analyzer<'_> {
                 alias,
             } => {
                 let slot = Slot::Local(place.root);
-                let dereference = dereferenced(
+                let resolved = self.resolve_deref(
+                    state,
+                    state.values.get(&slot),
+                    &place.path,
+                    deref_projections,
+                );
+                let legacy = dereferenced(
                     state.values.get(&slot),
                     &place.path,
                     deref_projections.iter().copied(),
                 );
+                let mut dereference = legacy.clone();
+                if let Some((_, all)) = &resolved {
+                    for target in all {
+                        if !dereference.contains(target) {
+                            dereference.push(target.clone());
+                        }
+                    }
+                }
                 if validate {
                     if *requires_live
                         || !dereference.is_empty()
@@ -566,90 +602,97 @@ impl Analyzer<'_> {
                     .at(*span));
                 }
 
-                if dereference.is_empty() {
-                    if validate
-                        && let Some((index, param)) = self.parameter(place.root)
-                        && param.intent == ParamIntent::Mut
-                        && incoming
-                            .iter()
-                            .any(|dep| !self.allowed_for_param(dep, index, true))
-                    {
-                        return Err(Diagnostic::invalid(
-                            "V1005",
-                            "assignment would publish an undeclared or self-referential view dependency through a mut parameter",
-                        )
-                        .at(*span));
+                let direct = deref_projections.is_empty();
+                let destinations: Vec<Footprint> = if direct {
+                    vec![place.clone()]
+                } else if let Some((finals, _)) = &resolved {
+                    finals.iter().map(|(fp, _)| fp.clone()).collect()
+                } else {
+                    let first = deref_projections[0];
+                    legacy
+                        .iter()
+                        .map(|(fp, _)| {
+                            let mut dest = fp.clone();
+                            dest.path.push(Part::Index(None));
+                            dest.path.extend_from_slice(&place.path[first + 1..]);
+                            dest
+                        })
+                        .collect()
+                };
+                let mut canonicals: Vec<Footprint> = destinations
+                    .iter()
+                    .map(|dest| self.canonical_footprint(dest))
+                    .collect();
+                canonicals.sort();
+                canonicals.dedup();
+                let exact = canonicals.len() == 1 && Self::is_exact_path(&canonicals[0].path);
+                if validate {
+                    for canonical in &canonicals {
+                        if let Some((index, param)) = self.parameter(canonical.root) {
+                            let violation = incoming.iter().any(|dep| {
+                                if direct {
+                                    param.intent == ParamIntent::Mut
+                                        && !self.allowed_for_param(dep, index, true)
+                                } else {
+                                    !self.allowed_for_param(dep, index, false)
+                                }
+                            });
+                            if violation {
+                                let message = if direct {
+                                    "assignment would publish an undeclared or self-referential view dependency through a mut parameter"
+                                } else {
+                                    "assignment through a span would publish an undeclared view dependency"
+                                };
+                                return Err(Diagnostic::invalid("V1005", message).at(*span));
+                            }
+                        }
                     }
-                    let values = state.values.entry(slot).or_default();
-                    values.retain(|dep| match dep.role {
+                }
+                for canonical in &canonicals {
+                    // A symbolic parameter referent has no caller cell facts
+                    // in this body; its writeback is accounted at the call
+                    // site. Known local cells receive the store.
+                    if !direct && self.parameter(canonical.root).is_some() {
+                        continue;
+                    }
+                    let target = state.values.entry(Slot::Local(canonical.root)).or_default();
+                    target.retain(|dep| match dep.role {
                         DependencyRole::Alias => true,
                         DependencyRole::Admission(_) | DependencyRole::GpuTicket(_) => {
-                            !paths_overlap(self.program, &dep.component, &place.path)
+                            !paths_overlap(self.program, &dep.component, &canonical.path)
+                        }
+                        DependencyRole::Provenance => {
+                            !(exact
+                                && self.dep_covered(
+                                    canonical.root,
+                                    &dep.component,
+                                    &canonical.path,
+                                ))
                         }
                         _ => {
-                            !place.path.is_empty() && !definite_prefix(&dep.component, &place.path)
+                            !canonical.path.is_empty()
+                                && !definite_prefix(&dep.component, &canonical.path)
                         }
                     });
-                    values.extend(incoming.into_iter().filter_map(|mut dep| {
+                    for dep in &incoming {
+                        // Temporary access authority is not a stored fact.
+                        if dep.role == DependencyRole::CallAccess {
+                            continue;
+                        }
                         if dep.role.is_token()
-                            && (*alias || place.path.contains(&Part::Index(None)))
+                            && (!direct || *alias || canonical.path.contains(&Part::Index(None)))
                         {
-                            return None;
+                            continue;
                         }
-                        dep.component.splice(..0, place.path.iter().copied());
-                        Some(dep)
-                    }));
-                    self.reinitialize(&mut state.moved, place);
-                } else {
-                    for (actual, _) in &dereference {
-                        if let Some((index, _)) = self.parameter(actual.root) {
-                            if validate
-                                && incoming
-                                    .iter()
-                                    .any(|dep| !self.allowed_for_param(dep, index, false))
-                            {
-                                return Err(Diagnostic::invalid(
-                                    "V1005",
-                                    "assignment through a span would publish an undeclared view dependency",
-                                )
-                                .at(*span));
-                            }
-                        } else {
-                            let target = state.values.entry(Slot::Local(actual.root)).or_default();
-                            // A definite write into a one-element backing
-                            // replaces its only element: drop the stale
-                            // provenance instead of unioning over it. Larger
-                            // wildcard-indexed cells stay weak updates.
-                            if dereference.len() == 1
-                                && matches!(
-                                    self.locals[actual.root.0]
-                                        .ty
-                                        .normalize(self.program, self.generics),
-                                    Type::Array { len, .. } if len.as_const_integer() == Some(1)
-                                )
-                            {
-                                let mut prefix = actual.path.clone();
-                                prefix.push(Part::Index(None));
-                                target.retain(|dep| {
-                                    dep.role.is_token() || !starts_with(&dep.component, &prefix)
-                                });
-                            }
-                            target.retain(|dep| {
-                                !dep.role.is_token()
-                                    || !paths_overlap(self.program, &dep.component, &actual.path)
-                            });
-                            for dep in &incoming {
-                                if dep.role.is_token() {
-                                    continue;
-                                }
-                                let mut forwarded = dep.clone();
-                                let mut prefix = actual.path.clone();
-                                prefix.push(Part::Index(None));
-                                forwarded.component.splice(..0, prefix);
-                                target.insert(forwarded);
-                            }
-                        }
+                        let mut forwarded = dep.clone();
+                        forwarded
+                            .component
+                            .splice(..0, canonical.path.iter().copied());
+                        target.insert(forwarded);
                     }
+                }
+                if direct && let Some(canonical) = canonicals.first() {
+                    self.reinitialize(&mut state.moved, canonical);
                 }
             }
             Event::EndLocal(id) => {
@@ -730,12 +773,32 @@ impl Analyzer<'_> {
                     )?;
                 }
             }
-            Event::ReadIndex { source, span } => {
+            Event::ReadIndex { source, span, part } => {
+                // A non-place element load materializes the landed cell's
+                // current facts into the descriptor slot (prefixed by the
+                // index part, which the following projection strips), so
+                // later projections see the stored value, not the snapshot.
+                let loaded = self.load_through(state, state.values.get(source), &[*part], &[0]);
                 if validate {
                     for (place, authority) in
                         dereferenced(state.values.get(source), &[Part::Index(None)], [0])
                     {
                         self.conflict(node, state, &place, *span, false, &authority)?;
+                    }
+                    if let Some((_, targets)) = &loaded {
+                        for (place, authority) in targets {
+                            self.conflict(node, state, place, *span, false, authority)?;
+                        }
+                    }
+                }
+                if let Some((values, _)) = loaded
+                    && !values.is_empty()
+                    && let Some(slot) = state.values.get_mut(source)
+                {
+                    slot.retain(|dep| dep.role != DependencyRole::Provenance);
+                    for mut dep in values {
+                        dep.component.splice(..0, [*part]);
+                        slot.insert(dep);
                     }
                 }
             }
@@ -747,7 +810,26 @@ impl Analyzer<'_> {
             } => {
                 let mut deps = Dependencies::new();
                 for (source, from) in sources {
-                    for value in projected(state.values.get(source), from) {
+                    // An element result (`get`, or a `from` result that is
+                    // the descriptor's element) loads the current stored
+                    // facts through the descriptor target instead of the
+                    // formation-time snapshot.
+                    let mut values = projected(state.values.get(source), from);
+                    if from.as_slice() == [Part::Index(None)]
+                        && state.values.get(source).into_iter().flatten().any(|dep| {
+                            dep.role == DependencyRole::Provenance && dep.component.is_empty()
+                        })
+                        && let Some((loaded, _)) = self.load_through(
+                            state,
+                            state.values.get(source),
+                            &[Part::Index(None)],
+                            &[0],
+                        )
+                        && !loaded.is_empty()
+                    {
+                        values = loaded;
+                    }
+                    for value in values {
                         if value.role != DependencyRole::Provenance {
                             continue;
                         }
@@ -815,19 +897,31 @@ impl Analyzer<'_> {
                         &place.path,
                         deref_projections.iter().copied(),
                     );
-                    let direct = backing.is_empty();
+                    let direct = deref_projections.is_empty();
+                    // May-writeback: destinations keep the full typed suffix
+                    // after the dereference, but union weakly (no kill).
                     let destinations = if direct {
                         vec![place.clone()]
+                    } else if let Some((finals, _)) = self.resolve_deref(
+                        state,
+                        state.values.get(&Slot::Local(place.root)),
+                        &place.path,
+                        deref_projections,
+                    ) {
+                        finals.into_iter().map(|(fp, _)| fp).collect()
                     } else {
+                        let first = deref_projections[0];
                         backing
                             .into_iter()
                             .map(|(mut backing, _)| {
                                 backing.path.push(Part::Index(None));
+                                backing.path.extend_from_slice(&place.path[first + 1..]);
                                 backing
                             })
                             .collect()
                     };
                     for destination in destinations {
+                        let destination = self.canonical_footprint(&destination);
                         if validate
                             && let Some((index, _)) = self.parameter(destination.root)
                             && published
@@ -953,6 +1047,218 @@ impl Analyzer<'_> {
             false
         });
         moved.extend(residual);
+    }
+
+    /// The type below one projection part, or `Void` when the checked type
+    /// structure does not determine it (unknown is never exact).
+    fn step_type(&self, ty: &Type, part: &Part) -> Type {
+        let ty = ty.normalize(self.program, self.generics);
+        match (part, &ty) {
+            (Part::Field(i), Type::Struct(id, args)) => self.program.structs[id.0]
+                .fields
+                .get(*i)
+                .map(|f| {
+                    f.ty.substitute_and_normalize(self.program, self.generics, args)
+                })
+                .unwrap_or(Type::Void),
+            (Part::Field(i), Type::Tuple(fields)) => fields.get(*i).cloned().unwrap_or(Type::Void),
+            (Part::Field(i), Type::ArenaVal(elem) | Type::Pool(PoolKind::PoolView, elem)) => {
+                self.step_type(elem, &Part::Field(*i))
+            }
+            (
+                Part::Index(_),
+                Type::Array { elem, .. }
+                | Type::Span(elem)
+                | Type::MutSpan(elem)
+                | Type::List(elem),
+            ) => (**elem).clone(),
+            (Part::Index(_), Type::Table(_, elem)) => (**elem).clone(),
+            (Part::Column(i), Type::Table(_, elem)) => self.step_type(elem, &Part::Field(*i)),
+            (Part::BoxPayload, Type::Box(elem)) => (**elem).clone(),
+            (Part::Variant(VariantId::Some), Type::Option(elem)) => (**elem).clone(),
+            (Part::Variant(VariantId::Ok), Type::Result { ok, .. }) => (**ok).clone(),
+            (Part::Variant(VariantId::Err), Type::Result { err, .. }) => (**err).clone(),
+            (Part::Variant(VariantId::Enum(id, variant)), Type::Enum(_, args)) => {
+                self.program.enums[id.0]
+                    .variants
+                    .get(*variant)
+                    .and_then(|v| match &v.payload {
+                        VariantPayload::Tuple(types) => types.first().cloned(),
+                        VariantPayload::Record(fields) => fields.first().map(|f| f.ty.clone()),
+                        VariantPayload::Unit => None,
+                    })
+                    .map(|t| t.substitute_and_normalize(self.program, self.generics, args))
+                    .unwrap_or(Type::Void)
+            }
+            _ => Type::Void,
+        }
+    }
+
+    /// Canonicalize a stored-cell path in its root's checked type structure:
+    /// an index into a one-element array projection is exactly element zero
+    /// at that projection (never at an enclosing root).
+    fn canonical_path(&self, root: LocalId, path: &[Part]) -> Path {
+        let mut ty = self.locals[root.0].ty.clone();
+        let mut out = Vec::with_capacity(path.len());
+        for part in path {
+            let part = match part {
+                Part::Index(None)
+                    if matches!(
+                        ty.normalize(self.program, self.generics),
+                        Type::Array { len, .. } if len.as_const_integer() == Some(1)
+                    ) =>
+                {
+                    Part::Index(Some(0))
+                }
+                other => *other,
+            };
+            ty = self.step_type(&ty, &part);
+            out.push(part);
+        }
+        out
+    }
+
+    fn canonical_footprint(&self, footprint: &Footprint) -> Footprint {
+        Footprint {
+            root: footprint.root,
+            path: self.canonical_path(footprint.root, &footprint.path),
+        }
+    }
+
+    fn is_exact_path(path: &[Part]) -> bool {
+        path.iter().all(|part| {
+            matches!(
+                part,
+                Part::Field(_) | Part::Index(Some(_)) | Part::Variant(_) | Part::BoxPayload
+            )
+        })
+    }
+
+    /// Whether a stored dependency at `component` is entirely covered by a
+    /// definite write to the exact destination `dest` in `root`'s slot.
+    /// A wildcard summary covering sibling cells is not covered, except at
+    /// a projection whose checked extent is a single element.
+    fn dep_covered(&self, root: LocalId, component: &[Part], dest: &[Part]) -> bool {
+        if !Self::is_exact_path(dest) || component.len() < dest.len() {
+            return false;
+        }
+        let mut ty = self.locals[root.0].ty.clone();
+        for (dep, want) in component.iter().zip(dest) {
+            let normalized = ty.normalize(self.program, self.generics);
+            match (dep, want) {
+                (a, b) if a == b => {}
+                (Part::Index(None), Part::Index(Some(_))) if matches!(&normalized, Type::Array { len, .. } if len.as_const_integer() == Some(1)) =>
+                    {}
+                (Part::Region(region), Part::Field(field))
+                    if crate::checked::regions::definition(self.program, *region).fields
+                        == [*field] => {}
+                _ => return false,
+            }
+            ty = self.step_type(&normalized, want);
+        }
+        true
+    }
+
+    /// Resolve descriptor dereferences in `path` left to right against the
+    /// current store: at each level the descriptor value loaded at that
+    /// prefix supplies the next referent targets. Returns the final
+    /// destination footprints (referent plus the remaining suffix), every
+    /// intermediate referent footprint for conflict checks. `None` when no
+    /// descriptor loan resolves (callers fall back to the descriptor snapshot).
+    fn resolve_deref(
+        &self,
+        state: &State,
+        root_deps: Option<&Dependencies>,
+        path: &[Part],
+        derefs: &[usize],
+    ) -> Option<(ResolvedTargets, ResolvedTargets)> {
+        if derefs.is_empty() {
+            return None;
+        }
+        let mut descriptor_deps = projected(root_deps, &path[..derefs[0]]);
+        let mut all: ResolvedTargets = Vec::new();
+        let mut targets: ResolvedTargets = Vec::new();
+        for (level, &d) in derefs.iter().enumerate() {
+            targets.clear();
+            for dep in &descriptor_deps {
+                if dep.role != DependencyRole::Provenance {
+                    continue;
+                }
+                let Some(loan) = &dep.loan else { continue };
+                if loan.lifetime_only {
+                    continue;
+                }
+                let mut authority = loan.parents.clone();
+                authority.insert(loan.id);
+                let mut footprint = loan.backing.clone();
+                footprint.path.extend(column_parts(&path[d..=d]));
+                targets.push((footprint, authority));
+            }
+            if targets.is_empty() {
+                return None;
+            }
+            targets.sort_by(|a, b| a.0.cmp(&b.0));
+            targets.dedup_by(|a, b| {
+                if a.0 == b.0 {
+                    // `dedup_by` may remove either argument; merge the
+                    // authority union into both so the survivor keeps it.
+                    let mut merged = std::mem::take(&mut a.1);
+                    merged.append(&mut b.1);
+                    a.1 = merged.clone();
+                    b.1 = merged;
+                    true
+                } else {
+                    false
+                }
+            });
+            all.extend(targets.iter().cloned());
+            if level + 1 < derefs.len() {
+                let next = derefs[level + 1];
+                let mut loaded = Dependencies::new();
+                for (footprint, _) in &targets {
+                    let mut suffix = footprint.path.clone();
+                    suffix.extend_from_slice(&path[d..next]);
+                    loaded.extend(projected(
+                        state.values.get(&Slot::Local(footprint.root)),
+                        &suffix,
+                    ));
+                }
+                descriptor_deps = loaded;
+            }
+        }
+        let last = *derefs.last().unwrap();
+        let finals = targets
+            .iter()
+            .map(|(footprint, authority)| {
+                let mut footprint = footprint.clone();
+                footprint.path.extend_from_slice(&path[last..]);
+                (footprint, authority.clone())
+            })
+            .collect::<Vec<_>>();
+        all.extend(finals.iter().cloned());
+        Some((finals, all))
+    }
+
+    /// Load the value at `path` by walking descriptor targets to their
+    /// current stored cells and projecting the landed components. Returns
+    /// the loaded facts (possibly empty for a known empty cell) and every
+    /// resolved footprint for conflict checks.
+    fn load_through(
+        &self,
+        state: &State,
+        root_deps: Option<&Dependencies>,
+        path: &[Part],
+        derefs: &[usize],
+    ) -> Option<(Dependencies, ResolvedTargets)> {
+        let (finals, all) = self.resolve_deref(state, root_deps, path, derefs)?;
+        let mut loaded = Dependencies::new();
+        for (footprint, _) in &finals {
+            loaded.extend(projected(
+                state.values.get(&Slot::Local(footprint.root)),
+                &footprint.path,
+            ));
+        }
+        Some((loaded, all))
     }
 
     fn backing_origin(&self, id: LocalId) -> Origin {

@@ -46,23 +46,31 @@ writeback, and failure after the write. Full suites were reported as 338
 passes on macOS arm64 and 340 on Linux x86-64 (one ignored each). This is
 revision-specific evidence, not a general proof of dependent-view soundness.
 
-Before extending ownership-sensitive APIs, qualify the
-[writable-view contract](spec/02-ownership-and-borrowing.md#writable-view-dependencies)
-under subsequent overwrites, nested projections, distinct fields and indices,
-split/reborrow, branch joins and imported helpers. An earlier copied view
-must retain its actual backing dependency even after its source slot is
-overwritten. A definite overwrite must not erase dependencies of untouched
-cells. Include positive controls that release the descriptor and its owner
-while retaining an independently backed copied view. Distinguish copying a
-view from copying a scalar through it. The current implementation's
-backing-root reachability and singleton-array update are conservative
-mechanisms, not a complete element-sensitive proof. Reproduce any suspected
-acceptance hole with the checker only; do not execute it natively.
+Packet 1C reproduced the two suspected holes with checker-only probes
+before changing semantics: a copy taken through a descriptor and then
+overwritten in its slot escaped its backing's end, and a definite write
+to one field or inner element erased a sibling cell's stored dependency
+under a one-element root. The canonical correction separates descriptor
+targets and authority, stored cell provenance, and independently loaded
+value dependencies (`src/checked/ownership/analysis.rs`): indirect loads
+materialize the landed cell's current facts (direct, `get`, non-place,
+and element-returning `from` routes share the transfer), direct and
+indirect stores share one exact-footprint rule (a definite store kills
+only dependencies it fully covers, canonicalizing a one-element extent
+only at that projection; may-writeback through `MutateArg` never kills),
+and temporary access loans are not stored as value facts. Independently
+backed copies now survive destruction of their former container, while
+scalar copies carry no view dependency. Regression coverage is in
+`copied_elements_retain_loaded_provenance_and_stores_only_kill_covered_cells`
+(`tests/checker.rs`), including cross-module helper cases. The four
+cross-module soundness gates still pass.
 
-Keep the current checked-program architecture. If these cases fail, resolve
-the canonical indirect read/write representation before adding local loan
-exceptions or lowering changes. Preserve the four cross-module gates and
-qualify the actual backend routes for GPU retirement and partial destruction.
+Before extending ownership-sensitive APIs, continue qualifying the
+[writable-view contract](spec/02-ownership-and-borrowing.md#writable-view-dependencies)
+under split/reborrow, branch-selected backings, and further imported
+helpers. Reproduce any suspected acceptance hole with the checker only;
+do not execute it natively. Qualify the actual backend routes for GPU
+retirement and partial destruction (see below).
 
 ### Library and tooling priorities
 

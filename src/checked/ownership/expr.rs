@@ -273,6 +273,7 @@ impl Builder<'_> {
                     self.emit(Event::ReadIndex {
                         source: Slot::Expr(source.id),
                         span,
+                        part,
                     });
                 }
                 self.set(out, vec![(vec![], Slot::Expr(source.id), vec![part])]);
@@ -417,6 +418,7 @@ impl Builder<'_> {
                     self.emit(Event::ReadIndex {
                         source: Slot::Expr(source.id),
                         span,
+                        part,
                     });
                 }
                 self.finish_value(
@@ -445,6 +447,7 @@ impl Builder<'_> {
             Call(target, args) => {
                 self.cleanup.push(Vec::new());
                 let carriers = carrier_paths(self.program, self.env(), &expr.ty);
+                let result_ty = expr.ty.clone();
                 let mut all = Vec::new();
                 let mut deps = Vec::new();
                 if let CallTarget::Callable {
@@ -525,7 +528,14 @@ impl Builder<'_> {
                     let slot = Slot::Expr(arg.value.id);
                     all.push(slot);
                     if backs {
-                        let from = if matches!(target, CallTarget::Builtin(BuiltinOp::Get)) {
+                        // A `from` result that is the descriptor's element is
+                        // loaded through the descriptor, like `get`; a result
+                        // that is the descriptor itself keeps its own loan.
+                        let element_load = matches!(arg.value.ty, Type::Span(_) | Type::MutSpan(_))
+                            && arg.value.ty.element() == Some(&result_ty);
+                        let from = if matches!(target, CallTarget::Builtin(BuiltinOp::Get))
+                            || element_load
+                        {
                             vec![Part::Index(None)]
                         } else {
                             vec![]
