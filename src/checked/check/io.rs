@@ -155,7 +155,7 @@ impl Checker<'_> {
                 params: params(&[("self", Mut, Type::Param(0))]),
                 return_ty: Type::Void,
                 result_header_err: Some(error_projection(b.write_trait)),
-                from_params: vec![],
+                from_sources: vec![],
                 default_body: None,
                 span,
             }],
@@ -483,7 +483,7 @@ impl Checker<'_> {
             None,
             None,
             &f.params,
-            &f.from_params,
+            &f.from_sources,
             f.return_ty.clone(),
             f.result_header_err.clone(),
             None,
@@ -546,7 +546,8 @@ impl Checker<'_> {
     ) -> FnId {
         let span = builtin_span();
         f.inherent_on = owner;
-        f.from_params.extend(from);
+        f.from_sources
+            .extend(from.into_iter().map(DependencySource::broad));
         let mut expr = |ty, acquisition, kind| {
             let id = ExprId(self.next_expr);
             self.next_expr += 1;
@@ -631,7 +632,7 @@ pub(super) fn io_function(
         accessor: None,
         return_ty,
         result_header_err,
-        from_params: vec![],
+        from_sources: vec![],
         locals: vec![],
         body: empty_block(span),
         boundary: FunctionBoundary::Safe,

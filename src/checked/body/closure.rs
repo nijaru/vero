@@ -399,12 +399,16 @@ impl Body<'_, '_> {
         } else {
             Exit::Return
         };
+        let return_sources: Vec<DependencySource> = return_captures
+            .iter()
+            .map(|&i| DependencySource::broad(i))
+            .collect();
         let returned = ownership::check(
             &mut child.checker.checked,
             &child.env.generics,
             &params,
             &child.locals,
-            &return_captures,
+            &return_sources,
             &mut body,
             exit,
             &bindings,
@@ -439,7 +443,7 @@ impl Body<'_, '_> {
             params,
             return_ty: ret,
             result_header_err: err,
-            from_params: returned.into_iter().collect(),
+            from_sources: returned.into_iter().map(DependencySource::broad).collect(),
             locals: std::mem::take(&mut child.locals),
             body,
             boundary: FunctionBoundary::Safe,

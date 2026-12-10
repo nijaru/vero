@@ -31,7 +31,7 @@ impl Checker<'_> {
             params: Vec::new(),
             return_ty: Type::Void,
             result_header_err: None,
-            from_params: Vec::new(),
+            from_sources: Vec::new(),
             locals: Vec::new(),
             body: empty_block(decl.span),
             boundary: ffi::boundary(decl),
@@ -315,12 +315,20 @@ impl Checker<'_> {
                 expected_params,
                 expected_ret,
                 expected_err,
-                tm.from_params.clone(),
+                tm.from_sources.clone(),
             ))
         } else {
             None
         };
 
+        let public_contract = pending.decl.public
+            || pending
+                .impl_trait
+                .is_some_and(|(_, trait_id, _)| self.checked.traits[trait_id.0].is_pub)
+            || matches!(
+                pending.self_ty.as_ref().map(|ty| ty.normalize(&self.checked, &env.generics)),
+                Some(Type::Struct(id, _)) if self.checked.structs[id.0].is_pub
+            );
         let (params, ret, err, from) = self.resolve_fn_signature(
             f,
             pending.decl.span,
@@ -328,6 +336,7 @@ impl Checker<'_> {
             pending.self_ty.clone(),
             expected_trait_sig.as_ref(),
             !is_accessor,
+            public_contract,
         )?;
 
         if pending
@@ -403,7 +412,7 @@ impl Checker<'_> {
         checked.params = params;
         checked.return_ty = ret;
         checked.result_header_err = err;
-        checked.from_params = from;
+        checked.from_sources = from;
         if checked.boundary.abi() == CallableAbi::C {
             let signature = ffi::function_signature(checked);
             ffi::validate_signature(&self.checked, &signature, pending.decl.span)?;
@@ -414,6 +423,158 @@ impl Checker<'_> {
         Ok(())
     }
 
+    fn resolve_dependency_source(
+        &mut self,
+        term: &ast::DependencyTerm,
+        params: &[CheckedParam],
+        names: &BTreeMap<&str, usize>,
+        env: &TypeEnv,
+        public_contract: bool,
+        context: &str,
+    ) -> Result<DependencySource> {
+        let index = *names
+            .get(term.name.as_str())
+            .ok_or_else(|| invalid(term.span, format!("unknown {context} {}", term.name)))?;
+        let mut ty = params[index].ty.clone();
+        let mut selector: Vec<LoanProjection> = Vec::new();
+        let mut label = if term.inherited {
+            format!("value {}", term.name)
+        } else {
+            term.name.clone()
+        };
+        for part in &term.selector {
+            match part {
+                ast::DependencySelector::Field(name, span) => {
+                    let norm = ty.normalize(&self.checked, &env.generics);
+                    match norm.clone() {
+                        Type::Struct(id, args) => {
+                            let owner = self.checked.structs[id.0].span;
+                            let same_module = self.module(owner.file) == self.module(span.file);
+                            if self.checked.structs[id.0].fields.is_empty() {
+                                // Trait headers resolve before struct fields;
+                                // read the field order from the AST decl.
+                                let fields = self
+                                    .hir
+                                    .files
+                                    .values()
+                                    .flat_map(|f| f.declarations.iter())
+                                    .find_map(|d| match &d.kind {
+                                        ast::DeclKind::Struct { fields, .. }
+                                            if d.span.file == owner.file
+                                                && d.span.start == owner.start =>
+                                        {
+                                            Some(fields.clone())
+                                        }
+                                        _ => None,
+                                    })
+                                    .ok_or_else(|| {
+                                        invalid(*span, "dependency selector type is unavailable")
+                                    })?;
+                                let (field_index, field) = fields
+                                    .iter()
+                                    .enumerate()
+                                    .find(|(_, f)| &f.name == name)
+                                    .ok_or_else(|| {
+                                        invalid(
+                                            *span,
+                                            format!("unknown field {name} in dependency selector"),
+                                        )
+                                    })?;
+                                if !field.public && (public_contract || !same_module) {
+                                    return Err(invalid(*span, format!("field {name} is private")));
+                                }
+                                selector.push(LoanProjection::Field(field_index));
+                                label.push_str(&format!(".{name}"));
+                                let mut struct_env = TypeEnv::from_generics(
+                                    self.checked.structs[id.0].generics.clone(),
+                                    None,
+                                );
+                                let field_ty = self.ty_in(&field.ty, &mut struct_env)?;
+                                ty = field_ty.substitute_and_normalize(
+                                    &self.checked,
+                                    &env.generics,
+                                    &args,
+                                );
+                            } else {
+                                let fields = self.checked.structs[id.0].fields.clone();
+                                let (field_index, field) = fields
+                                    .iter()
+                                    .enumerate()
+                                    .find(|(_, f)| &f.name == name)
+                                    .ok_or_else(|| {
+                                        invalid(
+                                            *span,
+                                            format!("unknown field {name} in dependency selector"),
+                                        )
+                                    })?;
+                                if !field.is_pub && (public_contract || !same_module) {
+                                    return Err(invalid(*span, format!("field {name} is private")));
+                                }
+                                selector.push(LoanProjection::Field(field_index));
+                                label.push_str(&format!(".{name}"));
+                                ty = field.ty.substitute_and_normalize(
+                                    &self.checked,
+                                    &env.generics,
+                                    &args,
+                                );
+                            }
+                        }
+                        Type::Tuple(fields) => {
+                            let field_index: usize = name.parse().map_err(|_| {
+                                invalid(
+                                    *span,
+                                    format!("unknown tuple field {name} in dependency selector"),
+                                )
+                            })?;
+                            let field_ty = fields.get(field_index).ok_or_else(|| {
+                                invalid(
+                                    *span,
+                                    format!("unknown tuple field {name} in dependency selector"),
+                                )
+                            })?;
+                            selector.push(LoanProjection::Field(field_index));
+                            label.push_str(&format!(".{name}"));
+                            ty = field_ty.clone();
+                        }
+                        _ => {
+                            return Err(invalid(
+                                *span,
+                                format!(
+                                    "type {} has no field {name} for a dependency selector",
+                                    norm.display_in(&self.checked, &env.generics)
+                                ),
+                            ));
+                        }
+                    }
+                }
+                ast::DependencySelector::Element(span) => {
+                    let norm = ty.normalize(&self.checked, &env.generics);
+                    let elem = match norm {
+                        Type::Array { elem, .. } | Type::Span(elem) | Type::MutSpan(elem) => {
+                            (*elem).clone()
+                        }
+                        _ => {
+                            return Err(invalid(
+                                *span,
+                                "`[*]` dependency selector requires a checked array or span",
+                            ));
+                        }
+                    };
+                    selector.push(LoanProjection::Index(None));
+                    label.push_str("[*]");
+                    ty = elem;
+                }
+            }
+        }
+        Ok(DependencySource {
+            param: index,
+            inherited: term.inherited,
+            selector,
+            label,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn resolve_fn_signature(
         &mut self,
         f: &ast::Function,
@@ -422,6 +583,7 @@ impl Checker<'_> {
         receiver: Option<Type>,
         expected_trait: Option<&FnSignature>,
         allow_opaque_result: bool,
+        public_contract: bool,
     ) -> Result<FnSignature> {
         if let Some((expected_params, _, _, _)) = expected_trait
             && f.parameters.len() != expected_params.len()
@@ -598,32 +760,39 @@ impl Checker<'_> {
                 .as_ref()
                 .is_some_and(|ty| ty.may_carry_view(&self.checked, &env.generics));
         let mut from = Vec::new();
-        let eligible = |p: &CheckedParam| {
-            p.intent != ParamIntent::Take || p.ty.may_carry_view(&self.checked, &env.generics)
-        };
         for (index, raw) in f.parameters.iter().enumerate() {
-            let mut origins = Vec::new();
-            for origin in &raw.writeback_from {
-                let source = *names.get(origin.as_str()).ok_or_else(|| {
-                    invalid(raw.span, format!("unknown writeback dependency {origin}"))
-                })?;
-                if index == source || !eligible(&params[source]) || origins.contains(&source) {
+            let mut origins: Vec<DependencySource> = Vec::new();
+            for term in &raw.writeback_from {
+                let source = self.resolve_dependency_source(
+                    term,
+                    &params,
+                    &names,
+                    env,
+                    public_contract,
+                    "writeback dependency",
+                )?;
+                if index == source.param
+                    || !eligible_source_param(&self.checked, &env.generics, &params[source.param])
+                    || origins.contains(&source)
+                {
                     return Err(invalid(
-                        raw.span,
-                        format!("invalid writeback dependency on {origin}"),
+                        term.span,
+                        format!("invalid writeback dependency on {}", term.name),
                     ));
                 }
                 origins.push(source);
             }
-            origins.sort_unstable();
+            origins.sort_by(|a, b| {
+                (a.param, a.inherited, &a.selector).cmp(&(b.param, b.inherited, &b.selector))
+            });
             let param = &mut params[index];
             if !origins.is_empty()
-                && (param.intent != ParamIntent::Mut
+                && (!matches!(param.intent, ParamIntent::Mut | ParamIntent::Take)
                     || !param.ty.may_carry_view(&self.checked, &env.generics))
             {
                 return Err(invalid(
                     raw.span,
-                    "writeback dependencies require a view-bearing mut parameter",
+                    "writeback dependencies require a view-bearing mut or take parameter",
                 ));
             }
             if let Some((expected, ..)) = expected_trait {
@@ -639,17 +808,25 @@ impl Checker<'_> {
             }
             param.writeback_from = origins;
         }
-        for name in &f.from {
-            let index = *names
-                .get(name.as_str())
-                .ok_or_else(|| invalid(decl_span, format!("unknown from parameter {name}")))?;
-            if !carries || !eligible(&params[index]) || from.contains(&index) {
+        for term in &f.from {
+            let source = self.resolve_dependency_source(
+                term,
+                &params,
+                &names,
+                env,
+                public_contract,
+                "from parameter",
+            )?;
+            if !carries
+                || !eligible_source_param(&self.checked, &env.generics, &params[source.param])
+                || from.contains(&source)
+            {
                 return Err(invalid(
-                    decl_span,
-                    format!("invalid from dependency on {name}"),
+                    term.span,
+                    format!("invalid from dependency on {}", term.name),
                 ));
             }
-            from.push(index);
+            from.push(source);
         }
         if let Some((_, _, _, exp_from)) = expected_trait {
             if f.from.is_empty() {
@@ -666,23 +843,34 @@ impl Checker<'_> {
         } else {
             if carries
                 && from.is_empty()
-                && params
-                    .first()
-                    .is_some_and(|p| p.name == "self" && eligible(p))
+                && params.first().is_some_and(|p| {
+                    p.name == "self" && eligible_source_param(&self.checked, &env.generics, p)
+                })
             {
-                from.push(0);
+                from.push(DependencySource::broad(0));
             }
             if carries && from.is_empty() {
-                let mut inputs = params.iter().enumerate().filter(|(_, p)| eligible(p));
+                let mut inputs = params
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| eligible_source_param(&self.checked, &env.generics, p));
                 if let Some((index, _)) = inputs.next()
                     && inputs.next().is_none()
                 {
-                    from.push(index);
+                    from.push(DependencySource::broad(index));
                 }
             }
         }
         Ok((params, ret, err, from))
     }
+}
+
+fn eligible_source_param(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    p: &CheckedParam,
+) -> bool {
+    p.intent != ParamIntent::Take || p.ty.may_carry_view(program, generics)
 }
 
 pub(in crate::checked) fn param_intent(intent: Option<ast::Intent>) -> ParamIntent {

@@ -68,12 +68,14 @@ pub(super) fn admit(
         loan: None,
         component: path.clone(),
         role: DependencyRole::Provenance,
+        via: None,
     });
     carried.insert(Dependency {
         origin: BackingOrigin::Known(Origin::Static),
         loan: None,
         component: path,
         role: DependencyRole::GpuTicket(site),
+        via: None,
     });
     state.values.insert(out, carried);
     Ok(())

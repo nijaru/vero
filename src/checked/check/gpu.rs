@@ -259,7 +259,7 @@ impl Checker<'_> {
             vec![("src", Read, span.clone()), ("dst", Mut, host_mut)],
             done,
             failure.clone(),
-            vec![1, 2],
+            vec![DependencySource::broad(1), DependencySource::broad(2)],
             O::Download,
         );
         method(
@@ -283,7 +283,7 @@ impl Checker<'_> {
             vec![],
             span.clone(),
             None,
-            vec![0],
+            vec![DependencySource::broad(0)],
             O::Span,
         );
         method(
@@ -295,7 +295,7 @@ impl Checker<'_> {
             vec![],
             mut_span.clone(),
             None,
-            vec![0],
+            vec![DependencySource::broad(0)],
             O::SpanMut,
         );
         method(
@@ -307,7 +307,7 @@ impl Checker<'_> {
             vec![],
             span.clone(),
             None,
-            vec![0],
+            vec![DependencySource::broad(0)],
             O::AsSpan,
         );
         for recv in [span.clone(), mut_span.clone(), buffer] {

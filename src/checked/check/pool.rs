@@ -203,7 +203,11 @@ impl Checker<'_> {
                 }),
                 return_ty,
                 result_header_err,
-                from_params: if op == Get { vec![0] } else { vec![] },
+                from_sources: if op == Get {
+                    vec![DependencySource::broad(0)]
+                } else {
+                    vec![]
+                },
                 body: CheckedBlock {
                     span,
                     statements,

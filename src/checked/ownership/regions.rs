@@ -65,7 +65,7 @@ impl Builder<'_> {
         place: Footprint,
         value: &CheckedExpr,
         accesses: &[CaptureAccess],
-        incoming: Vec<Slot>,
+        incoming: Vec<Transfer>,
     ) {
         let ty = &value.ty;
         let carriers = if accesses.is_empty() {
@@ -89,7 +89,15 @@ impl Builder<'_> {
                 })
                 .collect();
             self.emit(Event::MutateArg {
-                place,
+                place: Some(place),
+                argument: Slot::Expr(value.id),
+                descriptor: matches!(
+                    ty,
+                    Type::Span(_)
+                        | Type::MutSpan(_)
+                        | Type::Str
+                        | Type::Table(TableKind::Shared | TableKind::Exclusive, _)
+                ),
                 deref_projections: self
                     .deref_projections(value.place().expect("checked writeback place")),
                 carriers,

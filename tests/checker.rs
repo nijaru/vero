@@ -1024,6 +1024,395 @@ fn main() {
 }
 
 #[test]
+fn sound_targets_and_modular_dependency_effects() {
+    // Offset slices translate through their window: storing a short-lived
+    // view at relative index zero of `slice(1..2)` lands in physical
+    // cell 1, so overwriting cell 0 cannot release it.
+    let offset = r#"fn main() {
+    var slots: Array[Span[u8], 2] = [b"", b""]
+    {
+        let short: Array[u8, 1] = [7]
+        var all = slots.span_mut()
+        var tail = all.slice(1..2)
+        tail[0] = short.span()
+    }
+    assert(slots[1][0] == 7)
+}
+"#;
+    reject(
+        "offset slice store",
+        offset,
+        "V1004",
+        "live loan",
+        line(offset, "let short"),
+        Some(line(offset, "tail[0] = short.span()")),
+    );
+    let offset_wrong_cell = offset.replace(
+        "        tail[0] = short.span()\n",
+        "        tail[0] = short.span()\n        slots[0] = b\"\"\n",
+    );
+    reject(
+        "offset slice wrong-cell overwrite",
+        &offset_wrong_cell,
+        "V1004",
+        "live loan",
+        line(&offset_wrong_cell, "let short"),
+        Some(line(&offset_wrong_cell, "tail[0] = short.span()")),
+    );
+    let split_right = r#"fn main() {
+    var slots: Array[Span[u8], 2] = [b"", b""]
+    {
+        let short: Array[u8, 1] = [7]
+        var all = slots.span_mut()
+        var (left, tail) = all.split_at(1)
+        tail[0] = short.span()
+    }
+    assert(slots[1][0] == 7)
+}
+"#;
+    reject(
+        "split right half store",
+        split_right,
+        "V1004",
+        "live loan",
+        line(split_right, "let short"),
+        Some(line(split_right, "tail[0] = short.span()")),
+    );
+    let nested_wrong = r#"fn main() {
+    var slots: Array[Span[u8], 3] = [b"", b"", b""]
+    {
+        let short: Array[u8, 1] = [7]
+        var all = slots.span_mut()
+        var mid = all.slice(1..3)
+        var tail = mid.slice(1..2)
+        tail[0] = short.span()
+        slots[1] = b""
+    }
+    assert(slots[2][0] == 7)
+}
+"#;
+    reject(
+        "nested slice wrong-cell overwrite",
+        nested_wrong,
+        "V1004",
+        "live loan",
+        line(nested_wrong, "let short"),
+        Some(line(nested_wrong, "tail[0] = short.span()")),
+    );
+    let dynamic = r#"fn main() {
+    var idx: int = 1
+    var slots: Array[Span[u8], 2] = [b"", b""]
+    {
+        let short: Array[u8, 1] = [7]
+        var all = slots.span_mut()
+        var tail = all.slice(idx..idx + 1)
+        tail[0] = short.span()
+        slots[0] = b""
+    }
+    assert(slots[0].len() == 0)
+}
+"#;
+    reject(
+        "dynamic slice start is not a definite target",
+        dynamic,
+        "V1004",
+        "live loan",
+        line(dynamic, "let short"),
+        Some(line(dynamic, "tail[0] = short.span()")),
+    );
+    let wrapped = r#"fn wrapit(x: Span[u8]) -> Option[Span[u8]] from x { Some(x) }
+fn main() {
+    var slots: Array[Span[u8], 1] = [b""]
+    var saved: Option[Span[u8]] = None
+    {
+        let short: Array[u8, 1] = [7]
+        slots[0] = short.span()
+        saved = wrapit(slots[0])
+        slots[0] = b""
+    }
+    match saved {
+        Some(v) => assert(v[0] == 7),
+        None => assert(false),
+    }
+}
+"#;
+    reject(
+        "wrapped return retains its dependency",
+        wrapped,
+        "V1004",
+        "live loan",
+        line(wrapped, "let short"),
+        Some(line(wrapped, "saved = wrapit(slots[0])")),
+    );
+    // Exact overwrites of the same physical cell release the old fact.
+    let valid = [
+        (
+            "offset same-cell overwrite",
+            offset.replace(
+                "    }\n    assert(slots[1][0] == 7)",
+                "        slots[1] = b\"\"\n    }\n    assert(slots[1].len() == 0)",
+            ),
+        ),
+        (
+            "split same-cell overwrite",
+            split_right.replace(
+                "    }\n    assert(slots[1][0] == 7)",
+                "        slots[1] = b\"\"\n    }\n    assert(slots[1].len() == 0)",
+            ),
+        ),
+        (
+            "nested same-cell overwrite",
+            nested_wrong
+                .replace("slots[1] = b\"\"", "slots[2] = b\"\"")
+                .replace("assert(slots[2][0] == 7)", "assert(slots[2].len() == 0)"),
+        ),
+    ];
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    for (name, source) in valid {
+        put(tmp.path(), "main.vro", &source);
+        let out = vero(tmp.path(), "check", &["main.vro"]);
+        assert!(
+            out.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    // Declaration-level source validation.
+    for (name, source, message, fragment, code) in [
+        (
+            "unknown selector field",
+            "view struct Packet { payload: Span[u8] }\nfn get(p: Packet) -> Span[u8] from value p.nope { p.payload }\nfn main() { assert(true) }\n",
+            "unknown field nope in dependency selector",
+            "p.nope",
+            "V1010",
+        ),
+        (
+            "selector on a generic parameter",
+            "fn get[T](p: T) -> Span[u8] from value p.payload { b\"\" }\nfn main() { assert(true) }\n",
+            "has no field payload for a dependency selector",
+            "p.payload",
+            "V1010",
+        ),
+        (
+            "private field in a public contract",
+            "view struct Packet { payload: Span[u8], data: Array[u8, 1] }\npub fn get(p: Packet) -> Span[u8] from value p.payload { p.payload }\nfn main() { assert(true) }\n",
+            "field payload is private",
+            "p.payload",
+            "V1010",
+        ),
+        (
+            "erased inherited source",
+            "fn first_of(xs: Span[Span[u8]]) -> Span[u8] from value xs[*] { xs[0] }\nfn main() { let cb = first_of; assert(true) }\n",
+            "erase a return backing dependency",
+            "let cb",
+            "V1010",
+        ),
+        (
+            "missing publication effect",
+            "fn replace(mut dst: MutSpan[Span[u8]], src: Span[u8]) { dst[0] = src }\nfn main() { assert(true) }\n",
+            "assignment through a span would publish an undeclared view dependency",
+            "dst[0]",
+            "V1005",
+        ),
+        (
+            "acquisition-time source cannot be laundered",
+            "fn f(mut p: Span[u8] <= src, src: Span[u8]) -> Span[u8] from p { p = src; p }\nfn main() { assert(true) }\n",
+            "returned view would escape its permitted backing storage",
+            "p = src",
+            "V1005",
+        ),
+        (
+            "retarget without the destination clause",
+            "fn f(take dst: MutSpan[Span[u8]] <= value src, mut arr: MutSpan[Span[u8]], src: Span[u8]) { var again = arr.slice(0..); again[0] = src }\nfn main() { assert(true) }\n",
+            "assignment through a span would publish an undeclared view dependency",
+            "again[0]",
+            "V1005",
+        ),
+        (
+            "invocation input published into a capture",
+            "fn main() { var elems: Array[Span[u8], 1] = [b\"\"]; var ms = elems.span_mut(); let cb = |src: Span[u8]| { ms[0] = src }; cb(b\"x\") }\n",
+            "assignment through a span would publish an undeclared view dependency",
+            "ms[0]",
+            "V1005",
+        ),
+    ] {
+        reject(name, source, code, message, line(source, fragment), None);
+    }
+    // Modular publication through mut/take descriptors, trait forwarding,
+    // failure after store, and two-way swap.
+    let save_head =
+        "fn replace(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\n";
+    let short_pub = format!(
+        "{save_head}fn main() {{\n    var elems: Array[Span[u8], 1] = [b\"\"]\n    var ms = elems.span_mut()\n    {{\n        let short: Array[u8, 1] = [7]\n        replace(mut ms, short.span())\n    }}\n    assert(elems[0][0] == 7)\n}}\n"
+    );
+    reject(
+        "mut descriptor publication outlives its source",
+        &short_pub,
+        "V1004",
+        "live loan",
+        line(&short_pub, "let short"),
+        Some(line(&short_pub, "replace(mut ms")),
+    );
+    let take_short = "fn consume(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() {\n    var elems: Array[Span[u8], 1] = [b\"\"]\n    {\n        let short: Array[u8, 1] = [7]\n        consume(take elems.span_mut(), short.span())\n    }\n    assert(elems[0][0] == 7)\n}\n";
+    reject(
+        "take descriptor publication outlives its source",
+        take_short,
+        "V1004",
+        "live loan",
+        line(take_short, "let short"),
+        Some(line(take_short, "consume(take elems")),
+    );
+    let trait_short = r#"pub trait Writer {
+    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8])
+}
+struct S { dummy: int }
+impl Writer for S {
+    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }
+}
+fn forward[W: Writer](w: W, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { w.put(mut dst, src) }
+fn main() {
+    var elems: Array[Span[u8], 1] = [b""]
+    var ms = elems.span_mut()
+    {
+        let short: Array[u8, 1] = [7]
+        forward(S { dummy: 0 }, mut ms, short.span())
+    }
+    assert(elems[0][0] == 7)
+}
+"#;
+    reject(
+        "trait-forwarded publication outlives its source",
+        trait_short,
+        "V1004",
+        "live loan",
+        line(trait_short, "let short"),
+        Some(line(trait_short, "forward(S")),
+    );
+    let swap = r#"fn swapv(mut a: Span[u8] <= b, mut b: Span[u8] <= a) { let t = a; a = b; b = t }
+fn main() {
+    var x: Span[u8] = b""
+    var saved: Span[u8] = b""
+    {
+        let short: Array[u8, 1] = [7]
+        var y: Span[u8] = short.span()
+        swapv(mut x, mut y)
+        saved = x
+    }
+    assert(saved[0] == 7)
+}
+"#;
+    reject(
+        "swapped publication outlives its source",
+        swap,
+        "V1004",
+        "live loan",
+        line(swap, "let short"),
+        Some(line(swap, "swapv(mut x")),
+    );
+    // Valid publication routes check and run natively.
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    for (name, source) in [
+        (
+            "mut publication",
+            format!("{save_head}fn main() {{ var backing: Array[u8, 1] = [5]; var elems: Array[Span[u8], 1] = [b\"\"]; var ms = elems.span_mut(); replace(mut ms, backing.span()); assert(elems[0][0] == 5) }}\n"),
+        ),
+        (
+            "take publication",
+            "fn consume(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() { var backing: Array[u8, 1] = [5]; var elems: Array[Span[u8], 1] = [b\"\"]; var ms = elems.span_mut(); consume(take ms, backing.span()); assert(elems[0][0] == 5) }\n".to_string(),
+        ),
+        (
+            "acquisition-time return",
+            "fn f(mut p: Span[u8] <= src, src: Span[u8]) -> Span[u8] from src { p = src; p }\nfn main() { var backing: Array[u8, 1] = [4]; var slot: Span[u8] = b\"\"; let v = f(mut slot, backing.span()); assert(v[0] == 4) }\n".to_string(),
+        ),
+        (
+            "tuple selector",
+            "fn fst(p: (Span[u8], int)) -> Span[u8] from value p.0 { p.0 }\nfn main() { let backing: Array[u8, 1] = [3]; let v = fst((backing.span(), 1)); assert(v[0] == 3) }\n".to_string(),
+        ),
+        (
+            "rebound descriptor publication",
+            "fn replace(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { var again = dst.slice(0..); again[0] = src }\nfn main() { var backing: Array[u8, 1] = [5]; var elems: Array[Span[u8], 1] = [b\"\"]; var ms = elems.span_mut(); replace(mut ms, backing.span()); assert(elems[0][0] == 5) }\n".to_string(),
+        ),
+    ] {
+        put(tmp.path(), "main.vro", &source);
+        let out = vero(tmp.path(), "run", &["main.vro"]);
+        assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    // Cross-module witnesses: the published source terms alone decide
+    // which enclosing storage the caller must retain.
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(
+        tmp.path(),
+        "vero.toml",
+        "[package]\nname = \"pkt\"\nroot = \"src\"\nentry = \"src\"\n",
+    );
+    put(
+        tmp.path(),
+        "src/helper/lib.vro",
+        "pub view struct Packet {\n    pub payload: Span[u8],\n    pub data: Array[u8, 2],\n}\npub fn payload_of(p: Packet) -> Span[u8] from value p.payload { p.payload }\npub fn data_of(p: Packet) -> Span[u8] from p { p.data.span() }\npub fn first_of(xs: Span[Span[u8]]) -> Span[u8] from value xs[*] { xs[0] }\n",
+    );
+    let packet_main = |body: &str| {
+        format!(
+            "import .helper.{{Packet, payload_of, data_of, first_of}}\nfn main() {{\n{body}\n}}\n"
+        )
+    };
+    let value_ok = packet_main(
+        "    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var pkt = Packet { payload: backing.span(), data: [7, 8] }\n        saved = payload_of(pkt)\n    }\n    assert(saved[0] == 9)",
+    );
+    put(tmp.path(), "src/main.vro", &value_ok);
+    let out = vero(tmp.path(), "check", &[]);
+    assert!(
+        out.status.success(),
+        "value selector releases the packet: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let broad_bad = packet_main(
+        "    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var pkt = Packet { payload: backing.span(), data: [7, 8] }\n        saved = data_of(pkt)\n    }\n    assert(saved[0] == 7)",
+    );
+    put(tmp.path(), "src/main.vro", &broad_bad);
+    let out = vero(tmp.path(), "check", &["--message-format", "json"]);
+    assert!(!out.status.success());
+    let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(diag["code"], "V1004", "{diag}");
+    let value_bad = packet_main(
+        "    var saved: Span[u8] = b\"\"\n    {\n        let backing: Array[u8, 1] = [9]\n        var pkt = Packet { payload: backing.span(), data: [7, 8] }\n        saved = payload_of(pkt)\n    }\n    assert(saved[0] == 9)",
+    );
+    put(tmp.path(), "src/main.vro", &value_bad);
+    let out = vero(tmp.path(), "check", &["--message-format", "json"]);
+    assert!(!out.status.success());
+    let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(diag["code"], "V1004", "{diag}");
+    let first_ok = packet_main(
+        "    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var elems: Array[Span[u8], 1] = [backing.span()]\n        saved = first_of(elems.span())\n    }\n    assert(saved[0] == 9)",
+    );
+    put(tmp.path(), "src/main.vro", &first_ok);
+    let out = vero(tmp.path(), "check", &[]);
+    assert!(
+        out.status.success(),
+        "element selector releases the container: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // Formatter and inspect render the checked source terms.
+    put(
+        tmp.path(),
+        "src/main.vro",
+        "import .helper.first_of\nfn save(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() { assert(true) }\n",
+    );
+    success(vero(tmp.path(), "fmt", &["src/main.vro"]));
+    success(vero(tmp.path(), "fmt", &["--check", "src/main.vro"]));
+    let formatted = fs::read_to_string(tmp.path().join("src/main.vro")).unwrap();
+    assert!(formatted.contains("<= value src"), "{formatted}");
+    let json = success(vero(
+        tmp.path(),
+        "inspect",
+        &["src/helper/lib.vro", "--json", "--decl", "first_of"],
+    ));
+    let json: Value = serde_json::from_str(&json).unwrap();
+    let decl = &json["declarations"][0];
+    assert_eq!(decl["from"], json!(["value xs[*]"]), "{decl}");
+    assert_eq!(decl["from_sources"][0]["inherited"], json!(true), "{decl}");
+}
+
+#[test]
 fn borrowed_patterns_protect_their_source_and_guards_cannot_move_bindings() {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     let source = r#"

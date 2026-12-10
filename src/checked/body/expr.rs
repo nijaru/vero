@@ -886,7 +886,7 @@ impl Body<'_, '_> {
                 "function value would erase a writeback dependency",
             ));
         }
-        if !f.from_params.is_empty() {
+        if !f.from_sources.is_empty() {
             return Err(invalid(
                 span,
                 "function value would erase a return backing dependency",

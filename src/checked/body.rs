@@ -64,7 +64,7 @@ pub(super) fn check(
     self_ty: Option<Type>,
     impl_trait: Option<(TraitId, Vec<(String, Type)>)>,
     params: &[CheckedParam],
-    from: &[usize],
+    from: &[DependencySource],
     ret: Type,
     err: Option<Type>,
     accessor: Option<(FnId, CheckedAccessor)>,

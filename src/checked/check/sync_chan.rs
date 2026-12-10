@@ -59,7 +59,7 @@ impl Checker<'_> {
             vec![("self", Read, mutex.clone())],
             guard.clone(),
             None,
-            vec![0],
+            vec![DependencySource::broad(0)],
             Lock,
         );
         method(
@@ -68,7 +68,7 @@ impl Checker<'_> {
             vec![("self", Read, mutex)],
             optional(guard.clone()),
             None,
-            vec![0],
+            vec![DependencySource::broad(0)],
             TryLock,
         );
         method(

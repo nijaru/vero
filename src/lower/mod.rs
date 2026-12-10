@@ -737,7 +737,7 @@ impl Specializer<'_> {
             params,
             return_ty,
             result_header_err,
-            from_params: f.from_params.clone(),
+            from_sources: f.from_sources.clone(),
             locals,
             body,
             boundary: f.boundary,

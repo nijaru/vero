@@ -77,7 +77,7 @@ impl Checker<'_> {
                     params: ps,
                     return_ty: Type::Void,
                     result_header_err: Some(error),
-                    from_params: vec![],
+                    from_sources: vec![],
                     default_body: None,
                     span,
                 }],
@@ -552,7 +552,9 @@ impl Checker<'_> {
                 Some(0),
             );
             if name == "split" && separator == Type::Str {
-                self.checked.functions[id.0].from_params.push(1);
+                self.checked.functions[id.0]
+                    .from_sources
+                    .push(DependencySource::broad(1));
             }
         }
         let next = self.primitive(

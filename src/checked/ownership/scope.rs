@@ -137,9 +137,9 @@ impl Builder<'_> {
             registrar: Slot::Expr(registrar.id),
             environment: Slot::Expr(task.id),
             returned: self.program.functions[direct.0]
-                .from_params
+                .from_sources
                 .iter()
-                .map(|i| Slot::Expr(captures[*i].value.id))
+                .map(|s| Slot::Expr(captures[s.param].value.id))
                 .collect(),
             result_paths,
             external_backing,
@@ -227,6 +227,7 @@ impl Analyzer<'_> {
             loan: None,
             component: vec![],
             role: DependencyRole::Admission(*admission),
+            via: None,
         });
         state.values.insert(*out, deps);
         Ok(())

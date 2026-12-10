@@ -151,7 +151,7 @@ pub struct Function {
     pub parameters: Vec<Parameter>,
     pub result_intent: Option<Intent>,
     pub result: Option<Type>,
-    pub from: Vec<String>,
+    pub from: Vec<DependencyTerm>,
     pub predicates: Vec<(Type, Vec<Type>)>,
     pub requires: Option<Expr>,
     pub body: Option<Block>,
@@ -174,8 +174,26 @@ pub struct Parameter {
     pub name: String,
     pub accesses: Vec<Access>,
     pub ty: Option<Type>,
-    pub writeback_from: Vec<String>,
+    pub writeback_from: Vec<DependencyTerm>,
     pub default: Option<Expr>,
+}
+
+/// One source term in a `from` or `<=` clause: a parameter name, either
+/// broad or `value`-inherited, with optional checked selectors.
+#[derive(Clone, Debug)]
+pub struct DependencyTerm {
+    pub name: String,
+    pub inherited: bool,
+    pub selector: Vec<DependencySelector>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub enum DependencySelector {
+    /// Field name, or tuple index digits (resolved in the header).
+    Field(String, Span),
+    /// `[*]` — all elements of a checked array or span.
+    Element(Span),
 }
 
 #[derive(Clone, Debug)]

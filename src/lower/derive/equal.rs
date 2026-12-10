@@ -134,7 +134,7 @@ impl Specializer<'_> {
             params: params.clone(),
             return_ty: Type::Bool,
             result_header_err: None,
-            from_params: Vec::new(),
+            from_sources: Vec::new(),
             locals: Vec::new(),
             body: CheckedBlock {
                 span,

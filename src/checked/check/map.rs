@@ -43,7 +43,7 @@ impl Checker<'_> {
                     ],
                     return_ty: Type::Void,
                     result_header_err: None,
-                    from_params: vec![],
+                    from_sources: vec![],
                     default_body: None,
                     span,
                 },
@@ -70,7 +70,7 @@ impl Checker<'_> {
                     ],
                     return_ty: Type::Void,
                     result_header_err: None,
-                    from_params: vec![],
+                    from_sources: vec![],
                     default_body: None,
                     span,
                 },
@@ -279,7 +279,7 @@ impl Checker<'_> {
                     call_ty.clone()
                 },
                 result_header_err: error,
-                from_params: vec![],
+                from_sources: vec![],
                 body: CheckedBlock {
                     span,
                     statements,

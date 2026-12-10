@@ -179,7 +179,7 @@ impl Specializer<'_> {
             accessor: None,
             return_ty: Type::Void,
             result_header_err: None,
-            from_params: vec![],
+            from_sources: vec![],
             locals,
             body: CheckedBlock {
                 span,

@@ -67,25 +67,26 @@ cross-module soundness gates still pass. Full suites at `8337fd6`
 (1C, W1-2, and the 1A D2/D3/E discriminating controls): 342 passed on
 macOS arm64 and 344 on Linux x86-64, one ignored each.
 
-The remaining ownership milestone is the modular dependency-effect
-contract in [return dependencies](spec/02-ownership-and-borrowing.md#return-dependencies)
-and [writable view dependencies](spec/02-ownership-and-borrowing.md#writable-view-dependencies).
-The selected design distinguishes broad sources from inherited value
-sources (with optional field and element selectors), and permits explicit
-publication into surviving writable referents through `mut` and `take`
-parameters. These are design contracts, not implemented features at
-`b5e3f30`. Qualify the
+The modular dependency-effect contract is implemented and qualified
+on macOS arm64. The resolver now translates descriptor-relative indices
+through recorded span/split windows (exact constant slices and splits,
+wildcard targets for dynamic offsets, completeness tracking so an
+incomplete target set never strong-updates), and one transfer model
+drives loads, stores, `get`, call results, and writeback effects.
+Broad sources, inherited `value` sources with checked field/tuple/`[*]`
+selectors, acquisition-time source semantics, and publication through
+`mut` and `take` descriptors (including temporary descriptors) are
+checked end to end across real module boundaries, with trait/generic
+forwarding and callable-erasure refusals; inspect renders the checked
+source terms so public summaries invalidate on effect changes. The
 [modular publication witnesses](design-witnesses.md#modular-dependent-value-publication)
-across real module boundaries. First retire offset translation and
-incomplete-target strong-update candidates in the current resolver;
-check split/reborrow, branch-selected backings, and wrapped return
-dependencies. Unify the transfer model instead of adding result-type
-heuristics. Preserve strict acquisition, affine mutable views, check-once
-generics, and the existing checked program. Reproduce suspected holes
-with checker-only probes; do not execute intended rejections natively.
-The prior GPU/defer controls and specialized-representation audit remain
-revision-specific evidence; CUDA/Vulkan hardware qualification remains
-separate.
+are regression-covered in
+`sound_targets_and_modular_dependency_effects` (`tests/checker.rs`),
+including the offset/split/nested/dynamic target controls. Full
+macOS suite at this revision: 344 passed, one ignored; Linux re-run
+pending. The prior GPU/defer controls and specialized-representation
+audit remain revision-specific evidence; CUDA/Vulkan hardware
+qualification remains separate.
 
 ### Library and tooling priorities
 

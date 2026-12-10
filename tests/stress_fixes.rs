@@ -204,7 +204,7 @@ fn main() {
         ),
         (
             "fn bad(dst: Str <= src, src: Str) {}",
-            "require a view-bearing mut parameter",
+            "require a view-bearing mut or take parameter",
         ),
         (
             "fn bad(mut dst: Str <= unknown, src: Str) {}",

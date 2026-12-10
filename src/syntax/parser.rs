@@ -645,7 +645,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn dependencies(&mut self) -> Result<Vec<String>> {
+    fn dependencies(&mut self) -> Result<Vec<DependencyTerm>> {
         if self.eat_after_lines("from") {
             self.origin_list(true)
         } else {
@@ -653,19 +653,19 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn origin_list(&mut self, bare_multiple: bool) -> Result<Vec<String>> {
+    fn origin_list(&mut self, bare_multiple: bool) -> Result<Vec<DependencyTerm>> {
         self.newline();
         if self.eat("(") {
-            let list = self.list(")", Self::origin_name)?;
+            let list = self.list(")", Self::origin_term)?;
             if list.is_empty() {
                 return Err(self.error("expected at least one origin"));
             }
             return Ok(list);
         }
-        let mut list = vec![self.origin_name()?];
+        let mut list = vec![self.origin_term()?];
         while bare_multiple && self.eat(",") {
             self.newline();
-            list.push(self.origin_name()?);
+            list.push(self.origin_term()?);
         }
         Ok(list)
     }
@@ -676,6 +676,63 @@ impl<'a> Parser<'a> {
         } else {
             self.name()
         }
+    }
+
+    fn origin_term(&mut self) -> Result<DependencyTerm> {
+        self.newline();
+        let start = self.token().span;
+        // `value` is contextual: it introduces an inherited source only
+        // when followed by a parameter name (or `self`). A parameter
+        // actually named `value` remains usable as a bare source.
+        let inherited = Self::word(self.token()) == Some("value")
+            && self.tokens[self.pos + 1..]
+                .iter()
+                .find(|t| t.kind != Kind::Newline)
+                .is_some_and(|t| {
+                    matches!(&t.kind, Kind::Ident(_)) || Self::word(t) == Some("self")
+                });
+        if inherited {
+            self.bump();
+            self.newline();
+        }
+        let name = self.origin_name()?;
+        let mut selector = Vec::new();
+        if inherited {
+            loop {
+                if self.eat(".") {
+                    self.newline();
+                    let span = self.token().span;
+                    let field = match &self.token().kind {
+                        Kind::Literal(Literal::Integer {
+                            digits,
+                            radix: 10,
+                            suffix: None,
+                        }) => {
+                            self.bump();
+                            digits.clone()
+                        }
+                        _ => self.name()?,
+                    };
+                    selector.push(DependencySelector::Field(field, span));
+                } else if self.eat("[") {
+                    let span = self.token().span;
+                    self.newline();
+                    if !self.eat("*") {
+                        return Err(self.error("expected `[*]` in a dependency selector"));
+                    }
+                    self.expect("]")?;
+                    selector.push(DependencySelector::Element(span));
+                } else {
+                    break;
+                }
+            }
+        }
+        Ok(DependencyTerm {
+            name,
+            inherited,
+            selector,
+            span: self.span(start),
+        })
     }
 
     fn function(&mut self, flavor: FunctionFlavor, scope: DeclScope) -> Result<Function> {

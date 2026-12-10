@@ -96,7 +96,7 @@ impl Checker<'_> {
                     accessor: None,
                     return_ty: result.clone(),
                     result_header_err: Some(Type::Param(2)),
-                    from_params: vec![],
+                    from_sources: vec![],
                     locals: vec![],
                     body: empty_block(span),
                     boundary: FunctionBoundary::Safe,
@@ -113,7 +113,7 @@ impl Checker<'_> {
                         params,
                         return_ty: result,
                         result_header_err: Some(Type::Param(2)),
-                        from_params: vec![],
+                        from_sources: vec![],
                         default_body: Some(id),
                         span,
                     });

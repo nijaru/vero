@@ -17,9 +17,8 @@ mod scope;
 use analysis::liveness;
 use annotate::annotate_block;
 use loans::{
-    alias_backing, carrier_paths, column_parts, definite_prefix, dereferenced, input_paths,
-    may_own_backing, overlaps, paths_overlap, payload_path, projected, refine_variant, span_key,
-    starts_with,
+    alias_backing, carrier_paths, definite_prefix, dereferenced, input_paths, may_own_backing,
+    overlaps, paths_overlap, payload_path, projected, refine_variant, span_key, starts_with,
 };
 
 type Node = usize;
@@ -76,6 +75,10 @@ struct Dependency {
     loan: Option<Loan>,
     component: Path,
     role: DependencyRole,
+    /// For `Param`-origin facts: the normalized selector path through
+    /// which this value was loaded from that parameter's incoming value
+    /// (`Index` parts are wildcards). `None` until loaded through a place.
+    via: Option<Path>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -95,6 +98,29 @@ impl DependencyRole {
 }
 
 type Dependencies = BTreeSet<Dependency>;
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum TransferMode {
+    Whole,
+    WholeValue,
+    Selector(Path),
+}
+
+/// One checked source-term transfer at a call/writeback site.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Transfer {
+    slot: Slot,
+    mode: TransferMode,
+    /// Argument place footprint, when the argument is a place.
+    place: Option<Footprint>,
+    /// Slice window over the transferred descriptor: `(start, len)`
+    /// relative to the descriptor, each `None` when dynamic/unknown.
+    window: Option<(Option<i128>, Option<i128>)>,
+    /// Every view carrier of the result has the descriptor's element
+    /// type (a checked type fact), so element facts may replace the
+    /// descriptor-itself fact for a broad source.
+    element_result: bool,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct State {
@@ -175,7 +201,7 @@ enum Event {
     },
     CallResult {
         out: Slot,
-        sources: Vec<(Slot, Path)>,
+        sources: Vec<Transfer>,
         carriers: Vec<Path>,
     },
     ReadIndex {
@@ -187,16 +213,24 @@ enum Event {
         out: Slot,
         source: Slot,
         id: ExprId,
+        at: Option<i128>,
     },
     MutateArg {
-        place: Footprint,
+        /// Caller place for place arguments; `None` for temporary
+        /// descriptors, whose referent is resolved from `argument`.
+        place: Option<Footprint>,
+        /// Acquired argument slot snapshot (survives a `take` move).
+        argument: Slot,
         deref_projections: Vec<usize>,
         carriers: Vec<Path>,
         /// Receiver/capture projections that may supply writeback backing.
         /// Empty means the whole argument.
         sources: Vec<Path>,
         /// Acquired argument values named by the destination's public contract.
-        incoming: Vec<Slot>,
+        incoming: Vec<Transfer>,
+        /// The argument value is a span-like descriptor; writes may also
+        /// reach its referent cells.
+        descriptor: bool,
         span: Span,
     },
     Exit {
@@ -273,7 +307,7 @@ pub(super) fn check(
     generics: &GenericParams,
     params: &[CheckedParam],
     locals: &[CheckedLocal],
-    from: &[usize],
+    from: &[DependencySource],
     block: &mut CheckedBlock,
     exit: Exit,
     capture_bindings: &BTreeMap<CapturePlace, LocalId>,
@@ -316,6 +350,7 @@ pub(super) fn check(
                     }),
                     component,
                     role: DependencyRole::Provenance,
+                    via: None,
                 }
             })
             .collect();
@@ -643,6 +678,6 @@ struct Analyzer<'a> {
     live: &'a [BTreeSet<Slot>],
     params: &'a [CheckedParam],
     locals: &'a [CheckedLocal],
-    from: &'a [usize],
+    from: &'a [DependencySource],
     task_inputs: Option<&'a TaskInputs>,
 }

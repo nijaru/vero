@@ -103,7 +103,7 @@ impl Specializer<'_> {
             params,
             return_ty: mono_ty.clone(),
             result_header_err: None,
-            from_params: Vec::new(),
+            from_sources: Vec::new(),
             locals: Vec::new(),
             body: CheckedBlock {
                 span,

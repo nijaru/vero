@@ -26,7 +26,7 @@ impl Checker<'_> {
                 vec![("self", Read, Type::Arena), ("v", Take, elem.clone())],
                 owner.clone(),
                 None,
-                vec![0],
+                vec![DependencySource::broad(0)],
             ),
             (
                 "try_alloc",
@@ -35,7 +35,7 @@ impl Checker<'_> {
                 vec![("self", Read, Type::Arena), ("v", Take, elem.clone())],
                 owner,
                 Some(self.allocation_refusal(elem)),
-                vec![0],
+                vec![DependencySource::broad(0)],
             ),
             (
                 "reset",

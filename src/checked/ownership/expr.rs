@@ -305,6 +305,7 @@ impl Builder<'_> {
                         loan: None,
                         component: vec![],
                         role: DependencyRole::Provenance,
+                        via: None,
                     }]
                     .into(),
                 });
@@ -345,6 +346,7 @@ impl Builder<'_> {
                         loan: None,
                         component: vec![],
                         role: DependencyRole::Provenance,
+                        via: None,
                     }]
                     .into()
                 } else {
@@ -467,55 +469,13 @@ impl Builder<'_> {
                 let writeback_sources: BTreeSet<_> = args
                     .iter()
                     .filter_map(|arg| regions::call_parameter(self.program, target, arg.parameter))
-                    .flat_map(|param| param.writeback_from.iter().copied())
+                    .flat_map(|param| param.writeback_from.iter().map(|s| s.param))
                     .collect();
+                let slice_window = self.slice_window(args);
                 for arg in &mut *args {
                     // A generic `from` has no result loan when the substituted
                     // result cannot carry a view.
-                    let backs = !carriers.is_empty()
-                        && match target {
-                            CallTarget::Callable { .. } => false,
-                            CallTarget::Erase(_) => arg.parameter == 0,
-                            CallTarget::Function(id, _) => self.program.functions[id.0]
-                                .from_params
-                                .contains(&arg.parameter),
-                            CallTarget::TraitMethod {
-                                trait_id,
-                                method_index,
-                                ..
-                            }
-                            | CallTarget::DynMethod {
-                                trait_id,
-                                method_index,
-                                ..
-                            } => self.program.traits[trait_id.0].methods[*method_index]
-                                .from_params
-                                .contains(&arg.parameter),
-                            CallTarget::Builtin(BuiltinOp::Gpu(op)) => match op {
-                                super::super::gpu::GpuOp::Span
-                                | super::super::gpu::GpuOp::SpanMut
-                                | super::super::gpu::GpuOp::AsSpan
-                                | super::super::gpu::GpuOp::Tabulate(_) => arg.parameter == 0,
-                                super::super::gpu::GpuOp::Partition => arg.parameter == 1,
-                                _ => false,
-                            },
-                            CallTarget::Builtin(op) => {
-                                arg.parameter == 0
-                                    && matches!(
-                                        op,
-                                        BuiltinOp::Span
-                                            | BuiltinOp::SpanMut
-                                            | BuiltinOp::Slice { .. }
-                                            | BuiltinOp::SplitAt
-                                            | BuiltinOp::BytesView
-                                            | BuiltinOp::Raw(RawOp::FromRawParts)
-                                            | BuiltinOp::Get
-                                            | BuiltinOp::Table(
-                                                TableOp::Span | TableOp::SpanMut | TableOp::SplitAt
-                                            )
-                                    )
-                            }
-                        };
+                    let backs = !carriers.is_empty() && self.arg_backs(target, arg);
                     // `from` on a by-value input forwards its payload, not
                     // a borrow of the caller's place or temporary descriptor.
                     let borrow = match arg.acquisition {
@@ -528,19 +488,16 @@ impl Builder<'_> {
                     let slot = Slot::Expr(arg.value.id);
                     all.push(slot);
                     if backs {
-                        // A `from` result that is the descriptor's element is
-                        // loaded through the descriptor, like `get`; a result
-                        // that is the descriptor itself keeps its own loan.
-                        let element_load = matches!(arg.value.ty, Type::Span(_) | Type::MutSpan(_))
-                            && arg.value.ty.element() == Some(&result_ty);
-                        let from = if matches!(target, CallTarget::Builtin(BuiltinOp::Get))
-                            || element_load
-                        {
-                            vec![Part::Index(None)]
-                        } else {
-                            vec![]
-                        };
-                        deps.push((slot, from));
+                        let place = self.places.get(&arg.value.id).cloned();
+                        deps.extend(self.source_transfers(
+                            target,
+                            arg,
+                            slot,
+                            place,
+                            slice_window,
+                            &result_ty,
+                            &carriers,
+                        ));
                     }
                     self.current_scope().push(Cleanup::Argument(arg.value.id));
                 }
@@ -557,9 +514,18 @@ impl Builder<'_> {
                 if matches!(
                     target,
                     CallTarget::Builtin(BuiltinOp::SplitAt | BuiltinOp::Table(TableOp::SplitAt))
-                ) && let Some((source, _)) = deps.first().cloned()
+                ) && let Some(source) = deps.first().map(|t| t.slot)
                 {
-                    self.emit(Event::Split { out, source, id });
+                    let at = args
+                        .iter()
+                        .find(|a| a.parameter == 1)
+                        .and_then(|a| self.const_int(&a.value));
+                    self.emit(Event::Split {
+                        out,
+                        source,
+                        id,
+                        at,
+                    });
                 } else if matches!(
                     target,
                     CallTarget::Builtin(BuiltinOp::Raw(RawOp::FromStaticRawParts))
@@ -572,6 +538,7 @@ impl Builder<'_> {
                             loan: None,
                             component: vec![],
                             role: DependencyRole::Provenance,
+                            via: None,
                         }]
                         .into(),
                     });
@@ -761,10 +728,9 @@ impl Builder<'_> {
                 for arg in &mut *args {
                     let borrow = arg.parameter == 0
                         || (arg.acquisition == Acquisition::Mut
-                            && self.program.functions[accessor.0]
-                                .params
-                                .iter()
-                                .any(|p| p.writeback_from.contains(&arg.parameter)))
+                            && self.program.functions[accessor.0].params.iter().any(|p| {
+                                p.writeback_from.iter().any(|s| s.param == arg.parameter)
+                            }))
                         || !matches!(
                             arg.acquisition,
                             Acquisition::Copy | Acquisition::Move | Acquisition::Mut
@@ -931,6 +897,226 @@ impl Builder<'_> {
         }
     }
 
+    fn mode_for_source(source: &DependencySource) -> TransferMode {
+        if !source.inherited {
+            TransferMode::Whole
+        } else if source.selector.is_empty() {
+            TransferMode::WholeValue
+        } else {
+            TransferMode::Selector(source.selector.clone())
+        }
+    }
+
+    fn const_int(&self, expr: &CheckedExpr) -> Option<i128> {
+        match &expr.kind {
+            CheckedExprKind::Literal(Constant::Integer(n)) => Some(*n),
+            CheckedExprKind::Const(id) => match self.program.consts[id.0].value {
+                Constant::Integer(n) => Some(n),
+                _ => None,
+            },
+            CheckedExprKind::Unary(UnaryOp::Negate, inner) => self.const_int(inner).map(|n| -n),
+            _ => None,
+        }
+    }
+
+    fn slice_window(&self, args: &[CheckedArgument]) -> Option<(Option<i128>, Option<i128>)> {
+        let range_arg = args.iter().find(|a| a.parameter == 1)?;
+        match &range_arg.value.kind {
+            CheckedExprKind::Range { start, end, .. } => {
+                let rel_start = match start {
+                    Some(expr) => self.const_int(expr),
+                    None => Some(0),
+                };
+                let rel_len = match (rel_start, end) {
+                    (Some(s), Some(expr)) => self.const_int(expr).map(|e| e - s),
+                    _ => None,
+                };
+                Some((rel_start, rel_len))
+            }
+            _ => None,
+        }
+    }
+
+    fn arg_backs(&self, target: &CallTarget, arg: &CheckedArgument) -> bool {
+        match target {
+            CallTarget::Callable { .. } => false,
+            CallTarget::Erase(_) => arg.parameter == 0,
+            CallTarget::Function(id, _) => self.program.functions[id.0]
+                .from_sources
+                .iter()
+                .any(|s| s.param == arg.parameter),
+            CallTarget::TraitMethod {
+                trait_id,
+                method_index,
+                ..
+            }
+            | CallTarget::DynMethod {
+                trait_id,
+                method_index,
+                ..
+            } => self.program.traits[trait_id.0].methods[*method_index]
+                .from_sources
+                .iter()
+                .any(|s| s.param == arg.parameter),
+            CallTarget::Builtin(BuiltinOp::Gpu(op)) => match op {
+                super::super::gpu::GpuOp::Span
+                | super::super::gpu::GpuOp::SpanMut
+                | super::super::gpu::GpuOp::AsSpan
+                | super::super::gpu::GpuOp::Tabulate(_) => arg.parameter == 0,
+                super::super::gpu::GpuOp::Partition => arg.parameter == 1,
+                _ => false,
+            },
+            CallTarget::Builtin(op) => {
+                arg.parameter == 0
+                    && matches!(
+                        op,
+                        BuiltinOp::Span
+                            | BuiltinOp::SpanMut
+                            | BuiltinOp::Slice { .. }
+                            | BuiltinOp::SplitAt
+                            | BuiltinOp::BytesView
+                            | BuiltinOp::Raw(RawOp::FromRawParts)
+                            | BuiltinOp::Get
+                            | BuiltinOp::Table(TableOp::Span | TableOp::SpanMut | TableOp::SplitAt)
+                    )
+            }
+        }
+    }
+
+    fn carrier_leaf_type(&self, ty: &Type, path: &[Part]) -> Option<Type> {
+        let mut cur = ty.clone();
+        for part in path {
+            let norm = cur.normalize(self.program, self.env());
+            cur = match (part, &norm) {
+                (Part::Field(i), Type::Struct(id, args)) => {
+                    self.program.structs[id.0].fields.get(*i).map(|f| {
+                        f.ty.substitute_and_normalize(self.program, self.env(), args)
+                    })?
+                }
+                (Part::Field(i), Type::Tuple(fields)) => fields.get(*i).cloned()?,
+                (Part::Variant(VariantId::Some), Type::Option(elem)) => (**elem).clone(),
+                (Part::Variant(VariantId::Ok), Type::Result { ok, .. }) => (**ok).clone(),
+                (Part::Variant(VariantId::Err), Type::Result { err, .. }) => (**err).clone(),
+                (
+                    Part::Index(_),
+                    Type::Array { elem, .. }
+                    | Type::Span(elem)
+                    | Type::MutSpan(elem)
+                    | Type::List(elem),
+                ) => (**elem).clone(),
+                _ => return Some(cur),
+            };
+        }
+        Some(cur)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn source_transfers(
+        &self,
+        target: &CallTarget,
+        arg: &CheckedArgument,
+        slot: Slot,
+        place: Option<Footprint>,
+        slice_window: Option<(Option<i128>, Option<i128>)>,
+        result_ty: &Type,
+        carriers: &[Path],
+    ) -> Vec<Transfer> {
+        let window = match target {
+            CallTarget::Builtin(BuiltinOp::Slice { .. }) => slice_window,
+            _ => None,
+        };
+        let element_result = matches!(arg.value.ty, Type::Span(_) | Type::MutSpan(_))
+            && arg.value.ty.element().is_some()
+            && !carriers.is_empty()
+            && carriers.iter().all(|path| {
+                self.carrier_leaf_type(result_ty, path).as_ref() == arg.value.ty.element()
+            });
+        let make = |mode: TransferMode| Transfer {
+            slot,
+            mode,
+            place: place.clone(),
+            window,
+            element_result,
+        };
+        match target {
+            CallTarget::Function(id, _) => self.program.functions[id.0]
+                .from_sources
+                .iter()
+                .filter(|source| source.param == arg.parameter)
+                .map(|source| make(Self::mode_for_source(source)))
+                .collect(),
+            CallTarget::TraitMethod {
+                trait_id,
+                method_index,
+                ..
+            }
+            | CallTarget::DynMethod {
+                trait_id,
+                method_index,
+                ..
+            } => self.program.traits[trait_id.0].methods[*method_index]
+                .from_sources
+                .iter()
+                .filter(|source| source.param == arg.parameter)
+                .map(|source| make(Self::mode_for_source(source)))
+                .collect(),
+            CallTarget::Builtin(BuiltinOp::Get) if arg.parameter == 0 => {
+                vec![make(TransferMode::Selector(vec![Part::Index(None)]))]
+            }
+            CallTarget::Erase(_) if arg.parameter == 0 => vec![make(TransferMode::Whole)],
+            CallTarget::Builtin(BuiltinOp::Gpu(op)) => match op {
+                super::super::gpu::GpuOp::Span
+                | super::super::gpu::GpuOp::SpanMut
+                | super::super::gpu::GpuOp::AsSpan
+                | super::super::gpu::GpuOp::Tabulate(_)
+                    if arg.parameter == 0 =>
+                {
+                    vec![make(TransferMode::Whole)]
+                }
+                super::super::gpu::GpuOp::Partition if arg.parameter == 1 => {
+                    vec![make(TransferMode::Whole)]
+                }
+                _ => vec![],
+            },
+            CallTarget::Builtin(op) => {
+                if arg.parameter == 0
+                    && matches!(
+                        op,
+                        BuiltinOp::Span
+                            | BuiltinOp::SpanMut
+                            | BuiltinOp::Slice { .. }
+                            | BuiltinOp::SplitAt
+                            | BuiltinOp::BytesView
+                            | BuiltinOp::Raw(RawOp::FromRawParts)
+                            | BuiltinOp::Table(TableOp::Span | TableOp::SpanMut | TableOp::SplitAt)
+                    )
+                {
+                    vec![make(TransferMode::Whole)]
+                } else {
+                    vec![]
+                }
+            }
+            _ => vec![],
+        }
+    }
+
+    fn writeback_transfers(&self, args: &[CheckedArgument], param: &CheckedParam) -> Vec<Transfer> {
+        param
+            .writeback_from
+            .iter()
+            .filter_map(|source| {
+                let arg = args.iter().find(|a| a.parameter == source.param)?;
+                Some(Transfer {
+                    slot: Slot::Expr(arg.value.id),
+                    mode: Self::mode_for_source(source),
+                    place: self.places.get(&arg.value.id).cloned(),
+                    window: None,
+                    element_result: false,
+                })
+            })
+            .collect()
+    }
+
     fn mutate_arguments(&mut self, args: &[CheckedArgument], target: &CallTarget) {
         for arg in args {
             // A writable view can move an array's dependencies between
@@ -950,14 +1136,47 @@ impl Builder<'_> {
                     regions::call_parameter(self.program, target, arg.parameter)
                         .map(|param| {
                             let accesses = regions::receiver_accesses(param, arg.value.span);
-                            let incoming = args
-                                .iter()
-                                .filter(|source| param.writeback_from.contains(&source.parameter))
-                                .map(|source| Slot::Expr(source.value.id))
-                                .collect();
+                            let incoming = self.writeback_transfers(args, param);
                             (accesses, incoming)
                         })
                         .unwrap_or_default();
+                self.writeback(place, &arg.value, &accesses, incoming);
+            } else if matches!(arg.acquisition, Acquisition::Move | Acquisition::Copy)
+                && arg.value.place().is_none()
+                && matches!(arg.value.ty, Type::Span(_) | Type::MutSpan(_) | Type::Str)
+                && let Some(param) = regions::call_parameter(self.program, target, arg.parameter)
+                && param.intent == ParamIntent::Take
+                && !param.writeback_from.is_empty()
+            {
+                // Temporary descriptor: publication is resolved from the
+                // acquired argument snapshot into its referent cells.
+                let incoming = self.writeback_transfers(args, param);
+                let carriers = carrier_paths(self.program, self.generics, &arg.value.ty);
+                if !carriers.is_empty() {
+                    self.emit(Event::MutateArg {
+                        place: None,
+                        argument: Slot::Expr(arg.value.id),
+                        deref_projections: Vec::new(),
+                        carriers,
+                        sources: Vec::new(),
+                        incoming,
+                        descriptor: true,
+                        span: arg.value.span,
+                    });
+                }
+            } else if matches!(arg.acquisition, Acquisition::Move | Acquisition::Copy)
+                && let Some(place) = self.places.get(&arg.value.id).cloned()
+                && !matches!(arg.value.ty, Type::Dyn(_))
+                && !matches!(place.path.last(), Some(Part::Column(_)))
+                && let Some(param) = regions::call_parameter(self.program, target, arg.parameter)
+                && param.intent == ParamIntent::Take
+                && !param.writeback_from.is_empty()
+            {
+                // A take descriptor transfers ownership of the descriptor,
+                // not its referent: publication through it is a writeback
+                // into the surviving referent cells.
+                let accesses = regions::receiver_accesses(param, arg.value.span);
+                let incoming = self.writeback_transfers(args, param);
                 self.writeback(place, &arg.value, &accesses, incoming);
             }
         }

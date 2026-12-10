@@ -640,7 +640,14 @@ test "fallible" -> void ! Error { check()? }
     let DeclKind::Function(choose) = &file.declarations[7].kind else {
         panic!()
     };
-    assert_eq!(choose.from, ["left", "right"]);
+    assert_eq!(
+        choose
+            .from
+            .iter()
+            .map(|term| (term.name.as_str(), term.inherited))
+            .collect::<Vec<_>>(),
+        [("left", false), ("right", false)]
+    );
     assert!(
         matches!(&choose.result.as_ref().unwrap().kind, TypeKind::Option(inner)
         if matches!(inner.kind, TypeKind::Result(..)))

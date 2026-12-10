@@ -69,7 +69,7 @@ impl Checker<'_> {
         };
         let signature = self.checked.functions[id.0].clone();
         if signature.result_header_err.is_some()
-            || !signature.from_params.is_empty()
+            || !signature.from_sources.is_empty()
             || !const_scalar(&signature.return_ty, true)
             || signature
                 .params

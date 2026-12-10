@@ -85,7 +85,7 @@ struct PendingTraitDefault<'a> {
     decl: &'a ast::Decl,
 }
 
-type FnSignature = (Vec<CheckedParam>, Type, Option<Type>, Vec<usize>);
+type FnSignature = (Vec<CheckedParam>, Type, Option<Type>, Vec<DependencySource>);
 
 pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgram> {
     let mut checker = Checker {
@@ -381,6 +381,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                         Some(Type::Param(0)),
                         None,
                         false,
+                        decl.public,
                     )?;
                     let mut method_own = method_own;
                     method_own
@@ -397,7 +398,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                         checked.params = params.clone();
                         checked.return_ty = ret.clone();
                         checked.result_header_err = err.clone();
-                        checked.from_params = from.clone();
+                        checked.from_sources = from.clone();
                         trait_defaults.push(PendingTraitDefault {
                             id: fn_id,
                             trait_id,
@@ -417,7 +418,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                             params,
                             return_ty: ret,
                             result_header_err: err,
-                            from_params: from,
+                            from_sources: from,
                             default_body,
                             span: member.span,
                         });
@@ -1006,7 +1007,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         let in_unsafe = signature.boundary == FunctionBoundary::Unsafe;
         let generics = signature.generics.clone();
         let params = signature.params.clone();
-        let from = signature.from_params.clone();
+        let from = signature.from_sources.clone();
         let ret = signature.return_ty.clone();
         let err = signature.result_header_err.clone();
         let accessor = signature.accessor.clone().map(|a| (pending.id, a));
@@ -1046,7 +1047,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         let signature = &checker.checked.functions[default.id.0];
         let generics = signature.generics.clone();
         let params = signature.params.clone();
-        let from = signature.from_params.clone();
+        let from = signature.from_sources.clone();
         let ret = signature.return_ty.clone();
         let err = signature.result_header_err.clone();
         let (locals, body) = body::check(

@@ -358,7 +358,7 @@ pub struct CheckedTraitMethod {
     pub params: Vec<CheckedParam>,
     pub return_ty: Type,
     pub result_header_err: Option<Type>,
-    pub from_params: Vec<usize>,
+    pub from_sources: Vec<DependencySource>,
     pub default_body: Option<FnId>,
     pub span: Span,
 }
@@ -391,6 +391,64 @@ pub enum Constant {
     Bytes(Vec<u8>),
 }
 
+/// One declared dependency source term: a parameter, either broad
+/// (storage accessible through the parameter plus inherited dependencies)
+/// or inherited-only (`value`), with an optional checked selector path
+/// (`Field(n)` / wildcard `Index(None)`) into the incoming value.
+#[derive(Clone, Debug)]
+pub struct DependencySource {
+    pub param: usize,
+    pub inherited: bool,
+    pub selector: Vec<LoanProjection>,
+    /// Canonical rendering for inspect/diagnostics; empty for builtins.
+    pub label: String,
+}
+
+impl DependencySource {
+    pub fn broad(param: usize) -> Self {
+        Self {
+            param,
+            inherited: false,
+            selector: Vec::new(),
+            label: String::new(),
+        }
+    }
+
+    pub fn inherited(param: usize, selector: Vec<LoanProjection>) -> Self {
+        Self {
+            param,
+            inherited: true,
+            selector,
+            label: String::new(),
+        }
+    }
+
+    pub fn display(&self, params: &[CheckedParam]) -> String {
+        if !self.label.is_empty() {
+            return self.label.clone();
+        }
+        let name = params
+            .get(self.param)
+            .map(|p| p.name.as_str())
+            .unwrap_or("?");
+        if self.inherited {
+            format!("value {name}")
+        } else {
+            name.to_string()
+        }
+    }
+}
+
+impl PartialEq for DependencySource {
+    fn eq(&self, other: &Self) -> bool {
+        self.param == other.param
+            && self.inherited == other.inherited
+            && self.selector == other.selector
+    }
+}
+
+impl Eq for DependencySource {}
+
 #[derive(Clone, Debug)]
 pub struct CheckedParam {
     pub local: LocalId,
@@ -398,8 +456,8 @@ pub struct CheckedParam {
     pub intent: ParamIntent,
     /// Empty for whole-place access. `intent` still selects the receiver ABI.
     pub regions: Vec<RegionGrant>,
-    /// Input parameter ordinals allowed to back the value written to this `mut` place.
-    pub writeback_from: Vec<usize>,
+    /// Declared publication sources for this `mut`/`take` place.
+    pub writeback_from: Vec<DependencySource>,
     pub ty: Type,
     pub span: Span,
 }
@@ -448,7 +506,7 @@ pub struct CheckedFunction {
     /// Success type for a written fallible header, otherwise the full return type.
     pub return_ty: Type,
     pub result_header_err: Option<Type>,
-    pub from_params: Vec<usize>,
+    pub from_sources: Vec<DependencySource>,
     pub locals: Vec<CheckedLocal>,
     pub body: CheckedBlock,
     pub boundary: FunctionBoundary,
@@ -681,6 +739,13 @@ pub enum LoanProjection {
     Split {
         operation: ExprId,
         right: bool,
+    },
+    /// A span/slice window over the preceding container projection.
+    /// `start`/`len` are absolute within that container when known.
+    SpanWindow {
+        operation: ExprId,
+        start: Option<i128>,
+        len: Option<i128>,
     },
     Referent,
     /// Backing carried by a task's result, as distinct from its registrar.

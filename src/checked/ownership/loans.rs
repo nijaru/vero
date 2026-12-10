@@ -116,6 +116,24 @@ pub(super) fn paths_overlap(program: &CheckedProgram, a: &[Part], b: &[Part]) ->
                         right,
                     },
                 ) => a != b || left == right,
+                (
+                    Part::SpanWindow {
+                        operation: a,
+                        start: sa,
+                        len: la,
+                    },
+                    Part::SpanWindow {
+                        operation: b,
+                        start: sb,
+                        len: lb,
+                    },
+                ) => a != b || !window_disjoint(sa, la, sb, lb),
+                (Part::SpanWindow { start, len, .. }, Part::Index(Some(k))) => {
+                    !window_excludes(start, len, k)
+                }
+                (Part::Index(Some(k)), Part::SpanWindow { start, len, .. }) => {
+                    !window_excludes(start, len, k)
+                }
                 (Part::Referent, _) | (_, Part::Referent) => false,
                 _ => true,
             };
@@ -126,6 +144,23 @@ pub(super) fn paths_overlap(program: &CheckedProgram, a: &[Part], b: &[Part]) ->
         .iter()
         .chain(&b[common..])
         .any(|part| *part == Part::Referent)
+}
+
+fn window_disjoint(sa: Option<i128>, la: Option<i128>, sb: Option<i128>, lb: Option<i128>) -> bool {
+    if la == Some(0) || lb == Some(0) {
+        return true;
+    }
+    match (sa, sb) {
+        (Some(x), Some(y)) => la.is_some_and(|l| y >= x + l) || lb.is_some_and(|l| x >= y + l),
+        _ => false,
+    }
+}
+
+fn window_excludes(start: Option<i128>, len: Option<i128>, k: i128) -> bool {
+    match start {
+        Some(s) => k < s || len.is_some_and(|l| k >= s + l),
+        None => false,
+    }
 }
 
 pub(super) fn projected(deps: Option<&Dependencies>, path: &[Part]) -> Dependencies {

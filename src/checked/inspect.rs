@@ -548,10 +548,10 @@ fn declaration(
             let function = &program.functions[id.0];
             let g = &function.generics;
             let gen_str = format_generics(&names, g, 0);
-            let from: Vec<_> = function
-                .from_params
+            let from: Vec<String> = function
+                .from_sources
                 .iter()
-                .map(|&index| &function.params[index].name)
+                .map(|source| source.display(&function.params))
                 .collect();
             let param_default = |p: &CheckedParam| {
                 program
@@ -564,7 +564,7 @@ fn declaration(
             let writeback_names = |p: &CheckedParam| {
                 p.writeback_from
                     .iter()
-                    .map(|&index| function.params[index].name.as_str())
+                    .map(|source| source.display(&function.params))
                     .collect::<Vec<_>>()
             };
             let format_param = |p: &CheckedParam| {
@@ -687,7 +687,7 @@ fn declaration(
                 "receiver": receiver_json,
                 "return_type": display_with(g, &function.return_ty), "result_header_error": err,
                 "return_markers": {"transfer": facts.transfer, "zeroable": facts.zeroable},
-                "from": from, "from_params": function.from_params, "may_suspend": function.may_suspend,
+                "from": from, "from_params": function.from_sources.iter().map(|s| s.param).collect::<Vec<_>>(), "from_sources": function.from_sources.iter().map(|s| json!({"param": s.param, "inherited": s.inherited, "selector": s.selector, "text": s.display(&function.params)})).collect::<Vec<_>>(), "may_suspend": function.may_suspend,
                 "inherent_on": function.inherent_on.as_ref().map(|ty| display_with(g, ty))
             });
             if let Some(k) = kernel {
@@ -813,14 +813,21 @@ fn declaration(
                     mscope.params.extend(m.generics.params.iter().cloned());
                     let params = m.params.iter().map(|p| {
                         let intent = match p.intent { ParamIntent::Read => "", ParamIntent::Mut => "mut ", ParamIntent::Take => "take " };
-                        format!("{intent}{}: {}", p.name, display_with(&mscope, &p.ty))
+                        let mut text = format!("{intent}{}: {}", p.name, display_with(&mscope, &p.ty));
+                        let writebacks: Vec<String> = p.writeback_from.iter().map(|s| s.display(&m.params)).collect();
+                        match writebacks.as_slice() {
+                            [] => {},
+                            [name] => text.push_str(&format!(" <= {name}")),
+                            names => text.push_str(&format!(" <= ({})", names.join(", "))),
+                        }
+                        text
                     }).collect::<Vec<_>>().join(", ");
                     let generics = format_generics(&names, &mscope, scope.params.len());
                     let mut result = display_with(&mscope, &m.return_ty);
                     if let Some(error) = &m.result_header_err {
                         result.push_str(&format!(" ! {}", display_with(&mscope, error)));
                     }
-                    let from = m.from_params.iter().map(|&i| m.params[i].name.as_str()).collect::<Vec<_>>();
+                    let from = m.from_sources.iter().map(|s| s.display(&m.params)).collect::<Vec<_>>();
                     match from.as_slice() {
                         [] => {},
                         [name] => result.push_str(&format!(" from {name}")),
@@ -837,13 +844,15 @@ fn declaration(
                         "generics": generics,
                         "predicates": format_predicates(&names, &GenericParams { params: mscope.params.clone(), predicates: m.generics.predicates.clone() }),
                         "params": m.params.iter().map(|p| json!({"name": p.name, "intent": p.intent, "type": display_with(&mscope, &p.ty)})).collect::<Vec<_>>(),
-                        "from": m.from_params.iter().map(|&i| &m.params[i].name).collect::<Vec<_>>(),
+                        "from": m.from_sources.iter().map(|s| s.display(&m.params)).collect::<Vec<_>>(),
+                        "from_params": m.from_sources.iter().map(|s| s.param).collect::<Vec<_>>(),
+                        "from_sources": m.from_sources.iter().map(|s| json!({"param": s.param, "inherited": s.inherited, "selector": s.selector, "text": s.display(&m.params)})).collect::<Vec<_>>(),
                         "return_type": display_with(&mscope, &m.return_ty),
                         "result_header_error": m.result_header_err.as_ref().map(|e| display_with(&mscope, e)),
                     });
                     let writebacks: serde_json::Map<_, _> = m.params.iter()
                         .filter(|p| !p.writeback_from.is_empty())
-                        .map(|p| (p.name.clone(), json!(p.writeback_from.iter().map(|&i| &m.params[i].name).collect::<Vec<_>>())))
+                        .map(|p| (p.name.clone(), json!(p.writeback_from.iter().map(|s| s.display(&m.params)).collect::<Vec<_>>())))
                         .collect();
                     if !writebacks.is_empty() {
                         method["writeback_from"] = Value::Object(writebacks);

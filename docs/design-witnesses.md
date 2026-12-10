@@ -73,9 +73,10 @@ fn suffix(text: Str) -> Str from text {
 
 ## Modular dependent-value publication
 
-These are selected design outcomes, not compiler support claims. The
-dependency sources in the imported helper's signature alone decide the
-caller-visible guarantees.
+These design outcomes are implemented and regression-covered across
+real module boundaries (`sound_targets_and_modular_dependency_effects`
+in `tests/checker.rs`). The dependency sources in the imported helper's
+signature alone decide the caller-visible guarantees.
 
 ```vero
 pub fn first(xs: Span[Span[u8]]) -> Span[u8] from value xs[*] {

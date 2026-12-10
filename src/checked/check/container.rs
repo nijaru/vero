@@ -34,7 +34,7 @@ impl Checker<'_> {
         inputs: Vec<(&str, ParamIntent, Type)>,
         return_ty: Type,
         result_header_err: Option<Type>,
-        from_params: Vec<usize>,
+        from_sources: Vec<DependencySource>,
         op: BuiltinOp,
     ) {
         let impl_generic_count = usize::from(matches!(
@@ -62,7 +62,7 @@ impl Checker<'_> {
             inputs,
             return_ty,
             result_header_err,
-            from_params,
+            from_sources,
             op,
         );
     }
@@ -77,7 +77,7 @@ impl Checker<'_> {
         inputs: Vec<(&str, ParamIntent, Type)>,
         return_ty: Type,
         result_header_err: Option<Type>,
-        from_params: Vec<usize>,
+        from_sources: Vec<DependencySource>,
         op: BuiltinOp,
     ) -> FnId {
         let span = builtin_span();
@@ -163,7 +163,7 @@ impl Checker<'_> {
             accessor: None,
             return_ty,
             result_header_err,
-            from_params,
+            from_sources,
             body: CheckedBlock {
                 span,
                 statements: vec![],
