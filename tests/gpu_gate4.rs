@@ -497,3 +497,126 @@ fn main() -> ! gpu.Error {
         ok(f.cli(&["run"]));
     }
 }
+
+#[test]
+fn ticket_carriers_and_same_site_retirement_are_discriminating() {
+    // Packet 1A D2/D3 retirement transitions with supported carriers.
+    // A live ticket protects its host buffer no matter which supported
+    // carrier holds it (local, tuple element, view-struct field, array
+    // element); waiting through the carrier releases protection. A
+    // same-site overwrite orphans the earlier job: waiting the latest
+    // ticket releases only its buffer. Loop-carried tickets are confined
+    // to their admission scope; per-iteration admit+wait runs.
+    fn gpu_main(body: &str, extra: &str) -> String {
+        format!(
+            "import std.gpu\nimport .kernels.{{width, height}}\n\nconst cells: int = width * height\n{extra}\nfn main() -> ! gpu.Error {{\n    let device = gpu.open()?\n    var output = device.allocate_zeroed[f32](cells)?\n    var host: Array[f32, cells] = [0.0; cells]\n    var host2: Array[f32, cells] = [0.0; cells]\n{body}}}\n"
+        )
+    }
+    const VIEW: &str = "\nview struct Holder2 {\n    ticket: gpu.Completion[void],\n}\n";
+    const OWNING: &str = "\nstruct OwnHolder {\n    ticket: gpu.Completion[void],\n}\n";
+
+    let cases: Vec<(String, bool, &str, &str)> = vec![
+        // (main, valid, reject site, needle)
+        (
+            gpu_main(
+                "    var downloaded = device.download_async(output.span(), mut host)?\n    var pair = (downloaded, 0)\n    host[0] = 1.0\n",
+                "",
+            ),
+            false,
+            "host[0] = 1.0",
+            "GPU loan protected through completion",
+        ),
+        (
+            gpu_main(
+                "    var downloaded = device.download_async(output.span(), mut host)?\n    var pair = (downloaded, 0)\n    pair.0.wait()?\n    host[0] = 1.0\n",
+                "",
+            ),
+            true,
+            "",
+            "",
+        ),
+        (
+            gpu_main(
+                "    var downloaded = device.download_async(output.span(), mut host)?\n    var holder = Holder2 { ticket: downloaded }\n    host[0] = 1.0\n",
+                VIEW,
+            ),
+            false,
+            "host[0] = 1.0",
+            "GPU loan protected through completion",
+        ),
+        (
+            gpu_main(
+                "    var downloaded = device.download_async(output.span(), mut host)?\n    var holder = Holder2 { ticket: downloaded }\n    holder.ticket.wait()?\n    host[0] = 1.0\n",
+                VIEW,
+            ),
+            true,
+            "",
+            "",
+        ),
+        (
+            gpu_main(
+                "    var downloaded = device.download_async(output.span(), mut host)?\n    var box: Array[gpu.Completion[void], 1] = [downloaded]\n    host[0] = 1.0\n",
+                "",
+            ),
+            false,
+            "host[0] = 1.0",
+            "GPU loan protected through completion",
+        ),
+        (
+            gpu_main(
+                "    var downloaded = device.download_async(output.span(), mut host)?\n    var holder = OwnHolder { ticket: downloaded }\n    holder.ticket.wait()?\n    host[0] = 1.0\n",
+                OWNING,
+            ),
+            false,
+            "ticket: gpu.Completion[void],",
+            "owning struct cannot store a dependent view",
+        ),
+        (
+            gpu_main(
+                "    var ticket = device.download_async(output.span(), mut host)?\n    ticket = device.download_async(output.span(), mut host2)?\n    ticket.wait()?\n    host[0] = 1.0\n",
+                "",
+            ),
+            false,
+            "host[0] = 1.0",
+            "GPU loan protected through completion",
+        ),
+        (
+            gpu_main(
+                "    var ticket = device.download_async(output.span(), mut host)?\n    ticket = device.download_async(output.span(), mut host2)?\n    ticket.wait()?\n    host2[0] = 1.0\n",
+                "",
+            ),
+            true,
+            "",
+            "",
+        ),
+        (
+            gpu_main(
+                "    var i = 0\n    while i < 2 {\n        let t = device.download_async(output.span(), mut host)?\n        t.wait()?\n        i += 1\n    }\n    host[0] = 1.0\n",
+                "",
+            ),
+            true,
+            "",
+            "",
+        ),
+        (
+            gpu_main(
+                "    var ticket = device.download_async(output.span(), mut host)?\n    var i = 0\n    while i < 2 {\n        ticket.wait()?\n        ticket = device.download_async(output.span(), mut host2)?\n        i += 1\n    }\n    ticket.wait()?\n    host[0] = 1.0\n",
+                "",
+            ),
+            false,
+            "while i < 2",
+            "cannot outlive its lexical admission scope",
+        ),
+    ];
+    for (main, valid, site, needle) in cases {
+        let fixture = Fixture::new(&main, KERNELS);
+        if valid {
+            ok(fixture.cli(&["check"]));
+            if gpu_required() {
+                ok(fixture.cli(&["run"]));
+            }
+        } else {
+            fixture.reject("main.vro", site, needle);
+        }
+    }
+}

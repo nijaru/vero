@@ -710,3 +710,53 @@ fn main() {
     success(vero(dir, &["check", "main.vro"]));
     success(vero(dir, &["run", "main.vro"]));
 }
+
+#[test]
+fn defer_reads_are_checked_per_exit_edge_against_partial_moves() {
+    // Packet 1A control E: a defer body is validated against moved state on
+    // every exit edge, including the typed-failure edge. Reading a field
+    // moved before `fail` rejects at the defer; reading an unmoved field or
+    // restoring the field before exit accepts and runs.
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let dir = dir.path();
+    let prefix = "struct Token { v: int }\nstruct Pair { a: Token, b: int }\n";
+    let tail = r#"
+fn main() {
+    match f() {
+        Ok(_) => assert(false),
+        Err(code) => assert(code == 7),
+    }
+}
+"#;
+    let bad = format!(
+        "{prefix}fn f() -> ! int {{\n    var p = Pair {{ a: Token {{ v: 1 }}, b: 2 }}\n    defer {{ assert(p.a.v == 1) }}\n    let t = take p.a\n    let _ = t\n    fail 7\n}}{tail}"
+    );
+    fs::write(dir.join("main.vro"), &bad).unwrap();
+    let result = vero(dir, &["check", "--message-format", "json", "main.vro"]);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    let diag: Value = serde_json::from_str(stderr.lines().next().unwrap()).unwrap();
+    assert_eq!(diag["code"], "V1001", "{stderr}");
+    assert!(
+        diag["message"]
+            .as_str()
+            .unwrap()
+            .contains("use of moved or partially moved"),
+        "{stderr}"
+    );
+    assert_eq!(diag["primary"]["line"], 5, "{stderr}");
+    assert_eq!(diag["related"][0]["line"], 6, "{stderr}");
+
+    for good in [
+        format!(
+            "{prefix}fn f() -> ! int {{\n    var p = Pair {{ a: Token {{ v: 1 }}, b: 2 }}\n    defer {{ assert(p.b == 2) }}\n    let t = take p.a\n    let _ = t\n    fail 7\n}}{tail}"
+        ),
+        format!(
+            "{prefix}fn f() -> ! int {{\n    var p = Pair {{ a: Token {{ v: 1 }}, b: 2 }}\n    defer {{ assert(p.a.v == 1) }}\n    let t = take p.a\n    p.a = t\n    fail 7\n}}{tail}"
+        ),
+    ] {
+        fs::write(dir.join("main.vro"), &good).unwrap();
+        success(vero(dir, &["check", "main.vro"]));
+        success(vero(dir, &["run", "main.vro"]));
+    }
+}
