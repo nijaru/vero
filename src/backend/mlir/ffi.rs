@@ -408,6 +408,12 @@ impl<'p> Function<'_, 'p> {
             RawOp::Cast => ptr,
             RawOp::SpanAddress => self.extract(&ptr, 0, "!llvm.ptr"),
             RawOp::Read => self.load(&ptr, &self.ty(ty)),
+            RawOp::ReadVolatile => self.load_volatile(&ptr, &self.ty(ty)),
+            RawOp::WriteVolatile => {
+                let value = self.expr(&args[1].value)?;
+                self.store_volatile(&ptr, &value);
+                self.unit()
+            }
             RawOp::WriteInit | RawOp::WriteReplace => {
                 let value = self.expr(&args[1].value)?;
                 let old = if *op == RawOp::WriteReplace {

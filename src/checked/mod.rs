@@ -1148,6 +1148,8 @@ pub enum RawOp {
     Cast,
     SpanAddress,
     Read,
+    ReadVolatile,
+    WriteVolatile,
     WriteInit,
     WriteReplace,
     Offset(Type),

@@ -750,6 +750,20 @@ impl<'m, 'p> Function<'m, 'p> {
         )
     }
 
+    fn load_volatile(&mut self, ptr: &Value, ir: &str) -> Value {
+        self.value(
+            ir,
+            format_args!("llvm.load volatile {} : !llvm.ptr -> {ir}", ptr.name),
+        )
+    }
+
+    fn store_volatile(&mut self, ptr: &Value, value: &Value) {
+        self.emit(format_args!(
+            "llvm.store volatile {}, {} : {}, !llvm.ptr",
+            value.name, ptr.name, value.ir
+        ));
+    }
+
     fn spill(&mut self, value: &Value) -> Value {
         let ptr = self.slot(&value.ir);
         self.store(&ptr, value);

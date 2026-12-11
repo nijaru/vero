@@ -159,7 +159,7 @@ unsafe extern "C" fn __vero_fs_read_dir(
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_fs_sync_dir(p: *const u8, n: usize) -> i32 {
     status((|| {
-        let path = path(bytes(p, n))?;
+        let path = path(unsafe { bytes(p, n) })?;
         let directory = retry(|| fs::File::open(path)).map_err(|_| Error::Open)?;
         if !retry(|| directory.metadata())
             .map_err(|_| Error::Read)?

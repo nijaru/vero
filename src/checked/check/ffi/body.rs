@@ -301,7 +301,7 @@ impl Body<'_, '_> {
                     )
                 }
                 "read" | "read_copy" | "offset" | "read_move" | "write" | "write_init"
-                | "write_replace" => {
+                | "write_replace" | "read_volatile" | "write_volatile" => {
                     self.require_unsafe(span, name)?;
                     if **elem == Type::CVoid {
                         return Err(invalid(
@@ -326,6 +326,28 @@ impl Body<'_, '_> {
                                 return Err(invalid(span, "raw read_copy requires a Copy pointee"));
                             }
                             (*elem.clone(), RawOp::Read, None)
+                        }
+                        "read_volatile" => {
+                            if !self.is_copy(elem) {
+                                return Err(invalid(
+                                    span,
+                                    "raw read_volatile requires a Copy pointee",
+                                ));
+                            }
+                            (*elem.clone(), RawOp::ReadVolatile, None)
+                        }
+                        "write_volatile" if *m => {
+                            if !self.is_copy(elem) {
+                                return Err(invalid(
+                                    span,
+                                    "raw write_volatile requires a Copy pointee",
+                                ));
+                            }
+                            (
+                                Type::Void,
+                                RawOp::WriteVolatile,
+                                Some((ParamIntent::Read, *elem.clone())),
+                            )
                         }
                         "read_move" if *m => (*elem.clone(), RawOp::Read, None),
                         "write" | "write_init" if *m => (

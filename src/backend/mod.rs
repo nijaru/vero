@@ -330,12 +330,10 @@ fn compile_with_ffi(
     library: bool,
 ) -> Result<PathBuf, String> {
     let tools = &runtime.tools;
-    let runtime_ir = runtime.directory.path().join("vero_runtime.ll");
     let runtime_archive = runtime.directory.path().join("libvero_runtime.a");
     let source = directory.join("program.mlir");
     let lowered = directory.join("program.lowered.mlir");
     let translated = directory.join("program.ll");
-    let linked = directory.join("program.bc");
     let optimized = directory.join("program.opt.bc");
     let executable = directory.join("program");
     write(&source, mlir)?;
@@ -413,20 +411,15 @@ fn compile_with_ffi(
         )?;
         return Ok(archive);
     }
-    execute(
-        tools
-            .command("llvm-link")
-            .arg(&translated)
-            .arg(&runtime_ir)
-            .arg("-o")
-            .arg(&linked),
-        "LLVM runtime linker",
-    )?;
+    // Optimize only the program module. The runtime joins at the final
+    // link from its per-function-section archive, so the linker's
+    // garbage collection can drop hosted runtime sections the program
+    // never references (merging runtime IR here would bake them in).
     execute(
         tools
             .command("opt")
             .arg("-O2")
-            .arg(&linked)
+            .arg(&translated)
             .arg("-o")
             .arg(&optimized),
         "LLVM optimizer",
@@ -442,11 +435,22 @@ fn compile_with_ffi(
             .arg(&runtime_archive)
             .args(runtime.native_libraries.split_ascii_whitespace())
             .args(libraries.iter().map(|name| format!("-l{name}")))
+            // Discard unreferenced runtime sections so compute/FFI-only
+            // programs do not pull in hosted runtime objects they never use.
+            .args(link_gc_args(&runtime.triple))
             .arg("-o")
             .arg(&executable),
         "native linker",
     )?;
     Ok(executable)
+}
+
+fn link_gc_args(triple: &str) -> Vec<&'static str> {
+    if triple.contains("apple") {
+        vec!["-Wl,-dead_strip"]
+    } else {
+        vec!["-Wl,--gc-sections"]
+    }
 }
 
 fn llvm_header<'a>(source: &'a str, key: &str) -> Result<&'a str, String> {

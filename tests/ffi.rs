@@ -589,3 +589,152 @@ test "roundtrip" {
     ok(vero(root, &["test"]).env("LIBRARY_PATH", root));
     ok(vero(root, &["build", "-o", "libvero_ffi_test.a"]).env("LIBRARY_PATH", root));
 }
+
+const VOLATILE_PROGRAM: &str = r#"
+import std.mem.MutPtr
+
+fn main() {
+    var buf: Array[u32, 2] = [7, 0]
+    var cells = buf.span_mut()
+    let ptr = cells.as_mut_ptr()
+    unsafe {
+        ptr.write_volatile(0xA5A5)
+        ptr.write_volatile(0x1234)
+        let v = ptr.read_volatile()
+        assert(v == 0x1234)
+        let second = ptr.offset(1)
+        second.write_volatile(9)
+        assert(second.read_volatile() == 9)
+        assert(ptr.read_volatile() == 0x1234)
+    }
+    assert(cells[0] == 0x1234 and cells[1] == 9)
+}
+"#;
+
+#[test]
+fn volatile_access_runs_natively() {
+    let dir = temp();
+    write(dir.path(), "volatile.vro", VOLATILE_PROGRAM);
+    ok(&mut vero(dir.path(), &["run", "volatile.vro"]));
+}
+
+#[test]
+fn volatile_access_emits_volatile_ir_in_order() {
+    let dir = temp();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'volatile_ir'\nentry = 'src'\n",
+    )
+    .unwrap();
+    write(root, "src/main.vro", VOLATILE_PROGRAM);
+    let manifest = root.join("vero.toml");
+    let graph = vero::pkg::load(
+        root,
+        None,
+        Some(&manifest),
+        vero::pkg::Target::host(),
+        vero::pkg::Mode::Compile,
+    )
+    .unwrap();
+    let mut sources = vero::diag::SourceMap::default();
+    let hir = vero::hir::build(&graph, &mut sources).unwrap();
+    let checked = vero::checked::check_package(&hir, &graph).unwrap();
+    let mlir = vero::backend::emit_mlir(&checked, &sources).unwrap();
+    assert!(
+        mlir.contains("llvm.store volatile"),
+        "missing volatile store:\n{mlir}"
+    );
+    assert!(
+        mlir.contains("llvm.load volatile"),
+        "missing volatile load:\n{mlir}"
+    );
+    let stores: Vec<usize> = mlir
+        .match_indices("llvm.store volatile")
+        .map(|(index, _)| index)
+        .collect();
+    assert!(
+        stores.len() >= 3,
+        "back-to-back volatile stores elided: {stores:?}"
+    );
+    assert!(
+        stores.windows(2).all(|pair| pair[0] < pair[1]),
+        "volatile store order changed"
+    );
+}
+
+#[test]
+fn volatile_access_requires_unsafe_copy_and_mutable_pointer() {
+    for (source, message) in [
+        (
+            "import std.ffi.Ptr\nfn f(p: Ptr[u8]) -> u8 { p.read_volatile() }\nfn main() { assert(true) }\n",
+            "requires an unsafe context",
+        ),
+        (
+            "import std.ffi.MutPtr\nstruct Pair { a: int, b: List[int] }\nfn f(p: MutPtr[Pair]) -> Pair { unsafe { p.read_volatile() } }\nfn main() { assert(true) }\n",
+            "requires a Copy pointee",
+        ),
+        (
+            "import std.ffi.MutPtr\nstruct Pair { a: int, b: List[int] }\nfn f(p: MutPtr[Pair]) { unsafe { p.write_volatile(Pair { a: 1, b: List.new() }) } }\nfn main() { assert(true) }\n",
+            "requires a Copy pointee",
+        ),
+        (
+            "import std.ffi.Ptr\nfn f(p: Ptr[u8]) { unsafe { p.write_volatile(1) } }\nfn main() { assert(true) }\n",
+            "requires MutPtr",
+        ),
+    ] {
+        rejects(source, message);
+    }
+}
+
+#[test]
+fn compute_only_binary_does_not_pull_hosted_runtime_symbols() {
+    fn symbols(binary: &Path) -> String {
+        let out = Command::new("nm")
+            .arg(binary)
+            .output()
+            .expect("nm available");
+        assert!(out.status.success(), "nm failed on {binary:?}");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+    let dir = temp();
+    write(dir.path(), "compute.vro", "fn main() -> i64 { 40 + 2 }\n");
+    ok(&mut vero(
+        dir.path(),
+        &["build", "compute.vro", "-o", "compute"],
+    ));
+    let compute = symbols(&dir.path().join("compute"));
+    for hosted in [
+        "__vero_fs_write",
+        "__vero_command_output",
+        "__vero_dir_entries_open",
+    ] {
+        assert!(
+            !compute.contains(hosted),
+            "compute-only binary pulled {hosted}"
+        );
+    }
+
+    let dir = temp();
+    write(
+        dir.path(),
+        "hosted.vro",
+        r#"
+import std.fs
+import std.io.IoError
+
+fn main() -> ! IoError {
+    fs.write("out.txt", "x")?
+}
+"#,
+    );
+    ok(&mut vero(
+        dir.path(),
+        &["build", "hosted.vro", "-o", "hosted"],
+    ));
+    let hosted = symbols(&dir.path().join("hosted"));
+    assert!(
+        hosted.contains("__vero_fs_write"),
+        "fs program missing hosted symbol"
+    );
+}
