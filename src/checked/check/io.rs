@@ -310,17 +310,7 @@ impl Checker<'_> {
         );
         self.check_io_body(
             &mut each,
-            r#"
-            fn body() {
-                loop {
-                    let Some(line) = self.next_line()? else { return }
-                    match visit(line) {
-                        .Stop => return,
-                        .More => (),
-                    }
-                }
-            }
-        "#,
+            include_str!("../../../stdlib/file_lines_each.vro"),
         );
         let each_id = self.push_io_function(each);
         self.io_impl(FileLines, stream, vec![], each_id);
@@ -337,24 +327,7 @@ impl Checker<'_> {
         // Use the ordinary span view and trait dispatch, checked once against W's bound.
         self.check_io_body(
             &mut all,
-            r#"
-            fn body() {
-                var accepted = 0
-                while accepted < bytes.len() {
-                    let remaining = bytes.slice(accepted..)
-                    let (count, outcome) = w.write_some(remaining)
-                    assert(count >= 0 and count <= remaining.len())
-                    accepted += count
-                    match take outcome {
-                        Err(err) => fail (.Write(err), accepted),
-                        Ok(()) => {
-                            if count == 0 { fail (.NoProgress, accepted) }
-                        },
-                    }
-                }
-                accepted
-            }
-        "#,
+            include_str!("../../../stdlib/write_all_progress.vro"),
         );
         self.checked.builtins.write_all_progress = self.push_io_function(all);
     }

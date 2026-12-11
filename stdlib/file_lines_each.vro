@@ -1,0 +1,13 @@
+# Checked stdlib helper inked by the compiler's io registration
+# (`src/checked/check/io.rs`); not a standalone module. The `FileLines`
+# cursor type and its `next_line` primitive live with the registration;
+# this file is only the `EachStream` visit loop, checked once.
+fn body() {
+    loop {
+        let Some(line) = self.next_line()? else { return }
+        match visit(line) {
+            .Stop => return,
+            .More => (),
+        }
+    }
+}
