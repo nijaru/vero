@@ -72,7 +72,7 @@ impl Client {
         assert_eq!(capabilities["capabilities"]["positionEncoding"], "utf-16");
         assert_eq!(
             capabilities["capabilities"]["textDocumentSync"]["change"],
-            1
+            2
         );
         client.notify("initialized", json!({}));
         client
@@ -141,6 +141,28 @@ impl Client {
 
     pub fn change(&mut self, uri: &str, version: u64, text: &str) {
         self.notify("textDocument/didChange", json!({"textDocument": {"uri": uri, "version": version}, "contentChanges": [{"text": text}]}));
+    }
+
+    /// Incremental `didChange`: each entry is
+    /// `(start_line, start_character, end_line, end_character, text)` with
+    /// UTF-16 positions, applied sequentially by the server.
+    #[allow(dead_code)] // Used by incremental_lsp; other suites share this client.
+    pub fn change_ranges(
+        &mut self,
+        uri: &str,
+        version: u64,
+        changes: &[(usize, usize, usize, usize, &str)],
+    ) {
+        let content: Vec<Value> = changes
+            .iter()
+            .map(|(sl, sc, el, ec, text)| {
+                json!({"range": {"start": {"line": sl, "character": sc}, "end": {"line": el, "character": ec}}, "text": text})
+            })
+            .collect();
+        self.notify(
+            "textDocument/didChange",
+            json!({"textDocument": {"uri": uri, "version": version}, "contentChanges": content}),
+        );
     }
 
     pub fn close(&mut self, uri: &str) {

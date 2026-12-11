@@ -41,7 +41,7 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<u8> 
                     server.state = State::Running;
                     Ok(json!({"capabilities": {
                         "positionEncoding": "utf-16",
-                        "textDocumentSync": {"openClose": true, "change": 1, "save": {"includeText": true}},
+                        "textDocumentSync": {"openClose": true, "change": 2, "save": {"includeText": true}},
                         "hoverProvider": true, "definitionProvider": true,
                         "documentSymbolProvider": true, "documentFormattingProvider": true
                     }, "serverInfo": {"name": "vero", "version": env!("CARGO_PKG_VERSION")}}))
@@ -131,6 +131,9 @@ enum State {
 struct Document {
     uri: String,
     version: Option<i64>,
+    /// Last-known editor text, updated by open/change/save so range edits
+    /// can be applied without rereading the file from disk.
+    text: String,
 }
 
 struct Analysis {
@@ -241,15 +244,16 @@ impl Server {
                     Document {
                         uri: uri.into(),
                         version,
+                        text: text.to_owned(),
                     },
                 );
                 self.overlays.insert(path.clone(), text.into());
             }
             "textDocument/didChange" => {
-                let Some(document) = self.documents.get_mut(&path) else {
+                let Some(mut text) = self.documents.get(&path).map(|d| d.text.clone()) else {
                     return Ok(());
                 };
-                if document
+                if self.documents[&path]
                     .version
                     .zip(version)
                     .is_some_and(|(old, new)| new <= old)
@@ -262,24 +266,58 @@ impl Server {
                 else {
                     return Ok(());
                 };
-                if changes
-                    .iter()
-                    .any(|c| c.get("range").is_some() || !c["text"].is_string())
-                {
-                    return Ok(());
+                // Incremental clients send UTF-16 ranges against the text
+                // produced by the previous change in this notification;
+                // apply them sequentially. A malformed or out-of-bounds
+                // range drops the whole notification, keeping the last
+                // coherent overlay rather than a half-applied splice.
+                for change in changes {
+                    let Some(insert) = change["text"].as_str() else {
+                        return Ok(());
+                    };
+                    match change.get("range") {
+                        None => text = insert.to_owned(),
+                        Some(range) => {
+                            let position = |side: &str| {
+                                let point = &range[side];
+                                Some((
+                                    point["line"].as_u64()? as usize,
+                                    point["character"].as_u64()? as usize,
+                                ))
+                            };
+                            let Some((start_line, start_char)) = position("start") else {
+                                return Ok(());
+                            };
+                            let Some((end_line, end_char)) = position("end") else {
+                                return Ok(());
+                            };
+                            let Some(start) = edit_offset(&text, start_line, start_char) else {
+                                return Ok(());
+                            };
+                            let Some(end) = edit_offset(&text, end_line, end_char) else {
+                                return Ok(());
+                            };
+                            if start > end {
+                                return Ok(());
+                            }
+                            text.replace_range(start..end, insert);
+                        }
+                    }
                 }
-                self.overlays.insert(
-                    path.clone(),
-                    changes.last().unwrap()["text"].as_str().unwrap().into(),
-                );
+                self.overlays.insert(path.clone(), text.clone());
+                let document = self.documents.get_mut(&path).unwrap();
                 document.version = version;
+                document.text = text;
             }
             "textDocument/didSave" => {
-                if !self.documents.contains_key(&path) {
-                    return Ok(());
-                }
                 if let Some(text) = params["text"].as_str() {
+                    let Some(document) = self.documents.get_mut(&path) else {
+                        return Ok(());
+                    };
                     self.overlays.insert(path.clone(), text.into());
+                    document.text = text.to_owned();
+                } else if !self.documents.contains_key(&path) {
+                    return Ok(());
                 }
             }
             "textDocument/didClose" => {
@@ -495,6 +533,32 @@ impl Server {
             span,
         ))
     }
+}
+
+/// Byte offset of a UTF-16 `(line, character)` position in `text`, or
+/// `None` when the position is outside the text or splits a surrogate
+/// pair or a line terminator.
+fn edit_offset(text: &str, line: usize, character: usize) -> Option<usize> {
+    let mut start = 0;
+    let mut rest = text;
+    for _ in 0..line {
+        let newline = rest.find('\n')?;
+        start += newline + 1;
+        rest = &rest[newline + 1..];
+    }
+    let line_text = rest.split('\n').next().unwrap_or(rest);
+    let line_text = line_text.strip_suffix('\r').unwrap_or(line_text);
+    let mut units = 0;
+    for (index, ch) in line_text.char_indices() {
+        if units == character {
+            return Some(start + index);
+        }
+        units += ch.len_utf16();
+        if units > character {
+            return None;
+        }
+    }
+    (units == character).then_some(start + line_text.len())
 }
 
 fn diagnostics(uri: &str, version: Option<i64>, items: &[Value]) -> Value {

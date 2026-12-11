@@ -765,3 +765,38 @@ fn lsp_resolves_unsaved_cross_module_and_new_file_overlays() {
     assert!(!new_file.exists());
     client.finish();
 }
+
+#[test]
+fn incremental_range_edits_apply_sequentially_and_invalid_ranges_are_ignored() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let text = "fn main() { assert(true) }\n";
+    let file = write(temp.path(), "main.vro", text);
+    let uri = uri(&file);
+    let mut client = Client::launch(temp.path());
+    client.open(&uri, text);
+    assert_eq!(client.diagnostics(&uri)["diagnostics"], json!([]));
+
+    // One notification, two sequential range edits against `true` at
+    // UTF-16 columns 19..23: the second range addresses the text the
+    // first edit produced.
+    client.change_ranges(&uri, 2, &[(0, 19, 0, 23, "false")]);
+    assert_eq!(client.diagnostics(&uri)["diagnostics"], json!([]));
+    client.change_ranges(&uri, 3, &[(0, 24, 0, 24, " "), (0, 19, 0, 24, "true")]);
+    assert_eq!(client.diagnostics(&uri)["diagnostics"], json!([]));
+
+    // An out-of-bounds range drops the whole notification (no publish,
+    // no version bump); a hover round-trip is the barrier proving the
+    // server processed it without disturbing the coherent overlay.
+    client.change_ranges(&uri, 4, &[(0, 999, 0, 1000, "x")]);
+    let _ = client.request("textDocument/hover", at(&uri, 0, 4));
+
+    // The next valid edit still applies against the pre-invalid text:
+    // replacing `true` with `1` is a type error the checker must report.
+    client.change_ranges(&uri, 5, &[(0, 19, 0, 23, "1")]);
+    let report = client.diagnostics(&uri);
+    let diagnostics = report["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics.len(), 1, "{report}");
+    assert_eq!(report["version"], 5, "{report}");
+    client.close(&uri);
+    client.finish();
+}
