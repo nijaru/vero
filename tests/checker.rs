@@ -2309,3 +2309,51 @@ fn packet1d_audit_regressions() {
         failures.join("\n")
     );
 }
+
+#[test]
+fn overload_resolution_is_stable_across_modules() {
+    // W2-3 control: same-name operations in different modules must not
+    // silently retarget a resolved call when another candidate appears.
+    // Methods live in per-type namespaces, qualified free functions stay
+    // distinct under aliases, and an unqualified duplicate binding
+    // rejects instead of picking a winner by import order.
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(
+        tmp.path(),
+        "vero.toml",
+        "[package]\nname = \"pkt\"\nroot = \"src\"\nentry = \"src\"\n",
+    );
+    put(
+        tmp.path(),
+        "src/alpha/lib.vro",
+        "pub struct A { pub v: int }\nimpl A { pub fn label(self) -> int { self.v } }\npub fn pick() -> int { 1 }\n",
+    );
+    put(
+        tmp.path(),
+        "src/beta/lib.vro",
+        "pub struct B { pub v: int }\nimpl B { pub fn label(self) -> int { self.v * 10 } }\npub fn pick() -> Str { \"b\" }\n",
+    );
+    let accept = "import .alpha.{A, pick as pick_int}\nimport .beta.{B, pick as pick_str}\nfn main() { let a = A { v: 3 }\n    let b = B { v: 4 }\n    assert(a.label() == 3 and b.label() == 40 and pick_int() == 1 and pick_str() == \"b\") }\n";
+    put(tmp.path(), "src/main.vro", accept);
+    success(vero(tmp.path(), "check", &[]));
+    success(vero(tmp.path(), "run", &[]));
+
+    // Reversing import order changes nothing.
+    let swapped = "import .beta.{B, pick as pick_str}\nimport .alpha.{A, pick as pick_int}\nfn main() { let a = A { v: 3 }\n    let b = B { v: 4 }\n    assert(a.label() == 3 and b.label() == 40 and pick_int() == 1 and pick_str() == \"b\") }\n";
+    put(tmp.path(), "src/main.vro", swapped);
+    success(vero(tmp.path(), "run", &[]));
+
+    // An unqualified duplicate is a loud duplicate-binding rejection,
+    // never a silent retarget to the most recently imported candidate.
+    put(
+        tmp.path(),
+        "src/main.vro",
+        "import .alpha.pick\nimport .beta.pick\nfn main() { assert(pick() == 1) }\n",
+    );
+    let out = vero(tmp.path(), "check", &[]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && stderr.contains("duplicate import binding"),
+        "duplicate unqualified pick must reject: {stderr}"
+    );
+}
