@@ -1143,7 +1143,9 @@ fn remove_file(path: Str) -> void ! IoError
 fn remove_dir(path: Str) -> void ! IoError
 fn rename(from: Str, to: Str) -> void ! IoError
 fn entries(path: Str) -> DirEntries ! IoError
+fn entries_bytes(path: Str) -> RawDirEntries ! IoError
 fn read_dir(path: Str, max_entries: int = 65536) -> List[Text] ! IoError
+fn sync_dir(path: Str) -> void ! IoError
 fn file_size(path: Str) -> int ! IoError
 ```
 
@@ -1208,6 +1210,24 @@ Dropping the cursor closes the directory.
 
 `read_dir` collects owned names. The limit counts entries, not bytes.
 A negative limit returns `IoError.Argument` before opening the directory.
+
+`sync_dir` opens the directory and makes a blocking POSIX `fsync` request
+for the directory itself, asking the host to persist directory entries
+created, renamed, or removed in it. Syncing a file with `File.sync_all`
+does not do this step, and `sync_dir` does not sync file data. Empty paths
+and paths containing NUL return `IoError.InvalidPath`; a missing or
+unopenable directory returns `IoError.Open`; a path that is not a
+directory returns `IoError.Read`; a host refusal to sync returns
+`IoError.Sync`. On macOS this requests `fsync`, not `F_FULLFSYNC`. The
+filesystem and device determine what survives power loss; this is not a
+crash-durability guarantee by itself.
+
+`entries_bytes` opens an affine `RawDirEntries` cursor implementing
+`EachStream[Span[u8], IoError]`. Each visit lends the name's raw OS bytes
+without UTF-8 validation, so non-UTF-8 names that `entries` rejects with
+`IoError.InvalidUtf8` still visit. Each name is valid only during its
+visit; copy it (for example with `List.from(name)`) to keep it. Iteration
+order, stop/resume, and drop behavior otherwise match `entries`.
 Exactly `max_entries` entries are allowed, so zero succeeds only for an
 empty directory. One more entry returns `IoError.TooLarge`. A non-UTF-8
 name within the limit returns `IoError.InvalidUtf8`. On failure, the

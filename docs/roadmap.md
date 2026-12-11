@@ -155,8 +155,9 @@ or preserve inode identity on repair. LF is a framing rule, not a storage
 barrier. The journal's `append-sync` command acknowledges a record only after
 `File.sync_all` and `close` succeed. A missing acknowledgement does not mean
 the append failed to write. The [file tests](../tests/io.rs) distinguish sync
-from flush on a pipe. Neither directory sync nor recovery after power loss
-has been qualified.
+from flush on a pipe. `fs.sync_dir` (`715a05e` follow-up: directory `fsync` with typed
+errors) and the raw `entries_bytes` cursor for non-UTF-8 names now
+exist; recovery after power loss has still not been qualified.
 
 ### Native tail-call optimization plan
 
