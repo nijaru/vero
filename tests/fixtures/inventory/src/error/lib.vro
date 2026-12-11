@@ -19,5 +19,8 @@ pub enum Failure {
     MissingField(int),
     InvalidName,
     DuplicateName(Text),
+    Truncated,
+    TrailingBytes,
+    NegativeSize,
     TooManyRows,
 }

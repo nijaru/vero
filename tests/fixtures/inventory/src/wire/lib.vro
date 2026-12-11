@@ -1,0 +1,113 @@
+import ..entries.{Entry, MAX_ROWS, check_name, normalize}
+import ..error.Failure
+
+# Binary manifest control for the derive evaluation: the same Entry rows as
+# the JSON manifest, in a fixed length-prefixed layout with no JSON parser.
+#
+#   count      u32le                 (rows, at most MAX_ROWS)
+#   per row:   name_len u16le, name bytes (UTF-8, check_name rules),
+#              size i64le (nonnegative)
+#
+# Decoding is strict: truncation, trailing bytes, an oversize name or row
+# count, a negative size, invalid UTF-8, and duplicate names all refuse.
+
+fn put_u16le(take out: List[u8], value: int) -> List[u8] ! Failure {
+    out.try_push(u8.from(value & 255)) catch (err, _) => fail .Allocation(err)
+    out.try_push(u8.from((value >> 8) & 255)) catch (err, _) => fail .Allocation(err)
+    take out
+}
+
+fn put_u32le(take out: List[u8], value: int) -> List[u8] ! Failure {
+    for shift in [0, 8, 16, 24] {
+        out.try_push(u8.from((value >> shift) & 255)) catch (err, _) => fail .Allocation(err)
+    }
+    take out
+}
+
+fn put_i64le(take out: List[u8], value: int) -> List[u8] ! Failure {
+    for shift in [0, 8, 16, 24, 32, 40, 48, 56] {
+        out.try_push(u8.from((value >> shift) & 255)) catch (err, _) => fail .Allocation(err)
+    }
+    take out
+}
+
+pub fn encode(rows: List[Entry]) -> List[u8] ! Failure {
+    var out = List[u8].new()
+    out = put_u32le(take out, rows.len())?
+    for i in 0..rows.len() {
+        check_name(rows[i].name.str())?
+        if rows[i].size < 0 {
+            fail .NegativeSize
+        }
+        out = put_u16le(take out, rows[i].name.str().len())?
+        for byte in rows[i].name.str().bytes() {
+            out.try_push(byte) catch (err, _) => fail .Allocation(err)
+        }
+        out = put_i64le(take out, rows[i].size)?
+    }
+    take out
+}
+
+fn take_u16le(bytes: Span[u8], pos: int) -> (int, int) ! Failure {
+    if pos + 2 > bytes.len() {
+        fail .Truncated
+    }
+    (int.from(bytes[pos]) + int.from(bytes[pos + 1]) * 256, pos + 2)
+}
+
+fn take_u32le(bytes: Span[u8], pos: int) -> (int, int) ! Failure {
+    if pos + 4 > bytes.len() {
+        fail .Truncated
+    }
+    (
+        int.from(bytes[pos])
+            + int.from(bytes[pos + 1]) * 256
+            + int.from(bytes[pos + 2]) * 65536
+            + int.from(bytes[pos + 3]) * 16777216,
+        pos + 4,
+    )
+}
+
+fn take_i64le(bytes: Span[u8], pos: int) -> (int, int) ! Failure {
+    if pos + 8 > bytes.len() {
+        fail .Truncated
+    }
+    var value: u64 = 0
+    for i in 0..8 {
+        value = value | u64.from(bytes[pos + i]) << u64.from(8 * i)
+    }
+    # Sizes are nonnegative; a value past i64.max is a refused negative.
+    if value > u64.from(9223372036854775807) {
+        fail .NegativeSize
+    }
+    (int.from(value), pos + 8)
+}
+
+pub fn decode(bytes: Span[u8]) -> List[Entry] ! Failure {
+    var pos = 0
+    let (count, next) = take_u32le(bytes, pos)?
+    pos = next
+    if count > MAX_ROWS {
+        fail .TooManyRows
+    }
+    var rows = List[Entry].new()
+    for _ in 0..count {
+        let (name_len, after_len) = take_u16le(bytes, pos)?
+        pos = after_len
+        if pos + name_len > bytes.len() {
+            fail .Truncated
+        }
+        let raw = bytes.slice(pos..pos + name_len)
+        pos += name_len
+        let name = Str.try_from_bytes(raw) catch _ => fail .InvalidName
+        check_name(name)?
+        let (size, after_size) = take_i64le(bytes, pos)?
+        pos = after_size
+        rows.try_push(Entry { name: Text.from(name), size: size }) catch (err, _) => fail .Allocation(err)
+    }
+    if pos != bytes.len() {
+        fail .TrailingBytes
+    }
+    normalize(mut rows)?
+    take rows
+}

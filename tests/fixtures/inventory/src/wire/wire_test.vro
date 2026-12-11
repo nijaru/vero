@@ -1,0 +1,53 @@
+import ..entries.Entry
+import ..error.Failure
+
+test "binary wire roundtrips with the documented layout" -> ! Failure {
+    let rows = List.of(
+        Entry { name: Text.from("a.txt"), size: 3 },
+        Entry { name: Text.from("b"), size: 0 },
+    )
+    var bytes = encode(rows)?
+    # count u32le, then (len u16le, name, size i64le) per row.
+    assert(bytes.len() == 4 + (2 + 5 + 8) + (2 + 1 + 8))
+    assert(bytes[0] == 2 and bytes[4] == 5 and bytes[6] == 97 and bytes[11] == 3)
+    let back = decode(bytes.span())?
+    assert(back.len() == 2)
+    assert(back[0].name.str() == "a.txt" and back[0].size == 3)
+    assert(back[1].name.str() == "b" and back[1].size == 0)
+
+    bytes = encode(List.of(Entry { name: Text.from("big"), size: 1099511627776 }))?
+    assert(bytes[13] == 0 and bytes[14] == 1)
+    let big = decode(bytes.span())?
+    assert(big[0].size == 1099511627776)
+}
+
+test "binary wire refuses truncation trailing and invalid fields" -> ! Failure {
+    let one = List.of(Entry { name: Text.from("a.txt"), size: 3 })
+    var bytes = encode(one)?
+
+    let Err(.Truncated) = decode(bytes.span().slice(..bytes.len() - 1)) else { assert(false); return }
+    let Err(.Truncated) = decode(bytes.span().slice(..2)) else { assert(false); return }
+
+    var trailing = encode(one)?
+    trailing.try_push(0) catch (err, _) => fail .Allocation(err)
+    let Err(.TrailingBytes) = decode(trailing.span()) else { assert(false); return }
+
+    var bad_count = encode(one)?
+    bad_count[0] = 255
+    bad_count[1] = 1
+    let Err(.TooManyRows) = decode(bad_count.span()) else { assert(false); return }
+
+    var bad_utf8 = encode(one)?
+    bad_utf8[6] = 255
+    let Err(.InvalidName) = decode(bad_utf8.span()) else { assert(false); return }
+
+    var negative = encode(one)?
+    negative[negative.len() - 1] = 255
+    let Err(.NegativeSize) = decode(negative.span()) else { assert(false); return }
+
+    let dup = List.of(
+        Entry { name: Text.from("a"), size: 1 },
+        Entry { name: Text.from("a"), size: 2 },
+    )
+    let Err(.DuplicateName(_)) = decode(encode(dup)?.span()) else { assert(false); return }
+}

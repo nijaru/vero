@@ -23,6 +23,8 @@ impl Inventory {
             "src/manifest/lib.vro",
             "src/report/lib.vro",
             "src/report/report_test.vro",
+            "src/wire/lib.vro",
+            "src/wire/wire_test.vro",
         ] {
             let path = app.root().join(file);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -186,7 +188,7 @@ fn report_stops_at_partial_sink_refusal() {
     let app = Inventory::stage();
     let out = app.vero(&["test"]);
     let report = std::str::from_utf8(&out.stdout).unwrap();
-    assert!(report.contains("2 passed, 0 failed"), "{report}");
+    assert!(report.contains("4 passed, 0 failed"), "{report}");
 }
 
 #[test]
