@@ -124,10 +124,14 @@ qualification remains separate.
    object punctuation are mechanical; filename validation, integer syntax and
    duplicate rows are not. A derive still needs a way to compose with those
    checks. Don't choose a format-independent interface from JSON alone.
-   The named next evaluation step is that binary control: an ordinary
-   handwritten length-prefixed codec for the plain inventory case and the
-   invariant-bearing route, compared against the JSON baseline above.
-   No derive implementation starts before that comparison exists.
+   The binary control now exists (`tests/fixtures/inventory/src/wire`):
+   an ordinary handwritten length-prefixed codec (u32le count, u16le name
+   length + bytes, i64le size) for the plain inventory case, with strict
+   refusals matching the JSON manifest's invariants (name rules, row
+   bound, duplicate detection) and byte-exact layout tests. The JSON
+   baseline remains the shipped codec; a derive still does not replace
+   either route until it can generate the invariant-bearing checks these
+   two handwritten codecs perform.
 3. Track bare `std` imports as the source bundle grows. At `3db62f5`,
    qualifying the same call through a bare alias instead of a direct import
    raised median uncached `vero check` time from 9.6 to 15.9 ms on the log
