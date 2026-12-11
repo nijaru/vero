@@ -401,7 +401,14 @@ those routes are available.
   454 MB at `RLIMIT_NOFILE` 524,288). The Gate 3, mutex/channel, net,
   kv-server, and process-stream controls pass under both worker
   configurations, and no scheduler/poll bottleneck was exposed at this
-  scale. Process waits are readiness-driven (`pidfd` poll on Linux,
+  scale.  scale. Cross-language kernels (`tests/bench_compare.py`, same host,
+  checksums cross-verified): naive substring search Vero 1.89 ms vs Rust
+  3.25 ms (memchr library row 0.35 ms, Go `bytes.Index` loop 0.63 ms);
+  JSON validate/parse 200k docs Vero 22.5 ms vs Go `json.Valid` 16.9 ms
+  vs Rust serde_json-to-Value 42.2 ms (note: serde_json builds a DOM,
+  the Vero/Go rows validate); 1M-element sort Vero 76.9 ms vs Go
+  `slices.Sort` 51.9 ms vs Rust `sort_unstable` 9.8 ms — the comparator
+  `sort_by` path is the outlier and the first optimization target. Process waits are readiness-driven (`pidfd` poll on Linux,
   one-shot kqueue `NOTE_EXIT` on macOS) instead of a 10 ms sleep poll;
   deadline and reap semantics are unchanged.
 - The full [streaming processor](specimens/streaming-processor/README.md) passes
