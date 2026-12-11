@@ -467,9 +467,11 @@ fn linux_wait_ready(child: &Child, timeout: Duration) -> bool {
             events: 1, // POLLIN: a pidfd is readable once the process exits.
             revents: 0,
         };
-        let _ = unsafe { poll(&mut pfd, 1, timeout_ms) };
+        let ready = unsafe { poll(&mut pfd, 1, timeout_ms) };
         unsafe { close(fd) };
-        true
+        // A failed poll (e.g. EINTR) is not readiness: report unhandled so
+        // the caller takes the bounded-sleep fallback instead of spinning.
+        ready >= 0
     }
     #[cfg(not(any(
         target_arch = "x86_64",
@@ -533,8 +535,9 @@ fn macos_wait_ready(child: &Child, timeout: Duration) -> bool {
             nsec: i64::from(slice.subsec_nanos()),
         };
         let mut event = Event::default();
-        let _ = unsafe { kevent64(kq, ptr::null(), 0, &mut event, 1, &timespec) };
-        handled = true;
+        // An interrupted wait is not readiness; unhandled selects the
+        // bounded-sleep fallback in the caller.
+        handled = unsafe { kevent64(kq, ptr::null(), 0, &mut event, 1, &timespec) } >= 0;
     }
     unsafe { close(kq) };
     handled
