@@ -136,16 +136,34 @@ struct Document {
 struct Analysis {
     sources: SourceMap,
     checked: Result<CheckedProgram>,
+    /// Module files whose content fed this analysis: the selected module,
+    /// its package siblings, and every module of every package in the
+    /// graph. An edit to any of these files invalidates the analysis;
+    /// files outside the set (e.g. an unrelated package) cannot affect it.
+    files: BTreeSet<PathBuf>,
 }
 
 impl Analysis {
     fn run(graph: Result<PackageGraph>, overlays: &Overlay) -> Self {
         let mut sources = SourceMap::default();
+        let mut files = BTreeSet::new();
+        if let Ok(graph) = &graph {
+            for package in graph.packages.values() {
+                for modules in package.modules.values() {
+                    files.extend(modules.iter().cloned());
+                }
+            }
+            files.extend(graph.selected.iter().cloned());
+        }
         let checked = graph.and_then(|graph| {
             let hir = hir::build_with_overlay(&graph, &mut sources, overlays)?;
             crate::checked::check_package(&hir, &graph)
         });
-        Self { sources, checked }
+        Self {
+            sources,
+            checked,
+            files,
+        }
     }
 }
 
@@ -277,17 +295,40 @@ impl Server {
     }
 
     fn refresh(&mut self, changed: &Path, output: &mut impl Write) -> io::Result<()> {
-        self.analyses.clear();
-        self.targets.clear();
+        // Invalidate only analyses whose dependency set contains the
+        // changed file (or whose target is the file itself). Callers of a
+        // changed dependency module are invalidated with it, so inferred
+        // facts such as `may_suspend` stay current; unrelated targets
+        // keep their cached analysis and are not republished.
+        let stale: BTreeSet<AnalysisKey> = self
+            .analyses
+            .iter()
+            .filter(|(key, analysis)| {
+                analysis.files.contains(changed)
+                    || match key {
+                        AnalysisKey::Module { module, .. } => module == changed,
+                        AnalysisKey::InvalidTarget(path) => path == changed,
+                    }
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in &stale {
+            self.analyses.remove(key);
+        }
+        self.targets.retain(|_, key| !stale.contains(key));
         let paths: Vec<_> = self.documents.keys().cloned().collect();
+        let mut recomputed = BTreeSet::new();
         for path in &paths {
+            if !self.targets.contains_key(path) {
+                recomputed.insert(path.clone());
+            }
             self.analyze(path);
         }
         let mut reports = BTreeMap::<_, Vec<Value>>::new();
-        for path in paths {
-            let doc = &self.documents[&path];
+        for path in &recomputed {
+            let doc = &self.documents[path];
             reports.entry(doc.uri.clone()).or_default();
-            let analysis = self.analysis(&path);
+            let analysis = self.analysis(path);
             if let Err(error) = &analysis.checked {
                 let (uri, diagnostic) = self.diagnostic(error, &analysis.sources, &doc.uri);
                 let entries = reports.entry(uri).or_default();
@@ -296,9 +337,18 @@ impl Server {
                 }
             }
         }
-        let active = reports.keys().cloned().collect();
-        for stale in self.diagnostic_uris.difference(&active) {
-            send(output, diagnostics(stale, None, &[]))?;
+        let affected_uris: BTreeSet<String> = recomputed
+            .iter()
+            .map(|path| self.documents[path].uri.clone())
+            .collect();
+        let mut active: BTreeSet<String> = self
+            .diagnostic_uris
+            .difference(&affected_uris)
+            .cloned()
+            .collect();
+        active.extend(reports.keys().cloned());
+        for stale_uri in self.diagnostic_uris.difference(&active) {
+            send(output, diagnostics(stale_uri, None, &[]))?;
         }
         self.diagnostic_uris = active;
         if let Some(doc) = self.documents.get(changed)

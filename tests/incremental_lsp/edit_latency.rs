@@ -43,13 +43,18 @@ fn session() -> [Duration; 6] {
     let docs = [dep.as_str(), storage.as_str(), server.as_str()];
     // A hover is a barrier on this synchronous server. Preserve the state an
     // editor sees; unchanged documents need not republish an empty report.
-    let hover = |client: &mut Client, line, version: u64, reports: &mut BTreeMap<String, Value>| {
+    let hover = |client: &mut Client,
+                 line,
+                 version: u64,
+                 reports: &mut BTreeMap<String, Value>,
+                 seen: &mut Vec<String>| {
         client.request_observing("textDocument/hover", at(&dep, line, 7), |msg| {
             if msg["method"] == "textDocument/publishDiagnostics" {
                 let p = &msg["params"];
                 let uri = p["uri"].as_str().unwrap();
                 assert!(docs.contains(&uri), "unexpected report: {p}");
                 assert_eq!(p["version"], if uri == dep { version } else { 1 });
+                seen.push(uri.to_owned());
                 reports.insert(uri.to_owned(), p["diagnostics"].clone());
             }
         })
@@ -61,7 +66,13 @@ fn session() -> [Duration; 6] {
     for (i, text) in [base.as_str(), &store, &caller].into_iter().enumerate() {
         client.open(docs[i], text);
     }
-    let result = hover(&mut client, definition_line - 1, 1, &mut reports);
+    let result = hover(
+        &mut client,
+        definition_line - 1,
+        1,
+        &mut reports,
+        &mut Vec::new(),
+    );
     times[0] = start.elapsed();
     assert!(
         result["contents"]["value"]
@@ -78,8 +89,30 @@ fn session() -> [Duration; 6] {
         let version = i as u64 + 2;
         let start = Instant::now();
         client.change(&dep, version, edit);
-        let result = hover(&mut client, definition_line, version, &mut reports);
+        let mut seen = Vec::new();
+        let result = hover(
+            &mut client,
+            definition_line,
+            version,
+            &mut reports,
+            &mut seen,
+        );
         times[i + 1] = start.elapsed();
+        // Target filtering trace: the edited document and its caller are
+        // rechecked and republished; the unrelated storage document is
+        // neither rechecked nor republished.
+        assert!(
+            seen.iter().any(|u| u == &dep),
+            "edited doc not republished: {seen:?}"
+        );
+        assert!(
+            seen.iter().any(|u| u == &server),
+            "caller not invalidated by checksum edit: {seen:?}"
+        );
+        assert!(
+            !seen.iter().any(|u| u == &storage),
+            "unrelated storage republished: {seen:?}"
+        );
         for (uri, report) in &reports {
             if i == 2 && uri == &server {
                 let errors = report.as_array().unwrap();
