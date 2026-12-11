@@ -705,6 +705,10 @@ bytes requires `0 <= offset <= self.len() - W`, checked before accessing
 any bytes. The methods decode big-endian (`be`) or little-endian (`le`)
 independently of host byte order. They support unaligned offsets, take
 constant time, allocate nothing, and return an independent scalar.
+These reads are compiler intrinsics on the builtin `Span[u8]` type, not
+library functions: the constant-time/no-allocation guarantee and the
+trap-before-access bounds rule are part of their lowering, so they stay
+intrinsic rather than moving to pure Vero.
 
 `Text.from(s: Str) -> Text` copies runtime-backed text into an
 independent owner and traps on allocation refusal.
@@ -990,7 +994,11 @@ including any bytes accepted in the failed offer, even if that offer
 was fully accepted. Zero progress on a nonempty successful offer fails
 with `(.NoProgress, accepted_prefix)`.
 No flush or rollback occurs. When retry is supported, resume with
-the unaccepted suffix and the writer's actual state.
+the unaccepted suffix and the writer's actual state. Implementation:
+the loop is ordinary checked Vero (`stdlib/write_all_progress.vro`,
+inked once by the compiler's io registration against the
+`ProgressWrite` bound); its cost is the retry loop itself — one
+`write_some` call per round, no copying, no allocation.
 
 ### Standard streams
 
