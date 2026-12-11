@@ -67,8 +67,9 @@ cross-module soundness gates still pass. Full suites at `8337fd6`
 (1C, W1-2, and the 1A D2/D3/E discriminating controls): 342 passed on
 macOS arm64 and 344 on Linux x86-64, one ignored each.
 
-The modular dependency-effect contract is implemented and qualified
-on macOS arm64. The resolver now translates descriptor-relative indices
+The modular dependency-effect contract (implementation `c0b6791`,
+qualification record `21ed5de`) is implemented and qualified on macOS
+arm64 and in focused Linux x86-64 container suites. The resolver now translates descriptor-relative indices
 through recorded span/split windows (exact constant slices and splits,
 wildcard targets for dynamic offsets, completeness tracking so an
 incomplete target set never strong-updates), and one transfer model
@@ -83,9 +84,22 @@ source terms so public summaries invalidate on effect changes. The
 are regression-covered in
 `sound_targets_and_modular_dependency_effects` (`tests/checker.rs`),
 including the offset/split/nested/dynamic target controls. Full
-macOS suite at this revision: 344 passed, one ignored; focused Linux
+macOS suite at `c0b6791`: 344 passed, one ignored; focused Linux
 x86-64 suites (checker, frontend, generics, stress fixes) pass in the
-LLVM 23 container at the same revision. The prior GPU/defer controls and specialized-representation
+LLVM 23 container at the same revision.
+
+A follow-up audit (`cb4db04`, regression
+`packet1d_audit_regressions`) closed four edges reproduced across real
+module boundaries before editing: broad `from` transfers no longer
+prune the container loan by result-type equality, call-site
+`Array`/`List` to `Span`/`MutSpan` coercions retain their synthesized
+backing loan under `value` sources, temporary `take` descriptors
+wrapped in aggregates and shifted slices preserve writeback targets and
+offsets (including failure-path writebacks), and `dyn` dispatch plus
+`inspect --api` were verified to propagate and render `<=` writebacks
+and `value` selectors. Full macOS suite at `cb4db04`: 345 passed, one
+ignored; focused Linux x86-64 suites pass in the LLVM 23 container
+(checker 22, frontend 15, generics 18, stress fixes 9). The prior GPU/defer controls and specialized-representation
 audit remain revision-specific evidence; CUDA/Vulkan hardware
 qualification remains separate.
 

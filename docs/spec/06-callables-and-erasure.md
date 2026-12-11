@@ -195,4 +195,5 @@ Dispatch accepts `self` and `mut self` with the corresponding access, and
 `take self` through an owned `Box[dyn Trait]`. Static and generic methods
 stay outside the vtable and require a concrete implementing type to call.
 A vtable method cannot otherwise require the concrete `Self` type or its
-layout. Erased calls preserve access modes, ABI, and `from` dependencies.
+layout. Erased calls preserve access modes, ABI, `from` dependencies (including
+`value` selectors), and `<=` writebacks.
