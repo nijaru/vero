@@ -124,6 +124,10 @@ qualification remains separate.
    object punctuation are mechanical; filename validation, integer syntax and
    duplicate rows are not. A derive still needs a way to compose with those
    checks. Don't choose a format-independent interface from JSON alone.
+   The named next evaluation step is that binary control: an ordinary
+   handwritten length-prefixed codec for the plain inventory case and the
+   invariant-bearing route, compared against the JSON baseline above.
+   No derive implementation starts before that comparison exists.
 3. Track bare `std` imports as the source bundle grows. At `3db62f5`,
    qualifying the same call through a bare alias instead of a direct import
    raised median uncached `vero check` time from 9.6 to 15.9 ms on the log
@@ -229,11 +233,18 @@ point and the target execution routes it claims.
    early-exit cancellation before crossed cleanup, and scope drain before
    reuse for Gate 3. Measure scheduler scale on named hosts and workloads.
 5. **GPU and tensor placement.** Lower explicit kernels through MLIR
-   GPU operations and portable tensor programs through a StableHLO-based
-   MLIR route. Qualify address spaces, transfers, strict numeric policy,
-   tiled scratch initialization, workgroup uniformity, and device
-   retirement for Gate 4 on each admitted target. Inspect in-place routes
-   for hidden bufferization copies.
+   GPU operations. Portable tensor programs currently lower through the
+   list-based synchronous-placement route (`src/backend/mlir/compute.rs`):
+   `FromSpan` materializes an owned list, `MapToHost` builds a fresh
+   output list, and `HistogramU8` allocates its counts; there is no
+   `tensor`/`memref`/StableHLO dialect anywhere in the backend, so there
+   are no bufferization copies to hide — the copies that exist are these
+   explicit materializations, inherent to the ownership semantics.
+   Whether a StableHLO-based route is worth adopting remains an open
+   decision (audit at `33466f6`); do not describe it as implemented.
+   Qualify address spaces, transfers, strict numeric policy, tiled
+   scratch initialization, workgroup uniformity, and device retirement
+   for Gate 4 on each admitted target.
 6. **Explicit low-level boundary.** Qualify raw `Ptr` and `MutPtr` operations
    and `extern "C"` calls, callbacks, and layout. Exercise the safe wrapper
    and the corresponding rejection paths for missing access, type, or
