@@ -863,7 +863,32 @@ fn main() {
         line(via_arg, "let local"),
         Some(line(via_arg, "saved = idv(ms[0])")),
     );
-    let via_helper = r#"fn first(mut ms: MutSpan[Span[u8]]) -> Span[u8] from ms { ms[0] }
+    // Packet 1D audit: the broad `from ms` form retains the container loan,
+    // so overwriting the slot itself rejects; the element-copy release
+    // below uses the narrower `from value ms[*]` contract.
+    let via_broad = r#"fn first(mut ms: MutSpan[Span[u8]]) -> Span[u8] from ms { ms[0] }
+fn main() {
+    var outer: Array[Span[u8], 1] = [b""]
+    var ms = outer.span_mut()
+    var saved: Span[u8] = b""
+    {
+        let local: Array[u8, 1] = [1]
+        ms[0] = local.span()
+        saved = first(mut ms)
+        ms[0] = b""
+    }
+    assert(saved[0] == 1)
+}
+"#;
+    reject(
+        "broad helper retains the container loan",
+        via_broad,
+        "V1004",
+        "live loan",
+        line(via_broad, "ms[0] = b\"\""),
+        Some(line(via_broad, "saved = first(mut ms)")),
+    );
+    let via_helper = r#"fn first(mut ms: MutSpan[Span[u8]]) -> Span[u8] from value ms[*] { ms[0] }
 fn main() {
     var outer: Array[Span[u8], 1] = [b""]
     var ms = outer.span_mut()
@@ -986,7 +1011,7 @@ fn main() {
     put(
         tmp.path(),
         "src/helper/lib.vro",
-        "pub fn first(mut ms: MutSpan[Span[u8]]) -> Span[u8] from ms { ms[0] }\n",
+        "pub fn first(mut ms: MutSpan[Span[u8]]) -> Span[u8] from value ms[*] { ms[0] }\n",
     );
     let main = r#"import .helper.first
 fn main() {
@@ -1842,4 +1867,445 @@ fn main() {
     assert!(!err.status.success());
     let diag: Value = serde_json::from_slice(&err.stderr).unwrap();
     assert_eq!(diag["message"], "unresolved callable", "{diag}");
+}
+
+// Temporary probe harness for Packet 1D audit Tasks 1-4. Each case records
+// accept/reject plus the first diagnostic line so unrelated syntax/type
+// errors cannot masquerade as soundness rejections.
+fn probe_single(source: &str) -> (bool, String) {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(tmp.path(), "main.vro", source);
+    let out = vero(tmp.path(), "check", &["main.vro"]);
+    let text = String::from_utf8_lossy(&out.stderr).into_owned();
+    let first = text
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .to_owned();
+    (out.status.success(), first)
+}
+
+fn probe_pkg(dep: &str, main: &str) -> (bool, String) {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(
+        tmp.path(),
+        "vero.toml",
+        "[package]\nname = \"pkt\"\nroot = \"src\"\nentry = \"src\"\n",
+    );
+    put(tmp.path(), "src/helper/lib.vro", dep);
+    put(tmp.path(), "src/main.vro", main);
+    let out = vero(tmp.path(), "check", &["--message-format", "json"]);
+    let text = String::from_utf8_lossy(&out.stderr).into_owned();
+    let first = text
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .to_owned();
+    (out.status.success(), first)
+}
+
+#[test]
+fn packet1d_audit_regressions() {
+    let mut failures: Vec<String> = Vec::new();
+    let report =
+        |name: &str, expect_accept: bool, got: (bool, String), failures: &mut Vec<String>| {
+            // A rejection only counts when it carries the ownership diagnostic,
+            // so syntax/type errors cannot masquerade as soundness rejections.
+            let ok = got.0 == expect_accept
+                && (expect_accept || got.1.contains("V1004") || got.1.contains("V1005"));
+            if !ok {
+                failures.push(format!(
+                    "{name}: expected accept={expect_accept}, diag={}",
+                    got.1
+                ));
+            }
+        };
+    // ---- Task 1: broad from xs must retain container loan ----
+    let dep_packet = "pub view struct Packet {\n    pub data: Array[u8, 8],\n    pub payload: Span[u8],\n}\npub fn borrow_container(xs: Span[Packet]) -> Packet from xs {\n    Packet { data: [0; 8], payload: xs[0].data.span() }\n}\npub fn copy_payload(xs: Span[Packet]) -> Packet from value xs[*] {\n    Packet { data: [0; 8], payload: xs[0].payload }\n}\n";
+    let wrap = |body: &str| {
+        format!(
+            "import .helper.{{Packet, borrow_container, copy_payload}}\nfn main() {{\n{body}\n}}\n"
+        )
+    };
+    report(
+        "T1 packet mutate container",
+        false,
+        probe_pkg(
+            dep_packet,
+            &wrap(
+                "    var arr: Array[Packet, 1] = [Packet { data: [1; 8], payload: b\"\" }]\n    let p = borrow_container(arr.span())\n    arr[0].data[0] = 9\n    assert(p.payload[0] == 0)",
+            ),
+        ),
+        &mut failures,
+    );
+    report(
+        "T1 packet destroy container scope",
+        false,
+        probe_pkg(
+            dep_packet,
+            &wrap(
+                "    var saved: Span[u8] = b\"\"\n    {\n        var arr: Array[Packet, 1] = [Packet { data: [1; 8], payload: b\"\" }]\n        let p = borrow_container(arr.span())\n        saved = p.payload\n    }\n    assert(saved[0] == 0)",
+            ),
+        ),
+        &mut failures,
+    );
+    report(
+        "T1 packet accept value copy kill container",
+        true,
+        probe_pkg(
+            dep_packet,
+            &wrap(
+                "    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var arr: Array[Packet, 1] = [Packet { data: [1; 8], payload: backing.span() }]\n        let p = copy_payload(arr.span())\n        saved = p.payload\n    }\n    assert(saved[0] == 9)",
+            ),
+        ),
+        &mut failures,
+    );
+    let dep_tuple = "pub fn borrow_tuple(xs: Span[(Array[u8, 8], Span[u8])]) -> (Array[u8, 8], Span[u8]) from xs {\n    ([0; 8], xs[0].0.span())\n}\n";
+    let wrap_t = |body: &str| format!("import .helper.borrow_tuple\nfn main() {{\n{body}\n}}\n");
+    report(
+        "T1 tuple mutate container",
+        false,
+        probe_pkg(
+            dep_tuple,
+            &wrap_t(
+                "    var arr: Array[(Array[u8, 8], Span[u8]), 1] = [([1; 8], b\"\")]\n    let t = borrow_tuple(arr.span())\n    arr[0].0[0] = 9\n    assert(t.1[0] == 0)",
+            ),
+        ),
+        &mut failures,
+    );
+    let dep_raw = "pub fn raw_borrow(xs: Span[Span[u8]]) -> Span[u8] from xs {\n    unsafe { Span.from_raw_parts[Span[u8]](xs[0], xs[0].as_ptr(), 1) }\n}\npub fn first_broad(xs: Span[Span[u8]]) -> Span[u8] from xs { xs[0] }\n";
+    let wrap_r = |body: &str| {
+        format!("import .helper.{{raw_borrow, first_broad}}\nfn main() {{\n{body}\n}}\n")
+    };
+    report(
+        "T1 raw mutate outer",
+        false,
+        probe_pkg(
+            dep_raw,
+            &wrap_r(
+                "    var inner: Array[u8, 1] = [9]\n    var outer: Array[Span[u8], 1] = [inner.span()]\n    let v = raw_borrow(outer.span())\n    outer[0] = b\"\"\n    assert(v[0] == 9)",
+            ),
+        ),
+        &mut failures,
+    );
+    report(
+        "T1 raw destroy outer scope",
+        false,
+        probe_pkg(
+            dep_raw,
+            &wrap_r(
+                "    var inner: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var outer: Array[Span[u8], 1] = [inner.span()]\n        saved = raw_borrow(outer.span())\n    }\n    assert(saved[0] == 9)",
+            ),
+        ),
+        &mut failures,
+    );
+    report(
+        "T1 broad first mutate outer",
+        false,
+        probe_pkg(
+            dep_raw,
+            &wrap_r(
+                "    var inner: Array[u8, 1] = [9]\n    var outer: Array[Span[u8], 1] = [inner.span()]\n    let v = first_broad(outer.span())\n    outer[0] = b\"\"\n    assert(v[0] == 9)",
+            ),
+        ),
+        &mut failures,
+    );
+
+    // ---- Task 2: WholeValue vs coercions ----
+    report(
+        "T2 id_span array mutate",
+        false,
+        probe_single(
+            "pub fn id_span(xs: Span[u8]) -> Span[u8] from value xs { xs }\nfn main() {\n    var buf: Array[u8, 4] = [1, 2, 3, 4]\n    let v = id_span(buf)\n    buf[0] = 9\n    assert(v[0] == 1)\n}\n",
+        ),
+        &mut failures,
+    );
+    report(
+        "T2 id_span array escape scope",
+        false,
+        probe_single(
+            "pub fn id_span(xs: Span[u8]) -> Span[u8] from value xs { xs }\nfn main() {\n    var saved: Span[u8] = b\"\"\n    {\n        let buf: Array[u8, 4] = [1, 2, 3, 4]\n        saved = id_span(buf)\n    }\n    assert(saved[0] == 1)\n}\n",
+        ),
+        &mut failures,
+    );
+    report(
+        "T2 id_span list mutate",
+        false,
+        probe_single(
+            "pub fn id_span(xs: Span[u8]) -> Span[u8] from value xs { xs }\nfn main() {\n    var xs = List[u8].new()\n    xs.push(1)\n    xs.push(2)\n    let v = id_span(xs)\n    xs.push(3)\n    assert(v[0] == 1)\n}\n",
+        ),
+        &mut failures,
+    );
+    report(
+        "T2 id_str text mutate",
+        false,
+        probe_single(
+            "pub fn id_str(s: Str) -> Str from value s { s }\nfn main() {\n    var text = Text.from(\"x\")\n    let v = id_str(text)\n    text = Text.from(\"y\")\n    assert(v == \"x\")\n}\n",
+        ),
+        &mut failures,
+    );
+    report(
+        "T2 id_str text escape",
+        false,
+        probe_single(
+            "pub fn id_str(s: Str) -> Str from value s { s }\nfn main() {\n    var saved: Str = \"\"\n    {\n        let text = Text.from(\"x\")\n        saved = id_str(text)\n    }\n    assert(saved == \"x\")\n}\n",
+        ),
+        &mut failures,
+    );
+    report(
+        "T2 id_str builder mutate",
+        false,
+        probe_single(
+            "pub fn id_str(s: Str) -> Str from value s { s }\nfn main() {\n    var b = TextBuilder.new()\n    b.push_str(\"x\")\n    let v = id_str(b)\n    b.push_str(\"y\")\n    assert(v == \"x\")\n}\n",
+        ),
+        &mut failures,
+    );
+    report(
+        "T2 mut array coercion mutate",
+        false,
+        probe_single(
+            "pub fn id_mut(mut dst: MutSpan[u8]) -> MutSpan[u8] from value dst { dst.slice(0..) }\nfn main() {\n    var buf: Array[u8, 4] = [1, 2, 3, 4]\n    var v = id_mut(mut buf)\n    buf[0] = 9\n    assert(v[0] == 1)\n}\n",
+        ),
+        &mut failures,
+    );
+    report(
+        "T2 body form data.span under from value p",
+        false,
+        probe_single(
+            "view struct Packet { pub data: Array[u8, 8], pub payload: Span[u8] }\nfn f(p: Packet) -> Span[u8] from value p { p.data.span() }\nfn main() { assert(true) }\n",
+        ),
+        &mut failures,
+    );
+    let dep_wv = "pub view struct Packet {\n    pub data: Array[u8, 8],\n    pub payload: Span[u8],\n}\npub fn payload_of(p: Packet) -> Span[u8] from value p { p.payload }\n";
+    let wrap_wv =
+        |body: &str| format!("import .helper.{{Packet, payload_of}}\nfn main() {{\n{body}\n}}\n");
+    report(
+        "T2 wholevalue drop pkt keep outer accept",
+        true,
+        probe_pkg(
+            dep_wv,
+            &wrap_wv(
+                "    var outer: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var pkt = Packet { data: [1; 8], payload: outer.span() }\n        saved = payload_of(pkt)\n        drop(take pkt)\n    }\n    assert(saved[0] == 9)",
+            ),
+        ),
+        &mut failures,
+    );
+    report(
+        "T2 wholevalue outer dies reject",
+        false,
+        probe_pkg(
+            dep_wv,
+            &wrap_wv(
+                "    var saved: Span[u8] = b\"\"\n    var pkt: Packet = Packet { data: [1; 8], payload: b\"\" }\n    {\n        let inner: Array[u8, 1] = [9]\n        pkt = Packet { data: [1; 8], payload: inner.span() }\n        saved = payload_of(pkt)\n    }\n    assert(saved[0] == 9)",
+            ),
+        ),
+        &mut failures,
+    );
+    report(
+        "T2 wholevalue independent pkt accept",
+        true,
+        probe_pkg(
+            dep_wv,
+            &wrap_wv(
+                "    var backing: Array[u8, 1] = [9]\n    var pkt = Packet { data: [1; 8], payload: backing.span() }\n    let v = payload_of(pkt)\n    pkt.data[0] = 5\n    assert(v[0] == 9)",
+            ),
+        ),
+        &mut failures,
+    );
+
+    // ---- Task 3: temporary take writebacks ----
+    report(
+        "T3 failure path temp take",
+        false,
+        probe_single(
+            "fn remember_take(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) -> void ! int {\n    dst[0] = src\n    fail 7\n}\nfn main() {\n    var arr: Array[Span[u8], 1] = [b\"\"]\n    {\n        let short: Array[u8, 1] = [7]\n        remember_take(take arr.span_mut(), short.span()) catch _ => {}\n    }\n    assert(arr[0][0] == 7)\n}\n",
+        ),
+        &mut failures,
+    );
+    report(
+        "T3 shifted slice read arr1",
+        false,
+        probe_single(
+            "fn save_take(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() {\n    var arr: Array[Span[u8], 2] = [b\"a\", b\"b\"]\n    {\n        let short: Array[u8, 1] = [7]\n        var ms = arr.span_mut()\n        save_take(take ms.slice(1..), short.span())\n    }\n    assert(arr[1][0] == 7)\n}\n",
+        ),
+        &mut failures,
+    );
+    report(
+        "T3 shifted slice overwrite arr0 still reject",
+        false,
+        probe_single(
+            "fn save_take(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() {\n    var arr: Array[Span[u8], 2] = [b\"a\", b\"b\"]\n    {\n        let short: Array[u8, 1] = [7]\n        var ms = arr.span_mut()\n        save_take(take ms.slice(1..), short.span())\n        arr[0] = b\"z\"\n    }\n    assert(arr[1][0] == 7)\n}\n",
+        ),
+        &mut failures,
+    );
+    report(
+        "T3 shifted slice overwrite arr1 accept",
+        true,
+        probe_single(
+            "fn save_take(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() {\n    var arr: Array[Span[u8], 2] = [b\"a\", b\"b\"]\n    {\n        let short: Array[u8, 1] = [7]\n        var ms = arr.span_mut()\n        save_take(take ms.slice(1..), short.span())\n        arr[1] = b\"z\"\n    }\n    assert(arr[1][0] == 122)\n}\n",
+        ),
+        &mut failures,
+    );
+    report(
+        "T3 holder wrapped slice read arr1",
+        false,
+        probe_single(
+            "view struct Holder { s: MutSpan[Span[u8]] }\nfn save_holder(take h: Holder <= value src, src: Span[u8]) { h.s[0] = src }\nfn main() {\n    var arr: Array[Span[u8], 2] = [b\"a\", b\"b\"]\n    {\n        let short: Array[u8, 1] = [7]\n        var ms = arr.span_mut()\n        save_holder(take Holder { s: ms.slice(1..) }, short.span())\n    }\n    assert(arr[1][0] == 7)\n}\n",
+        ),
+        &mut failures,
+    );
+    report(
+        "T3 swap_take accept longlived",
+        true,
+        probe_single(
+            "fn swap_take(take a: MutSpan[Span[u8]] <= value b[*], take b: MutSpan[Span[u8]] <= value a[*]) { let t = a[0]; a[0] = b[0]; b[0] = t }\nfn main() {\n    var backing: Array[u8, 1] = [5]\n    var a: Array[Span[u8], 1] = [b\"a\"]\n    var b: Array[Span[u8], 1] = [backing.span()]\n    swap_take(take a.span_mut(), take b.span_mut())\n    assert(a[0][0] == 5)\n}\n",
+        ),
+        &mut failures,
+    );
+    report(
+        "T3 save_take alias arr0 reject",
+        false,
+        probe_single(
+            "fn save_take(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() {\n    var arr: Array[Span[u8], 1] = [b\"a\"]\n    save_take(take arr.span_mut(), arr[0])\n    assert(arr[0][0] == 97)\n}\n",
+        ),
+        &mut failures,
+    );
+
+    // ---- Task 4: dyn dispatch ----
+    report(
+        "T4 dyn writeback short reject",
+        false,
+        probe_single(
+            "pub trait Writer {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8])\n}\nstruct S { dummy: int }\nimpl Writer for S {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\n}\nfn via_dyn(x: dyn Writer, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { x.put(mut dst, src) }\nfn main() {\n    var elems: Array[Span[u8], 1] = [b\"\"]\n    var ms = elems.span_mut()\n    let owner: Box[dyn Writer] = Box.new(S { dummy: 0 })\n    {\n        let short: Array[u8, 1] = [7]\n        via_dyn(owner, mut ms, short.span())\n    }\n    assert(elems[0][0] == 7)\n}\n",
+        ),
+        &mut failures,
+    );
+    report(
+        "T4 dyn direct writeback short reject",
+        false,
+        probe_single(
+            "pub trait Writer {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8])\n}\nstruct S { dummy: int }\nimpl Writer for S {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\n}\nfn main() {\n    var elems: Array[Span[u8], 1] = [b\"\"]\n    var ms = elems.span_mut()\n    let owner: Box[dyn Writer] = Box.new(S { dummy: 0 })\n    {\n        let short: Array[u8, 1] = [7]\n        owner.put(mut ms, short.span())\n    }\n    assert(elems[0][0] == 7)\n}\n",
+        ),
+        &mut failures,
+    );
+    report(
+        "T4 dyn from value selector inner dies",
+        false,
+        probe_single(
+            "pub view struct Packet { pub payload: Span[u8], pub data: Array[u8, 2] }\npub trait Getter { fn get(self, p: Packet) -> Span[u8] from value p.payload }\nstruct G { dummy: int }\nimpl Getter for G { fn get(self, p: Packet) -> Span[u8] from value p.payload { p.payload } }\nfn lend(x: dyn Getter, p: Packet) -> Span[u8] from value p.payload { x.get(p) }\nfn main() {\n    var saved: Span[u8] = b\"\"\n    let owner: Box[dyn Getter] = Box.new(G { dummy: 0 })\n    {\n        let inner: Array[u8, 1] = [9]\n        var pkt = Packet { payload: inner.span(), data: [1, 2] }\n        saved = lend(owner, pkt)\n    }\n    assert(saved[0] == 9)\n}\n",
+        ),
+        &mut failures,
+    );
+    report(
+        "T4 dyn from value selector pkt dies accept",
+        true,
+        probe_single(
+            "pub view struct Packet { pub payload: Span[u8], pub data: Array[u8, 2] }\npub trait Getter { fn get(self, p: Packet) -> Span[u8] from value p.payload }\nstruct G { dummy: int }\nimpl Getter for G { fn get(self, p: Packet) -> Span[u8] from value p.payload { p.payload } }\nfn lend(x: dyn Getter, p: Packet) -> Span[u8] from value p.payload { x.get(p) }\nfn main() {\n    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    let owner: Box[dyn Getter] = Box.new(G { dummy: 0 })\n    {\n        var pkt = Packet { payload: backing.span(), data: [1, 2] }\n        saved = lend(owner, pkt)\n    }\n    assert(saved[0] == 9)\n}\n",
+        ),
+        &mut failures,
+    );
+
+    // ---- Task 4: inspect --api lock and warm-cache invalidation ----
+    // Every checked dependency-effect field is rendered: from_sources with
+    // the inherited flag, selector and text, plus trait and function
+    // writebacks. The summary hash driving incremental caches is the hash
+    // of this rendering, so changing only a source term must flip both the
+    // rendered API and the warm checker outcome.
+    {
+        let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+        put(
+            tmp.path(),
+            "vero.toml",
+            "[package]\nname = \"pkt\"\nroot = \"src\"\nentry = \"src\"\n",
+        );
+        let dep = "pub view struct Packet {\n    pub payload: Span[u8],\n    pub data: Array[u8, 2],\n}\npub fn save(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\npub trait Writer {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8])\n}\npub trait Getter {\n    fn get(self, p: Packet) -> Span[u8] from value p.payload\n}\n";
+        put(tmp.path(), "src/helper/lib.vro", dep);
+        put(
+            tmp.path(),
+            "src/main.vro",
+            "import .helper.{Packet, save}\nfn main() { assert(true) }\n",
+        );
+        let api_text = success(vero(tmp.path(), "inspect", &["src/helper", "--api"]));
+        let api: Value = serde_json::from_str(&api_text).unwrap();
+        let find = |name: &str| {
+            api["declarations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|d| d["name"] == name)
+                .unwrap_or_else(|| panic!("{name} in {api}"))
+                .clone()
+        };
+        let writer = find("Writer");
+        assert_eq!(
+            writer["methods"][0]["writeback_from"]["dst"],
+            json!(["value src"]),
+            "{writer}"
+        );
+        assert!(
+            writer["methods"][0]["signature"]
+                .as_str()
+                .is_some_and(|t| t.contains("<= value src")),
+            "{writer}"
+        );
+        let getter = find("Getter");
+        let get = &getter["methods"][0];
+        assert_eq!(get["from"], json!(["value p.payload"]), "{get}");
+        assert_eq!(get["from_sources"][0]["inherited"], json!(true), "{get}");
+        assert_eq!(
+            get["from_sources"][0]["text"],
+            json!("value p.payload"),
+            "{get}"
+        );
+        assert_eq!(
+            get["from_sources"][0]["selector"],
+            json!([{"field": 0}]),
+            "{get}"
+        );
+        let save = find("save");
+        assert_eq!(
+            save["params"][0]["writeback_from"],
+            json!(["value src"]),
+            "{save}"
+        );
+        assert!(
+            save["signature"]
+                .as_str()
+                .is_some_and(|t| t.contains("<= value src")),
+            "{save}"
+        );
+
+        // Warm-cache flip: broad `from p` rejects killing the packet while
+        // the payload copy is live; rewriting only the source term to
+        // `from value p.payload` accepts on the next (warm) check.
+        let dep_broad = "pub view struct Packet {\n    pub payload: Span[u8],\n    pub data: Array[u8, 2],\n}\npub fn payload_of(p: Packet) -> Span[u8] from p { p.payload }\n";
+        let main = "import .helper.{Packet, payload_of}\nfn main() {\n    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var pkt = Packet { payload: backing.span(), data: [1, 2] }\n        saved = payload_of(pkt)\n    }\n    assert(saved[0] == 9)\n}\n";
+        put(tmp.path(), "src/helper/lib.vro", dep_broad);
+        put(tmp.path(), "src/main.vro", main);
+        let before = success(vero(tmp.path(), "inspect", &["src/helper", "--api"]));
+        assert!(before.contains("\"from\":[\"p\"]"), "{before}");
+        let out = vero(tmp.path(), "check", &[]);
+        assert!(
+            !out.status.success(),
+            "broad contract must reject on warm cache"
+        );
+        put(
+            tmp.path(),
+            "src/helper/lib.vro",
+            &dep_broad.replace("from p {", "from value p.payload {"),
+        );
+        let after = success(vero(tmp.path(), "inspect", &["src/helper", "--api"]));
+        assert!(after.contains("value p.payload"), "{after}");
+        assert_ne!(
+            before, after,
+            "source term change must change the API rendering"
+        );
+        success(vero(tmp.path(), "check", &[]));
+    }
+
+    assert!(
+        failures.is_empty(),
+        "probe mismatches:\n{}",
+        failures.join("\n")
+    );
 }

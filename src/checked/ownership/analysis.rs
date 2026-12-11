@@ -497,6 +497,17 @@ impl Analyzer<'_> {
                             {
                                 let mut authority = loan.parents.clone();
                                 authority.insert(loan.id);
+                                // A live loan copied out of this very
+                                // dependency (its parent chain names the
+                                // origin loan) stays valid across the move,
+                                // matching a direct field read.
+                                for other in state.values.values().flatten() {
+                                    if let Some(other_loan) = &other.loan
+                                        && other_loan.parents.contains(&loan.id)
+                                    {
+                                        authority.insert(other_loan.id);
+                                    }
+                                }
                                 self.conflict(node, state, &loan.backing, *span, true, &authority)?;
                             }
                         }
@@ -1112,6 +1123,7 @@ impl Analyzer<'_> {
                         None => vec![],
                     };
                     if *descriptor {
+                        let descriptor_start = destinations.len();
                         let mut resolved_ext = false;
                         if let Some(place) = place {
                             let mut ext_path = place.path.clone();
@@ -1128,15 +1140,83 @@ impl Analyzer<'_> {
                                 resolved_ext = true;
                             }
                         }
-                        if !resolved_ext
-                            && let Some((finals, _, _)) = self.resolve_deref(
-                                state,
-                                state.values.get(argument),
-                                &[Part::Index(None)],
-                                &[0],
-                            )
-                        {
-                            destinations.extend(finals.into_iter().map(|(fp, _)| fp));
+                        if !resolved_ext {
+                            // A temporary descriptor may be wrapped in an
+                            // aggregate (`Holder { s: ms.slice(1..) }`):
+                            // try resolving through each stored component
+                            // prefix of the argument value, not only the
+                            // bare descriptor path.
+                            let mut candidates: Vec<Path> = vec![vec![Part::Index(None)]];
+                            if let Some(deps) = state.values.get(argument) {
+                                for dep in deps {
+                                    let mut path = dep.component.clone();
+                                    path.push(Part::Index(None));
+                                    if !candidates.contains(&path) {
+                                        candidates.push(path);
+                                    }
+                                }
+                            }
+                            for path in candidates {
+                                let derefs: Vec<usize> = path
+                                    .iter()
+                                    .enumerate()
+                                    .filter_map(|(i, part)| {
+                                        matches!(part, Part::Index(_)).then_some(i)
+                                    })
+                                    .collect();
+                                if let Some((finals, _, _)) = self.resolve_deref(
+                                    state,
+                                    state.values.get(argument),
+                                    &path,
+                                    &derefs,
+                                ) {
+                                    destinations.extend(finals.into_iter().map(|(fp, _)| fp));
+                                }
+                            }
+                        }
+                        // `translate_rel` drops the span-window marker for a
+                        // wildcard element destination. Reattach the unique
+                        // window recorded on a backing loan for that root so
+                        // the stored fact keeps its physical offset (a
+                        // definite overwrite of the covered cell can then
+                        // release it, and only that cell).
+                        let mut windows: WindowMap = std::collections::BTreeMap::new();
+                        let mut note_windows = |deps: Option<&Dependencies>| {
+                            for dep in deps.into_iter().flatten() {
+                                if let Some(loan) = &dep.loan {
+                                    for part in &loan.backing.path {
+                                        if let Part::SpanWindow { start, len, .. } = part {
+                                            windows
+                                                .entry(loan.backing.root)
+                                                .or_default()
+                                                .insert((*start, *len));
+                                        }
+                                    }
+                                }
+                            }
+                        };
+                        note_windows(state.values.get(argument));
+                        if let Some(place) = place {
+                            note_windows(state.values.get(&Slot::Local(place.root)));
+                        }
+                        for dest in destinations.iter_mut().skip(descriptor_start) {
+                            if let Some(at) = dest
+                                .path
+                                .iter()
+                                .position(|part| matches!(part, Part::Index(None)))
+                                && let Some(set) = windows.get(&dest.root)
+                                && set.len() == 1
+                            {
+                                let (start, len) = *set.iter().next().unwrap();
+                                dest.path.insert(
+                                    at,
+                                    Part::SpanWindow {
+                                        operation: ExprId(0),
+                                        start,
+                                        len,
+                                    },
+                                );
+                            }
                         }
                     }
                     for destination in destinations {
@@ -1385,6 +1465,22 @@ impl Analyzer<'_> {
                     },
                     Part::Index(Some(k)),
                 ) if k == start => {}
+                // An open-ended window (`slice(1..)`) over a checked
+                // container whose length is exactly `start + 1` covers
+                // only that one physical cell.
+                (
+                    Part::SpanWindow {
+                        start: Some(start),
+                        len: None,
+                        ..
+                    },
+                    Part::Index(Some(k)),
+                ) if k == start
+                    && matches!(
+                        &normalized,
+                        Type::Array { len, .. }
+                            if len.as_const_integer() == Some(start + 1)
+                    ) => {}
                 _ => return false,
             }
             ty = self.step_type(&normalized, want);
@@ -1607,38 +1703,12 @@ impl Analyzer<'_> {
         operation: ExprId,
     ) -> Dependencies {
         let mut values = match &transfer.mode {
-            TransferMode::Whole => {
-                let mut values = projected(slot_deps, &[]);
-                if transfer.element_result
-                    && let Some((loaded, _, _)) =
-                        self.load_through(state, slot_deps, &[Part::Index(None)], &[0])
-                    && !loaded.is_empty()
-                {
-                    values.retain(|dep| {
-                        !dep.component.is_empty()
-                            || dep.loan.is_none()
-                            || matches!(dep.origin, BackingOrigin::Temporary(..))
-                            || transfer.place.as_ref().is_some_and(|place| {
-                                dep.loan
-                                    .as_ref()
-                                    .is_some_and(|loan| loan.backing.root == place.root)
-                            })
-                    });
-                    for mut dep in loaded {
-                        if matches!(dep.origin, BackingOrigin::Known(Origin::Param(_))) {
-                            let mut via = dep.via.clone().unwrap_or_default();
-                            via.push(Part::Index(None));
-                            dep.via = Some(via);
-                        }
-                        values.insert(dep);
-                    }
-                }
-                values
-            }
+            TransferMode::Whole => projected(slot_deps, &[]),
             TransferMode::WholeValue => projected(slot_deps, &[])
                 .into_iter()
                 .filter(|dep| {
                     dep.role != DependencyRole::Provenance
+                        || transfer.coerced
                         || dep
                             .loan
                             .as_ref()
@@ -1918,6 +1988,10 @@ impl Event {
 }
 
 type WindowParts = Option<(ExprId, Option<i128>, Option<i128>)>;
+
+/// Unique span windows recorded on backing loans, per root.
+type WindowMap =
+    std::collections::BTreeMap<LocalId, std::collections::BTreeSet<(Option<i128>, Option<i128>)>>;
 
 fn split_window(path: &[Part]) -> (Path, WindowParts, Path) {
     let mut start = path.len();

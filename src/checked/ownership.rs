@@ -116,10 +116,10 @@ struct Transfer {
     /// Slice window over the transferred descriptor: `(start, len)`
     /// relative to the descriptor, each `None` when dynamic/unknown.
     window: Option<(Option<i128>, Option<i128>)>,
-    /// Every view carrier of the result has the descriptor's element
-    /// type (a checked type fact), so element facts may replace the
-    /// descriptor-itself fact for a broad source.
-    element_result: bool,
+    /// The call-site coercion synthesized this view's backing loan from
+    /// the argument place (e.g. `Array`/`List` to `Span`/`MutSpan`), so a
+    /// whole-value storage filter must retain that loan.
+    coerced: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -449,7 +449,6 @@ impl Builder<'_> {
             Call(target, args) => {
                 self.cleanup.push(Vec::new());
                 let carriers = carrier_paths(self.program, self.env(), &expr.ty);
-                let result_ty = expr.ty.clone();
                 let mut all = Vec::new();
                 let mut deps = Vec::new();
                 if let CallTarget::Callable {
@@ -489,15 +488,7 @@ impl Builder<'_> {
                     all.push(slot);
                     if backs {
                         let place = self.places.get(&arg.value.id).cloned();
-                        deps.extend(self.source_transfers(
-                            target,
-                            arg,
-                            slot,
-                            place,
-                            slice_window,
-                            &result_ty,
-                            &carriers,
-                        ));
+                        deps.extend(self.source_transfers(target, arg, slot, place, slice_window));
                     }
                     self.current_scope().push(Cleanup::Argument(arg.value.id));
                 }
@@ -983,31 +974,13 @@ impl Builder<'_> {
         }
     }
 
-    fn carrier_leaf_type(&self, ty: &Type, path: &[Part]) -> Option<Type> {
-        let mut cur = ty.clone();
-        for part in path {
-            let norm = cur.normalize(self.program, self.env());
-            cur = match (part, &norm) {
-                (Part::Field(i), Type::Struct(id, args)) => {
-                    self.program.structs[id.0].fields.get(*i).map(|f| {
-                        f.ty.substitute_and_normalize(self.program, self.env(), args)
-                    })?
-                }
-                (Part::Field(i), Type::Tuple(fields)) => fields.get(*i).cloned()?,
-                (Part::Variant(VariantId::Some), Type::Option(elem)) => (**elem).clone(),
-                (Part::Variant(VariantId::Ok), Type::Result { ok, .. }) => (**ok).clone(),
-                (Part::Variant(VariantId::Err), Type::Result { err, .. }) => (**err).clone(),
-                (
-                    Part::Index(_),
-                    Type::Array { elem, .. }
-                    | Type::Span(elem)
-                    | Type::MutSpan(elem)
-                    | Type::List(elem),
-                ) => (**elem).clone(),
-                _ => return Some(cur),
-            };
-        }
-        Some(cur)
+    /// Whether this argument's view was synthesized by a call-site
+    /// coercion (`Array`/`List` to `Span`/`MutSpan`) rather than being a
+    /// descriptor value in its own right. The checked argument keeps the
+    /// owner's type with a `Span`/`MutSpan` acquisition.
+    fn coerced_view(arg: &CheckedArgument) -> bool {
+        matches!(arg.acquisition, Acquisition::Span | Acquisition::MutSpan)
+            && matches!(arg.value.ty, Type::Array { .. } | Type::List(_))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1018,25 +991,18 @@ impl Builder<'_> {
         slot: Slot,
         place: Option<Footprint>,
         slice_window: Option<(Option<i128>, Option<i128>)>,
-        result_ty: &Type,
-        carriers: &[Path],
     ) -> Vec<Transfer> {
         let window = match target {
             CallTarget::Builtin(BuiltinOp::Slice { .. }) => slice_window,
             _ => None,
         };
-        let element_result = matches!(arg.value.ty, Type::Span(_) | Type::MutSpan(_))
-            && arg.value.ty.element().is_some()
-            && !carriers.is_empty()
-            && carriers.iter().all(|path| {
-                self.carrier_leaf_type(result_ty, path).as_ref() == arg.value.ty.element()
-            });
+        let coerced = Self::coerced_view(arg);
         let make = |mode: TransferMode| Transfer {
             slot,
             mode,
             place: place.clone(),
             window,
-            element_result,
+            coerced,
         };
         match target {
             CallTarget::Function(id, _) => self.program.functions[id.0]
@@ -1111,7 +1077,7 @@ impl Builder<'_> {
                     mode: Self::mode_for_source(source),
                     place: self.places.get(&arg.value.id).cloned(),
                     window: None,
-                    element_result: false,
+                    coerced: Self::coerced_view(arg),
                 })
             })
             .collect()
@@ -1143,7 +1109,6 @@ impl Builder<'_> {
                 self.writeback(place, &arg.value, &accesses, incoming);
             } else if matches!(arg.acquisition, Acquisition::Move | Acquisition::Copy)
                 && arg.value.place().is_none()
-                && matches!(arg.value.ty, Type::Span(_) | Type::MutSpan(_) | Type::Str)
                 && let Some(param) = regions::call_parameter(self.program, target, arg.parameter)
                 && param.intent == ParamIntent::Take
                 && !param.writeback_from.is_empty()
