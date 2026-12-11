@@ -4,6 +4,11 @@
 Cold CLI samples clear the project cache, not the OS page cache. The shared
 runtime archive is primed outside the timed region. Runtime samples measure
 inside the native process (no compile or process startup time).
+
+`--scale` raises the runtime workloads toward the 100k-connection design
+goal: 100,000 simultaneously live fibers and 512 concurrent loopback TCP
+clients, recording peak child RSS, the observed fd limit, and tail
+(max/p90) sample latency alongside medians.
 """
 
 import argparse
@@ -11,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import resource
 import shlex
 import shutil
 import statistics
@@ -202,10 +208,10 @@ def bench_cli(vero, root, env):
     return results
 
 
-def bench_runtime(vero, root, env):
+def bench_runtime(vero, root, env, samples=SAMPLES, operations=OPERATIONS, tcp_clients=TCP_CLIENTS):
     source = root / "benchmark.vro"
-    text = RUNTIME_SOURCE.replace("@OPERATIONS@", str(OPERATIONS))
-    text = text.replace("@TCP_CLIENTS@", str(TCP_CLIENTS))
+    text = RUNTIME_SOURCE.replace("@OPERATIONS@", str(operations))
+    text = text.replace("@TCP_CLIENTS@", str(tcp_clients))
     text = text.replace("@CHANNEL_CAPACITY@", str(CHANNEL_CAPACITY))
     source.write_text(text, encoding="utf-8")
     binary = root / "benchmark"
@@ -213,9 +219,14 @@ def bench_runtime(vero, root, env):
     names = ("fibers", "channel", "tcp")
     single = dict(env, VERO_WORKERS="1")
     results = {workers: {name: [] for name in names} for workers in ("default", "1")}
-    for _ in range(SAMPLES):
+    peak_rss_bytes = 0
+    for _ in range(samples):
         for workers, config in (("default", env), ("1", single)):
             stdout = run([binary], cwd=root, env=config)
+            child_rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+            # Linux reports KiB, macOS bytes; this is the peak over all
+            # children so far, which is the honest observable here.
+            peak_rss_bytes = max(peak_rss_bytes, child_rss if platform.system() == "Darwin" else child_rss * 1024)
             durations = [int(value) for value in stdout.splitlines()]
             if len(durations) != len(names) or min(durations) <= 0:
                 raise RuntimeError(f"invalid runtime samples: {stdout!r}")
@@ -223,20 +234,32 @@ def bench_runtime(vero, root, env):
                 results[workers][name].append(ns / 1e6)
     def summarize(samples):
         median_ms = statistics.median(samples)
+        ordered = sorted(samples)
         return {
             "median_ms": median_ms,
-            "operations_per_second": OPERATIONS * 1000 / median_ms,
+            "p90_ms": ordered[min(len(ordered) - 1, int(0.9 * len(ordered)))],
+            "max_ms": ordered[-1],
+            "operations_per_second": operations * 1000 / median_ms,
             "samples_ms": samples,
         }
 
     return {
-        workers: {name: summarize(samples) for name, samples in workloads.items()}
-        for workers, workloads in results.items()
+        "peak_child_rss_bytes": peak_rss_bytes,
+        "nofile_soft": resource.getrlimit(resource.RLIMIT_NOFILE)[0],
+        "workloads": {
+            workers: {name: summarize(samples) for name, samples in workloads.items()}
+            for workers, workloads in results.items()
+        },
     }
 
 
 def print_report(report):
     print(f"{report['host']} | {report['samples']} samples per configuration (median)")
+    runtime_meta = report["runtime"]
+    print(
+        f"peak child RSS {runtime_meta['peak_child_rss_bytes'] / 1e6:.1f} MB | "
+        f"RLIMIT_NOFILE soft {runtime_meta['nofile_soft']}"
+    )
     print("\nkv-server CLI: cold/warm project cache, shared runtime already built")
     print(f"  {'command':<16} {'cold (ms)':>12} {'warm (ms)':>12} {'speedup':>10}")
     for name, sample in report["kv_server"].items():
@@ -245,14 +268,15 @@ def print_report(report):
             f"{sample['warm_ms']:12.2f} {sample['speedup']:9.1f}x"
         )
     print(
-        f"\nRuntime: {OPERATIONS:,} operations each; channel capacity {CHANNEL_CAPACITY}; "
-        f"TCP {TCP_CLIENTS} persistent loopback clients"
+        f"\nRuntime: {report['operations']:,} operations each; channel capacity {CHANNEL_CAPACITY}; "
+        f"TCP {report['tcp_clients']} persistent loopback clients"
     )
-    print(f"  {'workers':<10} {'workload':<12} {'median (ms)':>13} {'ops/s':>14}")
-    for workers, workloads in report["runtime"].items():
+    print(f"  {'workers':<10} {'workload':<12} {'median (ms)':>13} {'p90 (ms)':>13} {'max (ms)':>13} {'ops/s':>14}")
+    for workers, workloads in report["runtime"]["workloads"].items():
         for name, sample in workloads.items():
             print(
                 f"  {workers:<10} {name:<12} {sample['median_ms']:13.2f} "
+                f"{sample['p90_ms']:13.2f} {sample['max_ms']:13.2f} "
                 f"{sample['operations_per_second']:14,.0f}"
             )
 
@@ -261,7 +285,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vero", type=Path, help="use an existing release vero instead of building")
     parser.add_argument("--json", action="store_true", help="emit JSON, including all timing samples")
+    parser.add_argument("--scale", action="store_true", help="100k live fibers / 512 TCP clients")
+    parser.add_argument("--operations", type=int, default=None, help="runtime operations per workload")
+    parser.add_argument("--tcp-clients", type=int, default=None, help="concurrent loopback TCP clients")
+    parser.add_argument("--samples", type=int, default=SAMPLES, help="samples per configuration")
     args = parser.parse_args()
+    if args.operations is None:
+        args.operations = 100_000 if args.scale else OPERATIONS
+    if args.tcp_clients is None:
+        args.tcp_clients = 512 if args.scale else TCP_CLIENTS
     env = {
         key: value for key, value in os.environ.items()
         if key not in {"VERO_NO_CACHE", "VERO_WORKERS", "VERO_FAIL_SPAWN_AT"}
@@ -277,12 +309,17 @@ def main():
             ),
             "vero": str(vero),
             "llvm_bin_dir": env.get("LLVM_BIN_DIR"),
-            "samples": SAMPLES,
-            "operations": OPERATIONS,
+            "samples": args.samples,
+            "operations": args.operations,
             "channel_capacity": CHANNEL_CAPACITY,
-            "tcp_clients": TCP_CLIENTS,
+            "tcp_clients": args.tcp_clients,
             "kv_server": bench_cli(vero, root, env),
-            "runtime": bench_runtime(vero, root, env),
+            "runtime": bench_runtime(
+                vero, root, env,
+                samples=args.samples,
+                operations=args.operations,
+                tcp_clients=args.tcp_clients,
+            ),
         }
     if args.json:
         print(json.dumps(report, indent=2))

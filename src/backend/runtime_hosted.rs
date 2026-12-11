@@ -377,15 +377,161 @@ fn stop_child(child: &mut Child) -> Result<(), Error> {
     retry(|| child.wait()).map(drop).map_err(|_| Error::Close)
 }
 
+/// Block until the child exits or `timeout` lapses, whichever comes first.
+/// Linux polls a pidfd, which is readable exactly when the process exits;
+/// macOS waits on a one-shot kqueue `NOTE_EXIT` in bounded slices (the cap
+/// bounds any already-exited registration race, and the caller re-checks
+/// with `try_wait` after every slice). Other Unix hosts keep a bounded
+/// sleep poll. Returns normally on timeout or wakeup alike; the caller's
+/// `try_wait`/`remaining` checks decide the outcome.
+fn wait_ready(child: &Child, timeout: Duration) {
+    #[cfg(target_os = "linux")]
+    if linux_wait_ready(child, timeout) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    if macos_wait_ready(child, timeout) {
+        return;
+    }
+    std::thread::sleep(timeout.min(Duration::from_millis(10)));
+}
+
+#[cfg(target_os = "linux")]
+fn linux_wait_ready(child: &Child, timeout: Duration) -> bool {
+    #[repr(C)]
+    struct PollFd {
+        fd: i32,
+        events: i16,
+        revents: i16,
+    }
+    unsafe extern "C" {
+        fn syscall(num: i64, ...) -> i64;
+        fn poll(fds: *mut PollFd, count: u64, timeout: i32) -> i32;
+        fn close(fd: i32) -> i32;
+    }
+    // pidfd_open(2) is syscall 434 on x86_64, aarch64, and riscv64.
+    #[cfg(not(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "riscv64"
+    )))]
+    return false;
+    #[cfg(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "riscv64"
+    ))]
+    let fd = unsafe { syscall(434, i64::from(child.id()), 0_i64) };
+    #[cfg(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "riscv64"
+    ))]
+    if fd < 0 {
+        return false;
+    }
+    #[cfg(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "riscv64"
+    ))]
+    let fd = fd as i32;
+    #[cfg(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "riscv64"
+    ))]
+    {
+        let timeout_ms = timeout
+            .as_nanos()
+            .div_ceil(1_000_000)
+            .min(i32::MAX as u128) as i32;
+        let mut pfd = PollFd {
+            fd,
+            events: 1, // POLLIN: a pidfd is readable once the process exits.
+            revents: 0,
+        };
+        let _ = unsafe { poll(&mut pfd, 1, timeout_ms) };
+        unsafe { close(fd) };
+        true
+    }
+    #[cfg(not(any(
+        target_arch = "x86_64",
+        target_arch = "aarch64",
+        target_arch = "riscv64"
+    )))]
+    false
+}
+
+#[cfg(target_os = "macos")]
+fn macos_wait_ready(child: &Child, timeout: Duration) -> bool {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Event {
+        ident: u64,
+        filter: i16,
+        flags: u16,
+        fflags: u32,
+        data: i64,
+        udata: u64,
+        ext: [u64; 2],
+    }
+    #[repr(C)]
+    struct Timespec {
+        sec: i64,
+        nsec: i64,
+    }
+    unsafe extern "C" {
+        fn kqueue() -> i32;
+        fn kevent64(
+            kq: i32,
+            changelist: *const Event,
+            nchanges: i32,
+            eventlist: *mut Event,
+            nevents: i32,
+            timeout: *const Timespec,
+        ) -> i32;
+        fn close(fd: i32) -> i32;
+    }
+    const EV_ADD: u16 = 1;
+    const EV_ONESHOT: u16 = 0x10;
+    const EVFILT_PROC: i16 = -5;
+    const NOTE_EXIT: u32 = 0x8000_0000;
+    let kq = unsafe { kqueue() };
+    if kq < 0 {
+        return false;
+    }
+    let slice = timeout.min(Duration::from_millis(50));
+    let change = Event {
+        ident: u64::from(child.id()),
+        filter: EVFILT_PROC,
+        flags: EV_ADD | EV_ONESHOT,
+        fflags: NOTE_EXIT,
+        ..Event::default()
+    };
+    let registered = unsafe { kevent64(kq, &change, 1, ptr::null_mut(), 0, ptr::null()) } >= 0;
+    let mut handled = false;
+    if registered {
+        let timespec = Timespec {
+            sec: slice.as_secs() as i64,
+            nsec: i64::from(slice.subsec_nanos()),
+        };
+        let mut event = Event::default();
+        let _ = unsafe { kevent64(kq, ptr::null(), 0, &mut event, 1, &timespec) };
+        handled = true;
+    }
+    unsafe { close(kq) };
+    handled
+}
+
 fn wait_until(child: &mut Child, deadline: &Deadline) -> Result<ExitStatus, Error> {
     loop {
-        deadline.remaining()?;
         match child.try_wait() {
             Ok(Some(exit)) => {
                 deadline.remaining()?;
                 return Ok(exit);
             }
-            Ok(None) => std::thread::sleep(deadline.remaining()?.min(Duration::from_millis(10))),
+            Ok(None) => wait_ready(child, deadline.remaining()?),
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
             Err(_) => return Err(Error::Read),
         }
