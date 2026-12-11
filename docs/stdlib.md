@@ -499,11 +499,21 @@ fn MutPtr.is_null(self) -> bool
 fn Ptr.cast[U](self) -> Ptr[U]
 fn MutPtr.cast[U](self) -> MutPtr[U]
 fn MutPtr.as_ptr(self) -> Ptr[T]
+fn Ptr.read_volatile(self) -> T
+fn MutPtr.read_volatile(self) -> T
+fn MutPtr.write_volatile(self, v: T) -> void
 ```
 
 These operations are safe and do not access pointee storage. Casts and
 `as_ptr` preserve address and provenance, including null. Dereferencing
 still requires `unsafe` and the [raw access preconditions](spec/09-representation-and-tooling.md#unsafe-operations).
+
+`read_volatile` and `write_volatile` require `unsafe` and `T: Copy`. They
+perform one volatile access of a `T` at its natural width and alignment
+without changing initialization state, for device-register style MMIO.
+Volatile accesses are not elided, merged, or reordered relative to other
+volatile accesses; they provide no thread synchronization or device
+completion guarantee.
 
 ### Raw span access
 

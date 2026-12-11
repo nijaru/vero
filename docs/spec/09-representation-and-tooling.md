@@ -63,6 +63,8 @@ discriminant, active payload, and scalar validity constraints.
 | `MutPtr[T].read_move(self) -> T` | Transfers the initialized owner. The caller vouches that the source is now uninitialized, including any separate cleanup bookkeeping, and prevents further reads or destruction until reinitialized. |
 | `MutPtr[T].write_init(self, take v: T) -> void` | Requires an uninitialized destination. Transfers `v` into the slot and makes it initialized. |
 | `MutPtr[T].write_replace(self, take v: T) -> T` | Requires an initialized destination. Installs `v` and returns ownership of the old value. Discarding the returned owner destroys it normally. |
+| `Ptr[T].read_volatile(self) -> T` and `MutPtr[T].read_volatile(self) -> T` | Requires `T: Copy`. Performs one volatile read of the pointee at its natural width and alignment; the source is left initialized. |
+| `MutPtr[T].write_volatile(self, v: T) -> void` | Requires `T: Copy`. Performs one volatile write of the copied value at its natural width and alignment. |
 
 The [owner-backed raw span constructors](../stdlib.md#raw-span-access)
 take `owner: Owner` for `Span.from_raw_parts` and `mut owner: Owner`
@@ -93,7 +95,12 @@ The same length and empty-view rules apply.
 Volatile and MMIO operations use explicit access primitives. Their
 contracts specify access width, alignment, ordering, and permitted
 addresses. Volatile access alone provides neither thread
-synchronization nor device completion.
+synchronization nor device completion. The volatile primitives above
+access exactly one `T` at its natural alignment, emit volatile loads
+and stores that the backend must not elide, merge, or reorder relative
+to other volatile accesses, and leave the storage's initialization
+state unchanged. They are the building blocks for device registers;
+polling loops and completion still belong to the caller.
 
 ## Foreign interfaces
 
