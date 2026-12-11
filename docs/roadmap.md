@@ -379,11 +379,21 @@ those routes are available.
   glue. A 520-producer test runs with both the default scheduler and one worker.
   Runtime probes verify guard pin counts across a park and per-item drop glue
   for zero-sized payloads. These are synchronization tests, not scale measurements.
+- Scale qualification (`tests/bench.py --scale`, Linux x86-64 container at
+  `715a05e`): 100,000 simultaneously live fibers and 512 concurrent loopback
+  TCP clients complete under both the default worker pool and
+  `VERO_WORKERS=1` (fibers 677/528 ms, TCP 1,218/1,341 ms; peak child RSS
+  454 MB at `RLIMIT_NOFILE` 524,288). The Gate 3, mutex/channel, net,
+  kv-server, and process-stream controls pass under both worker
+  configurations, and no scheduler/poll bottleneck was exposed at this
+  scale. Process waits are readiness-driven (`pidfd` poll on Linux,
+  one-shot kqueue `NOTE_EXIT` on macOS) instead of a 10 ms sleep poll;
+  deadline and reap semantics are unchanged.
 - The full [streaming processor](specimens/streaming-processor/README.md) passes
   package `check`, `run`, and `build` followed by native execution on macOS
   arm64. The EOF loop succeeds; retaining a line and overlapping the input
-  region both reject at check time. Readiness-driven file and socket I/O and
-  scheduler scale measurements remain ahead.
+  region both reject at check time. Readiness-driven file and socket I/O
+  remains ahead.
 - The [erasure regressions](../tests/erasure.rs) run the KV server's erased
   storage pattern across module boundaries on macOS arm64 with LLVM 23:
   associated type bindings, mutable borrowed dispatch, a list of erased boxes,
