@@ -19,6 +19,9 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_fs_write(!llvm.ptr,
   llvm.func @__vero_dir_entries_open(!llvm.ptr, i64, !llvm.ptr) -> i32
   llvm.func @__vero_dir_entries_next(!llvm.ptr, !llvm.ptr) -> i32
   llvm.func @__vero_dir_entries_drop(!llvm.ptr)
+  llvm.func @__vero_dir_entries_bytes_open(!llvm.ptr, i64, !llvm.ptr) -> i32
+  llvm.func @__vero_dir_entries_bytes_next(!llvm.ptr, !llvm.ptr) -> i32
+  llvm.func @__vero_fs_sync_dir(!llvm.ptr, i64) -> i32
   llvm.func @__vero_fs_file_size(!llvm.ptr, i64, !llvm.ptr) -> i32
   llvm.func @__vero_env_get_var(!llvm.ptr, i64) -> !llvm.ptr
   llvm.func @__vero_env_current_dir(!llvm.ptr) -> i32
@@ -72,6 +75,11 @@ impl<'p> Function<'_, 'p> {
                 let status = self.call(symbol, &operands, "i32");
                 self.host_outcome(ty, &status, |_| None)
             }
+            SyncDir => {
+                let [p, n] = self.host_view_arg(args, 0)?;
+                let status = self.call("__vero_fs_sync_dir", &[p, n], "i32");
+                self.host_outcome(ty, &status, |_| None)
+            }
             Probe(probe) => {
                 let symbol = match probe {
                     FsProbe::Exists => "__vero_fs_exists",
@@ -119,10 +127,15 @@ impl<'p> Function<'_, 'p> {
                 let status = self.call(symbol, &operands, "i32");
                 self.host_outcome(ty, &status, |this| Some(this.load(&out, &ir)))
             }
-            OpenDirEntries => {
+            OpenDirEntries | OpenRawDirEntries => {
                 let [p, n] = self.host_view_arg(args, 0)?;
                 let out = self.io_slot(PTR);
-                let status = self.call("__vero_dir_entries_open", &[p, n, out.clone()], "i32");
+                let symbol = if matches!(op, OpenRawDirEntries) {
+                    "__vero_dir_entries_bytes_open"
+                } else {
+                    "__vero_dir_entries_open"
+                };
+                let status = self.call(symbol, &[p, n, out.clone()], "i32");
                 let Type::Result { ok, .. } = ty else {
                     unreachable!("fallible directory open")
                 };
@@ -132,11 +145,16 @@ impl<'p> Function<'_, 'p> {
                     Some(this.insert(&wrapper, 0, &handle))
                 })
             }
-            NextDirEntry => {
+            NextDirEntry | NextRawDirEntry => {
                 let cursor = self.expr(&args[0].value)?;
                 let handle = self.extract(&cursor, 0, PTR);
                 let out = self.io_slot(layout::VIEW);
-                let status = self.call("__vero_dir_entries_next", &[handle, out.clone()], "i32");
+                let symbol = if matches!(op, NextRawDirEntry) {
+                    "__vero_dir_entries_bytes_next"
+                } else {
+                    "__vero_dir_entries_next"
+                };
+                let status = self.call(symbol, &[handle, out.clone()], "i32");
                 let Type::Result { ok, .. } = ty else {
                     unreachable!("fallible directory step")
                 };

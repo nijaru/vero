@@ -75,6 +75,13 @@ impl Checker<'_> {
         );
         self.host_int_defaults(read_dir, &[None, Some(65_536)]);
         self.register_dir_entries(path_arg, io_error.clone());
+        self.register_raw_dir_entries(path_arg, io_error.clone());
+        self.host_function(
+            "fs",
+            io_function("sync_dir", params(path_arg), Type::Void, fallible.clone()),
+            SyncDir,
+            None,
+        );
         self.host_function(
             "fs",
             io_function("file_size", params(path_arg), Type::Int, fallible.clone()),
@@ -294,6 +301,78 @@ impl Checker<'_> {
         let stream = TraitRef {
             trait_id: b.each_stream_trait,
             args: vec![Type::Str, error],
+        };
+        self.io_impl(cursor, stream, vec![], each);
+    }
+
+    fn register_raw_dir_entries(&mut self, path_arg: &[(&str, ParamIntent, Type)], error: Type) {
+        let b = self.checked.builtins;
+        let byte_span = Type::Span(Box::new(Type::U8));
+        let cursor = self.host_struct(
+            Some("fs"),
+            "RawDirEntries",
+            false,
+            &[("handle", Type::RawPtr(true, Box::new(Type::CVoid)))],
+        );
+        self.host_function(
+            "fs",
+            io_function(
+                "entries_bytes",
+                params(path_arg),
+                cursor.clone(),
+                Some(error.clone()),
+            ),
+            HostedOp::OpenRawDirEntries,
+            None,
+        );
+        let receiver = [("self", Mut, cursor.clone())];
+        let next = self.primitive(
+            BuiltinOp::Hosted(HostedOp::NextRawDirEntry),
+            Some(cursor.clone()),
+            io_function(
+                "next_entry_bytes",
+                params(&receiver),
+                Type::Option(Box::new(byte_span.clone())),
+                Some(error.clone()),
+            ),
+            Some(0),
+        );
+        self.checked.functions[next.0].is_pub = false;
+        let drop = self.primitive(
+            BuiltinOp::Hosted(HostedOp::DropDirEntries),
+            None,
+            io_function("drop", params(&receiver), Type::Void, None),
+            None,
+        );
+        self.io_impl(cursor.clone(), trait_ref(b.drop_trait), vec![], drop);
+
+        let visit = self.checked.traits[b.each_stream_trait.0].methods[0].params[1]
+            .ty
+            .substitute(&[cursor.clone(), byte_span.clone(), error.clone()]);
+        let mut each = io_function(
+            "each_stream",
+            params(&[("self", Mut, cursor.clone()), ("visit", Read, visit)]),
+            Type::Void,
+            Some(error.clone()),
+        );
+        self.check_io_body(
+            &mut each,
+            r#"
+            fn body() {
+                loop {
+                    let Some(name) = self.next_entry_bytes()? else { return }
+                    match visit(name) {
+                        .Stop => return,
+                        .More => (),
+                    }
+                }
+            }
+        "#,
+        );
+        let each = self.push_io_function(each);
+        let stream = TraitRef {
+            trait_id: b.each_stream_trait,
+            args: vec![byte_span, error],
         };
         self.io_impl(cursor, stream, vec![], each);
     }

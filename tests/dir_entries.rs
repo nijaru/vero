@@ -254,3 +254,44 @@ fn directory_cursor_utf8_retry_and_cleanup_on_propagation() {
     .unwrap();
     success(vero(root, &["run", "recovery.vro"]));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn raw_entries_yield_non_utf8_names_while_text_entries_reject_them() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::create_dir(root.join("fixtures")).unwrap();
+    fs::write(root.join("fixtures/good.txt"), b"").unwrap();
+    // A name that is not valid UTF-8: 0xFF followed by ".txt".
+    let bad = OsString::from_vec(vec![0xFF, b'.', b't', b'x', b't']);
+    fs::write(root.join("fixtures").join(bad), b"").unwrap();
+    fs::write(
+        root.join("main.vro"),
+        r#"
+import std.fs.{entries, entries_bytes}
+import std.io.IoError
+
+fn main() -> ! IoError {
+    var raw = entries_bytes("fixtures")?
+    var count = 0
+    var saw_bad = false
+    for name in mut raw {
+        count += 1
+        if name.len() == 5 and name[0] == 255 { saw_bad = true }
+    }?
+    assert(count == 2 and saw_bad)
+
+    var text = entries("fixtures")?
+    var seen = 0
+    let Err(.InvalidUtf8) = (for name in mut text { seen += 1 }) else { assert(false); return }
+    # The invalid entry is consumed; the remaining name still visits.
+    for _ in mut text { seen += 1 }?
+    assert(seen == 1)
+    for _ in mut text { assert(false) }?
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["check", "main.vro"]));
+    success(vero(root, &["run", "main.vro"]));
+}

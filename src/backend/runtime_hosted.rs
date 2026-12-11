@@ -29,6 +29,7 @@ enum Error {
     Close = 8,
     InvalidUtf8 = 9,
     Timeout = 10,
+    Sync = 11,
 }
 
 fn status(result: Result<(), Error>) -> i32 {
@@ -152,6 +153,21 @@ unsafe extern "C" fn __vero_fs_read_dir(
         }
         unsafe { out.write(names.into()) };
         Ok(())
+    })())
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_fs_sync_dir(p: *const u8, n: usize) -> i32 {
+    status((|| {
+        let path = path(bytes(p, n))?;
+        let directory = retry(|| fs::File::open(path)).map_err(|_| Error::Open)?;
+        if !retry(|| directory.metadata())
+            .map_err(|_| Error::Read)?
+            .is_dir()
+        {
+            return Err(Error::Read);
+        }
+        retry(|| directory.sync_all()).map_err(|_| Error::Sync)
     })())
 }
 

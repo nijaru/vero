@@ -220,3 +220,45 @@ fn main() -> ! IoError {
     assert_eq!(fs::read(&manifest).unwrap(), vec![b'B'; 65536]);
     no_staging_entries(root);
 }
+
+#[test]
+fn sync_dir_syncs_directories_and_rejects_files_and_missing_paths() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'syncer'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"
+import std.fs
+import std.io.IoError
+
+fn main() -> ! IoError {
+    fs.create_dir("sub")?
+    fs.write_atomic("sub/data.txt", "x")?
+    # Syncing the parent directory is the step file.sync_all does not do:
+    # it asks the host to persist the directory entry just published.
+    fs.sync_dir("sub")?
+    fs.sync_dir(".")?
+    let Err(.Open) = fs.sync_dir("missing") else { assert(false); return }
+    let Err(.Read) = fs.sync_dir("sub/data.txt") else { assert(false); return }
+    let Err(.InvalidPath) = fs.sync_dir("") else { assert(false); return }
+    let Err(.InvalidPath) = fs.sync_dir("sub\0ignored") else { assert(false); return }
+}
+"#,
+    )
+    .unwrap();
+    for args in [&["check"][..], &["run"]] {
+        success(
+            Command::new(env!("CARGO_BIN_EXE_vero"))
+                .current_dir(root)
+                .args(args.iter().copied())
+                .output()
+                .unwrap(),
+        );
+    }
+}
