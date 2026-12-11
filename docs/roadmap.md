@@ -131,6 +131,15 @@ qualification remains separate.
    release binaries on macOS arm64, with 30 interleaved samples per form;
    the summary already needed `std.json`. Keep archive reachability tied to
    checked exports. Revisit loading when the measured cost merits a change.
+   The W1-3 audit re-measured at `1bd906a` (release binary, Linux x86-64
+   container, 30 interleaved uncached samples on a minimal package using
+   `std.path`): direct qualified import median 5.82 ms, bare `import std as`
+   alias 16.10 ms, and the bare alias unused 15.54 ms — the eager load of
+   both bundled modules (`json`, `path`) costs roughly 10 ms uncached.
+   Qualified imports already load on demand. The bare form stays eager:
+   checker-side alias resolution (`bundled.json.x`) runs against the fully
+   built HIR, so deferring would need the HIR builder to predict expression
+   qualifiers. Revisit only if the bundle grows or that resolution moves.
 
 The [single-writer journal](../tests/fixtures/journal/journal.vro) treats LF
 as the commit marker for a JSON string. Replay reports the byte offset of an
