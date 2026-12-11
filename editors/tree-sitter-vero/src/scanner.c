@@ -86,6 +86,14 @@ bool tree_sitter_vero_external_scanner_scan(void *payload, TSLexer *lexer,
     }
   }
   if (!valid[LINE_BREAK]) return false;
+  // A pipe at the start of the next line continues the expression:
+  // suppress the separator so the parser sees the operator instead.
+  while (lexer->lookahead == ' ' || lexer->lookahead == '\t')
+    lexer->advance(lexer, false);
+  if (lexer->lookahead == '|') {
+    lexer->advance(lexer, false);
+    if (lexer->lookahead == '>') return false;
+  }
   lexer->result_symbol = LINE_BREAK;
   return true;
 }

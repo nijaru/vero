@@ -146,6 +146,10 @@
         "named": true
       },
       {
+        "type": "pipe_expression",
+        "named": true
+      },
+      {
         "type": "primitive_type",
         "named": true
       },
@@ -305,6 +309,10 @@
       },
       {
         "type": "parenthesized_expression",
+        "named": true
+      },
+      {
+        "type": "pipe_expression",
         "named": true
       },
       {
@@ -487,6 +495,14 @@
       },
       {
         "type": "option_type",
+        "named": true
+      },
+      {
+        "type": "origin_ref",
+        "named": true
+      },
+      {
+        "type": "origin_type",
         "named": true
       },
       {
@@ -928,6 +944,14 @@
           "named": true
         },
         {
+          "type": "origin_ref",
+          "named": true
+        },
+        {
+          "type": "origin_type",
+          "named": true
+        },
+        {
           "type": "pack_type",
           "named": true
         },
@@ -1141,6 +1165,10 @@
           {
             "type": "_type",
             "named": true
+          },
+          {
+            "type": "intent_type",
+            "named": true
           }
         ]
       }
@@ -1217,6 +1245,36 @@
     }
   },
   {
+    "type": "closure_captures",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "self",
+            "named": false
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "intent",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "closure_expression",
     "named": true,
     "fields": {
@@ -1251,6 +1309,10 @@
           {
             "type": "closure_parameters",
             "named": true
+          },
+          {
+            "type": "fn_closure_parameters",
+            "named": true
           }
         ]
       },
@@ -1261,9 +1323,23 @@
           {
             "type": "_type",
             "named": true
+          },
+          {
+            "type": "intent_type",
+            "named": true
           }
         ]
       }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "closure_captures",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -1286,6 +1362,10 @@
         "types": [
           {
             "type": "_type",
+            "named": true
+          },
+          {
+            "type": "intent_type",
             "named": true
           }
         ]
@@ -1551,6 +1631,10 @@
         {
           "type": "attribute",
           "named": true
+        },
+        {
+          "type": "where_clause",
+          "named": true
         }
       ]
     }
@@ -1634,6 +1718,10 @@
           {
             "type": "tuple_index",
             "named": true
+          },
+          {
+            "type": "view",
+            "named": false
           }
         ]
       },
@@ -1687,6 +1775,21 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "fn_closure_parameters",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "closure_parameter",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -1820,6 +1923,10 @@
         "types": [
           {
             "type": "_type",
+            "named": true
+          },
+          {
+            "type": "intent_type",
             "named": true
           }
         ]
@@ -2453,6 +2560,10 @@
           {
             "type": "named_type_argument",
             "named": true
+          },
+          {
+            "type": "origin_type_argument",
+            "named": true
           }
         ]
       }
@@ -2499,6 +2610,14 @@
           },
           {
             "type": "named_type",
+            "named": true
+          },
+          {
+            "type": "origin_ref",
+            "named": true
+          },
+          {
+            "type": "origin_type",
             "named": true
           },
           {
@@ -2601,6 +2720,104 @@
     }
   },
   {
+    "type": "origin_ref",
+    "named": true,
+    "fields": {
+      "origin": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "origin_type",
+    "named": true,
+    "fields": {
+      "origin": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "Self",
+            "named": false
+          },
+          {
+            "type": "bound_type",
+            "named": true
+          },
+          {
+            "type": "callable_type",
+            "named": true
+          },
+          {
+            "type": "named_type",
+            "named": true
+          },
+          {
+            "type": "origin_ref",
+            "named": true
+          },
+          {
+            "type": "origin_type",
+            "named": true
+          },
+          {
+            "type": "pack_type",
+            "named": true
+          },
+          {
+            "type": "parenthesized_type",
+            "named": true
+          },
+          {
+            "type": "primitive_type",
+            "named": true
+          },
+          {
+            "type": "projection_type",
+            "named": true
+          },
+          {
+            "type": "tuple_type",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "origin_type_argument",
+    "named": true,
+    "fields": {
+      "origin": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "pack_type",
     "named": true,
     "fields": {},
@@ -2618,6 +2835,14 @@
         },
         {
           "type": "named_type",
+          "named": true
+        },
+        {
+          "type": "origin_ref",
+          "named": true
+        },
+        {
+          "type": "origin_type",
           "named": true
         },
         {
@@ -2668,6 +2893,10 @@
           {
             "type": "self",
             "named": false
+          },
+          {
+            "type": "view",
+            "named": false
           }
         ]
       },
@@ -2677,6 +2906,10 @@
         "types": [
           {
             "type": "_type",
+            "named": true
+          },
+          {
+            "type": "intent_type",
             "named": true
           }
         ]
@@ -2759,6 +2992,50 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "pipe_expression",
+    "named": true,
+    "fields": {
+      "left": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          },
+          {
+            "type": "_head_expression",
+            "named": true
+          }
+        ]
+      },
+      "operator": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "|>",
+            "named": false
+          }
+        ]
+      },
+      "right": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_expression",
+            "named": true
+          },
+          {
+            "type": "_head_expression",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -3273,6 +3550,14 @@
             "named": true
           },
           {
+            "type": "origin_ref",
+            "named": true
+          },
+          {
+            "type": "origin_type",
+            "named": true
+          },
+          {
             "type": "pack_type",
             "named": true
           },
@@ -3448,6 +3733,10 @@
         {
           "type": "attribute",
           "named": true
+        },
+        {
+          "type": "where_clause",
+          "named": true
         }
       ]
     }
@@ -3482,6 +3771,10 @@
         "types": [
           {
             "type": "_type",
+            "named": true
+          },
+          {
+            "type": "intent_type",
             "named": true
           }
         ]
@@ -3686,6 +3979,10 @@
         {
           "type": "named_type_argument",
           "named": true
+        },
+        {
+          "type": "origin_type_argument",
+          "named": true
         }
       ]
     }
@@ -3797,11 +4094,23 @@
             "named": false
           },
           {
+            "type": "deref",
+            "named": false
+          },
+          {
+            "type": "move",
+            "named": false
+          },
+          {
             "type": "mut",
             "named": false
           },
           {
             "type": "not",
+            "named": false
+          },
+          {
+            "type": "ref",
             "named": false
           },
           {
@@ -4213,6 +4522,10 @@
     "named": false
   },
   {
+    "type": "deref",
+    "named": false
+  },
+  {
     "type": "derive",
     "named": false
   },
@@ -4262,6 +4575,10 @@
   },
   {
     "type": "fn",
+    "named": false
+  },
+  {
+    "type": "fnptr",
     "named": false
   },
   {
@@ -4345,6 +4662,10 @@
     "named": false
   },
   {
+    "type": "move",
+    "named": false
+  },
+  {
     "type": "must_use",
     "named": false
   },
@@ -4373,6 +4694,10 @@
     "named": false
   },
   {
+    "type": "origin",
+    "named": false
+  },
+  {
     "type": "own",
     "named": false
   },
@@ -4386,6 +4711,10 @@
   },
   {
     "type": "read",
+    "named": false
+  },
+  {
+    "type": "ref",
     "named": false
   },
   {
@@ -4514,6 +4843,10 @@
   },
   {
     "type": "|=",
+    "named": false
+  },
+  {
+    "type": "|>",
     "named": false
   },
   {
