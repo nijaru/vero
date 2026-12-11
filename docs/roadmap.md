@@ -69,7 +69,8 @@ macOS arm64 and 344 on Linux x86-64, one ignored each.
 
 The modular dependency-effect contract (implementation `c0b6791`,
 qualification record `21ed5de`) is implemented and qualified on macOS
-arm64 and in focused Linux x86-64 container suites. The resolver now translates descriptor-relative indices
+arm64 and in focused Linux x86-64 container suites. The resolver now
+translates descriptor-relative indices
 through recorded span/split windows (exact constant slices and splits,
 wildcard targets for dynamic offsets, completeness tracking so an
 incomplete target set never strong-updates), and one transfer model
@@ -97,9 +98,9 @@ backing loan under `value` sources, temporary `take` descriptors
 wrapped in aggregates and shifted slices preserve writeback targets and
 offsets (including failure-path writebacks), and `dyn` dispatch plus
 `inspect --api` were verified to propagate and render `<=` writebacks
-and `value` selectors. Full macOS suite at `cb4db04`: 345 passed, one
-ignored; focused Linux x86-64 suites pass in the LLVM 23 container
-(checker 22, frontend 15, generics 18, stress fixes 9). The prior GPU/defer controls and specialized-representation
+and `value` selectors. Full suites at `cb4db04`/`ab4f4c5`: 345 passed on
+macOS arm64 and 347 passed on Linux x86-64 (LLVM 23 container), one
+ignored each. The prior GPU/defer controls and specialized-representation
 audit remain revision-specific evidence; CUDA/Vulkan hardware
 qualification remains separate.
 
