@@ -479,6 +479,22 @@ impl Checker<'_> {
         self.io_impl(text.clone(), trait_ref(b.clone_trait), vec![], clone);
         self.io_impl(text.clone(), trait_ref(b.drop_trait), vec![], text_drop);
         self.io_impl(builder, trait_ref(b.drop_trait), vec![], builder_drop);
+        let mut copy = io_function(
+            "try_from",
+            params(&[("s", Read, str.clone())]),
+            text.clone(),
+            Some(alloc),
+        );
+        copy.inherent_on = Some(text.clone());
+        self.check_io_body(
+            &mut copy,
+            r#"fn body() {
+                var out = TextBuilder.new()
+                out.try_push_str(s)?
+                out.finish()
+            }"#,
+        );
+        self.push_io_function(copy);
         for (owner, expr) in [(text, "self.str().len()"), (args, "self.len()")] {
             if owner == Type::Text {
                 self.text_body(

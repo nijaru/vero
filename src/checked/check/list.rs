@@ -59,6 +59,16 @@ impl Checker<'_> {
                 None,
             ),
             (
+                "try_append",
+                TryAppend,
+                vec![("self", Mut, list.clone()), ("other", Mut, list.clone())],
+                Type::Void,
+                Some(Type::Enum(
+                    self.checked.builtins.allocation_error_enum,
+                    vec![],
+                )),
+            ),
+            (
                 "append",
                 Append,
                 vec![("self", Mut, list.clone()), ("other", Mut, list.clone())],

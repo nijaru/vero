@@ -365,6 +365,49 @@ fn main() {
 }
 
 #[test]
+fn sort_families_preserve_every_element_across_sizes_and_receivers() {
+    let dir = fixture();
+    let root = dir.path();
+    source(
+        root,
+        r#"
+fn sort[T: Order](mut a: MutSpan[T]) { a.sort_unstable() }
+fn main() {
+    for n in 0..130 {
+        var a = List[int].new()
+        var b = List[int].new()
+        for i in 0..n {
+            let v = (i * 17 + n) % 23
+            a.push(v)
+            b.push(v)
+        }
+        let Ok(()) = a.try_sort() else { assert(false); return }
+        sort(mut b)
+        assert(a.len() == n and b.len() == n)
+        for i in 0..n {
+            if i > 0 { assert(a[i - 1] <= a[i]) }
+            assert(a[i] == b[i])
+        }
+        let descending = true
+        b.sort_unstable_by(|x, y| { if descending { Order.cmp(y, x) } else { Order.cmp(x, y) } })
+        for i in 0..n { assert(b[i] == a[n - 1 - i]) }
+    }
+    var pair = [2, 1]
+    pair.sort_unstable()
+    assert(pair[0] == 1 and pair[1] == 2)
+}
+"#,
+    );
+    success(vero(root, &["check", "main.vro"]));
+    success(vero(root, &["run", "main.vro"]));
+    source(
+        root,
+        "fn bad(mut xs: List[int]) -> ! AllocationError { xs.try_append(mut xs)? }",
+    );
+    failure(vero(root, &["check", "main.vro"]), "loan");
+}
+
+#[test]
 fn reorder_affine_elements_stably_and_copy_spans_into_lists() {
     let dir = fixture();
     let root = dir.path();
@@ -402,6 +445,10 @@ fn main() {
     assert(span[0] == 1 and span[2] == 3)
     var empty = List[int].from([])
     empty.sort()
+    empty.sort_unstable()
+    let Ok(()) = empty.try_sort() else { assert(false); return }
+    var other = List[int].new()
+    let Ok(()) = empty.try_append(mut other) else { assert(false); return }
     empty.reverse()
     assert(empty.is_empty())
 
@@ -415,7 +462,8 @@ fn main() {
     assert(items[0].id == 20 and items[1].id == 40 and items[2].id == 10 and items[3].id == 30)
     let pointer: fn(Item, Item) -> Ordering = compare
     items.sort_by(pointer)
-    assert(items[0].id == 20 and items[3].id == 30)
+    let Ok(()) = items.try_sort_by(pointer) else { assert(false); return }
+    assert(items[0].id == 20 and items[1].id == 40 and items[2].id == 10 and items[3].id == 30)
     items.reverse()
     assert(items[0].id == 30 and items[3].id == 20)
     print("drop")

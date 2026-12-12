@@ -1378,6 +1378,7 @@ pub enum ListOp {
     Truncate,
     SwapRemove,
     Append,
+    TryAppend,
 }
 
 /// Growable ring-buffer queue operations from `std.collections`.
@@ -1429,8 +1430,15 @@ pub enum MapOp {
 pub enum ReorderOp {
     Reverse,
     Swap,
-    Sort(Option<FnId>),
-    SortBy(Option<FnId>),
+    Sort(SortKind, Option<FnId>),
+    SortBy(SortKind, Option<FnId>),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SortKind {
+    Stable,
+    TryStable,
+    Unstable,
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -621,7 +621,7 @@ impl Specializer<'_> {
                             use crate::checked::{BuiltinOp, ReorderOp};
                             BuiltinOp::SequenceReorder(match op {
                                 ReorderOp::Reverse | ReorderOp::Swap => *op,
-                                ReorderOp::Sort(_) => {
+                                ReorderOp::Sort(kind, _) => {
                                     let sequence = self.concrete(&args[0].value.ty, src_subst);
                                     let cmp = self.resolve_trait_dispatch(
                                         self.src.builtins.order_trait,
@@ -631,16 +631,16 @@ impl Specializer<'_> {
                                         &[],
                                         Self::request_fn,
                                     );
-                                    ReorderOp::Sort(Some(cmp))
+                                    ReorderOp::Sort(*kind, Some(cmp))
                                 }
-                                ReorderOp::SortBy(_) => {
+                                ReorderOp::SortBy(kind, _) => {
                                     let cmp = match self.expression_type(&args[1].value, src_subst)
                                     {
                                         Type::Closure(shape) => Some(self.request_closure(*shape)),
                                         Type::FnPointer(_) => None,
                                         _ => unreachable!("checked sort comparator"),
                                     };
-                                    ReorderOp::SortBy(cmp)
+                                    ReorderOp::SortBy(*kind, cmp)
                                 }
                             })
                         }

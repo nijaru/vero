@@ -511,7 +511,7 @@ impl Calls<'_> {
                     CallTarget::Builtin(BuiltinOp::HashTraverse { .. }) => {
                         self.callable(&args[1].value, None, span)
                     }
-                    CallTarget::Builtin(BuiltinOp::SequenceReorder(ReorderOp::Sort(_))) => self
+                    CallTarget::Builtin(BuiltinOp::SequenceReorder(ReorderOp::Sort(..))) => self
                         .trait_call(
                             self.program.builtins.order_trait,
                             0,
@@ -519,7 +519,7 @@ impl Calls<'_> {
                             &[],
                             span,
                         ),
-                    CallTarget::Builtin(BuiltinOp::SequenceReorder(ReorderOp::SortBy(_))) => {
+                    CallTarget::Builtin(BuiltinOp::SequenceReorder(ReorderOp::SortBy(..))) => {
                         self.callable(&args[1].value, None, span);
                     }
                     CallTarget::Builtin(BuiltinOp::SequenceContains(_)) => self.trait_call(

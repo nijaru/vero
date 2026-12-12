@@ -24,7 +24,17 @@ fn native_arena_and_list_cleanup_ledger() {
         .iter()
         .position(|f| f.name == "record_drop")
         .unwrap();
-    let runtime = prepare_runtime(&format!("{}\n{PROBE}", include_str!("runtime.rs"))).unwrap();
+    // Refuse the first text header after byte capacity has been reserved.
+    // The real builder and checked propagation must leave the source usable.
+    let text = include_str!("runtime_text.rs").replace(
+        "unsafe { alloc(layout) }",
+        "if crate::REFUSE_TEXT.swap(false, Ordering::Relaxed) { ptr::null_mut() } else { unsafe { alloc(layout) } }",
+    );
+    let source = include_str!("runtime.rs").replace(
+        "mod runtime_text;",
+        &format!("mod runtime_text {{ {text} }}"),
+    );
+    let runtime = prepare_runtime(&format!("{source}\n{PROBE}")).unwrap();
     let mlir = mlir::lower(
         &mono,
         &sources,
@@ -81,6 +91,17 @@ fn native_arena_and_list_cleanup_ledger() {
             "buffer 5 freed",
             "drop 11",
             "buffer 6 freed",
+            "refused",
+            "buffer 7 freed",
+            "refused",
+            "buffer 12 freed",
+            "buffer 8 freed",
+            "drop 16",
+            "drop 15",
+            "drop 14",
+            "drop 13",
+            "drop 12",
+            "buffer 10 freed",
         ]
     );
 }
@@ -107,10 +128,14 @@ fn exercise_arena(explicit: bool) {
     }
 }
 
+fn append[T](mut xs: List[T], take item: T) -> void ! (AllocationError, T) {
+    xs.try_push(take item)?
+}
+
 fn buffer() {
     var xs = List[Tracked].new()
     for id in 1..5 { xs.push(Tracked { id: id }) }
-    xs.try_push(Tracked { id: 5 }) catch (.Refused, owner) => {
+    append(mut xs, Tracked { id: 5 }) catch (.Refused, owner) => {
         assert(owner.id == 5 and xs.len() == 4 and xs[3].id == 4)
         xs.push(take owner)
     }
@@ -130,6 +155,10 @@ fn singleton(id: int) -> List[Tracked] {
 }
 
 fn main() {
+    let input = "retry 猫"
+    let Err(.Refused) = Text.try_from(input) else { assert(false); return }
+    let Ok(saved) = Text.try_from(input) else { assert(false); return }
+    assert(saved.str() == input)
     exercise_arena(false)
     exercise_arena(true)
     buffer()
@@ -140,10 +169,30 @@ fn main() {
     }
     assert(singleton(10).len() == 1)
     for item in singleton(11) { assert(item.id == 11) }
+
+    var a = List[Tracked].new()
+    for i in 0..4 { a.push(Tracked { id: 16 - i }) }
+    var b = singleton(12)
+    let Err(.Refused) = a.try_append(mut b) else { assert(false); return }
+    assert(a.len() == 4 and b.len() == 1 and b[0].id == 12)
+    for i in 0..4 { assert(a[i].id == 16 - i) }
+    let Ok(()) = a.try_append(mut b) else { assert(false); return }
+    assert(a.len() == 5 and b.len() == 0)
+    let Err(.Refused) = a.try_sort_by(|x, y| { assert(false); Order.cmp(x.id, y.id) }) else {
+        assert(false)
+        return
+    }
+    for i in 0..5 { assert(a[i].id == 16 - i) }
+    let Ok(()) = a.try_sort_by(|x, y| Order.cmp(x.id, y.id)) else { assert(false); return }
+    for i in 0..5 { assert(a[i].id == 12 + i) }
+    a.reverse()
+    a.sort_unstable_by(|x, y| Order.cmp(x.id, y.id))
+    for i in 0..5 { assert(a[i].id == 12 + i) }
 }
 "#;
 
 const PROBE: &str = r#"
+static REFUSE_TEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static ATTEMPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static LIVE: std::sync::Mutex<Vec<(usize, u64, usize, usize)>> = std::sync::Mutex::new(Vec::new());
 
@@ -165,7 +214,7 @@ unsafe extern "C" fn __test_arena_free(ptr: *mut ArenaHeader) {
 #[unsafe(no_mangle)]
 extern "C" fn __test_alloc_zeroed(size: usize, align: usize) -> *mut u8 {
     let id = ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    if id == 2 {
+    if matches!(id, 2 | 9 | 11) {
         println!("refused");
         return std::ptr::null_mut();
     }

@@ -102,7 +102,7 @@ impl<'p> Function<'_, 'p> {
             Hash(plan) => return self.hash(plan, args),
             HasherWrite => return self.hasher_write(args),
             Traverse { intent, visit } => return self.traverse(args, *intent, *visit, ty),
-            SequenceReorder(op) => return self.sequence_reorder(*op, args),
+            SequenceReorder(op) => return self.sequence_reorder(*op, args, ty),
             Ascii(op) => {
                 let byte = self.expr(receiver)?;
                 self.ascii(*op, &byte)

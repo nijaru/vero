@@ -76,7 +76,7 @@ impl<'p> Function<'_, 'p> {
             self.store(&len_ptr, &last);
             return Some(removed);
         }
-        if op == Append {
+        if matches!(op, Append | TryAppend) {
             let other = self.address(&args[1].value)?;
             let source = self.load(&other, layout::LIST);
             let (from, count) = self.view_parts(&source);
@@ -87,26 +87,26 @@ impl<'p> Function<'_, 'p> {
             let target = self.choose(
                 &need_growth,
                 PTR,
-                |this| {
-                    let ptr = this.grow_list(&receiver, &list, &required, elem);
-                    let null = this.zero(PTR);
-                    let accepted = this.icmp("ne", &ptr, &null);
-                    this.require(&accepted, span, "List allocation refused");
-                    Some(ptr)
-                },
+                |this| Some(this.grow_list(&receiver, &list, &required, elem)),
                 |_| Some(base.clone()),
             )?;
-            self.counted(&count, |this, index| {
-                let source = this.element_ptr(&from, &elem_ir, &index);
-                let value = this.load(&source, &elem_ir);
-                let offset = this.op("add", &len, &index);
-                let dest = this.element_ptr(&target, &elem_ir, &offset);
-                this.store(&dest, &value);
+            // Two empty lists may both have null data without a refusal.
+            let null = self.zero(PTR);
+            let allocated = self.icmp("ne", &target, &null);
+            let reused = self.invert(&need_growth);
+            let accepted = self.op("or", &reused, &allocated);
+            return self.on_allocation(&accepted, ty, span, "List allocation refused", |this| {
+                this.counted(&count, |this, index| {
+                    let source = this.element_ptr(&from, &elem_ir, &index);
+                    let value = this.load(&source, &elem_ir);
+                    let offset = this.op("add", &len, &index);
+                    let dest = this.element_ptr(&target, &elem_ir, &offset);
+                    this.store(&dest, &value);
+                });
+                let other_len = this.gep(&other, layout::LIST, "0, 1", "");
+                this.store(&other_len, &zero);
+                this.store(&len_ptr, &required);
             });
-            let other_len = self.gep(&other, layout::LIST, "0, 1", "");
-            self.store(&other_len, &zero);
-            self.store(&len_ptr, &required);
-            return Some(self.unit());
         }
         let item = self.expr(&args[1].value)?;
         let full_cap = self.extract(&list, 2, "i64");

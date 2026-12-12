@@ -59,13 +59,16 @@ Keep these implementation gaps distinct from the historical checkpoints:
    and effect-bearing callable signatures through inspection, substitution
    and erasure. Qualify stable JSON cursors against refill.
 3. Preserve enclosing control flow and cancellation across visits. Check
-   outer owner transfers and cancellation before visit cleanup. Reject
-   overlapping automatic conversions and competing method interpretations.
+   outer owner transfers and cancellation before visit cleanup. The checker
+   rejects overlapping `@from` cases at declaration. Competing method
+   interpretations still need an ambiguity diagnostic.
 4. Importing, binding and formatting contextual `read` and `test` now
-   run through the CLI. Complete operator and comparison witnesses and
-   recoverable text, append and sort operations. Inject refusal before
-   comparison, movement or publication. Compare stable sorts with stable
-   sorts and verify the full output.
+   run through the CLI. Native tests cover `Text.try_from`, `try_append`,
+   fallible stable sorting and in-place heapsort. Injected refusals check
+   input reuse, preservation of both lists, no comparator call before
+   scratch allocation and exact owner destruction. Complete operator and
+   comparison witnesses. Compare stable sorts with stable sorts and
+   verify the full output.
 
 ### Dependent-view composition qualification
 

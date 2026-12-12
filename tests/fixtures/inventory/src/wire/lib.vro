@@ -103,7 +103,7 @@ pub fn decode(bytes: Span[u8]) -> List[Entry] ! Failure {
         check_name(name)?
         let (size, after_size) = take_i64le(bytes, pos)?
         pos = after_size
-        rows.try_push(Entry { name: Text.from(name), size: size }) catch (err, _) => fail .Allocation(err)
+        rows.try_push(Entry { name: Text.try_from(name)?, size: size }) catch (err, _) => fail .Allocation(err)
     }
     if pos != bytes.len() {
         fail .TrailingBytes

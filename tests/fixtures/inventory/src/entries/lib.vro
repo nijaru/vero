@@ -16,7 +16,7 @@ pub fn check_name(name: Str) -> ! Failure {
 }
 
 pub fn normalize(mut rows: List[Entry]) -> ! Failure {
-    rows.sort_by(|a, b| Order.cmp(a.name.str(), b.name.str()))
+    rows.try_sort_by(|a, b| Order.cmp(a.name.str(), b.name.str()))?
     for i in 1..rows.len() {
         if rows[i - 1].name.str() == rows[i].name.str() {
             fail .DuplicateName(rows[i].name.share())

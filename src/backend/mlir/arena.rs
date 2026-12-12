@@ -62,6 +62,39 @@ impl<'p> Function<'_, 'p> {
         self.drop_ptr(&payload, elem);
     }
 
+    /// Commit only after capacity or scratch has been secured. The checked
+    /// return type distinguishes a trapping operation from its try_ form.
+    pub(super) fn on_allocation(
+        &mut self,
+        accepted: &Value,
+        ty: &Type,
+        span: Span,
+        trap: &str,
+        commit: impl FnOnce(&mut Self),
+    ) -> Option<Value> {
+        if *ty == Type::Void {
+            self.require(accepted, span, trap);
+            commit(self);
+            return Some(self.unit());
+        }
+        let Type::Result { err, .. } = ty else {
+            unreachable!()
+        };
+        self.choose(
+            accepted,
+            &self.ty(ty),
+            |this| {
+                commit(this);
+                Some(this.sum(ty, VariantId::Ok, &[]))
+            },
+            |this| {
+                let refused = layout::variants(this.module.program, err)[0];
+                let error = this.sum(err, refused, &[]);
+                Some(this.sum(ty, VariantId::Err, &[(0, error)]))
+            },
+        )
+    }
+
     pub(super) fn unaccepted_item(&mut self, ty: &Type, item: &Value) -> Value {
         let Type::Result { err, .. } = ty else {
             unreachable!("fallible allocation")

@@ -17,8 +17,12 @@ impl Body<'_, '_> {
         let op = match name {
             "reverse" => ReorderOp::Reverse,
             "swap" => ReorderOp::Swap,
-            "sort" => ReorderOp::Sort(None),
-            "sort_by" => ReorderOp::SortBy(None),
+            "sort" => ReorderOp::Sort(SortKind::Stable, None),
+            "sort_by" => ReorderOp::SortBy(SortKind::Stable, None),
+            "try_sort" => ReorderOp::Sort(SortKind::TryStable, None),
+            "try_sort_by" => ReorderOp::SortBy(SortKind::TryStable, None),
+            "sort_unstable" => ReorderOp::Sort(SortKind::Unstable, None),
+            "sort_unstable_by" => ReorderOp::SortBy(SortKind::Unstable, None),
             _ => return Ok(None),
         };
         self.writable_expr(base)?;
@@ -34,12 +38,12 @@ impl Body<'_, '_> {
                 values.push(self.argument(i, 1, ParamIntent::Read, Some(&Type::Int))?);
                 values.push(self.argument(j, 2, ParamIntent::Read, Some(&Type::Int))?);
             }
-            (ReorderOp::Sort(_), []) => {
+            (ReorderOp::Sort(..), []) => {
                 if !elem.is_order_in(self.program(), &self.env.generics) {
                     return Err(invalid(span, "sort requires Order elements"));
                 }
             }
-            (ReorderOp::SortBy(_), [comparator]) => {
+            (ReorderOp::SortBy(..), [comparator]) => {
                 let signature = Type::Callable(Box::new(CallableSignature {
                     abi: CallableAbi::Native,
                     owned: false,
@@ -51,8 +55,17 @@ impl Body<'_, '_> {
             }
             _ => return Err(invalid(span, "incorrect method arity")),
         }
+        let result = match op {
+            ReorderOp::Sort(SortKind::TryStable, _) | ReorderOp::SortBy(SortKind::TryStable, _) => {
+                Type::result(
+                    Type::Void,
+                    Type::Enum(self.program().builtins.allocation_error_enum, vec![]),
+                )
+            }
+            _ => Type::Void,
+        };
         Ok(Some((
-            Type::Void,
+            result,
             C::Call(CallTarget::Builtin(BuiltinOp::SequenceReorder(op)), values),
         )))
     }

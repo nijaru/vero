@@ -149,6 +149,9 @@ fn main() {
     b.push_str("café")
     let Ok(()) = b.try_push_str("!") else { assert(false); return }
     assert(b.str() == "café!")
+    let Ok(saved) = Text.try_from(b.str()) else { assert(false); return }
+    let Ok(empty) = Text.try_from("") else { assert(false); return }
+    assert(saved.str() == "café!" and empty.is_empty())
     let text = b.finish()
     let copy = text.clone()
     let third = text.share()
