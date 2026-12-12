@@ -585,6 +585,7 @@ fn main() {
     assert(count(p: |n| n > 1, xs: values) == 2)
     assert(count(p: |n| n > 1, xs: [0, 2, 3u8]) == 2)
     assert(count(p: |n| n > 1, xs: [3u8, 2, 0]) == 2)
+    assert(count(p: |row| row[1] > 1, xs: [[0, 1], [2, 3u8]]) == 1)
     var calls = 0
     assert(count(p: |n| n > 1, xs: 1..end(mut calls)) == 2)
     assert(calls == 1)
@@ -629,6 +630,23 @@ fn main() {
             &producer,
             &format!(
                 "import .source.count\nfn main() {{ let n = count(p: |x| x > 1, xs: {array}) }}"
+            ),
+            message,
+        );
+    }
+    for (rows, message) in [
+        ("[[0], [1]]", "cannot infer the type of closure parameter"),
+        (
+            "[[next()], [1u8]]",
+            "cannot infer the type of closure parameter",
+        ),
+        ("[[256], [1u8]]", "integer value is out of range"),
+        ("[[0], [1u8, 2]]", "expected 2 array elements, found 1"),
+    ] {
+        reject(
+            &producer,
+            &format!(
+                "import .source.count\nfn next() -> u8 {{ 0 }}\nfn main() {{ let n = count(p: |row| row[0] > 0, xs: {rows}) }}"
             ),
             message,
         );

@@ -303,6 +303,10 @@ fn main() {
     assert(apply(|x| int.from(x), 7u8) == 7)
     assert(apply(|x| int.from(x), -3i16) == -3)
     assert(apply(|xs| int.from(xs[1]), [0, byte, 2]) == 9)
+    let rows = [[0, 1], [2, byte]]
+    let cell = apply(|xs| widen(xs[0][1]), rows)
+    assert(apply(|xs| widen(xs[0][1]), [[0, 1], [2, byte]]) == cell)
+    assert(apply(|xs| widen(xs[1][1]), [[2, byte], [0, 1]]) == cell)
     assert(apply(|xs: Array[u8, 3]| int.from(xs[2]), [0, 1, 2]) == 2)
     let text = Text.from("abc")
     assert(apply(|xs: Array[Str, 1]| xs[0].len(), [text]) == 3)

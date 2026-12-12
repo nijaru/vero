@@ -51,8 +51,14 @@ aside unsuffixed numbers for this step. At least one element must remain,
 and every remaining element must supply the same independently known
 type under these rules. For example, `[0, 2, 3u8]` and `[3u8, 2, 0]`
 both supply `Array[u8, 3]`; `[0, 2, 3]` does not choose `int` for an
-earlier callback. Leave text owners and boxes to the ordinary element
-check because the expected type can request borrowing or erasure.
+earlier callback.
+
+Apply this rule recursively to [nested arrays](03-data-and-containers.md).
+A nonempty row of unsuffixed numbers can take its type from another
+row. For example, `[[0, 1], [2, 3u8]]` supplies `Array[Array[u8, 2], 2]`
+in either row order. The ordinary element check still verifies row
+lengths and numeric bounds. Leave text owners and boxes to that check
+because the expected type can request borrowing or erasure.
 
 These deductions do not authorize an implicit span conversion to a bare
 type parameter. Arguments are still checked and acquired in written order,

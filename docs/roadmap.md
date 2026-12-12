@@ -22,7 +22,8 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   cover inlining a typed literal, range or array after an unannotated closure.
   [Array and branch tests](../tests/ergonomics.rs) check that inferring
   an earlier value from a later one preserves scope and evaluation order.
-  Nested array cases cover row order, length mismatches and numeric overflow.
+  Nested array cases cover row order, length mismatches and numeric overflow,
+  including when a later row supplies an earlier callback’s parameter type.
   Tuple cases split type information across rows and conditional arms.
   Result cases check independent success and error types and reject missing payload types.
   Diagnostics should identify the conflicting argument, missing case or
