@@ -459,6 +459,98 @@ fn main() {
 }
 
 #[test]
+fn traversal_exit_tracks_the_incoming_backing_of_rebound_cursors() {
+    let swap = r#"pub fn choose(names: Str, a: Str, b: Str) -> Str? from (a, b) {
+    var cursors = (a, b)
+    for name in names.split(",") {
+        if name == "skip" {
+            cursors = (cursors.1, cursors.0)
+            continue
+        }
+        return Some(cursors.0.trim())
+    }
+    None
+}"#;
+    let producer = format!(
+        "{PRODUCER}\n{swap}\n{}",
+        r#"fn next(mut rest: Str?) -> Str? from value rest {
+    let Some(input) = rest else { return None }
+    let Some((head, tail)) = input.split_once(",") else {
+        rest = None
+        return Some(input)
+    }
+    rest = Some(tail)
+    Some(head)
+}
+pub fn lookup(names: Str, mut cursor: Str?, key: Str) -> Str? from value cursor {
+    for name in names.split(",") {
+        let field = next(mut cursor) ?? return None
+        if name == key { return Some(field.trim()) }
+    }
+    None
+}"#
+    );
+    let dir = project(
+        &producer,
+        r#"import .source.{lookup, choose}
+fn main() {
+    let row = Text.from("a, b ,c")
+    var cursor = Some(row.str())
+    let result = lookup("x,y,z", mut cursor, "y")
+    assert((cursor ?? "") == "c")
+    cursor = None
+    assert((result ?? "") == "b")
+    assert((choose("skip,read", "first", "second") ?? "") == "second")
+}"#,
+    );
+    success(vero(dir.path(), &["run", "--no-cache"]));
+
+    // The last visit reads field zero, but a prior visit may have swapped it.
+    reject(
+        PRODUCER,
+        &swap.replace("from (a, b)", "from a"),
+        "returned view would escape",
+    );
+    for (source, message) in [
+        (
+            r#"fn bad(names: Str, row: Str, other: Str) -> Str? from row {
+    var cursor = row
+    for name in names.split(",") {
+        if name == "skip" { cursor = other; continue }
+        return Some(cursor.trim())
+    }
+    None
+}"#,
+            "assignment would publish",
+        ),
+        (
+            r#"fn bad(names: Str, mut owner: Text) -> Str? from owner {
+    for name in names.split(",") {
+        owner = Text.from(name)
+        return Some(owner.str())
+    }
+    None
+}"#,
+            "survives changes to this capture",
+        ),
+        (
+            r#"import .source.lookup
+fn main() {
+    var owner = Text.from("a,b")
+    var cursor = Some(owner.str())
+    let saved = lookup("x,y", mut cursor, "y")
+    cursor = None
+    owner = Text.from("changed")
+    assert((saved ?? "") == "b")
+}"#,
+            "conflicts with a live loan",
+        ),
+    ] {
+        reject(&producer, source, message);
+    }
+}
+
+#[test]
 fn traversal_can_update_an_owner_before_returning_it() {
     let dir = project(
         PRODUCER,

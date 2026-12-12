@@ -12,9 +12,10 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   necessary backing storage without keeping unrelated owners alive. Check
   both the returned value and any writes completed before failure.
   [Scoped loop tests](../tests/each.rs) cover returning slices of read-only
-  captures through options and tuples without retaining the current visit.
-  Computed exits that borrow mutable or region-specific captures still
-  need a proof that the backing survives cleanup.
+  captures and advancing a shared cursor before returning a field. If an
+  earlier visit could have swapped cursor fields, the result keeps both
+  possible sources alive. Fresh borrows of mutable storage and exits through
+  region-specific captures still need a proof that they survive cleanup.
 - **Make traversal predictable on early exit.** A stopped producer must not
   advance again during cleanup. The [traversal tests](../tests/each.rs) cover
   direct calls, range iteration through generic helpers, and inference through

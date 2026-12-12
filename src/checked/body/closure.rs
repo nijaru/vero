@@ -458,7 +458,7 @@ impl Body<'_, '_> {
             });
             if pending.contains(&root) {
                 bindings.exit_slots.insert(local);
-            } else if child.visit.is_some() && intent == ParamIntent::Read && accesses.is_empty() {
+            } else if child.visit.is_some() && accesses.is_empty() {
                 bindings.exit_inputs.insert(params.len() - 1);
             }
             sources.push((

@@ -444,6 +444,11 @@ pub(super) fn check(
                 let sources = effects.exits.entry(place.root).or_default();
                 for (source, dep) in param_sources(*value) {
                     let mut term = match &dep.via {
+                        // Earlier visits may have redistributed incoming
+                        // dependencies between fields of a mutable capture.
+                        Some(_) if params[source].intent == ParamIntent::Mut => {
+                            DependencySource::inherited(source, Vec::new())
+                        }
                         Some(path) => DependencySource::inherited(source, path.clone()),
                         None => DependencySource::broad(source),
                     };
@@ -528,7 +533,7 @@ pub(super) struct CaptureBindings {
     pub locals: BTreeMap<CapturePlace, LocalId>,
     /// Remapped visitor parameters, not the outer frame's local IDs.
     pub exit_slots: BTreeSet<LocalId>,
-    /// Read-only, whole-place captures whose backing remains stable across visits.
+    /// Whole-place captures, excluding the item and exit slots.
     pub exit_inputs: BTreeSet<usize>,
     /// Original pending slot -> stable outer place selected by this exit.
     pub exit_moves: BTreeMap<LocalId, CheckedPlace>,

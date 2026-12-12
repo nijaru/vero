@@ -9,14 +9,36 @@ impl Analyzer<'_> {
             .find(|(_, p)| p.local == local)
     }
 
-    // A visitor can publish dependencies on stable captures, not on its
-    // item, a local owner, or a capture whose backing can change.
+    // Rebinding a shared descriptor changes the cursor, not its backing.
+    // Captures have no external writeback sources, so each visit can only
+    // forward the capture's incoming dependencies or static values. Never
+    // use that proof for a fresh borrow of the changing place itself.
+    fn stable_visit_source(&self, source: usize, dep: &Dependency) -> bool {
+        if !self.captures.exit_inputs.contains(&source) {
+            return false;
+        }
+        let param = &self.params[source];
+        match param.intent {
+            ParamIntent::Read => true,
+            ParamIntent::Mut => {
+                dep.via.as_ref().is_some_and(|path| {
+                    carrier_paths(self.program, self.generics, &param.ty).contains(path)
+                }) && dep.loan.as_ref().is_some_and(|loan| {
+                    !loan.exclusive
+                        && loan.backing.root == param.local
+                        && loan.backing.path.contains(&Part::Referent)
+                }) && loans::only_shared_backing(self.program, self.generics, &param.ty)
+            }
+            ParamIntent::Take => false,
+        }
+    }
+
     fn check_visit_result(&self, incoming: &Dependencies, span: Span) -> Result<()> {
         for dep in incoming {
             let message = match dep.origin {
                 BackingOrigin::Known(Origin::Static) => continue,
                 BackingOrigin::Known(Origin::Param(source))
-                    if self.captures.exit_inputs.contains(&source) =>
+                    if self.stable_visit_source(source, dep) =>
                 {
                     continue;
                 }
