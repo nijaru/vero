@@ -321,10 +321,6 @@ impl Body<'_, '_> {
                                 param, target, name, written, args, expected, span,
                             )?
                         } else {
-                            // Dot method call: Ch 1 order:
-                            // 1. Inherent method on receiver type
-                            // 2. Built-in method on built-in sequence/str/etc.
-                            // 3. In-scope trait / declared bound method
                             let base = self.expr(base, None)?;
                             let base = self.forward_text_method(base, name);
                             let recv_ty = self.normalize(&base.ty);
@@ -357,6 +353,11 @@ impl Body<'_, '_> {
                             } else if let Some((id, impl_subst)) =
                                 self.inherent(&recv_ty, name, span)?
                             {
+                                let field = matches!(
+                                    self.field(&recv_ty, name, span),
+                                    Ok((_, Type::FnPointer(_)))
+                                );
+                                self.check_dot_collision(&recv_ty, name, Some(id), field, span)?;
                                 let explicit_fn_args =
                                     self.inherent_method_generics(id, written, &impl_subst, span)?;
                                 if let Some(projection) = projection
@@ -396,6 +397,7 @@ impl Body<'_, '_> {
                             } else if let Ok((index, ty @ Type::FnPointer(_))) =
                                 self.field(&base.ty, name, span)
                             {
+                                self.check_dot_collision(&recv_ty, name, None, true, span)?;
                                 let callee =
                                     self.project(base, Projection::Field(index), ty, span, None)?;
                                 return self.invoke(callee, args, expected, span);

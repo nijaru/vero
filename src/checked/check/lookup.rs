@@ -266,6 +266,9 @@ impl Checker<'_> {
         ] {
             push(id);
         }
+        if file == builtin_span().file {
+            return traits;
+        }
         let hir_file = &self.hir.files[&file];
         let module = &self.hir.modules[&hir_file.module];
         // Declarations in current module

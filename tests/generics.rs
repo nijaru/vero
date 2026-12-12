@@ -55,6 +55,90 @@ fn expect_reject(name: &str, source: &str, code: &str, needle: &str) {
 }
 
 #[test]
+fn dot_calls_require_a_unique_receiver_member_before_arguments() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'lookup'\nentry = 'src'\n",
+    );
+    let defs = r#"pub struct Record { pub n: int }
+pub trait Size { fn size(self) -> int }
+impl Size for Record { fn size(self) -> int { self.n } }
+pub struct Hooks { pub size: fn() -> int }
+impl Size for Hooks { fn size(self) -> int { 9 } }
+"#;
+    let helper = "src/helper/lib.vro";
+    let main = "src/main.vro";
+    let caller =
+        "import .helper.{Record, Size}\nfn get(r: Record) -> int { r.size() }\nfn main() {}\n";
+    write(root, helper, defs);
+    write(root, main, caller);
+    expect_ok(vero(root, &["check"]));
+    let reject = |needle: &str| {
+        let out = vero(root, &["check"]);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && error.contains(needle) && error.contains("main.vro:2:"),
+            "{error}"
+        );
+    };
+    for method in [
+        "pub fn size(self) -> int { 16 }",
+        "pub fn size(mut self, n: int) -> int { n }",
+        "fn size(self) -> int { 16 }",
+    ] {
+        write(root, helper, &format!("{defs}impl Record {{ {method} }}\n"));
+        reject(if method.starts_with("pub") {
+            "ambiguous dot call size"
+        } else {
+            "method size is private"
+        });
+    }
+    write(
+        root,
+        helper,
+        &format!("{defs}impl Record {{ pub fn size(self) -> int {{ 16 }} }}\n"),
+    );
+    write(
+        root,
+        main,
+        r#"import .helper.{Record, Size, Hooks}
+fn generic[T: Size](x: T) -> int { x.size() }
+fn answer() -> int { 42 }
+fn main() {
+    let r = Record { n: 8 }
+    assert(Record.size(r) == 16)
+    assert(Size.size(r) == 8)
+    assert(generic(r) == 8)
+    let h = Hooks { size: answer }
+    assert((h.size)() == 42)
+    assert(Size.size(h) == 9)
+    let t = Text.from("one declaration")
+    assert(t.clone().str() == t.str())
+}
+"#,
+    );
+    expect_ok(vero(root, &["check"]));
+    expect_ok(vero(root, &["run"]));
+    for (imports, extra) in [
+        ("Hooks, Size", ""),
+        ("Hooks", "impl Hooks { pub fn size(self) -> int { 16 } }"),
+    ] {
+        write(root, helper, &format!("{defs}{extra}\n"));
+        write(
+            root,
+            main,
+            &format!(
+                "import .helper.{{{imports}}}\nfn get(h: Hooks) -> int {{ h.size() }}\nfn main() {{}}\n"
+            ),
+        );
+        reject("ambiguous dot call size");
+    }
+}
+
+#[test]
 fn check_once_generics_reject_undeclared_methods_and_copies() {
     // 1. Calling a method NOT in the declared bound rejects even when never called.
     expect_reject(

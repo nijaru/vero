@@ -274,7 +274,7 @@ impl Checker<'_> {
             None,
             None,
         );
-        make(
+        let clone = make(
             "clone",
             Retain,
             Some(text.clone()),
@@ -283,7 +283,6 @@ impl Checker<'_> {
             None,
             None,
         );
-        let clone = make("clone", Retain, None, &read_text, text.clone(), None, None);
         make(
             "compact",
             Compact,

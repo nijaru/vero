@@ -63,8 +63,9 @@ Keep these implementation gaps distinct from the historical checkpoints:
    signatures through inspection, substitution and erasure.
 3. Preserve enclosing control flow and cancellation across visits. Check
    outer owner transfers and cancellation before visit cleanup. The checker
-   rejects overlapping `@from` cases at declaration. Competing method
-   interpretations still need an ambiguity diagnostic.
+   rejects overlapping `@from` cases at declaration. Cross-module tests
+   reject competing inherent, trait and callable-field dot calls before
+   checking arguments, and run the explicitly qualified alternatives.
 4. Importing, binding and formatting contextual `read` and `test` now
    run through the CLI. Native tests cover `Text.try_from`, `try_append`,
    fallible stable sorting and in-place heapsort. Injected refusals check

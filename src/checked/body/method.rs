@@ -164,18 +164,7 @@ impl Body<'_, '_> {
             let Some(owner) = &f.inherent_on else {
                 continue;
             };
-            if matches!(
-                owner,
-                Type::Map { .. }
-                    | Type::List(_)
-                    | Type::Deque(_)
-                    | Type::Box(_)
-                    | Type::Arena
-                    | Type::File
-                    | Type::Pool(PoolKind::Pool, _)
-                    | Type::Sync(..)
-            ) && f.params.first().is_none_or(|p| p.name != "self")
-            {
+            if f.params.first().is_none_or(|p| p.name != "self") {
                 continue;
             }
             let mut bindings = vec![None; f.impl_generic_count];
@@ -342,16 +331,15 @@ impl Body<'_, '_> {
         ))
     }
 
-    pub(super) fn dot_trait_method(
-        &mut self,
-        mut base: CheckedExpr,
+    fn dot_trait_candidates(
+        &self,
+        recv_ty: &Type,
         name: &str,
-        explicit_fn_args: Option<&[TypeArgument]>,
-        args: &[ast::Argument],
-        expected: Option<&Type>,
         span: Span,
-    ) -> Result<(Type, C)> {
-        let recv_ty = self.normalize(&base.ty);
+    ) -> Vec<(TraitRef, usize)> {
+        let receiver_method = |m: &CheckedTraitMethod| {
+            m.name == name && m.params.first().is_some_and(|p| p.name == "self")
+        };
         let mut candidates: Vec<(TraitRef, usize)> = Vec::new();
 
         if matches!(
@@ -359,11 +347,11 @@ impl Body<'_, '_> {
             Type::Param(_) | Type::AssocProj { .. } | Type::Opaque(..)
         ) {
             // CHECK-ONCE GENERICS: ONLY declared bounds (and supertraits) on this generic param!
-            for tr in collect_bound_traits(self.program(), &self.env.generics, &recv_ty) {
+            for tr in collect_bound_traits(self.program(), &self.env.generics, recv_ty) {
                 if let Some(m_idx) = self.program().traits[tr.trait_id.0]
                     .methods
                     .iter()
-                    .position(|m| m.name == name)
+                    .position(receiver_method)
                     && !candidates.iter().any(|(c, _)| c == &tr)
                 {
                     candidates.push((tr, m_idx));
@@ -382,6 +370,9 @@ impl Body<'_, '_> {
                     continue;
                 }
                 let tr_def = &self.program().traits[tid.0];
+                if tr_def.supertraits.is_empty() && !tr_def.methods.iter().any(receiver_method) {
+                    continue;
+                }
                 // Check if `recv_ty` implements `tid` (either with 0 args or via matching impl).
                 let matched_refs: Vec<TraitRef> = if tr_def.generics.params.is_empty() {
                     let tr = TraitRef {
@@ -402,7 +393,7 @@ impl Body<'_, '_> {
                                 return None;
                             }
                             let mut bindings = vec![None; imp.generics.params.len()];
-                            if !unify_pattern(&imp.target_ty, &recv_ty, &mut bindings) {
+                            if !unify_pattern(&imp.target_ty, recv_ty, &mut bindings) {
                                 return None;
                             }
                             let subst: Vec<Type> = bindings.into_iter().collect::<Option<_>>()?;
@@ -422,12 +413,12 @@ impl Body<'_, '_> {
                 for tr in
                     matched_refs
                         .into_iter()
-                        .chain(stable_traversal(self.program(), &recv_ty, tid))
+                        .chain(stable_traversal(self.program(), recv_ty, tid))
                 {
                     if let Some(m_idx) = self.program().traits[tid.0]
                         .methods
                         .iter()
-                        .position(|m| m.name == name)
+                        .position(receiver_method)
                         && !candidates.iter().any(|(c, _)| c == &tr)
                     {
                         candidates.push((tr.clone(), m_idx));
@@ -440,6 +431,49 @@ impl Body<'_, '_> {
             }
         }
 
+        candidates
+    }
+
+    // Intrinsic methods can also implement a trait. Count that checked
+    // function once, but never choose between unrelated declarations by arity.
+    pub(super) fn check_dot_collision(
+        &self,
+        ty: &Type,
+        name: &str,
+        inherent: Option<FnId>,
+        field: bool,
+        span: Span,
+    ) -> Result<()> {
+        let witness = inherent
+            .and_then(|id| self.program().functions[id.0].impl_trait)
+            .map(|id| &self.program().impls[id.0].trait_ref);
+        if (field && inherent.is_some())
+            || self
+                .dot_trait_candidates(ty, name, span)
+                .iter()
+                .any(|(tr, _)| Some(tr) != witness)
+        {
+            return Err(invalid(
+                span,
+                format!(
+                    "ambiguous dot call {name}; qualify with Type.{name}(...), Trait.{name}(...) or (value.{name})(...)"
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn dot_trait_method(
+        &mut self,
+        mut base: CheckedExpr,
+        name: &str,
+        explicit_fn_args: Option<&[TypeArgument]>,
+        args: &[ast::Argument],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<(Type, C)> {
+        let recv_ty = self.normalize(&base.ty);
+        let mut candidates = self.dot_trait_candidates(&recv_ty, name, span);
         if candidates.is_empty() {
             if name == "drop" {
                 return Err(Diagnostic::invalid(
