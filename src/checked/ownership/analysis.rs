@@ -1091,6 +1091,39 @@ impl Analyzer<'_> {
                 }
                 state.values.insert(*out, values);
             }
+            Event::RebindElements {
+                argument,
+                path,
+                elem,
+            } => {
+                // Follow writable descriptors through the caller's actual store.
+                // Recursive view types need only visit each backing cell once.
+                let mut pending = vec![(Slot::Expr(*argument), path.clone(), elem.clone())];
+                let mut seen = BTreeSet::new();
+                while let Some((slot, mut path, elem)) = pending.pop() {
+                    let index = path.len();
+                    path.push(Part::Index(None));
+                    let Some((targets, _, _)) =
+                        self.resolve_deref(state, state.values.get(&slot), &path, &[index])
+                    else {
+                        continue;
+                    };
+                    let carriers = carrier_paths(self.program, self.generics, &elem);
+                    for (dest, _) in targets {
+                        if !seen.insert(dest.clone()) {
+                            continue;
+                        }
+                        self.widen_carriers(state, &dest, &[], &carriers, Some(*argument));
+                        for (suffix, inner) in
+                            loans::mutable_elements(self.program, self.generics, &elem)
+                        {
+                            let mut member = dest.path.clone();
+                            member.extend(suffix);
+                            pending.push((Slot::Local(dest.root), member, inner));
+                        }
+                    }
+                }
+            }
             Event::MutateArg {
                 place,
                 argument,
@@ -1098,6 +1131,7 @@ impl Analyzer<'_> {
                 carriers,
                 sources,
                 incoming,
+                rebind,
                 descriptor,
                 span,
             } => {
@@ -1292,32 +1326,28 @@ impl Analyzer<'_> {
                 if let Some(values) = state.values.get_mut(&slot) {
                     scope::invalidate_admissions(self.program, values, &place.path);
                 }
-                let existing: Vec<Dependency> = state
-                    .values
-                    .get(&slot)
-                    .into_iter()
-                    .flatten()
-                    .filter(|dep| {
-                        dep.role == DependencyRole::Provenance
-                            && regions::writeback_source(
-                                self.program,
-                                place,
-                                sources,
-                                &dep.component,
-                            )
-                    })
-                    .cloned()
-                    .collect();
-                if !existing.is_empty() {
-                    let target = state.values.entry(slot).or_default();
-                    for dep in &existing {
-                        for carrier in carriers {
-                            let mut aliased = dep.clone();
-                            aliased.component = place.path.clone();
-                            aliased.component.extend(carrier.iter().copied());
-                            target.insert(aliased);
-                        }
-                    }
+                // Rebinding a descriptor does not require a new backing.
+                // Keep the original possibility and a shifted one, including
+                // when the descriptor itself lives in an indirectly named cell.
+                let mut slots = vec![place.clone()];
+                if rebind.is_some()
+                    && !deref_projections.is_empty()
+                    && let Some((targets, _, _)) = self.resolve_deref(
+                        state,
+                        state.values.get(&slot),
+                        &place.path,
+                        deref_projections,
+                    )
+                {
+                    slots.extend(targets.into_iter().map(|(fp, _)| fp));
+                }
+                for dest in slots {
+                    let selected = if dest == *place {
+                        sources.as_slice()
+                    } else {
+                        &[]
+                    };
+                    self.widen_carriers(state, &dest, selected, carriers, *rebind);
                 }
             }
         }
@@ -1751,6 +1781,21 @@ impl Analyzer<'_> {
         operation: ExprId,
     ) -> Dependencies {
         let mut values = match &transfer.mode {
+            TransferMode::ArrayStorage => {
+                // A span points to the array. Its elements' loans are reached
+                // through the store, not additional targets of the span itself.
+                let mut values = projected(slot_deps, &[]);
+                if values.iter().any(|dep| {
+                    dep.component.is_empty()
+                        && dep
+                            .loan
+                            .as_ref()
+                            .is_some_and(|loan| transfer.place.as_ref() == Some(&loan.backing))
+                }) {
+                    values.retain(|dep| !matches!(dep.component.first(), Some(Part::Index(_))));
+                }
+                values
+            }
             TransferMode::Whole => projected(slot_deps, &[]),
             TransferMode::WholeValue => projected(slot_deps, &[])
                 .into_iter()
@@ -1808,29 +1853,73 @@ impl Analyzer<'_> {
         if let Some((rel_start, rel_len)) = transfer.window {
             let taken = std::mem::take(&mut values);
             for mut dep in taken {
-                if let Some(loan) = &mut dep.loan {
-                    // An opaque source can also be a record, a lifetime-only
-                    // owner or an abstract parameter. Only a physical sequence
-                    // has coordinates to forget; a window on a record would
-                    // spuriously overlap its fields' symbolic referents.
-                    let backing = &loan.backing;
-                    let ty = backing
-                        .path
-                        .iter()
-                        .fold(self.locals[backing.root.0].ty.clone(), |ty, part| {
-                            self.step_type(&ty.normalize(self.program, self.generics), part)
-                        });
-                    if matches!(
-                        ty,
-                        Type::Array { .. } | Type::List(_) | Type::Span(_) | Type::MutSpan(_)
-                    ) {
-                        loan.backing = Self::compose_window(backing, operation, rel_start, rel_len);
-                    }
-                }
+                self.map_window(&mut dep, operation, rel_start, rel_len);
                 values.insert(dep);
             }
         }
         values
+    }
+
+    fn widen_carriers(
+        &self,
+        state: &mut State,
+        dest: &Footprint,
+        selected: &[Path],
+        carriers: &[Path],
+        rebind: Option<ExprId>,
+    ) {
+        let key = Slot::Local(dest.root);
+        let existing: Vec<_> = state
+            .values
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .filter(|dep| {
+                dep.role == DependencyRole::Provenance
+                    && regions::writeback_source(self.program, dest, selected, &dep.component)
+            })
+            .cloned()
+            .collect();
+        for mut dep in existing {
+            if let Some(operation) = rebind {
+                self.map_window(&mut dep, operation, None, None);
+            }
+            let target = state.values.entry(key).or_default();
+            for carrier in carriers {
+                let mut aliased = dep.clone();
+                aliased.component = dest.path.clone();
+                aliased.component.extend(carrier.iter().copied());
+                target.insert(aliased);
+            }
+        }
+    }
+
+    fn map_window(
+        &self,
+        dep: &mut Dependency,
+        operation: ExprId,
+        rel_start: Option<i128>,
+        rel_len: Option<i128>,
+    ) {
+        if let Some(loan) = &mut dep.loan {
+            // An opaque source can also be a record, a lifetime-only
+            // owner or an abstract parameter. Only a physical sequence
+            // has coordinates to forget; a window on a record would
+            // spuriously overlap its fields' symbolic referents.
+            let backing = &loan.backing;
+            let ty = backing
+                .path
+                .iter()
+                .fold(self.locals[backing.root.0].ty.clone(), |ty, part| {
+                    self.step_type(&ty.normalize(self.program, self.generics), part)
+                });
+            if matches!(
+                ty,
+                Type::Array { .. } | Type::List(_) | Type::Span(_) | Type::MutSpan(_)
+            ) {
+                loan.backing = Self::compose_window(backing, operation, rel_start, rel_len);
+            }
+        }
     }
 
     fn backing_origin(&self, id: LocalId) -> Origin {
@@ -2063,6 +2152,7 @@ impl Event {
                 .collect(),
             Self::CallResult { sources, .. } => sources.iter().map(|t| t.slot).collect(),
             Self::Split { source, .. } | Self::ReadIndex { source, .. } => vec![*source],
+            Self::RebindElements { argument, .. } => vec![Slot::Expr(*argument)],
             Self::MutateArg {
                 place,
                 argument,

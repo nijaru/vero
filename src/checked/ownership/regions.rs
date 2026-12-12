@@ -69,12 +69,33 @@ impl Builder<'_> {
         }
     }
 
+    // A helper or scoped callback may rebind an element through a
+    // writable descriptor, even when it takes the descriptor by value.
+    pub(super) fn rebind_elements(&mut self, value: &CheckedExpr, acquisition: Acquisition) {
+        if !matches!(
+            acquisition,
+            Acquisition::Mut | Acquisition::Move | Acquisition::MutSpan
+        ) {
+            return;
+        }
+        for (path, elem) in loans::mutable_elements(self.program, self.generics, &value.ty) {
+            if elem.may_carry_view(self.program, self.generics) {
+                self.emit(Event::RebindElements {
+                    argument: value.id,
+                    path,
+                    elem,
+                });
+            }
+        }
+    }
+
     pub(super) fn capture_writeback(&mut self, capture: &Capture) {
+        self.rebind_elements(&capture.value, capture.formation);
         if capture.formation == Acquisition::Mut {
             let place = self.places[&capture.value.id].clone();
             // The scoped callback may run before its loan is released. Account
             // for its possible writeback now, without assuming it is invoked.
-            self.writeback(place, &capture.value, &capture.accesses, Vec::new());
+            self.writeback(place, &capture.value, &capture.accesses, Vec::new(), true);
         }
     }
 
@@ -84,6 +105,7 @@ impl Builder<'_> {
         value: &CheckedExpr,
         accesses: &[CaptureAccess],
         incoming: Vec<Transfer>,
+        rebind: bool,
     ) {
         let ty = &value.ty;
         let carriers = if accesses.is_empty() {
@@ -109,6 +131,7 @@ impl Builder<'_> {
             self.emit(Event::MutateArg {
                 place: Some(place),
                 argument: Slot::Expr(value.id),
+                rebind: rebind.then_some(value.id),
                 descriptor: matches!(
                     ty,
                     Type::Span(_)

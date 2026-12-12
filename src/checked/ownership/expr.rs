@@ -1063,6 +1063,11 @@ impl Builder<'_> {
                 .filter(|source| source.param == arg.parameter)
                 .map(declared)
                 .collect(),
+            CallTarget::Builtin(BuiltinOp::Span | BuiltinOp::SpanMut)
+                if arg.parameter == 0 && matches!(arg.value.ty, Type::Array { .. }) =>
+            {
+                vec![make(TransferMode::ArrayStorage)]
+            }
             CallTarget::Builtin(BuiltinOp::Get) if arg.parameter == 0 => {
                 vec![make(TransferMode::Selector(vec![Part::Index(None)]))]
             }
@@ -1126,6 +1131,10 @@ impl Builder<'_> {
 
     fn mutate_arguments(&mut self, args: &[CheckedArgument], target: &CallTarget) {
         for arg in args {
+            let opaque = !matches!(target, CallTarget::Builtin(_));
+            if opaque {
+                self.rebind_elements(&arg.value, arg.acquisition);
+            }
             let sources = regions::call_writebacks(self.program, target, arg.parameter);
             let accesses = || {
                 regions::call_parameter(self.program, target, arg.parameter)
@@ -1139,14 +1148,14 @@ impl Builder<'_> {
                 && matches!(arg.value.ty, Type::Array { .. })
                 && let Some(place) = self.places.get(&arg.value.id).cloned()
             {
-                self.writeback(place, &arg.value, &[], Vec::new());
+                self.writeback(place, &arg.value, &[], Vec::new(), opaque);
             } else if arg.acquisition == Acquisition::Mut
                 && let Some(place) = self.places.get(&arg.value.id).cloned()
                 && !matches!(arg.value.ty, Type::Dyn(_))
                 && !matches!(place.path.last(), Some(Part::Column(_)))
             {
                 let incoming = self.writeback_transfers(args, sources);
-                self.writeback(place, &arg.value, &accesses(), incoming);
+                self.writeback(place, &arg.value, &accesses(), incoming, opaque);
             } else if matches!(arg.acquisition, Acquisition::Move | Acquisition::Copy)
                 && arg.value.place().is_none()
                 && !sources.is_empty()
@@ -1158,6 +1167,7 @@ impl Builder<'_> {
                 if !carriers.is_empty() {
                     self.emit(Event::MutateArg {
                         place: None,
+                        rebind: None,
                         argument: Slot::Expr(arg.value.id),
                         deref_projections: Vec::new(),
                         carriers,
@@ -1177,7 +1187,7 @@ impl Builder<'_> {
                 // not its referent: publication through it is a writeback
                 // into the surviving referent cells.
                 let incoming = self.writeback_transfers(args, sources);
-                self.writeback(place, &arg.value, &accesses(), incoming);
+                self.writeback(place, &arg.value, &accesses(), incoming, false);
             }
         }
     }

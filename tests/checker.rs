@@ -2174,6 +2174,60 @@ fn main() {{
 }
 
 #[test]
+fn imported_rebinding_forgets_coordinates_but_retains_the_actual_backing() {
+    let helper = r#"pub fn advance(mut xs: Span[Span[u8]], flag: bool) { if flag { xs = xs.slice(1..) } }
+pub view struct Holder { pub s: MutSpan[Span[Span[u8]]] }
+pub fn invoke(cb: () -> void) { cb() }
+pub fn deep(take h: MutSpan[MutSpan[Span[Span[u8]]]]) { advance(mut h[0][0], true) }
+pub fn wrapped(take h: Holder) { advance(mut h.s[0], true) }
+pub fn forward(mut rows: MutSpan[Span[Span[u8]]]) { advance(mut rows[0], true) }
+pub fn consume(take rows: MutSpan[Span[Span[u8]]]) { advance(mut rows[0], true) }
+pub fn edit(mut xs: MutSpan[Span[u8]], flag: bool) { if flag { xs = xs.slice(1..) } }
+pub fn apply(mut xs: Span[Span[u8]], step: (mut Span[Span[u8]], bool) -> void) { step(mut xs, true) }
+"#;
+    for body in [
+        "slots[1] = data.span(); var xs = slots.span(); advance(mut xs, true); saved = xs[0]",
+        "slots[1] = data.span(); var xs = slots.span(); apply(mut xs, advance); saved = xs[0]",
+        "slots[1] = data.span(); var rows = [slots.span()]; var outer = rows.span_mut(); advance(mut outer[0], true); saved = rows[0][0]",
+        "slots[1] = data.span(); var rows = [slots.span(), slots.span()]; var outer = rows.span_mut(); var sub = outer.slice(1..); advance(mut sub[0], true); saved = rows[1][0]",
+        "slots[1] = data.span(); var rows = [slots.span()]; var outer = rows.span_mut(); forward(mut outer); saved = rows[0][0]",
+        "slots[1] = data.span(); var rows = [slots.span()]; forward(mut rows); saved = rows[0][0]",
+        "slots[1] = data.span(); var rows = [slots.span()]; consume(rows.span_mut()); saved = rows[0][0]",
+        "slots[1] = data.span(); var rows = [slots.span()]; wrapped(Holder { s: rows.span_mut() }); saved = rows[0][0]",
+        "slots[1] = data.span(); var rows = [slots.span()]; var outer = [rows.span_mut()]; deep(outer.span_mut()); saved = rows[0][0]",
+        "slots[1] = data.span(); var rows = [slots.span()]; var outer = rows.span_mut(); invoke(|| { advance(mut outer[0], true) }); saved = rows[0][0]",
+        "slots[0] = data.span(); var xs = slots.span(); advance(mut xs, false); saved = xs[0]; slots[0] = b\"\"",
+        "var xs = slots.span_mut(); edit(mut xs, true); xs[0] = data.span(); slots[0] = b\"\"; saved = slots[1]",
+    ] {
+        let main = format!(
+            r#"import .helper.{{advance, edit, apply, forward, consume, Holder, wrapped, deep, invoke}}
+fn main() {{
+    var saved: Span[u8] = b""
+    var slots: Array[Span[u8], 2] = [b"a", b"b"]
+    {{
+        let data: Array[u8, 1] = [7]
+        {body}
+        slots[1] = b""
+    }}
+    assert(saved[0] == 7)
+}}"#
+        );
+        let valid = main.replace(
+            "    {\n        let data: Array[u8, 1] = [7]",
+            "    let data: Array[u8, 1] = [7]\n    {",
+        );
+        let (ok, diag) = probe_pkg(helper, &valid);
+        assert!(ok, "{body}: {diag}");
+        let (ok, diag) = probe_pkg(helper, &main);
+        assert!(!ok, "{body}: escaped");
+        let diag: Value = serde_json::from_str(&diag).unwrap();
+        assert_eq!(diag["code"], "V1004", "{body}: {diag}");
+        assert_eq!(diag["primary"]["line"], 6, "{body}: {diag}");
+        assert_eq!(diag["related"][0]["line"], 7, "{body}: {diag}");
+    }
+}
+
+#[test]
 fn opaque_calls_preserve_backings_without_promising_coordinates() {
     let helper = r#"pub view struct Packet { pub bytes: Span[u8] }
 pub fn wrap(xs: Span[u8]) -> Packet from xs { Packet { bytes: xs } }

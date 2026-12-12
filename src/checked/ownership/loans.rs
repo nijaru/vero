@@ -259,7 +259,7 @@ pub(super) fn carrier_paths(
     generics: &GenericParams,
     ty: &Type,
 ) -> Vec<Path> {
-    result_carriers(program, generics, ty)
+    map_carriers(program, generics, ty, |_| ())
         .into_iter()
         .map(|(path, _)| path)
         .collect()
@@ -272,13 +272,37 @@ pub(super) fn result_carriers(
     generics: &GenericParams,
     ty: &Type,
 ) -> Vec<(Path, bool)> {
+    map_carriers(program, generics, ty, |ty| {
+        matches!(ty, Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _))
+    })
+}
+
+pub(super) fn mutable_elements(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+) -> impl Iterator<Item = (Path, Box<Type>)> {
+    map_carriers(program, generics, ty, |ty| match ty {
+        Type::MutSpan(elem) => Some(elem.clone()),
+        _ => None,
+    })
+    .into_iter()
+    .filter_map(|(path, elem)| Some((path, elem?)))
+}
+
+fn map_carriers<T>(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+    leaf: fn(&Type) -> T,
+) -> Vec<(Path, T)> {
     let nested = |ty: &Type, prefix: Path| {
-        result_carriers(program, generics, ty)
+        map_carriers(program, generics, ty, leaf)
             .into_iter()
-            .map(move |(path, exclusive)| {
+            .map(move |(path, value)| {
                 let mut extended = prefix.clone();
                 extended.extend(path);
-                (extended, exclusive)
+                (extended, value)
             })
     };
     // A public source describes the whole result. Attach it to every
@@ -309,7 +333,7 @@ pub(super) fn result_carriers(
             }
             paths
         }
-        Type::TaskHandle(result) => std::iter::once((vec![], false))
+        Type::TaskHandle(result) => std::iter::once((vec![], leaf(ty)))
             .chain(nested(result, vec![Part::TaskResult]))
             .collect(),
         Type::Option(elem) => nested(elem, payload_path(VariantId::Some)).collect(),
@@ -322,8 +346,8 @@ pub(super) fn result_carriers(
             .flat_map(|(i, ty)| nested(ty, vec![Part::Field(i)]))
             .collect(),
         Type::Array { elem, .. } => nested(elem, vec![Part::Index(None)]).collect(),
-        Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _) => vec![(vec![], true)],
-        ty if ty.may_carry_view(program, generics) => vec![(vec![], false)],
+        Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _) => vec![(vec![], leaf(ty))],
+        ty if ty.may_carry_view(program, generics) => vec![(vec![], leaf(ty))],
         _ => vec![],
     }
 }

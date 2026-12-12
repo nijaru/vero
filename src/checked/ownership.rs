@@ -103,6 +103,7 @@ type Dependencies = BTreeSet<Dependency>;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum TransferMode {
+    ArrayStorage,
     Whole,
     WholeValue,
     Selector(Path),
@@ -218,6 +219,11 @@ enum Event {
         id: ExprId,
         at: Option<i128>,
     },
+    RebindElements {
+        argument: ExprId,
+        path: Path,
+        elem: Box<Type>,
+    },
     MutateArg {
         /// Caller place for place arguments; `None` for temporary
         /// descriptors, whose referent is resolved from `argument`.
@@ -231,6 +237,8 @@ enum Event {
         sources: Vec<Path>,
         /// Acquired argument values named by the destination's public contract.
         incoming: Vec<Transfer>,
+        /// Opaque mutable access can rebind even from the same input.
+        rebind: Option<ExprId>,
         /// The argument value is a span-like descriptor; writes may also
         /// reach its referent cells.
         descriptor: bool,

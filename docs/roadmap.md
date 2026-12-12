@@ -48,7 +48,14 @@ Keep these implementation gaps distinct from the historical checkpoints:
 
 1. Ownership: the macOS checker regressions cover imported shifted views,
    constructor-to-selector dependencies and convergence of an advancing
-   slice. The scheduler probe exercises the corrected macOS process wait
+   slice. Imported helpers and scoped callbacks can advance a descriptor
+   without changing its backing. The checker now accounts for both the
+   original and shifted positions through mutable arguments, view fields
+   and nested mutable spans. The paired cases in
+   [the checker suite](../tests/checker.rs) reject reads that outlive the
+   backing and accept the same reads with longer-lived storage. Imported
+   split results retain their disjoint access even at unknown offsets.
+   The scheduler probe exercises the corrected macOS process wait
    declaration. The stdio editor test checks removal of an unopened
    dependency's last diagnostic. These are focused results, not a proof.
 2. The checker infers `Storable` from retaining signatures, including
