@@ -27,7 +27,7 @@ impl Store for MemoryStore {
 
     fn put(mut self, key: Str, value: Str) -> ! StoreError {
         if key.is_empty() { fail .EmptyKey }
-        if let mut slot = self.entries.entry_or_insert(Text.from(key), Text.from("")) {
+        with mut slot = self.entries.entry_or_insert(Text.from(key), Text.from("")) {
             slot = Text.from(value)
         }
         self.writes += 1

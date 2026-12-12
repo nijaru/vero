@@ -271,6 +271,18 @@ impl<'p> Function<'_, 'p> {
             self.conditional(&matches, destination, next);
             self.begin(next);
         }
+        // A guaranteed projection has no miss continuation. If its body
+        // diverges, only the transfers dispatched above can finish it.
+        if function.accessor.as_ref().unwrap().always {
+            if !normal_hit {
+                self.trap(body.span, "required accessor fell through without yielding");
+                return None;
+            }
+            let hit = self.icmp("ne", &tag, &miss_tag);
+            self.require(&hit, body.span, "required accessor did not yield");
+            self.drop_temporary_range(arg_temporaries);
+            return Some(self.unit());
+        }
         self.drop_temporary_range(arg_temporaries);
         if normal_hit {
             let hit = self.label();

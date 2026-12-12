@@ -671,6 +671,7 @@ impl Specializer<'_> {
             .accessor
             .as_ref()
             .map(|a| crate::checked::CheckedAccessor {
+                always: a.always,
                 ty: self.mono_type(&self.concrete(&a.ty, src_subst)),
                 intent: a.intent,
             });

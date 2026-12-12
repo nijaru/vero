@@ -268,7 +268,10 @@ fn gate_two_nested_generic_accessors_through_the_cli() {
         entry["params"],
         json!([{"name": "key", "intent": "read", "type": "K"}])
     );
-    assert_eq!(entry["yield"], json!({"intent": "mut", "type": "int"}));
+    assert_eq!(
+        entry["yield"],
+        json!({"intent": "mut", "type": "int", "always": false})
+    );
     let api: Value =
         serde_json::from_str(&success(root, &["inspect", "src/tally/minimap", "--api"])).unwrap();
     let entry = api["declarations"]
@@ -277,7 +280,10 @@ fn gate_two_nested_generic_accessors_through_the_cli() {
         .iter()
         .find(|d| d["name"] == "MiniMap.entry")
         .unwrap();
-    assert_eq!(entry["yield"], json!({"intent": "mut", "type": "V"}));
+    assert_eq!(
+        entry["yield"],
+        json!({"intent": "mut", "type": "V", "always": false})
+    );
     let (line, col) = site(TALLY, "entry(mark:");
     let op: Value = serde_json::from_str(&success(
         root,

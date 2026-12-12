@@ -178,6 +178,149 @@ fn reject(dir: &TempDir, code: &str, msg: &str, line: usize) -> Value {
     diagnostic
 }
 
+const COUNTER: &str = r#"pub struct Counter { n: int }
+impl Counter {
+    pub fn new() -> Counter { Counter { n: 1 } }
+    pub fn mark(mut self, digit: int) { self.n = self.n * 10 + digit }
+    pub accessor always read_value(self) -> read int { yield self.n }
+    pub accessor always forwarded(mut self) -> mut int {
+        with mut x = self.value() { yield mut x }
+    }
+    pub accessor always value(mut self) -> mut int {
+        defer self.mark(5)
+        yield mut self.n
+        defer self.mark(4)
+    }
+}
+"#;
+
+#[test]
+fn guaranteed_projection_preserves_transfers_and_publishes_its_contract() {
+    let caller = r#"import .storage.Counter
+fn get(c: Counter) -> int { with v = c.read_value() { return v } }
+fn check(refuse: bool) -> void ! int { if refuse { fail 7 } }
+fn update(mut c: Counter, refuse: bool) -> void ! int {
+    defer c.mark(6)
+    with mut n = c.forwarded() {
+        defer { n = n * 10 + 3 }
+        n += 1
+        check(refuse)?
+    }
+}
+fn main() {
+    var a = Counter.new()
+    update(mut a, false) catch _ => { assert(false) }
+    assert(get(a) == 23456)
+    var b = Counter.new()
+    let Err(7) = update(mut b, true) else { assert(false); return }
+    assert(get(b) == 23456)
+}
+"#;
+    let dir = package(COUNTER, caller);
+    let root = dir.path();
+    success(vero(root, &["check"]));
+    let api: Value =
+        serde_json::from_str(&success(vero(root, &["inspect", "src/storage", "--api"]))).unwrap();
+    let contract = api["declarations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["name"] == "Counter.forwarded")
+        .unwrap();
+    assert_eq!(contract["yield"]["always"], true);
+    assert_eq!(
+        contract["signature"],
+        "pub accessor always Counter.forwarded(mut self) -> mut int"
+    );
+    success(vero(root, &["run"]));
+
+    // Identical implementation, weaker published guarantee.
+    write(
+        root,
+        "src/storage/slot.vro",
+        &COUNTER.replace("always forwarded", "forwarded"),
+    );
+    reject(&dir, "V1010", "can skip", line(caller, "c.forwarded()"));
+}
+
+#[test]
+fn guaranteed_bindings_preserve_contextual_names_and_loop_exits() {
+    let source = r#"pub struct Count { n: int }
+impl Count {
+    pub fn new() -> Count { Count { n: 0 } }
+    pub accessor always next(mut self) -> mut int {
+        if self.n == 0 { yield mut self.n; return }
+        yield mut self.n
+    }
+    pub accessor always(self) -> read int { yield self.n }
+}"#;
+    let caller = r#"import .storage.Count
+fn main() {
+    var c = Count.new()
+    for i in 0..4 {
+        with mut n = c.next() {
+            defer { n += 10 }
+            if i == 0 { continue }
+            n += 1
+            if i == 2 { break }
+        }
+    }
+    let with = 32
+    if let always = c.always() { assert(always == with) } else { assert(false) }
+}"#;
+    let dir = package(source, caller);
+    success(vero(dir.path(), &["run"]));
+}
+
+#[test]
+fn every_normal_exit_must_cross_a_yield() {
+    for body in [
+        "if self.n > 0 { yield mut self.n }",
+        "if self.n == 0 { return }; yield mut self.n",
+        "let x = if self.n > 0 { return } else { 1 }; yield mut self.n",
+        "for i in 0..self.n { yield mut self.n; return }",
+        "if let mut n = self.maybe() { yield mut n }",
+    ] {
+        let source = format!(
+            "pub struct S {{ n: int }}\nimpl S {{\n    accessor maybe(mut self) -> mut int {{ if self.n > 0 {{ yield mut self.n }} }}\n    accessor always value(mut self) -> mut int {{ {body} }}\n}}"
+        );
+        let dir = package(&source, "import .storage.S\nfn main() {}");
+        reject(&dir, "V1010", "exits without yielding", 4);
+    }
+}
+
+#[test]
+fn projection_syntax_must_match_the_published_guarantee() {
+    for (body, code, message) in [
+        (
+            "if let mut n = c.value() { n += 1 }",
+            "V1010",
+            "always yields",
+        ),
+        (
+            "with n = c.value() { assert(n == 1) }",
+            "V1010",
+            "binding intent",
+        ),
+        (
+            "with n = Counter.new() {}",
+            "V1010",
+            "requires an accessor call",
+        ),
+        (
+            "with mut n = c.value() { c.mark(1); n += 1 }",
+            "V1004",
+            "conflicts with a live loan",
+        ),
+    ] {
+        let caller = format!(
+            "import .storage.Counter\nfn main() {{\n    var c = Counter.new()\n    {body}\n}}"
+        );
+        let dir = package(COUNTER, &caller);
+        reject(&dir, code, message, 4);
+    }
+}
+
 #[test]
 fn cross_module_slot_runs_and_exposes_only_its_checked_contract() {
     let dir = package(SLOT, CALLER);
@@ -202,7 +345,7 @@ fn cross_module_slot_runs_and_exposes_only_its_checked_contract() {
         );
         assert_eq!(
             contract["yield"],
-            serde_json::json!({"intent": intent, "type": "int"})
+            serde_json::json!({"intent": intent, "type": "int", "always": false})
         );
     }
     let call_line = line(CALLER, "slot.entry()");

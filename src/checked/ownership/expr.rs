@@ -741,7 +741,16 @@ impl Builder<'_> {
                 let yes = self.label();
                 let no = self.label();
                 let join = self.label();
-                self.fork(yes, no);
+                if self.program.functions[accessor.0]
+                    .accessor
+                    .as_ref()
+                    .unwrap()
+                    .always
+                {
+                    self.jump(yes);
+                } else {
+                    self.fork(yes, no);
+                }
                 self.current = Some(yes);
                 self.emit(Event::BindProjection {
                     local: *binding,

@@ -450,6 +450,30 @@ impl Body<'_, '_> {
                 let b = self.block(b, expected, true)?;
                 (b.ty.clone(), C::Block(b))
             }
+            E::With {
+                pattern,
+                source,
+                body,
+            } => {
+                let mut source = source.as_ref();
+                while let E::Group(inner) = &source.kind {
+                    source = inner;
+                }
+                if let E::Call(callee, args) = &source.kind {
+                    let projection = ProjectionUse {
+                        required: true,
+                        pattern,
+                        body,
+                        otherwise: None,
+                    };
+                    let value = self.call(callee, args, None, source.span, Some(projection))?;
+                    if matches!(value.kind, C::WithProjection { .. }) {
+                        self.expect(span, &value.ty, expected)?;
+                        return Ok(value);
+                    }
+                }
+                return Err(invalid(source.span, "with requires an accessor call"));
+            }
             E::If {
                 condition,
                 body,
@@ -464,6 +488,7 @@ impl Body<'_, '_> {
                     }
                     if let E::Call(callee, args) = &source.kind {
                         let projection = ProjectionUse {
+                            required: false,
                             pattern,
                             body,
                             otherwise: otherwise.as_deref(),

@@ -395,7 +395,7 @@ accessor inspect(self, key: K) -> read V
 fn insert(mut self, take key: K, take value: V) -> void
 fn try_insert(mut self, take key: K, take value: V) -> void ! (AllocationError, K, V)
 accessor entry(mut self, key: K) -> mut V
-accessor entry_or_insert(mut self, take key: K, take default: V) -> mut V
+accessor always entry_or_insert(mut self, take key: K, take default: V) -> mut V
 fn remove(mut self, key: K) -> Option[V]
 fn keys(self) -> opaque Each[K] from self
 fn values(self) -> opaque Each[V] from self
@@ -411,9 +411,15 @@ Both accessors support affine and `Copy` values and skip the body on a miss.
 `entry_or_insert` hashes and looks up the key once. On a hit, it drops the
 incoming default and key, keeping the resident key and yielding the resident
 value exclusively. On a miss, it inserts the two incoming owners and yields
-the new value exclusively, trapping on allocation refusal. The yielding
-body uses `if let mut value = map.entry_or_insert(...)` and holds an
-exclusive loan on the map just as it does with `entry`.
+the new value exclusively, trapping on allocation refusal. Both paths
+lend the slot once and hold an exclusive loan on the map for the body:
+
+```vero
+with mut count = counts.entry_or_insert(key, 0) {
+    count += 1
+}
+```
+
 Insertion replaces an equal entry and destroys the displaced key and
 value. A failed growth attempt returns both unaccepted owners.
 `contains` tests for a hit. `remove` destroys the stored key and returns

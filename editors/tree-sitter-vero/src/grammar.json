@@ -761,6 +761,15 @@
                             },
                             "named": true,
                             "value": "identifier"
+                          },
+                          {
+                            "type": "ALIAS",
+                            "content": {
+                              "type": "STRING",
+                              "value": "always"
+                            },
+                            "named": true,
+                            "value": "identifier"
                           }
                         ]
                       }
@@ -935,6 +944,18 @@
                   "value": "accessor"
                 },
                 {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "STRING",
+                      "value": "always"
+                    },
+                    {
+                      "type": "BLANK"
+                    }
+                  ]
+                },
+                {
                   "type": "SEQ",
                   "members": [
                     {
@@ -952,6 +973,15 @@
                             "content": {
                               "type": "STRING",
                               "value": "view"
+                            },
+                            "named": true,
+                            "value": "identifier"
+                          },
+                          {
+                            "type": "ALIAS",
+                            "content": {
+                              "type": "STRING",
+                              "value": "always"
                             },
                             "named": true,
                             "value": "identifier"
@@ -1169,6 +1199,15 @@
                             "content": {
                               "type": "STRING",
                               "value": "view"
+                            },
+                            "named": true,
+                            "value": "identifier"
+                          },
+                          {
+                            "type": "ALIAS",
+                            "content": {
+                              "type": "STRING",
+                              "value": "always"
                             },
                             "named": true,
                             "value": "identifier"
@@ -1404,6 +1443,15 @@
                             "content": {
                               "type": "STRING",
                               "value": "view"
+                            },
+                            "named": true,
+                            "value": "identifier"
+                          },
+                          {
+                            "type": "ALIAS",
+                            "content": {
+                              "type": "STRING",
+                              "value": "always"
                             },
                             "named": true,
                             "value": "identifier"
@@ -1663,6 +1711,15 @@
                             },
                             "named": true,
                             "value": "identifier"
+                          },
+                          {
+                            "type": "ALIAS",
+                            "content": {
+                              "type": "STRING",
+                              "value": "always"
+                            },
+                            "named": true,
+                            "value": "identifier"
                           }
                         ]
                       }
@@ -1845,6 +1902,18 @@
                   "value": "accessor"
                 },
                 {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "STRING",
+                      "value": "always"
+                    },
+                    {
+                      "type": "BLANK"
+                    }
+                  ]
+                },
+                {
                   "type": "SEQ",
                   "members": [
                     {
@@ -1862,6 +1931,15 @@
                             "content": {
                               "type": "STRING",
                               "value": "view"
+                            },
+                            "named": true,
+                            "value": "identifier"
+                          },
+                          {
+                            "type": "ALIAS",
+                            "content": {
+                              "type": "STRING",
+                              "value": "always"
                             },
                             "named": true,
                             "value": "identifier"
@@ -2087,6 +2165,15 @@
                             "content": {
                               "type": "STRING",
                               "value": "view"
+                            },
+                            "named": true,
+                            "value": "identifier"
+                          },
+                          {
+                            "type": "ALIAS",
+                            "content": {
+                              "type": "STRING",
+                              "value": "always"
                             },
                             "named": true,
                             "value": "identifier"
@@ -2330,6 +2417,15 @@
                             "content": {
                               "type": "STRING",
                               "value": "view"
+                            },
+                            "named": true,
+                            "value": "identifier"
+                          },
+                          {
+                            "type": "ALIAS",
+                            "content": {
+                              "type": "STRING",
+                              "value": "always"
                             },
                             "named": true,
                             "value": "identifier"
@@ -6677,6 +6773,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "with_expression"
+        },
+        {
+          "type": "SYMBOL",
           "name": "for_expression"
         },
         {
@@ -7823,6 +7923,10 @@
         {
           "type": "SYMBOL",
           "name": "if_expression"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "with_expression"
         },
         {
           "type": "SYMBOL",
@@ -9965,6 +10069,55 @@
         }
       ]
     },
+    "with_expression": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "with"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "mut"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "FIELD",
+          "name": "pattern",
+          "content": {
+            "type": "SYMBOL",
+            "name": "binding_pattern"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "="
+        },
+        {
+          "type": "FIELD",
+          "name": "value",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_head_expression"
+          }
+        },
+        {
+          "type": "FIELD",
+          "name": "body",
+          "content": {
+            "type": "SYMBOL",
+            "name": "block"
+          }
+        }
+      ]
+    },
     "if_expression": {
       "type": "PREC_RIGHT",
       "value": 0,
@@ -10435,6 +10588,15 @@
           "content": {
             "type": "STRING",
             "value": "yield"
+          },
+          "named": true,
+          "value": "identifier"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "STRING",
+            "value": "with"
           },
           "named": true,
           "value": "identifier"

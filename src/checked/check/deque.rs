@@ -60,6 +60,7 @@ impl Checker<'_> {
             }
             if matches!(op, InspectFront | InspectBack) {
                 function.accessor = Some(CheckedAccessor {
+                    always: false,
                     intent: ProjectionIntent::Read,
                     ty: elem.clone(),
                 });

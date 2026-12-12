@@ -302,6 +302,7 @@ struct Builder<'a> {
     generics: &'a GenericParams,
     refinements: Vec<GenericParams>,
     graph: Vec<Instruction>,
+    yields: BTreeSet<Node>,
     current: Option<Node>,
     cleanup: Vec<Vec<Cleanup>>,
     full_expressions: Vec<usize>,
@@ -328,6 +329,7 @@ pub(super) fn check(
     from: &[DependencySource],
     block: &mut CheckedBlock,
     exit: Exit,
+    require_yield: bool,
     capture_bindings: &CaptureBindings,
     once_captures: &[LocalId],
     task_inputs: Option<TaskInputs>,
@@ -344,6 +346,9 @@ pub(super) fn check(
     let entry = builder.label();
     builder.current = Some(entry);
     builder.block(block, None, Some(exit));
+    if require_yield {
+        builder.require_yield(entry)?;
+    }
     regions::check_grants(program, params, &builder.graph)?;
     let liveness = liveness(&builder.graph);
     let mut initial = State::default();
@@ -522,6 +527,7 @@ impl<'a> Builder<'a> {
             locals,
             capture_bindings,
             graph: Vec::new(),
+            yields: BTreeSet::new(),
             current: None,
             cleanup: vec![
                 params
@@ -557,6 +563,27 @@ impl<'a> Builder<'a> {
             next: Vec::new(),
         });
         id
+    }
+
+    // YieldShape checks at most once and cleanup-only resumption. For the
+    // other half, no normal exit may be reachable before the first yield.
+    fn require_yield(&self, entry: Node) -> Result<()> {
+        let mut seen = vec![false; self.graph.len()];
+        let mut pending = vec![entry];
+        while let Some(node) = pending.pop() {
+            if seen[node] || self.yields.contains(&node) {
+                continue;
+            }
+            seen[node] = true;
+            let instruction = &self.graph[node];
+            if let Event::Exit { span, .. } = instruction.event {
+                return Err(
+                    Diagnostic::invalid("V1010", "always accessor exits without yielding").at(span),
+                );
+            }
+            pending.extend(&instruction.next);
+        }
+        Ok(())
     }
 
     fn label(&mut self) -> Node {

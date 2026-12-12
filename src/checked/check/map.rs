@@ -267,6 +267,7 @@ impl Checker<'_> {
                     .collect(),
                 params,
                 accessor: project.then(|| CheckedAccessor {
+                    always: op == EntryOrInsert,
                     intent: if access == Some(Mut) {
                         ProjectionIntent::Mut
                     } else {

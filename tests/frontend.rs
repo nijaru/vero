@@ -630,7 +630,7 @@ test "fallible" -> void ! Error { check()? }
     let DeclKind::Function(accessor) = &members[1].kind else {
         panic!()
     };
-    assert_eq!(accessor.flavor, FunctionFlavor::Accessor);
+    assert_eq!(accessor.flavor, FunctionFlavor::Accessor { always: false });
     assert_eq!(accessor.result_intent, Some(Intent::Mut));
     assert!(matches!(
         accessor.body.as_ref().unwrap().statements[0].kind,

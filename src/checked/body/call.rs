@@ -365,10 +365,10 @@ impl Body<'_, '_> {
                                         None,
                                         span,
                                     )?;
-                                    let kind =
-                                        self.projection_if(id, type_args, args, span, projection)?;
+                                    let (ty, kind) = self
+                                        .projection_call(id, type_args, args, span, projection)?;
                                     self.note_callee(inner_callee, &kind);
-                                    return Ok(self.node(span, Type::Void, kind));
+                                    return Ok(self.node(span, ty, kind));
                                 }
                                 self.function_call_with_impl_subst(
                                     id,
@@ -524,10 +524,14 @@ impl Body<'_, '_> {
             ));
         }
         self.require_callable_unsafe(self.program().functions[id.0].boundary.abi(), span)?;
-        if self.program().functions[id.0].accessor.is_some() {
+        if let Some(accessor) = &self.program().functions[id.0].accessor {
             return Err(invalid(
                 span,
-                "an accessor must be invoked by a yielding if let",
+                if accessor.always {
+                    "an always accessor must be invoked by with"
+                } else {
+                    "an accessor must be invoked by a yielding if let"
+                },
             ));
         }
         let (ret, type_args, args) = self.function_arguments(

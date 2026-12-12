@@ -139,6 +139,9 @@ pub(super) fn check(
         from,
         &mut block,
         exit,
+        body.accessor
+            .as_ref()
+            .is_some_and(|(_, contract)| contract.always),
         &ownership::CaptureBindings::default(),
         &[],
         None,
@@ -209,6 +212,7 @@ struct PendingExit {
 }
 
 struct ProjectionUse<'a> {
+    required: bool,
     pattern: &'a ast::Pattern,
     body: &'a ast::Block,
     otherwise: Option<&'a ast::Expr>,

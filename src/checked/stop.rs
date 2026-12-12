@@ -812,6 +812,7 @@ impl Protocol<'_> {
             }
             C::Loop(id, head, body, _) => self.iteration(*id, head, body, state, expr.span),
             C::WithProjection {
+                accessor,
                 args,
                 body,
                 otherwise,
@@ -827,7 +828,15 @@ impl Protocol<'_> {
                     self.sequence(args.iter().map(|a| &a.value), state)?,
                     |s, _| {
                         self.check_cleanup_call(&s, expr)?;
-                        // Accessor activations are separately checked definitions.
+                        // Only conditional accessors have a path around the caller body.
+                        if self.program.functions[accessor.0]
+                            .accessor
+                            .as_ref()
+                            .unwrap()
+                            .always
+                        {
+                            return self.block(body, s);
+                        }
                         let mut paths = self.block(body, s.clone())?;
                         if let Some(otherwise) = otherwise {
                             paths.extend(self.expr(otherwise, s)?);

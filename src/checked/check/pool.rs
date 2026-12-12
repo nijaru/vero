@@ -195,6 +195,7 @@ impl Checker<'_> {
                     .collect(),
                 params,
                 accessor: (op == Project).then(|| CheckedAccessor {
+                    always: false,
                     intent: if receiver == Some(Mut) {
                         ProjectionIntent::Mut
                     } else {

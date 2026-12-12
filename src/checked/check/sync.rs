@@ -174,6 +174,7 @@ impl Checker<'_> {
                 if op == Inspect {
                     let f = self.checked.functions.last_mut().unwrap();
                     f.accessor = Some(CheckedAccessor {
+                        always: false,
                         intent: ProjectionIntent::Read,
                         ty: elem.clone(),
                     });

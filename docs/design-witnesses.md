@@ -287,6 +287,12 @@ fn update_slot(mut slot: Slot) -> void ! CountError {
 - **Reject** passing the entire slot to a mutating helper while `v`
   is still needed or propagating a payload that borrows `v`.
 
+Now make the slot unconditional: remove the `enabled` check, declare
+`pub accessor always entry(mut self) -> mut int`, and use
+`with mut v = slot.entry()`. The same cleanup trace must hold. Reject
+a path that returns before yielding, or a caller that still uses `with`
+after the module drops the guarantee.
+
 [Yielding accessors](spec/02-ownership-and-borrowing.md#yielding-accessors) ·
 [Map entries](stdlib.md#map-entries) ·
 [Log aggregator](specimens/log-aggregator/README.md)

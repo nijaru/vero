@@ -162,7 +162,7 @@ pub struct Function {
 pub enum FunctionFlavor {
     Normal,
     Const,
-    Accessor,
+    Accessor { always: bool },
     Portable,
     Kernel(String),
     Unsafe,
@@ -361,6 +361,11 @@ pub enum ExprKind {
     Catch {
         value: Box<Expr>,
         handler: Box<Arm>,
+    },
+    With {
+        pattern: Box<Pattern>,
+        source: Box<Expr>,
+        body: Block,
     },
     If {
         condition: Box<Condition>,

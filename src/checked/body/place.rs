@@ -143,15 +143,16 @@ impl Body<'_, '_> {
         Ok(CheckedStmt::Yield(value))
     }
 
-    pub(super) fn projection_if(
+    pub(super) fn projection_call(
         &mut self,
         accessor: FnId,
         type_args: Vec<Type>,
         args: Vec<CheckedArgument>,
         span: Span,
         projection: ProjectionUse<'_>,
-    ) -> Result<C> {
+    ) -> Result<(Type, C)> {
         let ProjectionUse {
+            required,
             pattern,
             body,
             otherwise,
@@ -160,6 +161,16 @@ impl Body<'_, '_> {
             .accessor
             .as_ref()
             .unwrap();
+        if contract.always != required {
+            return Err(invalid(
+                span,
+                if required {
+                    "accessor can skip the body; use if let"
+                } else {
+                    "accessor always yields; use with"
+                },
+            ));
+        }
         if self.in_defer {
             return Err(unsupported(span, "accessor projections in defer"));
         }
@@ -248,14 +259,22 @@ impl Body<'_, '_> {
             .map(|e| self.value(e, Some(&Type::Void)))
             .transpose()?
             .map(Box::new);
-        Ok(C::WithProjection {
-            accessor,
-            type_args,
-            args,
-            binding,
-            body,
-            otherwise,
-        })
+        let ty = if required && body.ty == Type::Never {
+            Type::Never
+        } else {
+            Type::Void
+        };
+        Ok((
+            ty,
+            C::WithProjection {
+                accessor,
+                type_args,
+                args,
+                binding,
+                body,
+                otherwise,
+            },
+        ))
     }
 
     pub(super) fn project(

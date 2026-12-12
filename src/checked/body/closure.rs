@@ -506,6 +506,7 @@ impl Body<'_, '_> {
             &return_sources,
             &mut body,
             exit,
+            false,
             &bindings,
             &once_captures,
             task_inputs,

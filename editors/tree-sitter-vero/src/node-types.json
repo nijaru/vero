@@ -204,6 +204,10 @@
       {
         "type": "while_expression",
         "named": true
+      },
+      {
+        "type": "with_expression",
+        "named": true
       }
     ]
   },
@@ -365,6 +369,10 @@
       },
       {
         "type": "while_expression",
+        "named": true
+      },
+      {
+        "type": "with_expression",
         "named": true
       }
     ]
@@ -4394,6 +4402,42 @@
     "fields": {}
   },
   {
+    "type": "with_expression",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      },
+      "pattern": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "binding_pattern",
+            "named": true
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "_head_expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "writeback_clause",
     "named": true,
     "fields": {
@@ -4625,6 +4669,10 @@
   },
   {
     "type": "accessor",
+    "named": false
+  },
+  {
+    "type": "always",
     "named": false
   },
   {
@@ -4999,6 +5047,10 @@
   {
     "type": "wildcard_pattern",
     "named": true
+  },
+  {
+    "type": "with",
+    "named": false
   },
   {
     "type": "yield",

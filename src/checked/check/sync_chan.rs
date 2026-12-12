@@ -151,6 +151,7 @@ impl Checker<'_> {
             );
             let f = self.checked.functions.last_mut().unwrap();
             f.accessor = Some(CheckedAccessor {
+                always: false,
                 intent: projection,
                 ty: elem.clone(),
             });

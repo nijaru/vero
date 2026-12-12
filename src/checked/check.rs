@@ -444,7 +444,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             match &member.kind {
                 DeclKind::Type { .. } => {}
                 DeclKind::Function(f) => {
-                    if matches!(f.flavor, ast::FunctionFlavor::Accessor) {
+                    if matches!(f.flavor, ast::FunctionFlavor::Accessor { .. }) {
                         return Err(invalid(
                             member.span,
                             "accessors cannot be declared as trait methods",

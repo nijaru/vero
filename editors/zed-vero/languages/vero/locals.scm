@@ -7,6 +7,7 @@
   (scope_expression)
   (for_expression)
   (if_expression)
+  (with_expression)
   (while_expression)
   (match_arm)
   (catch_expression)

@@ -428,11 +428,11 @@ struct Counter {
 }
 
 impl Counter {
-    accessor value(mut self) -> mut int {
+    accessor always value(mut self) -> mut int {
         yield mut self.count
     }
 
-    accessor inspect(self) -> read int {
+    accessor always inspect(self) -> read int {
         yield self.count
     }
 }
@@ -441,22 +441,32 @@ impl Counter {
 Additional parameters follow the receiver as in a method declared
 with `fn`. `-> mut V` requires `yield mut place` for a writable place
 of type `V` in the exclusive receiver footprint. `-> read V` uses `yield place`
-for a readable place of type `V` in the receiver footprint. Each
-dynamic execution may yield at most once. A bare `return` or
-fallthrough before any yield finishes without lending a place.
+for a readable place of type `V` in the receiver footprint. An activation
+can yield at most once. The declaration determines how callers bind the place:
 
-Use `if let mut v = receiver.name(args) { ... }` for a mutable
-projection or `if let v = receiver.name(args) { ... }` for a read
-projection. In an indexed mutable argument, the receiving call
-supplies the body.
+- `accessor always` must yield on every path that returns or falls through.
+  Use `with`. The body runs once on normal completion, so there is no
+  `else` or implicit path around the body. The guarantee does not imply
+  termination or rule out a trap.
+- Plain `accessor` may return or fall through without yielding. Use
+  `if let`, even if the current implementation always yields. Callers
+  cannot infer a stronger guarantee from the body.
+
+Both forms bind one name. Write `mut` exactly when the projection is
+writable. A `with` block produces no value; if its body never falls
+through, neither does the block.
 
 ```vero
+with mut n = counter.value() { n += 1 }
+with n = counter.inspect() { assert(n > 0) }
+
 if let mut value = counts.entry(key) {
     value += 1
 }
-
-increment(mut xs[i])
 ```
+
+For an indexed mutable argument such as `increment(mut xs[i])`, the
+receiving call supplies the body.
 
 When an accessor finishes without yielding, the body is skipped and
 any `else` runs. A map miss takes this path. Ordinary checked indexing

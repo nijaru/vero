@@ -23,7 +23,7 @@ function expression(context, $) {
   return choice(
     $._expression_name, $.primitive_type, 'Self', 'self', $._literal, $.interpolated_string,
     $.parenthesized_expression, $.tuple_expression, $.array_expression, $.repeat_expression,
-    $.case_expression, $.if_expression, $.for_expression, $.while_expression, $.loop_expression,
+    $.case_expression, $.if_expression, $.with_expression, $.for_expression, $.while_expression, $.loop_expression,
     $.labeled_loop, $.match_expression, $.scope_expression, $.unsafe_expression, $.comptime_expression,
     $.block, ...(context ? [] : [$.record_expression]),
     ...['call_expression', 'field_expression', 'bracket_expression', 'propagation_expression',
@@ -89,7 +89,7 @@ function expressionRules(context) {
 function signature($, kind) {
   const acrossLines = rule => seq(optional($._signature_line), rule);
   return seq(
-    field('name', choice($.identifier, alias('view', $.identifier))), optional(field('generics', $.generic_parameters)), field('parameters', $.parameters),
+    field('name', choice($.identifier, alias('view', $.identifier), alias('always', $.identifier))), optional(field('generics', $.generic_parameters)), field('parameters', $.parameters),
     optional(acrossLines(seq('->', ...(kind === 'accessor' ? [optional($.intent), field('result', $._type)] : [field('result', choice($.intent_type, $._type))])))),
     optional(acrossLines($.from_clause)), optional(acrossLines($.where_clause)),
     ...(kind === 'kernel' ? [optional(acrossLines($.requires_clause))] : []),
@@ -102,7 +102,7 @@ function functionDeclaration($, bodyRequired) {
   const methodBody = bodyRequired ? body : optionalBody;
   return seq(repeat($.attribute), optional($._visibility), choice(
     seq(optional(choice('const', 'unsafe', 'portable')), 'fn', signature($), methodBody),
-    seq('accessor', signature($, 'accessor'), methodBody),
+    seq('accessor', optional('always'), signature($, 'accessor'), methodBody),
     seq('kernel', '[', field('profile', $.identifier), ']', 'fn', signature($, 'kernel'), methodBody),
     seq('extern', field('abi', $.string_literal), 'fn', signature($), optionalBody),
   ));
@@ -340,6 +340,7 @@ module.exports = grammar({
     closure_parameter: $ => seq(optional($.intent), field('name', $.identifier), optional(seq(':', field('type', choice($.intent_type, $._type))))),
     let_condition: $ => seq('let', field('pattern', $._pattern), '=', optional('ref'), field('value', $._head_expression)),
     _condition: $ => choice($.let_condition, $._head_expression),
+    with_expression: $ => seq('with', optional('mut'), field('pattern', $.binding_pattern), '=', field('value', $._head_expression), field('body', $.block)),
     if_expression: $ => prec.right(seq(
       'if', field('condition', $._condition), field('consequence', $.block),
       optional(seq(optional($._else_line), 'else', field('alternative', choice($.block, $.if_expression, alias($._comptime_if, $.comptime_expression))))),
@@ -357,7 +358,7 @@ module.exports = grammar({
     _comptime_if: $ => seq('comptime', $.if_expression),
 
     // In statement position, `yield` may still be an ordinary expression name.
-    _expression_name: $ => choice($.identifier, alias('yield', $.identifier), alias('view', $.identifier)),
+    _expression_name: $ => choice($.identifier, alias('yield', $.identifier), alias('with', $.identifier), alias('view', $.identifier)),
     identifier: _ => /[A-Za-z_][A-Za-z_0-9]*/,
     label: _ => /'[A-Za-z_][A-Za-z_0-9]*/,
     comment: _ => token(seq('#', /[^\r\n]*/)),

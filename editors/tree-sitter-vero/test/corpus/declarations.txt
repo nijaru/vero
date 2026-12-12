@@ -715,3 +715,97 @@ test "empty" {}
     name: (string_literal
       (string_content))
     body: (block)))
+
+================================================================================
+Guaranteed projections and contextual names
+================================================================================
+
+impl Counter {
+    accessor always value(mut self) -> mut int { yield mut self.count }
+    accessor always(self) -> read int { yield self.count }
+}
+
+fn update(mut c: Counter) {
+    with mut n = c.value() { n += 1 }
+    with n = c.always() { assert(n > 0) }
+    let with = 1
+    assert(with == 1)
+}
+
+---
+
+(source_file
+  (impl_declaration
+    (named_type
+      (type_identifier))
+    (impl_body
+      (function_declaration
+        (identifier)
+        (parameters
+          (parameter
+            (parameter_access
+              (intent))))
+        (intent)
+        (primitive_type)
+        (block
+          (yield_statement
+            (unary_expression
+              (field_expression
+                (identifier))))))
+      (function_declaration
+        (identifier)
+        (parameters
+          (parameter))
+        (intent)
+        (primitive_type)
+        (block
+          (yield_statement
+            (field_expression
+              (identifier)))))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (parameter_access
+          (intent))
+        (identifier)
+        (named_type
+          (type_identifier))))
+    (block
+      (with_expression
+        (binding_pattern
+          (identifier))
+        (call_expression
+          (field_expression
+            (identifier)
+            (identifier))
+          (arguments))
+        (block
+          (assignment
+            (identifier)
+            (integer_literal))))
+      (with_expression
+        (binding_pattern
+          (identifier))
+        (call_expression
+          (field_expression
+            (identifier)
+            (identifier))
+          (arguments))
+        (block
+          (call_expression
+            (identifier)
+            (arguments
+              (comparison_expression
+                (identifier)
+                (integer_literal))))))
+      (binding
+        (binding_pattern
+          (identifier))
+        (integer_literal))
+      (call_expression
+        (identifier)
+        (arguments
+          (comparison_expression
+            (identifier)
+            (integer_literal)))))))

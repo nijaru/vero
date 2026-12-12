@@ -278,6 +278,7 @@ from the source being inspected.
 the same checked program. It includes public resolved signatures and
 the dependencies, regions, markers, and ceilings that consumers can
 rely on, including the checked `may_suspend` fact for calls.
+For accessors, `yield` records the intent, type and `always` guarantee.
 Inferred capture and access details appear there only where they
 are part of the public contract. Private field layouts, bodies,
 and hidden concrete types stay private. A failed check does not

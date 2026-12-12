@@ -561,6 +561,8 @@ pub struct CheckedFunction {
 /// void return.
 #[derive(Clone, Debug)]
 pub struct CheckedAccessor {
+    /// Every normal completion lends a place exactly once.
+    pub always: bool,
     pub intent: ProjectionIntent,
     pub ty: Type,
 }

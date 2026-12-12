@@ -103,12 +103,16 @@ impl Builder<'_> {
                 CheckedStmt::Defer(id, expr) => self
                     .current_scope()
                     .push(Cleanup::Defer(*id, Box::new(expr.clone()))),
-                CheckedStmt::Yield(expr)
-                | CheckedStmt::YieldIfPresent(expr)
-                | CheckedStmt::Expression(expr) => self.full_expression(|this| {
+                CheckedStmt::Yield(expr) => self.full_expression(|this| {
                     this.expr(expr);
                     this.emit(Event::Use(vec![Slot::Expr(expr.id)]));
+                    this.yields.insert(this.current.unwrap());
                 }),
+                CheckedStmt::YieldIfPresent(expr) | CheckedStmt::Expression(expr) => self
+                    .full_expression(|this| {
+                        this.expr(expr);
+                        this.emit(Event::Use(vec![Slot::Expr(expr.id)]));
+                    }),
             }
         }
         let tail = block.tail.as_mut().map(|expr| {

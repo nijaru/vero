@@ -5,7 +5,8 @@
 Source is UTF-8. Identifiers are case-sensitive ASCII letters, digits, and
 underscores. The first character must be a letter or underscore. Reserved
 keywords and primitive type spellings cannot name ordinary identifiers.
-Contextual keywords (`from`, `value`, `read`, `test`, `accessor`, `yield`, and `requires`) carry
+Contextual keywords (`from`, `value`, `read`, `test`, `accessor`, `always`,
+`with`, `yield`, and `requires`) carry
 special meaning only in their grammatical positions—for example, `from`
 introduces a return dependency clause after a function or method return
 type, and `value` introduces a restricted incoming dependency source
@@ -152,9 +153,10 @@ Adjacent `??` is always one token and is invalid in a type; write
 In an expression, postfix `?` is [propagation](04-control-and-errors.md#result-first-error-handling).
 
 `read` marks access intent and `test` introduces a quoted test declaration.
-Both are ordinary names elsewhere, including in imports. Use `accessor` in
-[yielding projection declarations](02-ownership-and-borrowing.md#yielding-accessors),
-`yield` in accessor bodies, and `requires` in
+Both are ordinary names elsewhere, including in imports. A
+[yielding accessor](02-ownership-and-borrowing.md#yielding-accessors) uses
+`accessor` or `accessor always` in its declaration and `yield` in its body.
+`with` binds a guaranteed projection. Use `requires` in
 [kernel headers](08-concurrency-and-compute.md#direct-gpu-kernels).
 
 A method's first parameter is its receiver. Use `self` to read, `mut self`

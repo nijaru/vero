@@ -658,12 +658,12 @@ fn declaration(
                 };
                 return json!({
                     "kind": "accessor", "name": name, "public": function.is_pub || api,
-                    "signature": format!("{}accessor {name}{gen_str}({params}) -> {intent} {yielded}{where_clause}", prefix(function.is_pub)),
+                    "signature": format!("{}accessor {}{name}{gen_str}({params}) -> {intent} {yielded}{where_clause}", prefix(function.is_pub), if accessor.always { "always " } else { "" }),
                     "receiver": receiver_json,
                     "params": extra.iter().map(param_json).collect::<Vec<_>>(),
                     "inherent_on": function.inherent_on.as_ref().map(|ty| display_with(g, ty)),
                     "may_suspend": function.may_suspend,
-                    "yield": { "intent": intent, "type": yielded },
+                    "yield": { "intent": intent, "type": yielded, "always": accessor.always },
                 });
             }
             let params = function

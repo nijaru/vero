@@ -46,7 +46,7 @@ impl Checker<'_> {
         let DeclKind::Function(f) = &pending.decl.kind else {
             unreachable!()
         };
-        let is_accessor = f.flavor == ast::FunctionFlavor::Accessor;
+        let is_accessor = matches!(f.flavor, ast::FunctionFlavor::Accessor { .. });
         if f.flavor == ast::FunctionFlavor::Portable {
             self.checked.portable_functions.insert(pending.id);
         }
@@ -349,7 +349,7 @@ impl Checker<'_> {
                 "Drop.drop must be non-fallible and non-suspending",
             ));
         }
-        let (accessor, ret) = if is_accessor {
+        let (accessor, ret) = if let ast::FunctionFlavor::Accessor { always } = f.flavor {
             let intent = match f.result_intent {
                 Some(ast::Intent::Read) => ProjectionIntent::Read,
                 Some(ast::Intent::Mut) if params[0].intent == ParamIntent::Mut => {
@@ -383,7 +383,14 @@ impl Checker<'_> {
                     "fallible accessors or accessors with view-bearing receivers or yielded types",
                 ));
             }
-            (Some(CheckedAccessor { intent, ty: ret }), Type::Void)
+            (
+                Some(CheckedAccessor {
+                    always,
+                    intent,
+                    ty: ret,
+                }),
+                Type::Void,
+            )
         } else {
             (None, ret)
         };

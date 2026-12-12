@@ -8,7 +8,8 @@
   "view" "where" "while"
 ] @keyword
 
-(function_declaration "accessor" @keyword)
+(function_declaration ["accessor" "always"] @keyword)
+(with_expression "with" @keyword)
 (yield_statement "yield" @keyword)
 (from_clause "from" @keyword)
 (from_clause "value" @keyword)

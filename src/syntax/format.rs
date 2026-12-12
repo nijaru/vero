@@ -602,6 +602,15 @@ impl<'a> Layout<'a> {
                 self.expr(value);
                 self.arm(handler);
             }
+            ExprKind::With {
+                pattern,
+                source,
+                body,
+            } => {
+                self.pattern(pattern);
+                self.expr(source);
+                self.block(body, true);
+            }
             ExprKind::If {
                 condition,
                 body,

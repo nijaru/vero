@@ -416,7 +416,14 @@ impl<'a> Parser<'a> {
             Some("fn" | "accessor" | "portable" | "kernel" | "unsafe" | "extern") => {
                 let flavor = match Self::word(self.bump()).unwrap() {
                     "fn" => FunctionFlavor::Normal,
-                    "accessor" => FunctionFlavor::Accessor,
+                    "accessor" => FunctionFlavor::Accessor {
+                        // Keep `accessor always(...)` an ordinary method name.
+                        always: self
+                            .tokens
+                            .get(self.pos + 1)
+                            .is_some_and(|t| matches!(t.kind, Kind::Ident(_)))
+                            && self.eat("always"),
+                    },
                     "portable" => {
                         self.expect("fn")?;
                         FunctionFlavor::Portable
@@ -764,7 +771,7 @@ impl<'a> Parser<'a> {
         let mut result_intent = None;
         let result = if self.eat_after_lines("->") {
             self.newline();
-            if flavor == FunctionFlavor::Accessor {
+            if matches!(flavor, FunctionFlavor::Accessor { .. }) {
                 result_intent = self.intent();
             }
             Some(self.ty()?)
@@ -780,7 +787,7 @@ impl<'a> Parser<'a> {
                 None
             };
         let was_accessor = self.in_accessor;
-        self.in_accessor = flavor == FunctionFlavor::Accessor;
+        self.in_accessor = matches!(flavor, FunctionFlavor::Accessor { .. });
         let body = if self.eat_after_lines("{") {
             self.pos -= 1;
             Some(self.block()?)
@@ -1551,6 +1558,21 @@ impl<'a> Parser<'a> {
                     let op = static_word(self.bump());
                     let binding = if op == "not" { 7 } else { 15 };
                     ExprKind::Unary(op, Box::new(self.expression(layout, binding)?))
+                }
+                Some("with")
+                    if self.tokens.get(self.pos + 1).is_some_and(|t| {
+                        matches!(t.kind, Kind::Ident(_)) || Self::word(t) == Some("mut")
+                    }) =>
+                {
+                    self.bump();
+                    let pattern = Box::new(self.pattern()?);
+                    self.expect("=")?;
+                    let source = Box::new(self.expression(Layout::Condition, 0)?);
+                    ExprKind::With {
+                        pattern,
+                        source,
+                        body: self.block()?,
+                    }
                 }
                 Some("if") => self.if_expr()?,
                 Some("while" | "for" | "loop") => self.loop_expr(None)?,
