@@ -166,19 +166,40 @@ does not make `List[Str]` [well formed](03-data-and-containers.md#independent-st
 
 ### Return dependencies
 
-A result that can carry a scoped view dependency names its source on
-the return type if there are competing inputs. The checker supplies
-the source for a single eligible input or for unambiguous `self`.
+A result that can carry a view can name its possible backing sources.
+Write `from ()` to promise that no scoped dependency escapes through the
+result. A caller can then discard the input owner before using the result.
+For example, `label` can return either literal, but not `s` or a slice of it.
 
 ```vero
 fn find(index: Index, key: Str) -> Option[Str] from index {
     index.lookup(key)
 }
 
-fn suffix(s: Str) -> Str {
-    s.slice(1..)
+fn suffix(s: Str, offset: int) -> Str {
+    s.slice(offset..)
+}
+
+fn label(s: Str) -> Str from () {
+    if s.is_empty() { "empty" } else { "present" }
 }
 ```
+
+When the clause is omitted, use an eligible receiver first. Otherwise
+use the sole eligible input. With zero or several candidates the result
+may carry no scoped dependency. The checker uses the signature, never
+the body or a particular call's type arguments.
+
+- Read and mutable inputs are candidates. A consuming input qualifies
+  only if its type can carry a view, and supplies inherited dependencies only.
+- For this default only, ignore non-receiver read inputs whose normalized
+  declared type is a primitive integer, a float, `bool`, or `Index[N]`.
+  Thus `suffix` retains `s`, not `offset`. Such inputs can still be named
+  explicitly. Neither `Copy` nor `Storable` makes an abstract input a scalar.
+
+An empty bound applies only to a result that can carry a view. It does
+not grant storage permission, waive cleanup, or restrict writes. A
+writeback clause (`<=`) still needs at least one source.
 
 A dependency source names an input, or the dependencies of selected
 incoming values. Use `from p` for the ordinary conservative form,
@@ -282,7 +303,9 @@ fn lookup(rows: Str, key: Str) -> (Str from value rows) ! (Str from value key) {
 ```
 
 Bind sources to the immediately enclosing signature. Use a common bound
-or component bounds at each node, never both. Apply the ordinary source
+or component bounds at each node, never both. An empty bound counts:
+`(Str from value s, Str from ())` can release `s` after the first member’s
+last use even if the second survives. Apply the ordinary source
 elision rule separately to each unqualified dependent component. A sole
 consuming input can forward inherited dependencies only. The equivalent
 explicit result type for `lookup` is

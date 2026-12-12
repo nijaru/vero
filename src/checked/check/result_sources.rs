@@ -3,24 +3,24 @@
 use super::*;
 use LoanProjection::{Field, Variant};
 
-pub(super) type Bound = (Vec<LoanProjection>, Vec<ast::DependencyTerm>);
+pub(super) type Bound = (Vec<LoanProjection>, Option<ast::ResultSources>);
 
 impl Checker<'_> {
     pub(super) fn result_bounds(
         &self,
         written: &mut ast::Type,
-        whole: &[ast::DependencyTerm],
+        whole: Option<&ast::ResultSources>,
     ) -> Result<Vec<Bound>> {
         let mut bounds = Vec::new();
         self.collect_bounds(written, &mut Vec::new(), &mut bounds)?;
-        if !whole.is_empty() {
-            if bounds.iter().any(|(_, terms)| !terms.is_empty()) {
+        if let Some(whole) = whole {
+            if bounds.iter().any(|(_, terms)| terms.is_some()) {
                 return Err(invalid(
                     written.span,
                     "cannot combine whole and component result dependencies",
                 ));
             }
-            bounds = vec![(vec![], whole.to_vec())];
+            bounds = vec![(vec![], Some(whole.clone()))];
         }
         Ok(bounds)
     }
@@ -33,9 +33,12 @@ impl Checker<'_> {
     ) -> Result<()> {
         let start = out.len();
         let depth = path.len();
-        let mut terms = Vec::new();
+        let mut terms = None;
         if let TypeKind::Sourced(inner, sources) = &mut ty.kind {
-            terms = std::mem::take(sources);
+            terms = Some(ast::ResultSources {
+                span: sources.span,
+                terms: std::mem::take(&mut sources.terms),
+            });
             ty.kind = std::mem::replace(&mut inner.kind, TypeKind::Void);
         }
         let mut child = |ty: &mut ast::Type, tag: Option<VariantId>, index| {
@@ -81,8 +84,8 @@ impl Checker<'_> {
         }
         // Keep unqualified siblings for independent elision, but collapse
         // a subtree with no annotations to one ordinary whole bound.
-        if out[start..].iter().any(|(_, terms)| !terms.is_empty()) {
-            if !terms.is_empty() {
+        if out[start..].iter().any(|(_, terms)| terms.is_some()) {
+            if terms.is_some() {
                 return Err(invalid(
                     ty.span,
                     "cannot combine whole and component result dependencies",

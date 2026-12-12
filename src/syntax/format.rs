@@ -431,10 +431,16 @@ impl<'a> Layout<'a> {
                 self.ty(trait_);
             }
             TypeKind::Callable {
-                parameters, result, ..
+                parameters,
+                result,
+                from,
+                ..
             } => {
                 parameters.iter().for_each(|p| self.maybe_type(&p.ty));
                 self.ty(result);
+                if let Some(clause) = from {
+                    self.hint(clause.span.start).separate_after = true;
+                }
             }
             TypeKind::Void | TypeKind::Never => {}
         }

@@ -262,7 +262,7 @@ impl Checker<'_> {
                 });
             }
             let mut written = (**result).clone();
-            let bounds = self.result_bounds(&mut written, from)?;
+            let bounds = self.result_bounds(&mut written, from.as_ref())?;
             let result = self.ty_in(&written, env)?;
             let from = self.signature_effects(
                 parameters,

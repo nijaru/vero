@@ -142,7 +142,7 @@ pub(super) fn validate_header(f: &ast::Function, method: bool, span: Span) -> Re
     if method
         || !f.generics.is_empty()
         || !f.predicates.is_empty()
-        || !f.from.is_empty()
+        || f.from.is_some()
         || f.requires.is_some()
         || matches!(
             f.result.as_ref().map(|t| &t.kind),

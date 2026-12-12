@@ -62,6 +62,11 @@ fn suffix(text: Str) -> Str from text {
 - **Reject** returning a view of storage owned by a callee-local binding.
   A `from` clause cannot extend its storage. With competing eligible inputs,
   declare the source and verify every returning path against it.
+- **Accept** passing an imported `label(s: Str) -> Str from ()` that returns
+  literals to a callback of type `(x: Str) -> Str from ()`. Use its result
+  after the local text owner dies. **Reject** returning `s` from that
+  implementation, or dropping the bound on `label` while keeping the
+  callback type. Adding a defaulted read `int` must not change either outcome.
 - **Reject** storing `Some((view, 1))` in a list, a detached task, or an
   escaping closure. A local `view struct` can carry the dependency. Copying
   the descriptor or forwarding it through a generic helper keeps it.

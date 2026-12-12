@@ -433,9 +433,14 @@ fn result_signature(
     params: &[CheckedParam],
     sources: &[DependencySource],
 ) -> String {
-    types::display_result(ret, err, sources, &|ty| names.ty(g, ty), &|s| {
-        s.display(params)
-    })
+    types::display_result(
+        ret,
+        err,
+        sources,
+        &|ty| !params.is_empty() && ty.may_carry_view(names.program, g),
+        &|ty| names.ty(g, ty),
+        &|s| s.display(params),
+    )
 }
 
 fn declaration(

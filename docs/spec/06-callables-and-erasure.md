@@ -42,7 +42,11 @@ fn apply(s: Str, f: (x: Str) -> Str from value x) -> Str from value s {
 
 Names here bind by position within the callback signature; renaming
 them does not change compatibility. A sole eligible input in `(Str) -> Str`
-supplies the ordinary broad result source, not a capture. Each call
+supplies the ordinary broad result source, not a capture. Write
+`(x: Str) -> Str from ()` for a callback that returns no scoped dependency,
+including from its captures. Name invocation inputs to attach a trailing
+clause to the callback; a clause after an unnamed callable belongs to the
+enclosing signature. Each call
 substitutes fresh actual inputs. Adaptation can widen possible sources
 but cannot discard one, add access authority, or hide publication. The type of a
 concrete generic callable does not excuse check-once checking: calls

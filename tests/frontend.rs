@@ -643,6 +643,9 @@ test "fallible" -> void ! Error { check()? }
     assert_eq!(
         choose
             .from
+            .as_ref()
+            .unwrap()
+            .terms
             .iter()
             .map(|term| (term.name.as_str(), term.inherited))
             .collect::<Vec<_>>(),

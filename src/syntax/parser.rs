@@ -649,22 +649,30 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn dependencies(&mut self) -> Result<Vec<DependencyTerm>> {
-        if self.eat_after_lines("from") {
-            self.origin_list(true)
-        } else {
-            Ok(Vec::new())
+    fn dependencies(&mut self, bare_multiple: bool) -> Result<Option<ResultSources>> {
+        if !self.eat_after_lines("from") {
+            return Ok(None);
         }
+        let start = self.tokens[self.pos - 1].span;
+        let terms = self.origin_list(bare_multiple)?;
+        Ok(Some(ResultSources {
+            span: self.span(start),
+            terms,
+        }))
+    }
+
+    fn writeback_sources(&mut self) -> Result<Vec<DependencyTerm>> {
+        let terms = self.origin_list(false)?;
+        if terms.is_empty() {
+            return Err(self.error("expected at least one writeback origin"));
+        }
+        Ok(terms)
     }
 
     fn origin_list(&mut self, bare_multiple: bool) -> Result<Vec<DependencyTerm>> {
         self.newline();
         if self.eat("(") {
-            let list = self.list(")", Self::origin_term)?;
-            if list.is_empty() {
-                return Err(self.error("expected at least one origin"));
-            }
-            return Ok(list);
+            return self.list(")", Self::origin_term);
         }
         let mut list = vec![self.origin_term()?];
         while bare_multiple && self.eat(",") {
@@ -763,7 +771,7 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
-        let from = self.dependencies()?;
+        let from = self.dependencies(true)?;
         let predicates = self.predicates()?;
         let requires =
             if matches!(flavor, FunctionFlavor::Kernel(_)) && self.eat_after_lines("requires") {
@@ -865,7 +873,7 @@ impl<'a> Parser<'a> {
             (name, ty)
         };
         let writeback_from = if self.eat_after_lines("<=") {
-            self.origin_list(false)?
+            self.writeback_sources()?
         } else {
             Vec::new()
         };
@@ -985,7 +993,7 @@ impl<'a> Parser<'a> {
                     };
                     let ty = p.component_type()?;
                     let writeback_from = if p.eat_after_lines("<=") {
-                        p.origin_list(false)?
+                        p.writeback_sources()?
                     } else {
                         Vec::new()
                     };
@@ -1019,10 +1027,10 @@ impl<'a> Parser<'a> {
                     }
                     // A trailing clause on an unnamed opaque callable belongs
                     // to its enclosing function, not to the invocation.
-                    let from = if named && self.eat_after_lines("from") {
-                        self.origin_list(false)?
+                    let from = if named {
+                        self.dependencies(false)?
                     } else {
-                        Vec::new()
+                        None
                     };
                     TypeKind::Callable {
                         mode,
@@ -1107,11 +1115,10 @@ impl<'a> Parser<'a> {
 
     fn component_type(&mut self) -> Result<Type> {
         let ty = self.ty()?;
-        if !self.eat_after_lines("from") {
-            return Ok(ty);
-        }
         // A comma here separates components, not additional origins.
-        let terms = self.origin_list(false)?;
+        let Some(terms) = self.dependencies(false)? else {
+            return Ok(ty);
+        };
         Ok(Type {
             span: self.span(ty.span),
             kind: TypeKind::Sourced(Box::new(ty), terms),

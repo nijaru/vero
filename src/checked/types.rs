@@ -225,19 +225,21 @@ pub(super) fn display_result(
     ret: &Type,
     err: Option<&Type>,
     sources: &[DependencySource],
+    needs_bound: &impl Fn(&Type) -> bool,
     name: &impl Fn(&Type) -> String,
     label: &impl Fn(&DependencySource) -> String,
 ) -> String {
     use super::LoanProjection::{Field, Variant};
     use super::VariantId;
     fn render(
+        needs_bound: &impl Fn(&Type) -> bool,
         name: &impl Fn(&Type) -> String,
         label: &impl Fn(&DependencySource) -> String,
         ty: &Type,
         sources: &[DependencySource],
         path: &[super::LoanProjection],
         implicit: bool,
-    ) -> String {
+    ) -> (String, bool) {
         let mut below = false;
         let mut terms = Vec::new();
         for source in sources {
@@ -248,10 +250,14 @@ pub(super) fn display_result(
             }
         }
         let child = |ty: &Type, suffix: &[super::LoanProjection]| {
+            // A whole-result clause already covers both operands of `!`.
+            if !below {
+                return name(ty);
+            }
             let mut next = path.to_vec();
             next.extend_from_slice(suffix);
-            let text = render(name, label, ty, sources, &next, false);
-            if implicit && sources.iter().any(|s| s.component == next) {
+            let (text, qualified) = render(needs_bound, name, label, ty, sources, &next, false);
+            if implicit && qualified {
                 format!("({text})")
             } else {
                 text
@@ -287,16 +293,18 @@ pub(super) fn display_result(
             _ => name(ty),
         };
         match terms.as_slice() {
-            [] => {}
+            [] if !below && needs_bound(ty) => result.push_str(" from ()"),
+            [] => return (result, false),
             [name] => result.push_str(&format!(" from {name}")),
             _ => result.push_str(&format!(" from ({})", terms.join(", "))),
         }
-        result
+        (result, true)
     }
 
     match err {
-        None => render(name, label, ret, sources, &[], false),
+        None => render(needs_bound, name, label, ret, sources, &[], false),
         Some(err) => render(
+            needs_bound,
             name,
             label,
             &Type::result(ret.clone(), err.clone()),
@@ -305,6 +313,7 @@ pub(super) fn display_result(
             true,
         ),
     }
+    .0
 }
 
 impl CallableSignature {
@@ -1108,7 +1117,11 @@ impl Type {
                     }
                 };
                 let effects = &sig.effects;
-                let named = !effects.from.is_empty() || !effects.writes.is_empty();
+                let needs_bound =
+                    |ty: &Type| !sig.params.is_empty() && ty.may_carry_view(program, generics);
+                let named = !effects.from.is_empty()
+                    || !effects.writes.is_empty()
+                    || needs_bound(&sig.result);
                 let label = |s: &DependencySource| {
                     let prefix = if s.inherited { "value " } else { "" };
                     // Keep the checked selector spelling, but use positional
@@ -1147,7 +1160,14 @@ impl Type {
                 format!(
                     "{}{mode}({params}) -> {}",
                     if sig.owned { "own " } else { "" },
-                    display_result(&sig.result, None, &effects.from, &name, &label)
+                    display_result(
+                        &sig.result,
+                        None,
+                        &effects.from,
+                        &needs_bound,
+                        &name,
+                        &label
+                    )
                 )
             }
             Self::Closure(shape) => format!(

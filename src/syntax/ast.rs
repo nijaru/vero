@@ -152,7 +152,7 @@ pub struct Function {
     pub parameters: Vec<Parameter>,
     pub result_intent: Option<Intent>,
     pub result: Option<Type>,
-    pub from: Vec<DependencyTerm>,
+    pub from: Option<ResultSources>,
     pub predicates: Vec<(Type, Vec<Type>)>,
     pub requires: Option<Expr>,
     pub body: Option<Block>,
@@ -177,6 +177,13 @@ pub struct Parameter {
     pub ty: Option<Type>,
     pub writeback_from: Vec<DependencyTerm>,
     pub default: Option<Expr>,
+}
+
+/// Absence requests elision. A present clause with no terms forbids scoped sources.
+#[derive(Clone, Debug)]
+pub struct ResultSources {
+    pub span: Span,
+    pub terms: Vec<DependencyTerm>,
 }
 
 /// One source term in a `from` or `<=` clause: a parameter name, either
@@ -218,7 +225,7 @@ pub struct Type {
 
 #[derive(Clone, Debug)]
 pub enum TypeKind {
-    Sourced(Box<Type>, Vec<DependencyTerm>),
+    Sourced(Box<Type>, ResultSources),
     Path(Vec<TypeSegment>),
     Tuple(Vec<Type>),
     Void,
@@ -239,7 +246,7 @@ pub enum TypeKind {
         mode: Option<&'static str>,
         parameters: Vec<Parameter>,
         result: Box<Type>,
-        from: Vec<DependencyTerm>,
+        from: Option<ResultSources>,
     },
 }
 

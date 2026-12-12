@@ -93,7 +93,7 @@ impl Checker<'_> {
                     "an accessor must borrow its receiver",
                 ));
             }
-            if !f.from.is_empty() || f.requires.is_some() {
+            if f.from.is_some() || f.requires.is_some() {
                 return Err(unsupported(
                     pending.decl.span,
                     "accessor from or requires clauses",
@@ -720,10 +720,10 @@ impl Checker<'_> {
 
         let mut result = f.result.clone();
         let bounds = match &mut result {
-            Some(ty) => self.result_bounds(ty, &f.from)?,
+            Some(ty) => self.result_bounds(ty, f.from.as_ref())?,
             None => vec![(vec![], f.from.clone())],
         };
-        let explicit = bounds.iter().any(|(_, terms)| !terms.is_empty());
+        let explicit = bounds.iter().any(|(_, terms)| terms.is_some());
         let (ret, err) = if let Some((_, exp_ret, exp_err, _)) = expected_trait {
             if result.is_none() {
                 (exp_ret.clone(), exp_err.clone())
@@ -749,7 +749,10 @@ impl Checker<'_> {
                 (r, e)
             }
         } else if allow_opaque_result && let Some(written) = &result {
-            let dependent = explicit;
+            let dependent = bounds.iter().any(|(path, clause)| {
+                !matches!(path.first(), Some(LoanProjection::Variant(VariantId::Err)))
+                    && clause.as_ref().is_some_and(|c| !c.terms.is_empty())
+            });
             match &written.kind {
                 TypeKind::Result(ok, err) => (
                     self.opaque_result(ok, env, dependent)?,
@@ -803,7 +806,7 @@ impl Checker<'_> {
         bounds: Vec<result_sources::Bound>,
         call_ty: &Type,
     ) -> Result<Vec<DependencySource>> {
-        let explicit = bounds.iter().any(|(_, terms)| !terms.is_empty());
+        let explicit = bounds.iter().any(|(_, terms)| terms.is_some());
         let mut from = Vec::new();
         for (index, raw) in written.iter().enumerate() {
             let mut origins: Vec<DependencySource> = Vec::new();
@@ -856,14 +859,23 @@ impl Checker<'_> {
         for (component, terms) in bounds {
             let ty = result_sources::component(call_ty, &component);
             let carries = ty.may_carry_view(&self.checked, &env.generics);
-            if terms.is_empty() && carries && (expected_trait.is_none() || explicit) {
-                if let Some(mut source) = elided_source(&self.checked, &env.generics, params) {
+            let Some(clause) = terms else {
+                if carries
+                    && (expected_trait.is_none() || explicit)
+                    && let Some(mut source) = elided_source(&self.checked, &env.generics, params)
+                {
                     source.component = component;
                     from.push(source);
                 }
                 continue;
+            };
+            if !carries && clause.terms.is_empty() {
+                return Err(invalid(
+                    clause.span,
+                    "from () requires a result that can carry a view",
+                ));
             }
-            for term in &terms {
+            for term in &clause.terms {
                 let mut source = self.resolve_dependency_source(
                     term,
                     params,
@@ -894,10 +906,17 @@ pub(super) fn elided_source(
     generics: &GenericParams,
     params: &[CheckedParam],
 ) -> Option<DependencySource> {
-    let mut inputs = params
-        .iter()
-        .enumerate()
-        .filter(|(_, p)| eligible_source_param(program, generics, p));
+    let mut inputs = params.iter().enumerate().filter(|(_, p)| {
+        if p.name != "self" && p.intent == ParamIntent::Read {
+            let ty = p.ty.normalize(program, generics);
+            if matches!(ty, Type::Bool | Type::F32 | Type::F64 | Type::Index(_))
+                || ty.integer_bounds().is_some()
+            {
+                return false;
+            }
+        }
+        eligible_source_param(program, generics, p)
+    });
     let (index, p) = inputs.next()?;
     if p.name != "self" && inputs.next().is_some() {
         return None;

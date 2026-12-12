@@ -32,7 +32,7 @@ combination of features or targets works.
 
 | Area | What the tests exercise |
 | --- | --- |
-| Ownership and cleanup | [Backing and writeback dependencies](../tests/checker.rs), [partial moves and destruction](../tests/drop.rs), [span reborrows](../tests/span_reborrow.rs) and [yielded places](../tests/accessors.rs). |
+| Ownership and cleanup | [Backing and writeback dependencies](../tests/checker.rs), [independent callback results](../tests/closures.rs), [partial moves and destruction](../tests/drop.rs), [span reborrows](../tests/span_reborrow.rs) and [yielded places](../tests/accessors.rs). |
 | Generic code | [Bounds and inference](../tests/generics.rs), [closure captures and call signatures](../tests/closures.rs), [erased dispatch](../tests/erasure.rs) and [opaque results](../tests/opaque.rs). |
 | Collections and layout | [List and arena storage](../tests/arena_list.rs), [map entries](../tests/map_gate2.rs), [pool identity](../tests/pool.rs) and [table columns](../tests/table.rs). |
 | Applications | [JSON codecs](../tests/json_codec.rs), [a directory inventory](../tests/fixtures/inventory/README.md), [journal recovery](../tests/append_journal.rs) and [a multi-package server](../tests/kv_server.rs). |

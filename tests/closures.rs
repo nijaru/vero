@@ -37,6 +37,144 @@ fn reject(source: &str, code: &str, diagnostic: &str) {
 }
 
 #[test]
+fn independent_results_survive_helper_extraction_and_callback_adaptation() {
+    let dir = temp();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'calls'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src/labels")).unwrap();
+    let helper = root.join("src/labels/lib.vro");
+    let library = r#"pub fn label(s: Str) -> Str from () {
+    if s.is_empty() { "empty" } else { "present" }
+}
+pub fn labels(s: Str) -> (Str from value s, Str from ()) { (s, "present") }
+pub fn decode(s: Str) -> (Str from value s) ! (Str from ()) {
+    if s.is_empty() { fail "empty" }
+    s
+}
+pub fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { f(s) }
+pub fn suffix(s: Str, offset: int) -> Str { s.slice(offset..) }
+pub fn flag(ok: bool) -> Str { if ok { "yes" } else { "no" } }
+"#;
+    fs::write(&helper, library).unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"import .labels.{label, labels, apply, decode, suffix, flag}
+import std.text.Text
+fn independent() -> Str {
+    let local = Text.from("word")
+    let (_, second) = labels(local.str())
+    second
+}
+fn classify() -> Str {
+    let local = Text.from("word")
+    apply(local.str(), label)
+}
+fn status() -> Str {
+    let ok = true
+    flag(ok)
+}
+fn main() {
+    assert(independent() == "present")
+    assert(classify() == "present")
+    assert(status() == "yes")
+    let slice: fn(Str, int) -> Str = suffix
+    assert(slice("word", 2) == "rd")
+    let Err(reason) = decode("") else { assert(false); return }
+    assert(reason == "empty")
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["fmt"]));
+    success(vero(root, &["fmt", "--check"]));
+    assert!(
+        fs::read_to_string(&helper)
+            .unwrap()
+            .contains("(x: Str) -> Str from ()")
+    );
+    success(vero(root, &["check"]));
+    success(vero(root, &["run"]));
+    let api = success(vero(root, &["inspect", "--api", "src/labels"]));
+    for signature in [
+        "label(s: Str) -> Str from ()",
+        "suffix(s: Str, offset: int) -> Str from s",
+        "f: (arg0: Str) -> Str from ()",
+        "(Str from value s, Str from ())",
+        "(Str from value s) ! (Str from ())",
+    ] {
+        assert!(api.contains(signature), "{api}");
+    }
+
+    // Use a direct caller: adding a default also changes the callable arity.
+    fs::write(
+        root.join("src/main.vro"),
+        r#"import .labels.label
+import std.text.Text
+fn describe() -> Str { let local = Text.from("word"); label(local.str()) }
+fn main() { assert(describe() == "present") }
+"#,
+    )
+    .unwrap();
+    for params in ["s: Str", "s: Str, n: int = 0"] {
+        let edited = library.replace("label(s: Str)", &format!("label({params})"));
+        fs::write(&helper, &edited).unwrap();
+        success(vero(root, &["check"]));
+        fs::write(&helper, edited.replacen(" from ()", "", 1)).unwrap();
+        for args in [&["check"][..], &["check", "--no-cache"]] {
+            let out = vero(root, args);
+            assert!(
+                !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("V1005"),
+                "{out:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn empty_bounds_are_checked_not_elided() {
+    for source in [
+        "fn bad(s: Str) -> Str from () { s }",
+        "fn bad(s: Str) -> (Str from s, Str from ()) { (\"ok\", s) }",
+        "fn bad(s: Str) -> (Str from s) ! (Str from ()) { fail s }",
+        "fn bad[T](take x: T) -> T from () { take x }",
+        "fn bad[T: Copy](s: Str, control: T) -> Str { s }",
+        "trait Label { fn label(self, s: Str) -> Str from () }\nstruct Test {}\nimpl Label for Test { fn label(self, s: Str) -> Str { s } }",
+        "fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { f(s) }\nfn bad(s: Str) -> Str from () { apply(\"\", |x| s) }",
+        "fn prefix(xs: List[int], n: int) -> Span[int] { xs.span().slice(..n) }\nfn bad() -> Span[int] { let list = List.of(1, 2); prefix(list, 1) }",
+    ] {
+        reject(
+            &format!("{source}\nfn main() {{}}"),
+            "V1005",
+            "returned view",
+        );
+    }
+    reject(
+        "fn broad(s: Str) -> Str { \"ok\" }\nfn main() { let f: fn(x: Str) -> Str from () = broad }",
+        "V1010",
+        "erase a return backing dependency",
+    );
+    reject(
+        "fn bad(s: Str) -> int from () { 1 }\nfn main() {}",
+        "V1010",
+        "requires a result that can carry a view",
+    );
+    reject(
+        "fn bad(s: Str) -> (Str from (), Str) from () { (s, s) }\nfn main() {}",
+        "V1010",
+        "cannot combine",
+    );
+    reject(
+        "fn bad(mut out: Str <= ()) {}\nfn main() {}",
+        "V0301",
+        "writeback origin",
+    );
+}
+
+#[test]
 fn callable_dependencies_bind_each_invocation_not_the_environment() {
     let dir = temp();
     let root = dir.path();
