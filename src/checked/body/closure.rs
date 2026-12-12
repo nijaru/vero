@@ -263,45 +263,18 @@ impl Body<'_, '_> {
             borrowed: BTreeSet::new(),
         });
         let mut bindings = BTreeMap::new();
-        let mut profiles = ownership::captures(
+        let protected = child
+            .visit
+            .iter()
+            .flat_map(|visit| visit.pending.iter().filter_map(|p| p.protected.as_ref()));
+        let profiles = ownership::captures(
             child.program(),
             &child.env.generics,
             &child.locals,
             &body,
             |local| local.0 < outer_count || pending.contains(&local),
-        );
-        if let Some(visit) = &child.visit {
-            // Keep a transfer-only outer operand pinned throughout the call.
-            // Exclusive protection also excludes loans held by the producer.
-            // An ordinary use (including a deferred one) cannot be silently
-            // reordered across a move or a mutable descriptor rebind.
-            let mut protection = BTreeMap::new();
-            for value in visit.pending.iter().filter_map(|p| p.protected.as_ref()) {
-                let root = value.place().expect("protected exit place").root;
-                let intent = if value.acquisition == Some(Acquisition::Move) {
-                    ParamIntent::Mut
-                } else {
-                    ParamIntent::Read
-                };
-                if profiles.iter().any(|(capture, profile)| {
-                    capture.root == root && (intent == ParamIntent::Mut || !profile.reads_only())
-                }) {
-                    return Err(Diagnostic::invalid(
-                        "V1002",
-                        "a protected traversal exit place is also used by the visitor",
-                    )
-                    .at(value.span));
-                }
-                protection.insert(root, (intent, value.span));
-            }
-            for (root, (intent, site)) in protection {
-                let capture = ownership::CapturePlace {
-                    root,
-                    fields: vec![],
-                };
-                profiles.entry(capture).or_default().protect(intent, site);
-            }
-        }
+            protected,
+        )?;
         for (capture, profile) in profiles {
             let (intent, site, accesses) = profile.finish(&capture);
             let root = capture.root;

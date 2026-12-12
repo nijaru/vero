@@ -376,10 +376,11 @@ pub(super) fn projected_access(
 // Capture stable addresses, not synthetic region addresses. When one use
 // requires the address of an aggregate, other uses below it share that pointer
 // (and the same logical root in the closure body), but retain their own loans.
-pub(super) fn capture_profile(
+pub(super) fn capture_profile<'a>(
     graph: Vec<Instruction>,
     is_outer: impl Fn(LocalId) -> bool,
-) -> BTreeMap<CapturePlace, CaptureProfile> {
+    protected: impl Iterator<Item = &'a CheckedExpr>,
+) -> Result<BTreeMap<CapturePlace, CaptureProfile>> {
     let mut groups: BTreeMap<CapturePlace, CaptureProfile> = BTreeMap::new();
     let mut record = |place: Footprint, intent, span| {
         if !is_outer(place.root) {
@@ -391,7 +392,7 @@ pub(super) fn capture_profile(
             .into_iter()
             .take_while(|part| matches!(part, Part::Field(_) | Part::Region(_)))
             .collect();
-        let mut capture = CapturePlace {
+        let capture = CapturePlace {
             root: place.root,
             fields: path
                 .iter()
@@ -401,21 +402,7 @@ pub(super) fn capture_profile(
                 })
                 .collect(),
         };
-        if let Some(prior) = groups.keys().find(|prior| prior.prefix_of(&capture)) {
-            capture = prior.clone();
-        }
-        let mut profile = groups.remove(&capture).unwrap_or_default();
-        groups.retain(|prior, children| {
-            if !capture.prefix_of(prior) {
-                return true;
-            }
-            for (path, &(intent, span)) in &children.uses {
-                profile.record(path.clone(), intent, span);
-            }
-            false
-        });
-        profile.record(path, intent, span);
-        groups.insert(capture, profile);
+        record_capture(&mut groups, capture, path, intent, span);
     };
     let intent = |acquisition| match acquisition {
         Acquisition::Move => ParamIntent::Take,
@@ -436,7 +423,68 @@ pub(super) fn capture_profile(
             _ => {}
         }
     }
-    groups
+    // Pin stable exit places until dispatch. Compare against ordinary uses
+    // (including defers), not against mutually exclusive exit paths.
+    let mut exits = Vec::new();
+    for value in protected {
+        let place = value.place().expect("protected exit place");
+        let capture = CapturePlace {
+            root: place.root,
+            fields: place
+                .projections
+                .iter()
+                .map(|part| match part {
+                    Projection::Field(i) => *i,
+                    _ => unreachable!("only stable fields can be protected"),
+                })
+                .collect(),
+        };
+        let intent = if value.acquisition == Some(Acquisition::Move) {
+            ParamIntent::Mut
+        } else {
+            ParamIntent::Read
+        };
+        if groups.iter().any(|(other, profile)| {
+            (other.prefix_of(&capture) || capture.prefix_of(other))
+                && (intent == ParamIntent::Mut || !profile.reads_only())
+        }) {
+            return Err(Diagnostic::invalid(
+                "V1002",
+                "a protected traversal exit place is also used by the visitor",
+            )
+            .at(value.span));
+        }
+        exits.push((capture, intent, value.span));
+    }
+    for (capture, intent, span) in exits {
+        let path = capture.fields.iter().copied().map(Part::Field).collect();
+        record_capture(&mut groups, capture, path, intent, span);
+    }
+    Ok(groups)
+}
+
+fn record_capture(
+    groups: &mut BTreeMap<CapturePlace, CaptureProfile>,
+    mut capture: CapturePlace,
+    path: Path,
+    intent: ParamIntent,
+    span: Span,
+) {
+    if let Some(prior) = groups.keys().find(|prior| prior.prefix_of(&capture)) {
+        capture = prior.clone();
+    }
+    let mut profile = groups.remove(&capture).unwrap_or_default();
+    groups.retain(|prior, children| {
+        if !capture.prefix_of(prior) {
+            return true;
+        }
+        for (path, &(intent, span)) in &children.uses {
+            profile.record(path.clone(), intent, span);
+        }
+        false
+    });
+    profile.record(path, intent, span);
+    groups.insert(capture, profile);
 }
 
 impl CapturePlace {
@@ -451,14 +499,10 @@ pub(in super::super) struct CaptureProfile {
 }
 
 impl CaptureProfile {
-    pub(in super::super) fn reads_only(&self) -> bool {
+    fn reads_only(&self) -> bool {
         self.uses
             .values()
             .all(|(intent, _)| *intent == ParamIntent::Read)
-    }
-
-    pub(in super::super) fn protect(&mut self, intent: ParamIntent, span: Span) {
-        self.record(vec![], intent, span);
     }
 
     fn record(&mut self, path: Path, intent: ParamIntent, span: Span) {

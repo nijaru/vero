@@ -358,6 +358,82 @@ fn main() {
 }
 
 #[test]
+fn traversal_exit_moves_only_the_selected_outer_field() {
+    let dir = project(
+        PRODUCER,
+        r#"struct Token { id: int }
+impl Drop for Token { fn drop(mut self) { print(self.id) } }
+struct Pair { answer: Token, other: Token }
+struct Request { pair: Pair, needle: u8 }
+fn choose(mut reader: Reader, take request: Request) -> Token {
+    for line in mut reader {
+        if line[0] == request.needle { return take request.pair.answer }
+    } catch _ => {}
+    take request.pair.other
+}
+fn run_one(needle: u8) {
+    var reader = Reader.new()
+    let pair = Pair { answer: Token { id: 1 }, other: Token { id: 2 } }
+    let result = choose(mut reader, Request { pair: take pair, needle: needle })
+    assert(reader.cleanups() == 1)
+    print(result.id)
+}
+fn first(xs: Span[int], take pair: Pair) -> Token {
+    for n in xs { return take pair.answer }
+    take pair.answer
+}
+fn main() {
+    run_one(2)
+    run_one(9)
+    let xs = [1]
+    let pair = Pair { answer: Token { id: 3 }, other: Token { id: 4 } }
+    let result = first(xs.slice(0..0), take pair)
+    print(result.id)
+}
+"#,
+    );
+    success(vero(dir.path(), &["check"]));
+    let out = vero(dir.path(), &["run"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // Early return, producer refusal, empty source: each sibling drops
+    // before the result is read, then the caller drops the result once.
+    assert_eq!(out.stdout, b"2\n1\n1\n1\n2\n2\n4\n3\n3\n");
+
+    for (declaration, source, message) in [
+        (
+            "",
+            "fn bad(take pair: Pair) -> Text { for n in pair.answer.str().bytes() { return take pair.answer }; take pair.answer }",
+            "conflicts with a live loan",
+        ),
+        (
+            "",
+            "fn bad(pair: Pair) -> Text { for n in [1] { return take pair.answer }; Text.from(\"\") }",
+            "cannot move out of a borrowed parameter",
+        ),
+        (
+            "impl Drop for Pair { fn drop(mut self) {} }",
+            "fn bad(take pair: Pair) -> Text { for n in [1] { return take pair.answer }; Text.from(\"\") }",
+            "cannot partially move",
+        ),
+        (
+            "",
+            "fn bad(take pair: Pair) -> Text { for n in [1] { defer { let _ = pair.answer.str() }; return take pair.answer }; Text.from(\"\") }",
+            "protected traversal exit place",
+        ),
+    ] {
+        reject(
+            PRODUCER,
+            &format!("struct Pair {{ answer: Text }}\n{declaration}\n{source}"),
+            message,
+        );
+    }
+}
+
+#[test]
 fn refill_stop_resume_and_native_traversal_modes() {
     let dir = project(PRODUCER, NATIVE);
     let root = dir.path();

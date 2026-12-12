@@ -479,17 +479,18 @@ pub(super) struct CapturePlace {
 
 // Profile resolved operations, including implicit argument accesses and defer bodies.
 // The closure's ordinary ownership check then treats these as distinct input places.
-pub(super) fn captures(
+pub(super) fn captures<'a>(
     program: &CheckedProgram,
     generics: &GenericParams,
     locals: &[CheckedLocal],
     block: &CheckedBlock,
     is_outer: impl Fn(LocalId) -> bool,
-) -> BTreeMap<CapturePlace, regions::CaptureProfile> {
+    protected: impl Iterator<Item = &'a CheckedExpr>,
+) -> Result<BTreeMap<CapturePlace, regions::CaptureProfile>> {
     let no_bindings = BTreeMap::new();
     let mut builder = Builder::new(program, generics, locals, &[], &no_bindings, &[]);
     builder.block(&mut block.clone(), None, Some(Exit::Return));
-    regions::capture_profile(builder.graph, is_outer)
+    regions::capture_profile(builder.graph, is_outer, protected)
 }
 
 impl<'a> Builder<'a> {

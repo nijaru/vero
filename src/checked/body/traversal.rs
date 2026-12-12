@@ -461,11 +461,13 @@ impl Body<'_, '_> {
             return value;
         }
         let outer = self.outer_count.expect("visit has an enclosing frame");
-        let protect = value
-            .place()
-            .is_some_and(|p| p.root.0 < outer && p.projections.is_empty())
-            && (value.acquisition == Some(Acquisition::Move)
-                || value.ty.may_carry_view(self.program(), &self.env.generics));
+        let protect = value.place().is_some_and(|p| {
+            p.root.0 < outer
+                && p.projections
+                    .iter()
+                    .all(|part| matches!(part, Projection::Field(_)))
+        }) && (value.acquisition == Some(Acquisition::Move)
+            || value.ty.may_carry_view(self.program(), &self.env.generics));
         let (value, protected) = if protect {
             (self.node(span, Type::Void, C::Tuple(vec![])), Some(value))
         } else {
