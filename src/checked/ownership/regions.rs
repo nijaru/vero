@@ -428,6 +428,16 @@ pub(in super::super) struct CaptureProfile {
 }
 
 impl CaptureProfile {
+    pub(in super::super) fn reads_only(&self) -> bool {
+        self.uses
+            .values()
+            .all(|(intent, _)| *intent == ParamIntent::Read)
+    }
+
+    pub(in super::super) fn protect(&mut self, intent: ParamIntent, span: Span) {
+        self.record(vec![], intent, span);
+    }
+
     fn record(&mut self, path: Path, intent: ParamIntent, span: Span) {
         let prior = self.uses.entry(path).or_insert((intent, span));
         if prior.0 < intent {

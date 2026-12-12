@@ -196,6 +196,10 @@ struct Visit {
 }
 
 struct PendingExit {
+    // An outer place protected through the producer call can stay in its
+    // original storage until the selected exit takes it. Only the decision
+    // crosses the visitor boundary, never an unconditional owner copy.
+    protected: Option<CheckedExpr>,
     slot: LocalId,
     exit: Exit,
     payload: Type,

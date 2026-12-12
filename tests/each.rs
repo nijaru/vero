@@ -293,6 +293,71 @@ fn main() {
 }
 
 #[test]
+fn transfer_only_outer_places_survive_empty_and_stopped_traversals() {
+    let dir = project(
+        PRODUCER,
+        r#"fn recover(mut reader: Reader, take fallback: Text, choose: bool) -> Text {
+    for line in mut reader {
+        if choose and line[0] == 2 { return take fallback }
+    } catch _ => {}
+    take fallback
+}
+fn select(mut reader: Reader, backup: Str) -> Str from backup {
+    for line in mut reader {
+        if line[0] == 2 { return backup }
+    } catch _ => {}
+    "empty"
+}
+fn first(xs: Span[int], take fallback: Text) -> Text {
+    for item in xs { if item == 1 { return take fallback } }
+    take fallback
+}
+fn main() {
+    var a = Reader.new()
+    let hit = recover(mut a, Text.from("hit"), true)
+    assert(hit.str() == "hit" and a.fills() == 1 and a.cleanups() == 1)
+    var b = Reader.new()
+    let miss = recover(mut b, Text.from("miss"), false)
+    assert(miss.str() == "miss" and b.fills() == 2 and b.cleanups() == 1)
+    var c = Reader.new()
+    let text = Text.from("backing")
+    let saved = select(mut c, text.str())
+    drop(take c)
+    assert(saved == "backing")
+    let items = [1,2]
+    let empty = first(items.slice(0..0), Text.from("empty"))
+    assert(empty.str() == "empty")
+    let found = first(items.span(), Text.from("found"))
+    assert(found.str() == "found")
+}
+"#,
+    );
+    success(vero(dir.path(), &["check"]));
+    success(vero(dir.path(), &["run"]));
+
+    for (source, message) in [
+        (
+            "fn bad(mut r: Reader, x: Text) -> Text { for line in mut r { return take x } catch _ => {}; Text.from(\"\") }",
+            "cannot move out of a borrowed parameter",
+        ),
+        (
+            "fn bad(mut r: Reader, take x: Text) -> Text { for line in mut r { defer { let _ = x.str() }; return take x } catch _ => {}; take x }",
+            "protected traversal exit place",
+        ),
+        (
+            "fn bad(mut r: Reader, backup: Str, other: Str) -> Str from other { for line in mut r { return backup } catch _ => {}; other }",
+            "returned view would escape",
+        ),
+        (
+            "fn bad(take owner: Text) -> Text { for byte in owner.str().bytes() { return take owner }; take owner }",
+            "conflicts with a live loan",
+        ),
+    ] {
+        reject(PRODUCER, source, message);
+    }
+}
+
+#[test]
 fn refill_stop_resume_and_native_traversal_modes() {
     let dir = project(PRODUCER, NATIVE);
     let root = dir.path();

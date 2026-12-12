@@ -324,8 +324,12 @@ impl Body<'_, '_> {
                         vec![(0, self.slot_pattern(payload, pending_span))],
                     ),
                 };
-                let value = self.slot_expr(payload, pending_span);
-                let value = self.own(value)?;
+                let value = if let Some(value) = pending.protected {
+                    value
+                } else {
+                    let value = self.slot_expr(payload, pending_span);
+                    self.own(value)?
+                };
                 let resume = self.route_exit(pending_span, pending.exit, Some(Box::new(value)));
                 let mut yes = empty_block(pending_span);
                 yes.ty = Type::Never;
@@ -456,10 +460,22 @@ impl Body<'_, '_> {
         if value.ty == Type::Never {
             return value;
         }
+        let outer = self.outer_count.expect("visit has an enclosing frame");
+        let protect = value
+            .place()
+            .is_some_and(|p| p.root.0 < outer && p.projections.is_empty())
+            && (value.acquisition == Some(Acquisition::Move)
+                || value.ty.may_carry_view(self.program(), &self.env.generics));
+        let (value, protected) = if protect {
+            (self.node(span, Type::Void, C::Tuple(vec![])), Some(value))
+        } else {
+            (value, None)
+        };
         let payload = value.ty.clone();
         let ty = Type::Option(Box::new(payload.clone()));
         let slot = self.local("$pending_exit", ty.clone(), true, span);
         self.visit.as_mut().unwrap().pending.push(PendingExit {
+            protected,
             slot,
             exit,
             payload,
@@ -494,7 +510,6 @@ impl Body<'_, '_> {
             ),
             _ => None,
         };
-        let outer = self.outer_count.expect("visit has an enclosing frame");
         for i in (0..self.registrars.len()).rev() {
             let (local, depth) = self.registrars[i];
             if local.0 >= outer || target.is_some_and(|index| index >= depth) {

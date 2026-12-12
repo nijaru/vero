@@ -71,8 +71,10 @@ Keep these implementation gaps distinct from the historical checkpoints:
 3. Imported traversal tests cover cancellation before visit cleanup on
    `fail`, `?`, nested return and labeled break. The checker rejects
    ordinary producer work and loop backedges after observing `.Stop`.
-   Outer owner and view transfers and a complete check for advancement
-   during cleanup remain open. The checker
+   Transfer-only outer owners and independent view bindings can cross
+   a stopped visit without consuming them on an empty traversal. Moving
+   a projected owner or one also used by the visitor, and checking all
+   advancement during cleanup, remain open. The checker
    rejects overlapping `@from` cases at declaration. Cross-module tests
    reject competing inherent, trait and callable-field dot calls before
    checking arguments, and run the explicitly qualified alternatives.
