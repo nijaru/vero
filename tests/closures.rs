@@ -124,6 +124,83 @@ fn main() {
 }
 
 #[test]
+fn callback_signatures_supply_generic_arguments_before_later_values() {
+    let dir = temp();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'callbacks'\nroot = '.'\nentry = 'app'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("app/helpers")).unwrap();
+    fs::write(
+        root.join("app/helpers/lib.vro"),
+        r#"
+pub fn apply[T, R: Storable](project: (T) -> R, x: T) -> R { project(x) }
+pub fn combine[T](f: (int, T) -> int, x: T) -> int { f(10, x) }
+pub fn merge[T: Storable](f: (T, T) -> T, a: T, b: T) -> T { f(a, b) }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("app/main.vro"),
+        r#"import .helpers.{apply, combine, merge}
+fn widen(x: u8) -> int { int.from(x) }
+fn main() {
+    let named = apply(widen, 7)
+    let pointer: fn(u8) -> int = widen
+    let stored = apply(pointer, 8)
+    let typed = apply(|n: u8| int.from(n) + 1, 9)
+    let mixed = combine(|base, n: u8| base + int.from(n), 11)
+    let merged = merge(|a, b: u8| if a < b { 1 } else { 2 }, 5, 6)
+    let by_result = merge(|a, b| -> u8 { a + b }, 3, 4)
+    assert(merged == u8.from(1) and by_result == u8.from(7))
+    assert(named == 7 and stored == 8 and typed == 10 and mixed == 21)
+}"#,
+    )
+    .unwrap();
+    success(vero(root, &["check"]));
+    success(vero(root, &["run"]));
+}
+
+#[test]
+fn inferred_callbacks_still_require_a_consistent_contract() {
+    reject(
+        "fn run[T](f: (T) -> void, x: T) { f(x) }\nfn main() { var x = 3; run(|y: int| { x += y }, x) }",
+        "V1004",
+        "access conflicts with a live loan",
+    );
+    for (source, message) in [
+        (
+            "fn run[T: Storable](f: (T) -> int) {}\nfn main() { run(|x: Str| 1) }",
+            "type Str does not implement Storable",
+        ),
+        (
+            "fn run[T](f: (T) -> int) {}\nfn main() { run(|x| 1) }",
+            "cannot infer the type of closure parameter 'x'",
+        ),
+        (
+            "fn run[T](f: (T, T) -> int) {}\nfn main() { run(|x: u8, y: int| 1) }",
+            "expected (u8, u8) -> int",
+        ),
+        (
+            "fn run[T](f: (T) -> void) {}\nfn edit(mut x: u8) { x = 2 }\nfn main() { run(edit) }",
+            "mut u8",
+        ),
+        (
+            "fn run[T](f: (int, T) -> int) {}\nfn main() { run(|x: bool, y: u8| 1) }",
+            "expected (int, u8) -> int",
+        ),
+        (
+            "fn run[T](f: (x: T, y: Str) -> Str from value y) {}\nfn left(x: Str, y: Str) -> Str from value x { x }\nfn main() { run(left) }",
+            "from value arg1",
+        ),
+    ] {
+        reject(source, "V1010", message);
+    }
+}
+
+#[test]
 fn scoped_serial_callbacks_specialize_across_modules() {
     let dir = temp();
     let root = dir.path();

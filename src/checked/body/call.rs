@@ -887,25 +887,19 @@ impl Body<'_, '_> {
         fixed: &[Option<Type>],
         solved: &mut [Option<Type>],
     ) -> Result<CheckedArgument> {
-        // A projecting callback can infer its result type once the visit's
-        // parameter types are known. Check the closure only once.
+        // Check the callback once with the known parts of its signature.
+        // Its own parameter and result types can constrain the remaining
+        // arguments. The substituted contract is verified at the call.
+        let hint = self.argument_hint(param, solved, source.span)?;
         let (mut inner, intent) = argument_intent(source);
         while let E::Group(expr) = &inner.kind {
             inner = expr;
         }
         if let Type::Callable(sig) = &param.ty
-            && partial_subst(&sig.result, solved).is_none()
-            && intent.is_none_or(|written| written == param.intent)
-            && let Some(params) = sig
-                .params
-                .iter()
-                .map(|(intent, ty)| {
-                    Some((
-                        *intent,
-                        partial_subst_and_norm(self.program(), &self.env.generics, ty, solved)?,
-                    ))
-                })
-                .collect::<Option<Vec<_>>>()
+            && hint.is_none()
+            && intent.map_or(param.intent != ParamIntent::Mut, |written| {
+                written == param.intent
+            })
         {
             let value = match &inner.kind {
                 E::Closure {
@@ -920,7 +914,10 @@ impl Body<'_, '_> {
                     result.as_ref(),
                     body,
                     None,
-                    Some((&params, &sig.effects)),
+                    Some(super::closure::ClosureHints::from_signature(
+                        sig,
+                        Some(solved),
+                    )),
                     None,
                 )?,
                 _ => {
@@ -936,7 +933,20 @@ impl Body<'_, '_> {
             let actual = self
                 .callable_signature(&value.ty)
                 .ok_or_else(|| invalid(value.span, "expected a callable argument"))?;
-            if !unify_pattern(&sig.result, &self.normalize(&actual.result), solved) {
+            if actual.params.len() != sig.params.len() {
+                return Err(invalid(
+                    value.span,
+                    "callback parameter count does not match its context",
+                ));
+            }
+            for ((_, template), (_, ty)) in sig.params.iter().zip(&actual.params) {
+                if partial_subst(template, solved).is_none() {
+                    unify_pattern(template, &self.normalize(ty), solved);
+                }
+            }
+            if partial_subst(&sig.result, solved).is_none()
+                && !unify_pattern(&sig.result, &self.normalize(&actual.result), solved)
+            {
                 return Err(invalid(
                     value.span,
                     "callback result does not match the method signature",
@@ -944,7 +954,6 @@ impl Body<'_, '_> {
             }
             return self.callback_argument(value, param.local.0, param.intent);
         }
-        let hint = self.argument_hint(param, solved, source.span)?;
         let checked = self.argument_with_span_view(
             source,
             param.local.0,
@@ -989,19 +998,12 @@ impl Body<'_, '_> {
         solved: &[Option<Type>],
         span: Span,
     ) -> Result<Option<Type>> {
-        let hint = partial_subst(&param.ty, solved)
+        partial_subst(&param.ty, solved)
             .map(|ty| {
                 self.program().validate_const_type(&ty, span)?;
                 Ok(self.normalize(&ty))
             })
-            .transpose()?;
-        if matches!(param.ty, Type::Callable(_)) && hint.is_none() {
-            return Err(unsupported(
-                span,
-                "callback signature inference before its generic arguments are known; supply explicit type arguments",
-            ));
-        }
-        Ok(hint)
+            .transpose()
     }
 
     pub(super) fn verify_arg_type(
@@ -1332,7 +1334,7 @@ pub(super) fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> 
     }
 }
 
-fn partial_subst_and_norm(
+pub(super) fn partial_subst_and_norm(
     program: &CheckedProgram,
     env: &GenericParams,
     ty: &Type,

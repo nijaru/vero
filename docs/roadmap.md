@@ -74,7 +74,10 @@ Keep these implementation gaps distinct from the historical checkpoints:
    Scoped callbacks and native function pointers bind return and
    writeback dependencies to invocation inputs. Tests cover renaming,
    closure captures, retaining an inferred pointer and rejecting effect
-   erasure or invalidation of a published backing.
+   erasure or invalidation of a published backing. Generic calls infer
+   types from named callbacks, function pointers and annotated closures.
+   A single annotation can supply the other parameter and result types
+   of a callback such as `(T, T) -> T`.
 3. Imported traversal tests cover cancellation before visit cleanup on
    `fail`, `?`, nested return and labeled break. The checker rejects
    ordinary producer work and loop backedges after observing `.Stop`.

@@ -1,6 +1,36 @@
 use super::place::projects_through_span;
 use super::*;
 
+pub(super) struct ClosureHints<'a> {
+    pub params: &'a [(ParamIntent, Type)],
+    pub result: Option<&'a Type>,
+    pub effects: &'a CallableEffects,
+    pub solved: Option<&'a mut [Option<Type>]>,
+}
+
+impl<'a> ClosureHints<'a> {
+    pub fn from_signature(
+        sig: &'a CallableSignature,
+        solved: Option<&'a mut [Option<Type>]>,
+    ) -> Self {
+        Self {
+            params: &sig.params,
+            result: Some(&sig.result),
+            effects: &sig.effects,
+            solved,
+        }
+    }
+
+    fn resolve(&self, body: &Body<'_, '_>, ty: &Type) -> Option<Type> {
+        match self.solved.as_deref() {
+            Some(solved) => {
+                super::call::partial_subst_and_norm(body.program(), &body.env.generics, ty, solved)
+            }
+            None => Some(ty.clone()),
+        }
+    }
+}
+
 impl Body<'_, '_> {
     pub(super) fn check_callable_access(
         &self,
@@ -89,16 +119,13 @@ impl Body<'_, '_> {
         result: Option<&ast::Type>,
         source: &ast::Expr,
         expected: Option<&Type>,
-        parameter_hint: Option<(&[(ParamIntent, Type)], &CallableEffects)>,
+        partial: Option<ClosureHints<'_>>,
         task_registrar: Option<LocalId>,
     ) -> Result<CheckedExpr> {
-        let hint = expected.and_then(callable_signature);
-        let effects = hint
-            .map(|sig| &sig.effects)
-            .or_else(|| parameter_hint.map(|(_, effects)| effects));
-        let parameter_hint = hint
-            .map(|sig| sig.params.as_slice())
-            .or_else(|| parameter_hint.map(|(params, _)| params));
+        let mut hint = expected
+            .and_then(callable_signature)
+            .map(|sig| ClosureHints::from_signature(sig, None))
+            .or(partial);
         let owned = matches!(mode, Some("own" | "own mut" | "own once"));
         let mode = if task_registrar.is_some() {
             CallableMode::Once
@@ -110,18 +137,45 @@ impl Body<'_, '_> {
                 _ => return Err(unsupported(span, "closure mode")),
             }
         };
-        if parameter_hint.is_some_and(|params| params.len() != parameters.len()) {
+        if hint
+            .as_ref()
+            .is_some_and(|h| h.params.len() != parameters.len())
+        {
             return Err(invalid(
                 span,
                 "closure parameter count does not match its context",
             ));
         }
+        // Resolve written types before filling gaps: in (T, T) -> T,
+        // either annotation provides context for the other input and result.
+        let mut annotations = Vec::with_capacity(parameters.len());
+        for (i, p) in parameters.iter().enumerate() {
+            let annotation = p.ty.as_ref().map(|ty| self.ty(ty)).transpose()?;
+            if let Some(ty) = &annotation
+                && let Some(h) = &mut hint
+                && let Some(solved) = h.solved.as_deref_mut()
+            {
+                unify_pattern(&h.params[i].1, &self.normalize(ty), solved);
+            }
+            annotations.push(annotation);
+        }
         let (ret_hint, err) = if result.is_some() {
             let (ret, err) = self.checker.result_in(result, &mut self.env)?;
+            if let Some(h) = &mut hint
+                && let Some(template) = h.result
+                && let Some(solved) = h.solved.as_deref_mut()
+            {
+                let actual = match &err {
+                    Some(err) => Type::result(ret.clone(), err.clone()),
+                    None => ret.clone(),
+                };
+                unify_pattern(template, &self.normalize(&actual), solved);
+            }
             (Some(ret), err)
         } else {
-            (hint.map(|h| h.result.clone()), None)
+            (hint.as_ref().and_then(|h| h.resolve(self, h.result?)), None)
         };
+        let effects = hint.as_ref().map(|h| h.effects);
         let outer_count = self.locals.len();
         let mut child = Body {
             checker: self.checker,
@@ -155,24 +209,20 @@ impl Body<'_, '_> {
         }
         child.scopes.push(BTreeMap::new());
         let mut explicit = Vec::new();
-        for (i, p) in parameters.iter().enumerate() {
+        for (i, (p, annotation)) in parameters.iter().zip(annotations).enumerate() {
             if child.scopes.last().unwrap().contains_key(&p.name) {
                 return Err(invalid(span, "duplicate closure parameter"));
             }
-            let contextual = parameter_hint.map(|params| &params[i]);
             let intent = p.intent.map_or_else(
-                || contextual.map_or(ParamIntent::Read, |(intent, _)| *intent),
+                || hint.as_ref().map_or(ParamIntent::Read, |h| h.params[i].0),
                 |intent| param_intent(Some(intent)),
             );
-            let ty = match &p.ty {
-                Some(ty) => child.ty(ty)?,
-                None => contextual.map(|(_, ty)| ty.clone()).ok_or_else(|| {
-                    invalid(
-                        span,
-                        "closure parameter needs a type or a contextual signature",
-                    )
-                })?,
-            };
+            let ty = annotation
+                .or_else(|| hint.as_ref().and_then(|h| h.resolve(&child, &h.params[i].1)))
+                .ok_or_else(|| invalid(span, format!(
+                    "cannot infer the type of closure parameter '{}'; annotate it or supply explicit type arguments",
+                    p.name
+                )))?;
             let local = child.local(&p.name, ty.clone(), intent != ParamIntent::Read, span);
             explicit.push(CheckedParam {
                 local,

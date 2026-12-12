@@ -38,6 +38,21 @@ local constraints. A named parameter can also have a declaration-checked
 constant default such as `limit: int = 100`. Only a call through a resolved
 declaration can omit that argument.
 
+A callback signature can supply local constraints. In this example,
+`widen` fixes `T` to `u8` and `R` to `int`, so the caller need not
+repeat either type. A closure can supply the same information.
+
+```vero
+fn apply[T, R: Storable](project: (T) -> R, x: T) -> R { project(x) }
+fn widen(x: u8) -> int { int.from(x) }
+
+fn main() {
+    let first = apply(widen, 7)
+    let second = apply(|x: u8| int.from(x), 8)
+    assert(first + second == 15)
+}
+```
+
 The typed pack `...T` lets `print` and `print_to` accept zero or more
 heterogeneous values. A trailing generic binder `...T: Display`
 introduces the pack and `values: ...T` names its read-only parameters.

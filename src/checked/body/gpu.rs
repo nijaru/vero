@@ -188,7 +188,12 @@ impl Body<'_, '_> {
                     result.as_ref(),
                     body,
                     None,
-                    Some((&hints, &CallableEffects::default())),
+                    Some(super::closure::ClosureHints {
+                        params: &hints,
+                        solved: None,
+                        result: None,
+                        effects: &CallableEffects::default(),
+                    }),
                     None,
                 )?;
                 let Type::Closure(closure) = &cell.ty else {
