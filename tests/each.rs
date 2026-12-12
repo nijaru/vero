@@ -230,6 +230,69 @@ test "all traversal routes" { exercise() }
 "#;
 
 #[test]
+fn visit_transfers_cancel_only_crossed_registrars_before_cleanup() {
+    let dir = project(
+        PRODUCER,
+        r#"
+fn refuse() -> ! ScanError { fail .Refused }
+fn scan(mut reader: Reader, mut log: int, propagate: bool) -> ! ScanError {
+    defer { log = log * 10 + 8 }
+    scope s {
+        defer { if s.is_cancelled() { log = log * 10 + 6 } }
+        for item in mut reader {
+            defer { if s.is_cancelled() { log = log * 10 + 4 } else { log = log * 10 + 5 } }
+            if item[0] == 2 {
+                if propagate { refuse()? }
+                fail .Refused
+            }
+        }?
+    }
+}
+fn nested(mut first: Reader, mut second: Reader, mut observed: bool) -> ! ScanError {
+    scope s {
+        for a in mut first {
+            for b in mut second {
+                defer { observed = s.is_cancelled() }
+                return
+            }?
+        }?
+    }
+}
+fn main() {
+    var first = Reader.new()
+    var second = Reader.new()
+    var observed = false
+    nested(mut first, mut second, mut observed) catch _ => { assert(false); return }
+    assert(observed and first.cleanups() == 1 and second.cleanups() == 1)
+    for i in 0..2 {
+        var reader = Reader.new()
+        var log = 0
+        let .Err(.Refused) = scan(mut reader, mut log, i == 1) else { assert(false); return }
+        assert(log == 5468)
+        assert(reader.cleanups() == 1)
+    }
+    scope outer {
+        var reader = Reader.new()
+        var cancelled = false
+        'done: loop {
+            scope inner {
+                for item in mut reader {
+                    defer { cancelled = inner.is_cancelled() }
+                    break 'done
+                } catch _ => { assert(false); return }
+            }
+        }
+        assert(cancelled)
+        assert(not outer.is_cancelled())
+    }
+}
+"#,
+    );
+    success(vero(dir.path(), &["check"]));
+    success(vero(dir.path(), &["run"]));
+}
+
+#[test]
 fn refill_stop_resume_and_native_traversal_modes() {
     let dir = project(PRODUCER, NATIVE);
     let root = dir.path();

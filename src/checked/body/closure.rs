@@ -126,6 +126,7 @@ impl Body<'_, '_> {
             err: err.clone(),
             locals: self.locals.clone(),
             scopes: self.scopes.clone(),
+            registrars: Vec::new(),
             loops: Vec::new(),
             next_loop: 0,
             next_defer: 0,

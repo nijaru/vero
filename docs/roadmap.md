@@ -61,8 +61,11 @@ Keep these implementation gaps distinct from the historical checkpoints:
    invalidating their document or source still rejects. Refillable visits
    remain scoped. Implement component results and effect-bearing callable
    signatures through inspection, substitution and erasure.
-3. Preserve enclosing control flow and cancellation across visits. Check
-   outer owner transfers and cancellation before visit cleanup. The checker
+3. Imported traversal tests cover cancellation before visit cleanup on
+   `fail`, `?`, nested return and labeled break. The checker rejects
+   ordinary producer work and loop backedges after observing `.Stop`.
+   Outer owner and view transfers and a complete check for advancement
+   during cleanup remain open. The checker
    rejects overlapping `@from` cases at declaration. Cross-module tests
    reject competing inherent, trait and callable-field dot calls before
    checking arguments, and run the explicitly qualified alternatives.

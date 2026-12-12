@@ -167,6 +167,7 @@ impl Body<'_, '_> {
                 err: self.err.clone(),
                 locals: self.locals.clone(),
                 scopes: self.scopes.clone(),
+                registrars: self.registrars.clone(),
                 loops: self.loops.clone(),
                 next_loop: self.next_loop,
                 next_defer: 0,
@@ -478,6 +479,41 @@ impl Body<'_, '_> {
             op: None,
             value: some,
         });
+        // The producer observes Stop only after visitor cleanup. Request
+        // cancellation now, after protecting the outgoing value, for each
+        // crossed scope owned by an enclosing frame. Its ordinary exit
+        // still owns the drain. Scopes local to the visitor are handled
+        // by the checked cleanup plan for the return below.
+        let target = match exit {
+            Exit::Break(id) | Exit::Continue(id) => Some(
+                self.loops
+                    .iter()
+                    .position(|l| l.id == id)
+                    .expect("active loop"),
+            ),
+            _ => None,
+        };
+        let outer = self.outer_count.expect("visit has an enclosing frame");
+        for i in (0..self.registrars.len()).rev() {
+            let (local, depth) = self.registrars[i];
+            if local.0 >= outer || target.is_some_and(|index| index >= depth) {
+                continue;
+            }
+            let value = self.slot_expr(local, span);
+            let cancel = self.node(
+                span,
+                Type::Void,
+                C::Call(
+                    CallTarget::Builtin(BuiltinOp::ScopeCancel),
+                    vec![CheckedArgument {
+                        parameter: 0,
+                        acquisition: Acquisition::Read,
+                        value,
+                    }],
+                ),
+            );
+            block.statements.push(CheckedStmt::Expression(cancel));
+        }
         block.tail = Some(Box::new(self.node(
             span,
             Type::Never,
