@@ -362,6 +362,69 @@ fn main() {
 }
 
 #[test]
+fn traversal_can_update_an_owner_before_returning_it() {
+    let dir = project(
+        PRODUCER,
+        r#"struct State { text: TextBuilder, count: int }
+fn collect(mut reader: Reader, stop: u8) -> TextBuilder {
+    var state = State { text: TextBuilder.new(), count: 0 }
+    for line in mut reader {
+        state.count += 1
+        state.text.push_str("x")
+        if line[0] == stop {
+            defer { assert(state.count == int.from(stop)) }
+            return take state.text
+        }
+    } catch _ => {}
+    take state.text
+}
+fn main() {
+    var reader = Reader.new()
+    let first = collect(mut reader, 3)
+    assert(first.str() == "xxx" and reader.cleanups() == 1)
+    let rest = collect(mut reader, 9)
+    assert(rest.str() == "x" and reader.cleanups() == 2)
+}"#,
+    );
+    success(vero(dir.path(), &["check"]));
+    success(vero(dir.path(), &["run"]));
+
+    reject(
+        PRODUCER,
+        r#"view struct Saved { line: Span[u8] }
+fn bad(mut reader: Reader, fallback: Span[u8]) -> Saved from fallback {
+    var saved = Saved { line: fallback }
+    for line in mut reader {
+        saved.line = line
+        return take saved
+    } catch _ => {}
+    take saved
+}"#,
+        "undeclared or self-referential view dependency",
+    );
+    for cleanup in ["x.push_str(\"late\")", "x = TextBuilder.new()"] {
+        let diag = reject(
+            PRODUCER,
+            &format!(
+                r#"fn bad(mut reader: Reader) -> TextBuilder {{
+    var x = TextBuilder.new()
+    for line in mut reader {{
+        x.push_str("before")
+        defer {{ {cleanup} }}
+        return take x
+    }} catch _ => {{}}
+    take x
+}}"#
+            ),
+            "cleanup cannot access a protected traversal exit place",
+        );
+        assert_eq!(diag["code"], "V1002");
+        assert_eq!(diag["primary"]["line"], 6, "{diag}");
+        assert_eq!(diag["related"][0]["line"], 7, "{diag}");
+    }
+}
+
+#[test]
 fn traversal_exit_moves_only_the_selected_outer_field() {
     let dir = project(
         PRODUCER,
@@ -449,7 +512,7 @@ fn refill_stop_resume_and_native_traversal_modes() {
     }
 }
 
-fn reject(producer: &str, main: &str, message: &str) {
+fn reject(producer: &str, main: &str, message: &str) -> serde_json::Value {
     let dir = project(producer, main);
     let out = vero(
         dir.path(),
@@ -464,6 +527,7 @@ fn reject(producer: &str, main: &str, message: &str) {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "accepted: {main}\n{producer}");
     assert!(stderr.contains(message), "{message}: {stderr}");
+    serde_json::from_str(stderr.lines().next().unwrap()).unwrap()
 }
 
 #[test]

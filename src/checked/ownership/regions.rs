@@ -444,8 +444,12 @@ pub(super) fn capture_profile<'a>(
         } else {
             ParamIntent::Read
         };
+        // A pending move already pins the place exclusively. The visitor
+        // can update it until ProtectExit, but cannot consume the capture.
+        // A copied view only pins its source for reading.
         if groups.iter().any(|(other, profile)| {
-            (other.prefix_of(&capture) || capture.prefix_of(other)) && !profile.reads_only()
+            (other.prefix_of(&capture) || capture.prefix_of(other))
+                && profile.uses.values().any(|(access, _)| *access > intent)
         }) {
             return Err(Diagnostic::invalid(
                 "V1002",
@@ -498,12 +502,6 @@ pub(in super::super) struct CaptureProfile {
 }
 
 impl CaptureProfile {
-    fn reads_only(&self) -> bool {
-        self.uses
-            .values()
-            .all(|(intent, _)| *intent == ParamIntent::Read)
-    }
-
     fn record(&mut self, path: Path, intent: ParamIntent, span: Span) {
         let prior = self.uses.entry(path).or_insert((intent, span));
         if prior.0 < intent {
