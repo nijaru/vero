@@ -1020,10 +1020,7 @@ impl Body<'_, '_> {
         // Its own parameter and result types can constrain the remaining
         // arguments. The substituted contract is verified at the call.
         let hint = self.argument_hint(param, solved, source.span)?;
-        let (mut inner, intent) = argument_intent(source);
-        while let E::Group(expr) = &inner.kind {
-            inner = expr;
-        }
+        let (inner, intent) = argument_intent(source);
         if let Type::Callable(sig) = &param.ty
             && hint.is_none()
             && intent.map_or(param.intent != ParamIntent::Mut, |written| {
@@ -1504,10 +1501,22 @@ fn unify_arg_with_coercion(
 }
 
 pub(super) fn argument_intent(source: &ast::Expr) -> (&ast::Expr, Option<ParamIntent>) {
-    match &source.kind {
-        E::Unary("mut", inner) => (inner, Some(ParamIntent::Mut)),
-        E::Unary("take", inner) => (inner, Some(ParamIntent::Take)),
-        E::Group(inner) => argument_intent(inner),
-        _ => (source, None),
+    // Parentheses can surround either the whole argument or its operand.
+    // Strip at most one intent so a nested access is still checked.
+    let mut operand = source;
+    let mut intent = None;
+    loop {
+        match &operand.kind {
+            E::Group(inner) => operand = inner,
+            E::Unary("mut", inner) if intent.is_none() => {
+                intent = Some(ParamIntent::Mut);
+                operand = inner;
+            }
+            E::Unary("take", inner) if intent.is_none() => {
+                intent = Some(ParamIntent::Take);
+                operand = inner;
+            }
+            _ => return (operand, intent),
+        }
     }
 }

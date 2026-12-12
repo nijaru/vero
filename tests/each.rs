@@ -615,6 +615,29 @@ fn main() {
 }
 
 #[test]
+fn grouped_later_sources_keep_their_type_and_access_intent() {
+    let dir = project(
+        PRODUCER,
+        r#"
+import std.collections.{EachMut, EachTake}
+fn change[T](mut xs: some EachMut[T], visit: (mut T) -> void) {
+    for mut x in xs { visit(mut x) }
+}
+fn drain[T](take xs: some EachTake[T], visit: (take T) -> void) {
+    for x in take xs { visit(take x) }
+}
+fn main() {
+    var xs = [1, 2]
+    change(visit: |mut x| { x += 1 }, xs: (mut ((xs))))
+    var sum = 0
+    drain(visit: |take x| { sum += x }, xs: take (xs))
+    assert(sum == 5)
+}"#,
+    );
+    success(vero(dir.path(), &["run", "--no-cache"]));
+}
+
+#[test]
 fn iteration_bounds_supply_context_without_a_callback() {
     let producer = [
         PRODUCER,
