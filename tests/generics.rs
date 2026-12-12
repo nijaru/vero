@@ -1724,6 +1724,69 @@ fn main() {
 }
 
 #[test]
+fn trait_call_spelling_preserves_context_for_literals_and_constructors() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'relay'\nroot = '.'\nentry = 'app'\n",
+    );
+    write(
+        root,
+        "app/pipes/lib.vro",
+        r#"
+pub trait Relay {
+    fn pass[T: Storable](self, take x: T) -> T
+    fn send[T: Storable](take x: T) -> T
+    fn map[T: Storable](self, f: (T) -> T, x: T) -> T
+}
+pub struct Pipe {}
+impl Relay for Pipe {
+    fn pass[T: Storable](self, take x: T) -> T { take x }
+    fn send[T: Storable](take x: T) -> T { take x }
+    fn map[T: Storable](self, f: (T) -> T, x: T) -> T { f(x) }
+}
+"#,
+    );
+    write(
+        root,
+        "app/main.vro",
+        r#"
+import .pipes.{Pipe, Relay}
+fn relay[P: Relay](p: P) {
+    let dot: u8 = p.pass(7)
+    let qualified: u8 = Relay.pass(p, 8)
+    let bound: u8 = P.send(9)
+    let empty: Option[u8] = Relay.pass(p, None)
+    let xs: List[u8] = P.send(List.of())
+    let mapped: u8 = Relay.map(p, |x| x + 1, 9)
+    assert(int.from(mapped) == 10)
+    let None = empty else { assert(false); return }
+    assert(xs.len() == 0)
+    assert(int.from(dot) + int.from(qualified) + int.from(bound) == 24)
+}
+fn main() { relay(Pipe {}) }
+"#,
+    );
+    expect_ok(vero(root, &["check"]));
+    expect_ok(vero(root, &["run"]));
+
+    expect_reject(
+        "result context checks the literal at its argument",
+        "trait Relay { fn pass[T: Storable](self, take x: T) -> T }\nfn bad[P: Relay](p: P) { let v: u8 = Relay.pass(p, 256) }\nfn main() {}",
+        "V1010",
+        "integer value is out of range",
+    );
+    expect_reject(
+        "type parameters are identified by their declared names",
+        "trait Make { fn empty[Item: Storable](self) -> Option[Item] }\nfn bad[P: Make](p: P) { let _ = Make.empty(p) }\nfn main() {}",
+        "V1010",
+        "cannot infer type argument Item for Make.empty",
+    );
+}
+
+#[test]
 fn static_trait_calls_on_generic_params_resolve_through_declared_bounds() {
     // Positive: `T.decode(...)` resolves the associated trait function
     // through `T`'s declared bound only (check-once), and each concrete

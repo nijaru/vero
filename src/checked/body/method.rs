@@ -251,42 +251,7 @@ impl Body<'_, '_> {
                 solved[1 + trait_arity + i] = Some(t);
             }
         }
-        if tm.params.len() != args.len() {
-            return Err(invalid(span, "incorrect number of arguments"));
-        }
-        let fixed = solved.clone();
-        // Ch 1: Qualified call treats ALL parameters (including `self`) as written arguments!
-        let mut checked = Vec::with_capacity(args.len());
-        let mut used = BTreeSet::new();
-        for (pos, arg) in args.iter().enumerate() {
-            let index = match &arg.name {
-                Some(name) => tm
-                    .params
-                    .iter()
-                    .position(|p| &p.name == name)
-                    .ok_or_else(|| {
-                        invalid(arg.value.span, format!("unknown parameter label {name}"))
-                    })?,
-                None => pos,
-            };
-            if !used.insert(index) {
-                return Err(invalid(arg.value.span, "parameter supplied twice"));
-            }
-            checked.push(self.trait_argument(
-                &tm.params[index],
-                &arg.value,
-                &fixed,
-                &mut solved,
-            )?);
-        }
-        let call_ret_template = match &tm.result_header_err {
-            Some(err) => Type::result(tm.return_ty.clone(), err.clone()),
-            None => tm.return_ty.clone(),
-        };
-        if let Some(exp) = expected {
-            let norm_exp = self.normalize(exp);
-            unify_pattern(&call_ret_template, &norm_exp, &mut solved);
-        }
+        let checked = self.trait_arguments(&tm, None, args, expected, &mut solved, span)?;
         let full_subst = self.finish_trait_subst(&tr, &tm, solved, span)?;
         let receiver_ty = full_subst[0].clone();
         let trait_args = full_subst[1..1 + trait_arity].to_vec();
@@ -543,58 +508,18 @@ impl Body<'_, '_> {
                 Acquisition::Move
             }
         };
-        let fixed = solved.clone();
-        if tm.params.len() != args.len() + 1 {
-            return Err(invalid(span, "incorrect number of arguments"));
-        }
-        if let Some(expected) = expected {
-            let mut inferred = solved.clone();
-            let template = match tm.result_header_err.as_ref() {
-                Some(err) if partial_subst(err, &solved) != Some(Type::Never) => {
-                    Type::result(tm.return_ty.clone(), err.clone())
-                }
-                _ => tm.return_ty.clone(),
-            };
-            if unify_pattern(&template, &self.normalize(expected), &mut inferred) {
-                solved = inferred;
-            }
-        }
-        let mut checked = vec![CheckedArgument {
-            parameter: 0,
-            acquisition: self_acq,
-            value: base,
-        }];
-        let mut used = BTreeSet::from([0]);
-        for (pos, arg) in args.iter().enumerate() {
-            let index = match &arg.name {
-                Some(label) => {
-                    tm.params
-                        .iter()
-                        .position(|p| &p.name == label)
-                        .ok_or_else(|| {
-                            invalid(arg.value.span, format!("unknown parameter label {label}"))
-                        })?
-                }
-                None => pos + 1,
-            };
-            if !used.insert(index) {
-                return Err(invalid(arg.value.span, "parameter supplied twice"));
-            }
-            checked.push(self.trait_argument(
-                &tm.params[index],
-                &arg.value,
-                &fixed,
-                &mut solved,
-            )?);
-        }
-        let call_ret_template = match &tm.result_header_err {
-            Some(err) => Type::result(tm.return_ty.clone(), err.clone()),
-            None => tm.return_ty.clone(),
-        };
-        if let Some(exp) = expected {
-            let norm_exp = self.normalize(exp);
-            unify_pattern(&call_ret_template, &norm_exp, &mut solved);
-        }
+        let checked = self.trait_arguments(
+            &tm,
+            Some(CheckedArgument {
+                parameter: 0,
+                acquisition: self_acq,
+                value: base,
+            }),
+            args,
+            expected,
+            &mut solved,
+            span,
+        )?;
         let full_subst = self.finish_trait_subst(&tr, &tm, solved, span)?;
         let fn_args = full_subst[1 + trait_arity..].to_vec();
         self.check_method_bounds(&tm.generics, &fn_args, &full_subst, span)?;
@@ -710,42 +635,7 @@ impl Body<'_, '_> {
                 solved[1 + trait_arity + i] = Some(t);
             }
         }
-        if tm.params.len() != args.len() {
-            return Err(invalid(span, "incorrect number of arguments"));
-        }
-        let fixed = solved.clone();
-        let mut checked = Vec::with_capacity(args.len());
-        let mut used = BTreeSet::new();
-        for (pos, arg) in args.iter().enumerate() {
-            let index = match &arg.name {
-                Some(label) => {
-                    tm.params
-                        .iter()
-                        .position(|p| &p.name == label)
-                        .ok_or_else(|| {
-                            invalid(arg.value.span, format!("unknown parameter label {label}"))
-                        })?
-                }
-                None => pos,
-            };
-            if !used.insert(index) {
-                return Err(invalid(arg.value.span, "parameter supplied twice"));
-            }
-            checked.push(self.trait_argument(
-                &tm.params[index],
-                &arg.value,
-                &fixed,
-                &mut solved,
-            )?);
-        }
-        let call_ret_template = match &tm.result_header_err {
-            Some(err) => Type::result(tm.return_ty.clone(), err.clone()),
-            None => tm.return_ty.clone(),
-        };
-        if let Some(exp) = expected {
-            let norm_exp = self.normalize(exp);
-            unify_pattern(&call_ret_template, &norm_exp, &mut solved);
-        }
+        let checked = self.trait_arguments(&tm, None, args, expected, &mut solved, span)?;
         let full_subst = self.finish_trait_subst(&tr, &tm, solved, span)?;
         let trait_args = full_subst[1..1 + trait_arity].to_vec();
         let fn_args = full_subst[1 + trait_arity..].to_vec();
@@ -772,6 +662,55 @@ impl Body<'_, '_> {
         ))
     }
 
+    // Only dot calls have already acquired the receiver. All other arguments,
+    // including an explicitly written self, are checked in source order.
+    fn trait_arguments(
+        &mut self,
+        method: &CheckedTraitMethod,
+        receiver: Option<CheckedArgument>,
+        args: &[ast::Argument],
+        expected: Option<&Type>,
+        solved: &mut [Option<Type>],
+        span: Span,
+    ) -> Result<Vec<CheckedArgument>> {
+        let offset = usize::from(receiver.is_some());
+        if method.params.len() != args.len() + offset {
+            return Err(invalid(span, "incorrect number of arguments"));
+        }
+        // Inferred types provide context for literals and closures, but do
+        // not grant the conversions reserved for fixed parameter types.
+        let fixed = solved.to_vec();
+        if let Some(expected) = expected {
+            let template = match method.result_header_err.as_ref() {
+                Some(err) if partial_subst(err, solved) != Some(Type::Never) => {
+                    Type::result(method.return_ty.clone(), err.clone())
+                }
+                _ => method.return_ty.clone(),
+            };
+            unify_pattern(&template, &self.normalize(expected), solved);
+        }
+        let mut checked = Vec::with_capacity(method.params.len());
+        checked.extend(receiver);
+        let mut used = BTreeSet::new();
+        for (pos, arg) in args.iter().enumerate() {
+            let index = match &arg.name {
+                Some(name) => method
+                    .params
+                    .iter()
+                    .position(|p| &p.name == name)
+                    .ok_or_else(|| {
+                        invalid(arg.value.span, format!("unknown parameter label {name}"))
+                    })?,
+                None => pos + offset,
+            };
+            if index < offset || !used.insert(index) {
+                return Err(invalid(arg.value.span, "parameter supplied twice"));
+            }
+            checked.push(self.trait_argument(&method.params[index], &arg.value, &fixed, solved)?);
+        }
+        Ok(checked)
+    }
+
     fn finish_trait_subst(
         &self,
         tr: &CheckedTrait,
@@ -796,10 +735,17 @@ impl Body<'_, '_> {
                     .map(|ty| ty.substitute(&subst))
             };
             let arg = arg.or(default).ok_or_else(|| {
+                let name = if i == 0 {
+                    "Self"
+                } else if i <= trait_arity {
+                    &tr.generics.params[i - 1].name
+                } else {
+                    &method.generics.params[i - trait_arity - 1].name
+                };
                 invalid(
                     span,
                     format!(
-                        "cannot infer type argument #{i} for {}.{}",
+                        "cannot infer type argument {name} for {}.{}",
                         tr.name, method.name
                     ),
                 )
