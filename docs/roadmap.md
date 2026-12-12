@@ -85,8 +85,12 @@ Keep these implementation gaps distinct from the historical checkpoints:
    field. Native tests check cursor resumption and destruction order on
    early return, producer failure and empty input. If a deferred visit
    yields `.Stop`, the checker rejects further producer work in that
-   defer and allows earlier cleanup to run. Detecting advancement hidden
-   in previously registered cleanup remains open.
+   defer and allows earlier cleanup to run. Previously registered cleanup
+   cannot restart `EachStream` through a statically resolved helper, even
+   when the visit result is being forwarded. Changing a private helper
+   body invalidates cached checks that depend on this analysis. Indirect
+   calls with unknown targets and custom cursor updates outside the
+   traversal protocol remain open.
    The checker rejects overlapping `@from` cases at declaration. Cross-module tests
    reject competing inherent, trait and callable-field dot calls before
    checking arguments, and run the explicitly qualified alternatives.

@@ -134,7 +134,13 @@ impl Checker<'_> {
 /// Effects are computed on checked bodies, including deferred expressions and
 /// accessor activations. GPU admissions can wait directly or at lexical
 /// retirement; either route disqualifies a non-suspending Drop hook.
-pub(super) fn check_suspension(program: &mut CheckedProgram) -> Result<()> {
+/// The same resolved edges identify calls that may resume a stream from
+/// registered cleanup. Keep this fact separate from suspension: a stream
+/// can advance synchronously, and ordinary cleanup can suspend.
+pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<BTreeMap<ExprId, bool>> {
+    let mut stream_calls = BTreeMap::new();
+    let mut advances = vec![false; program.functions.len()];
+    let mut streams = Vec::new();
     let mut callers = vec![vec![]; program.functions.len()];
     let mut pending = Vec::new();
     let mut causes = vec![None; program.functions.len()];
@@ -143,21 +149,39 @@ pub(super) fn check_suspension(program: &mut CheckedProgram) -> Result<()> {
             program,
             env: &f.generics,
             edges: vec![],
+            advances: Vec::new(),
             suspends: (f.boundary.abi() == CallableAbi::C).then_some(f.span),
         };
         scan.block(&f.body);
-        for (callee, span) in scan.edges {
-            callers[callee.0].push((i, span));
+        for (callee, site) in scan.edges {
+            stream_calls.entry(site.id).or_insert(false);
+            callers[callee.0].push((i, site));
+        }
+        if !scan.advances.is_empty() {
+            advances[i] = true;
+            streams.push(i);
+            for id in scan.advances {
+                stream_calls.insert(id, true);
+            }
         }
         if let Some(span) = scan.suspends {
             pending.push(i);
             causes[i] = Some(span);
         }
     }
+    while let Some(callee) = streams.pop() {
+        for &(caller, site) in &callers[callee] {
+            stream_calls.insert(site.id, true);
+            if !advances[caller] {
+                advances[caller] = true;
+                streams.push(caller);
+            }
+        }
+    }
     while let Some(callee) = pending.pop() {
-        for &(caller, span) in &callers[callee] {
+        for &(caller, site) in &callers[callee] {
             if causes[caller].is_none() {
-                causes[caller] = Some(span);
+                causes[caller] = Some(site.span);
                 pending.push(caller);
             }
         }
@@ -175,24 +199,31 @@ pub(super) fn check_suspension(program: &mut CheckedProgram) -> Result<()> {
             ));
         }
     }
-    Ok(())
+    Ok(stream_calls)
+}
+
+#[derive(Clone, Copy)]
+struct Site {
+    id: ExprId,
+    span: Span,
 }
 
 struct Calls<'a> {
     program: &'a CheckedProgram,
     env: &'a GenericParams,
-    edges: Vec<(FnId, Span)>,
+    edges: Vec<(FnId, Site)>,
+    advances: Vec<ExprId>,
     suspends: Option<Span>,
 }
 
 impl Calls<'_> {
-    fn map_dispatch(&mut self, key: &Type, span: Span) {
+    fn map_dispatch(&mut self, key: &Type, site: Site) {
         let b = self.program.builtins;
-        self.trait_call(b.hash_trait, 0, key, &[], span);
-        self.trait_call(b.equal_trait, 0, key, &[], span);
+        self.trait_call(b.hash_trait, 0, key, &[], site);
+        self.trait_call(b.equal_trait, 0, key, &[], site);
     }
 
-    fn function(&mut self, id: FnId, type_args: &[Type], span: Span) {
+    fn function(&mut self, id: FnId, type_args: &[Type], site: Site) {
         let f = &self.program.functions[id.0];
         if f.is_builtin {
             // Resolve key effects at the concrete call rather than inheriting
@@ -228,14 +259,14 @@ impl Calls<'_> {
                 )
             {
                 let key = type_args[0].normalize(self.program, self.env);
-                self.map_dispatch(&key, span);
+                self.map_dispatch(&key, site);
                 return;
             }
         }
-        self.edges.push((id, span));
+        self.edges.push((id, site));
     }
 
-    fn trait_call(&mut self, id: TraitId, method: usize, recv: &Type, args: &[Type], span: Span) {
+    fn trait_call(&mut self, id: TraitId, method: usize, recv: &Type, args: &[Type], site: Site) {
         let definition = &self.program.traits[id.0].methods[method];
         if definition.portable {
             // All witnesses have passed the portable ceiling, even under an
@@ -248,7 +279,7 @@ impl Calls<'_> {
             || args.iter().any(Type::has_generic)
         {
             if id != self.program.builtins.drop_trait {
-                self.suspends = Some(span);
+                self.suspends = Some(site.span);
             }
         } else if let Some((imp, _)) = find_matching_impl(self.program, self.env, id, recv, args) {
             let method = self.program.impls[imp.0]
@@ -257,16 +288,16 @@ impl Calls<'_> {
                 .find_map(|(n, f)| (*n == definition.name).then_some(*f))
                 .or(definition.default_body);
             self.edges
-                .push((method.expect("checked trait implementation"), span));
+                .push((method.expect("checked trait implementation"), site));
         } else if let Some(default) = definition.default_body
             && stable_traversal(self.program, recv, id).is_some_and(|tr| tr.args == args)
         {
-            self.edges.push((default, span));
+            self.edges.push((default, site));
         } else {
             let b = self.program.builtins;
             if id == b.partial_order_trait {
                 if !matches!(recv, Type::F32 | Type::F64) {
-                    self.trait_call(b.order_trait, 0, recv, &[], span);
+                    self.trait_call(b.order_trait, 0, recv, &[], site);
                 }
                 return;
             }
@@ -291,15 +322,15 @@ impl Calls<'_> {
                     _ => vec![],
                 };
                 for field in fields {
-                    self.trait_call(id, method, &field, args, span);
+                    self.trait_call(id, method, &field, args, site);
                 }
             } else if id != b.drop_trait && id != b.hasher_trait {
-                self.suspends = Some(span);
+                self.suspends = Some(site.span);
             }
         }
     }
 
-    fn callable(&mut self, callee: &CheckedExpr, direct: Option<FnId>, span: Span) {
+    fn callable(&mut self, callee: &CheckedExpr, direct: Option<FnId>, site: Site) {
         let known = direct.or(match &callee.kind {
             CheckedExprKind::FunctionAddress(id, _) => Some(*id),
             _ => match &callee.ty {
@@ -308,9 +339,9 @@ impl Calls<'_> {
             },
         });
         if let Some(id) = known {
-            self.edges.push((id, span));
+            self.edges.push((id, site));
         } else {
-            self.suspends = Some(span);
+            self.suspends = Some(site.span);
         }
     }
 
@@ -370,7 +401,10 @@ impl Calls<'_> {
 
     fn expr(&mut self, e: &CheckedExpr) {
         use CheckedExprKind::*;
-        let span = e.span;
+        let site = Site {
+            id: e.id,
+            span: e.span,
+        };
         match &e.kind {
             Literal(_) | Const(_) | ConstParam(_) | ConstValue(_) | FunctionAddress(..) => (),
             Closure(captures) => captures.iter().for_each(|c| self.expr(&c.value)),
@@ -382,7 +416,7 @@ impl Calls<'_> {
                 body,
             } => {
                 if registrar.is_some() {
-                    self.suspends = Some(span);
+                    self.suspends = Some(site.span);
                 }
                 self.optional(deadline.as_deref());
                 self.block(body);
@@ -440,14 +474,32 @@ impl Calls<'_> {
                 otherwise,
                 ..
             } => {
-                self.function(*accessor, type_args, span);
+                self.function(*accessor, type_args, site);
                 args.iter().for_each(|a| self.expr(&a.value));
                 self.block(body);
                 self.optional(otherwise.as_deref());
             }
             Call(target, args) => {
+                let stream = self.program.builtins.each_stream_trait;
+                if matches!(target, CallTarget::TraitMethod { trait_id, method_index: 0, .. }
+                    | CallTarget::DynMethod { trait_id, method_index: 0, .. } if *trait_id == stream)
+                    || matches!(
+                        target,
+                        CallTarget::Builtin(
+                            BuiltinOp::Io(IoOp::NextLine)
+                                | BuiltinOp::Hosted(
+                                    HostedOp::NextDirEntry
+                                        | HostedOp::NextRawDirEntry
+                                        | HostedOp::CommandStreamNext
+                                )
+                                | BuiltinOp::Text(TextOp::SplitNext)
+                        )
+                    )
+                {
+                    self.advances.push(e.id);
+                }
                 match target {
-                    CallTarget::Function(id, types) => self.function(*id, types, span),
+                    CallTarget::Function(id, types) => self.function(*id, types, site),
                     CallTarget::TraitMethod {
                         trait_id,
                         method_index,
@@ -460,23 +512,23 @@ impl Calls<'_> {
                                 .is_some_and(|tr| tr.args == *trait_args)
                         {
                             let visitor = args.iter().find(|a| a.parameter == 1).unwrap();
-                            self.callable(&visitor.value, None, span);
+                            self.callable(&visitor.value, None, site);
                         } else {
                             self.trait_call(
                                 *trait_id,
                                 *method_index,
                                 receiver_ty,
                                 trait_args,
-                                span,
+                                site,
                             );
                         }
                     }
                     CallTarget::Callable { callee, direct, .. } => {
                         self.expr(callee);
-                        self.callable(callee, *direct, span);
+                        self.callable(callee, *direct, site);
                     }
                     CallTarget::Builtin(BuiltinOp::Net(op)) if op.may_suspend() => {
-                        self.suspends = Some(span);
+                        self.suspends = Some(site.span);
                     }
                     CallTarget::Builtin(
                         BuiltinOp::Time(TimeOp::Sleep | TimeOp::SleepUntil)
@@ -494,17 +546,17 @@ impl Calls<'_> {
                         | BuiltinOp::Sync(SyncOp::Hosted(
                             HostedSyncOp::Lock | HostedSyncOp::Send | HostedSyncOp::Recv,
                         )),
-                    ) => self.suspends = Some(span),
+                    ) => self.suspends = Some(site.span),
                     CallTarget::Builtin(BuiltinOp::Traverse {
                         visit: Some(id), ..
-                    }) => self.edges.push((*id, span)),
+                    }) => self.edges.push((*id, site)),
                     CallTarget::Builtin(BuiltinOp::Traverse { visit: None, .. }) => {
-                        self.suspends = Some(span)
+                        self.suspends = Some(site.span)
                     }
                     CallTarget::Builtin(BuiltinOp::Map(op, _))
                         if !matches!(op, MapOp::New | MapOp::Len) =>
                     {
-                        self.map_dispatch(&args[1].value.ty, span);
+                        self.map_dispatch(&args[1].value.ty, site);
                     }
                     CallTarget::Builtin(BuiltinOp::Set(op, _))
                         if !matches!(op, SetOp::New | SetOp::Len) =>
@@ -512,10 +564,10 @@ impl Calls<'_> {
                         let Type::Struct(_, types) = &args[0].value.ty else {
                             unreachable!()
                         };
-                        self.map_dispatch(&types[0], span);
+                        self.map_dispatch(&types[0], site);
                     }
                     CallTarget::Builtin(BuiltinOp::HashTraverse { .. }) => {
-                        self.callable(&args[1].value, None, span)
+                        self.callable(&args[1].value, None, site)
                     }
                     CallTarget::Builtin(BuiltinOp::SequenceReorder(ReorderOp::Sort(..))) => self
                         .trait_call(
@@ -523,17 +575,17 @@ impl Calls<'_> {
                             0,
                             args[0].value.ty.element().unwrap(),
                             &[],
-                            span,
+                            site,
                         ),
                     CallTarget::Builtin(BuiltinOp::SequenceReorder(ReorderOp::SortBy(..))) => {
-                        self.callable(&args[1].value, None, span);
+                        self.callable(&args[1].value, None, site);
                     }
                     CallTarget::Builtin(BuiltinOp::SequenceContains(_)) => self.trait_call(
                         self.program.builtins.equal_trait,
                         0,
                         &args[1].value.ty,
                         &[],
-                        span,
+                        site,
                     ),
                     CallTarget::Builtin(BuiltinOp::Print { .. } | BuiltinOp::Interpolate(_)) => {
                         let b = self.program.builtins;
@@ -541,13 +593,13 @@ impl Calls<'_> {
                             if matches!(target, CallTarget::Builtin(BuiltinOp::Interpolate(_)))
                                 || arg.parameter == 2
                             {
-                                self.trait_call(b.display_trait, 0, &arg.value.ty, &[], span);
+                                self.trait_call(b.display_trait, 0, &arg.value.ty, &[], site);
                             } else if arg.parameter == 3 {
-                                self.trait_call(b.write_trait, 0, &arg.value.ty, &[], span);
+                                self.trait_call(b.write_trait, 0, &arg.value.ty, &[], site);
                             }
                         }
                     }
-                    CallTarget::DynMethod { .. } => self.suspends = Some(span),
+                    CallTarget::DynMethod { .. } => self.suspends = Some(site.span),
                     CallTarget::Builtin(_) | CallTarget::Erase(_) => (),
                 }
                 args.iter().for_each(|a| self.expr(&a.value));

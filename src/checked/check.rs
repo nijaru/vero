@@ -1138,10 +1138,11 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     gpu_proof::check(&mut checker.checked)?;
     portable::check(&checker.checked, &checker.compute_callbacks)?;
     compute::check_wrapping_reducers(&checker.checked, &checker.compute_callbacks)?;
-    time::check_suspension(&mut checker.checked)?;
-    super::stop::check(&checker.checked)?;
-    checker.checked.body_sensitive_checks =
-        !checker.compute_callbacks.is_empty() || !checker.checked.gpu.kernels.is_empty();
+    let stream_calls = time::check_effects(&mut checker.checked)?;
+    let checks_cleanup = super::stop::check(&checker.checked, &stream_calls)?;
+    checker.checked.body_sensitive_checks = checks_cleanup
+        || !checker.compute_callbacks.is_empty()
+        || !checker.checked.gpu.kernels.is_empty();
     for (span, name, binding) in &hir.import_references {
         checker.note_binding(*span, name, binding);
     }

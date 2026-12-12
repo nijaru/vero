@@ -780,6 +780,34 @@ fn main() {
 }
 
 #[test]
+fn forwarding_control_keeps_the_stop_obligation_during_cleanup() {
+    let helper = r#"fn advance(mut r: Reader) { let _ = find(mut r, 3) }"#;
+    let dir = project(
+        PRODUCER,
+        &format!(
+            r#"{helper}
+fn produce(mut r: Reader, visit: (int) -> Control) {{
+    if let .Stop = visit(1) {{ return }}
+    defer {{ advance(mut r) }}
+}}"#
+        ),
+    );
+    success(vero(dir.path(), &["check"]));
+    let diag = reject(
+        PRODUCER,
+        &format!(
+            r#"{helper}
+fn forward(mut r: Reader, visit: (int) -> Control) -> Control {{
+    defer {{ advance(mut r) }}
+    visit(1)
+}}"#
+        ),
+        "check the visit result",
+    );
+    assert_eq!(diag["primary"]["line"], 4, "{diag}");
+}
+
+#[test]
 fn rejects_stop_contract_violations_without_native_execution() {
     for (body, message) in [
         ("visit(1)", "visit result cannot be ignored"),

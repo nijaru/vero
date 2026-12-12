@@ -9,6 +9,7 @@ use super::*;
 use crate::diag::{Diagnostic, Result};
 use CheckedExprKind as C;
 use CheckedPatternKind as Pat;
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
@@ -56,7 +57,13 @@ fn violation(span: Span, message: &str) -> Diagnostic {
     Diagnostic::invalid("V1012", message).at(span)
 }
 
-pub(super) fn check(program: &CheckedProgram) -> Result<()> {
+/// Return whether successful checking depended on a helper's stream
+/// effect, which isn't part of the public cache summary.
+pub(super) fn check(
+    program: &CheckedProgram,
+    stream_calls: &BTreeMap<ExprId, bool>,
+) -> Result<bool> {
+    let checks_cleanup = Cell::new(false);
     let control = Type::Enum(program.builtins.control_enum, Vec::new());
     for function in &program.functions {
         let callbacks = function
@@ -69,6 +76,8 @@ pub(super) fn check(program: &CheckedProgram) -> Result<()> {
         }
         let checker = Protocol {
             program,
+            stream_calls,
+            checks_cleanup: &checks_cleanup,
             callbacks,
             control: &control,
             more: VariantId::Enum(program.builtins.control_enum, 0),
@@ -86,7 +95,7 @@ pub(super) fn check(program: &CheckedProgram) -> Result<()> {
             checker.finish(function, state, exit, value, span)?;
         }
     }
-    Ok(())
+    Ok(checks_cleanup.get())
 }
 
 fn returns_control(ty: &Type, control: &Type) -> bool {
@@ -99,6 +108,8 @@ fn returns_control(ty: &Type, control: &Type) -> bool {
 
 struct Protocol<'a> {
     program: &'a CheckedProgram,
+    stream_calls: &'a BTreeMap<ExprId, bool>,
+    checks_cleanup: &'a Cell<bool>,
     callbacks: BTreeSet<LocalId>,
     control: &'a Type,
     more: VariantId,
@@ -141,6 +152,26 @@ impl Protocol<'_> {
                 return Err(violation(
                     span,
                     "after .Stop, return successful void or forward .Stop",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn check_cleanup_call(&self, state: &State, expr: &CheckedExpr) -> Result<()> {
+        // An unchecked Control may be on its way to the caller while
+        // deferred operations run. It can still be Stop.
+        if (state.unwinding_stop || matches!(state.phase, Phase::Unchecked(_)))
+            && let Some(advances) = self.stream_calls.get(&expr.id)
+        {
+            self.checks_cleanup.set(true);
+            if *advances {
+                if matches!(state.phase, Phase::Unchecked(_)) {
+                    return self.before_step(state, expr.span);
+                }
+                return Err(violation(
+                    expr.span,
+                    "cleanup may advance a stream after .Stop",
                 ));
             }
         }
@@ -588,6 +619,7 @@ impl Protocol<'_> {
             state,
         )?;
         self.then(paths, |mut s, _| {
+            self.check_cleanup_call(&s, expr)?;
             if traversal || fallible || (s.phase == Phase::Stopped && !s.unwinding_stop) {
                 self.before_step(&s, expr.span)?;
             }
@@ -794,6 +826,7 @@ impl Protocol<'_> {
                 self.then(
                     self.sequence(args.iter().map(|a| &a.value), state)?,
                     |s, _| {
+                        self.check_cleanup_call(&s, expr)?;
                         // Accessor activations are separately checked definitions.
                         let mut paths = self.block(body, s.clone())?;
                         if let Some(otherwise) = otherwise {

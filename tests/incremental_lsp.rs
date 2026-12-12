@@ -583,6 +583,59 @@ fn select(src: Str) -> Str from src {
     );
 }
 
+#[test]
+fn deferred_helper_cannot_restart_traversal_after_stop() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let library = r#"import std.collections.EachStream
+pub struct Cursor { pos: int, cleanups: int }
+impl EachStream[int] for Cursor {
+    fn each_stream(mut self, visit) {
+        self.pos += 1
+        if let .Stop = visit(self.pos) { return }
+    }
+}
+fn finish(mut c: Cursor) { c.cleanups += 1 }
+pub fn cleanup(mut c: Cursor) { finish(mut c) }
+"#;
+    let (lib, app) = pair(
+        temp.path(),
+        library,
+        r#"import lib.{Cursor, cleanup}
+fn produce(mut c: Cursor, visit: (int) -> Control) {
+    defer { cleanup(mut c) }
+    if let .Stop = visit(1) { return }
+}
+"#,
+    );
+    success(vero(&app, &["check"]));
+    // Only a private body changes. A cached success must not mask the new
+    // traversal through an otherwise unchanged public helper.
+    fs::write(
+        &lib,
+        library.replace("c.cleanups += 1", "for n in mut c { break }"),
+    )
+    .unwrap();
+    for args in [
+        &["check", "--message-format", "json"][..],
+        &["check", "--message-format", "json", "--no-cache"][..],
+    ] {
+        let rejected = vero(&app, args);
+        assert!(!rejected.status.success(), "accepted: {args:?}");
+        let diag: Value = serde_json::from_slice(&rejected.stderr).unwrap();
+        assert_eq!(diag["code"], "V1012", "{diag}");
+        assert_eq!(diag["primary"]["line"], 3, "{diag}");
+        assert!(
+            diag["message"]
+                .as_str()
+                .unwrap()
+                .contains("advance a stream"),
+            "{diag}"
+        );
+    }
+    fs::write(&lib, library).unwrap();
+    success(vero(&app, &["check"]));
+}
+
 #[path = "incremental_lsp/edit_latency.rs"]
 mod edit_latency;
 
