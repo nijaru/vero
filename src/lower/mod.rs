@@ -520,6 +520,7 @@ impl Specializer<'_> {
         }
         self.out.enums.push(CheckedEnum {
             name: e.name.clone(),
+            is_view: e.is_view,
             is_pub: e.is_pub,
             is_builtin: e.is_builtin,
             is_copy: e.is_copy,

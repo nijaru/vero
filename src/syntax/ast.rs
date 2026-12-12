@@ -38,6 +38,7 @@ pub enum DeclKind {
     },
     Enum {
         name: String,
+        view: bool,
         generics: Vec<Generic>,
         variants: Vec<Variant>,
     },

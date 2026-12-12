@@ -55,9 +55,12 @@ Keep these implementation gaps distinct from the historical checkpoints:
    nested nominal fields and associated projections. Cross-module tests
    run an affine `Text` append, inspect exported predicates and reject
    borrowed storage and undeclared body-local requirements. Type aliases
-   still need checker support. Implement dependent sums, component results
-   and effect-bearing callable signatures through inspection, substitution
-   and erasure. Qualify stable JSON cursors against refill.
+   still need checker support. Imported `view enum` matches preserve
+   borrowed tuple and record payloads and drop active owners once. JSON
+   pull results coexist across advancement and cursor destruction, but
+   invalidating their document or source still rejects. Refillable visits
+   remain scoped. Implement component results and effect-bearing callable
+   signatures through inspection, substitution and erasure.
 3. Preserve enclosing control flow and cancellation across visits. Check
    outer owner transfers and cancellation before visit cleanup. The checker
    rejects overlapping `@from` cases at declaration. Competing method

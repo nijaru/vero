@@ -1943,6 +1943,114 @@ fn main() {
 }
 
 #[test]
+fn view_enum_cases_preserve_only_live_payloads_across_modules() {
+    let helper = r#"pub view enum Token {
+    Word(int, Str),
+    Empty,
+    Named { value: Str },
+}
+pub fn token(s: Str) -> Token from value s {
+    if s.is_empty() { return .Empty }
+    .Word(1, s)
+}
+pub fn word(take t: Token) -> Str from value t {
+    match take t {
+        .Word(_, text) => text,
+        .Named { value } => value,
+        .Empty => "",
+    }
+}
+pub struct Guard { pub id: int }
+impl Drop for Guard { fn drop(mut self) { print(self.id) } }
+pub view enum Event[T] { Data(Guard, T), End }
+pub fn event(s: Str) -> Event[Str] from value s { .Data(Guard { id: 73 }, s) }
+"#;
+    let main = r#"import .helper.{Token, token, word, Event, event}
+fn main() {
+    let owner = Text.from("猫")
+    let first = word(token(owner.str()))
+    let other = word(Token.Named { value: owner.str() })
+    assert(first == "猫" and other == first)
+    assert(word(token("")) == "")
+    let e = event(owner.str())
+    let .Data(guard, payload) = take e else { assert(false); return }
+    assert(payload == first and guard.id == 73)
+    let empty: Event[Str] = .End
+    drop(take empty)
+    let blank = Text.from("")
+    let t = token(blank.str())
+    if let .Empty = t {
+        drop(take blank)
+        if let .Empty = t { return }
+    }
+    assert(false)
+}
+"#;
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    put(
+        root,
+        "vero.toml",
+        "[package]\nname = 'tokens'\nentry = 'src'\n",
+    );
+    put(root, "src/helper/lib.vro", helper);
+    put(root, "src/main.vro", main);
+    success(vero(root, "fmt", &[]));
+    success(vero(root, "fmt", &["--check"]));
+    success(vero(root, "check", &[]));
+    let api: Value =
+        serde_json::from_str(&success(vero(root, "inspect", &["src/helper", "--api"]))).unwrap();
+    let token = api["declarations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["name"] == "Token")
+        .unwrap();
+    assert_eq!(token["signature"], "pub view enum Token");
+    assert_eq!(token["storable"], false);
+    assert_eq!(token["transfer"], false);
+    assert_eq!(success(vero(root, "run", &[])), "73\n");
+
+    for body in [
+        "saved = word(token(owner.str()))",
+        "let t = token(owner.str()); if let .Word(_, text) = take t { saved = text }",
+        "let t = Token.Named { value: owner.str() }; if let .Named { value } = take t { saved = value }",
+    ] {
+        let main = format!(
+            r#"import .helper.{{Token, token, word}}
+fn main() {{
+    var saved: Str = ""
+    {{
+        let owner = Text.from("local")
+        {body}
+    }}
+    print(saved)
+}}"#
+        );
+        let (ok, diag) = probe_pkg(helper, &main);
+        assert!(!ok, "{body} escaped");
+        let diag: Value = serde_json::from_str(&diag).unwrap();
+        assert_eq!(diag["code"], "V1004", "{body}: {diag}");
+        assert_eq!(diag["primary"]["line"], 5, "{body}: {diag}");
+    }
+    reject(
+        "empty case is still a view",
+        "view enum Token { Word(Str), Empty }\nfn main() { let _ = List[Token].new() }",
+        "V1006",
+        "List cannot store",
+        2,
+        None,
+    );
+    let (ok, diag) = probe_pkg(
+        "pub view enum Window { Bytes(MutSpan[int]), None }\npub fn window(mut xs: MutSpan[int]) -> Window from xs { .Bytes(xs.slice(0..)) }",
+        "import .helper.{Window, window}\nfn main() {\n    var data = [1, 2]\n    var xs = data.span_mut()\n    let w = window(mut xs)\n    let .Bytes(bytes) = take w else { return }\n    data[0] = 3\n    assert(bytes[0] == 1)\n}",
+    );
+    assert!(!ok && diag.contains("V1004"), "{diag}");
+    let diag: Value = serde_json::from_str(&diag).unwrap();
+    assert_eq!(diag["primary"]["line"], 7);
+}
+
+#[test]
 fn opaque_calls_preserve_backings_without_promising_coordinates() {
     let helper = r#"pub view struct Packet { pub bytes: Span[u8] }
 pub fn wrap(xs: Span[u8]) -> Packet from xs { Packet { bytes: xs } }

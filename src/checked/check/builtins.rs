@@ -12,6 +12,7 @@ impl Checker<'_> {
         // Built-in enums: Control, Ordering, IoError
         let control_enum = EnumId(self.checked.enums.len());
         self.checked.enums.push(CheckedEnum {
+            is_view: false,
             name: "Control".into(),
             is_pub: true,
             is_builtin: true,
@@ -28,6 +29,7 @@ impl Checker<'_> {
 
         let ordering_enum = EnumId(self.checked.enums.len());
         self.checked.enums.push(CheckedEnum {
+            is_view: false,
             name: "Ordering".into(),
             is_pub: true,
             is_builtin: true,

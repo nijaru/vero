@@ -446,7 +446,7 @@ fn value_at(source: Str, nodes: Span[Node], index: int) -> Value from (source, n
 }
 
 impl Items {
-    pub fn next(mut self) -> Value? from self {
+    pub fn next(mut self) -> Value? from value self {
         let i = self.pos
         if i == self.nodes.len() {
             return None
@@ -457,7 +457,7 @@ impl Items {
 }
 
 impl Members {
-    pub fn next(mut self) -> (Value, Value)? from self {
+    pub fn next(mut self) -> (Value, Value)? from value self {
         let key = self.pos
         if key == self.nodes.len() {
             return None
@@ -548,7 +548,7 @@ impl Value {
     pub fn offset(self) -> int {
         self.nodes[0].start
     }
-    pub fn raw(self) -> Str from self {
+    pub fn raw(self) -> Str from value self {
         let node = self.nodes[0]
         self.source.slice(node.start..node.end)
     }
@@ -558,20 +558,20 @@ impl Value {
         }
         Some(self.source.bytes()[self.offset()] == b't')
     }
-    pub fn string_view(self) -> Str? from self {
+    pub fn string_view(self) -> Str? from value self {
         let node = self.nodes[0]
         if node.kind != .String or node.escaped {
             return None
         }
         Some(self.source.slice(node.start + 1..node.end - 1))
     }
-    pub fn items(self) -> Items? from self {
+    pub fn items(self) -> Items? from value self {
         if self.kind() != .Array {
             return None
         }
         Some(Items { source: self.source, nodes: self.nodes, pos: 1 })
     }
-    pub fn members(self) -> Members? from self {
+    pub fn members(self) -> Members? from value self {
         if self.kind() != .Object {
             return None
         }

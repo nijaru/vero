@@ -324,6 +324,19 @@ fn bounds() -> ! JsonError {
 
     let more = parse("{\"x\":[{},0],\"y\":false}")?
     let more_root = more.root()
+    var pairs = more_root.members() ?? return
+    let Some((k1, v1)) = pairs.next() else { assert(false); return }
+    let Some((k2, v2)) = pairs.next() else { assert(false); return }
+    let None = pairs.next() else { assert(false); return }
+    drop(take pairs)
+    assert(k1.string_view() == Some("x") and k2.string_view() == Some("y"))
+    assert(v2.boolean() == Some(false))
+    var items = v1.items() ?? return
+    let Some(first) = items.next() else { assert(false); return }
+    let Some(second) = items.next() else { assert(false); return }
+    drop(take items)
+    assert(first.raw() == "{}" and second.raw() == "0")
+
     var rest = more_root.members() ?? return
     for pair in mut rest {
         let (key, item) = pair
@@ -391,6 +404,14 @@ fn main() -> ! Error {
             "assert(value.raw() == \"[true]\")",
         ),
         ("drop(take doc)", "assert(value.raw() == \"[true]\")"),
+        (
+            "var cursor = value.items() ?? return\n    let Some(first) = cursor.next() else { return }\n    drop(take cursor)\n    drop(take doc)",
+            "assert(first.raw() == \"true\")",
+        ),
+        (
+            "var cursor = value.items() ?? return\n    let Some(first) = cursor.next() else { return }\n    drop(take cursor)\n    text = Text.from(\"[]\")",
+            "assert(first.raw() == \"true\")",
+        ),
     ] {
         fs::write(&main, format!("{source}\nfn overwrite() -> ! JsonError {{\n    var text = Text.from(\"[true]\")\n    let doc = parse(text)?\n    let value = doc.root()\n    {action}\n    {later}\n}}\n")).unwrap();
         let out = vero(root, &["check", "--message-format", "json"]);

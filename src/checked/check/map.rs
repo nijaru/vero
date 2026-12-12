@@ -90,6 +90,7 @@ impl Checker<'_> {
         }
         let error = EnumId(self.checked.enums.len());
         self.checked.enums.push(CheckedEnum {
+            is_view: false,
             name: "AllocationError".into(),
             is_pub: true,
             is_builtin: true,

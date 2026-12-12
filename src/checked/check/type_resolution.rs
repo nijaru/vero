@@ -855,7 +855,7 @@ impl Checker<'_> {
                 }
                 Type::Enum(id, args) => (
                     types::enum_payload_types(&program.enums[id.0], &args),
-                    Some("an enum"),
+                    (!program.enums[id.0].is_view).then_some("an enum"),
                 ),
                 Type::Array { elem, .. }
                 | Type::Option(elem)

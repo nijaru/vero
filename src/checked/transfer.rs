@@ -222,7 +222,7 @@ impl<'a> Proofs<'a> {
             }
             Type::Enum(id, args) => {
                 let e = &program.enums[id.0];
-                if self.has_possible_drop(ty) {
+                if e.is_view || self.has_possible_drop(ty) {
                     return None;
                 }
                 // Native discriminants are variant indices in declaration order.

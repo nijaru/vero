@@ -817,7 +817,7 @@ impl Type {
             // Independent nominal declarations impose storage requirements on
             // actual fields, not on phantom type arguments.
             Self::Struct(id, _) => program.structs[id.0].is_view,
-            Self::Enum(..) => false,
+            Self::Enum(id, _) => program.enums[id.0].is_view,
             Self::Array { elem, .. } | Self::Option(elem) => carries(&elem),
             Self::Tuple(types) => types.iter().any(carries),
             Self::Result { ok, err } => carries(&ok) || carries(&err),

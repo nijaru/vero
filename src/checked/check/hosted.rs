@@ -214,6 +214,7 @@ impl Checker<'_> {
         );
         let channel = EnumId(self.checked.enums.len());
         self.checked.enums.push(CheckedEnum {
+            is_view: false,
             name: "OutputChannel".into(),
             is_pub: true,
             is_builtin: true,

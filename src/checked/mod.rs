@@ -302,6 +302,7 @@ pub struct CheckedField {
 #[derive(Clone, Debug)]
 pub struct CheckedEnum {
     pub name: String,
+    pub is_view: bool,
     pub is_pub: bool,
     pub is_builtin: bool,
     pub is_hash: bool,

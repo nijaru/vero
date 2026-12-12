@@ -508,7 +508,16 @@ impl Analyzer<'_> {
                                         authority.insert(other_loan.id);
                                     }
                                 }
-                                self.conflict(node, state, &loan.backing, *span, true, &authority)?;
+                                // Moving the descriptor is exclusive on its place,
+                                // not on storage it can only read.
+                                self.conflict(
+                                    node,
+                                    state,
+                                    &loan.backing,
+                                    *span,
+                                    loan.exclusive || !*shared_backing,
+                                    &authority,
+                                )?;
                             }
                         }
                     }
@@ -1380,20 +1389,26 @@ impl Analyzer<'_> {
             (Part::Index(_), Type::Table(_, elem)) => (**elem).clone(),
             (Part::Column(i), Type::Table(_, elem)) => self.step_type(elem, &Part::Field(*i)),
             (Part::BoxPayload, Type::Box(elem)) => (**elem).clone(),
-            (Part::Variant(VariantId::Some), Type::Option(elem)) => (**elem).clone(),
-            (Part::Variant(VariantId::Ok), Type::Result { ok, .. }) => (**ok).clone(),
-            (Part::Variant(VariantId::Err), Type::Result { err, .. }) => (**err).clone(),
-            (Part::Variant(VariantId::Enum(id, variant)), Type::Enum(_, args)) => {
-                self.program.enums[id.0]
-                    .variants
-                    .get(*variant)
-                    .and_then(|v| match &v.payload {
-                        VariantPayload::Tuple(types) => types.first().cloned(),
-                        VariantPayload::Record(fields) => fields.first().map(|f| f.ty.clone()),
-                        VariantPayload::Unit => None,
-                    })
-                    .map(|t| t.substitute_and_normalize(self.program, self.generics, args))
-                    .unwrap_or(Type::Void)
+            // Payload paths always include a field after the case tag,
+            // even for a single-field wrapper.
+            (Part::Variant(VariantId::Some), Type::Option(elem)) => {
+                Type::Tuple(vec![(**elem).clone()])
+            }
+            (Part::Variant(VariantId::Ok), Type::Result { ok, .. }) => {
+                Type::Tuple(vec![(**ok).clone()])
+            }
+            (Part::Variant(VariantId::Err), Type::Result { err, .. }) => {
+                Type::Tuple(vec![(**err).clone()])
+            }
+            (Part::Variant(VariantId::Enum(id, variant)), Type::Enum(owner, args))
+                if id == owner =>
+            {
+                Type::Tuple(
+                    check::payload_types(&self.program.enums[id.0].variants[*variant].payload)
+                        .into_iter()
+                        .map(|ty| ty.substitute_and_normalize(self.program, self.generics, args))
+                        .collect(),
+                )
             }
             _ => Type::Void,
         }

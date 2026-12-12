@@ -231,10 +231,23 @@ pub(super) fn only_shared_backing(
     generics: &GenericParams,
     ty: &Type,
 ) -> bool {
-    let shared = |ty| only_shared_backing(program, generics, ty);
+    let shared = |ty: &Type| only_shared_backing(program, generics, ty);
     match ty {
         Type::Str | Type::Span(_) | Type::Table(TableKind::Shared, _) => true,
         Type::Array { elem, .. } | Type::Option(elem) => shared(elem),
+        Type::Struct(id, args)
+            if program.structs[id.0].is_view && program.gpu.kind(ty).is_none() =>
+        {
+            program.structs[id.0]
+                .fields
+                .iter()
+                .all(|field| shared(&field.ty.substitute_and_normalize(program, generics, args)))
+        }
+        Type::Enum(id, args) if program.enums[id.0].is_view => {
+            types::enum_payload_types(&program.enums[id.0], args)
+                .iter()
+                .all(|ty| shared(&ty.normalize(program, generics)))
+        }
         Type::Tuple(items) => items.iter().all(shared),
         Type::Result { ok, err } => shared(ok) && shared(err),
         _ => !ty.may_carry_view(program, generics),
@@ -271,6 +284,17 @@ pub(super) fn carrier_paths(
                     nested(&ty, vec![Part::Field(i)])
                 })
                 .collect()
+        }
+        Type::Enum(id, args) if program.enums[id.0].is_view => {
+            let mut paths = Vec::new();
+            for (index, case) in program.enums[id.0].variants.iter().enumerate() {
+                let tag = VariantId::Enum(*id, index);
+                for (field, ty) in check::payload_types(&case.payload).into_iter().enumerate() {
+                    let ty = ty.substitute_and_normalize(program, generics, args);
+                    paths.extend(nested(&ty, vec![Part::Variant(tag), Part::Field(field)]));
+                }
+            }
+            paths
         }
         Type::TaskHandle(result) => std::iter::once(vec![])
             .chain(nested(result, vec![Part::TaskResult]))

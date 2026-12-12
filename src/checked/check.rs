@@ -161,7 +161,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                     });
                     Declaration::Struct(index)
                 }
-                DeclKind::Enum { generics, .. } => {
+                DeclKind::Enum { view, generics, .. } => {
                     let generic_params = reserve_generic_names(generics, span)?;
                     validate_derive_names(decl)?;
                     let index = EnumId(checker.checked.enums.len());
@@ -170,6 +170,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                     }
                     checker.checked.enums.push(CheckedEnum {
                         name,
+                        is_view: *view,
                         is_pub,
                         is_builtin: false,
                         is_hash: derives(decl, "Hash"),

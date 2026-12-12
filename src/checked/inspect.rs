@@ -771,8 +771,10 @@ fn declaration(
                     case
                 })
                 .collect();
+            let view = if item.is_view { "view " } else { "" };
             json!({"kind": "enum", "name": name, "public": item.is_pub || api,
-                "signature": format!("{}enum {name}{gen_str}", prefix(item.is_pub)),
+                "view": item.is_view,
+                "signature": format!("{}{view}enum {name}{gen_str}", prefix(item.is_pub)),
                 "predicates": format_predicates(&names, g),
                 "storable": ty.is_storable(program, g),
                 "copy": item.is_copy, "debug": item.is_debug, "variants": cases,

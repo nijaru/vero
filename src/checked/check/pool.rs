@@ -44,6 +44,7 @@ impl Checker<'_> {
     pub(super) fn register_pool_error(&mut self) -> EnumId {
         let id = EnumId(self.checked.enums.len());
         self.checked.enums.push(CheckedEnum {
+            is_view: false,
             name: "PoolError".into(),
             is_pub: true,
             is_builtin: true,

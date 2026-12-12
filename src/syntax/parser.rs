@@ -226,6 +226,10 @@ impl<'a> Parser<'a> {
         if public {
             self.newline();
         }
+        let view = self.eat("view");
+        if view && !self.at("struct") && !self.at("enum") {
+            return Err(self.error("expected struct or enum after view"));
+        }
         let kind = match Self::word(self.token()) {
             Some("import") => {
                 self.bump();
@@ -244,9 +248,8 @@ impl<'a> Parser<'a> {
                     DeclKind::Const { name, ty, value }
                 }
             }
-            Some("struct" | "view") => {
-                let view = self.eat("view");
-                self.expect("struct")?;
+            Some("struct") => {
+                self.bump();
                 let name = self.name()?;
                 let generics = self.generics()?;
                 self.newline();
@@ -319,6 +322,7 @@ impl<'a> Parser<'a> {
                 })?;
                 DeclKind::Enum {
                     name,
+                    view,
                     generics,
                     variants,
                 }

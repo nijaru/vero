@@ -11,6 +11,7 @@ impl Checker<'_> {
     pub(super) fn register_sync_enum(&mut self, name: &str, variants: &[&str]) -> EnumId {
         let id = EnumId(self.checked.enums.len());
         self.checked.enums.push(CheckedEnum {
+            is_view: false,
             name: name.into(),
             is_pub: true,
             is_builtin: true,

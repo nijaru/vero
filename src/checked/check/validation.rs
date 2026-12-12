@@ -90,7 +90,7 @@ impl Checker<'_> {
             }
         }
         for e in &program.enums {
-            if e.is_builtin {
+            if e.is_builtin || e.is_view {
                 continue;
             }
             for variant in &e.variants {
