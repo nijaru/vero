@@ -32,8 +32,21 @@ after that call. A scoped closure requires no heap allocation.
 A callable adaptation or erasure must preserve the dependency effects
 its caller can observe. A function or trait method with a `from` or
 `<=` contract cannot be converted to a function pointer or erased
-callable interface that cannot express that contract. Use a named
-function or an effect-bearing trait interface instead. The type of a
+callable interface that cannot express that contract. Callable and safe native pointer signatures can name invocation inputs
+and use the same [result sources](02-ownership-and-borrowing.md#component-result-sources)
+and writeback clauses as named functions. For example:
+
+```vero
+fn apply(s: Str, f: (x: Str) -> Str from value x) -> Str from value s {
+    f(s)
+}
+```
+
+Names here bind by position within the callback signature; renaming
+them does not change compatibility. A sole eligible input in `(Str) -> Str`
+supplies the ordinary broad result source, not a capture. Each call
+substitutes fresh actual inputs. Adaptation can widen possible sources
+but cannot discard one, add access authority, or hide publication. The type of a
 concrete generic callable does not excuse check-once checking: calls
 through a bound use the bound's published guarantees. A scoped closure's
 captured-to-captured dependency effects can be checked and conservatively
@@ -186,7 +199,7 @@ own vtable and the same marker guarantees.
 
 A dyn-compatible trait has fixed signatures for its vtable methods after
 substituting trait arguments and binding the associated types they use.
-`Drop` and the built-in marker traits `Copy`, `Send`, `Share`, `Transfer`,
+`Drop` and the built-in marker traits `Copy`, `Storable`, `Send`, `Share`, `Transfer`,
 `Zeroable`, and `SimdLane` are never dyn-compatible and cannot head a `dyn`
 type.
 Destruction metadata is independent of trait dispatch and never exposes

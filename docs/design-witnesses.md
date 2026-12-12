@@ -122,6 +122,35 @@ pub fn remember(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) -> ! int
 [Return dependencies](spec/02-ownership-and-borrowing.md#return-dependencies) ·
 [Writable view dependencies](spec/02-ownership-and-borrowing.md#writable-view-dependencies)
 
+## Cross-module composition
+
+These are required outcomes, not claims of compiler support.
+
+- A helper returns `xs.slice(1..)` under `from xs`. Save its first
+  element from a two-slot span of views, then overwrite the second slot.
+  **Reject** use of the copy after its original backing dies. **Accept**
+  the same edit with independently surviving backing. Split the returned
+  descriptor: the children remain disjoint despite the unknown offset.
+- Put a borrowed span into a nominal view through a constructor. Return
+  it through a separate `from value p.bytes` getter. **Accept** destruction
+  of the packet, **reject** destruction of the bytes before last use.
+- With [component sources](spec/02-ownership-and-borrowing.md#component-result-sources),
+  keep only `pair(long, short).0` beyond the shorter backing. **Reject**
+  swapping the implementation's outputs under the unchanged contract.
+  A wrapper declaring the union must lose that precision. Forward a
+  projection through `apply`; reject returning invocation-local storage.
+- Append `Text` through an imported `List[T]` helper without a device
+  bound. Reject `List[Str]` and retention of a borrowed `Token.Word`.
+  Keep two JSON pull results live, but reject invalidating their document.
+- Return an enclosing affine owner from a terminating visit, not a yielded
+  loan. Fail the second visit inside a task scope, both directly and via
+  `?`. The first iteration's defer sees no cancellation; the second and
+  the scope-local defer see cancellation. Require the same order for
+  ranges and imported streams, with producer cleanup exactly once.
+- Add an inherent method competing with an imported trait method. The dot
+  call must become ambiguous, not silently change results. Qualified
+  calls and a generic call through the original bound keep their meanings.
+
 ## Mutable span calls and list splits
 
 ```vero

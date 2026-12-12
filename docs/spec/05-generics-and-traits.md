@@ -17,6 +17,17 @@ is a concrete owner type and can bind a generic type parameter.
 Built-in raw pointers and their pointee casts also accept the opaque
 [`CVoid` pointee](09-representation-and-tooling.md#foreign-interfaces).
 
+A type parameter without an independence guarantee may carry scoped
+dependencies. Normalize aliases and apply the public well-formedness
+requirements of signature types. For example, `mut xs: List[T]` entails
+`T: Storable`, as does returning `List[T]`. A generic nominal declaration
+exports the requirements imposed by independent fields without exposing
+their names. A local `List[T].new()` cannot impose a requirement on callers:
+write `T: Storable` if the signature does not already entail it. Check
+these obligations at calls. An implementation cannot strengthen the
+requirements of a trait method. Associated types may declare bounds,
+for example `type Error: Storable`.
+
 Const generic parameters bind values of `bool`, `int`, `uint`, the
 fixed-width integers `i8` through `i64` and `u8` through `u64`, or
 `Index[N]`. This keeps float representations such as negative zero
@@ -128,13 +139,17 @@ the [loop rules](04-control-and-errors.md#loops-and-scoped-iteration).
 Once traversal begins, body fallthrough and local `continue` yield
 `.More`. A `break` yields `.Stop`. A `return`, `fail`, failing `?`, or
 transfer to an outer loop saves any outgoing payload and yields `.Stop`.
-The outgoing value cannot depend on the visit. Visit cleanup runs before
+The outgoing value cannot depend on the visit. A terminating path may
+move an enclosing owner or return an unrelated view. A loop body is not
+a callback capture boundary. After any required cancellation, visit cleanup runs before
 producer cleanup, then the saved transfer resumes. A directly supplied
 visitor closure has its own return boundary.
 
 The checker requires the producer to handle every result from `visit`
 before another invocation or a fallible step. After `.Stop`, the only
-permitted path is local cleanup followed by `Ok(())`. A reachable
+permitted path is immediate successful termination with registered cleanup,
+or forwarding the stop through a checked traversal helper. Neither the
+producer nor its cleanup may advance to another item on that path. A reachable
 subsequent visit, failure, or other traversal work on that path rejects,
 including through helpers and deferred cleanup. A helper receiving
 `visit` must preserve this contract in its checked interface. Reject
@@ -171,8 +186,11 @@ fn print_lines(mut file: File) -> void ! IoError {
   the accessor body. An API returning an actual view may instead use
   `Option[View] from self`. A pull cursor can offer
   `next(mut self) -> Option[Item]` for lookahead, resumption, and `zip`.
-  A dependent view returned by `next` declares `from self` and its
-  loan must end before the cursor advances again.
+  A refillable cursor uses `from self` and must wait for the loan to end.
+  A stable cursor may use `from value self` to forward shared backing
+  without borrowing its position. Exclusive reborrows still exclude
+  conflicting access. A consuming cursor can instead return the item
+  and a successor together.
 - `fold` and `map` use plain callbacks. `try_fold` and `try_map` add typed
   callback failure. The plain form uses the same engine with callback error
   `never`. Producer errors remain visible in both forms. If both errors
@@ -207,7 +225,11 @@ fields where needed.
 `std.ops` defines the fixed operator traits. Arithmetic uses `Add`,
 `Sub`, `Mul`, `Div`, `Rem`, and `Neg`. Bit operations use
 `BitAnd`, `BitOr`, `BitXor`, `BitNot`, `Shl`, and `Shr`.
-Compound assignment requires exclusive access to its left place.
+For nominal operands these are homogeneous operations on `Storable`
+values. There is no overload search, implicit conversion or arbitrary
+output type. Built-in scalar, Index and SIMD rules are unchanged.
+Compound assignment evaluates its left place once, holds exclusive
+access, and replaces the value after successful computation.
 `==` calls `Equal.eq` and `!=` negates it. Ordering operators test
 `PartialOrder.partial_cmp`, with all ordering predicates false for
 an unordered pair. `Order` supplies the total-order implementation of

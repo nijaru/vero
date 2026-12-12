@@ -4,8 +4,10 @@ Examples in this chapter illustrate the language design.
 
 ## Nominal and structural data
 
-A `struct` owns its fields. A `view struct` can group views and other
-fields, with all view dependencies checked transitively. An `enum` has a
+An ordinary `struct` or `enum` requires independent fields or payloads.
+A `view struct` or `view enum` admits scoped dependencies. Matching a
+dependent enum preserves dependencies of the surviving payload; destruction
+visits only initialized parts of the active case. An `enum` has a
 finite set of cases, each with no payload, a positional payload, or a
 named payload. Tuples are structural products with positional fields.
 A `type` alias names an existing type without creating a distinct type.
@@ -19,6 +21,12 @@ struct Point {
 view struct Words {
     first: Str,
     rest: Str,
+}
+
+view enum Token {
+    Word(Str),
+    Number(int),
+    End,
 }
 
 enum Search[T] {
@@ -43,6 +51,26 @@ consuming non-`Copy` owners. A repeat literal `[val; N]` uses a
 nonnegative compile-time count and requires `T: Copy` when `N > 1`.
 It evaluates `val` once, copies it for repetition, and discards the
 acquired value for `N == 0`.
+
+## Independent storage
+
+`Storable` means every value of the type can be retained independently
+of scoped backing and task registrars. The compiler verifies this marker;
+it cannot be implemented, derived or erased as `dyn Storable`. It implies
+neither copying nor thread safety. `Transfer` implies `Storable`; `Copy`,
+`Send` and `Share` alone do not.
+
+Ordinary nominal types require all fields and cases to satisfy this rule.
+Declared view types, spans, `Str`, scoped guards, arena loans and task
+handles do not qualify. Arrays, tuples, `Option` and `Result` qualify
+exactly when every component type qualifies, regardless of the current
+case. Even an empty `List[Str]` is invalid. Use `Text` for independently
+retained text, or keep checked ranges with the owning document.
+
+Retaining heap collections, boxes, shared owners and channel payloads
+require `Storable`. An escaping closure must have an independent
+environment under the [capture rules](06-callables-and-erasure.md#closures-and-captures).
+See [generic requirements](05-generics-and-traits.md#check-once-generics-inference-and-defaults).
 
 ## Ordinary containers and views
 

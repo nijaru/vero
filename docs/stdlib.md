@@ -63,7 +63,13 @@ types to implement `Debug`.
 
 ## Core traits
 
-`std.ops` exports the comparison traits and `Ordering`.
+`std.ops` exports the comparison traits, `Ordering`, and the fixed
+[operator traits](spec/05-generics-and-traits.md#fixed-operator-traits-and-scalar-const-fn).
+Each binary trait requires `fn name(self, other: Self) -> Self`:
+`Add.add`, `Sub.sub`, `Mul.mul`, `Div.div`, `Rem.rem`, `BitAnd.bit_and`,
+`BitOr.bit_or`, `BitXor.bit_xor`, `Shl.shl`, and `Shr.shr`.
+`Neg.neg` and `BitNot.bit_not` require `fn name(self) -> Self`. These
+signatures do not promise purity, allocation behavior or portability.
 `std.collections` exports `Hasher`.
 
 ```vero
@@ -201,6 +207,7 @@ fn clear(mut self) -> void
 fn truncate(mut self, new_len: int) -> void
 fn swap_remove(mut self, index: int) -> T
 fn append(mut self, mut other: List[T]) -> void
+fn try_append(mut self, mut other: List[T]) -> void ! AllocationError
 ```
 
 `clear` and `truncate` destroy removed elements in reverse index order
@@ -212,7 +219,9 @@ fills its slot with the last element, if different, in O(1) time.
 `other` empty with its capacity unchanged. It takes linear time in the
 number of moved elements, plus relocation of `self` if it grows. It traps
 on capacity overflow or allocation refusal. The two lists must be distinct
-places and both are exclusively borrowed.
+places and both are exclusively borrowed. `try_append` prepares capacity
+before moving any item. On refusal both lists are unchanged; on success
+it has the same effects and cost as `append`.
 
 `std.collections` exports `Control`, `Each`, `EachStream`, `EachMut`,
 and `EachTake`. Arrays, lists, and spans implement the applicable stable
@@ -311,6 +320,10 @@ fn swap(mut self, i: int, j: int) -> void
 fn reverse(mut self) -> void
 fn sort(mut self) -> void                              # Requires T: Order.
 fn sort_by(mut self, cmp: (T, T) -> Ordering) -> void
+fn try_sort(mut self) -> ! AllocationError
+fn try_sort_by(mut self, cmp: (T, T) -> Ordering) -> ! AllocationError
+fn sort_unstable(mut self) -> void
+fn sort_unstable_by(mut self, cmp: (T, T) -> Ordering) -> void
 ```
 
 `swap` exchanges two elements in constant time. It traps if either index
@@ -318,12 +331,19 @@ is out of bounds, even if the indices are equal. Equal in-bounds indices
 leave the element untouched. `reverse` takes linear time. Neither operation
 allocates.
 
-Both sorts are stable: elements that compare `.Equal` keep their relative
+`sort` and `sort_by` are stable: elements that compare `.Equal` keep their relative
 order. They take O(n log n) time and O(n) scratch storage for `n` elements,
 and trap on scratch allocation refusal. They allocate nothing for fewer
 than two elements. `sort` uses `Order.cmp`; `sort_by` calls the scoped
 comparator with two read borrows whose backing cannot escape the call.
-All four operations exclusively borrow the receiver and relocate elements
+`try_sort` and `try_sort_by` have the same stability and cost. They
+prepare scratch before any comparison or rearrangement. On allocation
+refusal they return the error without calling the comparator or changing
+the sequence. This guarantee does not cover effects of the comparator.
+`sort_unstable` and `sort_unstable_by` may reorder equal elements. They
+use no heap scratch, at most O(log n) stack and O(n log n) worst-case
+comparisons. Each form without `_by` requires `T: Order`.
+All reordering operations exclusively borrow the receiver and relocate elements
 without copying or dropping them, including affine elements.
 
 ### List and map constructors
@@ -722,6 +742,8 @@ intrinsic rather than moving to pure Vero.
 
 `Text.from(s: Str) -> Text` copies runtime-backed text into an
 independent owner and traps on allocation refusal.
+`Text.try_from(s: Str) -> Text ! AllocationError` performs the same copy
+but returns the error on refusal, leaving the input with its caller.
 `Text.share()` and `Text.clone()` retain backing storage in O(1).
 Converting an arbitrary `Str` to owned `Text` may allocate and copy.
 A text substring can retain a larger backing allocation.
@@ -762,7 +784,7 @@ builder on success or discards it and propagates the error on failure.
 
 ```vero
 pub trait TextSink {
-    type Error
+    type Error: Storable
     fn write_str(mut self, text: Str) -> void ! Self.Error
 }
 ```
@@ -843,16 +865,16 @@ fn root(self) -> Value from self
 # Value
 fn kind(self) -> Kind
 fn offset(self) -> int
-fn raw(self) -> Str from self
+fn raw(self) -> Str from value self
 fn boolean(self) -> bool?
-fn string_view(self) -> Str? from self
+fn string_view(self) -> Str? from value self
 fn decode_string(self) -> Text? ! JsonError
-fn items(self) -> Items? from self
-fn members(self) -> Members? from self
+fn items(self) -> Items? from value self
+fn members(self) -> Members? from value self
 
 # Items, Members
-fn Items.next(mut self) -> Value? from self
-fn Members.next(mut self) -> (Value, Value)? from self
+fn Items.next(mut self) -> Value? from value self
+fn Members.next(mut self) -> (Value, Value)? from value self
 ```
 
 `offset` is the start of the value in UTF-8 bytes. `raw` is its original
@@ -872,7 +894,8 @@ item that was visited.
 Cursors advance in source order in constant time per item or member, skipping
 each indexed subtree without rescanning it. Member visits return the string
 key and value; repeated names remain visible. Once exhausted, a cursor stays
-at EOF. Finish using a returned view before advancing the same cursor again.
+at EOF. Advancing changes only the position. Results may coexist across
+steps of these pull cursors, unlike a visit into a refillable buffer.
 Keep the document and source live while reading their dependent views; copy or
 decode the pieces that must outlive them.
 
@@ -950,7 +973,7 @@ error, never a partial result.
 pub enum IoError { Argument, Open, Read, TooLarge, Write, Cancelled, InvalidPath, Close, InvalidUtf8, Timeout, Sync }
 
 pub trait Write {
-    type Error
+    type Error: Storable
     fn write_all(mut self, input: Span[u8]) -> void ! Self.Error
 }
 
@@ -959,7 +982,7 @@ pub trait Output: Write {
 }
 
 pub trait ProgressWrite {
-    type Error
+    type Error: Storable
     fn write_some(mut self, input: Span[u8]) -> (int, Result[void, Self.Error])
     fn write_progress(mut self, bytes: Span[u8]) -> int ! Self.Error
 }

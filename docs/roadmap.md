@@ -2,8 +2,9 @@
 
 The [language specification](spec/README.md) and [library reference](stdlib.md)
 define the selected design. The [constitution](constitution.md) governs
-trade-offs. The Clean-Slate language design and all four cross-module
-soundness gates are signed off. The initial Clean-Slate delivery slices are
+trade-offs. The original Clean-Slate design passed review against four cross-module
+gates. The revised contracts below retain those gates; the earlier
+sign-off does not qualify the revisions. The initial Clean-Slate delivery slices are
 implemented and qualified on the [recorded routes](#native-implementation-checkpoints).
 Library, compiler, and platform work continue. The [paused V1 prototype](language.md)
 provides execution evidence for its own subset.
@@ -37,6 +38,29 @@ from the owner map. Use a focused reduction when the published interface
 or cleanup order leaves a real ambiguity.
 
 ## Current priorities
+
+### Revised baseline: delivery status
+
+The specification describes intended behavior, not a list of implemented
+features. Qualify changes through the [tooling routes](spec/09-representation-and-tooling.md#project-and-target-selection)
+and [composition witnesses](design-witnesses.md#cross-module-composition).
+Keep these implementation gaps distinct from the historical checkpoints:
+
+1. Ownership: the macOS checker regressions cover imported shifted views,
+   constructor-to-selector dependencies and convergence of an advancing
+   slice. The scheduler probe exercises the corrected macOS process wait
+   declaration. The stdio editor test checks removal of an unopened
+   dependency's last diagnostic. These are focused results, not a proof.
+2. Implement independent storage requirements, dependent sums, component
+   results and effect-bearing callable signatures through inspection,
+   substitution and erasure. Qualify stable JSON cursors against refill.
+3. Preserve enclosing control flow and cancellation across visits. Check
+   outer owner transfers and cancellation before visit cleanup. Reject
+   overlapping automatic conversions and competing method interpretations.
+4. Complete contextual names, operator and comparison witnesses, and
+   recoverable text, append and sort operations. Inject refusal before
+   comparison, movement or publication. Compare stable sorts with stable
+   sorts and verify the full output.
 
 ### Dependent-view composition qualification
 
@@ -193,19 +217,15 @@ cleanup. An indirect call or a different ABI still needs its own evidence.
 A source-level *required* tail call would be a separate language proposal,
 not a prerequisite for this work.
 
-## Open design evaluations
+## Baseline exclusions
 
-These questions remain open. Evaluate each on a specific caller and a
-refactor that makes the trade-off observable.
-
-| Evaluation | Discriminating case |
-|---|---|
-| Parametric mutability | The [page parser](../tests/span_reborrow.rs) shares one validator between read and edit paths. A second caller returns a valid shared payload immediately, or repairs a short page before borrowing it again. Inlining the validation and calling it across a module boundary agree on both the repair and the rejected write to the page while its payload is still borrowed. Keep the two result types explicit unless a caller must duplicate the projection algorithm, not just the final slice. |
-| Overloads | Control exists (`overload_resolution_is_stable_across_modules`): same-name methods on struct types from two modules resolve by receiver-type namespace regardless of import order, qualified same-name free functions coexist under aliases, and an unqualified duplicate rejects as a duplicate binding instead of silently retargeting. Adding a candidate therefore cannot silently change a previously resolved cross-module call; it either resolves by receiver/qualification or fails loudly. Operators themselves stay primitive-only (numbers/SIMD/bool/Str), so there is no user operator-overload surface to stabilize. |
-| Rich format specs | The [inventory report](../tests/fixtures/inventory/README.md#formatting-workload) aligns decimal byte counts with a `Display` adapter and streams quoted filenames. A short write can leave part of a field on stdout, but later fields do not render after refusal. Keep this in ordinary code for now; interpolation that builds `Text` before a write has a different failure boundary. |
-| Custom arena allocator hooks | Back a request arena with caller-supplied policy and inject allocation refusal. Establish hook ownership, live dependency rules, and whether bulk reclamation retains its stated cost. |
-| General multi-send `select` | Defer until a concrete server workload needs two affine sends in one selection. Check that only the winner transfers ownership and that the loser returns the actual unaccepted item. |
-| Checked serialization derives | Evaluate opt-in `@derive(Serialize, Deserialize)` on nested records and enums across modules. Check field bounds, privacy, wire compatibility, and validation of refused input with a closed derive set. Exclude Zig-style duck-typed field reflection and Rust proc macros. |
+Use shared validators with explicit read and edit projections instead of
+parametric mutability. Use qualified calls instead of general overload
+sets; fixed operator traits are separate. Keep [streaming display adapters](../tests/fixtures/inventory/README.md#formatting-workload)
+instead of a formatting DSL, and ordinary checked codecs instead of
+serialization derives. The baseline has neither caller-installed arena
+hooks nor a general multi-send select. Retain owner-associated allocation
+and explicit transfer or recovery of each refused item.
 
 ## Clean-Slate Vero implementation and qualification
 

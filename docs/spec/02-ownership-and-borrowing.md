@@ -132,15 +132,15 @@ cannot escape that owner, even through a dependent return.
 
 ## Dependent views
 
-`view struct Name { ... }` declares a nominal aggregate that can contain
-views. `Str`, `Span[T]`, `MutSpan[T]`, `TableSpan[T]`, and
+`view struct` and `view enum` declare nominal products and sums that can
+contain views. `Str`, `Span[T]`, `MutSpan[T]`, `TableSpan[T]`, and
 `MutTableSpan[T]` are built-in dependent views. They give direct access
 through ordinary field and index syntax. The checker tracks which storage
 backs each view and whether access is read-only or exclusive.
 
 A dependency travels with a view through assignments, copies, calls, and
 returns. It also travels through `Option`, `Result` (including `T ! E`),
-tuples, and other view structs. A generic instantiation inherits the
+tuples, arrays, and the active payload of a dependent enum. A generic instantiation inherits the
 restrictions of any view it carries. A wrapper provides no way to hide
 a dependency from the checker.
 
@@ -159,7 +159,9 @@ Literal-backed views such as `"hello"` of type `Str` and `b"..."` of type
 `Span[u8]` have program-long validity. Copies and subviews of that
 storage retain this validity. A view proved to have program-long validity
 can be captured by an [`own` closure](06-callables-and-erasure.md#closures-and-captures)
-or stored in a long-lived owner.
+when the environment cannot later acquire a scoped dependency. This is
+a proof about a capture, not a guarantee about its type. Even a literal
+does not make `List[Str]` [well formed](03-data-and-containers.md#independent-storage).
 
 <a id="output-origin-elision"></a>
 <a id="loan-retention-across-interfaces"></a>
@@ -262,6 +264,40 @@ arbitrary element of a stable collection. A built-in dependent owner
 such as [`ArenaVal[T]`](03-data-and-containers.md#scoped-arena) uses
 `from` to name its backing storage and transfers ownership of a value
 it already owns.
+
+### Component result sources
+
+A trailing `from` on an aggregate bounds every dependent component.
+For independent results, qualify tuple members or standard wrapper payloads
+separately. Parenthesize a qualified operand of `!`. These annotations
+belong to the function interface, not the identity of a stored type.
+
+```vero
+fn pair(a: Str, b: Str) -> (Str from value a, Str from value b) {
+    (a, b)
+}
+
+fn lookup(rows: Str, key: Str) -> (Str from value rows) ! (Str from value key) {
+    if rows == key { return rows }
+    fail key
+}
+```
+
+Bind sources to the immediately enclosing signature. Use a common bound
+or component bounds at each node, never both. Apply the ordinary source
+elision rule separately to each unqualified dependent component. A sole
+consuming input can forward inherited dependencies only. The equivalent
+explicit result type for `lookup` is
+`Result[Str from value rows, Str from value key]`, with explicit
+`Ok` and `Err` construction in the body.
+
+A caller projects the selected component's possible sources, including
+any covering bound. A successful match can discard dependencies exclusive
+to absent cases, never completed writes. Joins union possible sources for
+each component. An opaque nominal result's bound covers every compatible
+projection, including a later field selector through an imported getter.
+A wrapper that publishes a broader bound loses precision for its callers.
+The checker cannot recover a narrower contract from a private body.
 
 ### Writable view dependencies
 

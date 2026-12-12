@@ -16,6 +16,13 @@ already-checked refinements. Lowering never rescans source to recover
 meaning or rechecks a specialized body. It preserves evaluation order,
 moves, typed failures, cleanup, and declared numerical policy.
 
+At joins preserve possible backing dependencies separately from access
+authority, stored cell contents and the dependencies of earlier loads.
+Loop checking must reach a fixed point without enumerating runtime
+positions. A lost coordinate cannot imply offset zero or erase a
+proved disjoint split. The checked program records nonlocal transfers
+and their ordered cleanup across traversal and execution boundaries.
+
 ## Operational aliasing and optimization boundaries
 
 An exclusive `mut` access excludes overlapping access outside its
@@ -261,8 +268,9 @@ writes [test events](#test-runner-vero-test) on stdout.
 
 `vero inspect` can render checked interfaces and selected operations
 as readable text or structured JSON. It reports resolved signatures,
-`from` and `<=` dependency effects, including source selectors, public regions, inferred closure moves and access
-intents, `Send`/`Share`/`Transfer`/`Zeroable` facts, and `comptime` and placement
+`from` and `<=` effects by result component and source selector, public
+regions, inferred closure moves and access intents, implied signature
+requirements, `Storable`/`Send`/`Share`/`Transfer`/`Zeroable` facts, and `comptime` and placement
 ceilings. Selected-operation inspection may include private details
 from the source being inspected.
 

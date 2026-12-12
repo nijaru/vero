@@ -204,8 +204,10 @@ enum ConfigError {
 ```
 
 Only a tuple variant with exactly one unnamed field may carry `@from`.
-Two marked payload types in the same enum must not be equal after
-normalization in the enum's generic scope. When `F` differs from `E` and
+Reject two marked payloads at the enum declaration if their normalized
+types can coincide under any allowed substitution. If disjointness cannot
+be proved, mark at most one and wrap the other explicitly. For example,
+`@from Dynamic(T)` and `@from Fixed(int)` overlap at `T = int`. When `F` differs from `E` and
 is not `never`, `?` can propagate `F` to a named enum `E` if exactly one
 marked variant's payload type, after substituting the enum arguments and
 normalizing, equals `F`. The error payload moves into that variant before
@@ -292,8 +294,12 @@ list belongs to the caller.
 
 ### Interaction with `scope`
 
-An early transfer out of a task scope requests cancellation before
-scope-local cleanup and drain. Scope-local cleanup runs with the tasks'
+Protect the outgoing payload first. An early transfer requests cancellation
+of every task scope it exits before abandoned argument cleanup or any
+crossed lexical cleanup, including visit and accessor bodies. Then finish
+abandoned preparations and unwind each crossed block in order. Drain
+each exited task scope after its local cleanup and before resuming outer
+cleanup. A local loop exit that stays inside a task scope does not cancel it. Scope-local cleanup runs with the tasks'
 outstanding loans still protected. The scope then establishes
 quiescence before outer cleanup or reuse. A local needed by a task
 must live through that drain. Requesting cancellation or abandoning

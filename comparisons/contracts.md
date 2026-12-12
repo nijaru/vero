@@ -409,4 +409,4 @@ prototype CLI's project selection tests.
 
 Vero excludes Zig-style general `comptime`, Rust proc macros, Odin
 implicit context, full Koka and OxCaml effect or mode lattices, and Bend
-implicit parallelism. [Design evaluations](../docs/roadmap.md#open-design-evaluations)
+implicit parallelism. [Baseline exclusions](../docs/roadmap.md#baseline-exclusions)

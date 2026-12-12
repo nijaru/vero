@@ -5,7 +5,7 @@
 Source is UTF-8. Identifiers are case-sensitive ASCII letters, digits, and
 underscores. The first character must be a letter or underscore. Reserved
 keywords and primitive type spellings cannot name ordinary identifiers.
-Contextual keywords (`from`, `value`, `accessor`, `yield`, and `requires`) carry
+Contextual keywords (`from`, `value`, `read`, `test`, `accessor`, `yield`, and `requires`) carry
 special meaning only in their grammatical positions—for example, `from`
 introduces a return dependency clause after a function or method return
 type, and `value` introduces a restricted incoming dependency source
@@ -127,7 +127,7 @@ Owned bindings register cleanup in pattern order.
 
 | Declaration | Purpose |
 | --- | --- |
-| `struct`, `view struct`, `enum` | Nominal values and dependent aggregates |
+| `struct`, `view struct`, `enum`, `view enum` | Nominal values and dependent aggregates |
 | `type` | Type alias |
 | `trait`, `impl` | Interface and implementation |
 | `fn`, `const fn` | Function and function eligible for constant evaluation |
@@ -151,7 +151,8 @@ Adjacent `??` is always one token and is invalid in a type; write
 `Option[T?]` for a nested option.
 In an expression, postfix `?` is [propagation](04-control-and-errors.md#result-first-error-handling).
 
-The contextual keywords are `accessor` in
+`read` marks access intent and `test` introduces a quoted test declaration.
+Both are ordinary names elsewhere, including in imports. Use `accessor` in
 [yielding projection declarations](02-ownership-and-borrowing.md#yielding-accessors),
 `yield` in accessor bodies, and `requires` in
 [kernel headers](08-concurrency-and-compute.md#direct-gpu-kernels).
@@ -277,16 +278,19 @@ Lexical lookup commits to the nearest binding before checking its kind
 and accessibility. Explicit bindings beat wildcard imports, which beat
 the prelude. Conflicting wildcard candidates are errors at use.
 
-For `value.name(args)`, lookup considers the following in order.
+For `value.name(args)`, collect these candidates on the known receiver type:
 
 1. An inherent method on the receiver type.
 2. A callable field. `(value.name)(args)` explicitly calls the field.
 3. A method of an in-scope trait, including declared bounds and their
    supertraits. A module alias alone brings none of its traits into scope.
 
-Resolution commits before visibility, access intent, and argument checks.
-An error after selection cannot trigger fallback. Qualification such as
-`Trait.name(value, ...)` resolves trait ambiguity. Only dot-call syntax
+Count a declaration reached by multiple paths once. Distinct candidates
+are ambiguous, even if their parameter types or access intents differ.
+Use `Type.name(value, ...)`, `Trait.name(value, ...)` or
+`(value.name)(...)` to select the intended operation. A private inherent
+member cannot cause lookup to fall back to another candidate. Generic
+calls use only the declared bounds, never methods discovered at specialization. Only dot-call syntax
 applies the receiver intent automatically. A qualified call treats
 the receiver as a written argument, as in `Finish.finish(take x)` for
 a consuming method and a named affine place. Callers may carry
@@ -300,7 +304,7 @@ for access and dependency rules.
 
 ### Shadowable prelude
 
-- Traits and control: `Copy`, `Clone`, `TryClone`, `Drop`, `Each`,
+- Traits and control: `Copy`, `Storable`, `Clone`, `TryClone`, `Drop`, `Each`,
   `Control`, `Send`, `Share`, `Transfer`, `Zeroable`, `Equal`, `PartialOrder`,
   `Order`, `Hash`, `Debug`, `Display`.
 - Values and containers: `Option` (`Some`, `None`), `Result` (`Ok`, `Err`),

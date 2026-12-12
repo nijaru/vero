@@ -45,8 +45,8 @@ refusal, and ordinary early exit. Include a realistic edit such as extracting
 a helper, forwarding a view, or changing the order of cleanup.
 
 The [language-contracts skill](../.agents/skills/language-contracts/SKILL.md)
-sets out the review procedure. The [open evaluations](roadmap.md#open-design-evaluations)
-record alternatives still under consideration. Run `python3 tests/check_docs.py`
+sets out the review procedure. The [baseline exclusions](roadmap.md#baseline-exclusions)
+record choices deliberately left out of this design. Run `python3 tests/check_docs.py`
 after updating cross-references.
 
 ## V1 prototype status
