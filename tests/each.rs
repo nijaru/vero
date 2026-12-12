@@ -493,6 +493,24 @@ fn rejects_stop_contract_violations_without_native_execution() {
             "after .Stop",
         ),
         ("if let .Stop = visit(1) { fail .Refused }", "after .Stop"),
+        (
+            "var pos = 0; if let .Stop = visit(1) { pos += 1; return }",
+            "after .Stop",
+        ),
+        (
+            "if let .Stop = visit(1) { advance(); return }",
+            "after .Stop",
+        ),
+        (
+            "if let .Stop = visit(1) { defer { advance() }; return }",
+            "after .Stop",
+        ),
+        (
+            "loop { if let .Stop = visit(1) { continue }; break }",
+            "after .Stop",
+        ),
+        ("step(visit)?; advance()", "after .Stop"),
+        ("if let .Stop = visit(1) { loop {} }", "after .Stop"),
         ("if let .Stop = visit(1) { step(visit)? }", "after .Stop"),
         (
             "step(visit)?; if let .Stop = visit(2) { return }",
@@ -521,6 +539,7 @@ impl Boxed {{
         yield self.v
     }}
 }}
+fn advance() {{}}
 fn decision(visit: (int) -> Control) -> Control {{ visit(1) }}
 fn step(visit: (int) -> Control) -> void ! ScanError {{ if let .Stop = decision(visit) {{ return }} }}
 fn broken(visit: (int) -> Control) -> void ! ScanError {{ {body}; return }}

@@ -40,6 +40,7 @@ enum Phase {
 #[derive(Clone, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
 struct State {
     phase: Phase,
+    in_cleanup: bool,
     locals: BTreeMap<LocalId, Value>,
 }
 
@@ -153,10 +154,7 @@ impl Protocol<'_> {
                 span,
                 "check the visit result before another visit or fallible step",
             )),
-            Phase::Stopped => Err(violation(
-                span,
-                "cannot visit or perform a fallible step after .Stop",
-            )),
+            Phase::Stopped => Err(violation(span, "cannot call another operation after .Stop")),
         }
     }
 
@@ -219,6 +217,15 @@ impl Protocol<'_> {
                 break;
             }
             if let CheckedStmt::Defer(_, expr) = stmt {
+                if live
+                    .iter()
+                    .any(|(s, _)| s.phase == Phase::Stopped && !s.in_cleanup)
+                {
+                    return Err(violation(
+                        expr.span,
+                        "cannot register new cleanup after .Stop",
+                    ));
+                }
                 defers.push(expr);
                 continue;
             }
@@ -255,11 +262,21 @@ impl Protocol<'_> {
         defers: &[&CheckedExpr],
         bindings: &BTreeSet<LocalId>,
     ) -> Result<Paths> {
-        let mut paths = Self::value(state, Value::Unknown);
+        // Already registered cleanup still runs. Keep the protocol phase:
+        // it must not invoke the visitor or introduce a failure.
+        let previous = state.in_cleanup;
+        let mut paths = Self::value(
+            State {
+                in_cleanup: true,
+                ..state
+            },
+            Value::Unknown,
+        );
         for defer in defers.iter().rev() {
             paths = self.then(paths, |s, _| self.expr(defer, s))?;
         }
         for (state, current) in &mut paths {
+            state.in_cleanup = previous;
             if matches!(current, Flow::Value(_)) {
                 *current = flow;
             }
@@ -348,6 +365,9 @@ impl Protocol<'_> {
             CheckedStmt::Assign { place, op, value } => {
                 self.then(self.expr(value, state)?, |s, v| {
                     self.then(self.indices(place, s)?, |mut s, _| {
+                        if s.phase == Phase::Stopped && !s.in_cleanup {
+                            return Err(violation(place.span, "cannot assign after .Stop"));
+                        }
                         if place.projections.is_empty() && op.is_none() {
                             s.locals.insert(place.root, v);
                         } else {
@@ -475,6 +495,9 @@ impl Protocol<'_> {
             }
         }
         while let Some(s) = queue.pop_front() {
+            if s.phase == Phase::Stopped && !s.in_cleanup {
+                return Err(violation(span, "cannot advance a loop after .Stop"));
+            }
             if !seen.insert(s.clone()) {
                 continue;
             }
@@ -567,7 +590,9 @@ impl Protocol<'_> {
             state,
         )?;
         self.then(paths, |mut s, _| {
-            if traversal || fallible { self.before_step(&s, expr.span)?; }
+            if traversal || fallible || (s.phase == Phase::Stopped && !s.in_cleanup) {
+                self.before_step(&s, expr.span)?;
+            }
             for arg in args {
                 if matches!(arg.acquisition, Acquisition::Mut | Acquisition::MutSpan)
                     && let Some(place) = arg.value.place() { s.locals.remove(&place.root); }
@@ -596,6 +621,25 @@ impl Protocol<'_> {
     }
 
     fn expr(&self, expr: &CheckedExpr, state: State) -> Result<Paths> {
+        // Only unwind, complete a successful return, or forward the stop.
+        // In particular a nonfallible helper can still advance the producer.
+        if state.phase == Phase::Stopped
+            && !state.in_cleanup
+            && !matches!(
+                &expr.kind,
+                C::Block(_)
+                    | C::Transfer { .. }
+                    | C::Variant(..)
+                    | C::Tuple(_)
+                    | C::Place(_)
+                    | C::Const(_)
+            )
+        {
+            return Err(violation(
+                expr.span,
+                "terminate successfully or forward .Stop immediately after .Stop",
+            ));
+        }
         match &expr.kind {
             C::Literal(Constant::Bool(value)) => Ok(Self::value(state, Value::Bool(*value))),
             C::Place(p) => self.then(self.indices(p, state)?, |s, _| {
