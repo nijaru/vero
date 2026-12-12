@@ -1,0 +1,17 @@
+fn total(line: Str) -> int ! ParseIntError {
+    var sum = 0
+    for field in line.split(",") {
+        sum += int.parse(field)?
+    }
+    sum
+}
+
+fn main() {
+    for line in ["10,12,20", "8,missing,6"] {
+        let sum = total(line) catch _ => {
+            print("Invalid reading")
+            continue
+        }
+        print(sum)
+    }
+}

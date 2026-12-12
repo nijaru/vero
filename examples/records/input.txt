@@ -1,3 +1,0 @@
-name=Vero
-mode=cpu
-limit=1024

@@ -42,6 +42,35 @@ fn success(out: Output) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
+#[test]
+fn published_examples_are_formatted_and_run_as_documented() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples");
+    let mut outputs = std::collections::BTreeMap::from([
+        ("hello.vro", "Vero\n"),
+        ("readings.vro", "42\nInvalid reading\n"),
+        ("jobs.vro", "build\ntest\n"),
+        ("views.vro", "Ada\nGrace\n"),
+    ]);
+    for entry in fs::read_dir(examples).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if path.extension().is_none_or(|ext| ext != "vro") {
+            continue;
+        }
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let expected = outputs
+            .remove(name)
+            .unwrap_or_else(|| panic!("add the expected output for {name}"));
+        fs::copy(&path, root.join(name)).unwrap();
+        success(vero(root, &["fmt", "--check", name]));
+        success(vero(root, &["check", name]));
+        assert_eq!(success(vero(root, &["run", name])), expected, "{name}");
+    }
+    assert!(outputs.is_empty(), "missing examples: {outputs:?}");
+}
+
 fn rejection(root: &Path, target: &str) -> Value {
     let out = vero(root, &["check", target, "--message-format", "json"]);
     assert!(!out.status.success(), "unexpectedly accepted {target}");

@@ -1,5 +1,0 @@
-entry = "cli"
-tests = ["tests/summary", "tests/incremental"]
-
-[dependencies]
-raster = "raster"

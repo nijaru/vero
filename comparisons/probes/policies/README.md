@@ -72,7 +72,7 @@ allocation behavior or destruction order.
 The previous Vero design passed each continuing plan by `mut P` through a
 wrapper. At `f954362` that program first rejected a range loop in the imported
 document module. The
-[runnable batch test](../../../examples/text-records/README.md#reuse-a-policy-across-batches)
+[runnable batch test](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/text-records/README.md#reuse-a-policy-across-batches)
 at `f3992bb` checks the interleaved results above over validated documents. It
 also checks that overflow leaves the slot spent and skips later rows, and
 that failed reconfiguration leaves the active plan unchanged.
@@ -122,7 +122,7 @@ and permits positive short writes.
 `go run comparisons/probes/policies/delivery.go` passed on macOS arm64 with
 Go 1.27.4. It writes and removes temporary files. It does not simulate OS
 allocation failure or prove that genuine file flush errors are retryable.
-Current Vero's [delivery test](../../../examples/text-records/README.md#retry-only-the-unsent-suffix)
+The V1 [delivery test](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/text-records/README.md#retry-only-the-unsent-suffix)
 qualifies exact retry after acceptance and completion refusal, including stalled
 and sticky drains. Its sink is in memory; it does not establish the same
 host-file failure behavior as this Go probe.

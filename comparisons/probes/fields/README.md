@@ -1,6 +1,6 @@
 # Align a complete tag field
 
-[The Vero report](../../../examples/fixed-page/aligned_tags.vro) saves `0x0a`
+[The V1 Vero report](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/fixed-page/aligned_tags.vro) saves `0x0a`
 from a bad page header before repairing it. Right-align the saved tag in a
 12-byte printable ASCII field. Then add an optional annotation without
 changing the column. The first line has eight leading spaces; the second
@@ -58,6 +58,7 @@ and Zig 0.17.1. Zig behavior can be traced in the installed standard library's
 ```sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# Run this command in the V1 checkout at 3eebd3b.
 cargo run --locked -- run examples/fixed-page/aligned_tags.vro
 rustc --edition=2024 comparisons/probes/fields/field.rs -o "$work/field"
 "$work/field"

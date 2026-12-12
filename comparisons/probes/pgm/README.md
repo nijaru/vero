@@ -32,7 +32,7 @@ clang -isystem "$work" -O2 -std=c11 -Wall -Wextra -Werror \
 No third-party source is vendored. The driver uses Wuffs' generated C library;
 it does not qualify Wuffs-to-C generation, library-wide behavior, or performance.
 
-**Whole-file control:** the [hosted CLI](../../../examples/pgm-inspect/README.md)
+**Whole-file control:** the [hosted CLI](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/pgm-inspect/README.md)
 built at `7a68473` with LLVM 23.1.6 and reported exactly
 `3x2\nmin 10\nmax 121\nhighlights 0\nmode 10\n` for the same complete file.
 All 31 proper prefixes and the suffixed file returned status 2 with no stdout.
@@ -40,7 +40,7 @@ Each invocation received one complete file; this is not incremental behavior.
 The CLI distinguishes its own parse errors; we did not match its diagnostics
 or accepted depth range to Wuffs.
 
-**Streaming Vero control:** the [stdin CLI](../../../examples/pgm-inspect/README.md#read-p5-in-chunks)
+**Streaming Vero control:** the [stdin CLI](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/pgm-inspect/README.md#read-p5-in-chunks)
 at `33e2724` agrees with the whole-file report on the fixture. The extracted
 scanner checks every split and proper prefix and returns any unread suffix
 offset. The CLI rejects a suffix before printing and uses actual EOF, not an
@@ -57,7 +57,7 @@ exercises the selected scoped-access rules.
 
 ## Compare consecutive captures
 
-The [series CLI](../../../examples/pgm-inspect/README.md#compare-consecutive-captures)
+The [series CLI](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/pgm-inspect/README.md#compare-consecutive-captures)
 keeps its previous owned report while the adapter scans and refills for the next
 image. It calls an inherent `next() -> Result[Option[Frame], Error]` and handles
 EOF with `while let` and refusal with `catch`. An exact-image caller uses the

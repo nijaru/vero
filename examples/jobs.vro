@@ -1,0 +1,20 @@
+import std.text.Text
+
+enum Job {
+    Run { name: Text },
+    Stop,
+}
+
+fn main() {
+    let jobs = List.of(
+        Job.Run { name: Text.from("build") },
+        .Run { name: Text.from("test") },
+        .Stop,
+    )
+    for job in take jobs {
+        match take job {
+            .Run { name } => print(name.str()),
+            .Stop => break,
+        }
+    }
+}

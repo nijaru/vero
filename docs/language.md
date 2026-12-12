@@ -687,7 +687,7 @@ hooks and remaining fields in order. A generic void-returning call may publish l
 through its inputs; ending its argument owner does not release those surviving loans.
 Supplier-backed finite variant family output and publication are supported,
 including conditional absence, error propagation, and aliased alternative destinations.
-The [bounded buffer caller](../examples/resources/main.vro) uses a hook-free
+The [bounded buffer caller](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/resources/main.vro) uses a hook-free
 `Lease` with an explicit consuming `release()`. It can also detach the actual
 item, leaving the pool empty. An explicit release of a borrowed buffer ends the
 lease on the pool, but the pool still retains the backing loan. Dropping the
@@ -1120,7 +1120,7 @@ declarations and imports from its defining file, as well as enclosing type and
 origin parameters and declared bounds. In an inherent or trait method it can
 also name `Self` and the implementation's resolved associated types, but it
 cannot capture the `self` value or any other enclosing local. See the
-[sort example](../examples/basics/sort.vro).
+[sort example](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/basics/sort.vro).
 
 Enclosing arguments stay fixed when the pointer is formed, unlike origins
 elided in the literal's own inputs. The literal's `return`, `?`, and loops
@@ -1217,7 +1217,7 @@ older backing but cannot borrow the fresh row address. The helper takes the
 slice and comparator and can have other `int` inputs, such as indices.
 At a concrete call the element and error layouts must have finite shared
 descriptors. The compiler checks the possible element sources without knowing
-which indices the helper will choose. The [sort example](../examples/basics/sort_algorithm.vro)
+which indices the helper will choose. The [sort example](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/basics/sort_algorithm.vro)
 uses this route to check sortedness with `?`. A helper with only affine
 element and error type parameters can also take an original `mut Slice[T]`
 and return `Result[void, E]`. At its concrete call, the mutable slice must
@@ -1245,8 +1245,8 @@ left to right. Later arguments cannot retarget an already selected call.
 Direct and indirect calls share acquisition, activation and cleanup: moving an
 owner still respects its live loans; a failed argument destroys acquired prefixes
 without invoking the target. An exiting callee does not evaluate arguments.
-See [callbacks.vro](../examples/basics/callbacks.vro) for owning callbacks and
-[borrowed_callbacks.vro](../examples/basics/borrowed_callbacks.vro) for reusable
+See [callbacks.vro](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/basics/callbacks.vro) for owning callbacks and
+[borrowed_callbacks.vro](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/basics/borrowed_callbacks.vro) for reusable
 borrowed-record comparison.
 
 A record or enum with a public inherent receiver method named `call` can be
@@ -1277,7 +1277,7 @@ and later changes to the original storage do not change the snapshot. A
 snapshot binding is read-only, even when another capture needs write access.
 
 `fn[ref name]` borrows the original place for shared access under that name.
-The [page search](../examples/fixed-page/main.vro) borrows a byte for its predicate.
+The [page search](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/fixed-page/main.vro) borrows a byte for its predicate.
 Borrowing a place does not copy or consume the owner. Writing `[name]` when
 `name` holds a shared reference instead copies the descriptor, not the referent.
 Reassigning the original descriptor slot cannot retarget that capture. A live
@@ -1291,7 +1291,7 @@ to it needs a writable receiver. A closure that only reads them can be called
 through shared access. An exclusive capture still holds its original loan and
 cannot be copied. A Copy environment with only owned scalar state can be
 copied; each copy then updates its own state. The
-[line cursor](../examples/basics/line_cursor.vro) keeps its position between
+[line cursor](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/basics/line_cursor.vro) keeps its position between
 calls and reads a snapshot of the input descriptor without copying the bytes.
 
 Write the input and result types, without defaults. The environment is stored
@@ -1330,7 +1330,7 @@ with a shared receiver, or compatible `fnptr` can supply the callback. Nominal
 witnesses cannot introduce extra type parameters, public argument or result
 layouts must match. Inputs may be scalar, shared views, shared references to
 closed loan-free types, or `ref T` for a type parameter of the enclosing
-function. In the [row search](../examples/basics/find_row.vro), one helper
+function. In the [row search](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/basics/find_row.vro), one helper
 applies three kinds of predicate to shared borrows of opaque elements. The
 result borrows from the slice, not from the predicate. When the type of a
 function pointer fixes a stored origin, an explicit type argument can name
@@ -1339,7 +1339,7 @@ the matching element type and origin.
 The callback result can be scalar, `void`, or `Result[S, E]` with scalar or
 `void` success and a concrete, sized error that contains no loans. The error
 may own resources; a refusal transfers that owner to the caller. The
-[page scan](../examples/fixed-page/main.vro) catches a predicate refusal and
+[page scan](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/fixed-page/main.vro) catches a predicate refusal and
 records its offset so the caller can retry from the refused page. Owning opaque
 inputs, opaque errors, and borrowed callback results are not supported by this
 bound.
@@ -1358,9 +1358,9 @@ nominal `call` method with a compatible shared or exclusive receiver, or a
 compatible function pointer. This does not make a mutable callback eligible
 for a shared bound.
 
-The [indentation example](../examples/basics/indentation.vro) calls the same
+The [indentation example](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/basics/indentation.vro) calls the same
 bounded helper twice, advancing one cursor without copying its captured view.
-The [UTF-8 batch control](../examples/text-records/README.md#reuse-a-policy-across-batches)
+The [UTF-8 batch control](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/text-records/README.md#reuse-a-policy-across-batches)
 forwards a continuing plan alongside a borrowed document, shared text and
 mutable scan totals. A later argument that exits cancels preparation without
 invoking the callback. Generic adaptation from a shared callable bound,
@@ -1636,7 +1636,7 @@ In contrast, `link.next()` can reborrow the cursor through an immutable
 reference binding without borrowing the binding itself.
 
 The row cursor (`tests/fixtures/text/parsed_reload/row_cursor.vro`) calls
-`Iterator.next` from another module. Its [implementation](../examples/text-records/document/lib.vro)
+`Iterator.next` from another module. Its [implementation](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/text-records/document/lib.vro)
 sets `Item` to `RowView[origin doc]` without tying that origin to the fresh
 exclusive receiver. The owned cursor (`tests/fixtures/traits/once/main.vro`) uses
 `impl[T] Iterator for Once[T]` with `Item = T`. Both a direct call and an extracted
@@ -1730,7 +1730,7 @@ views, or shared references to closed, borrow-free values with independent
 origins. The helper can choose the bytes to send, compose calls, or return
 success without invoking the requirement. It can also carry `W.Error` in one
 field of an error record with no custom `Drop`; the other fields must be
-closed, borrow-free and need no cleanup. The [hosted report renderer](../examples/text-records/report/output.vro)
+closed, borrow-free and need no cleanup. The [hosted report renderer](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/text-records/report/output.vro)
 uses this to attach a Count/Sum stage without changing the writer's error.
 At a concrete call the receiver and error need finite shared
 descriptor layouts. The error may retain compatible backing reached through
@@ -2102,13 +2102,13 @@ in index order. The cursor takes over the list allocation without allocating or
 shifting elements. Each step moves one actual element without requiring `T: Copy`.
 If the loop exits early, the cursor destroys only the unvisited suffix, in order.
 A yielded item can retain its own backing loans after the cursor ends. The
-[pool helper](../examples/resources/explicit_pool.vro) uses an owning loop to
+[pool helper](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/resources/explicit_pool.vro) uses an owning loop to
 release a list of leases explicitly, in insertion order.
 
 Use `for item in list.view()` to walk a shared slice in index order.
 `ref[data] Slice[T]` yields `ref[data] T` without copying or moving elements.
 Each reference can outlive the cursor and retains the slice's backing loan
-until its last use. The [histogram caller](../examples/pgm-inspect/README.md)
+until its last use. The [histogram caller](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/pgm-inspect/README.md)
 uses this directly. The affine-element example (`tests/fixtures/traits/shared_elements.vro`)
 shows the equivalent explicit `iter.elements` adapter.
 
@@ -2122,7 +2122,7 @@ reference is live. See the mutable row example (`tests/fixtures/traits/mutable_e
 Use `for item in mut cursor` to step a known cursor without consuming it.
 When the loop exits, it drops the temporary reference, not the cursor or its
 unvisited items. The caller can resume with `cursor.next()` or another loop.
-A returned item can still retain its own backing loans. The [ByteMap test](../examples/byte-map/map.test.vro)
+A returned item can still retain its own backing loans. The [ByteMap test](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/byte-map/map.test.vro)
 breaks after the first entry and reads the second from the original cursor.
 
 The current `ByteView` type is distinct from `ref Slice[u8]`. Loops in a generic
@@ -2419,12 +2419,12 @@ behavior follows the selected policy. Destination types do not choose source wid
 `u8.try_from(300)` converts a default int literal rather than rejecting a u8 literal.
 bool and references are not numeric inputs. Collection/text lengths, counts, indexes,
 offsets, capacity requests, argument indexes and file limits use int, with no implicit
-conversion to or from fixed-width integers. [search.vro](../examples/basics/search.vro)
+conversion to or from fixed-width integers. [search.vro](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/basics/search.vro)
 calls a generic shared-Slice lower-bound module with native int arithmetic and a
 comparator function pointer, without boundary conversions. Its int caller and the
 affine borrowed-row caller (`tests/fixtures/shared_search/main.vro`) use the same
 algorithm; neither T nor K needs Copy, and reference-only K may be unsized.
-[sort.vro](../examples/basics/sort.vro) adds a bounded stable mutable route using
+[sort.vro](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/basics/sort.vro) adds a bounded stable mutable route using
 an indirect comparator with a concrete error and `Slice.swap`. The comparator's
 refusal leaves the actual initialized permutation in place. An opaque generic
 error from the indirect comparator is not supported. These examples do not
@@ -2491,7 +2491,7 @@ A negative or unaddressable limit, or a file exceeding the limit, returns
 `IoError.TooLarge`. The operation reads at most `max_bytes + 1` bytes.
 Open/read failure returns `IoError.Open`/`IoError.Read`, with no partial
 `Bytes` result. Neither result arm keeps the call's path loan. The
-[UTF-8 records CLI](../examples/text-records/README.md) validates the loaded
+[UTF-8 records CLI](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/text-records/README.md) validates the loaded
 owner before borrowing its rows.
 
 `std.io.read_stdin(max_bytes: int) -> Result[Bytes, IoError]` reads from the
@@ -2508,7 +2508,7 @@ initialized caller storage without allocating a buffer. A short successful
 read changes only the returned prefix. On a nonempty offer, zero indicates
 EOF. An empty offer is a no-op, interrupted reads are retried, and other
 read errors return `IoError.Read`. No buffer loan escapes. The [streaming PGM
-inspector](../examples/pgm-inspect/README.md#read-p5-in-chunks) reuses one array
+inspector](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/pgm-inspect/README.md#read-p5-in-chunks) reuses one array
 and checks EOF separately from image completion.
 
 `std.io.Write` is the minimal byte-writing trait. It takes a mutable receiver
@@ -2554,7 +2554,7 @@ can retain backing reached through the writer, but not through the request. This
 does not admit forwarding an opaque writer nested in another generic owner.
 `Stdout` and `Stderr` remain plain `Write` sinks.
 
-The [buffered report test](../examples/text-records/tests/delivery/main.vro)
+The [buffered report test](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/text-records/tests/delivery/main.vro)
 uses a concrete `flush` method on the extracted writer. That method advances
 its own downstream cursor without re-offering accepted report bytes. Neither
 acceptance nor `Drop` calls it. There is no general `std.io.Output` or scoped
@@ -2623,7 +2623,7 @@ Use `List[T].new()` or `Bytes.new()` to construct an empty owner without allocat
 wrap the builtin in an ordinary function. The old prelude `list()` and `bytes()` operations no longer exist. Bytes and List[u8]
 remain distinct in V1. For output, use `print_view` and the typed decimal
 printers listed above.
-A [manual `std.fmt.Debug` implementation](../examples/basics/debug_row.vro)
+A [manual `std.fmt.Debug` implementation](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/basics/debug_row.vro)
 can format a concrete nominal value through `debug[W: Write](self: ref Self,
 writer: mut W) -> Result[void, W.Error]`. The formatter borrows its receiver
 and uses the caller's writer slot. For a supported writer, a refusal preserves
@@ -2633,7 +2633,7 @@ receiver may be loan-free or a concrete nominal value whose only loans are
 byte or text views with origins independent of the writer. This does not require
 Copy: a row with an owned buffer and a borrowed label (`tests/fixtures/traits/generic_debug_affine_row.vro`)
 can use its buffer after refusal, then run its destructor before releasing the
-label's backing. The [summary example](../examples/basics/debug_summary.vro)
+label's backing. The [summary example](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/basics/debug_summary.vro)
 uses one `T: Debug, W: Write` helper on two nominal types. In this bounded route,
 the helper borrows its first input as `ref T`, forwards its original `mut W` slot
 and returns `Result[void, W.Error]`. The dot call infers its writer type.
@@ -2642,7 +2642,7 @@ borrow origins also accepts closed values whose stored loans are all byte or tex
 views. A function pointer still requires a loan-free shared input. Generic
 forwarding keeps the same writer and refusal family. An argument that exits
 cancels the invocation but not effects already performed.
-A [generic report formatter](../examples/basics/debug_list.vro) can also
+A [generic report formatter](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/basics/debug_list.vro) can also
 implement `Debug` for a nominal type with one type parameter and no origin
 parameters. It borrows each element through `ref T` and sends it to the same
 writer without requiring Copy. Alongside loan-free elements, direct calls
@@ -2701,7 +2701,7 @@ rollback. Fragment boundaries are not part of the API.
 
 `TextBuilder` implements `TextSink` using `try_append`, so one `Display` can
 stream to a custom sink or accumulate recoverable owned text. See the
-[page diagnostic](../examples/fixed-page/diagnostic.vro) for both calls and an
+[page diagnostic](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/fixed-page/diagnostic.vro) for both calls and an
 explicit stdout adapter. Ordinary `Display` implementations for text and
 numbers, generic byte-writer adaptation, `print_to` and owned interpolation
 are not yet implemented.
@@ -2763,7 +2763,7 @@ cleanup, and leaves the other members in order. A live List view or element loan
 blocks it. There is no `T: Copy` or `T: origin static` requirement.
 
 For a known ordered population, the checker transfers the tail's loans and keeps
-only the peers' loans in the list. See the [explicit-release caller](../examples/resources/explicit_list.vro).
+only the peers' loans in the list. See the [explicit-release caller](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/resources/explicit_list.vro).
 A whole move into another local can preserve an inventory of up to two known
 members. When order is lost, for example after an indexed update or opaque
 mutation, the checker can still separate the returned owner from its peers
@@ -2796,7 +2796,7 @@ and rejects equality before splitting. On success both mutable element borrows
 can be passed to the same helper. It doesn't move, copy or allocate an element.
 Use it for two run-time indices; an `if first != second` guard alone doesn't
 make two separate indexed borrows of the same slice legal. The
-[trip example](../examples/route-query/README.md#move-a-bike-between-stops)
+[trip example](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/route-query/README.md#move-a-bike-between-stops)
 uses the pair to move a bike between stations without exposing indices to the
 transfer helper.
 
@@ -3166,13 +3166,13 @@ Each hook acquires its actual typed receiver while other members and outside ret
 remain held. Hook-free wrappers do not acquire unrelated plain fields. Automatic
 cleanup uses actual post-hook fields and tags, including borrowing child hooks after
 an enclosing hook changes or swaps their values. The
-[writer batch](../examples/README.md#borrowed-writers-in-a-collection) demonstrates
+[writer batch](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/README.md#borrowed-writers-in-a-collection) demonstrates
 the underlying concrete-helper path. Cleanup supplies no public
 member mutation, index identity, or unconditional loan release.
 
 Collection members may own opaque payloads alongside known Exclusive
 descriptors. Their cleanup checks the owned payload's lineage separately from
-any known hooks. In the [explicit List caller](../examples/resources/explicit_list.vro),
+any known hooks. In the [explicit List caller](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/resources/explicit_list.vro),
 a generic helper drains `List[Lease[T]]` with `pop` and `release`, and early
 exits still destroy the actual remaining owners. Releasing a borrowed payload
 retains its backing loan in the pool. In the borrowed batch of the example,
@@ -3184,13 +3184,13 @@ keeps the known inventory through a local binding before the call. Larger
 or unresolved populations still use conservative effects.
 Shared member shells exposing Exclusive descriptors and general nested resource
 recovery remain restricted.
-The [owned-buffer lease collection](../examples/README.md#checked-out-buffers-in-a-collection)
+The [owned-buffer lease collection](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/README.md#checked-out-buffers-in-a-collection)
 uses borrow-free `Pool[Bytes]` referents.
-The [shared-view lease collection](../examples/README.md#leases-of-shared-buffer-views)
+The [shared-view lease collection](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/README.md#leases-of-shared-buffer-views)
 instead uses `Pool[ByteView]`. Both examples forward the collection before
 calling the pool module's generic `release_all`. Shared data may alias, and a
 retained view still prevents conflicting backing mutation. The
-[exclusive borrowed-buffer lease collection](../examples/README.md#leases-of-exclusive-borrowed-buffers)
+[exclusive borrowed-buffer lease collection](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/README.md#leases-of-exclusive-borrowed-buffers)
 uses `Pool[mut Bytes]`. It handles fallible appends, forwards the list as one opaque
 owner, and releases the leases before checking out from both pools again. Legacy
 fixtures separately exercise cleanup through each actual member's current metadata

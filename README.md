@@ -71,5 +71,6 @@ vero check examples/hello.vro
 vero run examples/hello.vro
 ```
 
-The program above prints `Vero`. For syntax highlighting, see the
+The program above prints `Vero`. Try the [runnable examples](examples/README.md)
+for more on parsing, ownership, and views. For syntax highlighting, see the
 [Tree-sitter grammar and Zed setup](editors/README.md).

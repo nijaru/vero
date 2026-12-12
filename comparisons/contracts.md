@@ -263,7 +263,7 @@ It stages scalar updates, copies only new keys, and reserves for all
 additional insertions before committing. Private staging keeps its
 indexes tied to the state it examined. Per-entry publication could
 leave counts or consume capacity for a rejected file.
-[V1 batch admission example](../examples/README.md#skip-a-rejected-log-file)
+[V1 batch admission example](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/README.md#skip-a-rejected-log-file)
 
 The Clean-Slate log aggregator tallies two files in scoped tasks, each
 with its own count map and report slot. It buffers level bytes in small

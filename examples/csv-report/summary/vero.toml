@@ -1,7 +1,0 @@
-name = "vero.examples.csv-report.summary"
-entry = "."
-tests = ["."]
-
-[dependencies]
-byte_map = "../../byte-map"
-csv = "../csv"

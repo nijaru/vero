@@ -1,5 +1,0 @@
-entry = "app"
-tests = ["tests"]
-
-[dependencies]
-schedule = "schedule"

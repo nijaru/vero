@@ -1,0 +1,10 @@
+fn first_name(full: Str) -> Str {
+    let (first, _) = full.split_once(" ") ?? return full
+    first
+}
+
+fn main() {
+    for name in ["Ada Lovelace", "Grace Hopper"] {
+        print(first_name(name))
+    }
+}

@@ -45,7 +45,7 @@ python3 -B comparisons/check_writer_progress.py
 | `recover FILE` | Read key `a`, end the view, recover the input owner, replace byte 2 with `n`, and reparse the `a=old\n` fixture. |
 | `pipeline CASE` | Read framed input from stdin and print a JSON object derived from observed state. |
 
-The [records guide](../examples/README.md#records-parser-and-queries) owns
+The [V1 records guide](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/README.md#records-parser-and-queries) owns
 the input grammar. The CLI adapter caps records at 1 MiB plus one sentinel
 byte and uses stderr for parse diagnostics. [Cases](cases.json) define
 bytes, exit status and JSON fields, including a closed stdout socket.

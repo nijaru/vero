@@ -1,8 +1,0 @@
-import std.io
-
-pub fn write_count(out: mut io.Stdout, level: ByteView, count: int) -> Result[void, IoError] {
-    out.write_all(level)?
-    out.write_all(b"\t")?
-    out.write_int(count)?
-    out.write_all(b"\n")
-}

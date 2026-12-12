@@ -1,4 +1,0 @@
-fn main() -> Result[i64, IoError] {
-    print_view(b"Hello, Vero!\n")?
-    Ok(0)
-}

@@ -61,8 +61,9 @@ They do not describe the current Clean-Slate compiler.
 | How does the compiler lower to native code? | [Native backend](backend.md) |
 | Which source, toolchain, and execution routes were verified? | [Conformance](conformance.md) |
 
-The [V1 ownership walkthrough](learn.md) and [example guide](../examples/README.md)
-are historical. To run current Vero, see [install and run](../README.md#install-and-run).
+The [V1 ownership walkthrough](learn.md) is historical. For current Vero,
+see [install and run](../README.md#install-and-run) and the
+[runnable examples](../examples/README.md).
 
 ## Implementation and qualification
 

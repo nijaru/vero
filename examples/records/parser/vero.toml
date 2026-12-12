@@ -1,3 +1,0 @@
-name = "vero.examples.records.parser"
-entry = "."
-tests = ["index"]

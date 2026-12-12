@@ -82,7 +82,7 @@ The result depends on the input borrow. Function inputs/results can also omit
 origin arguments on an ordinary record or alias while supplying required types:
 `Borrowed[T]` can replace `Borrowed[origin _, T]`. Calls such as `as_ref[i64]` likewise
 select a type without repeating inferred origins. The runnable
-[generic borrowed-record example](../examples/basics/generics.vro) shows both.
+[generic borrowed-record example](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/basics/generics.vro) shows both.
 If you write any origin argument, use the full declaration-ordered vector. Use named
 origins when multiple input relationships are possible; inference does not inspect
 the body to guess which one you intended. See [references and origins](language.md#references-and-function-origins)
@@ -152,7 +152,7 @@ The [historical V1 backlog](language.md#historical-v1-backlog) records earlier p
 
 ## Continue with a real program
 
-The [records walkthrough](../examples/README.md#index-access-and-ownership) retains
+The [records walkthrough](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/README.md#index-access-and-ownership) retains
 owned file input, lends key/value views, queries without retaining the search key,
 and recovers the input after views end. It extends these same rules rather than
 introducing a separate ownership convention.
