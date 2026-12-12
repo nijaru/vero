@@ -702,6 +702,36 @@ fn stdio_lsp_queries_and_live_utf16_diagnostics() {
 }
 
 #[test]
+fn removing_an_import_clears_the_unopened_dependency_report() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'editor'\nentry = 'src'\n",
+    );
+    let main = "import .helper.fetch\nfn main() { fetch() }\n";
+    let main_uri = uri(&write(root, "src/main.vro", main));
+    let helper_uri = uri(&write(
+        root,
+        "src/helper/lib.vro",
+        "pub fn fetch() { unknown() }\n",
+    ));
+    let mut client = Client::launch(root);
+    client.open(&main_uri, main);
+    assert_eq!(
+        client.diagnostics(&helper_uri)["diagnostics"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    client.change(&main_uri, 2, "fn main() {}\n");
+    assert_eq!(client.diagnostics(&main_uri)["version"], 2);
+    assert_eq!(client.diagnostics(&helper_uri)["diagnostics"], json!([]));
+}
+
+#[test]
 fn lsp_resolves_unsaved_cross_module_and_new_file_overlays() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();

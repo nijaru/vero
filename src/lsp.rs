@@ -183,7 +183,8 @@ struct Server {
     overlays: Overlay,
     analyses: BTreeMap<AnalysisKey, Analysis>,
     targets: BTreeMap<PathBuf, AnalysisKey>,
-    diagnostic_uris: BTreeSet<String>,
+    // Diagnostics can target an unopened dependency, shared by multiple roots.
+    published: BTreeMap<String, Vec<Value>>,
 }
 
 impl Server {
@@ -323,7 +324,7 @@ impl Server {
             "textDocument/didClose" => {
                 if let Some(doc) = self.documents.remove(&path) {
                     self.overlays.remove(&path);
-                    self.diagnostic_uris.remove(&doc.uri);
+                    self.published.remove(&doc.uri);
                     send(output, diagnostics(&doc.uri, None, &[]))?;
                 }
             }
@@ -363,7 +364,10 @@ impl Server {
             self.analyze(path);
         }
         let mut reports = BTreeMap::<_, Vec<Value>>::new();
-        for path in &recomputed {
+        // Reuse all still-live analyses when grouping reports. A stale
+        // producer must not leave a diagnostic behind, or clear another
+        // producer's error on the same file.
+        for path in &paths {
             let doc = &self.documents[path];
             reports.entry(doc.uri.clone()).or_default();
             let analysis = self.analysis(path);
@@ -375,34 +379,35 @@ impl Server {
                 }
             }
         }
-        let affected_uris: BTreeSet<String> = recomputed
-            .iter()
-            .map(|path| self.documents[path].uri.clone())
+        let previous = std::mem::replace(&mut self.published, reports);
+        let mut pending: BTreeSet<_> = previous
+            .keys()
+            .chain(self.published.keys())
+            .filter(|uri| previous.get(*uri) != self.published.get(*uri))
             .collect();
-        let mut active: BTreeSet<String> = self
-            .diagnostic_uris
-            .difference(&affected_uris)
-            .cloned()
-            .collect();
-        active.extend(reports.keys().cloned());
-        for stale_uri in self.diagnostic_uris.difference(&active) {
-            send(output, diagnostics(stale_uri, None, &[]))?;
-        }
-        self.diagnostic_uris = active;
+        pending.extend(recomputed.iter().map(|path| &self.documents[path].uri));
         if let Some(doc) = self.documents.get(changed)
-            && let Some(report) = reports.remove(&doc.uri)
+            && pending.remove(&doc.uri)
         {
-            send(output, diagnostics(&doc.uri, doc.version, &report))?;
+            send(
+                output,
+                diagnostics(&doc.uri, doc.version, &self.published[&doc.uri]),
+            )?;
         }
         let versions: BTreeMap<_, _> = self
             .documents
             .values()
             .map(|d| (&d.uri, d.version))
             .collect();
-        for (uri, report) in reports {
+        for uri in pending {
+            let report = self
+                .published
+                .get(uri)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
             send(
                 output,
-                diagnostics(&uri, versions.get(&uri).copied().flatten(), &report),
+                diagnostics(uri, versions.get(uri).copied().flatten(), report),
             )?;
         }
         Ok(())
