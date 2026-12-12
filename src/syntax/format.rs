@@ -311,6 +311,8 @@ impl<'a> Layout<'a> {
                     }
                 }
                 DeclKind::Test { result, body, .. } => {
+                    let title = self.tokens[&decl.span.start].next.unwrap();
+                    self.hint(title).join = true;
                     self.result_type(result);
                     self.block(body, true);
                 }
@@ -800,7 +802,6 @@ impl Printer<'_> {
                         | "fn"
                         | "pub"
                         | "extern"
-                        | "test"
                         | "portable"
                         | "const"
                         | "struct"

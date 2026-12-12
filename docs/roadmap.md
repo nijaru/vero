@@ -51,13 +51,18 @@ Keep these implementation gaps distinct from the historical checkpoints:
    slice. The scheduler probe exercises the corrected macOS process wait
    declaration. The stdio editor test checks removal of an unopened
    dependency's last diagnostic. These are focused results, not a proof.
-2. Implement independent storage requirements, dependent sums, component
-   results and effect-bearing callable signatures through inspection,
-   substitution and erasure. Qualify stable JSON cursors against refill.
+2. The checker infers `Storable` from retaining signatures, including
+   nested nominal fields and associated projections. Cross-module tests
+   run an affine `Text` append, inspect exported predicates and reject
+   borrowed storage and undeclared body-local requirements. Type aliases
+   still need checker support. Implement dependent sums, component results
+   and effect-bearing callable signatures through inspection, substitution
+   and erasure. Qualify stable JSON cursors against refill.
 3. Preserve enclosing control flow and cancellation across visits. Check
    outer owner transfers and cancellation before visit cleanup. Reject
    overlapping automatic conversions and competing method interpretations.
-4. Complete contextual names, operator and comparison witnesses, and
+4. Importing, binding and formatting contextual `read` and `test` now
+   run through the CLI. Complete operator and comparison witnesses and
    recoverable text, append and sort operations. Inject refusal before
    comparison, movement or publication. Compare stable sorts with stable
    sorts and verify the full output.

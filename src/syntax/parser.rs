@@ -794,7 +794,36 @@ impl<'a> Parser<'a> {
 
     fn intent(&mut self) -> Option<Intent> {
         let intent = match Self::word(self.token()) {
-            Some("read") => Intent::Read,
+            // In a binding or type slot, a bare `read` before a delimiter
+            // is the name itself. An intent must introduce another operand.
+            Some("read")
+                if self.tokens[self.pos + 1..]
+                    .iter()
+                    .find(|token| token.kind != Kind::Newline)
+                    .is_some_and(|token| {
+                        matches!(
+                            token.kind,
+                            Kind::Ident(_)
+                                | Kind::Literal(_)
+                                | Kind::Symbol("(" | "_")
+                                | Kind::Keyword(
+                                    "self"
+                                        | "Self"
+                                        | "mut"
+                                        | "take"
+                                        | "own"
+                                        | "once"
+                                        | "fn"
+                                        | "dyn"
+                                        | "some"
+                                        | "unsafe"
+                                        | "extern"
+                                )
+                        ) || Self::word(token).is_some_and(lexer::is_primitive)
+                    }) =>
+            {
+                Intent::Read
+            }
             Some("mut") => Intent::Mut,
             Some("take") => Intent::Take,
             _ => return None,
@@ -1285,10 +1314,6 @@ impl<'a> Parser<'a> {
                             }) => {
                                 self.bump();
                                 digits.clone()
-                            }
-                            Kind::Keyword("read") => {
-                                self.bump();
-                                "read".into()
                             }
                             _ => self.name()?,
                         };

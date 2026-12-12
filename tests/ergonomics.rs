@@ -44,6 +44,47 @@ fn failure(out: Output, diagnostic: &str) {
 }
 
 #[test]
+fn contextual_names_survive_imports_bindings_tests_and_formatting() {
+    let dir = fixture();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src/helper")).unwrap();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'names'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/helper/lib.vro"),
+        r#"
+pub struct Item { pub read: int, pub test: int }
+pub fn read(read item: Item) -> int { item.read }
+pub fn test(read: int, test: int) -> int { read + test }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"import .helper.{read, test, Item}
+fn sum() -> int {
+    let item = Item { read: 19, test: 23 }
+    let (read, test) = (read(item), item.test)
+    let n = test
+    assert(n == 23)
+    read + test
+}
+fn main() { assert(test(sum(), 1) == 43) }
+test "contextual names" { assert(sum() == 42) }
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["check"]));
+    success(vero(root, &["fmt"]));
+    success(vero(root, &["fmt", "--check"]));
+    success(vero(root, &["test"]));
+    success(vero(root, &["run"]));
+}
+
+#[test]
 fn from_variants_check_once_and_wrap_affine_errors() {
     let dir = fixture();
     let root = dir.path();
