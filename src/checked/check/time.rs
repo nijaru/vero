@@ -131,6 +131,24 @@ impl Checker<'_> {
     }
 }
 
+// These bundled Vero methods share their position with EachStream, but
+// their bodies only update ordinary fields. Resolve their standard API
+// identities once; neither a user type nor a method name implies a step.
+fn json_cursors(program: &CheckedProgram) -> BTreeSet<StructId> {
+    let json = crate::pkg::standard_module("json").expect("bundled std.json");
+    program
+        .modules
+        .iter()
+        .find(|m| m.path == json)
+        .into_iter()
+        .flat_map(|m| &m.exports)
+        .filter_map(|(name, decl)| match (name.as_str(), decl) {
+            ("Items" | "Members", Declaration::Struct(id)) => Some(*id),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Effects are computed on checked bodies, including deferred expressions and
 /// accessor activations. GPU admissions can wait directly or at lexical
 /// retirement; either route disqualifies a non-suspending Drop hook.
@@ -138,6 +156,7 @@ impl Checker<'_> {
 /// registered cleanup. Keep this fact separate from suspension: a stream
 /// can advance synchronously, and ordinary cleanup can suspend.
 pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<BTreeMap<ExprId, bool>> {
+    let cursors = json_cursors(program);
     let mut stream_calls = BTreeMap::new();
     let mut advances = vec![false; program.functions.len()];
     let mut streams = Vec::new();
@@ -159,7 +178,9 @@ pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<BTreeMap<Exp
             stream_calls.entry(site.id).or_insert(false);
             callers[callee.0].push((i, site));
         }
-        if !scan.advances.is_empty() {
+        let json_step = f.name == "next"
+            && matches!(&f.inherent_on, Some(Type::Struct(id, _)) if cursors.contains(id));
+        if json_step || !scan.advances.is_empty() {
             advances[i] = true;
             streams.push(i);
             for id in scan.advances {

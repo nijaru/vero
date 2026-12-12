@@ -23,8 +23,10 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   direct calls, range iteration through generic helpers, and inference through
   nested iteration bounds. Cleanup that can run after a stop rejects
   unresolved callbacks and trait calls. Immutable function pointers with
-  known targets use the target's checked effects. Custom cursor updates
-  outside the traversal protocol still need work.
+  known targets use the target's checked effects. [JSON cursor tests](../tests/json.rs)
+  cover explicit `next()` calls on both item and member cursors, including
+  calls through helpers. The checker cannot yet distinguish a custom
+  cursor advance from bookkeeping such as updating a cleanup counter.
 - **Keep ordinary programs easy to change.** Use parsers, collection operations
   and callbacks to test how much type information a caller has to repeat.
   [Callback tests](../tests/closures.rs) and [range tests](../tests/each.rs)

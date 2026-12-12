@@ -23,6 +23,74 @@ fn success(out: Output) -> Output {
 }
 
 #[test]
+fn json_pull_and_traversal_share_the_stop_boundary() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src/scan")).unwrap();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'resume'\nentry = 'src'\n",
+    )
+    .unwrap();
+    let library = r#"import std.json.{Items, Members}
+pub fn discard(mut cursor: Members) { let _ = cursor.next() }
+pub fn scan(mut cursor: Items, visit: (Str) -> Control) {
+    while let Some(item) = cursor.next() {
+        if let .Stop = visit(item.raw()) { return }
+    }
+}
+"#;
+    fs::write(root.join("src/scan/lib.vro"), library).unwrap();
+    let source = r#"import std.json.{JsonError, Members, parse}
+import .scan.{scan, discard}
+struct Items { count: int }
+impl Items { fn next(mut self) { self.count += 1 } }
+
+fn keys(mut cursor: Members, mut log: Items, visit: (Str) -> Control) {
+    defer { log.next() }
+    while let Some((key, value)) = cursor.next() {
+        if let .Stop = visit(key.raw()) { return }
+    }
+}
+fn main() -> ! JsonError {
+    let doc = parse("[0,[1,2],3]")?
+    var cursor = doc.root().items() ?? fail .Argument
+    scan(mut cursor, |text| if text == "[1,2]" { .Stop } else { .More })
+    let last = cursor.next() ?? fail .Argument
+    assert(last.raw() == "3")
+    let object = parse("{\"a\":[],\"b\":false}")?
+    var members = object.root().members() ?? fail .Argument
+    var log = Items { count: 0 }
+    keys(mut members, mut log, |key| .Stop)
+    let (key, value) = members.next() ?? fail .Argument
+    assert(key.string_view() == Some("b") and value.raw() == "false" and log.count == 1)
+}
+"#;
+    let main = root.join("src/main.vro");
+    fs::write(&main, source).unwrap();
+    success(vero(root, &["run", "--no-cache"]));
+    for (ty, call) in [
+        ("JsonItems", "let _ = cursor.next()"),
+        ("Members", "discard(mut cursor)"),
+    ] {
+        let bad = format!(
+            r#"import std.json.{{Items as JsonItems, Members}}
+import .scan.discard
+fn produce(mut cursor: {ty}, visit: (int) -> Control) {{
+    defer {{ {call} }}
+    if let .Stop = visit(1) {{ return }}
+}}"#
+        );
+        fs::write(&main, bad).unwrap();
+        let out = vero(root, &["check", "--no-cache", "--message-format", "json"]);
+        assert!(!out.status.success());
+        let diag: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diag["code"], "V1012", "{diag}");
+        assert_eq!(diag["primary"]["line"], 4, "{diag}");
+    }
+}
+
+#[test]
 fn quote_matches_json_string_spelling() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
