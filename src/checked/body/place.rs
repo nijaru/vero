@@ -1,6 +1,23 @@
 use super::*;
 use super::{call::argument_intent, closure::is_scoped_callable};
 
+impl CheckedExpr {
+    // A copy or move still records its source place for ownership analysis,
+    // but does not designate that storage for a subsequent write or loan.
+    pub(super) fn require_storage(&self) -> Result<()> {
+        if matches!(
+            self.acquisition,
+            Some(Acquisition::Copy | Acquisition::Move)
+        ) {
+            return Err(
+                Diagnostic::invalid("V1003", "a copied or moved value is not a place")
+                    .at(self.span),
+            );
+        }
+        Ok(())
+    }
+}
+
 impl Body<'_, '_> {
     pub(super) fn own(&self, mut expr: CheckedExpr) -> Result<CheckedExpr> {
         if matches!(expr.ty, Type::Dyn(_)) {
@@ -83,6 +100,7 @@ impl Body<'_, '_> {
     }
 
     pub(super) fn writable_expr(&self, expr: &CheckedExpr) -> Result<()> {
+        expr.require_storage()?;
         super::super::pool::reject_pool_view_write(expr)?;
         match &expr.kind {
             C::Place(place) => self.writable(place),
@@ -123,6 +141,7 @@ impl Body<'_, '_> {
             ));
         }
         let mut value = self.expr(source, Some(&contract.ty))?;
+        value.require_storage()?;
         let place = value
             .place()
             .filter(|p| p.root == LocalId(0) || self.receiver_projections.contains(&p.root))
@@ -175,6 +194,7 @@ impl Body<'_, '_> {
             return Err(unsupported(span, "accessor projections in defer"));
         }
         let receiver = &args[0].value;
+        receiver.require_storage()?;
         let Some(place) = receiver.place() else {
             return Err(unsupported(
                 receiver.span,

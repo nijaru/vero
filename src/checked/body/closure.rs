@@ -49,6 +49,7 @@ impl Body<'_, '_> {
                 self.check_project_move(value)?;
             }
             Acquisition::Mut => {
+                value.require_storage()?;
                 let place = value.place().ok_or_else(|| {
                     invalid(
                         value.span,

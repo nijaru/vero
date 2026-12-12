@@ -19,6 +19,9 @@ field access beyond the aggregate's declared visibility.
 An owning position acquires a fresh value, copies a proved `Copy` value,
 or moves an affine value. A generic type with no `Copy` bound is treated
 as affine. A read alone never transfers an owner.
+The result of `take x` is a value, not the place `x`. Neither
+`increment(mut (take x))` nor `(take x) = 2` is valid, even for an
+integer. Use `increment(mut x)` or `x = 2` to change the original.
 
 <a id="borrowing-at-call-sites-and-implicit-exclusive-reborrowing"></a>
 <a id="call-preparation-and-exclusive-reservations"></a>

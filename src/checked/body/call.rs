@@ -1264,6 +1264,9 @@ impl Body<'_, '_> {
             expected
         };
         let mut value = self.expr_with_access(source, hint, intent == ParamIntent::Mut)?;
+        if intent == ParamIntent::Mut {
+            value.require_storage()?;
+        }
         if intent == ParamIntent::Read && span_requested {
             Self::share_column(&mut value);
         }

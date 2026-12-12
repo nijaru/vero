@@ -239,6 +239,23 @@ fn affine_move_and_lazy_join_report_the_move_site() {
 }
 
 #[test]
+fn acquired_values_no_longer_designate_the_source_place() {
+    for (name, source) in [
+        (
+            "copy",
+            "fn touch(mut x: int) {}\nfn main() { var x = 0; touch(mut (take x)) }",
+        ),
+        (
+            "move",
+            "fn touch(mut x: Text) {}\nfn main() { var x = Text.from(\"a\"); touch(mut (take x)) }",
+        ),
+        ("assignment", "fn main() { var x = 0\n    (take x) = 2 }"),
+    ] {
+        reject(name, source, "V1003", "not a place", 2, None);
+    }
+}
+
+#[test]
 fn invalid_views_mutability_and_fallibility() {
     reject(
         "owning struct",

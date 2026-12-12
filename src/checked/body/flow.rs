@@ -66,6 +66,7 @@ impl Body<'_, '_> {
                 }
                 StmtKind::Assign { op, place, value } => {
                     let mut destination = self.expr_with_access(place, None, true)?;
+                    destination.require_storage()?;
                     super::super::pool::reject_pool_view_write(&destination)?;
                     if Self::column_acquisition(&destination).is_some() {
                         return Err(invalid(
