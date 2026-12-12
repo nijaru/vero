@@ -259,13 +259,26 @@ pub(super) fn carrier_paths(
     generics: &GenericParams,
     ty: &Type,
 ) -> Vec<Path> {
+    result_carriers(program, generics, ty)
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect()
+}
+
+// Exclusive descriptors returned together must be disjoint. This proof
+// comes from the result type, not a guess about a callee's split offset.
+pub(super) fn result_carriers(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+) -> Vec<(Path, bool)> {
     let nested = |ty: &Type, prefix: Path| {
-        carrier_paths(program, generics, ty)
+        result_carriers(program, generics, ty)
             .into_iter()
-            .map(move |path| {
+            .map(move |(path, exclusive)| {
                 let mut extended = prefix.clone();
                 extended.extend(path);
-                extended
+                (extended, exclusive)
             })
     };
     // A public source describes the whole result. Attach it to every
@@ -296,7 +309,7 @@ pub(super) fn carrier_paths(
             }
             paths
         }
-        Type::TaskHandle(result) => std::iter::once(vec![])
+        Type::TaskHandle(result) => std::iter::once((vec![], false))
             .chain(nested(result, vec![Part::TaskResult]))
             .collect(),
         Type::Option(elem) => nested(elem, payload_path(VariantId::Some)).collect(),
@@ -309,7 +322,8 @@ pub(super) fn carrier_paths(
             .flat_map(|(i, ty)| nested(ty, vec![Part::Field(i)]))
             .collect(),
         Type::Array { elem, .. } => nested(elem, vec![Part::Index(None)]).collect(),
-        ty if ty.may_carry_view(program, generics) => vec![vec![]],
+        Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _) => vec![(vec![], true)],
+        ty if ty.may_carry_view(program, generics) => vec![(vec![], false)],
         _ => vec![],
     }
 }

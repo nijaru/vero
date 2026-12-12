@@ -448,7 +448,7 @@ impl Builder<'_> {
             }
             Call(target, args) => {
                 self.cleanup.push(Vec::new());
-                let carriers = carrier_paths(self.program, self.env(), &expr.ty);
+                let carriers = loans::result_carriers(self.program, self.env(), &expr.ty);
                 let mut all = Vec::new();
                 let mut deps = Vec::new();
                 if let CallTarget::Callable {

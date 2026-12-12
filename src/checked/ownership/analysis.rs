@@ -1017,6 +1017,12 @@ impl Analyzer<'_> {
                     Slot::Expr(id) => id,
                     _ => ExprId(0),
                 };
+                let siblings = carriers
+                    .iter()
+                    .filter(|(_, exclusive)| *exclusive)
+                    .take(2)
+                    .count()
+                    == 2;
                 for transfer in sources {
                     let values = self.transfer_deps(
                         state,
@@ -1028,12 +1034,19 @@ impl Analyzer<'_> {
                         if value.role != DependencyRole::Provenance {
                             continue;
                         }
-                        for path in carriers {
+                        for (index, (path, exclusive)) in carriers.iter().enumerate() {
                             if !starts_with(path, &transfer.component) {
                                 continue;
                             }
                             let mut dependency = value.clone();
                             dependency.component.clone_from(path);
+                            if siblings
+                                && *exclusive
+                                && let Some(loan) = &mut dependency.loan
+                            {
+                                loan.parents.insert(loan.id);
+                                loan.id = LoanId::Split(operation, index);
+                            }
                             deps.insert(dependency);
                         }
                     }
@@ -1064,7 +1077,7 @@ impl Analyzer<'_> {
                             })
                         {
                             loan.parents.insert(loan.id);
-                            loan.id = LoanId::Split(*id, side);
+                            loan.id = LoanId::Split(*id, usize::from(side));
                             let (rel_start, rel_len) = if side {
                                 (*at, None)
                             } else {
@@ -1970,11 +1983,24 @@ fn split_siblings(authority: &BTreeSet<LoanId>, active: &Loan) -> bool {
         let LoanId::Split(site, side) = *id else {
             return false;
         };
-        let other = LoanId::Split(site, !side);
-        !authority.contains(&other)
-            && (active.id == other || active.parents.contains(&other))
-            && active.id != *id
-            && !active.parents.contains(id)
+        // A join or a repeated call site can carry more than one child.
+        // Only two unambiguous, distinct authorities prove disjointness.
+        let same_site = |loan: &LoanId| matches!(*loan, LoanId::Split(s, _) if s == site);
+        if authority
+            .iter()
+            .any(|candidate| candidate != id && same_site(candidate))
+        {
+            return false;
+        }
+        let mut active_sides = std::iter::once(&active.id)
+            .chain(&active.parents)
+            .filter_map(|candidate| match *candidate {
+                LoanId::Split(s, i) if s == site => Some(i),
+                _ => None,
+            });
+        active_sides
+            .next()
+            .is_some_and(|other| other != side && active_sides.all(|i| i == other))
     })
 }
 

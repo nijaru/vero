@@ -60,7 +60,7 @@ enum LoanId {
     IndexBase(ExprId),
     Update(ExprId),
     Parameter(usize),
-    Split(ExprId, bool),
+    Split(ExprId, usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -205,7 +205,7 @@ enum Event {
     CallResult {
         out: Slot,
         sources: Vec<Transfer>,
-        carriers: Vec<Path>,
+        carriers: Vec<(Path, bool)>,
     },
     ReadIndex {
         source: Slot,

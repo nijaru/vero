@@ -184,6 +184,20 @@ fn main() {
     ok(vero(root, &["build", "-o", "app"]));
     ok(Command::new(root.join("app")).output().unwrap());
 
+    // Opaque split results have separate authorities, not known offsets.
+    // A reborrow of a sibling is fine; the same child or parent is not.
+    fs::write(&path, main.replace("right[0]", "right.slice(0..)[0]")).unwrap();
+    ok(vero(root, &["check"]));
+    for rhs in ["left[0]", "items[1]"] {
+        fs::write(&path, main.replace("right[0]", rhs)).unwrap();
+        let out = vero(root, &["check", "--message-format", "json"]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && err.contains("V1004") && err.contains("\"line\":11"),
+            "{rhs}: {err}"
+        );
+    }
+
     fs::write(&path, main.replace("record.items.span()", "record.secret")).unwrap();
     let private = vero(root, &["check"]);
     assert!(
