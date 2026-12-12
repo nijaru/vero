@@ -119,7 +119,7 @@ impl Checker<'_> {
         let b = self.checked.builtins;
         if name == "Error"
             && [b.write_trait, b.progress_write_trait, b.text_sink_trait].contains(&id)
-            && ty.may_carry_view(&self.checked, &env.generics)
+            && !ty.is_storable(&self.checked, &env.generics)
         {
             return Err(invalid(
                 span,

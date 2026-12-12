@@ -145,7 +145,7 @@ impl Checker<'_> {
             self.dyn_type(bounds, env, elem.span)?
         } else {
             let ty = self.ty_in(elem, env)?;
-            self.check_region_item("Box", &ty, env, elem.span)?;
+            self.require_storage("Box", &ty, env, elem.span)?;
             ty
         };
         Ok(Type::Box(Box::new(elem)))
@@ -259,6 +259,7 @@ impl Checker<'_> {
                 b.copy_trait,
                 b.send_trait,
                 b.share_trait,
+                b.storable_trait,
                 b.transfer_trait,
                 b.zeroable_trait,
             ]

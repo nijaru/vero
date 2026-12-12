@@ -305,7 +305,7 @@ impl Checker<'_> {
     ) -> Result<()> {
         if [key, value]
             .iter()
-            .any(|ty| ty.may_carry_view(&self.checked, generics))
+            .any(|ty| !ty.is_storable(&self.checked, generics))
         {
             return Err(Diagnostic::invalid(
                 "V1006",

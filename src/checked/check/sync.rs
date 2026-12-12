@@ -214,7 +214,7 @@ impl Checker<'_> {
         &self,
         kind: SyncKind,
         elem: &Type,
-        env: &TypeEnv,
+        env: &mut TypeEnv,
         span: Span,
     ) -> Result<()> {
         if kind == SyncKind::Atomic {
@@ -223,7 +223,7 @@ impl Checker<'_> {
             }
             Ok(())
         } else {
-            self.check_region_item(kind.name(), elem, env, span)
+            self.require_storage(kind.name(), elem, env, span)
         }
     }
 

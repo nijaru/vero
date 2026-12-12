@@ -78,7 +78,7 @@ pub(super) fn check(
             self_ty,
             impl_trait,
             allow_some: false,
-            infer_simd_constraints: false,
+            infer_signature_constraints: false,
         },
         ret: ret.clone(),
         defining_opaque: match ret {
@@ -288,7 +288,7 @@ impl Body<'_, '_> {
                 ));
             }
         }
-        if !opaque.dependent && hidden.is_view_in(self.program(), &self.env.generics) {
+        if !opaque.dependent && hidden.may_carry_view(self.program(), &self.env.generics) {
             return Err(invalid(
                 span,
                 "opaque view result requires a `from` dependency",

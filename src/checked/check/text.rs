@@ -45,7 +45,7 @@ impl Checker<'_> {
                 "TextSink",
                 vec![CheckedAssocType {
                     name: "Error".into(),
-                    bounds: vec![],
+                    bounds: vec![trait_ref(self.checked.builtins.storable_trait)],
                     span,
                 }],
                 "write_str",

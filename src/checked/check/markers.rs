@@ -17,7 +17,15 @@ impl Checker<'_> {
             });
             id
         };
-        let transfer = marker("Transfer", vec![]);
+        let storable = marker("Storable", vec![]);
+        self.checked.builtins.storable_trait = storable;
+        let transfer = marker(
+            "Transfer",
+            vec![TraitRef {
+                trait_id: storable,
+                args: vec![],
+            }],
+        );
         self.checked.builtins.transfer_trait = transfer;
         self.checked.builtins.zeroable_trait = marker(
             "Zeroable",

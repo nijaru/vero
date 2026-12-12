@@ -44,6 +44,28 @@ impl Checker<'_> {
         Ok(())
     }
 
+    // All fields and payloads are now known. Walk substituted storage, not
+    // type arguments, so forward references work and phantom types stay free.
+    pub(super) fn infer_nominal_storage(&mut self) -> Result<()> {
+        for index in 0..self.checked.structs.len() {
+            let item = &self.checked.structs[index];
+            let ty = Type::Struct(StructId(index), item.generics.arguments());
+            let mut env = TypeEnv::from_generics(item.generics.clone(), None);
+            env.infer_signature_constraints = true;
+            self.require_view_storage(&ty, &mut env, item.span)?;
+            self.checked.structs[index].generics = env.generics;
+        }
+        for index in 0..self.checked.enums.len() {
+            let item = &self.checked.enums[index];
+            let ty = Type::Enum(EnumId(index), item.generics.arguments());
+            let mut env = TypeEnv::from_generics(item.generics.clone(), None);
+            env.infer_signature_constraints = true;
+            self.require_view_storage(&ty, &mut env, item.span)?;
+            self.checked.enums[index].generics = env.generics;
+        }
+        Ok(())
+    }
+
     pub(super) fn validate_nominal_layouts(&self) -> Result<()> {
         let program = &self.checked;
         for s in &program.structs {

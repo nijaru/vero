@@ -8,6 +8,41 @@ impl Checker<'_> {
         ])
     }
 
+    // Only a signature may add assumptions. Decompose transparent products
+    // and sums so e.g. List[Option[T]] exports T: Storable, not a bound
+    // that the generic body cannot use when it extracts the payload.
+    pub(super) fn require_storage(
+        &self,
+        name: &str,
+        elem: &Type,
+        env: &mut TypeEnv,
+        span: Span,
+    ) -> Result<()> {
+        if env.infer_signature_constraints {
+            let mut pending = vec![elem.clone()];
+            while let Some(ty) = pending.pop() {
+                match ty.normalize(&self.checked, &env.generics) {
+                    ty @ (Type::Param(_) | Type::AssocProj { .. }) if ty.has_generic() => {
+                        if !ty.is_storable(&self.checked, &env.generics) {
+                            env.generics.predicates.push((
+                                ty,
+                                vec![TraitRef {
+                                    trait_id: self.checked.builtins.storable_trait,
+                                    args: vec![],
+                                }],
+                            ));
+                        }
+                    }
+                    Type::Array { elem, .. } | Type::Option(elem) => pending.push(*elem),
+                    Type::Tuple(items) => pending.extend(items),
+                    Type::Result { ok, err } => pending.extend([*ok, *err]),
+                    _ => {}
+                }
+            }
+        }
+        self.check_region_item(name, elem, env, span)
+    }
+
     pub(super) fn check_region_item(
         &self,
         name: &str,
@@ -15,7 +50,7 @@ impl Checker<'_> {
         env: &TypeEnv,
         span: Span,
     ) -> Result<()> {
-        if elem.may_carry_view(&self.checked, &env.generics) {
+        if !elem.is_storable(&self.checked, &env.generics) {
             return Err(Diagnostic::invalid(
                 "V1006",
                 format!("{name} cannot store a dependent view or a type that may carry one"),

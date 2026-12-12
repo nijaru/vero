@@ -462,6 +462,14 @@ impl Checker<'_> {
             ..Builtins::default()
         };
         self.register_transfer_markers();
+        for id in [write_trait, progress_write_trait] {
+            self.checked.traits[id.0].assoc_types[0]
+                .bounds
+                .push(TraitRef {
+                    trait_id: self.checked.builtins.storable_trait,
+                    args: vec![],
+                });
+        }
         self.register_compute();
         self.register_simd_traits();
         self.register_gpu();

@@ -54,7 +54,7 @@ fn generic_owned_array_field_is_not_a_span() {
     f.source(
         r#"
 struct Slots[T] { items: Array[T?, 1] }
-fn put[T](take src: Slots[T], take item: T) -> Slots[T] from src, item {
+fn put[T](take src: Slots[T], take item: T) -> Slots[T] {
     var dst = take src
     dst.items[0] = Some(take item)
     take dst

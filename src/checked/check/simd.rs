@@ -75,7 +75,7 @@ impl Checker<'_> {
         self.require_simd_bound(width, b.simd_width_trait, env, span)
     }
 
-    pub(super) fn require_nominal_simd_bounds(
+    pub(super) fn require_nominal_bounds(
         &self,
         declaration: &GenericParams,
         args: &[Type],
@@ -85,7 +85,9 @@ impl Checker<'_> {
         let b = self.checked.builtins;
         for (ty, bounds) in &declaration.predicates {
             for bound in bounds {
-                if [b.simd_lane_trait, b.simd_width_trait].contains(&bound.trait_id) {
+                if bound.trait_id == b.storable_trait {
+                    self.require_storage("a retaining type", &ty.substitute(args), env, span)?;
+                } else if [b.simd_lane_trait, b.simd_width_trait].contains(&bound.trait_id) {
                     self.require_simd_bound(&ty.substitute(args), bound.trait_id, env, span)?;
                 }
             }
@@ -108,7 +110,7 @@ impl Checker<'_> {
         if ty.implements_trait(&self.checked, &env.generics, &bound) {
             return Ok(());
         }
-        if env.infer_simd_constraints && ty.has_generic() {
+        if env.infer_signature_constraints && ty.has_generic() {
             env.generics.predicates.push((ty, vec![bound]));
             return Ok(());
         }

@@ -55,7 +55,7 @@ pub(super) struct TypeEnv {
     pub self_ty: Option<Type>,
     pub impl_trait: Option<(TraitId, Vec<(String, Type)>)>,
     pub allow_some: bool,
-    pub infer_simd_constraints: bool,
+    pub infer_signature_constraints: bool,
 }
 
 impl TypeEnv {
@@ -65,7 +65,7 @@ impl TypeEnv {
             self_ty,
             impl_trait: None,
             allow_some: false,
-            infer_simd_constraints: false,
+            infer_signature_constraints: false,
         }
     }
 }
@@ -335,6 +335,85 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     // Check for cyclic supertraits.
     checker.validate_trait_cycles()?;
 
+    // Resolve struct fields and enum variants (within their own generic scopes).
+    for (&id, &entry) in &declarations {
+        match (&hir.declaration(id).kind, entry) {
+            (
+                DeclKind::Struct {
+                    fields, regions, ..
+                },
+                Declaration::Struct(index),
+            ) => {
+                let mut env =
+                    TypeEnv::from_generics(checker.checked.structs[index.0].generics.clone(), None);
+                env.infer_signature_constraints = true;
+                let fields = checker.fields_in(fields, &mut env)?;
+                let item = &mut checker.checked.structs[index.0];
+                item.generics = env.generics;
+                item.regions = regions::declarations(regions, &fields)?;
+                item.fields = fields;
+            }
+            (DeclKind::Enum { variants, .. }, Declaration::Enum(index)) => {
+                let mut env =
+                    TypeEnv::from_generics(checker.checked.enums[index.0].generics.clone(), None);
+                env.infer_signature_constraints = true;
+                let mut names = BTreeSet::new();
+                checker.checked.enums[index.0].variants = variants
+                    .iter()
+                    .enumerate()
+                    .map(|(ordinal, variant)| {
+                        if !names.insert(&variant.name) {
+                            return Err(invalid(variant.span, "duplicate enum variant"));
+                        }
+                        let payload = match &variant.payload {
+                            ast::VariantPayload::Unit => VariantPayload::Unit,
+                            ast::VariantPayload::Tuple(types) => VariantPayload::Tuple(
+                                types
+                                    .iter()
+                                    .map(|ty| checker.ty_in(ty, &mut env))
+                                    .collect::<Result<_>>()?,
+                            ),
+                            ast::VariantPayload::Record(fields) => {
+                                let enum_is_pub = checker.checked.enums[index.0].is_pub;
+                                let mut checked = checker.fields_in(fields, &mut env)?;
+                                for field in &mut checked {
+                                    field.is_pub = enum_is_pub;
+                                }
+                                VariantPayload::Record(checked)
+                            }
+                        };
+                        if let Some(attribute) = variant.from {
+                            if !matches!(&payload, VariantPayload::Tuple(types) if types.len() == 1)
+                            {
+                                return Err(invalid(
+                                    variant.span,
+                                    "@from requires a single-payload tuple variant",
+                                ));
+                            }
+                            checker
+                                .checked
+                                .source_index
+                                .from_variants
+                                .insert((index, ordinal), variant.span);
+                            checker.note_from_variant(attribute, index, ordinal);
+                        }
+                        Ok(CheckedVariant {
+                            name: variant.name.clone(),
+                            from: variant.from.is_some(),
+                            payload,
+                        })
+                    })
+                    .collect::<Result<_>>()?;
+                checker.checked.enums[index.0].generics = env.generics;
+            }
+            _ => {}
+        }
+    }
+
+    // Pass 3: Validate nominal layouts & views, evaluate constants.
+    checker.validate_nominal_layouts()?;
+    checker.infer_nominal_storage()?;
+
     // Now resolve trait method signatures (with all traits' supertraits and assoc types populated).
     for &(trait_id, decl_id) in &trait_decls {
         let decl = hir.declaration(decl_id);
@@ -428,83 +507,6 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         }
     }
 
-    // Pass 2c: Resolve struct fields and enum variants (within their own generic scopes).
-    for (&id, &entry) in &declarations {
-        match (&hir.declaration(id).kind, entry) {
-            (
-                DeclKind::Struct {
-                    fields, regions, ..
-                },
-                Declaration::Struct(index),
-            ) => {
-                let mut env =
-                    TypeEnv::from_generics(checker.checked.structs[index.0].generics.clone(), None);
-                env.infer_simd_constraints = true;
-                let fields = checker.fields_in(fields, &mut env)?;
-                let item = &mut checker.checked.structs[index.0];
-                item.generics = env.generics;
-                item.regions = regions::declarations(regions, &fields)?;
-                item.fields = fields;
-            }
-            (DeclKind::Enum { variants, .. }, Declaration::Enum(index)) => {
-                let mut env =
-                    TypeEnv::from_generics(checker.checked.enums[index.0].generics.clone(), None);
-                env.infer_simd_constraints = true;
-                let mut names = BTreeSet::new();
-                checker.checked.enums[index.0].variants = variants
-                    .iter()
-                    .enumerate()
-                    .map(|(ordinal, variant)| {
-                        if !names.insert(&variant.name) {
-                            return Err(invalid(variant.span, "duplicate enum variant"));
-                        }
-                        let payload = match &variant.payload {
-                            ast::VariantPayload::Unit => VariantPayload::Unit,
-                            ast::VariantPayload::Tuple(types) => VariantPayload::Tuple(
-                                types
-                                    .iter()
-                                    .map(|ty| checker.ty_in(ty, &mut env))
-                                    .collect::<Result<_>>()?,
-                            ),
-                            ast::VariantPayload::Record(fields) => {
-                                let enum_is_pub = checker.checked.enums[index.0].is_pub;
-                                let mut checked = checker.fields_in(fields, &mut env)?;
-                                for field in &mut checked {
-                                    field.is_pub = enum_is_pub;
-                                }
-                                VariantPayload::Record(checked)
-                            }
-                        };
-                        if let Some(attribute) = variant.from {
-                            if !matches!(&payload, VariantPayload::Tuple(types) if types.len() == 1)
-                            {
-                                return Err(invalid(
-                                    variant.span,
-                                    "@from requires a single-payload tuple variant",
-                                ));
-                            }
-                            checker
-                                .checked
-                                .source_index
-                                .from_variants
-                                .insert((index, ordinal), variant.span);
-                            checker.note_from_variant(attribute, index, ordinal);
-                        }
-                        Ok(CheckedVariant {
-                            name: variant.name.clone(),
-                            from: variant.from.is_some(),
-                            payload,
-                        })
-                    })
-                    .collect::<Result<_>>()?;
-                checker.checked.enums[index.0].generics = env.generics;
-            }
-            _ => {}
-        }
-    }
-
-    // Pass 3: Validate nominal layouts & views, evaluate constants.
-    checker.validate_nominal_layouts()?;
     for (signature, span) in checker.pending_c_signatures.take().unwrap() {
         ffi::validate_signature(&checker.checked, &signature, span)?;
     }
@@ -524,7 +526,9 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     for (generics, target, predicates, members, span) in raw_inherent_impls {
         let impl_generics = checker.resolve_generics(generics, predicates, None, span)?;
         let mut env = TypeEnv::from_generics(impl_generics.clone(), None);
+        env.infer_signature_constraints = true;
         let ty = checker.ty_in(target, &mut env)?;
+        let impl_generics = env.generics;
         let owner = match &ty {
             Type::Struct(id, _) => checker.checked.structs[id.0].span,
             Type::Enum(id, _) if !checker.checked.enums[id.0].is_builtin => {
@@ -594,8 +598,11 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     for (generics, trait_ty, target, predicates, members, span) in raw_trait_impls {
         let impl_generics = checker.resolve_generics(generics, predicates, None, span)?;
         let mut env = TypeEnv::from_generics(impl_generics.clone(), None);
+        env.infer_signature_constraints = true;
         let trait_ref = checker.resolve_trait_ref(trait_ty, &mut env)?;
         let target_ty = checker.ty_in(target, &mut env)?;
+        env.infer_signature_constraints = false;
+        let impl_generics = env.generics.clone();
         let trait_id = trait_ref.trait_id;
         let b = checker.checked.builtins;
         if trait_id == b.simd_lane_trait {
@@ -611,7 +618,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             ));
         }
 
-        if [b.transfer_trait, b.zeroable_trait].contains(&trait_id) {
+        if [b.storable_trait, b.transfer_trait, b.zeroable_trait].contains(&trait_id) {
             return Err(invalid(
                 span,
                 format!(

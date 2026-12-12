@@ -64,11 +64,14 @@ fn physics() {
     assert(particles.x[0] == 7.0)
 }
 
+struct Generic[T] { field: T }
+fn count[T](t: Table[Generic[T]]) -> int { t.len() }
 struct Tagged[T] { value: int }
 fn increment[T](mut rows: MutTableSpan[Tagged[T]]) {
     rows.value[0] += 1
 }
 fn generic_row() {
+    assert(count(Table[Generic[Text]].new()) == 0)
     var t: Table[Tagged[f32]] = Table.new()
     t.push(Tagged[f32] { value: 41 })
     var rows = t.span_mut()
@@ -149,7 +152,7 @@ fn checker_rejects_invalid_table_rows_and_incompatible_loans() {
         ("view struct View { x: Span[int] }\nfn nope(t: TableSpan[View]) {}".into(), "cannot carry dependent views"),
         ("fn main() { let t = Table[int].new() }".into(), "must be a nominal struct"),
         ("fn nope[T](t: Table[T]) {}".into(), "must be a nominal struct"),
-        ("struct Generic[T] { field: T }\nfn nope[T](t: Table[Generic[T]]) {}".into(), "cannot carry dependent views"),
+        ("struct Generic[T] { field: T }\nfn nope[T]() { let _ = Table[Generic[T]].new() }".into(), "cannot store a dependent view"),
         ("fn bad() { let x = Table[Particle].new().span().x; assert(x.len() == 0) }".into(), "temporary"),
     ] {
         fs::write(root.join("main.vro"), format!("{preamble}{source}\n")).unwrap();

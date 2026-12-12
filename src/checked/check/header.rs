@@ -601,7 +601,7 @@ impl Checker<'_> {
 
         let mut names = BTreeMap::new();
         env.allow_some = expected_trait.is_none();
-        env.infer_simd_constraints = expected_trait.is_none();
+        env.infer_signature_constraints = expected_trait.is_none();
         let mut params = Vec::with_capacity(f.parameters.len());
         for (index, p) in f.parameters.iter().enumerate() {
             if names.insert(p.name.as_str(), index).is_some() {
@@ -754,7 +754,7 @@ impl Checker<'_> {
             self.result_in(f.result.as_ref(), env)?
         };
 
-        env.infer_simd_constraints = false;
+        env.infer_signature_constraints = false;
         let carries = ret.may_carry_view(&self.checked, &env.generics)
             || err
                 .as_ref()

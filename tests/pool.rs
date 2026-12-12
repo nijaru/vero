@@ -330,8 +330,8 @@ fn rejects_pool_loan_storage_and_visibility_violations() {
         "Pool cannot store a dependent view",
     );
     reject(
-        "fn bad[T](p: Pool[T]) {}",
-        "fn bad",
+        "fn bad[T]() {\n let p = Pool[T].new()\n}",
+        "let p",
         "Pool cannot store a dependent view",
     );
 

@@ -10,7 +10,7 @@ const MINI_MAP: &str = r#"pub struct MiniMap[K, V] {
 }
 
 impl[K: Equal, V] MiniMap[K, V] {
-    pub fn new(take keys: Array[K, 2], take values: Array[V, 2]) -> Self from keys, values {
+    pub fn new(take keys: Array[K, 2], take values: Array[V, 2]) -> Self {
         MiniMap { keys: take keys, values: take values }
     }
 
@@ -43,7 +43,7 @@ pub struct Tally[K] {
 fn append(mut v: int, digit: int) { v = v * 10 + digit }
 
 impl[K: Equal] Tally[K] {
-    pub fn new(take keys: Array[K, 2], direct: bool) -> Self from keys {
+    pub fn new(take keys: Array[K, 2], direct: bool) -> Self {
         Tally { inner: MiniMap[K, int].new(take keys, [0, 1]), fallback: 9, direct: direct }
     }
 
@@ -258,7 +258,7 @@ fn gate_two_nested_generic_accessors_through_the_cli() {
         .unwrap();
     assert_eq!(
         entry["signature"],
-        "pub accessor Tally.entry[K: Equal](mut self, key: K) -> mut int"
+        "pub accessor Tally.entry[K: Equal](mut self, key: K) -> mut int where K: Storable"
     );
     assert_eq!(
         entry["receiver"],

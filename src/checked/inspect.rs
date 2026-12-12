@@ -686,7 +686,7 @@ fn declaration(
                 "params": function.params.iter().map(param_json).collect::<Vec<_>>(),
                 "receiver": receiver_json,
                 "return_type": display_with(g, &function.return_ty), "result_header_error": err,
-                "return_markers": {"transfer": facts.transfer, "zeroable": facts.zeroable},
+                "return_markers": {"storable": function.call_type().is_storable(program, g), "transfer": facts.transfer, "zeroable": facts.zeroable},
                 "from": from, "from_params": function.from_sources.iter().map(|s| s.param).collect::<Vec<_>>(), "from_sources": function.from_sources.iter().map(|s| json!({"param": s.param, "inherited": s.inherited, "selector": s.selector, "text": s.display(&function.params)})).collect::<Vec<_>>(), "may_suspend": function.may_suspend,
                 "inherent_on": function.inherent_on.as_ref().map(|ty| display_with(g, ty))
             });
@@ -727,6 +727,8 @@ fn declaration(
             json!({"kind": "struct", "name": name, "public": item.is_pub || api,
                 "signature": format!("{}{}{view}struct {name}{gen_str}", if item.repr_c { "@repr(C) " } else { "" }, prefix(item.is_pub)),
                 "repr_c": item.repr_c,
+                "predicates": format_predicates(&names, &item.generics),
+                "storable": ty.is_storable(program, &item.generics),
                 "view": item.is_view, "copy": item.is_copy, "debug": item.is_debug,
                 "clone": item.is_clone, "equal": item.is_equal, "hash": item.is_hash, "order": item.is_order,
                 "send": ty.implements_trait(program, &item.generics, &TraitRef { trait_id: program.builtins.send_trait, args: vec![] }),
@@ -771,6 +773,8 @@ fn declaration(
                 .collect();
             json!({"kind": "enum", "name": name, "public": item.is_pub || api,
                 "signature": format!("{}enum {name}{gen_str}", prefix(item.is_pub)),
+                "predicates": format_predicates(&names, g),
+                "storable": ty.is_storable(program, g),
                 "copy": item.is_copy, "debug": item.is_debug, "variants": cases,
                 "clone": item.is_clone, "equal": item.is_equal, "hash": item.is_hash, "order": item.is_order,
                 "send": ty.implements_trait(program, g, &TraitRef { trait_id: program.builtins.send_trait, args: vec![] }),
@@ -980,6 +984,7 @@ pub(crate) fn operation(
     };
     json!({
         "schema_version": 1, "type": ty, "origins": expr.origins, "from": origins,
+        "storable": expr.ty.is_storable(program, generics),
         "transfer": facts.transfer, "zeroable": facts.zeroable,
         "span": {"file": source.path, "line": line, "col": col, "byte_start": expr.span.start, "byte_end": expr.span.end},
         "acquisition": expr.acquisition, "call": call, "arguments": expr.arguments, "type_arguments": type_arguments, "loans": expr.loans, "captures": expr.captures

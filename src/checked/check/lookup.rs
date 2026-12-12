@@ -23,6 +23,7 @@ impl Checker<'_> {
             ["simd", "Mask"] => Some(Declaration::Mask),
             ["simd", "SimdLane"] => Some(Declaration::Trait(b.simd_lane_trait)),
             ["Send" | "Share"] => self.resolve_sync(parts[0]),
+            ["Storable"] => Some(Declaration::Trait(b.storable_trait)),
             ["Transfer"] => Some(Declaration::Trait(b.transfer_trait)),
             ["Zeroable"] => Some(Declaration::Trait(b.zeroable_trait)),
             ["math", name] => b
@@ -96,6 +97,7 @@ impl Checker<'_> {
             "ArenaVal" => Some(Declaration::ArenaVal),
             "Hasher" => None,
             "Send" | "Share" => self.resolve_sync(name),
+            "Storable" => Some(Declaration::Trait(b.storable_trait)),
             "Transfer" => Some(Declaration::Trait(b.transfer_trait)),
             "Zeroable" => Some(Declaration::Trait(b.zeroable_trait)),
             _ => self

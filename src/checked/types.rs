@@ -256,6 +256,14 @@ pub struct GenericParams {
 }
 
 impl GenericParams {
+    pub(super) fn arguments(&self) -> Vec<Type> {
+        self.params
+            .iter()
+            .enumerate()
+            .map(|(i, p)| p.argument(i))
+            .collect()
+    }
+
     pub(super) fn assume_trait(&mut self, ty: &Type, witness: &TraitRef) {
         if let Type::Param(index) = ty {
             self.params[*index].bounds.push(witness.clone());
@@ -798,38 +806,37 @@ impl Type {
             | Self::Sync(SyncKind::MutexGuard, _)
             | Self::Pool(PoolKind::PoolView, _) => true,
             Self::Table(kind, _) => kind != TableKind::Owned,
-            Self::AssocProj {
-                trait_ref, assoc, ..
-            } if assoc == "Error"
-                && [
-                    program.builtins.write_trait,
-                    program.builtins.progress_write_trait,
-                    program.builtins.text_sink_trait,
-                ]
-                .contains(&trait_ref.trait_id) =>
-            {
-                false
-            }
             ty @ (Self::Param(_) | Self::AssocProj { .. }) => {
                 abstract_leaf
-                    && !ty.implements_trait(
-                        program,
-                        env,
-                        &TraitRef {
-                            trait_id: program.builtins.simd_lane_trait,
-                            args: vec![],
-                        },
-                    )
-                    && !super::transfer::facts(program, env, &ty).transfer
+                    && !collect_bound_traits(program, env, &ty).iter().any(|bound| {
+                        bound.trait_id == program.builtins.storable_trait
+                            || bound.trait_id == program.builtins.simd_lane_trait
+                    })
             }
             Self::Opaque(id, _) => program.opaques[id.0].dependent,
-            Self::Struct(id, args) => program.structs[id.0].is_view || args.iter().any(carries),
-            Self::Enum(_, args) => args.iter().any(carries),
+            // Independent nominal declarations impose storage requirements on
+            // actual fields, not on phantom type arguments.
+            Self::Struct(id, _) => program.structs[id.0].is_view,
+            Self::Enum(..) => false,
             Self::Array { elem, .. } | Self::Option(elem) => carries(&elem),
             Self::Tuple(types) => types.iter().any(carries),
             Self::Result { ok, err } => carries(&ok) || carries(&err),
             Self::Closure(shape) => shape.fields.iter().any(|(_, ty)| carries(ty)),
             _ => false,
+        }
+    }
+
+    pub(super) fn is_storable(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
+        let independent = |ty: &Self| ty.is_storable(program, env);
+        match self.normalize(program, env) {
+            Self::Callable(sig) => sig.owned,
+            Self::Closure(shape) => shape.fields.iter().all(|(mode, ty)| {
+                matches!(mode, Acquisition::Copy | Acquisition::Move) && independent(ty)
+            }),
+            Self::Array { elem, .. } | Self::Option(elem) => independent(&elem),
+            Self::Tuple(items) => items.iter().all(independent),
+            Self::Result { ok, err } => independent(&ok) && independent(&err),
+            ty => !ty.may_carry_view(program, env),
         }
     }
 
@@ -1227,6 +1234,9 @@ fn implements_trait_depth(
     let ty = ty.normalize(program, env);
     let target = target.normalize(program, env);
 
+    if target.args.is_empty() && target.trait_id == program.builtins.storable_trait {
+        return ty.is_storable(program, env);
+    }
     if target.args.is_empty() && target.trait_id == program.builtins.simd_width_trait {
         return match ty.as_const_integer() {
             Some(n) => (1..=64).contains(&n),

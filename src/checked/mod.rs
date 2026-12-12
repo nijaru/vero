@@ -104,6 +104,7 @@ pub struct Builtins {
     pub write_all_progress: FnId,
     pub send_trait: TraitId,
     pub share_trait: TraitId,
+    pub storable_trait: TraitId,
     pub transfer_trait: TraitId,
     pub zeroable_trait: TraitId,
     pub sync_ordering_enum: EnumId,

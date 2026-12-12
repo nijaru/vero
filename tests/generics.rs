@@ -346,8 +346,8 @@ fn main() {
         &["check", "--message-format", "json"],
         ("src/main.vro", 4),
         None,
-        "V1006",
-        "an owning struct cannot store a dependent view",
+        "V1010",
+        "Span[int] does not implement Storable",
     );
 }
 
@@ -612,6 +612,125 @@ fn main() {
 }
 
 #[test]
+fn signature_storage_requirements_cross_modules_without_specializing_bodies() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'storage'\nentry = 'src'\n",
+    );
+    write(
+        root,
+        "src/helper/lib.vro",
+        r#"pub fn append[T](mut dst: List[T], take x: T) -> void ! (AllocationError, T) { dst.try_push(take x)? }
+pub struct Wrapped[T] { inner: Cell[T] }
+struct Cell[T] { value: T }
+pub struct Tag[T] { pub n: int }
+pub fn unwrap[T](take x: Wrapped[T]) -> T { take x.inner.value }
+pub fn wrap[T](take x: T) -> Wrapped[T] { Wrapped { inner: Cell { value: take x } } }
+pub fn fresh[T: Storable]() -> int { let tmp = List[T].new(); tmp.len() }
+pub fn nested[T](xs: List[T?]) -> int { fresh[T]() }
+pub trait Source { type Item }
+pub fn projected[S: Source](s: S, xs: List[S.Item]) -> int { fresh[S.Item]() }
+pub fn device[T: Transfer]() -> int { fresh[T]() }
+pub fn tag[T](x: Tag[T]) -> int { x.n }
+"#,
+    );
+    write(
+        root,
+        "src/main.vro",
+        r#"import .helper.{append, wrap, unwrap, fresh, nested, device, Tag, tag}
+fn main() {
+    var xs = List[Text].new()
+    let item = unwrap(wrap(Text.from("owned")))
+    append(mut xs, take item) catch _ => { assert(false); return }
+    assert(xs[0].str() == "owned")
+    assert(fresh[Text]() == 0)
+    assert(nested(List[Text?].new()) == 0)
+    assert(device[int]() == 0)
+    let t: Tag[Str] = Tag { n: 42 }
+    assert(tag(t) == 42)
+}
+"#,
+    );
+    expect_ok(vero(root, &["check"]));
+    let api = expect_ok(vero(root, &["inspect", "--api", "src/helper/lib.vro"]));
+    let api: serde_json::Value = serde_json::from_str(&api).unwrap();
+    let declarations = api["declarations"].as_array().unwrap();
+    for (name, expected) in [
+        ("append", vec!["T: Storable"]),
+        ("Wrapped", vec!["T: Storable"]),
+        ("wrap", vec!["T: Storable"]),
+        ("nested", vec!["T: Storable"]),
+        ("projected", vec!["S.Item: Storable"]),
+        ("Tag", vec![]),
+        ("tag", vec![]),
+    ] {
+        let decl = declarations.iter().find(|d| d["name"] == name).unwrap();
+        assert_eq!(decl["predicates"], serde_json::json!(expected), "{name}");
+    }
+    expect_ok(vero(root, &["run"]));
+    write(
+        root,
+        "src/main.vro",
+        "import .helper.wrap\nfn main() { let _ = wrap(\"literal\") }\n",
+    );
+    expect_dependency_error(
+        root,
+        &["check", "--message-format", "json"],
+        ("src/main.vro", 2),
+        None,
+        "V1010",
+        "Str does not implement Storable",
+    );
+}
+
+#[test]
+fn storage_bounds_are_structural_and_never_inferred_from_a_body() {
+    for (source, code, reason) in [
+        (
+            "struct X { n: int }\nimpl Storable for X {}",
+            "V1010",
+            "cannot be implemented explicitly",
+        ),
+        (
+            "fn bad(x: dyn Storable) {}",
+            "V1010",
+            "marker cannot be the primary trait",
+        ),
+        (
+            "fn bad[T: Copy]() { let _ = List[T].new() }",
+            "V1006",
+            "List cannot store",
+        ),
+        (
+            "fn bad[T: Send]() { let _ = List[T].new() }",
+            "V1006",
+            "List cannot store",
+        ),
+        (
+            "struct Cell[T] { x: T }\nfn bad[T](take x: T) { let _ = Cell { x: take x } }",
+            "V1006",
+            "owning struct cannot store",
+        ),
+        ("fn bad(x: List[Str]) {}", "V1006", "List cannot store"),
+        (
+            "fn bad(x: List[Result[int, Str]]) {}",
+            "V1006",
+            "List cannot store",
+        ),
+        (
+            "view struct View { n: int }\nfn bad(x: List[View]) {}",
+            "V1006",
+            "List cannot store",
+        ),
+    ] {
+        expect_reject(source, &format!("{source}\nfn main() {{}}\n"), code, reason);
+    }
+}
+
+#[test]
 fn generic_swap_pair_and_inherent_methods_run_natively() {
     let dir = temp();
     write(
@@ -626,7 +745,7 @@ struct Pair[A, B] {
 }
 
 impl[A, B] Pair[A, B] {
-    fn new(take first: A, take second: B) -> Self from first, second {
+    fn new(take first: A, take second: B) -> Self {
         Self { first: take first, second: take second }
     }
 
@@ -1603,9 +1722,9 @@ fn main() {
         "scalar constant evaluation ceiling",
     );
     expect_reject(
-        "Box of generic may-carry-view type",
-        "enum Tree[T] { Leaf(T), Node(Box[Tree[T]], Box[Tree[T]]) }\nfn main() {}\n",
+        "recursive owner instantiated with a view",
+        "enum Tree[T] { Leaf(T), Node(Box[Tree[T]], Box[Tree[T]]) }\nfn bad(x: Tree[Str]) {}\nfn main() {}\n",
         "V1006",
-        "Box cannot store a dependent view",
+        "cannot store a dependent view",
     );
 }

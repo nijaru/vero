@@ -223,15 +223,4 @@ impl Checker<'_> {
             });
         }
     }
-
-    pub(super) fn check_pool_item(&self, item: &Type, env: &TypeEnv, span: Span) -> Result<()> {
-        if item.may_carry_view(&self.checked, &env.generics) {
-            return Err(Diagnostic::invalid(
-                "V1006",
-                "Pool cannot store a dependent view or a type that may carry one",
-            )
-            .at(span));
-        }
-        Ok(())
-    }
 }

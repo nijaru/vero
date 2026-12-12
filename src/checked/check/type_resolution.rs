@@ -445,7 +445,7 @@ impl Checker<'_> {
                                 .resolve_type_args(args, env, span)?
                                 .try_into()
                                 .map_err(|_| invalid(span, "Deque expects one type argument"))?;
-                            self.check_region_item("Deque", &elem, env, span)?;
+                            self.require_storage("Deque", &elem, env, span)?;
                             Type::Deque(Box::new(elem))
                         }
                         Declaration::List | Declaration::ArenaVal => {
@@ -456,7 +456,7 @@ impl Checker<'_> {
                                     invalid(span, format!("{} expects one type argument", end.name))
                                 })?;
                             let list = matches!(decl, Declaration::List);
-                            self.check_region_item(
+                            self.require_storage(
                                 if list { "List" } else { "Arena" },
                                 &elem,
                                 env,
@@ -491,7 +491,7 @@ impl Checker<'_> {
                                 self.resolve_type_args(args, env, span)?,
                                 span,
                             )?;
-                            self.check_view_storage(&ty, env, span)?;
+                            self.require_view_storage(&ty, env, span)?;
                             ty
                         }
                         Declaration::Pool(kind) => {
@@ -500,7 +500,7 @@ impl Checker<'_> {
                                 self.resolve_type_args(args, env, span)?,
                                 span,
                             )?;
-                            self.check_view_storage(&ty, env, span)?;
+                            self.require_view_storage(&ty, env, span)?;
                             ty
                         }
                         Declaration::Map => {
@@ -508,6 +508,8 @@ impl Checker<'_> {
                                 .resolve_type_args(args, env, span)?
                                 .try_into()
                                 .map_err(|_| invalid(span, "Map expects two type arguments"))?;
+                            self.require_storage("Map", &key, env, span)?;
+                            self.require_storage("Map", &value, env, span)?;
                             if self.validate_bounds {
                                 self.check_map_arguments(&key, &value, &env.generics, span)?;
                             } else {
@@ -524,14 +526,14 @@ impl Checker<'_> {
                         Declaration::Struct(id) => {
                             let params = self.checked.structs[id.0].generics.clone();
                             let resolved = self.resolve_nominal_args(args, &params, env, span)?;
-                            self.require_nominal_simd_bounds(&params, &resolved, env, span)?;
+                            self.require_nominal_bounds(&params, &resolved, env, span)?;
                             self.check_nominal_struct_instantiation(id, &resolved, env, span)?;
                             Type::Struct(id, resolved)
                         }
                         Declaration::Enum(id) => {
                             let params = self.checked.enums[id.0].generics.clone();
                             let resolved = self.resolve_nominal_args(args, &params, env, span)?;
-                            self.require_nominal_simd_bounds(&params, &resolved, env, span)?;
+                            self.require_nominal_bounds(&params, &resolved, env, span)?;
                             self.check_nominal_enum_instantiation(id, &resolved, env, span)?;
                             Type::Enum(id, resolved)
                         }
@@ -759,12 +761,20 @@ impl Checker<'_> {
     }
 
     /// Validate the visible type after substitution, including nominal types
-    /// introduced by an inferred result. Abstract leaves do not, by themselves,
-    /// make a generic nominal declaration invalid.
+    /// introduced by an inferred result. Never infer bounds from a body.
     pub(in crate::checked) fn check_view_storage(
         &self,
         ty: &Type,
         env: &TypeEnv,
+        span: Span,
+    ) -> Result<()> {
+        self.require_view_storage(ty, &mut env.clone(), span)
+    }
+
+    pub(super) fn require_view_storage(
+        &self,
+        ty: &Type,
+        env: &mut TypeEnv,
         span: Span,
     ) -> Result<()> {
         let program = &self.checked;
@@ -804,11 +814,11 @@ impl Checker<'_> {
                     if matches!(*elem, Type::Dyn(_)) {
                         continue;
                     }
-                    self.check_region_item("Box", &elem, env, span)?;
+                    self.require_storage("Box", &elem, env, span)?;
                     (vec![*elem], None)
                 }
                 Type::ArenaVal(ref elem) | Type::List(ref elem) => {
-                    self.check_region_item(
+                    self.require_storage(
                         if matches!(ty, Type::List(_)) {
                             "List"
                         } else {
@@ -821,14 +831,16 @@ impl Checker<'_> {
                     (vec![(**elem).clone()], None)
                 }
                 Type::Deque(elem) => {
-                    self.check_region_item("Deque", &elem, env, span)?;
+                    self.require_storage("Deque", &elem, env, span)?;
                     (vec![*elem], None)
                 }
                 Type::Pool(PoolKind::Pool, elem) => {
-                    self.check_pool_item(&elem, env, span)?;
+                    self.require_storage("Pool", &elem, env, span)?;
                     (vec![*elem], None)
                 }
                 Type::Map { key, value } => {
+                    self.require_storage("Map", &key, env, span)?;
+                    self.require_storage("Map", &value, env, span)?;
                     if self.validate_bounds {
                         self.check_map_arguments(&key, &value, &env.generics, span)?;
                     }
@@ -838,12 +850,12 @@ impl Checker<'_> {
                     let s = &program.structs[id.0];
                     (
                         s.fields.iter().map(|f| f.ty.substitute(&args)).collect(),
-                        (!s.is_view).then_some("an owning struct cannot store a dependent view"),
+                        (!s.is_view).then_some("an owning struct"),
                     )
                 }
                 Type::Enum(id, args) => (
                     types::enum_payload_types(&program.enums[id.0], &args),
-                    Some("an enum cannot store a dependent view"),
+                    Some("an enum"),
                 ),
                 Type::Array { elem, .. }
                 | Type::Option(elem)
@@ -853,12 +865,10 @@ impl Checker<'_> {
                 Type::Tuple(items) => (items, None),
                 _ => continue,
             };
-            if let Some(message) = restriction
-                && children
-                    .iter()
-                    .any(|ty| ty.is_view_in(program, &env.generics))
-            {
-                return Err(Diagnostic::invalid("V1006", message).at(span));
+            if let Some(owner) = restriction {
+                for child in &children {
+                    self.require_storage(owner, child, env, span)?;
+                }
             }
             pending.extend(children.into_iter().map(|ty| (ty, depth + 1)));
         }
