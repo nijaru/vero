@@ -507,6 +507,7 @@ fn macos_wait_ready(child: &Child, timeout: Duration) -> bool {
             nchanges: i32,
             eventlist: *mut Event,
             nevents: i32,
+            flags: u32,
             timeout: *const Timespec,
         ) -> i32;
         fn close(fd: i32) -> i32;
@@ -527,7 +528,7 @@ fn macos_wait_ready(child: &Child, timeout: Duration) -> bool {
         fflags: NOTE_EXIT,
         ..Event::default()
     };
-    let registered = unsafe { kevent64(kq, &change, 1, ptr::null_mut(), 0, ptr::null()) } >= 0;
+    let registered = unsafe { kevent64(kq, &change, 1, ptr::null_mut(), 0, 0, ptr::null()) } >= 0;
     let mut handled = false;
     if registered {
         let timespec = Timespec {
@@ -537,7 +538,7 @@ fn macos_wait_ready(child: &Child, timeout: Duration) -> bool {
         let mut event = Event::default();
         // An interrupted wait is not readiness; unhandled selects the
         // bounded-sleep fallback in the caller.
-        handled = unsafe { kevent64(kq, ptr::null(), 0, &mut event, 1, &timespec) } >= 0;
+        handled = unsafe { kevent64(kq, ptr::null(), 0, &mut event, 1, 0, &timespec) } >= 0;
     }
     unsafe { close(kq) };
     handled
