@@ -54,8 +54,10 @@ Keep these implementation gaps distinct from the historical checkpoints:
 2. The checker infers `Storable` from retaining signatures, including
    nested nominal fields and associated projections. Cross-module tests
    run an affine `Text` append, inspect exported predicates and reject
-   borrowed storage and undeclared body-local requirements. Type aliases
-   still need checker support. Imported `view enum` matches preserve
+   borrowed storage and undeclared body-local requirements. Transparent
+   aliases expand in their defining module. Tests cover exported storage
+   predicates, generic and const arguments, constructors, view escapes,
+   alias cycles and expanding substitutions. Imported `view enum` matches preserve
    borrowed tuple and record payloads and drop active owners once. JSON
    pull results coexist across advancement and cursor destruction, but
    invalidating their document or source still rejects. Refillable visits

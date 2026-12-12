@@ -4,7 +4,7 @@
 //! Invariant: consumes ONLY `&CheckedProgram` and performs pure type substitution
 //! and trait dispatch resolution — never rescans source or rechecks generic bodies.
 
-use crate::checked::types::find_matching_impl;
+use crate::checked::types::{MAX_SUBSTITUTION_NODES, find_matching_impl, substitution_fits};
 use crate::checked::{
     Acquisition, BinaryOp, BuiltinOp, Builtins, CallTarget, Capture, CheckedArgument, CheckedArm,
     CheckedBlock, CheckedCondition, CheckedConst, CheckedEnum, CheckedExpr, CheckedExprKind,
@@ -40,7 +40,6 @@ fn specialize_admission(expr: &mut crate::checked::gpu::Admission, args: &[Type]
 }
 
 const MAX_SPECIALIZATION_DEPTH: usize = 32;
-const MAX_SPECIALIZATION_TYPE_NODES: usize = 4096;
 
 struct FnJob {
     key: FunctionInstance,
@@ -83,6 +82,7 @@ pub(crate) fn specialize_for_artifact(
         src: program,
         out: CheckedProgram {
             modules: program.modules.clone(),
+            aliases: Default::default(),
             structs: Vec::new(),
             enums: Vec::new(),
             traits: Vec::new(),
@@ -209,49 +209,6 @@ pub(crate) fn specialize_for_artifact(
         library_exports,
         drop_paths: spec.drop_paths,
     })
-}
-
-// Depth alone does not contain substitutions such as T -> (T, T).
-// Count the concrete argument tree, not the layout of nominal types.
-fn specialization_args_fit<'a>(args: impl IntoIterator<Item = &'a Type>) -> bool {
-    let mut pending: Vec<&Type> = args.into_iter().collect();
-    for _ in 0..MAX_SPECIALIZATION_TYPE_NODES {
-        let Some(ty) = pending.pop() else {
-            return true;
-        };
-        match ty {
-            Type::Array { elem, .. }
-            | Type::Span(elem)
-            | Type::MutSpan(elem)
-            | Type::Table(_, elem)
-            | Type::ArenaVal(elem)
-            | Type::List(elem)
-            | Type::Deque(elem)
-            | Type::Box(elem)
-            | Type::Range(elem)
-            | Type::Option(elem)
-            | Type::Pool(_, elem)
-            | Type::Sync(_, elem)
-            | Type::TaskHandle(elem)
-            | Type::RawPtr(_, elem) => pending.push(elem),
-            Type::Dyn(interface) => pending.extend(interface.types()),
-            Type::Map { key, value } => pending.extend([key.as_ref(), value.as_ref()]),
-            Type::Result { ok, err } => pending.extend([ok.as_ref(), err.as_ref()]),
-            Type::Tuple(args) | Type::Struct(_, args) | Type::Enum(_, args) => pending.extend(args),
-            Type::Callable(sig) | Type::FnPointer(sig) => {
-                pending.extend(sig.params.iter().map(|(_, t)| t));
-                pending.push(&sig.result);
-            }
-            Type::Closure(shape) => {
-                pending.extend(&shape.type_args);
-                pending.extend(shape.fields.iter().map(|(_, t)| t));
-                pending.extend(shape.signature.params.iter().map(|(_, t)| t));
-                pending.push(&shape.signature.result);
-            }
-            _ => {}
-        }
-    }
-    pending.is_empty()
 }
 
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
@@ -653,9 +610,9 @@ impl Specializer<'_> {
             Some(format!(
                 "{MAX_SPECIALIZATION_DEPTH} generic instances on one discovery path"
             ))
-        } else if !specialization_args_fit(src_subst.iter().chain(key.shapes.values())) {
+        } else if !substitution_fits(src_subst.iter().chain(key.shapes.values()), &[]) {
             Some(format!(
-                "{MAX_SPECIALIZATION_TYPE_NODES} type nodes in the substitution"
+                "{MAX_SUBSTITUTION_NODES} type nodes in the substitution"
             ))
         } else {
             None

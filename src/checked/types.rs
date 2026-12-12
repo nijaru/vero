@@ -118,6 +118,70 @@ pub struct CallableSignature {
     pub result: Type,
 }
 
+pub(crate) const MAX_SUBSTITUTION_NODES: usize = 4096;
+
+// Depth alone does not contain substitutions such as T -> (T, T).
+// Count the concrete argument tree, not the layout of nominal types.
+pub(crate) fn substitution_fits<'a>(
+    roots: impl IntoIterator<Item = &'a Type>,
+    args: &'a [Type],
+) -> bool {
+    count_nodes(roots, args).is_some()
+}
+
+fn count_nodes<'a>(roots: impl IntoIterator<Item = &'a Type>, args: &'a [Type]) -> Option<usize> {
+    let mut pending: Vec<&Type> = roots.into_iter().collect();
+    let mut remaining = MAX_SUBSTITUTION_NODES;
+    while let Some(ty) = pending.pop() {
+        remaining = remaining.checked_sub(1)?;
+        match ty {
+            Type::Param(i) if *i < args.len() => {
+                // Count the argument without substituting its own binders.
+                let size = count_nodes([&args[*i]], &[])?;
+                remaining = remaining.checked_sub(size - 1)?;
+            }
+            Type::AssocProj {
+                base, trait_ref, ..
+            } => {
+                pending.push(base);
+                pending.extend(&trait_ref.args);
+            }
+            Type::Opaque(_, args) => pending.extend(args),
+            Type::Simd(elem, _)
+            | Type::Array { elem, .. }
+            | Type::Span(elem)
+            | Type::MutSpan(elem)
+            | Type::Table(_, elem)
+            | Type::ArenaVal(elem)
+            | Type::List(elem)
+            | Type::Deque(elem)
+            | Type::Box(elem)
+            | Type::Range(elem)
+            | Type::Option(elem)
+            | Type::Pool(_, elem)
+            | Type::Sync(_, elem)
+            | Type::TaskHandle(elem)
+            | Type::RawPtr(_, elem) => pending.push(elem),
+            Type::Dyn(interface) => pending.extend(interface.types()),
+            Type::Map { key, value } => pending.extend([key.as_ref(), value.as_ref()]),
+            Type::Result { ok, err } => pending.extend([ok.as_ref(), err.as_ref()]),
+            Type::Tuple(args) | Type::Struct(_, args) | Type::Enum(_, args) => pending.extend(args),
+            Type::Callable(sig) | Type::FnPointer(sig) => {
+                pending.extend(sig.params.iter().map(|(_, t)| t));
+                pending.push(&sig.result);
+            }
+            Type::Closure(shape) => {
+                pending.extend(&shape.type_args);
+                pending.extend(shape.fields.iter().map(|(_, t)| t));
+                pending.extend(shape.signature.params.iter().map(|(_, t)| t));
+                pending.push(&shape.signature.result);
+            }
+            _ => {}
+        }
+    }
+    Some(MAX_SUBSTITUTION_NODES - remaining)
+}
+
 impl CallableSignature {
     pub fn map_types(&self, mut map: impl FnMut(&Type) -> Type) -> Self {
         Self {

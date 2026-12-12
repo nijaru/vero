@@ -267,6 +267,122 @@ impl Checker<'_> {
         Ok(signature)
     }
 
+    pub(super) fn resolve_alias(&mut self, id: DeclId, span: Span) -> Result<()> {
+        if self.checked.aliases.contains_key(&id) {
+            return Ok(());
+        }
+        if self.active_aliases.len() >= 64 {
+            return Err(const_expr::limit(
+                span,
+                "type alias expansion depth exceeds 64",
+            ));
+        }
+        if !self.active_aliases.insert(id) {
+            return Err(invalid(span, "cyclic type alias"));
+        }
+        let decl = self.hir.declaration(id);
+        let DeclKind::Type {
+            name,
+            generics,
+            bounds,
+            value: Some(value),
+        } = &decl.kind
+        else {
+            unreachable!("reserved alias")
+        };
+        if !bounds.is_empty() {
+            return Err(invalid(
+                decl.span,
+                "put alias bounds on the generic parameters",
+            ));
+        }
+        let params = self.resolve_generics(generics, &[], None, decl.span)?;
+        let mut env = TypeEnv::from_generics(params, None);
+        env.infer_signature_constraints = true;
+        let target = self.ty_in(value, &mut env)?;
+        self.checked.aliases.insert(
+            id,
+            CheckedAlias {
+                name: name.clone(),
+                is_pub: decl.public,
+                generics: env.generics,
+                target,
+                span: decl.span,
+            },
+        );
+        self.active_aliases.remove(&id);
+        Ok(())
+    }
+
+    pub(in crate::checked) fn alias_type(
+        &mut self,
+        id: DeclId,
+        written: &[TypeArgument],
+        env: &mut TypeEnv,
+        span: Span,
+    ) -> Result<Type> {
+        self.resolve_alias(id, span)?;
+        let params = self.checked.aliases[&id].generics.clone();
+        let args = self.resolve_nominal_args(written, &params, env, span)?;
+        self.require_nominal_bounds(&params, &args, env, span)?;
+        if self.validate_bounds {
+            self.check_type_bounds(&params, &args, env, span)?;
+        } else {
+            self.defer_type_bounds(&params, &args, env, span);
+        }
+        let target = &self.checked.aliases[&id].target;
+        if !types::substitution_fits([target], &args) {
+            return Err(const_expr::limit(
+                span,
+                "type alias expansion exceeds the substitution node limit",
+            ));
+        }
+        let ty = target.substitute_and_normalize(&self.checked, &env.generics, &args);
+        self.checked.validate_const_type(&ty, span)?;
+        if self.validate_bounds {
+            self.require_view_storage(&ty, env, span)?;
+        }
+        Ok(ty)
+    }
+
+    fn defer_type_bounds(
+        &mut self,
+        params: &GenericParams,
+        args: &[Type],
+        env: &TypeEnv,
+        span: Span,
+    ) {
+        if params.params.iter().any(|p| !p.bounds.is_empty()) {
+            self.pending_type_bounds
+                .push((params.clone(), args.to_vec(), env.clone(), span));
+        }
+    }
+
+    pub(super) fn check_type_bounds(
+        &self,
+        params: &GenericParams,
+        args: &[Type],
+        env: &TypeEnv,
+        span: Span,
+    ) -> Result<()> {
+        for (i, gp) in params.params.iter().enumerate() {
+            for bound in &gp.bounds {
+                let sub = bound.substitute_and_normalize(&self.checked, &env.generics, args);
+                if !args[i].implements_trait(&self.checked, &env.generics, &sub) {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "type {} does not implement {}",
+                            args[i].display_in(&self.checked, &env.generics),
+                            sub.display_in(&self.checked, &env.generics)
+                        ),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(in crate::checked) fn ty_in(&mut self, ty: &ast::Type, env: &mut TypeEnv) -> Result<Type> {
         let span = ty.span;
         Ok(match &ty.kind {
@@ -425,6 +541,7 @@ impl Checker<'_> {
                 let args = &end.arguments;
                 if let Some(decl) = decl {
                     match decl {
+                        Declaration::Alias(id) => self.alias_type(id, args, env, span)?,
                         Declaration::RawPtr(_)
                         | Declaration::RawSpan(_)
                         | Declaration::CVoid
@@ -527,6 +644,9 @@ impl Checker<'_> {
                             let params = self.checked.structs[id.0].generics.clone();
                             let resolved = self.resolve_nominal_args(args, &params, env, span)?;
                             self.require_nominal_bounds(&params, &resolved, env, span)?;
+                            if !self.validate_bounds {
+                                self.defer_type_bounds(&params, &resolved, env, span);
+                            }
                             self.check_nominal_struct_instantiation(id, &resolved, env, span)?;
                             Type::Struct(id, resolved)
                         }
@@ -534,6 +654,9 @@ impl Checker<'_> {
                             let params = self.checked.enums[id.0].generics.clone();
                             let resolved = self.resolve_nominal_args(args, &params, env, span)?;
                             self.require_nominal_bounds(&params, &resolved, env, span)?;
+                            if !self.validate_bounds {
+                                self.defer_type_bounds(&params, &resolved, env, span);
+                            }
                             self.check_nominal_enum_instantiation(id, &resolved, env, span)?;
                             Type::Enum(id, resolved)
                         }
@@ -712,22 +835,7 @@ impl Checker<'_> {
         if !self.validate_bounds {
             return Ok(());
         }
-        let s = &self.checked.structs[id.0];
-        for (i, gp) in s.generics.params.iter().enumerate() {
-            for bound in &gp.bounds {
-                let sub = bound.substitute_and_normalize(&self.checked, &env.generics, args);
-                if !args[i].implements_trait(&self.checked, &env.generics, &sub) {
-                    return Err(invalid(
-                        span,
-                        format!(
-                            "type {} does not implement {}",
-                            args[i].display_in(&self.checked, &env.generics),
-                            sub.display_in(&self.checked, &env.generics)
-                        ),
-                    ));
-                }
-            }
-        }
+        self.check_type_bounds(&self.checked.structs[id.0].generics, args, env, span)?;
         self.check_view_storage(&Type::Struct(id, args.to_vec()), env, span)
     }
 
@@ -741,22 +849,7 @@ impl Checker<'_> {
         if !self.validate_bounds {
             return Ok(());
         }
-        let e = &self.checked.enums[id.0];
-        for (i, gp) in e.generics.params.iter().enumerate() {
-            for bound in &gp.bounds {
-                let sub = bound.substitute_and_normalize(&self.checked, &env.generics, args);
-                if !args[i].implements_trait(&self.checked, &env.generics, &sub) {
-                    return Err(invalid(
-                        span,
-                        format!(
-                            "type {} does not implement {}",
-                            args[i].display_in(&self.checked, &env.generics),
-                            sub.display_in(&self.checked, &env.generics)
-                        ),
-                    ));
-                }
-            }
-        }
+        self.check_type_bounds(&self.checked.enums[id.0].generics, args, env, span)?;
         self.check_view_storage(&Type::Enum(id, args.to_vec()), env, span)
     }
 

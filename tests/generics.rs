@@ -55,6 +55,110 @@ fn expect_reject(name: &str, source: &str, code: &str, needle: &str) {
 }
 
 #[test]
+fn aliases_expand_in_the_defining_module_and_publish_storage_predicates() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'aliases'\nentry = 'src'\n",
+    );
+    let helper = "src/helper/lib.vro";
+    let main = "src/main.vro";
+    write(
+        root,
+        helper,
+        r#"pub type Rows[T] = Bag[T]
+type Bag[T] = List[T]
+pub type Entry[T] = Row[T]
+pub struct Row[T] { pub value: T }
+pub type Fallible = Result[int, int]
+pub fn val() -> Fallible { .Ok(42) }
+pub fn append[T](mut rows: Rows[T], take x: T) -> void ! (AllocationError, T) { rows.try_push(take x)? }
+pub fn get[T](take r: Entry[T]) -> T { take r.value }
+pub type Count = int
+pub type Page[const N: int] = Array[u8, N]
+pub type BytesView = Span[u8]
+pub fn whole(page: Page[3]) -> BytesView from page { page.span() }
+pub type Dup[T: Copy] = (T, T)
+"#,
+    );
+    write(
+        root,
+        main,
+        r#"import .helper.{Rows, Entry, append, get, val, Count, Page, whole}
+fn main() {
+    var rows = Rows[Text].new()
+    let entry = Entry[Text] { value: Text.from("hi") }
+    append(mut rows, get(take entry)) catch _ => { assert(false); return }
+    assert(rows[0].str() == "hi")
+    let .Ok(n) = val() else { assert(false); return }
+    assert(n == Count.from(42))
+    let p: Page[3] = [1, 2, 3]
+    assert(whole(p)[2] == 3)
+}
+"#,
+    );
+    expect_ok(vero(root, &["check"]));
+    expect_ok(vero(root, &["run"]));
+    let api: Value =
+        serde_json::from_str(&expect_ok(vero(root, &["inspect", "--api", helper]))).unwrap();
+    let declarations = api["declarations"].as_array().unwrap();
+    for name in ["Rows", "Entry", "append", "get"] {
+        let item = declarations.iter().find(|d| d["name"] == name).unwrap();
+        assert_eq!(
+            item["predicates"],
+            serde_json::json!(["T: Storable"]),
+            "{item}"
+        );
+    }
+    assert!(!declarations.iter().any(|d| d["name"] == "Bag"));
+    for (source, message) in [
+        ("fn bad(xs: Rows[Str]) {}", "cannot store a dependent view"),
+        (
+            "fn bad[T]() { let xs = Rows[T].new() }",
+            "cannot store a dependent view",
+        ),
+        ("fn bad(x: Dup[Text]) {}", "does not implement Copy"),
+        (
+            "fn bad() -> BytesView { let a: Page[3] = [1, 2, 3]; whole(a) }",
+            "returned view would escape",
+        ),
+        ("type A = B\ntype B = A", "cyclic type alias"),
+        ("type A[T] = A[List[T]]", "cyclic type alias"),
+    ] {
+        write(
+            root,
+            main,
+            &format!(
+                "import .helper.{{Rows, Dup, BytesView, Page, whole}}\n{source}\nfn main() {{}}\n"
+            ),
+        );
+        let out = vero(root, &["check"]);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && error.contains(message) && error.contains("main.vro:"),
+            "{source}: {error}"
+        );
+    }
+}
+
+#[test]
+fn aliases_bound_expansion_before_materializing_nested_substitutions() {
+    let mut source = String::from("type Pair[T] = (T, T)\ntype T0 = int\n");
+    for i in 1..=16 {
+        source.push_str(&format!("type T{i} = Pair[T{}]\n", i - 1));
+    }
+    source.push_str("fn main() {}\n");
+    expect_reject(
+        "expanding aliases",
+        &source,
+        "V1011",
+        "substitution node limit",
+    );
+}
+
+#[test]
 fn dot_calls_require_a_unique_receiver_member_before_arguments() {
     let dir = temp();
     let root = dir.path();

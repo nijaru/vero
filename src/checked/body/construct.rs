@@ -91,6 +91,38 @@ impl Body<'_, '_> {
 
     /// Parse a nominal head expression such as `Foo`, `Foo[int]`, `Self`, or `mod.Foo[int]`.
     /// Returns the declaration and written type arguments for a type or trait head.
+    fn alias_head(&mut self, expr: &ast::Expr) -> Result<Option<Type>> {
+        let head = match &expr.kind {
+            E::Specialize(inner, _) | E::Index(inner, _) => inner.as_ref(),
+            _ => expr,
+        };
+        let Some(Declaration::Alias(id)) = self.lookup_decl(head)? else {
+            return Ok(None);
+        };
+        let converted;
+        let args = match &expr.kind {
+            E::Specialize(_, args) => args.as_slice(),
+            E::Index(_, args) => {
+                converted = Self::expr_generic_args(args);
+                &converted
+            }
+            _ => &[],
+        };
+        self.checker
+            .alias_type(id, args, &mut self.env, expr.span)
+            .map(Some)
+    }
+
+    pub(super) fn scalar_head(&mut self, expr: &ast::Expr) -> Result<Option<Type>> {
+        if let E::Name(target) = &expr.kind
+            && self.find_local(target).is_none()
+            && self.lookup(expr)?.is_none()
+        {
+            return Ok(scalar(target));
+        }
+        self.alias_head(expr)
+    }
+
     pub(super) fn type_head_expr(
         &mut self,
         expr: &ast::Expr,
@@ -105,6 +137,31 @@ impl Body<'_, '_> {
                 Type::Enum(id, args) => Some((Declaration::Enum(id), Some(args))),
                 _ => None,
             });
+        }
+        // Alias arguments bind the alias, not necessarily the target's
+        // parameters (they may be reordered, fixed, or unused).
+        if let Some(ty) = self.alias_head(expr)? {
+            let (decl, args) = match ty {
+                Type::Struct(id, args) => (Declaration::Struct(id), args),
+                Type::Enum(id, args) => (Declaration::Enum(id), args),
+                Type::List(t) => (Declaration::List, vec![*t]),
+                Type::Box(t) => (Declaration::Box, vec![*t]),
+                Type::Deque(t) => (Declaration::Deque, vec![*t]),
+                Type::Map { key, value } => (Declaration::Map, vec![*key, *value]),
+                Type::Pool(kind, t) => (Declaration::Pool(kind), vec![*t]),
+                Type::Sync(kind, t) => (Declaration::Sync(kind), vec![*t]),
+                Type::Table(kind, t) => (Declaration::Table(kind), vec![*t]),
+                Type::Text => (Declaration::Text(TextType::Text), vec![]),
+                Type::TextBuilder => (Declaration::Text(TextType::Builder), vec![]),
+                Type::Str => (Declaration::Text(TextType::Str), vec![]),
+                Type::File => (Declaration::File, vec![]),
+                Type::Arena => (Declaration::Arena, vec![]),
+                ty @ Type::Simd(..) => (Declaration::Simd, simd_type_arguments(ty)),
+                ty @ Type::Mask(_) => (Declaration::Mask, simd_type_arguments(ty)),
+                ty @ Type::Index(_) => (Declaration::Index, simd_type_arguments(ty)),
+                _ => return Ok(None),
+            };
+            return Ok(Some((decl, Some(args))));
         }
         let is_type_head = |decl| {
             matches!(

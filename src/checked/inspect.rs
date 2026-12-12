@@ -314,6 +314,9 @@ fn declarations(program: &CheckedProgram, module: &CheckedModule) -> Vec<(String
             entries.push((name.into(), decl));
         }
     };
+    for (&id, item) in &program.aliases {
+        add(item.span, &item.name, Declaration::Alias(id));
+    }
     for (i, item) in program.structs.iter().enumerate() {
         add(item.span, &item.name, Declaration::Struct(StructId(i)));
     }
@@ -709,6 +712,14 @@ fn declaration(
                 interface["device_only"] = json!(true);
             }
             interface
+        }
+        Declaration::Alias(id) => {
+            let item = &program.aliases[&id];
+            let params = format_generics(&names, &item.generics, 0);
+            let target = display_with(&item.generics, &item.target);
+            json!({"kind": "type", "name": name, "public": item.is_pub || api,
+                "signature": format!("{}type {name}{params} = {target}", prefix(item.is_pub)),
+                "target": target, "predicates": format_predicates(&names, &item.generics)})
         }
         Declaration::Struct(id) => {
             let item = &program.structs[id.0];

@@ -164,6 +164,7 @@ pub(crate) struct ComputeBuiltins {
 #[derive(Debug, Default)]
 pub struct CheckedProgram {
     pub modules: Vec<CheckedModule>,
+    pub aliases: std::collections::BTreeMap<crate::hir::DeclId, CheckedAlias>,
     pub structs: Vec<CheckedStruct>,
     pub enums: Vec<CheckedEnum>,
     pub traits: Vec<CheckedTrait>,
@@ -205,8 +206,18 @@ pub struct CheckedModule {
     pub(crate) module_exports: Vec<(String, Option<PathBuf>, String)>,
 }
 
+#[derive(Clone, Debug)]
+pub struct CheckedAlias {
+    pub name: String,
+    pub is_pub: bool,
+    pub generics: GenericParams,
+    pub target: Type,
+    pub span: Span,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Declaration {
+    Alias(crate::hir::DeclId),
     File,
     Text(TextType),
     RawPtr(bool),

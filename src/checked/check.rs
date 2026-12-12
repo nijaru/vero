@@ -92,6 +92,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         hir,
         checked: CheckedProgram::default(),
         declarations: BTreeMap::new(),
+        active_aliases: BTreeSet::new(),
         pending_consts: BTreeMap::new(),
         active_consts: BTreeSet::new(),
         constants: BTreeMap::new(),
@@ -103,6 +104,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         next_expr: 0,
         accessor_calls: BTreeMap::new(),
         validate_bounds: false,
+        pending_type_bounds: Vec::new(),
         pending_maps: Vec::new(),
         pending_dyn: Vec::new(),
         pending_tables: Vec::new(),
@@ -133,6 +135,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             let span = decl.span;
             let is_pub = decl.public;
             let entry = match &decl.kind {
+                DeclKind::Type { .. } => Declaration::Alias(id),
                 DeclKind::Struct { view, generics, .. } => {
                     let generic_params = reserve_generic_names(generics, span)?;
                     validate_derive_names(decl)?;
@@ -249,7 +252,6 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                     continue;
                 }
                 DeclKind::Import(_) => continue,
-                _ => return Err(unsupported(span, "declaration")),
             };
             checker.declarations.insert(id, entry);
         }
@@ -336,6 +338,13 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     // Check for cyclic supertraits.
     checker.validate_trait_cycles()?;
 
+    // Resolve unused aliases too. References can force earlier resolution.
+    for (&id, entry) in &declarations {
+        if matches!(entry, Declaration::Alias(_)) {
+            checker.resolve_alias(id, hir.declaration(id).span)?;
+        }
+    }
+
     // Resolve struct fields and enum variants (within their own generic scopes).
     for (&id, &entry) in &declarations {
         match (&hir.declaration(id).kind, entry) {
@@ -414,6 +423,14 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     // Pass 3: Validate nominal layouts & views, evaluate constants.
     checker.validate_nominal_layouts()?;
     checker.infer_nominal_storage()?;
+    // Forward nominal targets now have their complete field layouts.
+    for id in checker.checked.aliases.keys().copied().collect::<Vec<_>>() {
+        let item = &checker.checked.aliases[&id];
+        let mut env = TypeEnv::from_generics(item.generics.clone(), None);
+        env.infer_signature_constraints = true;
+        checker.require_view_storage(&item.target, &mut env, item.span)?;
+        checker.checked.aliases.get_mut(&id).unwrap().generics = env.generics;
+    }
 
     // Now resolve trait method signatures (with all traits' supertraits and assoc types populated).
     for &(trait_id, decl_id) in &trait_decls {
@@ -907,6 +924,9 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     checker.validate_zeroable_derives()?;
     checker.validate_explicit_copy()?;
     checker.validate_impl_supertraits_and_assocs()?;
+    for (params, args, env, span) in std::mem::take(&mut checker.pending_type_bounds) {
+        checker.check_type_bounds(&params, &args, &env, span)?;
+    }
     for (interface, generics, span) in std::mem::take(&mut checker.pending_dyn) {
         checker.validate_dyn(&interface, &generics, span)?;
     }
@@ -1333,6 +1353,7 @@ pub(super) struct Checker<'a> {
     pub(super) hir: &'a Program,
     pub(super) checked: CheckedProgram,
     pub(super) declarations: BTreeMap<DeclId, Declaration>,
+    active_aliases: BTreeSet<DeclId>,
     pending_consts: BTreeMap<DeclId, ConstId>,
     active_consts: BTreeSet<DeclId>,
     constants: BTreeMap<DeclId, (Type, Constant)>,
@@ -1345,6 +1366,7 @@ pub(super) struct Checker<'a> {
     pub(super) accessor_calls: BTreeMap<FnId, Vec<(FnId, Span)>>,
     validate_bounds: bool,
     pending_c_signatures: Option<Vec<(CallableSignature, Span)>>,
+    pending_type_bounds: Vec<(GenericParams, Vec<Type>, TypeEnv, Span)>,
     pending_maps: Vec<(Type, Type, GenericParams, Span)>,
     pending_dyn: Vec<(DynTrait, GenericParams, Span)>,
     pending_tables: Vec<(Type, GenericParams, Span)>,

@@ -237,29 +237,22 @@ impl Body<'_, '_> {
                                 }
                                 _ => return Err(invalid(callee.span, "unresolved callable")),
                             }
-                        } else if let E::Name(target) = &base.kind
-                            && self.lookup(base)?.is_none()
-                            && self.find_local(target).is_none()
-                            && let Some(target) = scalar(target)
+                        } else if matches!(name.as_str(), "parse" | "parse_radix")
+                            && let Some(target) = self.scalar_head(base)?
                             && target.integer_bounds().is_some()
-                            && matches!(name.as_str(), "parse" | "parse_radix")
                         {
                             self.parse_integer(target, name == "parse_radix", &positional()?, span)?
-                        } else if let E::Name(target) = &base.kind
-                            && self.lookup(base)?.is_none()
-                            && self.find_local(target).is_none()
-                            && let Some(target) = scalar(target)
+                        } else if matches!(
+                            name.as_str(),
+                            "from"
+                                | "try_from"
+                                | "round_from"
+                                | "from_trunc"
+                                | "try_from_trunc"
+                                | "from_bits"
+                        ) && let Some(target) = self.scalar_head(base)?
                             && (target.integer_bounds().is_some()
                                 || matches!(target, Type::F32 | Type::F64))
-                            && matches!(
-                                name.as_str(),
-                                "from"
-                                    | "try_from"
-                                    | "round_from"
-                                    | "from_trunc"
-                                    | "try_from_trunc"
-                                    | "from_bits"
-                            )
                         {
                             let args = positional()?;
                             let float = matches!(target, Type::F32 | Type::F64);

@@ -146,6 +146,10 @@ pub(super) fn declaration_site(
     decl: Declaration,
 ) -> Option<(&str, Span)> {
     let site: (&str, Span) = match decl {
+        Declaration::Alias(id) => {
+            let item = &program.aliases[&id];
+            (&item.name, item.span)
+        }
         Declaration::Struct(id) => {
             let item = &program.structs[id.0];
             (&item.name, item.span)
@@ -187,6 +191,7 @@ pub(crate) fn symbols(program: &CheckedProgram, file: FileId) -> Vec<Symbol> {
             let (name, span) = declaration_site(program, decl)?;
             let kind = match decl {
                 Declaration::Function(_) => 12,
+                Declaration::Alias(_) => 26,
                 Declaration::Struct(_) => 23,
                 Declaration::Enum(_) => 10,
                 Declaration::Trait(_) => 11,
