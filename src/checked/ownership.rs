@@ -17,8 +17,8 @@ mod scope;
 use analysis::liveness;
 use annotate::annotate_block;
 use loans::{
-    alias_backing, carrier_paths, definite_prefix, dereferenced, input_paths, may_own_backing,
-    overlaps, paths_overlap, payload_path, projected, refine_variant, span_key, starts_with,
+    alias_backing, carrier_paths, definite_prefix, dereferenced, may_own_backing, overlaps,
+    paths_overlap, payload_path, projected, refine_variant, span_key, starts_with,
 };
 
 type Node = usize;
@@ -330,7 +330,7 @@ pub(super) fn check(
     let liveness = liveness(&builder.graph);
     let mut initial = State::default();
     for (index, param) in params.iter().enumerate() {
-        let dependencies = input_paths(program, generics, &param.ty)
+        let dependencies = carrier_paths(program, generics, &param.ty)
             .into_iter()
             .map(|component| {
                 let mut backing = component.clone();

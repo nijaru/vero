@@ -1761,8 +1761,23 @@ impl Analyzer<'_> {
             let taken = std::mem::take(&mut values);
             for mut dep in taken {
                 if let Some(loan) = &mut dep.loan {
-                    loan.backing =
-                        Self::compose_window(&loan.backing, operation, rel_start, rel_len);
+                    // An opaque source can also be a record, a lifetime-only
+                    // owner or an abstract parameter. Only a physical sequence
+                    // has coordinates to forget; a window on a record would
+                    // spuriously overlap its fields' symbolic referents.
+                    let backing = &loan.backing;
+                    let ty = backing
+                        .path
+                        .iter()
+                        .fold(self.locals[backing.root.0].ty.clone(), |ty, part| {
+                            self.step_type(&ty.normalize(self.program, self.generics), part)
+                        });
+                    if matches!(
+                        ty,
+                        Type::Array { .. } | Type::List(_) | Type::Span(_) | Type::MutSpan(_)
+                    ) {
+                        loan.backing = Self::compose_window(backing, operation, rel_start, rel_len);
+                    }
                 }
                 values.insert(dep);
             }
@@ -1896,6 +1911,7 @@ impl Analyzer<'_> {
         for active in live.chain(state.tasks.iter().map(|task| &task.loan)) {
             if (exclusive || active.exclusive)
                 && !authority.contains(&active.id)
+                && !split_siblings(authority, active)
                 && overlaps(self.program, actual, &active.backing)
             {
                 let message = regions::conflict_message(self.program, actual, &active.backing);
@@ -1910,6 +1926,21 @@ impl Analyzer<'_> {
         }
         Ok(())
     }
+}
+
+// A checked split establishes disjointness even when neither child
+// has a known absolute offset. Reborrows retain the split in their chain.
+fn split_siblings(authority: &BTreeSet<LoanId>, active: &Loan) -> bool {
+    authority.iter().any(|id| {
+        let LoanId::Split(site, side) = *id else {
+            return false;
+        };
+        let other = LoanId::Split(site, !side);
+        !authority.contains(&other)
+            && (active.id == other || active.parents.contains(&other))
+            && active.id != *id
+            && !active.parents.contains(id)
+    })
 }
 
 impl Event {

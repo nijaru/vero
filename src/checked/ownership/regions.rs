@@ -245,8 +245,7 @@ pub(super) fn alias_allows(origin: BackingOrigin, loan: &Loan, exclusive: bool) 
     !matches!(origin, BackingOrigin::Projection(_)) || !exclusive || loan.exclusive
 }
 
-// Nominal views are normally opaque in carrier_paths. A regional writeback
-// can target only members of its mutable footprint, so keep those field paths.
+// A regional writeback can target only members of its mutable footprint.
 fn writeback_carriers(
     program: &CheckedProgram,
     generics: &GenericParams,

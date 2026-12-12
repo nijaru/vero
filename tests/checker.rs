@@ -1905,6 +1905,89 @@ fn probe_pkg(dep: &str, main: &str) -> (bool, String) {
 }
 
 #[test]
+fn advancing_span_reaches_a_fixed_point() {
+    use std::time::{Duration, Instant};
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(
+        tmp.path(),
+        "main.vro",
+        r#"
+fn main() {
+    let buf: Array[u8,3] = [1,2,3]
+    var xs = buf.span()
+    var sum = 0
+    while xs.len() > 0 {
+        sum += int.from(xs[0])
+        xs = xs.slice(1..)
+    }
+    assert(sum == 6)
+}
+"#,
+    );
+    let mut check = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(tmp.path())
+        .args(["check", "--no-cache", "main.vro"])
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while check.try_wait().unwrap().is_none() {
+        if Instant::now() >= deadline {
+            let _ = check.kill();
+            check.wait().unwrap();
+            panic!("advancing slice failed to converge");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(check.wait().unwrap().success());
+    success(vero(tmp.path(), "run", &["main.vro"]));
+}
+
+#[test]
+fn opaque_calls_preserve_backings_without_promising_coordinates() {
+    let helper = r#"pub view struct Packet { pub bytes: Span[u8] }
+pub fn wrap(xs: Span[u8]) -> Packet from xs { Packet { bytes: xs } }
+pub fn get(p: Packet) -> Span[u8] from value p.bytes { p.bytes }
+pub fn tail(xs: Span[Span[u8]]) -> Span[Span[u8]] from xs { xs.slice(1..) }
+pub fn edit(mut xs: MutSpan[Span[u8]]) -> MutSpan[Span[u8]] from xs { xs.slice(1..) }
+"#;
+    let cases = [
+        "let p = wrap(data.span()); saved = get(p)",
+        "slots[1] = data.span(); let xs = tail(slots.span()); saved = xs[0]; slots[1] = b\"\"",
+        "var xs = slots.span_mut(); var shifted = edit(mut xs); shifted[0] = data.span(); slots[0] = b\"\"; saved = slots[1]; slots[1] = b\"\"",
+    ];
+    for body in cases {
+        let main = format!(
+            r#"import .helper.{{wrap, get, tail, edit}}
+fn main() {{
+    var saved: Span[u8] = b""
+    var slots: Array[Span[u8], 2] = [b"a", b"b"]
+    {{
+        let data: Array[u8, 1] = [7]
+        {body}
+    }}
+    assert(saved[0] == 7)
+}}"#
+        );
+        for helper in [
+            helper.to_owned(),
+            helper.replace("from xs", "from value xs"),
+        ] {
+            let valid = main.replace(
+                "    {\n        let data: Array[u8, 1] = [7]",
+                "    let data: Array[u8, 1] = [7]\n    {",
+            );
+            let (ok, diag) = probe_pkg(&helper, &valid);
+            assert!(ok, "{body}: {diag}");
+            let (ok, diag) = probe_pkg(&helper, &main);
+            assert!(!ok, "{body} escaped");
+            let diag: Value = serde_json::from_str(&diag).unwrap();
+            assert_eq!(diag["code"], "V1004", "{body}: {diag}");
+            assert_eq!(diag["primary"]["line"], 6, "{body}: {diag}");
+        }
+    }
+}
+
+#[test]
 fn packet1d_audit_regressions() {
     let mut failures: Vec<String> = Vec::new();
     let report =

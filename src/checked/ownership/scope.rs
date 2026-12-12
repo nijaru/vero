@@ -348,6 +348,52 @@ pub(super) fn invalidate_admissions(
     values.retain(|dep| !dep.role.is_token() || !paths_overlap(program, &dep.component, path));
 }
 
+// Repeatedly slicing a loop-carried descriptor can otherwise invent a new
+// absolute offset on every back edge. At a given operation and carrier,
+// retain the loan, split authority and backing path, but widen disagreeing
+// coordinates. An unknown window absorbs all later concrete offsets.
+fn widen_windows(deps: Dependencies) -> Dependencies {
+    let mut windows = BTreeMap::new();
+    let mut result = Dependencies::new();
+    for dep in deps {
+        let Some(loan) = &dep.loan else {
+            result.insert(dep);
+            continue;
+        };
+        let Some(index) = loan
+            .backing
+            .path
+            .iter()
+            .rposition(|part| !matches!(part, Part::Referent))
+        else {
+            result.insert(dep);
+            continue;
+        };
+        let Part::SpanWindow { operation, .. } = loan.backing.path[index] else {
+            result.insert(dep);
+            continue;
+        };
+        let mut key = dep.clone();
+        key.loan.as_mut().unwrap().backing.path[index] = Part::SpanWindow {
+            operation,
+            start: None,
+            len: None,
+        };
+        // The input is a set: two distinct entries with the same key
+        // necessarily disagree about the window.
+        windows
+            .entry(key)
+            .and_modify(|prior| *prior = None)
+            .or_insert(Some(dep));
+    }
+    result.extend(
+        windows
+            .into_iter()
+            .map(|(wide, exact)| exact.unwrap_or(wide)),
+    );
+    result
+}
+
 // Loan sets are may facts (union). A Result proves a refusal only if it
 // names the same admission on every incoming path (intersection).
 pub(super) fn merge_values(
@@ -360,9 +406,16 @@ pub(super) fn merge_values(
         let len = deps.len();
         deps.retain(|dep| !dep.role.is_token() || other.contains(dep));
         changed |= deps.len() != len;
-        let len = deps.len();
-        deps.extend(other.into_iter().filter(|dep| !dep.role.is_token()));
-        changed |= deps.len() != len;
+        if other
+            .iter()
+            .any(|dep| !dep.role.is_token() && !deps.contains(dep))
+        {
+            let mut joined = deps.clone();
+            joined.extend(other.into_iter().filter(|dep| !dep.role.is_token()));
+            let joined = widen_windows(joined);
+            changed |= *deps != joined;
+            *deps = joined;
+        }
     }
     for (slot, mut deps) in incoming {
         deps.retain(|dep| !dep.role.is_token());

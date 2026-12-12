@@ -255,8 +255,23 @@ pub(super) fn carrier_paths(
                 extended
             })
     };
-    // Nominal views are opaque to callers. Wrapper variants are observable.
+    // A public source describes the whole result. Attach it to every
+    // possible carrier, including fields reached by later selectors.
+    // This uses type structure only, never the callee's field assignments.
     match ty {
+        Type::Struct(id, args)
+            if program.structs[id.0].is_view && program.gpu.kind(ty).is_none() =>
+        {
+            program.structs[id.0]
+                .fields
+                .iter()
+                .enumerate()
+                .flat_map(|(i, field)| {
+                    let ty = field.ty.substitute_and_normalize(program, generics, args);
+                    nested(&ty, vec![Part::Field(i)])
+                })
+                .collect()
+        }
         Type::TaskHandle(result) => std::iter::once(vec![])
             .chain(nested(result, vec![Part::TaskResult]))
             .collect(),
@@ -273,39 +288,4 @@ pub(super) fn carrier_paths(
         ty if ty.may_carry_view(program, generics) => vec![vec![]],
         _ => vec![],
     }
-}
-
-pub(super) fn input_paths(
-    program: &CheckedProgram,
-    generics: &GenericParams,
-    ty: &Type,
-) -> Vec<Path> {
-    let mut pending = vec![(vec![], ty.clone())];
-    let mut paths = Vec::new();
-    while let Some((path, ty)) = pending.pop() {
-        match &ty {
-            Type::Struct(id, args)
-                if program.structs[id.0].is_view && program.gpu.kind(&ty).is_none() =>
-            {
-                for (i, field) in program.structs[id.0].fields.iter().enumerate() {
-                    let mut nested = path.clone();
-                    nested.push(Part::Field(i));
-                    pending.push((
-                        nested,
-                        field.ty.substitute_and_normalize(program, generics, args),
-                    ));
-                }
-            }
-            _ => paths.extend(
-                carrier_paths(program, generics, &ty)
-                    .into_iter()
-                    .map(|component| {
-                        let mut path = path.clone();
-                        path.extend(component);
-                        path
-                    }),
-            ),
-        }
-    }
-    paths
 }

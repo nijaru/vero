@@ -913,13 +913,19 @@ impl Builder<'_> {
     fn slice_window(&self, args: &[CheckedArgument]) -> Option<(Option<i128>, Option<i128>)> {
         let range_arg = args.iter().find(|a| a.parameter == 1)?;
         match &range_arg.value.kind {
-            CheckedExprKind::Range { start, end, .. } => {
+            CheckedExprKind::Range {
+                start,
+                end,
+                inclusive,
+            } => {
                 let rel_start = match start {
                     Some(expr) => self.const_int(expr),
                     None => Some(0),
                 };
                 let rel_len = match (rel_start, end) {
-                    (Some(s), Some(expr)) => self.const_int(expr).map(|e| e - s),
+                    (Some(s), Some(expr)) => {
+                        self.const_int(expr).map(|e| e - s + i128::from(*inclusive))
+                    }
                     _ => None,
                 };
                 Some((rel_start, rel_len))
@@ -993,7 +999,13 @@ impl Builder<'_> {
         slice_window: Option<(Option<i128>, Option<i128>)>,
     ) -> Vec<Transfer> {
         let window = match target {
-            CallTarget::Builtin(BuiltinOp::Slice { .. }) => slice_window,
+            // `from` identifies possible sources, never an identity mapping.
+            // Only builtins with a specified mapping may preserve coordinates.
+            CallTarget::Function(..)
+            | CallTarget::TraitMethod { .. }
+            | CallTarget::DynMethod { .. }
+            | CallTarget::Builtin(BuiltinOp::Raw(RawOp::FromRawParts)) => Some((None, None)),
+            CallTarget::Builtin(BuiltinOp::Slice { .. }) => Some(slice_window.unwrap_or_default()),
             _ => None,
         };
         let coerced = Self::coerced_view(arg);
@@ -1076,7 +1088,7 @@ impl Builder<'_> {
                     slot: Slot::Expr(arg.value.id),
                     mode: Self::mode_for_source(source),
                     place: self.places.get(&arg.value.id).cloned(),
-                    window: None,
+                    window: Some((None, None)),
                     coerced: Self::coerced_view(arg),
                 })
             })
