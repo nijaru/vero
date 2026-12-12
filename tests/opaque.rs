@@ -287,7 +287,7 @@ fn rejects_opaque_identity_leaks_and_visit_escapes() {
             "opaque view result requires a `from`",
         ),
         (
-            "struct Wrap[T] { val: T }\nimpl[T] Flag for Wrap[T] { fn present(self) { true } }\nfn bad[T](take x: T) -> opaque Flag { Wrap { val: take x } }",
+            "view struct Wrap[T] { val: T }\nimpl[T] Flag for Wrap[T] { fn present(self) { true } }\nfn bad[T](take x: T, y: T) -> opaque Flag from value y { Wrap { val: take x } }",
             "",
             "returned view would escape",
         ),
