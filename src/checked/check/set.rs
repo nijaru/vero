@@ -214,6 +214,7 @@ impl Checker<'_> {
             self.collection_impl(hidden, witness, id);
         }
         let visitor = Type::Callable(Box::new(CallableSignature {
+            effects: CallableEffects::default(),
             abi: CallableAbi::Native,
             owned: false,
             mode: CallableMode::Mut,

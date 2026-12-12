@@ -221,6 +221,7 @@ impl Checker<'_> {
             mode,
             parameters,
             result,
+            from,
         } = &ty.kind
         else {
             unreachable!()
@@ -244,15 +245,42 @@ impl Checker<'_> {
         };
         let saved = std::mem::replace(&mut env.allow_some, false);
         let signature: Result<_> = (|| {
+            let mut names = BTreeMap::new();
+            let mut params = Vec::new();
+            for (i, p) in parameters.iter().enumerate() {
+                if names.insert(p.name.as_str(), i).is_some() {
+                    return Err(invalid(p.span, "duplicate callable input name"));
+                }
+                params.push(CheckedParam {
+                    local: LocalId(i),
+                    name: p.name.clone(),
+                    intent: param_intent(p.accesses.first().map(|a| a.intent)),
+                    ty: self.ty_in(p.ty.as_ref().expect("typed invocation input"), env)?,
+                    regions: Vec::new(),
+                    writeback_from: Vec::new(),
+                    span: p.span,
+                });
+            }
+            let mut written = (**result).clone();
+            let bounds = self.result_bounds(&mut written, from)?;
+            let result = self.ty_in(&written, env)?;
+            let from = self.signature_effects(
+                parameters,
+                &mut params,
+                &names,
+                env,
+                true,
+                None,
+                bounds,
+                &result,
+            )?;
             Ok(CallableSignature {
+                effects: CallableEffects::new(&params, from),
                 abi,
                 owned,
                 mode,
-                params: parameters
-                    .iter()
-                    .map(|(intent, ty)| Ok((param_intent(*intent), self.ty_in(ty, env)?)))
-                    .collect::<Result<_>>()?,
-                result: self.ty_in(result, env)?,
+                params: params.into_iter().map(|p| (p.intent, p.ty)).collect(),
+                result,
             })
         })();
         env.allow_some = saved;

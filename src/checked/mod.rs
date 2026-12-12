@@ -17,8 +17,8 @@ pub use check::{DynTrait, check_package};
 pub use const_expr::{ConstExpr, ConstExprKind};
 pub use math::MathOp;
 pub use types::{
-    CallableAbi, CallableMode, CallableSignature, ClosureShape, GenericParam, GenericParams,
-    Origin, OriginSet, ParamIntent, TraitRef, Type,
+    CallableAbi, CallableEffects, CallableMode, CallableSignature, ClosureShape, GenericParam,
+    GenericParams, Origin, OriginSet, ParamIntent, TraitRef, Type,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -466,6 +466,23 @@ impl PartialEq for DependencySource {
 }
 
 impl Eq for DependencySource {}
+
+impl Ord for DependencySource {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (&self.component, self.param, self.inherited, &self.selector).cmp(&(
+            &other.component,
+            other.param,
+            other.inherited,
+            &other.selector,
+        ))
+    }
+}
+
+impl PartialOrd for DependencySource {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct CheckedParam {

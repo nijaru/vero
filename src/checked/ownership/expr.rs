@@ -467,8 +467,8 @@ impl Builder<'_> {
                 }
                 let writeback_sources: BTreeSet<_> = args
                     .iter()
-                    .filter_map(|arg| regions::call_parameter(self.program, target, arg.parameter))
-                    .flat_map(|param| param.writeback_from.iter().map(|s| s.param))
+                    .flat_map(|arg| regions::call_writebacks(self.program, target, arg.parameter))
+                    .map(|s| s.param)
                     .collect();
                 let slice_window = self.slice_window(args);
                 for arg in &mut *args {
@@ -944,7 +944,11 @@ impl Builder<'_> {
 
     fn arg_backs(&self, target: &CallTarget, arg: &CheckedArgument) -> bool {
         match target {
-            CallTarget::Callable { .. } => false,
+            CallTarget::Callable { signature, .. } => signature
+                .effects
+                .from
+                .iter()
+                .any(|s| s.param == arg.parameter),
             CallTarget::Erase(_) => arg.parameter == 0,
             CallTarget::Function(id, _) => self.program.functions[id.0]
                 .from_sources
@@ -1010,6 +1014,7 @@ impl Builder<'_> {
             // `from` identifies possible sources, never an identity mapping.
             // Only builtins with a specified mapping may preserve coordinates.
             CallTarget::Function(..)
+            | CallTarget::Callable { .. }
             | CallTarget::TraitMethod { .. }
             | CallTarget::DynMethod { .. }
             | CallTarget::Builtin(BuiltinOp::Raw(RawOp::FromRawParts)) => Some((None, None)),
@@ -1030,6 +1035,13 @@ impl Builder<'_> {
             ..make(Self::mode_for_source(source))
         };
         match target {
+            CallTarget::Callable { signature, .. } => signature
+                .effects
+                .from
+                .iter()
+                .filter(|source| source.param == arg.parameter)
+                .map(declared)
+                .collect(),
             CallTarget::Function(id, _) => self.program.functions[id.0]
                 .from_sources
                 .iter()
@@ -1091,9 +1103,12 @@ impl Builder<'_> {
         }
     }
 
-    fn writeback_transfers(&self, args: &[CheckedArgument], param: &CheckedParam) -> Vec<Transfer> {
-        param
-            .writeback_from
+    fn writeback_transfers(
+        &self,
+        args: &[CheckedArgument],
+        sources: &[DependencySource],
+    ) -> Vec<Transfer> {
+        sources
             .iter()
             .filter_map(|source| {
                 let arg = args.iter().find(|a| a.parameter == source.param)?;
@@ -1111,6 +1126,12 @@ impl Builder<'_> {
 
     fn mutate_arguments(&mut self, args: &[CheckedArgument], target: &CallTarget) {
         for arg in args {
+            let sources = regions::call_writebacks(self.program, target, arg.parameter);
+            let accesses = || {
+                regions::call_parameter(self.program, target, arg.parameter)
+                    .map(|p| regions::receiver_accesses(p, arg.value.span))
+                    .unwrap_or_default()
+            };
             // A writable view can move an array's dependencies between
             // indices. Widen at acquisition, before the span can cross an
             // interface or be stored in a view aggregate.
@@ -1124,24 +1145,15 @@ impl Builder<'_> {
                 && !matches!(arg.value.ty, Type::Dyn(_))
                 && !matches!(place.path.last(), Some(Part::Column(_)))
             {
-                let (accesses, incoming) =
-                    regions::call_parameter(self.program, target, arg.parameter)
-                        .map(|param| {
-                            let accesses = regions::receiver_accesses(param, arg.value.span);
-                            let incoming = self.writeback_transfers(args, param);
-                            (accesses, incoming)
-                        })
-                        .unwrap_or_default();
-                self.writeback(place, &arg.value, &accesses, incoming);
+                let incoming = self.writeback_transfers(args, sources);
+                self.writeback(place, &arg.value, &accesses(), incoming);
             } else if matches!(arg.acquisition, Acquisition::Move | Acquisition::Copy)
                 && arg.value.place().is_none()
-                && let Some(param) = regions::call_parameter(self.program, target, arg.parameter)
-                && param.intent == ParamIntent::Take
-                && !param.writeback_from.is_empty()
+                && !sources.is_empty()
             {
                 // Temporary descriptor: publication is resolved from the
                 // acquired argument snapshot into its referent cells.
-                let incoming = self.writeback_transfers(args, param);
+                let incoming = self.writeback_transfers(args, sources);
                 let carriers = carrier_paths(self.program, self.generics, &arg.value.ty);
                 if !carriers.is_empty() {
                     self.emit(Event::MutateArg {
@@ -1159,16 +1171,13 @@ impl Builder<'_> {
                 && let Some(place) = self.places.get(&arg.value.id).cloned()
                 && !matches!(arg.value.ty, Type::Dyn(_))
                 && !matches!(place.path.last(), Some(Part::Column(_)))
-                && let Some(param) = regions::call_parameter(self.program, target, arg.parameter)
-                && param.intent == ParamIntent::Take
-                && !param.writeback_from.is_empty()
+                && !sources.is_empty()
             {
                 // A take descriptor transfers ownership of the descriptor,
                 // not its referent: publication through it is a writeback
                 // into the surviving referent cells.
-                let accesses = regions::receiver_accesses(param, arg.value.span);
-                let incoming = self.writeback_transfers(args, param);
-                self.writeback(place, &arg.value, &accesses, incoming);
+                let incoming = self.writeback_transfers(args, sources);
+                self.writeback(place, &arg.value, &accesses(), incoming);
             }
         }
     }

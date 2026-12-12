@@ -37,6 +37,93 @@ fn reject(source: &str, code: &str, diagnostic: &str) {
 }
 
 #[test]
+fn callable_dependencies_bind_each_invocation_not_the_environment() {
+    let dir = temp();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'calls'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src/helper")).unwrap();
+    fs::write(root.join("src/helper/lib.vro"), r#"pub fn apply(s: Str, f: (x: Str) -> Str from value x) -> Str from value s { f(s) }
+pub fn first(a: Str, b: Str) -> Str from value a { a }
+pub fn pass(a: Str, b: Str, f: (x: Str, y: Str) -> Str from value x) -> Str from value a { f(a, b) }
+pub fn save(mut dst: Str <= value s, s: Str) { dst = s }
+pub fn publish(mut dst: Str <= value s, s: Str, f: (mut out: Str <= value input, input: Str) -> void) { f(mut dst, s) }
+pub fn id(x: Str) -> Str from value x { x }
+pub fn pair(a: Str, b: Str) -> (Str from value a, Str from value b) { (a, b) }
+pub fn project(a: Str, b: Str, f: (x: Str, y: Str) -> (Str from value x, Str from value y)) -> Str from value a {
+    let (first, _) = f(a, b)
+    first
+}
+"#).unwrap();
+    let path = root.join("src/main.vro");
+    fs::write(
+        &path,
+        r#"import .helper.{apply, first, pass, save, publish, id, pair, project}
+fn main() {
+    let a = Text.from("long")
+    let b = Text.from("short")
+    let p: fn(Str) -> Str = id
+    let local = own |s: Str| s
+    assert(local(a.str()) == p(a.str()))
+    let x = apply(a.str(), id)
+    let y = apply(a.str(), |v| v)
+    let z = pass(a.str(), b.str(), first)
+    let w = project(a.str(), b.str(), pair)
+    let tag = 42
+    let v = apply(a.str(), |input| { assert(tag == 42); input })
+    let inferred = first
+    let r = inferred(a.str(), b.str())
+    drop(take b)
+    assert(w == x and v == x and r == x)
+    var target = ""
+    publish(mut target, a.str(), save)
+    let writer: fn(mut slot: Str <= value src, src: Str) -> void = save
+    writer(mut target, a.str())
+    assert(x == "long" and x == y and y == z and p(a.str()) == target)
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["fmt"]));
+    success(vero(root, &["fmt", "--check"]));
+    success(vero(root, &["check"]));
+    let api = success(vero(root, &["inspect", "--api", "src/helper"]));
+    assert!(
+        api.contains("from value arg0") && api.contains("<= value arg1"),
+        "{api}"
+    );
+    success(vero(root, &["run"]));
+    for action in [
+        "let saved = apply(a.str(), id)",
+        "let f = own |s: Str| s; let saved = f(a.str())",
+        "var saved = \"\"; publish(mut saved, a.str(), |mut d, x| { d = x })",
+        "let p: fn(Str) -> Str = id; let saved = p(a.str())",
+        "let f = save; var saved = \"\"; f(mut saved, a.str())",
+        "var saved = \"\"; publish(mut saved, a.str(), save)",
+    ] {
+        fs::write(&path, format!("import .helper.{{apply, id, publish, save}}\nfn main() {{\n    let a = Text.from(\"x\")\n    {action}\n    drop(take a)\n    assert(saved == \"x\")\n}}\n")).unwrap();
+        let out = vero(root, &["check", "--message-format", "json"]);
+        assert!(!out.status.success(), "{action}");
+        let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diag["code"], "V1004", "{diag}");
+        assert_eq!(diag["primary"]["line"], 5, "{diag}");
+    }
+    reject(
+        "fn apply(s: Str, f: (x: Str) -> Str from value x) -> Str from value s { f(s) }\nfn bad(a: Str, b: Str) -> Str from value a { apply(a, |x| b) }\nfn main() {}",
+        "V1005",
+        "returned view would escape",
+    );
+    reject(
+        "fn bad(a: Str, f: (x: Str) -> Str from value a) {}\nfn main() {}",
+        "V1010",
+        "unknown from parameter a",
+    );
+}
+
+#[test]
 fn scoped_serial_callbacks_specialize_across_modules() {
     let dir = temp();
     let root = dir.path();
@@ -291,7 +378,7 @@ fn rejects_invalid_once_moves_and_function_value_formation() {
         "requires a capture-free closure",
     );
     reject(
-        "fn sub(x: Str) -> Str { x }\nfn main() { let ptr: fn(Str) -> Str = sub }",
+        "fn sub(x: Str, y: Str) -> Str from x { x }\nfn main() { let ptr: fn(a: Str, b: Str) -> Str from b = sub }",
         "V1010",
         "erase a return backing dependency",
     );

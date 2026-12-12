@@ -89,11 +89,16 @@ impl Body<'_, '_> {
         result: Option<&ast::Type>,
         source: &ast::Expr,
         expected: Option<&Type>,
-        parameter_hint: Option<&[(ParamIntent, Type)]>,
+        parameter_hint: Option<(&[(ParamIntent, Type)], &CallableEffects)>,
         task_registrar: Option<LocalId>,
     ) -> Result<CheckedExpr> {
         let hint = expected.and_then(callable_signature);
-        let parameter_hint = hint.map(|sig| sig.params.as_slice()).or(parameter_hint);
+        let effects = hint
+            .map(|sig| &sig.effects)
+            .or_else(|| parameter_hint.map(|(_, effects)| effects));
+        let parameter_hint = hint
+            .map(|sig| sig.params.as_slice())
+            .or_else(|| parameter_hint.map(|(params, _)| params));
         let owned = matches!(mode, Some("own" | "own mut" | "own once"));
         let mode = if task_registrar.is_some() {
             CallableMode::Once
@@ -193,6 +198,7 @@ impl Body<'_, '_> {
             span,
             source.span,
             expected,
+            effects,
             explicit,
             body,
             ret,
@@ -209,6 +215,7 @@ impl Body<'_, '_> {
         span: Span,
         body_span: Span,
         expected: Option<&Type>,
+        effects: Option<&CallableEffects>,
         explicit: Vec<CheckedParam>,
         mut body: CheckedBlock,
         ret: Type,
@@ -228,20 +235,24 @@ impl Body<'_, '_> {
         let unresolved_view = |ty: &Type| {
             ty.has_generic() && ty.may_carry_view(&child.checker.checked, &child.env.generics)
         };
-        if !task && (unresolved_view(&ret) || err.as_ref().is_some_and(unresolved_view)) {
-            return Err(unsupported(
-                span,
-                "closure result with unresolved view dependencies",
-            ));
+        let result = err
+            .as_ref()
+            .map_or_else(|| ret.clone(), |err| Type::result(ret.clone(), err.clone()));
+        let mut invocation = effects.cloned().unwrap_or_default();
+        if effects.is_none()
+            && result.may_carry_view(child.program(), &child.env.generics)
+            && let Some(source) =
+                header::elided_source(child.program(), &child.env.generics, &explicit)
+        {
+            invocation.from.push(source);
         }
         let signature = CallableSignature {
+            effects: invocation,
             abi: CallableAbi::Native,
             owned,
             mode,
             params: explicit.iter().map(|p| (p.intent, p.ty.clone())).collect(),
-            result: err
-                .as_ref()
-                .map_or_else(|| ret.clone(), |err| Type::result(ret.clone(), err.clone())),
+            result,
         };
         let mut params = Vec::new();
         let mut sources = Vec::new();
@@ -394,16 +405,31 @@ impl Body<'_, '_> {
             ));
             bindings.insert(capture, local);
         }
-        params.extend(explicit);
+        let capture_count = params.len();
+        // Invocation input indices exclude the environment. In the checked
+        // function, captures precede explicit parameters.
+        for (i, mut param) in explicit.into_iter().enumerate() {
+            if let Some(writes) = signature.effects.writes.get(&i) {
+                param.writeback_from = writes.clone();
+                for source in &mut param.writeback_from {
+                    source.param += capture_count;
+                }
+            }
+            params.push(param);
+        }
         let exit = if err.is_some() {
             Exit::ReturnOk
         } else {
             Exit::Return
         };
-        let return_sources: Vec<DependencySource> = return_captures
+        let mut return_sources: Vec<DependencySource> = return_captures
             .iter()
             .map(|&i| DependencySource::broad(i))
             .collect();
+        return_sources.extend(signature.effects.from.iter().cloned().map(|mut source| {
+            source.param += capture_count;
+            source
+        }));
         let returned = ownership::check(
             &mut child.checker.checked,
             &child.env.generics,
@@ -444,7 +470,11 @@ impl Body<'_, '_> {
             params,
             return_ty: ret,
             result_header_err: err,
-            from_sources: returned.into_iter().map(DependencySource::broad).collect(),
+            from_sources: if task {
+                returned.into_iter().map(DependencySource::broad).collect()
+            } else {
+                return_sources
+            },
             locals: std::mem::take(&mut child.locals),
             body,
             boundary: FunctionBoundary::Safe,

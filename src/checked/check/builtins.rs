@@ -413,6 +413,7 @@ impl Checker<'_> {
                             regions: Vec::new(),
                             writeback_from: Vec::new(),
                             ty: Type::Callable(Box::new(CallableSignature {
+                                effects: CallableEffects::default(),
                                 abi: CallableAbi::Native,
                                 owned: false,
                                 mode: CallableMode::Serial,

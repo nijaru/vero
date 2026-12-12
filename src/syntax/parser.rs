@@ -961,7 +961,8 @@ impl<'a> Parser<'a> {
             Some("(" | "own" | "once" | "mut" | "fn" | "unsafe" | "extern") => {
                 let mode = self.callable_mode()?;
                 self.expect("(")?;
-                let parameters = self.list(")", |p| {
+                let mut parameters = self.list(")", |p| {
+                    let start = p.token().span;
                     let intent = if p.at("mut")
                         && p.tokens
                             .get(p.pos + 1)
@@ -971,7 +972,37 @@ impl<'a> Parser<'a> {
                     } else {
                         p.intent()
                     };
-                    Ok((intent, p.component_type()?))
+                    let name = if p
+                        .tokens
+                        .get(p.pos + 1)
+                        .is_some_and(|t| Self::word(t) == Some(":"))
+                    {
+                        let name = p.name()?;
+                        p.expect(":")?;
+                        name
+                    } else {
+                        String::new()
+                    };
+                    let ty = p.component_type()?;
+                    let writeback_from = if p.eat_after_lines("<=") {
+                        p.origin_list(false)?
+                    } else {
+                        Vec::new()
+                    };
+                    Ok(Parameter {
+                        name,
+                        ty: Some(ty),
+                        span: p.span(start),
+                        default: None,
+                        writeback_from,
+                        accesses: intent
+                            .into_iter()
+                            .map(|intent| Access {
+                                intent,
+                                regions: vec![],
+                            })
+                            .collect(),
+                    })
                 })?;
                 let trailing_comma = self.tokens[..self.pos - 1]
                     .iter()
@@ -980,16 +1011,36 @@ impl<'a> Parser<'a> {
                     .is_some_and(|token| Self::word(token) == Some(","));
                 if self.eat_after_lines("->") {
                     let result = Box::new(self.ty()?);
+                    let named = parameters.iter().any(|p| !p.name.is_empty());
+                    for (i, param) in parameters.iter_mut().enumerate() {
+                        if param.name.is_empty() {
+                            param.name = format!("$arg{i}");
+                        }
+                    }
+                    // A trailing clause on an unnamed opaque callable belongs
+                    // to its enclosing function, not to the invocation.
+                    let from = if named && self.eat_after_lines("from") {
+                        self.origin_list(false)?
+                    } else {
+                        Vec::new()
+                    };
                     TypeKind::Callable {
                         mode,
                         parameters,
                         result,
+                        from,
                     }
                 } else {
-                    if mode.is_some() || parameters.iter().any(|(intent, _)| intent.is_some()) {
+                    if mode.is_some()
+                        || parameters.iter().any(|p| {
+                            !p.accesses.is_empty()
+                                || !p.name.is_empty()
+                                || !p.writeback_from.is_empty()
+                        })
+                    {
                         return Err(self.error("expected a callable result after `->`"));
                     }
-                    let fields: Vec<_> = parameters.into_iter().map(|(_, ty)| ty).collect();
+                    let fields: Vec<_> = parameters.into_iter().map(|p| p.ty.unwrap()).collect();
                     match fields.len() {
                         0 => TypeKind::Void,
                         1 if !trailing_comma => {

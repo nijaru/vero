@@ -52,6 +52,7 @@ impl Checker<'_> {
                         writeback_from: Vec::new(),
                         span,
                         ty: Type::Callable(Box::new(CallableSignature {
+                            effects: CallableEffects::default(),
                             abi: CallableAbi::Native,
                             owned: false,
                             mode: CallableMode::Serial,

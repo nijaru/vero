@@ -880,25 +880,28 @@ impl Body<'_, '_> {
                 "unspecialized generic, builtin or callback-taking function values",
             ));
         }
-        if f.params.iter().any(|p| !p.writeback_from.is_empty()) {
-            return Err(invalid(
-                span,
-                "function value would erase a writeback dependency",
-            ));
-        }
-        if !f.from_sources.is_empty() {
-            return Err(invalid(
-                span,
-                "function value would erase a return backing dependency",
-            ));
-        }
         self.check_function_bounds(f, &args, span)?;
         for ty in f.params.iter().map(|p| p.ty.clone()).chain([f.call_type()]) {
             self.program()
                 .validate_const_type(&ty.substitute(&args), span)?;
         }
-        let signature = super::super::ffi::function_signature(f)
+        let mut signature = super::super::ffi::function_signature(f)
             .map_types(|ty| self.normalize(&ty.substitute(&args)));
+        if let Some(Type::Callable(want) | Type::FnPointer(want)) = expected {
+            if !want.effects.covers(&signature.effects) {
+                return Err(invalid(
+                    span,
+                    if signature.effects.writes.is_empty() {
+                        "function value would erase a return backing dependency"
+                    } else {
+                        "function value would erase a writeback dependency"
+                    },
+                ));
+            }
+            // Formation may widen the published bound. This is not a
+            // conversion of a mutable pointer slot.
+            signature.effects = want.effects.clone();
+        }
         let (ty, kind) = if matches!(expected, Some(Type::Callable(_))) {
             (
                 Type::Closure(Box::new(ClosureShape {

@@ -45,6 +45,7 @@ impl Body<'_, '_> {
             }
             (ReorderOp::SortBy(..), [comparator]) => {
                 let signature = Type::Callable(Box::new(CallableSignature {
+                    effects: CallableEffects::default(),
                     abi: CallableAbi::Native,
                     owned: false,
                     mode: CallableMode::Serial,

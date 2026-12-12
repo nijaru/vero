@@ -112,6 +112,7 @@ pub(super) fn boundary(decl: &ast::Decl) -> FunctionBoundary {
 
 pub(super) fn function_signature(f: &CheckedFunction) -> CallableSignature {
     CallableSignature {
+        effects: CallableEffects::new(&f.params, f.from_sources.clone()),
         abi: f.boundary.abi(),
         owned: false,
         mode: CallableMode::Serial,
@@ -123,7 +124,7 @@ pub(super) fn function_signature(f: &CheckedFunction) -> CallableSignature {
 pub(super) fn widens_safety(want: &Type, got: &Type) -> bool {
     matches!((want, got), (Type::FnPointer(w), Type::FnPointer(g))
         if w.abi == CallableAbi::Unsafe && g.abi == CallableAbi::Native
-            && w.params == g.params && w.result == g.result)
+            && w.params == g.params && w.result == g.result && w.effects == g.effects)
 }
 
 pub(super) fn validate_header(f: &ast::Function, method: bool, span: Span) -> Result<()> {

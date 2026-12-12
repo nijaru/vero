@@ -762,14 +762,56 @@ impl Checker<'_> {
         };
 
         env.infer_signature_constraints = false;
+        let call_ty = err
+            .as_ref()
+            .map_or_else(|| ret.clone(), |e| Type::result(ret.clone(), e.clone()));
+        let mut from = self.signature_effects(
+            &f.parameters,
+            &mut params,
+            &names,
+            env,
+            public_contract,
+            expected_trait,
+            bounds,
+            &call_ty,
+        )?;
+        if let Some((_, _, _, exp_from)) = expected_trait {
+            if !explicit {
+                from = exp_from.clone();
+            } else if from != *exp_from {
+                return Err(invalid(
+                    decl_span,
+                    format!(
+                        "impl method {} `from` dependencies do not match trait requirement",
+                        f.name
+                    ),
+                ));
+            }
+        }
+        Ok((params, ret, err, from))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn signature_effects(
+        &mut self,
+        written: &[ast::Parameter],
+        params: &mut [CheckedParam],
+        names: &BTreeMap<&str, usize>,
+        env: &TypeEnv,
+        public_contract: bool,
+        expected_trait: Option<&FnSignature>,
+        bounds: Vec<result_sources::Bound>,
+        call_ty: &Type,
+    ) -> Result<Vec<DependencySource>> {
+        let explicit = bounds.iter().any(|(_, terms)| !terms.is_empty());
         let mut from = Vec::new();
-        for (index, raw) in f.parameters.iter().enumerate() {
+        for (index, raw) in written.iter().enumerate() {
             let mut origins: Vec<DependencySource> = Vec::new();
             for term in &raw.writeback_from {
                 let source = self.resolve_dependency_source(
                     term,
-                    &params,
-                    &names,
+                    params,
+                    names,
                     env,
                     public_contract,
                     "writeback dependency",
@@ -811,22 +853,11 @@ impl Checker<'_> {
             }
             param.writeback_from = origins;
         }
-        let call_ty = err
-            .as_ref()
-            .map_or_else(|| ret.clone(), |e| Type::result(ret.clone(), e.clone()));
         for (component, terms) in bounds {
-            let ty = result_sources::component(&call_ty, &component);
+            let ty = result_sources::component(call_ty, &component);
             let carries = ty.may_carry_view(&self.checked, &env.generics);
             if terms.is_empty() && carries && (expected_trait.is_none() || explicit) {
-                let mut inputs = params
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, p)| eligible_source_param(&self.checked, &env.generics, p));
-                if let Some((index, p)) = inputs.next()
-                    && (p.name == "self" || inputs.next().is_none())
-                {
-                    let mut source = DependencySource::broad(index);
-                    source.inherited = p.intent == ParamIntent::Take;
+                if let Some(mut source) = elided_source(&self.checked, &env.generics, params) {
                     source.component = component;
                     from.push(source);
                 }
@@ -835,8 +866,8 @@ impl Checker<'_> {
             for term in &terms {
                 let mut source = self.resolve_dependency_source(
                     term,
-                    &params,
-                    &names,
+                    params,
+                    names,
                     env,
                     public_contract,
                     "from parameter",
@@ -854,21 +885,26 @@ impl Checker<'_> {
                 from.push(source);
             }
         }
-        if let Some((_, _, _, exp_from)) = expected_trait {
-            if !explicit {
-                from = exp_from.clone();
-            } else if from != *exp_from {
-                return Err(invalid(
-                    decl_span,
-                    format!(
-                        "impl method {} `from` dependencies do not match trait requirement",
-                        f.name
-                    ),
-                ));
-            }
-        }
-        Ok((params, ret, err, from))
+        Ok(from)
     }
+}
+
+pub(super) fn elided_source(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    params: &[CheckedParam],
+) -> Option<DependencySource> {
+    let mut inputs = params
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| eligible_source_param(program, generics, p));
+    let (index, p) = inputs.next()?;
+    if p.name != "self" && inputs.next().is_some() {
+        return None;
+    }
+    let mut source = DependencySource::broad(index);
+    source.inherited = p.intent == ParamIntent::Take;
+    Some(source)
 }
 
 fn eligible_source_param(

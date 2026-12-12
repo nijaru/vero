@@ -223,7 +223,7 @@ fn main() {
             "returned view would escape",
         ),
         (
-            "fn save(mut dst: Str <= src, src: Str) { dst = src }\nfn bad() { let cb = save }",
+            "fn save(mut dst: Str <= src, src: Str) { dst = src }\nfn bad() { let cb: fn(mut Str, Str) -> void = save }",
             "erase a writeback dependency",
         ),
         (

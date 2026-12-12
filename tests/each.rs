@@ -71,7 +71,7 @@ pub fn find_with(
     matched
 }
 
-pub fn find_map[T](
+pub fn find_map[T: Storable](
     mut reader: Reader,
     project: (Span[u8]) -> Option[T],
 ) -> Option[T] ! ScanError {

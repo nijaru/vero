@@ -395,6 +395,7 @@ impl Checker<'_> {
 
         let control = Type::Enum(self.checked.builtins.control_enum, vec![]);
         let visit = Type::Callable(Box::new(CallableSignature {
+            effects: CallableEffects::default(),
             abi: CallableAbi::Native,
             owned: false,
             mode: CallableMode::Serial,

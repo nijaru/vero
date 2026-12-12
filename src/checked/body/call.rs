@@ -920,7 +920,7 @@ impl Body<'_, '_> {
                     result.as_ref(),
                     body,
                     None,
-                    Some(&params),
+                    Some((&params, &sig.effects)),
                     None,
                 )?,
                 _ => {
@@ -1210,6 +1210,7 @@ pub(super) fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> 
     match ty {
         Type::Callable(sig) | Type::FnPointer(sig) => {
             let signature = Box::new(CallableSignature {
+                effects: sig.effects.clone(),
                 abi: sig.abi,
                 owned: sig.owned,
                 mode: sig.mode,

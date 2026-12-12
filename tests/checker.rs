@@ -1227,7 +1227,7 @@ fn main() {
         ),
         (
             "erased inherited source",
-            "fn first_of(xs: Span[Span[u8]]) -> Span[u8] from value xs[*] { xs[0] }\nfn main() { let cb = first_of; assert(true) }\n",
+            "fn first_of(xs: Span[Span[u8]], other: Span[u8]) -> Span[u8] from value xs[*] { xs[0] }\nfn main() { let cb: fn(Span[Span[u8]], Span[u8]) -> Span[u8] = first_of; assert(true) }\n",
             "erase a return backing dependency",
             "let cb",
             "V1010",

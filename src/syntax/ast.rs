@@ -237,8 +237,9 @@ pub enum TypeKind {
     },
     Callable {
         mode: Option<&'static str>,
-        parameters: Vec<(Option<Intent>, Type)>,
+        parameters: Vec<Parameter>,
         result: Box<Type>,
+        from: Vec<DependencyTerm>,
     },
 }
 

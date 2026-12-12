@@ -19,6 +19,7 @@ fn span_of(elem: Type) -> Type {
 
 fn callback(params: Vec<Type>, result: Type) -> Type {
     Type::Callable(Box::new(CallableSignature {
+        effects: CallableEffects::default(),
         abi: CallableAbi::Native,
         owned: false,
         mode: CallableMode::Serial,

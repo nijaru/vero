@@ -24,6 +24,24 @@ pub(super) fn call_parameter<'a>(
     }
 }
 
+pub(super) fn call_writebacks<'a>(
+    program: &'a CheckedProgram,
+    target: &'a CallTarget,
+    parameter: usize,
+) -> &'a [DependencySource] {
+    match target {
+        CallTarget::Callable { signature, .. } => signature
+            .effects
+            .writes
+            .get(&parameter)
+            .map(Vec::as_slice)
+            .unwrap_or_default(),
+        _ => call_parameter(program, target, parameter)
+            .map(|p| p.writeback_from.as_slice())
+            .unwrap_or_default(),
+    }
+}
+
 impl Builder<'_> {
     pub(super) fn acquire_argument(
         &mut self,

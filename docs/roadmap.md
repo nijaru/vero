@@ -64,7 +64,10 @@ Keep these implementation gaps distinct from the historical checkpoints:
    remain scoped. Imported tuple and wrapper results now keep separate
    backings through propagation, generic dispatch and `dyn` calls. The
    checker rejects swapped sources, and inspection shows each bound.
-   Invocation effects on callable signatures remain open.
+   Scoped callbacks and native function pointers bind return and
+   writeback dependencies to invocation inputs. Tests cover renaming,
+   closure captures, retaining an inferred pointer and rejecting effect
+   erasure or invalidation of a published backing.
 3. Imported traversal tests cover cancellation before visit cleanup on
    `fail`, `?`, nested return and labeled break. The checker rejects
    ordinary producer work and loop backedges after observing `.Stop`.

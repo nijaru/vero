@@ -1,6 +1,6 @@
 use super::{
-    Acquisition, CheckedProgram, DynTrait, EnumId, FnId, ImplId, LocalId, OpaqueId, PoolKind,
-    StructId, SyncKind, TableKind, TraitId, VariantPayload,
+    Acquisition, CheckedParam, CheckedProgram, DependencySource, DynTrait, EnumId, FnId, ImplId,
+    LocalId, OpaqueId, PoolKind, StructId, SyncKind, TableKind, TraitId, VariantPayload,
 };
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -111,6 +111,7 @@ impl CallableAbi {
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct CallableSignature {
+    pub effects: CallableEffects,
     pub abi: CallableAbi,
     pub owned: bool,
     pub mode: CallableMode,
@@ -182,9 +183,134 @@ fn count_nodes<'a>(roots: impl IntoIterator<Item = &'a Type>, args: &'a [Type]) 
     Some(MAX_SUBSTITUTION_NODES - remaining)
 }
 
+/// Invocation inputs are positional; capture parameters are never part of
+/// this contract. Source labels are presentation only.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct CallableEffects {
+    pub from: Vec<DependencySource>,
+    pub writes: std::collections::BTreeMap<usize, Vec<DependencySource>>,
+}
+
+impl CallableEffects {
+    pub(crate) fn new(params: &[CheckedParam], mut from: Vec<DependencySource>) -> Self {
+        from.sort();
+        let writes = params
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| !p.writeback_from.is_empty())
+            .map(|(i, p)| (i, p.writeback_from.clone()))
+            .collect();
+        Self { from, writes }
+    }
+
+    pub(crate) fn covers(&self, actual: &Self) -> bool {
+        let covers = |allowed: &[DependencySource], source: &DependencySource| {
+            allowed.iter().any(|a| {
+                a.param == source.param
+                    && source.component.starts_with(&a.component)
+                    && (!a.inherited
+                        || (source.inherited && source.selector.starts_with(&a.selector)))
+            })
+        };
+        actual.from.iter().all(|s| covers(&self.from, s))
+            && actual.writes.iter().all(|(i, terms)| {
+                self.writes
+                    .get(i)
+                    .is_some_and(|allowed| terms.iter().all(|s| covers(allowed, s)))
+            })
+    }
+}
+
+pub(super) fn display_result(
+    ret: &Type,
+    err: Option<&Type>,
+    sources: &[DependencySource],
+    name: &impl Fn(&Type) -> String,
+    label: &impl Fn(&DependencySource) -> String,
+) -> String {
+    use super::LoanProjection::{Field, Variant};
+    use super::VariantId;
+    fn render(
+        name: &impl Fn(&Type) -> String,
+        label: &impl Fn(&DependencySource) -> String,
+        ty: &Type,
+        sources: &[DependencySource],
+        path: &[super::LoanProjection],
+        implicit: bool,
+    ) -> String {
+        let mut below = false;
+        let mut terms = Vec::new();
+        for source in sources {
+            if source.component == path {
+                terms.push(label(source));
+            } else if source.component.starts_with(path) {
+                below = true;
+            }
+        }
+        let child = |ty: &Type, suffix: &[super::LoanProjection]| {
+            let mut next = path.to_vec();
+            next.extend_from_slice(suffix);
+            let text = render(name, label, ty, sources, &next, false);
+            if implicit && sources.iter().any(|s| s.component == next) {
+                format!("({text})")
+            } else {
+                text
+            }
+        };
+        let mut result = match ty {
+            Type::Result { ok, err } if implicit || below => {
+                let ok = child(ok, &[Variant(VariantId::Ok), Field(0)]);
+                let err = child(err, &[Variant(VariantId::Err), Field(0)]);
+                if implicit {
+                    format!("{ok} ! {err}")
+                } else {
+                    format!("Result[{ok}, {err}]")
+                }
+            }
+            Type::Option(t) if below => format!(
+                "Option[{}]",
+                child(t, &[Variant(VariantId::Some), Field(0)])
+            ),
+            Type::Tuple(items) if below => {
+                let fields = items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, t)| child(t, &[Field(i)]))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                if items.len() == 1 {
+                    format!("({fields},)")
+                } else {
+                    format!("({fields})")
+                }
+            }
+            _ => name(ty),
+        };
+        match terms.as_slice() {
+            [] => {}
+            [name] => result.push_str(&format!(" from {name}")),
+            _ => result.push_str(&format!(" from ({})", terms.join(", "))),
+        }
+        result
+    }
+
+    match err {
+        None => render(name, label, ret, sources, &[], false),
+        Some(err) => render(
+            name,
+            label,
+            &Type::result(ret.clone(), err.clone()),
+            sources,
+            &[],
+            true,
+        ),
+    }
+}
+
 impl CallableSignature {
     pub fn map_types(&self, mut map: impl FnMut(&Type) -> Type) -> Self {
         Self {
+            effects: self.effects.clone(),
             abi: self.abi,
             owned: self.owned,
             mode: self.mode,
@@ -203,6 +329,7 @@ impl CallableSignature {
             && source.mode <= self.mode
             && self.params == source.params
             && self.result == source.result
+            && self.effects.covers(&source.effects)
     }
 }
 
@@ -980,26 +1107,47 @@ impl Type {
                         CallableMode::Once => "once ",
                     }
                 };
+                let effects = &sig.effects;
+                let named = !effects.from.is_empty() || !effects.writes.is_empty();
+                let label = |s: &DependencySource| {
+                    let prefix = if s.inherited { "value " } else { "" };
+                    // Keep the checked selector spelling, but use positional
+                    // binders so alpha-renaming cannot change the public API.
+                    let suffix = s.label.find(['.', '[']).map_or("", |i| &s.label[i..]);
+                    format!("{prefix}arg{}{suffix}", s.param)
+                };
                 let params = sig
                     .params
                     .iter()
-                    .map(|(intent, ty)| {
-                        format!(
-                            "{}{}",
-                            match intent {
-                                ParamIntent::Read => "",
-                                ParamIntent::Mut => "mut ",
-                                ParamIntent::Take => "take ",
-                            },
-                            name(ty)
-                        )
+                    .enumerate()
+                    .map(|(i, (intent, ty))| {
+                        let access = match intent {
+                            ParamIntent::Read => "",
+                            ParamIntent::Mut => "mut ",
+                            ParamIntent::Take => "take ",
+                        };
+                        let binder = if named {
+                            format!("arg{i}: ")
+                        } else {
+                            String::new()
+                        };
+                        let mut text = format!("{access}{binder}{}", name(ty));
+                        if let Some(terms) = effects.writes.get(&i) {
+                            let terms = terms.iter().map(label).collect::<Vec<_>>();
+                            if terms.len() == 1 {
+                                text.push_str(&format!(" <= {}", terms[0]));
+                            } else {
+                                text.push_str(&format!(" <= ({})", terms.join(", ")));
+                            }
+                        }
+                        text
                     })
                     .collect::<Vec<_>>()
                     .join(", ");
                 format!(
                     "{}{mode}({params}) -> {}",
                     if sig.owned { "own " } else { "" },
-                    name(&sig.result)
+                    display_result(&sig.result, None, &effects.from, &name, &label)
                 )
             }
             Self::Closure(shape) => format!(

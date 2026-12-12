@@ -433,7 +433,7 @@ impl<'a> Layout<'a> {
             TypeKind::Callable {
                 parameters, result, ..
             } => {
-                parameters.iter().for_each(|(_, ty)| self.ty(ty));
+                parameters.iter().for_each(|p| self.maybe_type(&p.ty));
                 self.ty(result);
             }
             TypeKind::Void | TypeKind::Never => {}

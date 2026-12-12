@@ -433,83 +433,9 @@ fn result_signature(
     params: &[CheckedParam],
     sources: &[DependencySource],
 ) -> String {
-    use LoanProjection::{Field, Variant};
-    fn render(
-        names: &Names<'_>,
-        g: &GenericParams,
-        ty: &Type,
-        params: &[CheckedParam],
-        sources: &[DependencySource],
-        path: &[LoanProjection],
-        implicit: bool,
-    ) -> String {
-        let mut below = false;
-        let mut terms = Vec::new();
-        for source in sources {
-            if source.component == path {
-                terms.push(source.display(params));
-            } else if source.component.starts_with(path) {
-                below = true;
-            }
-        }
-        let child = |ty: &Type, suffix: &[LoanProjection]| {
-            let mut next = path.to_vec();
-            next.extend_from_slice(suffix);
-            let text = render(names, g, ty, params, sources, &next, false);
-            if implicit && sources.iter().any(|s| s.component == next) {
-                format!("({text})")
-            } else {
-                text
-            }
-        };
-        let mut result = match ty {
-            Type::Result { ok, err } if implicit || below => {
-                let ok = child(ok, &[Variant(VariantId::Ok), Field(0)]);
-                let err = child(err, &[Variant(VariantId::Err), Field(0)]);
-                if implicit {
-                    format!("{ok} ! {err}")
-                } else {
-                    format!("Result[{ok}, {err}]")
-                }
-            }
-            Type::Option(t) if below => format!(
-                "Option[{}]",
-                child(t, &[Variant(VariantId::Some), Field(0)])
-            ),
-            Type::Tuple(items) if below => {
-                let fields = items
-                    .iter()
-                    .enumerate()
-                    .map(|(i, t)| child(t, &[Field(i)]))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                if items.len() == 1 {
-                    format!("({fields},)")
-                } else {
-                    format!("({fields})")
-                }
-            }
-            _ => names.ty(g, ty),
-        };
-        match terms.as_slice() {
-            [] => {}
-            [name] => result.push_str(&format!(" from {name}")),
-            _ => result.push_str(&format!(" from ({})", terms.join(", "))),
-        }
-        result
-    }
-    match err {
-        None => render(names, g, ret, params, sources, &[], false),
-        Some(err) => render(
-            names,
-            g,
-            &Type::result(ret.clone(), err.clone()),
-            params,
-            sources,
-            &[],
-            true,
-        ),
-    }
+    types::display_result(ret, err, sources, &|ty| names.ty(g, ty), &|s| {
+        s.display(params)
+    })
 }
 
 fn declaration(
