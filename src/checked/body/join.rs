@@ -12,13 +12,16 @@ enum Evidence {
 #[derive(Default)]
 struct JoinContext {
     fallback: Option<Type>,
+    fields: Vec<JoinContext>,
+    known: Option<Type>,
 }
 
 enum Branch<'a> {
     Checked(CheckedExpr),
     Tail(&'a ast::Expr),
+    Tuple(Span, Vec<Branch<'a>>),
     Block(
-        &'a ast::Block,
+        Box<Branch<'a>>,
         CheckedBlock,
         BTreeMap<String, LocalId>,
         Span,
@@ -87,26 +90,78 @@ impl Body<'_, '_> {
         Ok(true)
     }
 
+    fn prepare_tail<'a>(
+        &mut self,
+        expr: &'a ast::Expr,
+        context: &mut JoinContext,
+    ) -> Result<Option<Branch<'a>>> {
+        let mut inner = expr;
+        while let E::Group(group) = &inner.kind {
+            inner = group;
+        }
+        if let E::Tuple(items) = &inner.kind
+            && !items.is_empty()
+        {
+            if context.fields.is_empty() {
+                context
+                    .fields
+                    .resize_with(items.len(), JoinContext::default);
+            } else if context.fields.len() != items.len() {
+                return Err(invalid(
+                    expr.span,
+                    format!(
+                        "expected {} tuple fields, found {}",
+                        context.fields.len(),
+                        items.len()
+                    ),
+                ));
+            }
+            let mut fields = Vec::with_capacity(items.len());
+            for (item, field) in items.iter().zip(&mut context.fields) {
+                let value = self.prepare_branch(item, None, field)?;
+                if let Branch::Checked(body) = &value
+                    && body.ty != Type::Never
+                {
+                    field.known.get_or_insert_with(|| body.ty.clone());
+                }
+                fields.push(value);
+            }
+            // A complete product can also contextualize a later nonliteral
+            // (for example, a generic call returning the whole tuple).
+            context.known = context
+                .fields
+                .iter()
+                .map(|field| field.known.clone())
+                .collect::<Option<Vec<_>>>()
+                .map(Type::Tuple);
+            return Ok(Some(Branch::Tuple(expr.span, fields)));
+        }
+        Ok(self
+            .defer_tail(expr, context)?
+            .then_some(Branch::Tail(expr)))
+    }
+
     fn prepare_branch<'a>(
         &mut self,
         expr: &'a ast::Expr,
         hint: Option<&Type>,
         context: &mut JoinContext,
     ) -> Result<Branch<'a>> {
+        if let Some(ty) = hint.or(context.known.as_ref()) {
+            return Ok(Branch::Checked(self.value(expr, Some(ty))?));
+        }
         let mut inner = expr;
         while let E::Group(group) = &inner.kind {
             inner = group;
         }
-        if hint.is_none()
-            && let E::Block(source) = &inner.kind
-        {
+        if let E::Block(source) = &inner.kind {
             let block = self.block_statements(source)?;
             if block.ty != Type::Never
                 && let Some(tail) = source.tail.as_deref()
-                && self.defer_tail(tail, context)?
+                && let Some(pending) = self.prepare_tail(tail, context)?
             {
                 return Ok(Branch::Block(
-                    source,
+                    Box::new(pending),
                     block,
                     self.scopes.pop().unwrap(),
                     expr.span,
@@ -116,8 +171,8 @@ impl Body<'_, '_> {
                 self.arm_block(block, source, None, expr.span)?,
             ));
         }
-        if hint.is_none() && self.defer_tail(expr, context)? {
-            return Ok(Branch::Tail(expr));
+        if let Some(value) = self.prepare_tail(expr, context)? {
+            return Ok(value);
         }
         Ok(Branch::Checked(self.value(expr, hint)?))
     }
@@ -130,13 +185,34 @@ impl Body<'_, '_> {
     ) -> Result<CheckedExpr> {
         let hint = (ty != &Type::Never)
             .then_some(ty)
+            .or(context.known.as_ref())
             .or(context.fallback.as_ref());
         match value {
             Branch::Checked(body) => Ok(body),
             Branch::Tail(expr) => self.value(expr, hint),
-            Branch::Block(source, block, locals, span) => {
+            Branch::Tuple(span, fields) => {
+                let mut values = Vec::with_capacity(fields.len());
+                for (i, (value, field)) in fields.into_iter().zip(&context.fields).enumerate() {
+                    let want = match hint {
+                        Some(Type::Tuple(types)) => types.get(i),
+                        _ => None,
+                    }
+                    .or(field.known.as_ref());
+                    let item = self.finish_branch(value, want.unwrap_or(&Type::Never), field)?;
+                    self.expect(item.span, &item.ty, want)?;
+                    values.push(item);
+                }
+                let ty = Type::Tuple(values.iter().map(|v| v.ty.clone()).collect());
+                self.expect(span, &ty, hint)?;
+                let tuple = self.node(span, ty, C::Tuple(values));
+                self.own(tuple)
+            }
+            Branch::Block(tail, block, locals, span) => {
                 self.scopes.push(locals);
-                self.arm_block(block, source, hint, span)
+                let value = self.finish_branch(*tail, ty, context)?;
+                let block = self.complete_block(block, value, hint, span)?;
+                let value = self.node(span, block.ty.clone(), C::Block(block));
+                self.own(value)
             }
         }
     }
@@ -170,11 +246,15 @@ impl Body<'_, '_> {
             }
         }
         for earlier in pending {
-            checked.push(self.finish_branch(earlier, &Type::Never, &context)?);
+            let value =
+                self.finish_branch(earlier, elem.as_ref().unwrap_or(&Type::Never), &context)?;
+            if elem.is_none() && value.ty != Type::Never {
+                elem = Some(value.ty.clone());
+            }
+            checked.push(value);
         }
         let elem = elem
-            .or(context.fallback)
-            .or_else(|| checked.first().map(|value| value.ty.clone()))
+            .or_else(|| (!checked.is_empty()).then_some(Type::Never))
             .ok_or_else(|| invalid(span, "empty array requires a contextual element type"))?;
         Ok((elem, checked))
     }
@@ -193,7 +273,7 @@ impl Body<'_, '_> {
                 && expected.is_none()
                 && block.ty != Type::Never
                 && let Some(tail) = body.tail.as_deref()
-                && self.defer_tail(tail, &mut context)?
+                && let Some(pending) = self.prepare_tail(tail, &mut context)?
             {
                 // Only the context-dependent tail remains. Neither the
                 // block's locals nor if-let bindings are visible in else.
@@ -202,7 +282,8 @@ impl Body<'_, '_> {
                 let other = self.finish_branch(branch, &Type::Never, &context)?;
                 self.scopes.extend(inner);
                 let hint = (other.ty != Type::Never).then_some(&other.ty);
-                let body = self.finish_block(block, body, hint, true)?;
+                let tail = self.finish_branch(pending, &other.ty, &context)?;
+                let body = self.complete_block(block, tail, hint, body.span)?;
                 self.scopes.pop();
                 (body, Some(Box::new(other)))
             } else {

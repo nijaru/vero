@@ -53,6 +53,12 @@ For example, `[None, Some(7)]` and `[Some(7), None]` both have type
 the first payload a `u8`. Neither `[]` nor `[None, None]` determines an
 element type on its own.
 
+For tuple elements, infer each position separately. In
+`[(None, 0u8), (Some(7u8), 2)]`, the second tuple supplies the first
+field’s type and the first tuple supplies the second field’s type.
+Either order gives `Array[(u8?, u8), 2]`. All tuples must have the
+same number of fields.
+
 Apply the same rule recursively to nested array literals. A row of
 contextual cases or unsuffixed numbers can take its type from another
 row before numeric defaults apply. For example, `[[None], [Some(0)],

@@ -219,6 +219,53 @@ fn main() {
 }
 
 #[test]
+fn tuple_fields_share_context_by_position_across_rows_and_arms() {
+    let dir = fixture();
+    let root = dir.path();
+    source(
+        root,
+        r#"fn main() {
+    var trace = 0
+    let rows = [
+        (None, { trace = trace * 10 + 1; 2u8 }),
+        ({ trace = trace * 10 + 2; Some(7u8) }, 0),
+    ]
+    assert(trace == 12)
+    let (reading, weight) = rows[1]
+    assert(reading == Some(7u8) and weight == 0u8)
+    let pair = if let Some(n) = reading { (Some(n), 2) } else { (None, 0u8) }
+    let (a, b) = pair
+    assert(a == reading and b == 2u8)
+    let other = match reading {
+        None => (None, 0u8),
+        Some(x) => { let local = x; (Some(local), 2) },
+    }
+    let (c, d) = other
+    assert(c == a and d == b)
+}"#,
+    );
+    success(vero(root, &["run", "main.vro"]));
+    for (expr, message) in [
+        ("[(None, 0u8), (None, 2)]", "None requires a contextual"),
+        (
+            "[(None, 0u8), (Some(1u8), true)]",
+            "expected u8, found bool",
+        ),
+        (
+            "[(Some(256), 0u8), (Some(1u8), 2)]",
+            "integer value is out of range",
+        ),
+        (
+            "[(None, 0u8), (Some(7u8), 2, 3)]",
+            "expected 2 tuple fields, found 3",
+        ),
+    ] {
+        source(root, &format!("fn main() {{ let rows = {expr} }}"));
+        failure(vero(root, &["check", "main.vro"]), message);
+    }
+}
+
+#[test]
 fn inference_and_coverage_errors_identify_the_conflicting_source() {
     let dir = fixture();
     let root = dir.path();

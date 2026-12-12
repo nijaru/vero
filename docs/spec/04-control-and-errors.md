@@ -40,6 +40,11 @@ with `byte: u8`, `if empty { Some(0) } else { Some(byte) }` produces
 `u8?`. The literal must fit `u8`; an out-of-range value is an error.
 Use the literal’s default type only if no arm supplies a type.
 
+For tuple literals of the same arity, apply this rule at each position
+before defaulting numbers. For example,
+`if present { (Some(7u8), 2) } else { (None, 0u8) }` produces
+`(u8?, u8)`. Evidence for one position cannot determine another.
+
 A diverging arm supplies no value type. Two `None` arms still need
 context, as does the inner option in `Some(None)`. Inference does not
 run either arm early or bring its bindings into another arm.

@@ -163,7 +163,7 @@ impl Body<'_, '_> {
 
     pub(super) fn finish_block(
         &mut self,
-        mut block: CheckedBlock,
+        block: CheckedBlock,
         source: &ast::Block,
         expected: Option<&Type>,
         owning_tail: bool,
@@ -177,13 +177,27 @@ impl Body<'_, '_> {
                     expected
                 },
             )?;
-            if block.ty != Type::Never {
-                block.ty = expr.ty.clone();
-            }
-            block.tail = Some(Box::new(if owning_tail { self.own(expr)? } else { expr }));
+            let value = if owning_tail { self.own(expr)? } else { expr };
+            return self.complete_block(block, value, expected, source.span);
         }
         self.scopes.pop();
         self.expect(source.span, &block.ty, expected)?;
+        Ok(block)
+    }
+
+    pub(super) fn complete_block(
+        &mut self,
+        mut block: CheckedBlock,
+        value: CheckedExpr,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<CheckedBlock> {
+        if block.ty != Type::Never {
+            block.ty = value.ty.clone();
+        }
+        block.tail = Some(Box::new(value));
+        self.scopes.pop();
+        self.expect(span, &block.ty, expected)?;
         Ok(block)
     }
 
