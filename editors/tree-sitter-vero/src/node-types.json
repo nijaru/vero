@@ -1575,6 +1575,25 @@
     }
   },
   {
+    "type": "dependency_selector",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        },
+        {
+          "type": "integer_literal",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "enum_body",
     "named": true,
     "fields": {},
@@ -1851,6 +1870,16 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "dependency_selector",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -4254,6 +4283,16 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "dependency_selector",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -4803,6 +4842,10 @@
   },
   {
     "type": "unsafe",
+    "named": false
+  },
+  {
+    "type": "value",
     "named": false
   },
   {

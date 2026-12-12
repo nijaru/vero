@@ -1,0 +1,89 @@
+================================================================================
+Inherited sources, selectors, and a parameter named value
+================================================================================
+
+fn label(value: Str) -> Str from value { value }
+fn first(xs: Span[Str]) -> Str from value xs[*] { xs[0] }
+fn save(mut dst: Str <= value pair.0, pair: (Str, Str)) { dst = pair.0 }
+impl Cursor {
+    pub fn next(mut self) -> Value? from value self { None }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (named_type
+          (type_identifier))))
+    (named_type
+      (type_identifier))
+    (from_clause
+      (identifier))
+    (block
+      (identifier)))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (named_type
+          (type_identifier)
+          (type_arguments
+            (named_type
+              (type_identifier))))))
+    (named_type
+      (type_identifier))
+    (from_clause
+      (identifier)
+      (dependency_selector))
+    (block
+      (bracket_expression
+        (identifier)
+        (bracket_arguments
+          (integer_literal)))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (parameter_access
+          (intent))
+        (identifier)
+        (named_type
+          (type_identifier))
+        (writeback_clause
+          (identifier)
+          (dependency_selector
+            (integer_literal))))
+      (parameter
+        (identifier)
+        (tuple_type
+          (named_type
+            (type_identifier))
+          (named_type
+            (type_identifier)))))
+    (block
+      (assignment
+        (identifier)
+        (field_expression
+          (identifier)
+          (tuple_index)))))
+  (impl_declaration
+    (named_type
+      (type_identifier))
+    (impl_body
+      (function_declaration
+        (identifier)
+        (parameters
+          (parameter
+            (parameter_access
+              (intent))))
+        (option_type
+          (named_type
+            (type_identifier)))
+        (from_clause)
+        (block
+          (identifier))))))

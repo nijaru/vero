@@ -1,4 +1,4 @@
-// Editor grammar for the Clean-Slate frontend in src/syntax/.
+// Editor grammar for the Vero frontend in src/syntax/.
 const PREC = { catch: 1, coalesce: 2, range: 3, or: 4, and: 5, compare: 7, unary: 15, postfix: 16 };
 const binary = [
   [PREC.coalesce, '??'], [PREC.or, 'or'], [PREC.and, 'and'],
@@ -189,7 +189,12 @@ module.exports = grammar({
     ),
     intent: _ => choice('read', 'mut', 'take', 'ref', 'var'),
     parameter_access: $ => seq($.intent, optional(seq('(', commaList1($.identifier), ')'))),
-    _origin: $ => field('origin', choice($.identifier, 'self')),
+    // A parameter named `value` is still a bare source when no name follows.
+    _origin: $ => choice(
+      field('origin', choice($.identifier, 'self', alias('value', $.identifier))),
+      seq('value', field('origin', choice($.identifier, 'self')), repeat($.dependency_selector)),
+    ),
+    dependency_selector: $ => choice(seq('.', choice($.identifier, $.integer_literal)), seq('[', '*', ']')),
     _origin_group: $ => seq('(', commaList1($._origin), ')'),
     from_clause: $ => seq('from', choice($._origin_group, seq($._origin, repeat(seq(',', $._origin))))),
     writeback_clause: $ => seq('<=', choice($._origin, $._origin_group)),

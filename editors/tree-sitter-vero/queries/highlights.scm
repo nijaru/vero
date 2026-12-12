@@ -11,6 +11,8 @@
 (function_declaration "accessor" @keyword)
 (yield_statement "yield" @keyword)
 (from_clause "from" @keyword)
+(from_clause "value" @keyword)
+(writeback_clause "value" @keyword)
 (requires_clause "requires" @keyword)
 "self" @variable.special
 "Self" @type.builtin
