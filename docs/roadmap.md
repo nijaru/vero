@@ -80,9 +80,12 @@ Keep these implementation gaps distinct from the historical checkpoints:
    run through the CLI. Native tests cover `Text.try_from`, `try_append`,
    fallible stable sorting and in-place heapsort. Injected refusals check
    input reuse, preservation of both lists, no comparator call before
-   scratch allocation and exact owner destruction. Complete operator and
-   comparison witnesses. Compare stable sorts with stable sorts and
-   verify the full output.
+   scratch allocation and exact owner destruction. Imported operator
+   tests run generic arithmetic on integers, floats and affine values,
+   check all twelve fixed traits, and exercise unordered comparisons
+   and the total-order adapter. Compound updates check index evaluation,
+   exclusive access and destruction order. Compare stable sorts with
+   stable sorts and verify the full output.
 
 ### Dependent-view composition qualification
 

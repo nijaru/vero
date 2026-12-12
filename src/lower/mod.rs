@@ -117,6 +117,7 @@ pub(crate) fn specialize_for_artifact(
         derive_eq_map: BTreeMap::new(),
         derive_hash_map: BTreeMap::new(),
         native_hasher_write: None,
+        builtin_operators: BTreeMap::new(),
         derive_cmp_map: BTreeMap::new(),
         derive_clone_map: BTreeMap::new(),
         functions: Vec::new(),
@@ -231,6 +232,7 @@ struct Specializer<'a> {
     derive_eq_map: BTreeMap<Type, FnId>,
     derive_hash_map: BTreeMap<(Type, Type), FnId>,
     native_hasher_write: Option<FnId>,
+    builtin_operators: BTreeMap<(TraitId, Type), FnId>,
     derive_cmp_map: BTreeMap<Type, FnId>,
     derive_clone_map: BTreeMap<Type, FnId>,
     // Requests reserve stable IDs before their signatures or bodies are lowered.

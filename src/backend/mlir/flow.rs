@@ -88,9 +88,17 @@ impl<'p> Function<'_, 'p> {
                     .program
                     .partial_initializations
                     .contains(&value.id);
+                let dest = if op.is_some() {
+                    Some(self.place(place)?)
+                } else {
+                    None
+                };
                 let rhs = self.expr(value)?;
                 let owner = self.prepare_owner(&rhs, &value.ty);
-                let ptr = self.place(place)?;
+                let ptr = match dest {
+                    Some(ptr) => ptr,
+                    None => self.place(place)?,
+                };
                 let tracked = if place.projections.is_empty() {
                     self.frame.drop_readiness[place.root.0]
                         .is_some()

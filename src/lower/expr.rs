@@ -929,6 +929,9 @@ impl Specializer<'_> {
 
         // 2. Built-in / `@derive` implementations of Equal, Order, Clone.
         let b = self.src.builtins;
+        if trait_id == b.partial_order_trait || b.operator(trait_id).is_some() {
+            return self.builtin_operator(trait_id, concrete_recv);
+        }
         if trait_id == b.equal_trait && method_index == 0 {
             return self.request_derive_eq(concrete_recv);
         }

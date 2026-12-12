@@ -32,6 +32,7 @@ enum Slot {
     Local(LocalId),
     Expr(ExprId),
     IndexBase(ExprId),
+    Update(ExprId),
 }
 
 use LoanProjection as Part;
@@ -57,6 +58,7 @@ struct Loan {
 enum LoanId {
     Argument(ExprId),
     IndexBase(ExprId),
+    Update(ExprId),
     Parameter(usize),
     Split(ExprId, bool),
 }

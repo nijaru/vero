@@ -42,10 +42,35 @@ impl Builder<'_> {
                     self.bind(pattern, source, Vec::new());
                 }
                 CheckedStmt::Assign { place, op, value } => self.full_expression(|this| {
-                    this.expr(value);
-                    this.cleanup.push(vec![Cleanup::Argument(value.id)]);
-                    let footprint = this.place(place);
-                    this.cleanup.pop();
+                    let footprint = if op.is_some() {
+                        // The address and exclusive access survive RHS evaluation.
+                        let footprint = this.place(place);
+                        let out = Slot::Update(value.id);
+                        this.emit(Event::Access {
+                            out,
+                            whole_receiver: false,
+                            access: Access {
+                                place: footprint.clone(),
+                                deref_projections: this.deref_projections(place),
+                                acquisition: Acquisition::Mut,
+                                span: place.span,
+                                carry: false,
+                                descriptor: false,
+                                shared_backing: false,
+                                lifetime_only: false,
+                                loan: true,
+                            },
+                        });
+                        this.expr(value);
+                        this.emit(Event::Use(vec![out]));
+                        footprint
+                    } else {
+                        this.expr(value);
+                        this.cleanup.push(vec![Cleanup::Argument(value.id)]);
+                        let footprint = this.place(place);
+                        this.cleanup.pop();
+                        footprint
+                    };
                     if place.ty.may_carry_view(this.program, this.env())
                         && may_need_drop(this.program, this.env(), &place.ty)
                     {

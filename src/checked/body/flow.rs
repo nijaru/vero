@@ -76,7 +76,41 @@ impl Body<'_, '_> {
                         return Err(invalid(place.span, "cannot assign to a bare dyn place"));
                     }
                     self.writable(&place)?;
-                    let value = if *op != "=" && self.normalize(&place.ty) == Type::Int {
+                    let ty = self.normalize(&place.ty);
+                    if *op != "=" && !is_number(&ty) && !matches!(ty, Type::Simd(..)) {
+                        let op = binary_op(op.trim_end_matches('='), stmt.span)?;
+                        self.require_operator(Operator::Binary(op), &ty, stmt.span)?;
+                        let update = self
+                            .program()
+                            .builtins
+                            .compound_update(op)
+                            .expect("binary update");
+                        destination.kind = C::Place(place);
+                        let rhs = self.expr(value, Some(&ty))?;
+                        if rhs.ty == Type::Never {
+                            block.ty = Type::Never;
+                        }
+                        let args = vec![
+                            CheckedArgument {
+                                parameter: 0,
+                                acquisition: Acquisition::Mut,
+                                value: destination,
+                            },
+                            CheckedArgument {
+                                parameter: 1,
+                                acquisition: Acquisition::Read,
+                                value: rhs,
+                            },
+                        ];
+                        let target = CallTarget::Function(update, vec![ty]);
+                        block.statements.push(CheckedStmt::Expression(self.node(
+                            stmt.span,
+                            Type::Void,
+                            C::Call(target, args),
+                        )));
+                        continue;
+                    }
+                    let value = if *op != "=" && ty == Type::Int {
                         let value = self.integer_operand(value)?;
                         self.own(value)?
                     } else {

@@ -264,6 +264,12 @@ impl Calls<'_> {
             self.edges.push((default, span));
         } else {
             let b = self.program.builtins;
+            if id == b.partial_order_trait {
+                if !matches!(recv, Type::F32 | Type::F64) {
+                    self.trait_call(b.order_trait, 0, recv, &[], span);
+                }
+                return;
+            }
             if [b.equal_trait, b.order_trait, b.clone_trait, b.hash_trait].contains(&id) {
                 let fields = match recv {
                     Type::Struct(s, sub) => self.program.structs[s.0]

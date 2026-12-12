@@ -1446,6 +1446,30 @@ fn implements_trait_depth(
     let ty = ty.normalize(program, env);
     let target = target.normalize(program, env);
 
+    if target.args.is_empty()
+        && program
+            .builtins
+            .operator(target.trait_id)
+            .is_some_and(|op| op.scalar(&ty))
+    {
+        return true;
+    }
+    if target.args.is_empty()
+        && target.trait_id == program.builtins.partial_order_trait
+        && (matches!(ty, Type::F32 | Type::F64)
+            || implements_trait_depth(
+                program,
+                env,
+                &ty,
+                &TraitRef {
+                    trait_id: program.builtins.order_trait,
+                    args: vec![],
+                },
+                depth + 1,
+            ))
+    {
+        return true;
+    }
     if target.args.is_empty() && target.trait_id == program.builtins.storable_trait {
         return ty.is_storable(program, env);
     }

@@ -44,8 +44,15 @@ impl Checker<'_> {
             ["mem", name] => {
                 ffi::pointer_declaration(name).or_else(|| pool::pool_declaration(name, b))
             }
+            ["ops", "PartialOrder"] => Some(Declaration::Trait(b.partial_order_trait)),
             ["ops", "Order"] | ["Order"] => Some(Declaration::Trait(b.order_trait)),
             ["ops", "Clone"] | ["Clone"] => Some(Declaration::Trait(b.clone_trait)),
+            ["ops", name] => {
+                let index = operators::OPERATORS
+                    .iter()
+                    .position(|entry| entry.0 == *name)?;
+                Some(Declaration::Trait(b.operator_traits[index]))
+            }
             ["Copy"] => Some(Declaration::Trait(b.copy_trait)),
             ["Debug"] => Some(Declaration::Trait(b.debug_trait)),
             ["Drop"] => Some(Declaration::Trait(b.drop_trait)),

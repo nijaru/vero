@@ -701,7 +701,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                 || (trait_id == b.clone_trait && s.is_clone)
                 || (trait_id == b.equal_trait && s.is_equal)
                 || (trait_id == b.hash_trait && s.is_hash)
-                || (trait_id == b.order_trait && s.is_order)
+                || ([b.order_trait, b.partial_order_trait].contains(&trait_id) && s.is_order)
                 || (trait_id == b.debug_trait && s.is_debug);
             if derived {
                 return Err(invalid(
@@ -719,7 +719,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                 || (trait_id == b.clone_trait && e.is_clone)
                 || (trait_id == b.equal_trait && e.is_equal)
                 || (trait_id == b.hash_trait && e.is_hash)
-                || (trait_id == b.order_trait && e.is_order)
+                || ([b.order_trait, b.partial_order_trait].contains(&trait_id) && e.is_order)
                 || (trait_id == b.debug_trait && e.is_debug);
             if derived {
                 return Err(invalid(
@@ -752,7 +752,11 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                     .push((existing.span, "conflicting impl declared here".into()));
                 return Err(diagnostic);
             }
-            if old_trait != trait_id {
+            // Order already supplies the unique PartialOrder witness.
+            let ordering = [b.order_trait, b.partial_order_trait];
+            if old_trait != trait_id
+                && !(ordering.contains(&old_trait) && ordering.contains(&trait_id))
+            {
                 continue;
             }
             let mut old_key = vec![existing.target_ty.clone()];

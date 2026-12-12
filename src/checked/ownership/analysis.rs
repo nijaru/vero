@@ -361,6 +361,7 @@ impl Analyzer<'_> {
                 let id = match *out {
                     Slot::Expr(id) => LoanId::Argument(id),
                     Slot::IndexBase(id) => LoanId::IndexBase(id),
+                    Slot::Update(id) => LoanId::Update(id),
                     Slot::Local(_) => unreachable!(),
                 };
                 let exclusive = matches!(acquisition, Acquisition::Mut | Acquisition::MutSpan);

@@ -13,6 +13,53 @@ impl Specializer<'_> {
         )
     }
 
+    pub(super) fn partial_order_body(&mut self, src_ty: &Type, mono: &Type) -> CheckedExpr {
+        let (ord, ty) = self.ordering_mono();
+        let result = Type::Option(Box::new(ty));
+        let local = |this: &mut Self, i| this.synth_local_place(LocalId(i), mono.clone());
+        if !matches!(src_ty, Type::F32 | Type::F64) {
+            let lhs = local(self, 0);
+            let rhs = local(self, 1);
+            let cmp = self.emit_cmp_expr(src_ty, lhs, rhs);
+            return self.synth_node(
+                result,
+                CheckedExprKind::Variant(VariantId::Some, vec![(0, cmp)]),
+            );
+        }
+        // IEEE unordered pairs satisfy none of the three ordered predicates.
+        let mut fallback = self.synth_node(
+            result.clone(),
+            CheckedExprKind::Variant(VariantId::None, vec![]),
+        );
+        for (op, tag) in [(BinaryOp::Eq, 1), (BinaryOp::Gt, 2), (BinaryOp::Lt, 0)] {
+            let kind =
+                CheckedExprKind::Binary(op, Box::new(local(self, 0)), Box::new(local(self, 1)));
+            let test = self.synth_node(Type::Bool, kind);
+            let cmp = self.synth_ordering(ord, tag);
+            let some = self.synth_node(
+                result.clone(),
+                CheckedExprKind::Variant(VariantId::Some, vec![(0, cmp)]),
+            );
+            fallback = self.synth_node(
+                result.clone(),
+                CheckedExprKind::If(
+                    Box::new(CheckedCondition::Value(test)),
+                    CheckedBlock {
+                        span: Self::synth_span(),
+                        statements: vec![],
+                        tail: Some(Box::new(some)),
+                        ty: result.clone(),
+                        cleanup: vec![],
+                        exit: None,
+                    },
+                    Some(Box::new(fallback)),
+                    vec![],
+                ),
+            );
+        }
+        fallback
+    }
+
     pub(in crate::lower) fn emit_cmp_expr(
         &mut self,
         src_ty: &Type,

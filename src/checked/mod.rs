@@ -6,6 +6,8 @@ mod const_expr;
 pub(crate) mod gpu;
 pub mod inspect;
 mod math;
+mod operators;
+pub(crate) use operators::Operator;
 mod ownership;
 mod regions;
 pub(crate) mod representation;
@@ -76,6 +78,9 @@ pub struct Builtins {
     pub hasher_trait: TraitId,
     pub allocation_error_enum: EnumId,
     pub order_trait: TraitId,
+    pub partial_order_trait: TraitId,
+    operator_traits: [TraitId; operators::OPERATORS.len()],
+    compound_updates: [Option<FnId>; operators::OPERATORS.len()],
     pub debug_trait: TraitId,
     pub drop_trait: TraitId,
     pub write_trait: TraitId,

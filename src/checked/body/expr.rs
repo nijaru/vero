@@ -340,6 +340,16 @@ impl Body<'_, '_> {
                     }
                     "~" if operand.integer_bounds().is_some() => UnaryOp::BitNot,
                     "not" if inner.ty == Type::Bool => UnaryOp::Not,
+                    "-" | "~" if !matches!(ty, Type::Simd(..)) && !is_number(&ty) => {
+                        let op = if *op == "-" {
+                            UnaryOp::Negate
+                        } else {
+                            UnaryOp::BitNot
+                        };
+                        let expr = self.operator_call(Operator::Unary(op), ty, [inner], span)?;
+                        self.expect(span, &expr.ty, expected)?;
+                        return Ok(expr);
+                    }
                     _ => return Err(invalid(span, format!("invalid operand for {op}"))),
                 };
                 (inner.ty.clone(), C::Unary(unary, Box::new(inner)))
@@ -608,6 +618,69 @@ impl Body<'_, '_> {
         self.coerce_expr(resolved, expected)
     }
 
+    fn operator_call<const N: usize>(
+        &mut self,
+        op: Operator,
+        ty: Type,
+        operands: [CheckedExpr; N],
+        span: Span,
+    ) -> Result<CheckedExpr> {
+        let trait_id = self.require_operator(op, &ty, span)?;
+        Ok(self.witness_call(trait_id, ty.clone(), ty, operands, span))
+    }
+
+    fn witness_call<const N: usize>(
+        &mut self,
+        trait_id: TraitId,
+        receiver_ty: Type,
+        result: Type,
+        operands: [CheckedExpr; N],
+        span: Span,
+    ) -> CheckedExpr {
+        let args = operands
+            .into_iter()
+            .enumerate()
+            .map(|(parameter, value)| CheckedArgument {
+                parameter,
+                acquisition: Acquisition::Read,
+                value,
+            })
+            .collect();
+        self.node(
+            span,
+            result,
+            C::Call(
+                CallTarget::TraitMethod {
+                    trait_id,
+                    method_index: 0,
+                    receiver_ty,
+                    trait_args: vec![],
+                    fn_args: vec![],
+                },
+                args,
+            ),
+        )
+    }
+
+    pub(super) fn require_operator(&self, op: Operator, ty: &Type, span: Span) -> Result<TraitId> {
+        let trait_id = self
+            .program()
+            .builtins
+            .operator_trait(op)
+            .expect("fixed operator");
+        if !ty.implements_trait(self.program(), &self.env.generics, &io::trait_ref(trait_id)) {
+            return Err(invalid(
+                span,
+                format!(
+                    "operator is not available for this operand type: {} does not implement {}",
+                    ty.display_in(self.program(), &self.env.generics),
+                    self.program().traits[trait_id.0].name
+                ),
+            ));
+        }
+        Ok(trait_id)
+    }
+
     fn build_binary(
         &mut self,
         op: BinaryOp,
@@ -638,30 +711,12 @@ impl Body<'_, '_> {
                     ),
                 ));
             }
-            let eq_call = self.node(
-                span,
+            let eq_call = self.witness_call(
+                self.program().builtins.equal_trait,
+                lhs_ty,
                 Type::Bool,
-                C::Call(
-                    CallTarget::TraitMethod {
-                        trait_id: self.program().builtins.equal_trait,
-                        method_index: 0,
-                        receiver_ty: lhs_ty,
-                        trait_args: Vec::new(),
-                        fn_args: Vec::new(),
-                    },
-                    vec![
-                        CheckedArgument {
-                            parameter: 0,
-                            acquisition: Acquisition::Read,
-                            value: left,
-                        },
-                        CheckedArgument {
-                            parameter: 1,
-                            acquisition: Acquisition::Read,
-                            value: right,
-                        },
-                    ],
-                ),
+                [left, right],
+                span,
             );
             return Ok(if op == Ne {
                 self.node(span, Type::Bool, C::Unary(UnaryOp::Not, Box::new(eq_call)))
@@ -670,42 +725,36 @@ impl Body<'_, '_> {
             });
         }
         if matches!(op, Lt | Le | Gt | Ge) && !primitive_cmp {
-            if !lhs_ty.is_order_in(self.program(), &self.env.generics) {
+            let b = self.program().builtins;
+            let total = lhs_ty.is_order_in(self.program(), &self.env.generics);
+            if !total
+                && !lhs_ty.implements_trait(
+                    self.program(),
+                    &self.env.generics,
+                    &io::trait_ref(b.partial_order_trait),
+                )
+            {
                 return Err(invalid(
                     span,
                     format!(
-                        "type {} does not implement Order",
+                        "type {} does not implement PartialOrder",
                         lhs_ty.display_in(self.program(), &self.env.generics)
                     ),
                 ));
             }
             let ordering_enum = self.program().builtins.ordering_enum;
             let ordering_ty = Type::Enum(ordering_enum, Vec::new());
-            let cmp_call = self.node(
-                span,
-                ordering_ty.clone(),
-                C::Call(
-                    CallTarget::TraitMethod {
-                        trait_id: self.program().builtins.order_trait,
-                        method_index: 0,
-                        receiver_ty: lhs_ty,
-                        trait_args: Vec::new(),
-                        fn_args: Vec::new(),
-                    },
-                    vec![
-                        CheckedArgument {
-                            parameter: 0,
-                            acquisition: Acquisition::Read,
-                            value: left,
-                        },
-                        CheckedArgument {
-                            parameter: 1,
-                            acquisition: Acquisition::Read,
-                            value: right,
-                        },
-                    ],
-                ),
-            );
+            let result = if total {
+                ordering_ty.clone()
+            } else {
+                Type::Option(Box::new(ordering_ty.clone()))
+            };
+            let witness = if total {
+                b.order_trait
+            } else {
+                b.partial_order_trait
+            };
+            let cmp_call = self.witness_call(witness, lhs_ty, result.clone(), [left, right], span);
             let (less_val, eq_val, greater_val) = match op {
                 Lt => (true, false, false),
                 Le => (true, true, false),
@@ -715,22 +764,58 @@ impl Body<'_, '_> {
             };
             let arm = |this: &mut Self, idx: usize, val: bool| CheckedArm {
                 pattern: CheckedPattern {
-                    ty: ordering_ty.clone(),
+                    ty: result.clone(),
                     span,
-                    kind: Pat::Variant(VariantId::Enum(ordering_enum, idx), Vec::new()),
+                    kind: {
+                        let tag = Pat::Variant(VariantId::Enum(ordering_enum, idx), Vec::new());
+                        if total {
+                            tag
+                        } else {
+                            Pat::Variant(
+                                VariantId::Some,
+                                vec![(
+                                    0,
+                                    CheckedPattern {
+                                        ty: ordering_ty.clone(),
+                                        span,
+                                        kind: tag,
+                                    },
+                                )],
+                            )
+                        }
+                    },
                 },
                 guard: None,
                 body: this.node(span, Type::Bool, C::Literal(Constant::Bool(val))),
                 cleanup: Vec::new(),
             };
-            let arms = vec![
+            let mut arms = vec![
                 arm(self, 0, less_val),
                 arm(self, 1, eq_val),
                 arm(self, 2, greater_val),
             ];
+            if !total {
+                arms.push(CheckedArm {
+                    pattern: CheckedPattern {
+                        ty: result,
+                        span,
+                        kind: Pat::Variant(VariantId::None, vec![]),
+                    },
+                    guard: None,
+                    body: self.node(span, Type::Bool, C::Literal(Constant::Bool(false))),
+                    cleanup: vec![],
+                });
+            }
             return Ok(self.node(span, Type::Bool, C::Match(Box::new(cmp_call), arms)));
         }
 
+        if !is_number(&lhs_ty)
+            && !matches!(lhs_ty, Type::Simd(..))
+            && !matches!(op, And | Or)
+            && !comparison(op)
+        {
+            return self.operator_call(Operator::Binary(op), lhs_ty, [left, right], span);
+        }
         let ty = self.binary_types(op, &left.ty, &right.ty, span)?;
         Ok(self.node(span, ty, C::Binary(op, Box::new(left), Box::new(right))))
     }

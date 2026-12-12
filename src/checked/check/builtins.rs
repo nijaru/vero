@@ -95,92 +95,23 @@ impl Checker<'_> {
             span,
         });
 
-        let equal_trait = TraitId(self.checked.traits.len());
-        self.checked.traits.push(CheckedTrait {
-            name: "Equal".into(),
-            is_pub: true,
-            is_builtin: true,
-            defaults: Vec::new(),
-            generics: GenericParams::default(),
-            supertraits: Vec::new(),
-            assoc_types: Vec::new(),
-            methods: vec![CheckedTraitMethod {
-                name: "eq".into(),
-                portable: false,
-                generics: GenericParams::default(),
-                params: vec![
-                    CheckedParam {
-                        local: LocalId(0),
-                        name: "self".into(),
-                        intent: ParamIntent::Read,
-                        regions: Vec::new(),
-                        writeback_from: Vec::new(),
-                        ty: Type::Param(0),
-                        span,
-                    },
-                    CheckedParam {
-                        local: LocalId(1),
-                        name: "other".into(),
-                        intent: ParamIntent::Read,
-                        regions: Vec::new(),
-                        writeback_from: Vec::new(),
-                        ty: Type::Param(0),
-                        span,
-                    },
-                ],
-                return_ty: Type::Bool,
-                result_header_err: None,
-                from_sources: Vec::new(),
-                default_body: None,
-                span,
-            }],
-            span,
-        });
+        let equal_trait = self.operator_requirement("Equal", "eq", true, Type::Bool, None);
+        let ordering = Type::Enum(ordering_enum, vec![]);
+        let order_trait =
+            self.operator_requirement("Order", "cmp", true, ordering.clone(), Some(equal_trait));
+        let partial_order_trait = self.operator_requirement(
+            "PartialOrder",
+            "partial_cmp",
+            true,
+            Type::Option(Box::new(ordering)),
+            None,
+        );
 
-        let order_trait = TraitId(self.checked.traits.len());
-        self.checked.traits.push(CheckedTrait {
-            name: "Order".into(),
-            is_pub: true,
-            is_builtin: true,
-            generics: GenericParams::default(),
-            defaults: Vec::new(),
-            supertraits: vec![TraitRef {
-                trait_id: equal_trait,
-                args: Vec::new(),
-            }],
-            assoc_types: Vec::new(),
-            methods: vec![CheckedTraitMethod {
-                name: "cmp".into(),
-                portable: false,
-                generics: GenericParams::default(),
-                params: vec![
-                    CheckedParam {
-                        local: LocalId(0),
-                        name: "self".into(),
-                        intent: ParamIntent::Read,
-                        regions: Vec::new(),
-                        writeback_from: Vec::new(),
-                        ty: Type::Param(0),
-                        span,
-                    },
-                    CheckedParam {
-                        local: LocalId(1),
-                        name: "other".into(),
-                        intent: ParamIntent::Read,
-                        regions: Vec::new(),
-                        writeback_from: Vec::new(),
-                        ty: Type::Param(0),
-                        span,
-                    },
-                ],
-                return_ty: Type::Enum(ordering_enum, Vec::new()),
-                result_header_err: None,
-                from_sources: Vec::new(),
-                default_body: None,
-                span,
-            }],
-            span,
-        });
+        // A total-order witness also supplies partial_cmp, including for
+        // abstract receivers where dot lookup only sees declared bounds.
+        self.checked.traits[order_trait.0]
+            .supertraits
+            .push(io::trait_ref(partial_order_trait));
 
         let debug_trait = TraitId(self.checked.traits.len());
         self.checked.traits.push(CheckedTrait {
@@ -450,6 +381,7 @@ impl Checker<'_> {
             hasher_trait,
             allocation_error_enum,
             order_trait,
+            partial_order_trait,
             debug_trait,
             drop_trait,
             write_trait,
@@ -465,6 +397,20 @@ impl Checker<'_> {
             ..Builtins::default()
         };
         self.register_transfer_markers();
+        for (index, (name, method, op)) in operators::OPERATORS.into_iter().enumerate() {
+            let id = self.operator_requirement(
+                name,
+                method,
+                matches!(op, Operator::Binary(_)),
+                Type::Param(0),
+                Some(self.checked.builtins.storable_trait),
+            );
+            self.checked.builtins.operator_traits[index] = id;
+            if matches!(op, Operator::Binary(_)) {
+                self.checked.builtins.compound_updates[index] =
+                    Some(self.build_compound_update(id));
+            }
+        }
         for id in [write_trait, progress_write_trait] {
             self.checked.traits[id.0].assoc_types[0]
                 .bounds
@@ -487,6 +433,124 @@ impl Checker<'_> {
         self.register_deque();
         self.register_box();
         self.register_search_defaults();
+    }
+
+    fn operator_requirement(
+        &mut self,
+        name: &str,
+        method: &str,
+        binary: bool,
+        return_ty: Type,
+        supertrait: Option<TraitId>,
+    ) -> TraitId {
+        let span = builtin_span();
+        let id = TraitId(self.checked.traits.len());
+        let mut params = vec![("self", ParamIntent::Read, Type::Param(0))];
+        if binary {
+            params.push(("other", ParamIntent::Read, Type::Param(0)));
+        }
+        self.checked.traits.push(CheckedTrait {
+            name: name.into(),
+            is_pub: true,
+            is_builtin: true,
+            generics: GenericParams::default(),
+            defaults: vec![],
+            assoc_types: vec![],
+            supertraits: supertrait.into_iter().map(io::trait_ref).collect(),
+            methods: vec![CheckedTraitMethod {
+                name: method.into(),
+                portable: false,
+                generics: GenericParams::default(),
+                params: io::params(&params),
+                return_ty,
+                result_header_err: None,
+                from_sources: vec![],
+                default_body: None,
+                span,
+            }],
+            span,
+        });
+        id
+    }
+
+    // A mut argument evaluates the destination once, before the read operand.
+    // Normal assignment drops the previous value only after the witness returns.
+    fn build_compound_update(&mut self, trait_id: TraitId) -> FnId {
+        let span = builtin_span();
+        let ty = Type::Param(0);
+        let params = io::params(&[
+            ("dst", ParamIntent::Mut, ty.clone()),
+            ("rhs", ParamIntent::Read, ty.clone()),
+        ]);
+        let mut f = io::io_function(
+            &format!("__update_{}", trait_id.0),
+            params,
+            Type::Void,
+            None,
+        );
+        f.is_pub = false;
+        f.generics.params.push(GenericParam {
+            name: "T".into(),
+            bounds: vec![io::trait_ref(trait_id)],
+            implicit: false,
+            const_ty: None,
+            default: None,
+        });
+        f.locals = f
+            .params
+            .iter()
+            .map(|p| CheckedLocal {
+                name: p.name.clone(),
+                ty: ty.clone(),
+                mutable: p.intent == ParamIntent::Mut,
+                borrowed: false,
+                span,
+            })
+            .collect();
+        let mut node = |kind, acquisition| {
+            let id = ExprId(self.next_expr);
+            self.next_expr += 1;
+            CheckedExpr {
+                id,
+                span,
+                ty: ty.clone(),
+                origins: OriginSet::new(),
+                loans: vec![],
+                acquisition,
+                kind,
+            }
+        };
+        let place = |index| CheckedPlace {
+            root: LocalId(index),
+            projections: vec![],
+            ty: ty.clone(),
+            span,
+        };
+        let args = (0..2)
+            .map(|parameter| CheckedArgument {
+                parameter,
+                acquisition: Acquisition::Read,
+                value: node(
+                    CheckedExprKind::Place(place(parameter)),
+                    Some(Acquisition::Read),
+                ),
+            })
+            .collect();
+        let call = CallTarget::TraitMethod {
+            trait_id,
+            method_index: 0,
+            receiver_ty: ty.clone(),
+            trait_args: vec![],
+            fn_args: vec![],
+        };
+        let value = node(CheckedExprKind::Call(call, args), None);
+        f.body.statements.push(CheckedStmt::Assign {
+            place: place(0),
+            op: None,
+            value,
+        });
+        f.body.exit = Some(Exit::Return);
+        self.push_io_function(f)
     }
 
     fn build_write_progress_default(

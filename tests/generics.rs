@@ -55,6 +55,146 @@ fn expect_reject(name: &str, source: &str, code: &str, needle: &str) {
 }
 
 #[test]
+fn imported_operator_witnesses_read_affine_values_and_preserve_partial_order() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'operators'\nentry = 'src'\n",
+    );
+    write(
+        root,
+        "src/helper/lib.vro",
+        r#"import std.ops.{Add, Neg, BitNot, BitXor, PartialOrder, Ordering}
+pub struct Bytes { pub n: int }
+impl Add for Bytes { fn add(self, other: Self) -> Self { Bytes { n: self.n + other.n } } }
+impl Neg for Bytes { fn neg(self) -> Self { Bytes { n: -self.n } } }
+pub fn plus[T: Add](x: T, y: T) -> T { x + y }
+pub fn minus[T: Neg](x: T) -> T { -x }
+pub fn invert[T: BitNot](x: T) -> T { ~x }
+pub fn bits[T: BitXor](x: T, y: T) -> T { x ^ y }
+pub fn sum[T: Add](take initial: T, xs: Span[T]) -> T {
+    var acc = take initial
+    for x in xs { acc += x }
+    take acc
+}
+pub struct Token { pub n: int }
+impl Drop for Token { fn drop(mut self) { print(self.n) } }
+impl Add for Token { fn add(self, other: Self) -> Self { Token { n: self.n + other.n } } }
+pub fn le[T: PartialOrder](a: T, b: T) -> bool { a <= b }
+pub fn compare[T: PartialOrder](a: T, b: T) -> Ordering? { PartialOrder.partial_cmp(a, b) }
+pub fn total[T: Order](a: T, b: T) -> Ordering? { a.partial_cmp(b) }
+pub struct Rank { pub n: int }
+impl PartialOrder for Rank {
+    fn partial_cmp(self, other: Self) -> Ordering? {
+        if self.n < 0 or other.n < 0 { return None }
+        Some(Order.cmp(self.n, other.n))
+    }
+}
+"#,
+    );
+    write(
+        root,
+        "src/main.vro",
+        r#"import .helper.{Bytes, plus, minus, invert, bits, sum, Token, le, compare, total, Rank}
+import std.ops.{Add, Sub, Mul, Div, Rem, BitAnd, BitOr, Shl, Shr}
+fn index(mut log: int) -> int { log = log * 10 + 1; 0 }
+fn step(mut log: int) -> int { log = log * 10 + 2; 3 }
+fn main() {
+    let a = Bytes { n: 17 }
+    let b = Bytes { n: 25 }
+    assert(plus(a,b).n == 42)
+    assert((a+b).n == 42)
+    assert(Add.add(a,b).n == 42)
+    assert(minus(a).n == -17)
+    assert(plus(17,25) == 42)
+    assert(plus(1.25,2.25) == 3.5)
+    assert(minus(1.25) == -1.25)
+    assert(invert(0) == -1)
+    assert(bits(6,3) == 5)
+    assert(Sub.sub(9, 4) == 5 and Mul.mul(6, 7) == 42)
+    assert(Div.div(9, 2) == 4 and Rem.rem(17, 3) == 2)
+    assert(BitAnd.bit_and(6, 3) == 2 and BitOr.bit_or(4, 3) == 7)
+    assert(Shl.shl(3, 2) == 12 and Shr.shr(12, 2) == 3)
+    let xs = [take a, take b]
+    assert(sum(Bytes { n: 1 }, xs.span()).n == 43)
+    let ints = [17, 25]
+    assert(sum(0, ints.span()) == 42)
+    assert(le(1, 2) and not le(2, 1))
+    let nan = 0.0 / 0.0
+    assert(not le(nan, nan) and not le(nan, 1.0))
+    assert(le(1.0, 1.0) and le(-1.0, 0.0))
+    let None = compare(nan, 0.0) else { assert(false); return }
+    let Some(.Less) = compare(1, 2) else { assert(false); return }
+    let Some(.Greater) = total(2, 1) else { assert(false); return }
+    let missing = Rank { n: -1 }
+    let valid = Rank { n: 1 }
+    assert(not le(valid, missing))
+    assert(not (valid < missing or valid > missing or valid <= missing or valid >= missing))
+    assert(le(valid, valid))
+    var log = 0
+    var numbers = [1]
+    numbers[index(mut log)] += step(mut log)
+    assert(log == 12 and numbers[0] == 4)
+    var tokens = [Token { n: 1 }]
+    tokens[index(mut log)] += Token { n: step(mut log) }
+    assert(log == 1212 and tokens[0].n == 4)
+}
+"#,
+    );
+    expect_ok(vero(root, &["fmt"]));
+    expect_ok(vero(root, &["check"]));
+    assert_eq!(expect_ok(vero(root, &["run"])), "1\n3\n4\n");
+
+    for (source, message) in [
+        (
+            "fn bad[T: Copy](a: T, b: T) -> T { a + b }",
+            "does not implement Add",
+        ),
+        ("fn bad(x: u8) -> u8 { minus(x) }", "does not implement Neg"),
+        (
+            "fn bad(x: f64) -> f64 { invert(x) }",
+            "does not implement BitNot",
+        ),
+        (
+            "fn bad(mut x: Bytes) { x += x }",
+            "conflicts with a live loan",
+        ),
+        (
+            "fn bad(mut x: int) { x += x }",
+            "conflicts with a live loan",
+        ),
+        (
+            "fn bad(x: Bytes, y: int) -> Bytes { x + y }",
+            "expected Bytes",
+        ),
+        (
+            "view struct Ref { s: Str }\nimpl Add for Ref { fn add(self, other: Self) -> Self { Ref { s: \"\" } } }",
+            "requires supertrait Storable",
+        ),
+        (
+            "@derive(Equal, Order)\nstruct Key { n: int }\nimpl PartialOrder for Key { fn partial_cmp(self, other: Self) -> Ordering? { None } }",
+            "conflicting impl of PartialOrder",
+        ),
+    ] {
+        write(
+            root,
+            "src/main.vro",
+            &format!(
+                "import .helper.{{Bytes, minus, invert}}\nimport std.ops.{{Add, PartialOrder, Ordering}}\n{source}\nfn main() {{}}\n"
+            ),
+        );
+        let out = vero(root, &["check"]);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && error.contains(message) && error.contains("main.vro:"),
+            "{source}: {error}"
+        );
+    }
+}
+
+#[test]
 fn aliases_expand_in_the_defining_module_and_publish_storage_predicates() {
     let dir = temp();
     let root = dir.path();
