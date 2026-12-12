@@ -4,7 +4,7 @@ version = "0.0.1"
 edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0"
-description = "Clean-Slate Vero language compiler and toolchain"
+description = "Vero language compiler and toolchain"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

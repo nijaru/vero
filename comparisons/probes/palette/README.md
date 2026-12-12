@@ -2,7 +2,7 @@
 
 Both controls construct a 256-entry grayscale table, snapshot it, then change
 entry zero in the original. Indexing the snapshot must still compute `255 - x`
-for every byte, including zero and 255. Clean-Slate separates capture
+for every byte, including zero and 255. Vero separates capture
 ownership from placement and transfer.
 [Memory spaces and transfer](../../../docs/spec/08-concurrency-and-compute.md#memory-spaces-and-transfer)
 

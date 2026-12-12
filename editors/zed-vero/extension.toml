@@ -1,6 +1,6 @@
 id = "vero"
 name = "Vero"
-description = "Clean-Slate Vero syntax and language server support."
+description = "Vero syntax and language server support."
 version = "0.0.1"
 schema_version = 1
 authors = ["Vero contributors"]

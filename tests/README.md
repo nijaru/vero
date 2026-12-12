@@ -1,16 +1,13 @@
 # Tests
 
-> The paused V1 test sources are preserved in Git history at `3eebd3b`.
-
 The Rust frontend uses Rust's test harness. Language programs belong in readable
 `.vro` fixtures when they need a substantial body or multiple modules; small
 accept/reject tables and generated boundary cases can remain beside their assertions.
-Design-only programs belong in `docs/specimens/`, not this executable corpus.
+The [specimens](../docs/specimens/README.md) describe whole programs. Tests verify specific behavior.
 
 ## Suites
 
-Each `tests/*.rs` file is its own Cargo test target against the Clean-Slate
-compiler. Grouped by area:
+Each top-level Rust file is a Cargo test target. The main suites are:
 
 - Checker, ownership, and views: `checker.rs`, `generics.rs`, `drop.rs`,
   `span_reborrow.rs`, `regions.rs`, `accessors.rs`, `nested_accessors.rs`,
@@ -45,11 +42,9 @@ cargo test --locked --test drop recursive_scan
 cargo test --locked --test incremental_lsp
 ```
 
-The [roadmap](../docs/roadmap.md#native-implementation-checkpoints) records which
-routes each suite qualifies; [tooling routes](../docs/spec/09-representation-and-tooling.md#project-and-target-selection)
-own the commands themselves. The paused V1 record in
-[conformance](../docs/conformance.md#required-commands) applies only to the
-prototype preserved in Git history below.
+See the [roadmap](../docs/roadmap.md#implementation-and-qualification) for
+coverage and limitations, and the [tooling specification](../docs/spec/09-representation-and-tooling.md#project-and-target-selection)
+for the commands that exercise each route.
 
 ## Source and expectations
 

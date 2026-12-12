@@ -1,14 +1,15 @@
 # Vero
 
-Vero is an experimental systems and general-purpose language for humans and
-agents. Clean-Slate Vero brings **Mutable Value Semantics and Dependent Views**
-to everyday code, with the same ownership rules for CPU and accelerator work.
+Vero is an experimental systems and general-purpose programming language.
+It combines **mutable value semantics** with **dependent views**: functions can
+work directly with a caller’s data without taking ownership of it.
 
-Reading a value borrows it. `mut` gives a function exclusive access to change
-its caller’s data in place, and `take` transfers ownership. Views use ordinary
-field and index syntax. The checker tracks their backing storage, with zero
-`'a` lifetime annotations. The design uses zero garbage collection and zero
-hidden reference counting.
+Vero is unreleased. The language, standard library, and tools can change.
+
+A function reads its arguments by default. `mut` grants exclusive access
+to change a value in place, and `take` transfers ownership. The compiler
+checks that a view never outlives its backing storage, without named
+lifetime parameters, garbage collection, or hidden reference counting.
 
 A fallible function returns `T ! E`. Use `?` to propagate an error and
 `catch` to handle it locally. Here a parser validates UTF-8 and returns an
@@ -38,19 +39,18 @@ belong in contiguous columns. Hosted lightweight tasks use `scope` and
 accelerator kernels compile from the same checked program. The low-level
 boundary uses explicit `unsafe` operations and `extern "C"` interfaces.
 
-## Clean-Slate design
+## Language and compiler
 
 Start with the [language specification](docs/spec/README.md) and
 [standard library](docs/stdlib.md). The [documentation map](docs/README.md)
 links to complete programs, accept/reject witnesses, and comparative evidence.
-See the [roadmap](docs/roadmap.md#clean-slate-vero-implementation-and-qualification)
-for qualified compiler and target routes. The
+See the [roadmap](docs/roadmap.md) for compiler support and open work. The
 [KV server](docs/specimens/kv-server/README.md) combines multiple packages,
 hosted tasks and channels, and C interop.
 
 ## Install and run
 
-Install the Clean-Slate compiler from the repository root with the Rust
+Install the Vero compiler from the repository root with the Rust
 toolchain selected by the checkout. Checking and formatting need no LLVM
 tools. Building and running native programs require LLVM 23 with `mlir-opt`,
 `mlir-translate`, and `clang`.

@@ -1,7 +1,5 @@
 # 8. Concurrency and Compute
 
-Examples in this chapter specify Clean-Slate Vero source.
-
 ## Thread safety and synchronization
 
 `Send` permits ownership and destruction to cross a thread boundary.

@@ -62,15 +62,8 @@ not dyn-compatible (E0038), even with a higher-ranked equality at the use.
 The [dyn-compatibility rule](https://doc.rust-lang.org/reference/items/traits.html#dyn-compatibility)
 is separate from Rust's ability to lend the event through the concrete type.
 
-[The current Vero control](current.vro) runs that input reuse with a stored,
-origin-polymorphic code pointer and separate caller-owned visit state.
-The narrower control ran natively; moving either overwrite before a live
-view's last use rejects with B002. It does not store a closure environment,
-own a provider registry, or dispatch through a vtable. At `90fc3b9`,
-the previous event-service design rejected the indexed associated-type
-equation in its first implementation. See the Clean-Slate
-[callables and erasure chapter](../../../docs/spec/06-callables-and-erasure.md)
-for the selected interface rules.
+For Vero, compare the [scoped visit contract](../../../docs/spec/05-generics-and-traits.md#scoped-iteration)
+and the [refill and resumption tests](../../../tests/each.rs).
 
 [The Go control](scanner.go) exercises the same reuse cost in the standard
 [`Scanner.Bytes`](https://pkg.go.dev/bufio@go1.27.4#Scanner.Bytes) API.
@@ -81,8 +74,8 @@ keeps `!x` by copying the result. This is a documented scanner policy and a
 specific execution, not a general promise that Go scanners always overwrite
 in place. No Go event-host parity is claimed.
 
-The refill controls passed on macOS arm64 (Rust 1.100.1 at `-O0` and `-O3`,
-Go 1.27.4, Vero compiler source `90fc3b9` with LLVM 23.1.6). From the repo root:
+The refill controls passed on macOS arm64 with Rust 1.100.1 at `-O0` and
+`-O3` and Go 1.27.4. From the repository root:
 
 ```bash
 work=$(mktemp -d)
@@ -90,8 +83,6 @@ trap 'rm -rf "$work"' EXIT
 rustc --edition=2024 -D warnings -O comparisons/probes/callbacks/refill.rs -o "$work/refill"
 "$work/refill"
 go run comparisons/probes/callbacks/scanner.go
-cargo run --locked -- build comparisons/probes/callbacks/current.vro -o "$work/vero-refill"
-"$work/vero-refill"
 ```
 
 ## Run and evidence

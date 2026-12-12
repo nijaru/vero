@@ -1,6 +1,6 @@
 # Count grayscale samples on CPU and GPU
 
-The [Clean-Slate histogram contract](../../../docs/stdlib.md#byte-histogram)
+The [Vero histogram contract](../../../docs/stdlib.md#byte-histogram)
 defines the count and admits dependent merge passes. The earlier exposure
 workload counted original samples or their negatives without a second raster.
 The [Swift control](histogram.swift) checks

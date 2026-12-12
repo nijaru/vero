@@ -4,7 +4,7 @@ Fifteen full ports run the same records and streaming CLI observations.
 Seventeen focused probe entries isolate decisions such as lending, exact
 write progress, and device residency. Start with the program that exercises
 the behavior in question, then read the [comparative evidence](contracts.md)
-alongside the [Clean-Slate specification](../docs/spec/README.md) and
+alongside the [Vero specification](../docs/spec/README.md) and
 [standard library reference](../docs/stdlib.md).
 
 ## Run the comparisons
@@ -45,14 +45,15 @@ python3 -B comparisons/check_writer_progress.py
 | `recover FILE` | Read key `a`, end the view, recover the input owner, replace byte 2 with `n`, and reparse the `a=old\n` fixture. |
 | `pipeline CASE` | Read framed input from stdin and print a JSON object derived from observed state. |
 
-The [V1 records guide](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/README.md#records-parser-and-queries) owns
-the input grammar. The CLI adapter caps records at 1 MiB plus one sentinel
-byte and uses stderr for parse diagnostics. [Cases](cases.json) define
+Each record is `key=value` followed by LF. Keys contain one or more ASCII
+letters, digits or underscores. Values contain printable ASCII, including
+spaces and additional equals signs. The [reference parser](rust/src/records.rs)
+caps input at 1 MiB and reads at most one extra byte to detect overflow.
+The CLI reports parse errors on stderr. [Cases](cases.json) define
 bytes, exit status and JSON fields, including a closed stdout socket.
 The pipeline cases track scratch reuse, refused item identity, short writes,
 and completion retry. The [streaming processor](../docs/specimens/streaming-processor/README.md)
-is a separate Clean-Slate program with its own fixture. The cases exercise
-the older comparison CLI.
+is a separate Vero program with its own fixture.
 
 ## Read the implementations
 
@@ -99,13 +100,13 @@ the executable or checker route, or for the source review in Clean's case.
 | [PGM](probes/pgm/README.md) | Wuffs split/resume, unread input and closed-source truncation. |
 | [Policies](probes/policies/README.md) | Interleaved batch recovery, stored policies and sticky flush failure. |
 | [Reduction](probes/reduction/README.md) | Floating-point grouping that changes a threshold decision. |
-| [Stencil](probes/stencil/README.md) | Paused V1 Vero CPU control and Swift/Metal dependent passes in private buffers. |
+| [Stencil](probes/stencil/README.md) | Swift/Metal dependent passes over private buffers, checked against a scalar loop. |
 | [Text write](probes/text-write/README.md) | Byte writer failure inside a UTF-8 scalar. |
 | [Valen](probes/valen/README.md) | Owned selection/refusal and scalar writer progress. |
 
 ## Compare by workload
 
-| Clean-Slate program | Related evidence |
+| Vero program | Related evidence |
 |---|---|
 | [JSON route codec](../tests/fixtures/json_codec/codec.vro) | [Updating a route without rebuilding it](contracts.md#updating-a-route-without-rebuilding-it) |
 | [Fixed-page parser](../docs/specimens/fixed-page/README.md) | [Retained rows and source validity](contracts.md#lazy-selection-and-retained-rows) |

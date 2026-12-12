@@ -1,7 +1,7 @@
 # Same residuals, different reduction trees
 
 The calibration workload reports a scaled residual total and checks whether
-it lies in `[-0.5, 0.5]`. Clean-Slate exposes grouping through the documented
+it lies in `[-0.5, 0.5]`. Vero exposes grouping through the documented
 [reduction policy](../../../docs/stdlib.md#mapping-to-a-host-result).
 For `f32` input `[2^26, 1, -2^26, 1, 0.25]` with gain 1, the choice of
 reduction changes the decision:

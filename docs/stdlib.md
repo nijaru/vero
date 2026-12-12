@@ -1,4 +1,4 @@
-# Clean-Slate Vero standard library
+# Vero standard library
 
 ## Module Map
 
@@ -44,8 +44,6 @@ can be projected and passed onward while that source is valid and
 available for the required access. A mutable view grants exclusive
 access. Obtaining another exclusive view of the same storage requires a
 checked disjoint split or release of the first view.
-
-Examples use Clean-Slate Vero source.
 
 `Option[T]` (also `T?`) has prelude constructors `Some(x)` and `None`.
 `Result[T, E]` (also `T ! E`) has prelude constructors `Ok(x)` and

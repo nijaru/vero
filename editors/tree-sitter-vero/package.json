@@ -2,7 +2,7 @@
   "name": "tree-sitter-vero",
   "version": "0.0.1",
   "private": true,
-  "description": "Tree-sitter grammar for Clean-Slate Vero",
+  "description": "Tree-sitter grammar for Vero",
   "license": "Apache-2.0",
   "scripts": {
     "generate": "tree-sitter generate",

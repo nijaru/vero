@@ -1,7 +1,5 @@
 # 6. Callables and Erasure
 
-Examples in this chapter specify Clean-Slate Vero source.
-
 ## Callables and function values
 
 A safe native function or `fn(...)` pointer passes directly to a compatible

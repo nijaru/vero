@@ -1,9 +1,9 @@
 ---
 name: compiler-implementation
-description: Use when implementing or qualifying accepted Clean-Slate Vero behavior in the frontend, checker, lowering, runtime, standard library, CLI, or diagnostics; not for choosing language semantics or documentation-only cleanup.
+description: Use when implementing or qualifying accepted Vero behavior in the frontend, checker, lowering, runtime, standard library, CLI, or diagnostics; not for choosing language semantics or documentation-only cleanup.
 ---
 
-# Implement accepted Clean-Slate language contracts
+# Implement accepted Vero language contracts
 
 ## Select a dependency-closed slice
 
@@ -11,16 +11,10 @@ Read the affected [specification chapters](../../../docs/spec/README.md),
 [standard library contracts](../../../docs/stdlib.md),
 [witness outcomes](../../../docs/design-witnesses.md),
 [complete specimens](../../../docs/specimens/README.md), and
-[delivery sequence](../../../docs/roadmap.md#clean-slate-vero-implementation-and-qualification).
-Paused V1 records ([V1 language reference](../../../docs/language.md),
-[V1 compiler semantics](../../../docs/compiler-semantics.md),
-[V1 backend](../../../docs/backend.md), and
-[V1 conformance](../../../docs/conformance.md)) are historical reference for the
-paused prototype only; never treat V1 behavior as Clean-Slate support or record
-Clean-Slate progress in paused V1 files.
+[delivery priorities](../../../docs/roadmap.md#implementation-and-qualification).
 
 Before choosing or resuming a milestone, check the current delivery priority,
-the last verified result, and the remaining gap. Name the exact Clean-Slate
+the last verified result, and the remaining gap. Name the exact Vero
 source route and observable success, rejection, and cleanup behavior. Identify
 missing parser, checker, lowering, runtime, and standard-library dependencies
 before selecting a slice. A smaller real caller may qualify its route without
@@ -43,11 +37,11 @@ conflicts with a required program, resolve it at its owner using
   before changing semantics. Refactor inadequate machinery rather than layering
   workarounds; remove superseded proof paths once their responsibilities migrate.
 - Keep frontend, checker, lowering, runtime, standard library, and CLI aligned.
-  Do not add compatibility modes or aliases for retired V1 syntax or flags.
+  Do not introduce compatibility modes for superseded syntax or flags.
 
 ## Qualify the delivered route
 
-Qualify Clean-Slate work through the
+Qualify compiler changes through the
 [specified tooling routes](../../../docs/spec/09-representation-and-tooling.md#project-and-target-selection):
 `vero check`, `vero build`, `vero run`, `vero test`, `vero fmt`, and
 `vero inspect` (using `vero.toml`, `--manifest`, standalone single-file mode,

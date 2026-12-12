@@ -3,7 +3,7 @@
 This kernel compares a closed data plan with open, stateful providers stored across
 report calls. It isolates the already-parsed reporting stage, not the full records
 CLI or a second parser. The [contract comparison](../../contracts.md#stored-runtime-policy-composition)
-relates this kernel to Clean-Slate recovery and admission.
+relates this kernel to Vero recovery and admission.
 
 - [Rust](main.rs) uses a generic report/helper pair and an owning Reports wrapper.
   The closed plan captures `Vec<Step>`; the open executor owns a vector of
@@ -69,14 +69,6 @@ explicitly to the task's u64 sum domain. The BEAM ports thread immutable plans;
 retained older values remain usable. They do not promise affine state,
 allocation behavior or destruction order.
 
-The previous Vero design passed each continuing plan by `mut P` through a
-wrapper. At `f954362` that program first rejected a range loop in the imported
-document module. The
-[runnable batch test](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/text-records/README.md#reuse-a-policy-across-batches)
-at `f3992bb` checks the interleaved results above over validated documents. It
-also checks that overflow leaves the slot spent and skips later rows, and
-that failed reconfiguration leaves the active plan unchanged.
-
 [The Mojo caller](report.mojo) forwards both a copied threshold
 (`{var min}`) and caller-owned counters (`{mut left}`, `{mut audit}`)
 through the same generic helper. Changing the outer threshold to 30 still
@@ -98,7 +90,7 @@ the same captures can be passed to that adapter.
 ## Exact delivery and flush retry
 
 [`delivery.go`](delivery.go) takes the precomputed result `(1,25)` and encodes
-a 17-byte report. The Clean-Slate
+a 17-byte report. The Vero
 [exact write progress contract](../../../docs/stdlib.md#exact-write-progress)
 defines the accounting needed for suffix retry.
 A wrapper accepts 11 bytes into a real file's buffered writer and reports its
@@ -122,10 +114,6 @@ and permits positive short writes.
 `go run comparisons/probes/policies/delivery.go` passed on macOS arm64 with
 Go 1.27.4. It writes and removes temporary files. It does not simulate OS
 allocation failure or prove that genuine file flush errors are retryable.
-The V1 [delivery test](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/text-records/README.md#retry-only-the-unsent-suffix)
-qualifies exact retry after acceptance and completion refusal, including stalled
-and sticky drains. Its sink is in memory; it does not establish the same
-host-file failure behavior as this Go probe.
 
 ## Run
 

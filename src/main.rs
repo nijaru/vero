@@ -9,7 +9,7 @@ use vero::pkg::{self, Mode, Target};
 use vero::util::TempDir;
 use vero::{backend, cache, checked, hir, lsp, syntax};
 
-/// Clean-Slate Vero compiler and toolchain.
+/// Vero compiler and toolchain.
 #[derive(Cli)]
 #[usage(bin = "vero", version)]
 struct Vero {

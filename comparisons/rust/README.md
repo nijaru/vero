@@ -155,7 +155,7 @@ pairs. That result qualifies only this external experimental route. The independ
 live-frame control tries a second `next` before decoding the first; both checkers
 reject the real retained loan. Neither control executes invalid aliasing.
 
-Clean-Slate scopes a refillable view to a single visit. Its search control
+Vero scopes a refillable view to a single visit. Its search control
 retains an owned projection or processes the matching view in place. The Rust
 returning filter probes a different interface, with rejected-item cleanup and a
 returned loan. The helper, field-splitting and nominal-adapter paths isolate

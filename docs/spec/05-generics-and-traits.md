@@ -1,7 +1,5 @@
 # 5. Generics and Traits
 
-Examples in this chapter specify Clean-Slate Vero source.
-
 ## Check-once generics, inference, and defaults
 
 Functions, types, traits, and implementations can bind types and compile-time

@@ -1,16 +1,15 @@
 # Vero documentation
 
-The Clean-Slate Vero language design and all four cross-module soundness gates
-are signed off. Start with the specification to
-learn the language, then follow a specimen to see the contracts interact
-across calls, cleanup, and execution boundaries.
+Start with the [runnable examples](../examples/README.md). The specification
+defines the language; the [roadmap](roadmap.md) describes what the compiler
+supports and where work remains. Vero is unreleased and subject to change.
 
 ## Document owners
 
 | Question | Owner |
 |---|---|
 | What should Vero optimize for? | [Constitution](constitution.md) |
-| What does a Clean-Slate program mean? | [Language specification](spec/README.md) and [semantic invariants](spec/README.md#semantic-invariants) |
+| What does a program mean? | [Language specification](spec/README.md) and [semantic invariants](spec/README.md#semantic-invariants) |
 | What do standard APIs promise about behavior and cost? | [Standard library](stdlib.md) |
 | What small edits distinguish acceptance from rejection? | [Design witnesses](design-witnesses.md) |
 | Which design questions and delivery dependencies remain? | [Roadmap](roadmap.md) |
@@ -44,32 +43,7 @@ any affected witnesses and specimens with the expected behavior on success,
 refusal, and ordinary early exit. Include a realistic edit such as extracting
 a helper, forwarding a view, or changing the order of cleanup.
 
-The [language-contracts skill](../.agents/skills/language-contracts/SKILL.md)
-sets out the review procedure. The [baseline exclusions](roadmap.md#baseline-exclusions)
-record choices deliberately left out of this design. Run `python3 tests/check_docs.py`
-after updating cross-references.
-
-## V1 prototype status
-
-These guides record the paused V1 prototype's routes and historical evidence.
-They do not describe the current Clean-Slate compiler.
-
-| Question | V1 prototype document |
-|---|---|
-| What source does the compiler accept? | [Implemented language subset](language.md) |
-| How does the checker represent an accepted program? | [Compiler semantics](compiler-semantics.md) |
-| How does the compiler lower to native code? | [Native backend](backend.md) |
-| Which source, toolchain, and execution routes were verified? | [Conformance](conformance.md) |
-
-The [V1 ownership walkthrough](learn.md) is historical. For current Vero,
-see [install and run](../README.md#install-and-run) and the
-[runnable examples](../examples/README.md).
-
-## Implementation and qualification
-
-The [roadmap](roadmap.md#clean-slate-vero-implementation-and-qualification)
-tracks Clean-Slate delivery and qualification. The
-[representation and tooling chapter](spec/09-representation-and-tooling.md)
-owns the checked program, command, diagnostic, and test runner contracts. Use the V1
-[required commands](conformance.md#required-commands) when checking changes
-that affect prototype routes.
+Check the [design limits](roadmap.md#baseline-exclusions) before adding a
+feature. Use the [tooling commands](spec/09-representation-and-tooling.md#project-and-target-selection)
+and [test guide](../tests/README.md) to verify compiler behavior. Run
+`python3 tests/check_docs.py` after editing documentation.

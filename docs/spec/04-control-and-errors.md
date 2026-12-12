@@ -1,7 +1,5 @@
 # 4. Control Flow, Errors, and Cleanup
 
-Examples in this chapter illustrate the language design.
-
 ## Matching, patterns, and early exits
 
 A `match` must cover every possible input. Patterns decompose enums,

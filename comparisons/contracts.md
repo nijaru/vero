@@ -1,6 +1,6 @@
-# Comparative evidence for Clean-Slate Vero
+# Comparative evidence for Vero
 
-The [Clean-Slate Vero specification](../docs/spec/README.md) defines language semantics.
+The [Vero specification](../docs/spec/README.md) defines language semantics.
 The [standard library reference](../docs/stdlib.md) defines API behavior and
 costs. This page connects those contracts to observed behavior and competing
 designs. The [comparison index](README.md) owns commands and project navigation.
@@ -14,11 +14,9 @@ progress, and retry after a flush failure. Common outputs allow different
 representations. For example, immutable retention and exclusive access can
 produce the same bytes with different guarantees about aliasing and reuse.
 
-The 17 focused probe entries include compiler-rejection and source-only
-controls. The corpus gives no Clean-Slate execution, general soundness
-result, or wall-clock, allocation, or authoring benchmark.
-[Compiler qualification](../docs/conformance.md#coverage-and-evidence-navigation)
-tracks the Vero routes separately.
+The focused probes include compiler rejections and source-only comparisons.
+They do not establish Vero compiler support or measure authoring time.
+See the [Vero test suites](../tests/README.md) for implementation checks.
 
 The shared runner does not fault-inject native out-of-memory failures.
 [ATS](ats/README.md) leaks the stored row list until process exit.
@@ -43,11 +41,11 @@ and decode error, and still rejects a second read while the first frame remains
 live. The stable port's inline loop passes independently of that interface.
 [Rust returning-filter and live-frame controls](rust/README.md#returning-filter-boundary-and-results)
 
-Clean-Slate uses scoped `Each` for the refillable case. A `find` continuation
+Vero uses scoped `Each` for the refillable case. A `find` continuation
 can examine a match within the visit. A returning `find_map` must produce an
 independent owner. A stable collection can lend a match with `from self`.
 The Rust result isolates the extra precision that a returning refillable
-interface would demand. The Clean-Slate control instead tests that
+interface would demand. The Vero control instead tests that
 retention rejects even after helper extraction.
 [Scoped iteration](../docs/spec/05-generics-and-traits.md#scoped-iteration),
 [streaming processor](../docs/specimens/streaming-processor/README.md)
@@ -80,7 +78,7 @@ retention rejects even after helper extraction.
   call-site roots. This is a draft-level comparison with no local port.
   [Goose v4 draft](https://aardappel.github.io/goose/docs/goose_spec.html)
 
-Clean-Slate names access in the signature and at ordinary `mut` and
+Vero names access in the signature and at ordinary `mut` and
 affine `take` argument sites. A `from` result describes backing storage
 or forwards an existing dependency. A region instead declares which
 fields a receiver operation may read or change. The distinction lets a
@@ -103,7 +101,7 @@ check. Independent verdict validation was outside the recorded run.
 
 **Rust** can split a mutable slice through an API with a checked implementation
 and carry both returned borrows. **Go** leaves the aliases of a slice to the
-programmer and provides synchronization separately. Clean-Slate tracks the
+programmer and provides synchronization separately. Vero tracks the
 two disjoint child loans and the restricted parent as checked facts through
 wrappers. The different guarantees matter when moved into task captures.
 [Disjoint views](../docs/spec/02-ownership-and-borrowing.md#disjoint-views),
@@ -149,7 +147,7 @@ explicitly consuming variant uses `copy`. Suppressing that requirement admits
 affine values and rejects the unproved duplication. [Rust controls](rust/README.md),
 [Swift controls](swift/README.md)
 
-Clean-Slate makes sharing explicit. `Text.share()` retains backing,
+Vero makes sharing explicit. `Text.share()` retains backing,
 `as_str()` lends a view, and `Text.from(str)` may copy and allocate.
 A view of a small range can still keep its original owner borrowed. An
 independent compact value lets a caller replace the owner immediately.
@@ -160,7 +158,7 @@ independent compact value lets a caller replace the owner immediately.
 
 The ports check that a bounded store returns the actual rejected item or
 handle and preserves the accepted prefix. In a GC model, same-handle
-identity establishes dataflow. Clean-Slate `try_push(take item)` also
+identity establishes dataflow. Vero `try_push(take item)` also
 preserves the acquired owner and leaves the list unchanged on allocation
 refusal. Its ordinary heap containers require storage-eligible items.
 Arena allocation returns the actual owner on refusal. Pool insertion
@@ -181,7 +179,7 @@ editing a slice-backed key before stopping changes the next match. Stopping
 the pull leaves existing aliases valid. [Rust preview](rust/controls/lazy_preview.rs),
 [Go preview test](go/comparison_test.go)
 
-Clean-Slate `find(pred, visit_match)` calls the continuation during the
+Vero `find(pred, visit_match)` calls the continuation during the
 first matching visit. Use `find_map(project)` to retain an independently
 owned projection. A stable collection may separately expose a yielding
 `accessor` or return an actual dependent view as `Option[View] from self`.
@@ -194,7 +192,7 @@ Copying a view keeps its dependency.
 
 ### Result, cleanup, and suspension
 
-Clean-Slate `T ! E` is `Result[T, E]` with automatic success wrapping and
+Vero `T ! E` is `Result[T, E]` with automatic success wrapping and
 `fail` enabled by the written signature. Postfix `?` propagates an identical
 error type. Late-use `defer` accesses the binding at exit and interleaves
 with non-publishing `Drop` in one cleanup stack. Normal exits protect
@@ -231,10 +229,10 @@ downstream-accepted bytes ++ this buffer's pending bytes
 A call reports the exact prefix accepted from its own offer, even on error.
 Old pending bytes drained during the call do not count again. Acceptance can
 mean buffering. Flush is a separate operation, and durability needs its own
-contract. Clean-Slate Vero's `write_all_progress` returns the cumulative count on failure
+contract. Vero's `write_all_progress` returns the cumulative count on failure
 and stops on zero-progress success. Several terminal port adapters discard
 the count. A resumable caller needs it and the continuing writer.
-[Shared cases](cases.json), [Clean-Slate Vero exact write progress](../docs/stdlib.md#exact-write-progress)
+[Shared cases](cases.json), [Vero exact write progress](../docs/stdlib.md#exact-write-progress)
 
 - **SMT.** Eight symbolic obligations cover initialization, prefix and count
   accumulation, loop rank, suffix selection, buffering, splitting pending bytes,
@@ -258,21 +256,14 @@ the count. A resumable caller needs it and the continuing writer.
 
 ### Stored runtime policy composition
 
-The V1 log batch CLI promises unchanged totals when it rejects a file.
-It stages scalar updates, copies only new keys, and reserves for all
-additional insertions before committing. Private staging keeps its
-indexes tied to the state it examined. Per-entry publication could
-leave counts or consume capacity for a rejected file.
-[V1 batch admission example](https://github.com/nijaru/vero/blob/3eebd3b8af0e51ed67483e5eba33901d0d7efd73/examples/README.md#skip-a-rejected-log-file)
-
-The Clean-Slate log aggregator tallies two files in scoped tasks, each
+The Vero log aggregator tallies two files in scoped tasks, each
 with its own count map and report slot. It buffers level bytes in small
 batches. If `try_push` refuses growth, the returned byte goes directly
 to the tally. The exported tally accessor releases its projection
 exactly once on either tested error path. A failure before the write
 preserves the old count, and a failure after the write preserves the
 new count. The caller can insert another key after either exit.
-[Clean-Slate log aggregator](../docs/specimens/log-aggregator/README.md) ·
+[Vero log aggregator](../docs/specimens/log-aggregator/README.md) ·
 [Allocation and refusal](../docs/stdlib.md#allocation-and-refusal)
 
 The interleaved-policy probe has a different recovery contract. It carries a
@@ -286,8 +277,7 @@ The Wuffs P5 probe tests every split of one image, resumes with a different
 backing buffer, preserves the unread suffix, and checks all truncated prefixes.
 The state machine distinguishes shortage, completion, and truncation.
 This is useful reference evidence for carrying independent parse state
-across refill. The existing Vero PGM control checks whole input.
-[Wuffs and PGM controls](probes/pgm/README.md)
+across refills. [Wuffs P5 probe](probes/pgm/README.md)
 
 ### Padded hex and deferred formatting
 
@@ -296,14 +286,14 @@ complete rendered field, especially once a prefix or annotation is present.
 The text-write control also shows that a byte sink can stop inside a UTF-8
 scalar, so retry coordinates are byte counts even when presentation starts
 from validated text. [Field formatting](probes/fields/README.md),
-[text-write probe](probes/text-write/README.md), [Clean-Slate Vero presentation](../docs/stdlib.md#presentation)
+[text-write probe](probes/text-write/README.md), [Vero presentation](../docs/stdlib.md#presentation)
 
 ## Generics, lending, callables, and erasure
 
-Clean-Slate checks generic bodies once against declared bounds, as Rust does.
+Vero checks generic bodies once against declared bounds, as Rust does.
 Zig's structural `comptime` specialization can use operations available on
 the concrete argument. That places the discovery of missing operations at
-instantiation. Clean-Slate checks both `comptime if` arms under their declared
+instantiation. Vero checks both `comptime if` arms under their declared
 facts and checks a `comptime for` body once against its loop invariant. This
 lets lowering optimize a known column layout without changing source meaning.
 [Generic checking](../docs/spec/05-generics-and-traits.md#check-once-generics-inference-and-defaults),
@@ -316,7 +306,7 @@ The Rust probe compares an exhaustive enum registry with a boxed dynamic
 registry of independently provided handlers. Both paths test removal,
 cleanup, and actual-owner admission refusal. The refill case separates
 the lifetime of a stored provider from that of a result backed by the
-current input. Clean-Slate supports `Box[dyn Trait]` where the resolved
+current input. Vero supports `Box[dyn Trait]` where the resolved
 interface is dispatchable, and `opaque Trait` where the producer selects
 one implementation. A result's `from` dependency survives abstraction.
 A scoped callback may borrow a local accumulator, and a callback stored
@@ -326,7 +316,7 @@ for later use needs a suitable owned environment.
 
 ## Concurrency, compute, and targets
 
-Clean-Slate Vero `scope` and `spawn` protect transferred owners and captured loans before
+Vero `scope` and `spawn` protect transferred owners and captured loans before
 launch. Normal scope exits run local cleanup with task loans protected, then
 join admitted tasks before outer cleanup or storage reuse. Ticket drop abandons
 observation. Device submission similarly requires quiescence after possible
@@ -336,7 +326,7 @@ independent proofs. [Structured concurrency](../docs/spec/08-concurrency-and-com
 [admission and quiescence](../docs/spec/08-concurrency-and-compute.md#admission-and-quiescence)
 
 Go goroutines supply ordinary-call concurrency with explicit synchronization
-and cancellation conventions in the caller. Clean-Slate's hosted `scope`
+and cancellation conventions in the caller. Vero's hosted `scope`
 establishes a lexical drain and checks regional loans while the task is
 outstanding. The Go port supplies synchronous adapter observations.
 [Go concurrency](https://go.dev/ref/spec#Go_statements),
@@ -360,7 +350,7 @@ outstanding. The Go port supplies synchronous adapter observations.
   It exercises successful dependency ordering on one M3 Max.
   [Two-pass stencil](probes/stencil/README.md)
 
-Clean-Slate's direct kernels express lane disjointness with `grid.partition`
+Vero's direct kernels express lane disjointness with `grid.partition`
 and initialized workgroup scratch with `block.tabulate`. Its checker must
 establish a uniform dynamic barrier sequence and preserve device loans until
 quiescence. Portable tensor and direct GPU operations reuse the same checked
@@ -375,13 +365,12 @@ individual routes. [GPU transpose](../docs/specimens/gpu-transpose/README.md),
 A canonical directory owns its declarations. Ordinary file splitting preserves
 module identity when imports follow the declarations. Go also discovers ordinary
 package files. Rust's module tree can leave an undeclared scratch file outside the
-build. Clean-Slate makes participation explicit for test, target-specific and
-generated inputs. Rerun discovery and generation controls separately from the
-prototype CLI's project selection tests.
+build. Vero makes participation explicit for tests, target-specific files and
+generated inputs.
 [Modules](../docs/spec/01-syntax-and-modules.md#modules-imports-and-visibility),
 [Go organization](https://go.dev/doc/code),
 [Rust module tree](https://doc.rust-lang.org/reference/items/modules.html),
-[V1 CLI checks](../docs/conformance.md#required-commands)
+[Vero project selection](../docs/spec/09-representation-and-tooling.md#project-and-target-selection)
 
 ## Competitive design lessons
 

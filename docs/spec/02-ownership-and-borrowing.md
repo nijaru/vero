@@ -1,7 +1,5 @@
 # 2. Ownership and Borrowing
 
-Examples in this chapter illustrate the language design.
-
 ## Values, storage, and `Copy`
 
 Mutable Value Semantics gives each ordinary value an owner. A place is a

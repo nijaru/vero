@@ -59,8 +59,8 @@ copying, allocating, or retaining the pointer.
   the empty CRC and a known vector. In `server` it runs both cases above.
   Fallible tests propagate typed errors, which the runner renders via `Debug`.
 
-These are design outcomes. The paused compiler provides no execution
-evidence for this program.
+The [integration suite](../../../tests/kv_server.rs) checks the packages,
+runs the server, and exercises the rejection cases below.
 
 ## Rejection witnesses
 

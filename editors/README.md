@@ -1,6 +1,6 @@
 # Vero editor support
 
-[`tree-sitter-vero`](tree-sitter-vero/) parses Clean-Slate `.vro` files.
+[`tree-sitter-vero`](tree-sitter-vero/) parses Vero `.vro` files.
 The C parser and headers are checked in so an editor can build the grammar
 without Node or the Tree-sitter CLI. For Zed, see the
 [dev extension setup](zed-vero/README.md).
@@ -15,7 +15,7 @@ tree-sitter --version
 tree-sitter generate
 tree-sitter test
 
-find ../../examples/hello.vro ../../stdlib ../../docs/specimens ../../tests/fixtures \
+find ../../examples ../../stdlib ../../docs/specimens ../../tests/fixtures \
   -name '*.vro' -type f | sort | tree-sitter parse --paths /dev/stdin --stat --quiet
 
 for query in queries/*.scm; do

@@ -1,7 +1,5 @@
 # 3. Data and Containers
 
-Examples in this chapter illustrate the language design.
-
 ## Nominal and structural data
 
 An ordinary `struct` or `enum` requires independent fields or payloads.

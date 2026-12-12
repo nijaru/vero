@@ -1,8 +1,9 @@
-# Clean-Slate Vero language specification
+# Vero language specification
 
 Vero is built on **Mutable Value Semantics and Dependent Views**. This
 specification defines the language. The [constitution](../constitution.md)
-sets design priorities. Examples in Chapters 1–4 illustrate the design.
+sets design priorities. See the [roadmap](../roadmap.md) for compiler
+support and [runnable examples](../../examples/README.md) for complete programs.
 
 ## Semantic invariants
 

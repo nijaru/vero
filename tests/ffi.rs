@@ -1,4 +1,4 @@
-//! Native and checker qualification of the Clean-Slate low-level boundary.
+//! Native and checker qualification of the Vero low-level boundary.
 
 use std::fs;
 use std::path::{Path, PathBuf};

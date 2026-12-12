@@ -1,10 +1,10 @@
-# Clean-Slate Vero specimens
+# Vero specimens
 
 Seven complete programs exercise the language and library together. Each
 directory contains a program and its supporting modules or packages.
-These are source-level design witnesses for the
-[Clean-Slate specification](../spec/README.md). The paused compiler does
-not qualify them.
+The [specification](../spec/README.md) defines the required behavior.
+See the [test guide](../../tests/README.md) for executable checks and the
+[roadmap](../roadmap.md) for platform coverage.
 
 Fixed page, request arena, and physics table use
 [standalone single-file mode](../spec/09-representation-and-tooling.md#project-and-target-selection)

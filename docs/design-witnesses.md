@@ -1,4 +1,4 @@
-# Clean-Slate Vero design witnesses
+# Vero design witnesses
 
 Each control states a required checker or runtime outcome. Snippets isolate
 the decisive edit. Named test helpers have the effects described alongside
