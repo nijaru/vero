@@ -77,7 +77,10 @@ Keep these implementation gaps distinct from the historical checkpoints:
    erasure or invalidation of a published backing. Generic calls infer
    types from named callbacks, function pointers and annotated closures.
    A single annotation can supply the other parameter and result types
-   of a callback such as `(T, T) -> T`.
+   of a callback such as `(T, T) -> T`. Generic enum constructors infer
+   type arguments from named fields as well as positional payloads.
+   Cross-module tests exercise both forms in `List.of`, including cleanup
+   after a partial move and when a later field initializer fails.
 3. Imported traversal tests cover cancellation before visit cleanup on
    `fail`, `?`, nested return and labeled break. The checker rejects
    ordinary producer work and loop backedges after observing `.Stop`.

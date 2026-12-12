@@ -44,6 +44,97 @@ fn failure(out: Output, diagnostic: &str) {
 }
 
 #[test]
+fn generic_record_variants_infer_collection_items_and_move_selected_fields() {
+    let dir = fixture();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src/model")).unwrap();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'entries'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/model/lib.vro"),
+        r#"
+pub enum Entry[T: Storable] { Pair { first: T, second: T }, Single(T) }
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"
+import .model.Entry
+struct Item { id: int }
+impl Drop for Item { fn drop(mut self) { print(self.id) } }
+fn item(id: int) -> Item { Item { id } }
+fn stop() -> Item ! int { fail 7 }
+fn interrupted() -> void ! int {
+    let entries = List.of(
+        Entry.Pair { first: item(4), second: item(5) },
+        .Pair { second: item(6), first: stop()? },
+        .Single(item(8)),
+    )
+}
+fn main() {
+    let entries = List.of(
+        Entry.Pair { second: item(2), first: item(1) },
+        .Single(item(3)),
+    )
+    for entry in take entries {
+        match take entry {
+            .Pair { first, .. } => assert(first.id == 1),
+            .Single(value) => assert(value.id == 3),
+        }
+    }
+    match interrupted() {
+        .Err(code) => assert(code == 7),
+        .Ok(_) => assert(false),
+    }
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["fmt"]));
+    success(vero(root, &["fmt", "--check"]));
+    success(vero(root, &["check"]));
+    let output = success(vero(root, &["run"]));
+    let mut drops: Vec<_> = output.lines().collect();
+    drops.sort();
+    assert_eq!(drops, ["1", "2", "3", "4", "5", "6"]);
+}
+
+#[test]
+fn inference_and_coverage_errors_identify_the_conflicting_source() {
+    let dir = fixture();
+    let root = dir.path();
+    for (program, message) in [
+        (
+            "enum Pair[T: Storable] { Both { a: T, b: T } }\nfn bad() { let _ = Pair.Both { b: 1, a: true } }",
+            "expected int, found bool",
+        ),
+        (
+            "enum Pair[T: Storable] { Both { a: T, b: T } }\nfn bad() { let _ = Pair.Both { b: \"one\", a: \"two\" } }",
+            "type Str does not implement Storable",
+        ),
+        (
+            "fn pick(a: Str, take b: Str) -> Str { b }",
+            "include 'value b'",
+        ),
+        (
+            "fn pick(a: Option[bool]) -> int { match a { .None => 0, .Some(true) => 1 } }",
+            "not all .Some cases are covered",
+        ),
+        (
+            "fn pick(a: u8) -> int { match a { 0..10 => 0, 11..=255 => 1 } }",
+            "missing 10",
+        ),
+    ] {
+        source(root, &format!("{program}\nfn main() {{}}"));
+        failure(vero(root, &["check", "main.vro"]), message);
+    }
+}
+
+#[test]
 fn contextual_names_survive_imports_bindings_tests_and_formatting() {
     let dir = fixture();
     let root = dir.path();

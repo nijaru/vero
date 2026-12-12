@@ -1,6 +1,11 @@
 use super::call::partial_subst;
 use super::*;
 
+enum VariantArgs<'a> {
+    Tuple(&'a [&'a ast::Expr]),
+    Record(&'a [ast::Argument]),
+}
+
 impl Body<'_, '_> {
     pub(super) fn resolve_explicit_type_args(
         &mut self,
@@ -352,6 +357,11 @@ impl Body<'_, '_> {
             self.expect(span, &ty, expected)?;
             return Ok(self.node(span, ty, C::Record(id, values)));
         }
+        if let Some(value) =
+            self.inferred_variant(constructor, VariantArgs::Record(args), expected, span)?
+        {
+            return Ok(value);
+        }
         let (ty, id, payload, owner) = self.variant_expr(constructor, expected)?;
         let VariantPayload::Record(fields) = payload else {
             return Err(invalid(span, "constructor does not have record fields"));
@@ -406,9 +416,9 @@ impl Body<'_, '_> {
             }
             let hint = partial_subst(&field.ty, solved);
             let value = self.value(&arg.value, hint.as_ref())?;
-            let norm_val = self.normalize(&value.ty);
-            if !solved.is_empty() && !unify_pattern(&field.ty, &norm_val, solved) {
-                // Error will be reported by final field expectation check.
+            if !solved.is_empty() {
+                // The completed substitution is checked against every field below.
+                unify_pattern(&field.ty, &self.normalize(&value.ty), solved);
             }
             values.push((index, value));
         }
@@ -416,6 +426,87 @@ impl Body<'_, '_> {
             return Err(invalid(span, "record literal must initialize every field"));
         }
         Ok(values)
+    }
+
+    // A qualified constructor identifies the enum even without an expected
+    // type. Infer in source order, then verify each field by declaration index.
+    fn inferred_variant(
+        &mut self,
+        constructor: &ast::Expr,
+        args: VariantArgs<'_>,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<Option<CheckedExpr>> {
+        let E::Field(base, name) = &constructor.kind else {
+            return Ok(None);
+        };
+        let Some((id, None)) = self.enum_head_expr(base)? else {
+            return Ok(None);
+        };
+        let decl = &self.program().enums[id.0];
+        if decl.generics.params.is_empty()
+            || matches!(expected.map(|ty| self.normalize(ty)), Some(Type::Enum(other, _)) if other == id)
+        {
+            return Ok(None);
+        }
+        let (index, variant) = decl
+            .variants
+            .iter()
+            .enumerate()
+            .find(|(_, v)| v.name == *name)
+            .ok_or_else(|| invalid(constructor.span, format!("unknown enum variant {name}")))?;
+        let mut solved = vec![None; decl.generics.params.len()];
+        let owner = decl.span;
+        let payload = variant.payload.clone();
+        let values = match (args, &payload) {
+            (VariantArgs::Tuple(args), VariantPayload::Tuple(types)) => {
+                if args.len() != types.len() {
+                    return Err(invalid(span, "incorrect variant arity"));
+                }
+                let mut values = Vec::with_capacity(args.len());
+                for (i, (arg, ty)) in args.iter().zip(types).enumerate() {
+                    let hint = partial_subst(ty, &solved);
+                    let value = self.value(arg, hint.as_ref())?;
+                    unify_pattern(ty, &self.normalize(&value.ty), &mut solved);
+                    values.push((i, value));
+                }
+                values
+            }
+            (VariantArgs::Record(args), VariantPayload::Record(fields)) => {
+                self.record_values_inferred(fields, owner, args, &mut solved, span)?
+            }
+            (VariantArgs::Record(_), _) => {
+                return Err(invalid(span, "constructor does not have record fields"));
+            }
+            _ => {
+                return Err(invalid(
+                    span,
+                    "variant requires explicit type arguments or record fields",
+                ));
+            }
+        };
+        let decl = &self.program().enums[id.0];
+        let inferred =
+            self.complete_inferred_args(&decl.generics.params, solved, &decl.name, span)?;
+        self.checker
+            .check_nominal_enum_instantiation(id, &inferred, &self.env, span)?;
+        for (i, value) in &values {
+            let template = match &payload {
+                VariantPayload::Tuple(types) => &types[*i],
+                VariantPayload::Record(fields) => &fields[*i].ty,
+                VariantPayload::Unit => unreachable!(),
+            };
+            let want =
+                template.substitute_and_normalize(self.program(), &self.env.generics, &inferred);
+            self.expect(value.span, &value.ty, Some(&want))?;
+        }
+        let ty = Type::Enum(id, inferred);
+        self.expect(span, &ty, expected)?;
+        Ok(Some(self.node(
+            span,
+            ty,
+            C::Variant(VariantId::Enum(id, index), values),
+        )))
     }
 
     fn variant_expr(
@@ -527,52 +618,10 @@ impl Body<'_, '_> {
                 C::Variant(VariantId::Some, vec![(0, value)]),
             ));
         }
-        // Generic enum variant constructor with inference from payload args: e.g. `DeliveryError.Sink(err)`
-        if let E::Field(base, name) = &constructor.kind
-            && let Some((enum_id, None)) = self.enum_head_expr(base)?
-            && !self.program().enums[enum_id.0].generics.params.is_empty()
-            && !matches!(expected.map(|t| self.normalize(t)), Some(Type::Enum(eid, _)) if eid == enum_id)
+        if let Some(value) =
+            self.inferred_variant(constructor, VariantArgs::Tuple(&args), expected, span)?
         {
-            let e = self.program().enums[enum_id.0].clone();
-            let (vidx, variant) = e
-                .variants
-                .iter()
-                .enumerate()
-                .find(|(_, v)| v.name == *name)
-                .ok_or_else(|| invalid(constructor.span, format!("unknown enum variant {name}")))?;
-            let VariantPayload::Tuple(raw_types) = &variant.payload else {
-                return Err(invalid(
-                    span,
-                    "variant requires explicit type arguments or record fields",
-                ));
-            };
-            if args.len() != raw_types.len() {
-                return Err(invalid(span, "incorrect variant arity"));
-            }
-            let mut solved = vec![None; e.generics.params.len()];
-            let mut values = Vec::with_capacity(args.len());
-            for (i, (arg, raw_ty)) in args.iter().zip(raw_types).enumerate() {
-                let hint = partial_subst(raw_ty, &solved);
-                let val = self.value(arg, hint.as_ref())?;
-                let norm = self.normalize(&val.ty);
-                unify_pattern(raw_ty, &norm, &mut solved);
-                values.push((i, val));
-            }
-            let final_args =
-                self.complete_inferred_args(&e.generics.params, solved, &e.name, span)?;
-            self.checker
-                .check_nominal_enum_instantiation(enum_id, &final_args, &self.env, span)?;
-            for ((_, val), raw_ty) in values.iter().zip(raw_types) {
-                let want = raw_ty.substitute_and_normalize(
-                    self.program(),
-                    &self.env.generics,
-                    &final_args,
-                );
-                self.expect(val.span, &val.ty, Some(&want))?;
-            }
-            let ty = Type::Enum(enum_id, final_args);
-            self.expect(span, &ty, expected)?;
-            return Ok(self.node(span, ty, C::Variant(VariantId::Enum(enum_id, vidx), values)));
+            return Ok(value);
         }
         let (ty, id, payload, _) = self.variant_expr(constructor, expected)?;
         self.expect(span, &ty, expected)?;

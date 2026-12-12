@@ -913,17 +913,34 @@ impl Analyzer<'_> {
                             {
                                 continue;
                             }
-                            BackingOrigin::Known(Origin::Param(index)) => Some((
-                                self.params[index].span,
-                                "parameter is absent from the return dependency",
-                            )),
+                            BackingOrigin::Known(Origin::Param(index)) => {
+                                let param = &self.params[index];
+                                let name = &param.name;
+                                let label = if param.intent == ParamIntent::Take
+                                    && dep.via.is_none()
+                                {
+                                    format!(
+                                        "the storage of taken parameter '{name}' cannot back a returned view"
+                                    )
+                                } else if self.from.iter().any(|s| s.param == index) {
+                                    format!(
+                                        "the declared dependency on '{name}' does not cover this returned view"
+                                    )
+                                } else {
+                                    let source = if dep.via.is_some() { "value " } else { "" };
+                                    format!(
+                                        "the result depends on '{name}'; include '{source}{name}' in its from clause"
+                                    )
+                                };
+                                Some((param.span, label))
+                            }
                             BackingOrigin::Known(Origin::Local(id)) => Some((
                                 self.locals[id.0].span,
-                                "local backing storage is declared here",
+                                "local backing storage is declared here".to_owned(),
                             )),
                             BackingOrigin::Temporary(file, start, end) => Some((
                                 Span { file, start, end },
-                                "temporary backing storage is acquired here",
+                                "temporary backing storage is acquired here".to_owned(),
                             )),
                         };
                         let mut error = Diagnostic::invalid(
@@ -932,7 +949,7 @@ impl Analyzer<'_> {
                         )
                         .at(*span);
                         if let Some((span, label)) = cause {
-                            error.related.push((span, label.into()));
+                            error.related.push((span, label));
                         }
                         return Err(error);
                     }

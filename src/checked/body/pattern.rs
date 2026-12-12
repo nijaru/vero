@@ -407,12 +407,13 @@ impl Body<'_, '_> {
     }
 
     pub(super) fn irrefutable(&self, pattern: &CheckedPattern) -> bool {
-        covered(
+        first_gap(
             self.program(),
             &self.env.generics,
             std::slice::from_ref(&pattern.ty),
             &[vec![Some(pattern)]],
         )
+        .is_none()
     }
 
     pub(super) fn exhaustive(&self, ty: &Type, arms: &[CheckedArm], span: Span) -> Result<()> {
@@ -421,16 +422,30 @@ impl Body<'_, '_> {
             .filter(|arm| arm.guard.is_none())
             .map(|arm| vec![Some(&arm.pattern)])
             .collect();
-        if covered(
+        let Some(gap) = first_gap(
             self.program(),
             &self.env.generics,
             std::slice::from_ref(ty),
             &rows,
-        ) {
-            Ok(())
-        } else {
-            Err(invalid(span, "non-exhaustive match"))
-        }
+        ) else {
+            return Ok(());
+        };
+        let example = match gap {
+            Constructor::Variant(id) => {
+                let name = match id {
+                    VariantId::Enum(id, index) => &self.program().enums[id.0].variants[index].name,
+                    VariantId::Some => "Some",
+                    VariantId::None => "None",
+                    VariantId::Ok => "Ok",
+                    VariantId::Err => "Err",
+                };
+                format!("not all .{name} cases are covered")
+            }
+            Constructor::Bool(value) => format!("missing {value}"),
+            Constructor::Integer(n) => format!("missing {n}"),
+            Constructor::Product => return Err(invalid(span, "non-exhaustive match")),
+        };
+        Err(invalid(span, format!("non-exhaustive match: {example}")))
     }
 }
 
@@ -450,24 +465,23 @@ fn interval(pattern: &CheckedPattern) -> Option<(i128, i128)> {
     }
 }
 
-fn covered(
+// Keep the outer constructor when a nested pattern leaves a gap.
+fn first_gap(
     program: &CheckedProgram,
     env: &GenericParams,
     types: &[Type],
     rows: &[Vec<Option<&CheckedPattern>>],
-) -> bool {
+) -> Option<Constructor> {
     if rows.is_empty() {
-        return matches!(types.first(), Some(Type::Never));
+        return (!matches!(types.first(), Some(Type::Never))).then_some(Constructor::Product);
     }
     if rows
         .iter()
         .any(|row| row.iter().all(|pattern| wildcard(*pattern)))
     {
-        return true;
+        return None;
     }
-    let Some((first, rest)) = types.split_first() else {
-        return true;
-    };
+    let (first, rest) = types.split_first()?;
     let variants = match first.normalize(program, env) {
         Type::Option(ty) => vec![
             (Constructor::Variant(VariantId::None), vec![]),
@@ -504,7 +518,7 @@ fn covered(
             (Constructor::Bool(false), vec![]),
             (Constructor::Bool(true), vec![]),
         ],
-        Type::Never => return true,
+        Type::Never => return None,
         ty if let Some((min, max)) = ty.integer_bounds() => {
             // Coverage is constant between endpoints. Check one representative
             // per partition, including any gaps before, between, or after arms.
@@ -526,10 +540,11 @@ fn covered(
                 .filter(|row| wildcard(row[0]))
                 .map(|row| row[1..].to_vec())
                 .collect();
-            return !rows.is_empty() && covered(program, env, rest, &rows);
+            return (rows.is_empty() || first_gap(program, env, rest, &rows).is_some())
+                .then_some(Constructor::Product);
         }
     };
-    variants.into_iter().all(|(tag, mut fields)| {
+    variants.into_iter().find_map(|(tag, mut fields)| {
         let rows: Vec<_> = rows
             .iter()
             .filter_map(|row| {
@@ -563,7 +578,7 @@ fn covered(
             })
             .collect();
         fields.extend_from_slice(rest);
-        covered(program, env, &fields, &rows)
+        first_gap(program, env, &fields, &rows).map(|_| tag)
     })
 }
 
