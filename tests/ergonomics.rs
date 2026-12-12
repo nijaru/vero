@@ -266,6 +266,71 @@ fn tuple_fields_share_context_by_position_across_rows_and_arms() {
 }
 
 #[test]
+fn result_constructors_join_success_and_error_payloads_separately() {
+    let dir = fixture();
+    let root = dir.path();
+    source(
+        root,
+        r#"fn read() -> u8 ! int { 7 }
+fn main() {
+    var trace = 0
+    let samples = [
+        Ok({ trace += 1; 0 }),
+        Err({ trace = trace * 10 + 2; 2 }),
+        Ok({ trace = trace * 10 + 3; 7u8 }),
+    ]
+    assert(trace == 123)
+    var total = 0
+    for sample in samples {
+        match sample {
+            Ok(n) => { total += int.from(n) },
+            Err(code) => { total -= code },
+        }
+    }
+    assert(total == 5)
+    let first = if true { Err(2) } else { Ok(7u8) }
+    let second = match first {
+        Ok(n) => Err(int.from(n)),
+        Err(code) => { let n = code; Ok(n) },
+    }
+    assert(second == Ok(2))
+    let mixed = [Err(2), Ok(0), read()]
+    assert(mixed[2] == Ok(7u8))
+    let nested = [Ok(None), Err(1), Ok(Some(7u8))]
+    assert(nested[2] == Ok(Some(7u8)))
+}"#,
+    );
+    success(vero(root, &["run", "main.vro"]));
+    source(
+        root,
+        r#"fn Ok(n: int) -> int { n }
+fn Err(n: int) -> int { -n }
+fn main() { let xs = [Ok(7), Err(2)]; assert(xs[1] == -2) }"#,
+    );
+    success(vero(root, &["run", "main.vro"]));
+    for (expr, message) in [
+        ("[Ok(7), Ok(8)]", "cannot infer the error type of Result"),
+        (
+            "[Err(2), Err(3)]",
+            "cannot infer the success type of Result",
+        ),
+        (
+            "[Ok(None), Err(1)]",
+            "cannot infer the success type of Result",
+        ),
+        ("[Ok(1u8), Err(true), Err(2)]", "expected bool, found int"),
+        (
+            "[Ok(256), Err(1), Ok(7u8)]",
+            "integer value is out of range",
+        ),
+        ("[.Ok(7), .Err(1)]", "Ok requires a contextual enum"),
+    ] {
+        source(root, &format!("fn main() {{ let rows = {expr} }}"));
+        failure(vero(root, &["check", "main.vro"]), message);
+    }
+}
+
+#[test]
 fn inference_and_coverage_errors_identify_the_conflicting_source() {
     let dir = fixture();
     let root = dir.path();

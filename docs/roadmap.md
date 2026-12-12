@@ -24,6 +24,7 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   an earlier value from a later one preserves scope and evaluation order.
   Nested array cases cover row order, length mismatches and numeric overflow.
   Tuple cases split type information across rows and conditional arms.
+  Result cases check independent success and error types and reject missing payload types.
   Diagnostics should identify the conflicting argument, missing case or
   backing source and point to the declaration that matters.
 - **Verify each execution target separately.** Priorities include cancellation

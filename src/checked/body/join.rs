@@ -12,14 +12,37 @@ enum Evidence {
 #[derive(Default)]
 struct JoinContext {
     fallback: Option<Type>,
-    fields: Vec<JoinContext>,
     known: Option<Type>,
+    fields: Vec<JoinContext>,
+    result: Option<Box<[JoinContext; 2]>>,
+}
+
+impl JoinContext {
+    // Combine defaults only after all siblings have contributed their types.
+    fn resolved(&self) -> Option<Type> {
+        if let Some(ty) = &self.known {
+            return Some(ty.clone());
+        }
+        if let Some(parts) = &self.result {
+            return Some(Type::result(parts[0].resolved()?, parts[1].resolved()?));
+        }
+        if !self.fields.is_empty() {
+            return self
+                .fields
+                .iter()
+                .map(Self::resolved)
+                .collect::<Option<Vec<_>>>()
+                .map(Type::Tuple);
+        }
+        self.fallback.clone()
+    }
 }
 
 enum Branch<'a> {
     Checked(CheckedExpr),
     Tail(&'a ast::Expr),
     Tuple(Span, Vec<Branch<'a>>),
+    Result(Span, &'a str, Box<Branch<'a>>),
     Block(
         Box<Branch<'a>>,
         CheckedBlock,
@@ -90,6 +113,20 @@ impl Body<'_, '_> {
         Ok(true)
     }
 
+    fn prepare_component<'a>(
+        &mut self,
+        item: &'a ast::Expr,
+        field: &mut JoinContext,
+    ) -> Result<Branch<'a>> {
+        let value = self.prepare_branch(item, None, field)?;
+        if let Branch::Checked(body) = &value
+            && body.ty != Type::Never
+        {
+            field.known.get_or_insert_with(|| body.ty.clone());
+        }
+        Ok(value)
+    }
+
     fn prepare_tail<'a>(
         &mut self,
         expr: &'a ast::Expr,
@@ -99,9 +136,30 @@ impl Body<'_, '_> {
         while let E::Group(group) = &inner.kind {
             inner = group;
         }
+        if let E::Call(callee, args) = &inner.kind
+            && let E::Name(name) = &callee.kind
+            && matches!(name.as_str(), "Ok" | "Err")
+            && let [arg] = args.as_slice()
+            && arg.name.is_none()
+            && matches!(self.evidence(callee)?, Evidence::NeedsContext)
+        {
+            if !context.fields.is_empty() {
+                return Err(invalid(expr.span, "expected a tuple, found a result"));
+            }
+            let parts = context.result.get_or_insert_with(Default::default);
+            let payload =
+                self.prepare_component(&arg.value, &mut parts[usize::from(name == "Err")])?;
+            if let (Some(ok), Some(err)) = (&parts[0].known, &parts[1].known) {
+                context.known = Some(Type::result(ok.clone(), err.clone()));
+            }
+            return Ok(Some(Branch::Result(expr.span, name, Box::new(payload))));
+        }
         if let E::Tuple(items) = &inner.kind
             && !items.is_empty()
         {
+            if context.result.is_some() {
+                return Err(invalid(expr.span, "expected a result, found a tuple"));
+            }
             if context.fields.is_empty() {
                 context
                     .fields
@@ -118,13 +176,7 @@ impl Body<'_, '_> {
             }
             let mut fields = Vec::with_capacity(items.len());
             for (item, field) in items.iter().zip(&mut context.fields) {
-                let value = self.prepare_branch(item, None, field)?;
-                if let Branch::Checked(body) = &value
-                    && body.ty != Type::Never
-                {
-                    field.known.get_or_insert_with(|| body.ty.clone());
-                }
-                fields.push(value);
+                fields.push(self.prepare_component(item, field)?);
             }
             // A complete product can also contextualize a later nonliteral
             // (for example, a generic call returning the whole tuple).
@@ -190,6 +242,40 @@ impl Body<'_, '_> {
         match value {
             Branch::Checked(body) => Ok(body),
             Branch::Tail(expr) => self.value(expr, hint),
+            Branch::Result(span, name, payload) => {
+                let parts = context.result.as_ref().unwrap();
+                let inferred;
+                let expected = if let Some(ty) = hint {
+                    ty
+                } else {
+                    inferred = context.resolved().ok_or_else(|| {
+                        let missing = if parts[0].resolved().is_none() {
+                            "success"
+                        } else {
+                            "error"
+                        };
+                        invalid(
+                            span,
+                            format!(
+                                "cannot infer the {missing} type of Result; supply a result type"
+                            ),
+                        )
+                    })?;
+                    &inferred
+                };
+                let (ty, id, shape, _) = self.variant(Some(expected), name, span)?;
+                let VariantPayload::Tuple(types) = shape else {
+                    return Err(invalid(span, "expected a single-payload variant"));
+                };
+                let [want] = types.as_slice() else {
+                    return Err(invalid(span, "incorrect variant arity"));
+                };
+                let field = &parts[usize::from(name == "Err")];
+                let value = self.finish_branch(*payload, want, field)?;
+                self.expect(value.span, &value.ty, Some(want))?;
+                let result = self.node(span, ty, C::Variant(id, vec![(0, value)]));
+                self.own(result)
+            }
             Branch::Tuple(span, fields) => {
                 let mut values = Vec::with_capacity(fields.len());
                 for (i, (value, field)) in fields.into_iter().zip(&context.fields).enumerate() {

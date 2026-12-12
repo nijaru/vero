@@ -45,6 +45,14 @@ before defaulting numbers. For example,
 `if present { (Some(7u8), 2) } else { (None, 0u8) }` produces
 `(u8?, u8)`. Evidence for one position cannot determine another.
 
+For the prelude constructors `Ok` and `Err`, infer the success and error
+types separately. For example, `if good { Ok(7u8) } else { Err(2) }`
+produces `Result[u8, int]`. A result type supplied by context or another
+arm can determine either payload. Otherwise both must be inferable:
+two `Ok` arms alone do not imply an error type of `never`. This rule
+does not infer conversions or apply to functions named `Ok` or `Err`.
+The dotted forms `.Ok` and `.Err` still require a known enum or wrapper.
+
 A diverging arm supplies no value type. Two `None` arms still need
 context, as does the inner option in `Some(None)`. Inference does not
 run either arm early or bring its bindings into another arm.

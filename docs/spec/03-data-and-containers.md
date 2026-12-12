@@ -59,6 +59,11 @@ field’s type and the first tuple supplies the second field’s type.
 Either order gives `Array[(u8?, u8), 2]`. All tuples must have the
 same number of fields.
 
+For result elements, combine the `Ok` payloads separately from the
+`Err` payloads, as for branch results. In `[Ok(7u8), Err(2), Ok(0)]`,
+the last zero takes type `u8`, while the error code defaults to `int`.
+The array has type `Array[Result[u8, int], 3]`.
+
 Apply the same rule recursively to nested array literals. A row of
 contextual cases or unsuffixed numbers can take its type from another
 row before numeric defaults apply. For example, `[[None], [Some(0)],
