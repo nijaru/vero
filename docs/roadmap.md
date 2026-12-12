@@ -80,9 +80,13 @@ Keep these implementation gaps distinct from the historical checkpoints:
    ordinary producer work and loop backedges after observing `.Stop`.
    A loop can return an enclosing owner, a nested field or an independent
    view without consuming it on an empty traversal. The visitor can read
-   a sibling field. Native tests check destruction order on early return,
-   producer failure and empty input. Moving a place the visitor also uses
-   and checking all producer advancement during cleanup remain open.
+   an owner before returning it. Deferred cleanup can read a sibling
+   field, but not the transferred field. Native tests check destruction
+   order on early return, producer failure and empty input. If a deferred
+   visit yields `.Stop`, the checker rejects further producer work in
+   that defer and allows earlier cleanup to run. Mutable visitor uses of
+   a transferred place and detecting advancement hidden in previously
+   registered cleanup remain open.
    The checker rejects overlapping `@from` cases at declaration. Cross-module tests
    reject competing inherent, trait and callable-field dot calls before
    checking arguments, and run the explicitly qualified alternatives.

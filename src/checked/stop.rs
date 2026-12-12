@@ -40,7 +40,7 @@ enum Phase {
 #[derive(Clone, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
 struct State {
     phase: Phase,
-    in_cleanup: bool,
+    unwinding_stop: bool,
     locals: BTreeMap<LocalId, Value>,
 }
 
@@ -219,7 +219,7 @@ impl Protocol<'_> {
             if let CheckedStmt::Defer(_, expr) = stmt {
                 if live
                     .iter()
-                    .any(|(s, _)| s.phase == Phase::Stopped && !s.in_cleanup)
+                    .any(|(s, _)| s.phase == Phase::Stopped && !s.unwinding_stop)
                 {
                     return Err(violation(
                         expr.span,
@@ -262,21 +262,19 @@ impl Protocol<'_> {
         defers: &[&CheckedExpr],
         bindings: &BTreeSet<LocalId>,
     ) -> Result<Paths> {
-        // Already registered cleanup still runs. Keep the protocol phase:
-        // it must not invoke the visitor or introduce a failure.
-        let previous = state.in_cleanup;
-        let mut paths = Self::value(
-            State {
-                in_cleanup: true,
-                ..state
-            },
-            Value::Unknown,
-        );
+        // A previously registered defer may finish an existing Stop.
+        // If the defer itself observes Stop, its remaining statements are
+        // producer work, not cleanup registered before that observation.
+        let previous = state.unwinding_stop;
+        let mut paths = Self::value(state, Value::Unknown);
         for defer in defers.iter().rev() {
-            paths = self.then(paths, |s, _| self.expr(defer, s))?;
+            paths = self.then(paths, |mut s, _| {
+                s.unwinding_stop = s.phase == Phase::Stopped;
+                self.expr(defer, s)
+            })?;
         }
         for (state, current) in &mut paths {
-            state.in_cleanup = previous;
+            state.unwinding_stop = previous;
             if matches!(current, Flow::Value(_)) {
                 *current = flow;
             }
@@ -365,7 +363,7 @@ impl Protocol<'_> {
             CheckedStmt::Assign { place, op, value } => {
                 self.then(self.expr(value, state)?, |s, v| {
                     self.then(self.indices(place, s)?, |mut s, _| {
-                        if s.phase == Phase::Stopped && !s.in_cleanup {
+                        if s.phase == Phase::Stopped && !s.unwinding_stop {
                             return Err(violation(place.span, "cannot assign after .Stop"));
                         }
                         if place.projections.is_empty() && op.is_none() {
@@ -495,7 +493,7 @@ impl Protocol<'_> {
             }
         }
         while let Some(s) = queue.pop_front() {
-            if s.phase == Phase::Stopped && !s.in_cleanup {
+            if s.phase == Phase::Stopped && !s.unwinding_stop {
                 return Err(violation(span, "cannot advance a loop after .Stop"));
             }
             if !seen.insert(s.clone()) {
@@ -590,7 +588,7 @@ impl Protocol<'_> {
             state,
         )?;
         self.then(paths, |mut s, _| {
-            if traversal || fallible || (s.phase == Phase::Stopped && !s.in_cleanup) {
+            if traversal || fallible || (s.phase == Phase::Stopped && !s.unwinding_stop) {
                 self.before_step(&s, expr.span)?;
             }
             for arg in args {
@@ -624,7 +622,7 @@ impl Protocol<'_> {
         // Only unwind, complete a successful return, or forward the stop.
         // In particular a nonfallible helper can still advance the producer.
         if state.phase == Phase::Stopped
-            && !state.in_cleanup
+            && !state.unwinding_stop
             && !matches!(
                 &expr.kind,
                 C::Block(_)

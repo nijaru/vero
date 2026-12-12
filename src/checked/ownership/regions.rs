@@ -445,8 +445,7 @@ pub(super) fn capture_profile<'a>(
             ParamIntent::Read
         };
         if groups.iter().any(|(other, profile)| {
-            (other.prefix_of(&capture) || capture.prefix_of(other))
-                && (intent == ParamIntent::Mut || !profile.reads_only())
+            (other.prefix_of(&capture) || capture.prefix_of(other)) && !profile.reads_only()
         }) {
             return Err(Diagnostic::invalid(
                 "V1002",

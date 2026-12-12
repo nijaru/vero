@@ -293,12 +293,12 @@ fn main() {
 }
 
 #[test]
-fn transfer_only_outer_places_survive_empty_and_stopped_traversals() {
+fn outer_places_survive_empty_and_stopped_traversals() {
     let dir = project(
         PRODUCER,
         r#"fn recover(mut reader: Reader, take fallback: Text, choose: bool) -> Text {
     for line in mut reader {
-        if choose and line[0] == 2 { return take fallback }
+        if choose and line[0] == 2 and fallback.str() == "hit" { return take fallback }
     } catch _ => {}
     take fallback
 }
@@ -337,6 +337,10 @@ fn main() {
 
     for (source, message) in [
         (
+            "fn bad(mut r: Reader, take x: Text) -> Text { for line in mut r { let s = x.str(); defer { print(s) }; return take x } catch _ => {}; take x }",
+            "conflicts with a live loan",
+        ),
+        (
             "fn bad(mut r: Reader, x: Text) -> Text { for line in mut r { return take x } catch _ => {}; Text.from(\"\") }",
             "cannot move out of a borrowed parameter",
         ),
@@ -367,7 +371,10 @@ struct Pair { answer: Token, other: Token }
 struct Request { pair: Pair, needle: u8 }
 fn choose(mut reader: Reader, take request: Request) -> Token {
     for line in mut reader {
-        if line[0] == request.needle { return take request.pair.answer }
+        if line[0] == request.needle and request.pair.answer.id == 1 {
+            defer { assert(request.pair.other.id == 2) }
+            return take request.pair.answer
+        }
     } catch _ => {}
     take request.pair.other
 }
@@ -689,9 +696,37 @@ fn specialized_traversal_mlir_has_no_indirect_calls_or_heap_allocation() {
 }
 
 #[test]
+fn deferred_visit_allows_more_and_runs_previously_registered_cleanup() {
+    let dir = project(
+        PRODUCER,
+        r#"fn finish(mut log: int, visit: (int) -> Control) {
+    defer { log = log * 10 + 2 }
+    defer { if let .More = visit(1) { log = log * 10 + 1 } }
+}
+fn main() {
+    var log = 0
+    finish(mut log, |n| .Stop)
+    assert(log == 2)
+    finish(mut log, |n| .More)
+    assert(log == 212)
+}"#,
+    );
+    success(vero(dir.path(), &["check"]));
+    success(vero(dir.path(), &["run"]));
+}
+
+#[test]
 fn rejects_stop_contract_violations_without_native_execution() {
     for (body, message) in [
         ("visit(1)", "visit result cannot be ignored"),
+        (
+            "defer { if let .Stop = visit(1) { advance() } }",
+            "after .Stop",
+        ),
+        (
+            "defer { var pos = 0; if let .Stop = decision(visit) { pos += 1 } }",
+            "after .Stop",
+        ),
         (
             "if let .Stop = visit(1) { if let .Stop = visit(2) { return } }",
             "after .Stop",

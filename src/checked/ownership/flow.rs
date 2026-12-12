@@ -42,6 +42,17 @@ impl Builder<'_> {
                     self.bind(pattern, source, Vec::new());
                 }
                 CheckedStmt::Assign { place, op, value } => self.full_expression(|this| {
+                    // Record the decision before remapping the pending slot to
+                    // its capture parameter. Only the selected path moves.
+                    if let Some(mut owner) =
+                        this.capture_bindings.exit_moves.get(&place.root).cloned()
+                    {
+                        let footprint = this.place(&mut owner);
+                        this.emit(Event::ProtectExit {
+                            place: footprint,
+                            span: owner.span,
+                        });
+                    }
                     let footprint = if op.is_some() {
                         // The address and exclusive access survive RHS evaluation.
                         let footprint = this.place(place);

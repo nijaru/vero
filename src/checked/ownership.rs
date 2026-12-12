@@ -130,6 +130,7 @@ struct Transfer {
 struct State {
     values: BTreeMap<Slot, Dependencies>,
     moved: BTreeMap<Footprint, Span>,
+    protected: BTreeMap<Footprint, Span>,
     tasks: BTreeSet<scope::DrainLoan>,
     gpu: BTreeSet<gpu::JobLoan>,
 }
@@ -137,6 +138,11 @@ struct State {
 #[derive(Clone, Debug)]
 enum Event {
     Nop,
+    /// Logical move at the visitor exit; dispatch performs the physical move.
+    ProtectExit {
+        place: Footprint,
+        span: Span,
+    },
     /// This node is reached after iteration cleanup, on fallthrough and continue.
     ComptimeBackEdge {
         entry: Node,
@@ -306,7 +312,7 @@ struct Builder<'a> {
     defers: BTreeMap<DeferId, CheckedExpr>,
     places: BTreeMap<ExprId, Footprint>,
     locals: &'a [CheckedLocal],
-    capture_bindings: &'a BTreeMap<CapturePlace, LocalId>,
+    capture_bindings: &'a CaptureBindings,
     writeback_outputs: Vec<Slot>,
     task_inputs: Option<scope::TaskInputs>,
 }
@@ -322,7 +328,7 @@ pub(super) fn check(
     from: &[DependencySource],
     block: &mut CheckedBlock,
     exit: Exit,
-    capture_bindings: &BTreeMap<CapturePlace, LocalId>,
+    capture_bindings: &CaptureBindings,
     once_captures: &[LocalId],
     task_inputs: Option<TaskInputs>,
 ) -> Result<BTreeSet<usize>> {
@@ -477,6 +483,13 @@ pub(super) struct CapturePlace {
     pub fields: Vec<usize>,
 }
 
+#[derive(Default)]
+pub(super) struct CaptureBindings {
+    pub locals: BTreeMap<CapturePlace, LocalId>,
+    /// Original pending slot -> stable outer place selected by this exit.
+    pub exit_moves: BTreeMap<LocalId, CheckedPlace>,
+}
+
 // Profile resolved operations, including implicit argument accesses and defer bodies.
 // The closure's ordinary ownership check then treats these as distinct input places.
 pub(super) fn captures<'a>(
@@ -487,7 +500,7 @@ pub(super) fn captures<'a>(
     is_outer: impl Fn(LocalId) -> bool,
     protected: impl Iterator<Item = &'a CheckedExpr>,
 ) -> Result<BTreeMap<CapturePlace, regions::CaptureProfile>> {
-    let no_bindings = BTreeMap::new();
+    let no_bindings = CaptureBindings::default();
     let mut builder = Builder::new(program, generics, locals, &[], &no_bindings, &[]);
     builder.block(&mut block.clone(), None, Some(Exit::Return));
     regions::capture_profile(builder.graph, is_outer, protected)
@@ -499,7 +512,7 @@ impl<'a> Builder<'a> {
         generics: &'a GenericParams,
         locals: &'a [CheckedLocal],
         params: &[CheckedParam],
-        capture_bindings: &'a BTreeMap<CapturePlace, LocalId>,
+        capture_bindings: &'a CaptureBindings,
         once_captures: &[LocalId],
     ) -> Self {
         Self {

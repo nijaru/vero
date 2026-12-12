@@ -262,7 +262,19 @@ impl Body<'_, '_> {
             registrar: None,
             borrowed: BTreeSet::new(),
         });
-        let mut bindings = BTreeMap::new();
+        let mut bindings = ownership::CaptureBindings::default();
+        if let Some(visit) = &child.visit {
+            for pending in &visit.pending {
+                if let Some(value) = &pending.protected
+                    && value.acquisition == Some(Acquisition::Move)
+                {
+                    bindings.exit_moves.insert(
+                        pending.slot,
+                        value.place().expect("protected exit place").clone(),
+                    );
+                }
+            }
+        }
         let protected = child
             .visit
             .iter()
@@ -409,7 +421,7 @@ impl Body<'_, '_> {
                     span: site,
                 },
             ));
-            bindings.insert(capture, local);
+            bindings.locals.insert(capture, local);
         }
         let capture_count = params.len();
         // Invocation input indices exclude the environment. In the checked

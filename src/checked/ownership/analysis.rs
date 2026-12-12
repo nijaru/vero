@@ -182,6 +182,15 @@ impl Analyzer<'_> {
     ) -> Result<()> {
         match event {
             Event::Nop | Event::ComptimeBackEdge { .. } | Event::Use(_) => {}
+            Event::ProtectExit { place, span } => {
+                // The producer still owns the call frame, but cleanup must
+                // observe the place as moved from this point onward.
+                if validate {
+                    self.ready(state, place, *span)?;
+                    self.conflict(node, state, place, *span, true, &BTreeSet::new())?;
+                }
+                state.protected.insert(place.clone(), *span);
+            }
             Event::Value { out, inputs, fixed } => {
                 let mut values = fixed.clone();
                 for (into, source, from) in inputs {
@@ -1998,6 +2007,19 @@ impl Analyzer<'_> {
         exclusive: bool,
         authority: &BTreeSet<LoanId>,
     ) -> Result<()> {
+        if let Some((_, exit)) = state
+            .protected
+            .iter()
+            .find(|(place, _)| overlaps(self.program, actual, place))
+        {
+            let mut error = Diagnostic::invalid(
+                "V1002",
+                "cleanup cannot access a protected traversal exit place",
+            )
+            .at(site);
+            error.related.push((*exit, "value transferred here".into()));
+            return Err(error);
+        }
         // Provenance dependencies reach their backing cells: a descriptor
         // live at this node makes the backing slot's stored dependencies
         // visible here too. Copied scalars carry only CallAccess loans, so
@@ -2128,6 +2150,7 @@ impl Event {
             Self::Spawn(spawn) => spawn.uses(),
             Self::JoinTask { handle, .. } | Self::GpuWait { handle, .. } => vec![*handle],
             Self::GpuAdmit { inputs, .. } => inputs.clone(),
+            Self::ProtectExit { place, .. } => vec![Slot::Local(place.root)],
             Self::Access { access, .. } => vec![Slot::Local(access.place.root)],
             Self::AccessSet { accesses, .. } => vec![Slot::Local(accesses[0].place.root)],
             Self::Assign {
@@ -2249,6 +2272,12 @@ impl State {
         let len = self.gpu.len();
         self.gpu.extend(other.gpu);
         changed |= self.gpu.len() != len;
+        for (place, site) in other.protected {
+            if let std::collections::btree_map::Entry::Vacant(entry) = self.protected.entry(place) {
+                entry.insert(site);
+                changed = true;
+            }
+        }
         for (place, site) in other.moved {
             if let std::collections::btree_map::Entry::Vacant(entry) = self.moved.entry(place) {
                 entry.insert(site);

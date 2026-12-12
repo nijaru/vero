@@ -77,7 +77,7 @@ impl Builder<'_> {
     }
 
     pub(super) fn place(&mut self, place: &mut CheckedPlace) -> Footprint {
-        if let Some((capture, local)) = self.capture_bindings.iter().find(|(capture, _)| {
+        if let Some((capture, local)) = self.capture_bindings.locals.iter().find(|(capture, _)| {
             capture.root == place.root
                 && capture.fields.len() <= place.projections.len()
                 && capture.fields.iter().zip(&place.projections).all(|(field, projection)| matches!(projection, Projection::Field(index) if index == field))

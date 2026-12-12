@@ -137,7 +137,7 @@ pub(super) fn check(
         from,
         &mut block,
         exit,
-        &BTreeMap::new(),
+        &ownership::CaptureBindings::default(),
         &[],
         None,
     )?;
