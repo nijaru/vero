@@ -1,4 +1,124 @@
 ================================================================================
+Independent callback and component results
+================================================================================
+
+pub fn label(s: Str) -> Str from () {
+    if s.is_empty() { "empty" } else { "present" }
+}
+pub fn labels(s: Str) -> (Str from value s, Str from ()) { (s, "present") }
+pub fn decode(s: Str) -> (Str from value s) ! (Str from ()) {
+    if s.is_empty() { fail "empty" }
+    s
+}
+pub fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { f(s) }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (named_type
+          (type_identifier))))
+    (named_type
+      (type_identifier))
+    (from_clause)
+    (block
+      (if_expression
+        (call_expression
+          (field_expression
+            (identifier)
+            (identifier))
+          (arguments))
+        (block
+          (string_literal
+            (string_content)))
+        (block
+          (string_literal
+            (string_content))))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (named_type
+          (type_identifier))))
+    (tuple_type
+      (sourced_type
+        (named_type
+          (type_identifier))
+        (component_clause
+          (identifier)))
+      (sourced_type
+        (named_type
+          (type_identifier))
+        (component_clause)))
+    (block
+      (tuple_expression
+        (identifier)
+        (string_literal
+          (string_content)))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (named_type
+          (type_identifier))))
+    (result_type
+      (parenthesized_type
+        (sourced_type
+          (named_type
+            (type_identifier))
+          (component_clause
+            (identifier))))
+      (parenthesized_type
+        (sourced_type
+          (named_type
+            (type_identifier))
+          (component_clause))))
+    (block
+      (if_expression
+        (call_expression
+          (field_expression
+            (identifier)
+            (identifier))
+          (arguments))
+        (block
+          (transfer_expression
+            (string_literal
+              (string_content)))))
+      (identifier)))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (named_type
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (callable_type
+          (named_callable_parameters
+            (callable_parameter
+              (identifier)
+              (named_type
+                (type_identifier))))
+          (named_type
+            (type_identifier))
+          (component_clause))))
+    (named_type
+      (type_identifier))
+    (from_clause)
+    (block
+      (call_expression
+        (identifier)
+        (arguments
+          (identifier))))))
+
+================================================================================
 Inherited sources, selectors, and a parameter named value
 ================================================================================
 
