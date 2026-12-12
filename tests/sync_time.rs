@@ -169,6 +169,8 @@ pub fn transitive() {{ wait() }}
 pub fn recursive(n: int) {{ if n == 0 {{ wait() }} else {{ recursive(n - 1) }} }}
 pub fn deferred() {{ defer wait() }}
 pub fn indirect(f: fn() -> void) {{ f() }}
+pub fn indirect_wait() {{ let f: fn() -> void = wait; f() }}
+pub fn sync_pointer() {{ let f: fn() -> void = noop; f() }}
 pub fn generic[T: Work](x: T) {{ x.work() }}
 pub fn trait_wait() {{ Job {{}}.work() }}
 pub fn sync_trait() {{ Ready {{}}.work() }}
@@ -197,6 +199,7 @@ fn main() {{}}
         "recursive",
         "deferred",
         "indirect",
+        "indirect_wait",
         "generic",
         "trait_wait",
     ] {
@@ -205,6 +208,7 @@ fn main() {{}}
     for name in [
         "sync_trait",
         "sync_direct",
+        "sync_pointer",
         "sync_closure",
         "uncalled_closure",
     ] {

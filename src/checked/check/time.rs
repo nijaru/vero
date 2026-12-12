@@ -148,6 +148,8 @@ pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<BTreeMap<Exp
         let mut scan = Calls {
             program,
             env: &f.generics,
+            locals: &f.locals,
+            pointers: BTreeMap::new(),
             edges: vec![],
             advances: Vec::new(),
             suspends: (f.boundary.abi() == CallableAbi::C).then_some(f.span),
@@ -211,12 +213,22 @@ struct Site {
 struct Calls<'a> {
     program: &'a CheckedProgram,
     env: &'a GenericParams,
+    locals: &'a [CheckedLocal],
+    pointers: BTreeMap<LocalId, FnId>,
     edges: Vec<(FnId, Site)>,
     advances: Vec<ExprId>,
     suspends: Option<Span>,
 }
 
 impl Calls<'_> {
+    // Unknown code can resume a stream synchronously. Propagate that
+    // possibility through callers just like a known read, independently
+    // of the suspension check. Only stop-sensitive paths consult it.
+    fn unknown_dispatch(&mut self, site: Site) {
+        self.advances.push(site.id);
+        self.suspends = Some(site.span);
+    }
+
     fn map_dispatch(&mut self, key: &Type, site: Site) {
         let b = self.program.builtins;
         self.trait_call(b.hash_trait, 0, key, &[], site);
@@ -278,8 +290,11 @@ impl Calls<'_> {
             || matches!(recv, Type::Opaque(..))
             || args.iter().any(Type::has_generic)
         {
-            if id != self.program.builtins.drop_trait {
-                self.suspends = Some(site.span);
+            if id == self.program.builtins.drop_trait {
+                // Drop's non-suspending ceiling does not forbid traversal.
+                self.advances.push(site.id);
+            } else {
+                self.unknown_dispatch(site);
             }
         } else if let Some((imp, _)) = find_matching_impl(self.program, self.env, id, recv, args) {
             let method = self.program.impls[imp.0]
@@ -325,23 +340,27 @@ impl Calls<'_> {
                     self.trait_call(id, method, &field, args, site);
                 }
             } else if id != b.drop_trait && id != b.hasher_trait {
-                self.suspends = Some(site.span);
+                self.unknown_dispatch(site);
             }
         }
     }
 
+    fn callable_target(&self, callee: &CheckedExpr) -> Option<FnId> {
+        match (&callee.kind, &callee.ty) {
+            (CheckedExprKind::FunctionAddress(id, _), _) => Some(*id),
+            (_, Type::Closure(shape)) => Some(shape.function),
+            (CheckedExprKind::Place(place), Type::FnPointer(_)) if place.projections.is_empty() => {
+                self.pointers.get(&place.root).copied()
+            }
+            _ => None,
+        }
+    }
+
     fn callable(&mut self, callee: &CheckedExpr, direct: Option<FnId>, site: Site) {
-        let known = direct.or(match &callee.kind {
-            CheckedExprKind::FunctionAddress(id, _) => Some(*id),
-            _ => match &callee.ty {
-                Type::Closure(shape) => Some(shape.function),
-                _ => None,
-            },
-        });
-        if let Some(id) = known {
+        if let Some(id) = direct.or_else(|| self.callable_target(callee)) {
             self.edges.push((id, site));
         } else {
-            self.suspends = Some(site.span);
+            self.unknown_dispatch(site);
         }
     }
 
@@ -349,9 +368,21 @@ impl Calls<'_> {
         for statement in &block.statements {
             match statement {
                 CheckedStmt::Bind {
-                    value, otherwise, ..
+                    pattern,
+                    value,
+                    otherwise,
                 } => {
                     self.expr(value);
+                    // Local IDs are unique in a checked function. Only an
+                    // immutable binding keeps its initializer's target on
+                    // every path, including loop backedges and cleanup.
+                    if let CheckedPatternKind::Bind(local) = pattern.kind
+                        && matches!(pattern.ty, Type::FnPointer(_))
+                        && !self.locals[local.0].mutable
+                        && let Some(id) = self.callable_target(value)
+                    {
+                        self.pointers.insert(local, id);
+                    }
                     if let Some(block) = otherwise {
                         self.block(block);
                     }
@@ -551,7 +582,7 @@ impl Calls<'_> {
                         visit: Some(id), ..
                     }) => self.edges.push((*id, site)),
                     CallTarget::Builtin(BuiltinOp::Traverse { visit: None, .. }) => {
-                        self.suspends = Some(site.span)
+                        self.unknown_dispatch(site)
                     }
                     CallTarget::Builtin(BuiltinOp::Map(op, _))
                         if !matches!(op, MapOp::New | MapOp::Len) =>
@@ -599,7 +630,7 @@ impl Calls<'_> {
                             }
                         }
                     }
-                    CallTarget::DynMethod { .. } => self.suspends = Some(site.span),
+                    CallTarget::DynMethod { .. } => self.unknown_dispatch(site),
                     CallTarget::Builtin(_) | CallTarget::Erase(_) => (),
                 }
                 args.iter().for_each(|a| self.expr(&a.value));

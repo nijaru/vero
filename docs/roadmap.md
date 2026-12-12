@@ -21,8 +21,10 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
 - **Make traversal predictable on early exit.** A stopped producer must not
   advance again during cleanup. The [traversal tests](../tests/each.rs) cover
   direct calls, range iteration through generic helpers, and inference through
-  nested iteration bounds. Indirect calls with unknown
-  targets and custom cursor updates outside the traversal protocol need more work.
+  nested iteration bounds. Cleanup that can run after a stop rejects
+  unresolved callbacks and trait calls. Immutable function pointers with
+  known targets use the target's checked effects. Custom cursor updates
+  outside the traversal protocol still need work.
 - **Keep ordinary programs easy to change.** Use parsers, collection operations
   and callbacks to test how much type information a caller has to repeat.
   [Callback tests](../tests/closures.rs) and [range tests](../tests/each.rs)

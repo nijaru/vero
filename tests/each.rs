@@ -1223,6 +1223,69 @@ fn forward(mut r: Reader, visit: (int) -> Control) -> Control {{
 }
 
 #[test]
+fn stopped_cleanup_requires_a_proven_non_advancing_target() {
+    let producer = format!(
+        "{PRODUCER}\n{}",
+        r#"pub fn record(mut r: Reader) { r.cleanups += 1 }
+pub fn advance(mut r: Reader) { let _ = find(mut r, 3) }
+pub fn invoke(mut r: Reader, hook: (mut Reader) -> void) { hook(mut r) }"#
+    );
+    let known = r#"import .source.{record, advance}
+fn finish(mut r: Reader, visit: (int) -> Control) {
+    let target: fn(mut Reader) -> void = record
+    let cleanup = target
+    defer { cleanup(mut r) }
+    if let .Stop = visit(1) { return }
+}
+fn more_only(mut r: Reader, action: (mut Reader) -> void, visit: (int) -> Control) {
+    if let .Stop = visit(1) { return }
+    defer { action(mut r) }
+}
+fn main() {
+    var r = Reader.new()
+    finish(mut r, |n| .Stop)
+    more_only(mut r, advance, |n| .Stop)
+    assert(r.cleanups() == 1 and r.fills() == 0)
+    more_only(mut r, advance, |n| .More)
+    assert(r.fills() == 2)
+}"#;
+    let dir = project(&producer, known);
+    success(vero(dir.path(), &["run", "--no-cache"]));
+    let message = "cleanup may advance a stream after .Stop";
+    reject(&producer, &known.replace("= record", "= advance"), message);
+    reject(
+        &producer,
+        &known.replace(
+            "let cleanup = target",
+            "var cleanup = target; cleanup = advance",
+        ),
+        message,
+    );
+    for (generic, ty, call) in [
+        ("", "(mut Reader) -> void", "hook(mut r)"),
+        ("", "fn(mut Reader) -> void", "hook(mut r)"),
+        ("", "(mut Reader) -> void", "invoke(mut r, hook)"),
+        ("[C: Cleanup]", "C", "hook.run(mut r)"),
+        ("", "dyn Cleanup", "hook.run(mut r)"),
+    ] {
+        let source = format!(
+            r#"import .source.invoke
+trait Cleanup {{ fn run(self, mut r: Reader) }}
+fn finish{generic}(mut r: Reader, hook: {ty}, visit: (int) -> Control) {{
+    defer {{ {call} }}
+    if let .Stop = visit(1) {{ return }}
+}}"#
+        );
+        let diag = reject(&producer, &source, message);
+        assert_eq!(diag["primary"]["line"], 5, "{diag}");
+        let forwarded = source
+            .replace("-> Control) {", "-> Control) -> Control {")
+            .replace("if let .Stop = visit(1) { return }", "visit(1)");
+        reject(&producer, &forwarded, "check the visit result");
+    }
+}
+
+#[test]
 fn rejects_stop_contract_violations_without_native_execution() {
     for (body, message) in [
         ("visit(1)", "visit result cannot be ignored"),
