@@ -36,6 +36,23 @@ impl Body<'_, '_> {
             {
                 self.evidence(tail)?
             }
+            E::Array(items) => {
+                // A row can wait only if every cell can wait. Preserve its
+                // shape when lifting a numeric default to the outer join.
+                let mut row = JoinContext::default();
+                for item in items {
+                    if !self.defer_tail(item, &mut row)? {
+                        return Ok(Independent);
+                    }
+                }
+                match row.fallback {
+                    Some(elem) => Default(Type::Array {
+                        elem: Box::new(elem),
+                        len: Box::new(Type::const_integer(items.len() as i128)),
+                    }),
+                    None => NeedsContext,
+                }
+            }
             E::Case(_) => NeedsContext,
             E::Name(name) if self.find_local(name).is_none() && self.lookup(expr)?.is_none() => {
                 NeedsContext

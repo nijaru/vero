@@ -53,6 +53,12 @@ For example, `[None, Some(7)]` and `[Some(7), None]` both have type
 the first payload a `u8`. Neither `[]` nor `[None, None]` determines an
 element type on its own.
 
+Apply the same rule recursively to nested array literals. A row of
+contextual cases or unsuffixed numbers can take its type from another
+row before numeric defaults apply. For example, `[[None], [Some(0)],
+[Some(7u8)]]` has type `Array[Array[u8?, 1], 3]` in any row order.
+Rows must have the same length, and every value must fit the inferred type.
+
 Elements are evaluated and acquired left to right under ordinary owning
 rules, copying `Copy` values and consuming non-`Copy` owners. A repeat
 literal `[val; N]` uses a nonnegative compile-time count and requires

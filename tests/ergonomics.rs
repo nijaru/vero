@@ -180,6 +180,12 @@ fn main() {
     assert(row[2] == Some(byte) and row[3] == None)
     let deep = [Some(None), Some(Some(byte))]
     assert(deep[1] == Some(Some(byte)))
+    let grid = [[None, None], [Some(0), None], [None, Some(byte)]]
+    let reversed = [[None, Some(byte)], [Some(0), None], [None, None]]
+    assert(grid[0][0] == reversed[2][0] and grid[2][1] == Some(byte))
+    assert(grid[1][0] == Some(u8.from(0)))
+    let cube = [[[None]], [[Some(7)]]]
+    assert(cube[1][0][0] == Some(7))
     let typed: Array[int?, 2] = [None, None]
     assert(typed[0] == None)
     let item = Item { id: 7 }
@@ -195,6 +201,15 @@ fn main() {
     failure(vero(root, &["check", "main.vro"]), "use of moved");
     for (expr, message) in [
         ("[None, None]", "None requires a contextual"),
+        ("[[None], [None]]", "None requires a contextual"),
+        (
+            "[[None], [Some(7u8), None]]",
+            "expected 2 array elements, found 1",
+        ),
+        (
+            "[[Some(256)], [Some(7u8)]]",
+            "integer value is out of range",
+        ),
         ("[Some(256), Some(7u8)]", "integer value is out of range"),
         ("[None, Some(true), Some(7)]", "expected bool, found int"),
     ] {
