@@ -485,39 +485,8 @@ impl Body<'_, '_> {
                 } else {
                     self.condition(condition)?
                 };
-                let block = self.block_statements(body)?;
-                let (body, otherwise) = if let Some(other) = otherwise.as_deref()
-                    && expected.is_none()
-                    && block.ty != Type::Never
-                    && let Some(tail) = body.tail.as_deref()
-                    && self.needs_join_context(tail)?
-                {
-                    // Only the context-dependent tail remains. Neither the
-                    // block's locals nor if-let bindings are visible in else.
-                    let inner = self.scopes.split_off(outer);
-                    let other = self.value(other, None)?;
-                    self.scopes.extend(inner);
-                    let hint = (other.ty != Type::Never).then_some(&other.ty);
-                    let body = self.finish_block(block, body, hint, true)?;
-                    self.scopes.pop();
-                    (body, Some(Box::new(other)))
-                } else {
-                    let hint = if otherwise.is_some() {
-                        expected
-                    } else {
-                        Some(&Type::Void)
-                    };
-                    let body = self.finish_block(block, body, hint, true)?;
-                    self.scopes.pop();
-                    let fallback =
-                        expected.or_else(|| (body.ty != Type::Never).then_some(&body.ty));
-                    let otherwise = otherwise
-                        .as_ref()
-                        .map(|expr| self.value(expr, fallback))
-                        .transpose()?
-                        .map(Box::new);
-                    (body, otherwise)
-                };
+                let (body, otherwise) =
+                    self.if_arms(outer, body, otherwise.as_deref(), expected)?;
                 let ty = self.join(
                     &body.ty,
                     otherwise.as_ref().map_or(&Type::Void, |e| &e.ty),
@@ -854,97 +823,6 @@ impl Body<'_, '_> {
             }
             Some(Type::Array { elem, .. }) => Ok(Some(elem)),
             _ => Ok(None),
-        }
-    }
-
-    fn match_arms(
-        &mut self,
-        scrutinee: &CheckedExpr,
-        arms: &[ast::Arm],
-        expected: Option<&Type>,
-    ) -> Result<(Type, Vec<CheckedArm>)> {
-        enum ArmValue<'a> {
-            Checked(CheckedExpr),
-            Tail(&'a ast::Expr),
-            Block(&'a ast::Block, CheckedBlock, BTreeMap<String, LocalId>),
-        }
-        let mut ty = Type::Never;
-        let mut pending = Vec::with_capacity(arms.len());
-        // Bind patterns and check guards and statements in source order. A
-        // leading case or literal can wait for a later arm to fix the type.
-        for arm in arms {
-            let (pattern, guard) = self.arm_head(arm, &scrutinee.ty, scrutinee)?;
-            let hint = expected.or_else(|| (ty != Type::Never).then_some(&ty));
-            let value = if hint.is_none()
-                && let E::Block(source) = &arm.body.kind
-            {
-                let block = self.block_statements(source)?;
-                if block.ty != Type::Never
-                    && let Some(tail) = source.tail.as_deref()
-                    && self.needs_join_context(tail)?
-                {
-                    ArmValue::Block(source, block, self.scopes.pop().unwrap())
-                } else {
-                    ArmValue::Checked(self.arm_block(block, source, None)?)
-                }
-            } else if hint.is_none() && self.needs_join_context(&arm.body)? {
-                ArmValue::Tail(&arm.body)
-            } else {
-                ArmValue::Checked(self.value(&arm.body, hint)?)
-            };
-            if let ArmValue::Checked(body) = &value {
-                ty = self.join(&ty, &body.ty, body.span)?;
-            }
-            self.scopes.pop();
-            pending.push((pattern, guard, value));
-        }
-        let mut checked = Vec::with_capacity(arms.len());
-        for (pattern, guard, value) in pending {
-            let hint = (ty != Type::Never).then_some(&ty);
-            let body = match value {
-                ArmValue::Checked(body) => body,
-                ArmValue::Tail(expr) => self.value(expr, hint)?,
-                ArmValue::Block(source, block, locals) => {
-                    self.scopes.push(locals);
-                    self.arm_block(block, source, hint)?
-                }
-            };
-            if ty == Type::Never {
-                ty = body.ty.clone();
-            }
-            checked.push(CheckedArm {
-                pattern,
-                guard,
-                body,
-                cleanup: Vec::new(),
-            });
-        }
-        Ok((ty, checked))
-    }
-
-    fn arm_block(
-        &mut self,
-        block: CheckedBlock,
-        source: &ast::Block,
-        hint: Option<&Type>,
-    ) -> Result<CheckedExpr> {
-        let block = self.finish_block(block, source, hint, true)?;
-        let value = self.node(source.span, block.ty.clone(), C::Block(block));
-        self.own(value)
-    }
-
-    // Only defer expressions with no bindings, acquisitions, or effects.
-    // In particular a local named like a case is evidence, not a hole.
-    fn needs_join_context(&self, expr: &ast::Expr) -> Result<bool> {
-        match &expr.kind {
-            E::Group(inner) => self.needs_join_context(inner),
-            E::Block(block) if block.statements.is_empty() => match block.tail.as_deref() {
-                Some(tail) => self.needs_join_context(tail),
-                None => Ok(false),
-            },
-            E::Case(_) => Ok(true),
-            E::Name(name) => Ok(self.find_local(name).is_none() && self.lookup(expr)?.is_none()),
-            _ => Ok(untyped_number(expr)),
         }
     }
 

@@ -123,12 +123,29 @@ fn branch_context_flows_back_without_reordering_effects() {
     assert(chosen == u8.from(1))
     let numeric = match Some(byte) { None => 0, Some(byte) => byte }
     assert(numeric == byte)
+    let nested = if true { Some(Some(1)) } else { Some(Some(byte)) }
+    assert(nested == Some(Some(u8.from(1))))
+    let absent = if true { Some(None) } else { Some(Some(byte)) }
+    assert(absent == Some(None))
+    let inferred = match 1 { 0 => None, 1 => Some(3), _ => Some(byte) }
+    assert(inferred == Some(u8.from(3)))
+    let defaults = match 1 { 0 => None, 1 => Some(7), _ => None }
+    assert(defaults == skipped)
     let reversed = if true { Some(7) } else { None }
     assert(reversed == skipped)
 }"#,
     );
     success(vero(root, &["run", "main.vro"]));
+    source(
+        root,
+        "fn main() { let b: u8 = 7; let x = if true { Some(256) } else { Some(b) } }",
+    );
+    failure(
+        vero(root, &["check", "main.vro"]),
+        "integer value is out of range",
+    );
     for expr in [
+        "if true { Some(None) } else { None }",
         "if true { None } else { None }",
         "match true { true => None, false => return }",
     ] {

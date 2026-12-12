@@ -20,6 +20,8 @@ mod ffi;
 mod flow;
 #[path = "body/gpu.rs"]
 mod gpu;
+#[path = "body/join.rs"]
+mod join;
 pub(super) use gpu::gpu_admission;
 #[path = "body/math.rs"]
 mod math;

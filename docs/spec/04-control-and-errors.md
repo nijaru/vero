@@ -35,9 +35,14 @@ The arms of an `if` with `else` or a `match` share one result type.
 Use the enclosing expected type first. Otherwise an independently typed
 arm can supply context for a unit case or an unsuffixed number in another
 arm, even a preceding one. For example, `if empty { None } else { Some(7) }`
-produces `int?` in either arm order. A diverging arm supplies no value
-type, and two `None` arms still need context. This rule does not run
-either arm early or bring its bindings into another arm.
+produces `int?` in either arm order. Apply this rule through `Some`:
+with `byte: u8`, `if empty { Some(0) } else { Some(byte) }` produces
+`u8?`. The literal must fit `u8`; an out-of-range value is an error.
+Use the literal’s default type only if no arm supplies a type.
+
+A diverging arm supplies no value type. Two `None` arms still need
+context, as does the inner option in `Some(None)`. Inference does not
+run either arm early or bring its bindings into another arm.
 
 `if let Pat = expr { ... }` binds the matched places or values in the
 successful arm. An optional `else` runs on mismatch. For a

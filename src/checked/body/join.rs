@@ -1,0 +1,201 @@
+//! Local result inference for branches. Only effect-free tails can wait
+//! for a sibling. Keep their checked statements and lexical bindings.
+use super::*;
+use crate::syntax::lexer::Literal;
+
+enum Evidence {
+    Independent,
+    NeedsContext,
+    Default(Type),
+}
+
+#[derive(Default)]
+struct JoinContext {
+    fallback: Option<Type>,
+}
+
+enum Branch<'a> {
+    Checked(CheckedExpr),
+    Tail(&'a ast::Expr),
+    Block(&'a ast::Block, CheckedBlock, BTreeMap<String, LocalId>),
+}
+
+impl Body<'_, '_> {
+    fn evidence(&self, expr: &ast::Expr) -> Result<Evidence> {
+        use Evidence::*;
+        Ok(match &expr.kind {
+            E::Group(inner) => self.evidence(inner)?,
+            E::Block(block)
+                if block.statements.is_empty()
+                    && let Some(tail) = &block.tail =>
+            {
+                self.evidence(tail)?
+            }
+            E::Case(_) => NeedsContext,
+            E::Name(name) if self.find_local(name).is_none() && self.lookup(expr)?.is_none() => {
+                NeedsContext
+            }
+            E::Literal(Literal::Integer { suffix: None, .. }) => Default(Type::Int),
+            E::Literal(Literal::Float { suffix: None, .. }) => Default(Type::F64),
+            E::Unary("-", inner) if super::expr::untyped_number(inner) => self.evidence(inner)?,
+            E::Call(callee, args)
+                if let [arg] = args.as_slice()
+                    && arg.name.is_none()
+                    && matches!(&callee.kind, E::Name(name) | E::Case(name) if name == "Some")
+                    && matches!(self.evidence(callee)?, NeedsContext) =>
+            {
+                match self.evidence(&arg.value)? {
+                    Independent => Independent,
+                    NeedsContext => NeedsContext,
+                    Default(elem) => Default(Type::Option(Box::new(elem))),
+                }
+            }
+            _ => Independent,
+        })
+    }
+
+    fn defer_tail(&self, expr: &ast::Expr, context: &mut JoinContext) -> Result<bool> {
+        match self.evidence(expr)? {
+            Evidence::Independent => return Ok(false),
+            Evidence::NeedsContext => {}
+            Evidence::Default(ty) => {
+                context.fallback.get_or_insert(ty);
+            }
+        }
+        Ok(true)
+    }
+
+    fn prepare_branch<'a>(
+        &mut self,
+        expr: &'a ast::Expr,
+        hint: Option<&Type>,
+        context: &mut JoinContext,
+    ) -> Result<Branch<'a>> {
+        if hint.is_none()
+            && let E::Block(source) = &expr.kind
+        {
+            let block = self.block_statements(source)?;
+            if block.ty != Type::Never
+                && let Some(tail) = source.tail.as_deref()
+                && self.defer_tail(tail, context)?
+            {
+                return Ok(Branch::Block(source, block, self.scopes.pop().unwrap()));
+            }
+            return Ok(Branch::Checked(self.arm_block(block, source, None)?));
+        }
+        if hint.is_none() && self.defer_tail(expr, context)? {
+            return Ok(Branch::Tail(expr));
+        }
+        Ok(Branch::Checked(self.value(expr, hint)?))
+    }
+
+    fn finish_branch(
+        &mut self,
+        value: Branch<'_>,
+        ty: &Type,
+        context: &JoinContext,
+    ) -> Result<CheckedExpr> {
+        let hint = (ty != &Type::Never)
+            .then_some(ty)
+            .or(context.fallback.as_ref());
+        match value {
+            Branch::Checked(body) => Ok(body),
+            Branch::Tail(expr) => self.value(expr, hint),
+            Branch::Block(source, block, locals) => {
+                self.scopes.push(locals);
+                self.arm_block(block, source, hint)
+            }
+        }
+    }
+
+    pub(super) fn if_arms(
+        &mut self,
+        outer: usize,
+        body: &ast::Block,
+        otherwise: Option<&ast::Expr>,
+        expected: Option<&Type>,
+    ) -> Result<(CheckedBlock, Option<Box<CheckedExpr>>)> {
+        let block = self.block_statements(body)?;
+        let mut context = JoinContext::default();
+        Ok(
+            if let Some(other) = otherwise
+                && expected.is_none()
+                && block.ty != Type::Never
+                && let Some(tail) = body.tail.as_deref()
+                && self.defer_tail(tail, &mut context)?
+            {
+                // Only the context-dependent tail remains. Neither the
+                // block's locals nor if-let bindings are visible in else.
+                let inner = self.scopes.split_off(outer);
+                let branch = self.prepare_branch(other, None, &mut context)?;
+                let other = self.finish_branch(branch, &Type::Never, &context)?;
+                self.scopes.extend(inner);
+                let hint = (other.ty != Type::Never).then_some(&other.ty);
+                let body = self.finish_block(block, body, hint, true)?;
+                self.scopes.pop();
+                (body, Some(Box::new(other)))
+            } else {
+                let hint = if otherwise.is_some() {
+                    expected
+                } else {
+                    Some(&Type::Void)
+                };
+                let body = self.finish_block(block, body, hint, true)?;
+                self.scopes.pop();
+                let fallback = expected.or_else(|| (body.ty != Type::Never).then_some(&body.ty));
+                let otherwise = otherwise
+                    .as_ref()
+                    .map(|expr| self.value(expr, fallback))
+                    .transpose()?
+                    .map(Box::new);
+                (body, otherwise)
+            },
+        )
+    }
+
+    pub(super) fn match_arms(
+        &mut self,
+        scrutinee: &CheckedExpr,
+        arms: &[ast::Arm],
+        expected: Option<&Type>,
+    ) -> Result<(Type, Vec<CheckedArm>)> {
+        let mut ty = Type::Never;
+        let mut context = JoinContext::default();
+        let mut pending = Vec::with_capacity(arms.len());
+        for arm in arms {
+            let (pattern, guard) = self.arm_head(arm, &scrutinee.ty, scrutinee)?;
+            let hint = expected.or_else(|| (ty != Type::Never).then_some(&ty));
+            let value = self.prepare_branch(&arm.body, hint, &mut context)?;
+            if let Branch::Checked(body) = &value {
+                ty = self.join(&ty, &body.ty, body.span)?;
+            }
+            self.scopes.pop();
+            pending.push((pattern, guard, value));
+        }
+        let mut checked = Vec::with_capacity(arms.len());
+        for (pattern, guard, value) in pending {
+            let body = self.finish_branch(value, &ty, &context)?;
+            if ty == Type::Never {
+                ty = body.ty.clone();
+            }
+            checked.push(CheckedArm {
+                pattern,
+                guard,
+                body,
+                cleanup: Vec::new(),
+            });
+        }
+        Ok((ty, checked))
+    }
+
+    fn arm_block(
+        &mut self,
+        block: CheckedBlock,
+        source: &ast::Block,
+        hint: Option<&Type>,
+    ) -> Result<CheckedExpr> {
+        let block = self.finish_block(block, source, hint, true)?;
+        let value = self.node(source.span, block.ty.clone(), C::Block(block));
+        self.own(value)
+    }
+}
