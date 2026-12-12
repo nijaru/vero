@@ -6,8 +6,11 @@
 - Follow the [constitution](docs/constitution.md) and [owner map](docs/README.md).
   `docs/spec/` owns language rules, `docs/stdlib.md` owns standard APIs and
   costs, and `docs/specimens/` owns whole-program design evidence.
-- Use [language-contracts](.agents/skills/language-contracts/SKILL.md) for design.
-  Follow the [implementation and qualification guide](docs/roadmap.md#implementation-and-qualification)
+- For open-ended language work, start with a complete program and a realistic
+  refactor. Use [language-contracts](.agents/skills/language-contracts/SKILL.md)
+  to decide whether the friction calls for a simpler rule, a library change,
+  or a compiler fix before choosing what to implement.
+- Follow the [implementation and qualification guide](docs/roadmap.md#implementation-and-qualification)
   for compiler work. Distinguish specified behavior from tested support.
   Keep private working records out of the repo.
 - Run `python3 tests/check_docs.py` for documentation changes. Verify compiler

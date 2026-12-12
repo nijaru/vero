@@ -11,6 +11,11 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   wrap its result, or call it through a trait. The caller should retain the
   necessary backing storage without keeping unrelated owners alive. Check
   both the returned value and any writes completed before failure.
+  Inside a [scoped loop](spec/05-generics-and-traits.md#scoped-iteration),
+  the checker accepts `return fallback` for a caller-backed `Str` but can
+  reject `return Some(fallback)` or `return fallback.trim()` even when the
+  result names `fallback` as its source. These forms should work without
+  letting a view of the current visit escape.
 - **Make traversal predictable on early exit.** A stopped producer must not
   advance again during cleanup. The [traversal tests](../tests/each.rs) cover
   direct calls, range iteration through generic helpers, and inference through
