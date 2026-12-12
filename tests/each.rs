@@ -583,9 +583,13 @@ fn main() {
     assert(total == 0)
     let values = [1, 2, 3]
     assert(count(p: |n| n > 1, xs: values) == 2)
+    assert(count(p: |n| n > 1, xs: [0, 2, 3u8]) == 2)
+    assert(count(p: |n| n > 1, xs: [3u8, 2, 0]) == 2)
     var calls = 0
     assert(count(p: |n| n > 1, xs: 1..end(mut calls)) == 2)
     assert(calls == 1)
+    assert(count(p: |r| true, xs: [0..end(mut calls), 1..3]) == 2)
+    assert(calls == 2)
     let Ok(2) = try_count(1..5, |n| n > 2) else { assert(false); return }
     (9223372036854775807..).each(stop)
     var visits = 0
@@ -613,6 +617,28 @@ fn end(mut calls: int) -> int { calls += 1; 4 }
 fn main() {
     var calls = 0
     let n = count(p: |x| { calls += x; true }, xs: 1..end(mut calls))
+}"#,
+        "V1004",
+    );
+    for (array, message) in [
+        ("[0, 2, 3]", "cannot infer the type of closure parameter"),
+        ("[0u8, 2u16, 3]", "expected u8, found u16"),
+        ("[256, 2, 3u8]", "integer value is out of range"),
+    ] {
+        reject(
+            &producer,
+            &format!(
+                "import .source.count\nfn main() {{ let n = count(p: |x| x > 1, xs: {array}) }}"
+            ),
+            message,
+        );
+    }
+    reject(
+        &producer,
+        r#"import .source.count
+fn main() {
+    var byte: u8 = 3
+    let n = count(p: |x| { byte += 1; true }, xs: [0, byte, 2])
 }"#,
         "V1004",
     );

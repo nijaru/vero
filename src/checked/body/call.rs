@@ -865,9 +865,43 @@ impl Body<'_, '_> {
     }
 
     // Only use types known without checking an operand or choosing a default.
-    fn known_argument_type(&self, source: &ast::Expr) -> Option<Type> {
-        use crate::syntax::lexer::Literal::*;
+    fn known_argument_type(&self, source: &ast::Expr) -> Result<Option<Type>> {
         let (operand, _) = argument_intent(source);
+        let E::Array(items) = &operand.kind else {
+            return Ok(self.known_operand_type(operand));
+        };
+        let mut elem = None;
+        for item in items {
+            if super::expr::untyped_number(item) {
+                continue;
+            }
+            let Some(ty) = self.known_argument_type(item)? else {
+                return Ok(None);
+            };
+            // An expected element type can borrow a text owner or erase a
+            // box. Leave those choices to the ordinary contextual check.
+            if matches!(ty, Type::Text | Type::TextBuilder | Type::Box(_)) {
+                return Ok(None);
+            }
+            if let Some(previous) = &elem {
+                if previous != &ty {
+                    if is_number(previous) && is_number(&ty) {
+                        self.expect(item.span, &ty, Some(previous))?;
+                    }
+                    return Ok(None);
+                }
+            } else {
+                elem = Some(ty);
+            }
+        }
+        Ok(elem.map(|ty| Type::Array {
+            elem: Box::new(ty),
+            len: Box::new(Type::const_integer(items.len() as i128)),
+        }))
+    }
+
+    fn known_operand_type(&self, operand: &ast::Expr) -> Option<Type> {
+        use crate::syntax::lexer::Literal::*;
         let lit = match &operand.kind {
             E::Name(name) => {
                 return self
@@ -917,7 +951,7 @@ impl Body<'_, '_> {
             let p = &params[index];
             if solved.iter().any(Option::is_none)
                 && !matches!(p.ty, Type::Callable(_))
-                && let Some(known) = self.known_argument_type(&arg.value)
+                && let Some(known) = self.known_argument_type(&arg.value)?
             {
                 unify_pattern(&p.ty, &known, solved);
             }

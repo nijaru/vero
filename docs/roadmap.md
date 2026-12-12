@@ -19,7 +19,7 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
 - **Keep ordinary programs easy to change.** Use parsers, collection operations
   and callbacks to test how much type information a caller has to repeat.
   [Callback tests](../tests/closures.rs) and [range tests](../tests/each.rs)
-  cover inlining a typed literal or range after an unannotated closure.
+  cover inlining a typed literal, range or array after an unannotated closure.
   [Array and branch tests](../tests/ergonomics.rs) check that inferring
   an earlier value from a later one preserves scope and evaluation order.
   Nested array cases cover row order, length mismatches and numeric overflow.

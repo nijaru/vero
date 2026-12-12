@@ -46,6 +46,14 @@ supplies its type without evaluating the argument. An unsuffixed number
 does not supply a default type at this step: in the second call below,
 the closure determines the type of `8`.
 
+An array literal can supply its length and element type together. Set
+aside unsuffixed numbers for this step. At least one element must remain,
+and every remaining element must supply the same independently known
+type under these rules. For example, `[0, 2, 3u8]` and `[3u8, 2, 0]`
+both supply `Array[u8, 3]`; `[0, 2, 3]` does not choose `int` for an
+earlier callback. Leave text owners and boxes to the ordinary element
+check because the expected type can request borrowing or erasure.
+
 These deductions do not authorize an implicit span conversion to a bare
 type parameter. Arguments are still checked and acquired in written order,
 including any expressions in range bounds.
@@ -61,6 +69,7 @@ fn main() {
     let third = apply(|x| int.from(x), byte)
     assert(first + second + third == 24)
     assert(apply(|x| int.from(x), 9u8) == third)
+    assert(apply(|xs| int.from(xs[1]), [0, byte, 2]) == third)
 }
 ```
 
