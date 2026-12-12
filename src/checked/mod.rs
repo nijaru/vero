@@ -803,6 +803,9 @@ pub struct Capture {
     /// Logical borrows relative to the address stored in a scoped environment.
     /// Empty means the ordinary whole-place formation acquisition.
     pub accesses: Vec<CaptureAccess>,
+    /// Sources by result component for a visitor's synthetic exit slot.
+    /// Parameter indices refer to the visitor's captures, never the item.
+    pub(crate) exit_sources: Vec<DependencySource>,
 }
 
 #[derive(Clone, Debug, Serialize)]

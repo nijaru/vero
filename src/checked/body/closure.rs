@@ -456,7 +456,13 @@ impl Body<'_, '_> {
                 ty: ty.clone(),
                 span: site,
             });
+            if pending.contains(&root) {
+                bindings.exit_slots.insert(local);
+            } else if child.visit.is_some() && intent == ParamIntent::Read && accesses.is_empty() {
+                bindings.exit_inputs.insert(params.len() - 1);
+            }
             sources.push((
+                local,
                 original.name,
                 intent,
                 formation,
@@ -499,7 +505,7 @@ impl Body<'_, '_> {
             source.param += capture_count;
             source
         }));
-        let returned = ownership::check(
+        let mut effects = ownership::check(
             &mut child.checker.checked,
             &child.env.generics,
             &params,
@@ -541,7 +547,11 @@ impl Body<'_, '_> {
             return_ty: ret,
             result_header_err: err,
             from_sources: if task {
-                returned.into_iter().map(DependencySource::broad).collect()
+                effects
+                    .returned
+                    .into_iter()
+                    .map(DependencySource::broad)
+                    .collect()
             } else {
                 return_sources
             },
@@ -563,7 +573,7 @@ impl Body<'_, '_> {
         }
         let captures: Vec<_> = sources
             .into_iter()
-            .map(|(name, intent, formation, accesses, place)| {
+            .map(|(local, name, intent, formation, accesses, place)| {
                 let value = child.node(place.span, place.ty.clone(), C::Place(place));
                 Capture {
                     name,
@@ -571,6 +581,7 @@ impl Body<'_, '_> {
                     formation,
                     value,
                     accesses,
+                    exit_sources: effects.exits.remove(&local).unwrap_or_default(),
                 }
             })
             .collect();

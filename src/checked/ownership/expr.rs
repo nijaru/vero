@@ -905,7 +905,7 @@ impl Builder<'_> {
         }
     }
 
-    fn mode_for_source(source: &DependencySource) -> TransferMode {
+    pub(super) fn mode_for_source(source: &DependencySource) -> TransferMode {
         if !source.inherited {
             TransferMode::Whole
         } else if source.selector.is_empty() {

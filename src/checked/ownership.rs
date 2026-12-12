@@ -87,6 +87,9 @@ struct Dependency {
 enum DependencyRole {
     Provenance,
     CallAccess,
+    /// Storage reached through a descriptor, distinct from dependencies
+    /// already carried by the element. Only a broad borrow retains it.
+    IndirectStorage,
     PatternSource,
     Alias,
     Admission(scope::Admission),
@@ -209,6 +212,12 @@ enum Event {
         source: Slot,
         from: Path,
     },
+    /// The exact checked components published to one fresh pending slot.
+    VisitResult {
+        out: Slot,
+        operation: ExprId,
+        sources: Vec<Transfer>,
+    },
     CallResult {
         out: Slot,
         sources: Vec<Transfer>,
@@ -320,6 +329,13 @@ struct Builder<'a> {
 
 pub(super) use scope::TaskInputs;
 
+#[derive(Default)]
+pub(super) struct Effects {
+    pub returned: BTreeSet<usize>,
+    // Actual sources written to each synthetic traversal exit parameter.
+    pub exits: BTreeMap<LocalId, Vec<DependencySource>>,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn check(
     program: &mut CheckedProgram,
@@ -333,7 +349,7 @@ pub(super) fn check(
     capture_bindings: &CaptureBindings,
     once_captures: &[LocalId],
     task_inputs: Option<TaskInputs>,
-) -> Result<BTreeSet<usize>> {
+) -> Result<Effects> {
     let mut builder = Builder::new(
         program,
         generics,
@@ -390,33 +406,52 @@ pub(super) fn check(
         locals,
         from,
         task_inputs: builder.task_inputs.as_ref(),
+        captures: capture_bindings,
     };
     let states = analyzer.solve(entry, initial)?;
     let mut partial_initializations = BTreeSet::new();
-    let mut returned = BTreeSet::new();
+    let mut effects = Effects::default();
     for (node, state) in states.iter().enumerate() {
         let Some(state) = state else { continue };
         let event = &builder.graph[node].event;
-        if let Event::Exit {
-            payload: Some(payload),
-            ..
-        } = event
-        {
-            returned.extend(
-                state
-                    .values
-                    .get(payload)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|dep| match dep.origin {
-                        BackingOrigin::Known(Origin::Param(index))
-                            if dep.role == DependencyRole::Provenance =>
-                        {
-                            Some(index)
-                        }
-                        _ => None,
-                    }),
-            );
+        let param_sources = |slot| {
+            state
+                .values
+                .get(&slot)
+                .into_iter()
+                .flatten()
+                .filter_map(|dep| match dep.origin {
+                    BackingOrigin::Known(Origin::Param(index))
+                        if dep.role == DependencyRole::Provenance =>
+                    {
+                        Some((index, dep))
+                    }
+                    _ => None,
+                })
+        };
+        match event {
+            Event::Exit {
+                payload: Some(payload),
+                ..
+            } => {
+                effects
+                    .returned
+                    .extend(param_sources(*payload).map(|(index, _)| index));
+            }
+            Event::Assign { place, value, .. }
+                if capture_bindings.exit_slots.contains(&place.root) =>
+            {
+                let sources = effects.exits.entry(place.root).or_default();
+                for (source, dep) in param_sources(*value) {
+                    let mut term = match &dep.via {
+                        Some(path) => DependencySource::inherited(source, path.clone()),
+                        None => DependencySource::broad(source),
+                    };
+                    term.component.clone_from(&dep.component);
+                    sources.push(term);
+                }
+            }
+            _ => {}
         }
         if let Event::Assign {
             place,
@@ -479,7 +514,7 @@ pub(super) fn check(
         .partial_initializations
         .extend(partial_initializations);
     program.inspected_exprs.extend(exprs.into_values());
-    Ok(returned)
+    Ok(effects)
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -491,6 +526,10 @@ pub(super) struct CapturePlace {
 #[derive(Default)]
 pub(super) struct CaptureBindings {
     pub locals: BTreeMap<CapturePlace, LocalId>,
+    /// Remapped visitor parameters, not the outer frame's local IDs.
+    pub exit_slots: BTreeSet<LocalId>,
+    /// Read-only, whole-place captures whose backing remains stable across visits.
+    pub exit_inputs: BTreeSet<usize>,
     /// Original pending slot -> stable outer place selected by this exit.
     pub exit_moves: BTreeMap<LocalId, CheckedPlace>,
 }
@@ -545,7 +584,9 @@ impl<'a> Builder<'a> {
             places: BTreeMap::new(),
             writeback_outputs: params
                 .iter()
-                .filter(|p| !p.writeback_from.is_empty())
+                .filter(|p| {
+                    !p.writeback_from.is_empty() || capture_bindings.exit_slots.contains(&p.local)
+                })
                 .map(|p| Slot::Local(p.local))
                 .collect(),
             task_inputs: None,
@@ -725,6 +766,7 @@ fn may_need_drop(program: &CheckedProgram, env: &GenericParams, ty: &Type) -> bo
     }
 }
 struct Analyzer<'a> {
+    captures: &'a CaptureBindings,
     program: &'a CheckedProgram,
     generics: &'a GenericParams,
     graph: &'a [Instruction],

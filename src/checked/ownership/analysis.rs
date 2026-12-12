@@ -9,6 +9,29 @@ impl Analyzer<'_> {
             .find(|(_, p)| p.local == local)
     }
 
+    // A visitor can publish dependencies on stable captures, not on its
+    // item, a local owner, or a capture whose backing can change.
+    fn check_visit_result(&self, incoming: &Dependencies, span: Span) -> Result<()> {
+        for dep in incoming {
+            let message = match dep.origin {
+                BackingOrigin::Known(Origin::Static) => continue,
+                BackingOrigin::Known(Origin::Param(source))
+                    if self.captures.exit_inputs.contains(&source) =>
+                {
+                    continue;
+                }
+                BackingOrigin::Known(Origin::Param(source))
+                    if source < self.captures.locals.len() =>
+                {
+                    "cannot prove that the loop exit's view dependency survives changes to this capture"
+                }
+                _ => "loop exit carries a view dependency that cannot outlive the visit",
+            };
+            return Err(Diagnostic::invalid("V1005", message).at(span));
+        }
+        Ok(())
+    }
+
     fn allowed_for_param(&self, dep: &Dependency, index: usize, _descriptor: bool) -> bool {
         match dep.origin {
             BackingOrigin::Known(Origin::Static) => true,
@@ -616,6 +639,17 @@ impl Analyzer<'_> {
                         }
                     }
                     for (actual, parents) in dereference {
+                        // Reading a descriptor forwards its referent. Borrowing
+                        // an owner through it (e.g. words[i].str()) also needs
+                        // the storage of the element, not just value words[*].
+                        let storage = !*descriptor && *acquisition != Acquisition::MatchRead;
+                        let via = if storage && actual.root == place.root {
+                            deref_projections
+                                .first()
+                                .map(|i| normalize_selector(&place.path[..*i]))
+                        } else {
+                            None
+                        };
                         values.insert(Dependency {
                             origin: BackingOrigin::Known(self.backing_origin(actual.root)),
                             loan: Some(Loan {
@@ -627,8 +661,12 @@ impl Analyzer<'_> {
                                 parents,
                             }),
                             component: Vec::new(),
-                            role: DependencyRole::CallAccess,
-                            via: None,
+                            role: if storage {
+                                DependencyRole::IndirectStorage
+                            } else {
+                                DependencyRole::CallAccess
+                            },
+                            via,
                         });
                     }
                 }
@@ -761,6 +799,10 @@ impl Analyzer<'_> {
                 if validate {
                     for canonical in &canonicals {
                         if let Some((index, param)) = self.parameter(canonical.root) {
+                            if direct && self.captures.exit_slots.contains(&param.local) {
+                                self.check_visit_result(&incoming, *span)?;
+                                continue;
+                            }
                             let violation = incoming.iter().any(|dep| {
                                 if direct {
                                     param.intent == ParamIntent::Mut
@@ -1033,6 +1075,23 @@ impl Analyzer<'_> {
                 }
             }
             Event::Exit { .. } => {}
+            Event::VisitResult {
+                out,
+                operation,
+                sources,
+            } => {
+                let mut deps = Dependencies::new();
+                for source in sources {
+                    let captured = state.values.get(&source.slot);
+                    for mut dep in self.transfer_deps(state, captured, source, *operation) {
+                        if dep.role == DependencyRole::Provenance {
+                            dep.component.clone_from(&source.component);
+                            deps.insert(dep);
+                        }
+                    }
+                }
+                state.values.insert(*out, deps);
+            }
             Event::CallResult {
                 out,
                 sources,
@@ -1864,6 +1923,20 @@ impl Analyzer<'_> {
                 values
             }
         };
+        if matches!(
+            transfer.mode,
+            TransferMode::Whole | TransferMode::ArrayStorage
+        ) {
+            for dep in slot_deps
+                .into_iter()
+                .flatten()
+                .filter(|d| d.role == DependencyRole::IndirectStorage)
+            {
+                let mut storage = dep.clone();
+                storage.role = DependencyRole::Provenance;
+                values.insert(storage);
+            }
+        }
         if let TransferMode::Selector(selector) = &transfer.mode {
             let suffix = normalize_selector(selector);
             let taken = std::mem::take(&mut values);
@@ -2139,6 +2212,7 @@ impl Event {
             | Self::Access { out, .. }
             | Self::AccessSet { out, .. }
             | Self::Split { out, .. }
+            | Self::VisitResult { out, .. }
             | Self::CallResult { out, .. }
             | Self::Environment { out, .. }
             | Self::JoinTask { out, .. }
@@ -2190,7 +2264,9 @@ impl Event {
             Self::Refine { source, place, .. } => std::iter::once(*source)
                 .chain(place.iter().map(|p| Slot::Local(p.root)))
                 .collect(),
-            Self::CallResult { sources, .. } => sources.iter().map(|t| t.slot).collect(),
+            Self::VisitResult { sources, .. } | Self::CallResult { sources, .. } => {
+                sources.iter().map(|t| t.slot).collect()
+            }
             Self::Split { source, .. } | Self::ReadIndex { source, .. } => vec![*source],
             Self::RebindElements { argument, .. } => vec![Slot::Expr(*argument)],
             Self::MutateArg {

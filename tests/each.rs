@@ -362,6 +362,103 @@ fn main() {
 }
 
 #[test]
+fn traversal_exit_views_keep_their_own_backing_across_modules() {
+    let producer = format!(
+        "{PRODUCER}\n{}",
+        r#"pub fn select(mut reader: Reader, key: Str, backup: Str) -> Str? from value backup {
+    for item in mut reader {
+        if item[0] == 2 and key == "hit" { return Some(backup.trim()) }
+    } catch _ => {}
+    None
+}
+pub fn pair(input: Str, a: Str, b: Str) -> (Str from value a, Str from value b) {
+    for line in input.lines() {
+        if line == "x" { return (a.trim(), b.trim()) }
+    }
+    (a, b)
+}"#
+    );
+    let dir = project(
+        &producer,
+        r#"import .source.{select, pair}
+fn lookup(backup: Str) -> Str? from value backup {
+    var reader = Reader.new()
+    let key = Text.from("hit")
+    let answer = select(mut reader, key.str(), backup)
+    assert(reader.fills() == 1 and reader.cleanups() == 1)
+    answer
+}
+fn main() {
+    let owner = Text.from(" backup ")
+    assert((lookup(owner.str()) ?? "") == "backup")
+    var miss = Reader.new()
+    let None = select(mut miss, "miss", owner.str()) else { assert(false); return }
+    assert(miss.fills() == 2 and miss.cleanups() == 1)
+    let (a, b) = pair("x", " left ", " right ")
+    assert(a == "left" and b == "right")
+}"#,
+    );
+    success(vero(dir.path(), &["run", "--no-cache"]));
+
+    for (source, message) in [
+        (
+            "fn bad(input: Str) -> Str? from input { for line in input.lines() { return Some(line.trim()) }; None }",
+            "cannot outlive the visit",
+        ),
+        (
+            "fn bad(input: Str) -> Str? from input { for line in input.lines() { let local = Text.from(line); return Some(local.str()) }; None }",
+            "cannot outlive the visit",
+        ),
+        (
+            "fn bad(input: Str, backup: Str) -> Str? from input { for line in input.lines() { return Some(backup) }; None }",
+            "returned view would escape",
+        ),
+        (
+            "fn bad(input: Str, a: Str, b: Str) -> (Str from value a, Str from value b) { for line in input.lines() { return (b.trim(), a.trim()) }; (a, b) }",
+            "returned view would escape",
+        ),
+        (
+            "fn bad(input: Str) -> Str? { let owner = Text.from(input); for line in input.lines() { return Some(owner.str()) }; None }",
+            "returned view would escape",
+        ),
+        (
+            r#"fn bad() -> Str? {
+    let words = [Text.from("local")]
+    let items = words.span()
+    for line in "x".lines() { return Some(items[0].str()) }
+    None
+}"#,
+            "returned view would escape",
+        ),
+        (
+            r#"fn bad(input: Str) {
+    var owner = Text.from("local")
+    let saved: Str? = 'done: loop {
+        for line in input.lines() { break 'done Some(owner.str()) }
+        break None
+    }
+    owner = Text.from("changed")
+    assert((saved ?? "") == "local")
+}"#,
+            "conflicts with a live loan",
+        ),
+        (
+            r#"import .source.select
+fn main() {
+    var reader = Reader.new()
+    var text = Text.from("backup")
+    let result = select(mut reader, "hit", text.str())
+    text = Text.from("changed")
+    assert((result ?? "") == "backup")
+}"#,
+            "conflicts with a live loan",
+        ),
+    ] {
+        reject(&producer, source, message);
+    }
+}
+
+#[test]
 fn traversal_can_update_an_owner_before_returning_it() {
     let dir = project(
         PRODUCER,

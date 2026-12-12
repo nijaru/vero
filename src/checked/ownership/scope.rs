@@ -71,7 +71,7 @@ impl Builder<'_> {
 
     pub(super) fn prepare_environment(&mut self, out: Slot, captures: &mut [Capture], task: bool) {
         let mut prepared = Vec::new();
-        for capture in captures {
+        for capture in captures.iter_mut() {
             let by_ref = matches!(capture.formation, Acquisition::Read | Acquisition::Mut);
             self.acquire_with(
                 &mut capture.value,
@@ -86,6 +86,36 @@ impl Builder<'_> {
                 capture.formation,
                 capture.value.span,
             ));
+        }
+        // The visitor may publish an exit payload before its captures are
+        // released. Resolve its checked sources against the acquired places,
+        // not the union of all loans in the environment.
+        for capture in captures.iter().filter(|c| !c.exit_sources.is_empty()) {
+            let sources = capture
+                .exit_sources
+                .iter()
+                .map(|source| {
+                    let value = &captures[source.param].value;
+                    Transfer {
+                        slot: Slot::Expr(value.id),
+                        component: source.component.clone(),
+                        mode: Self::mode_for_source(source),
+                        place: self.places.get(&value.id).cloned(),
+                        window: Some((None, None)),
+                        coerced: false,
+                    }
+                })
+                .collect();
+            // This fresh slot starts as None. Its only possible payload is
+            // the visitor result, so a general may-writeback would lose
+            // precision by mixing the sources of unrelated tuple fields.
+            let place = &self.places[&capture.value.id];
+            debug_assert!(place.path.is_empty());
+            self.emit(Event::VisitResult {
+                out: Slot::Local(place.root),
+                operation: capture.value.id,
+                sources,
+            });
         }
         self.emit(Event::Environment {
             out,

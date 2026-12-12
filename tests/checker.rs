@@ -1922,6 +1922,58 @@ fn probe_pkg(dep: &str, main: &str) -> (bool, String) {
 }
 
 #[test]
+fn indexed_receiver_storage_is_distinct_from_inherited_views() {
+    let source = r#"view struct Packet { data: Array[u8, 2], payload: Str }
+impl Packet {
+    fn bytes(self) -> Span[u8] from self { self.data.span() }
+    fn label(self) -> Str from value self.payload { self.payload }
+}
+fn pick(input: Str) -> Str? from value input {
+    let packets = [Packet { data: [1u8, 2], payload: input }]
+    let rows = packets.span()
+    for line in input.lines() { return Some(rows[0].label()) }
+    None
+}
+fn main() { assert((pick("x") ?? "") == "x") }
+"#;
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(dir.path(), "main.vro", source);
+    success(vero(dir.path(), "run", &["main.vro", "--no-cache"]));
+    let (packet, _) = source.split_once("fn pick").unwrap();
+    for exit in [
+        "for line in input.lines() { return Some(rows[0].bytes()) }; None",
+        "Some(rows[0].bytes())",
+    ] {
+        let body = format!(
+            r#"{packet}
+fn bad(input: Str) -> Span[u8]? from value input {{
+    let packets = [Packet {{ data: [1u8, 2], payload: input }}]
+    let rows = packets.span()
+    {exit}
+}}
+fn main() {{}}"#
+        );
+        reject(
+            "indexed receiver borrows local storage",
+            &body,
+            "V1005",
+            "returned view would escape",
+            line(&body, "Some(rows"),
+            Some(line(&body, "let packets")),
+        );
+    }
+    let elements = "fn bad(words: Span[Text]) -> Str from value words[*] {\n    words[0].str()\n}\nfn main() {}";
+    reject(
+        "element storage is not inherited",
+        elements,
+        "V1005",
+        "returned view would escape",
+        2,
+        Some(1),
+    );
+}
+
+#[test]
 fn advancing_span_reaches_a_fixed_point() {
     use std::time::{Duration, Instant};
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();

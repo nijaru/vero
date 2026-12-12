@@ -304,6 +304,7 @@ impl Specializer<'_> {
                         formation: c.formation,
                         value: self.lower_expr(&c.value, src_subst),
                         accesses: c.accesses.clone(),
+                        exit_sources: c.exit_sources.clone(),
                     })
                     .collect(),
             ),
