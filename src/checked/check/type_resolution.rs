@@ -386,6 +386,12 @@ impl Checker<'_> {
     pub(in crate::checked) fn ty_in(&mut self, ty: &ast::Type, env: &mut TypeEnv) -> Result<Type> {
         let span = ty.span;
         Ok(match &ty.kind {
+            TypeKind::Sourced(..) => {
+                return Err(invalid(
+                    span,
+                    "component dependencies belong on tuple or wrapper results",
+                ));
+            }
             TypeKind::Void => Type::Void,
             TypeKind::Never => Type::Never,
             TypeKind::Callable {

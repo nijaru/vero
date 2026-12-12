@@ -110,6 +110,7 @@ enum TransferMode {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Transfer {
     slot: Slot,
+    component: Path,
     mode: TransferMode,
     /// Argument place footprint, when the argument is a place.
     place: Option<Footprint>,
@@ -234,6 +235,7 @@ enum Event {
         span: Span,
     },
     Exit {
+        exit: Exit,
         payload: Option<Slot>,
         span: Span,
     },

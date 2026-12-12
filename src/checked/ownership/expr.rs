@@ -609,7 +609,11 @@ impl Builder<'_> {
                     } else {
                         None
                     };
-                    self.emit(Event::Exit { payload, span });
+                    self.emit(Event::Exit {
+                        exit: *failure,
+                        payload,
+                        span,
+                    });
                     *cleanup = self.run_cleanup(0, payload.is_some());
                     self.protect_exit(payload);
                     self.current = Some(ok);
@@ -871,7 +875,11 @@ impl Builder<'_> {
                     }
                 }
                 if target.is_none() {
-                    self.emit(Event::Exit { payload, span });
+                    self.emit(Event::Exit {
+                        exit: *exit,
+                        payload,
+                        span,
+                    });
                 }
                 *cleanup =
                     self.run_cleanup(target.map_or(0, |(scope, _)| scope), payload.is_some());
@@ -1011,17 +1019,22 @@ impl Builder<'_> {
         let coerced = Self::coerced_view(arg);
         let make = |mode: TransferMode| Transfer {
             slot,
+            component: Vec::new(),
             mode,
             place: place.clone(),
             window,
             coerced,
+        };
+        let declared = |source: &DependencySource| Transfer {
+            component: source.component.clone(),
+            ..make(Self::mode_for_source(source))
         };
         match target {
             CallTarget::Function(id, _) => self.program.functions[id.0]
                 .from_sources
                 .iter()
                 .filter(|source| source.param == arg.parameter)
-                .map(|source| make(Self::mode_for_source(source)))
+                .map(declared)
                 .collect(),
             CallTarget::TraitMethod {
                 trait_id,
@@ -1036,7 +1049,7 @@ impl Builder<'_> {
                 .from_sources
                 .iter()
                 .filter(|source| source.param == arg.parameter)
-                .map(|source| make(Self::mode_for_source(source)))
+                .map(declared)
                 .collect(),
             CallTarget::Builtin(BuiltinOp::Get) if arg.parameter == 0 => {
                 vec![make(TransferMode::Selector(vec![Part::Index(None)]))]
@@ -1085,6 +1098,7 @@ impl Builder<'_> {
             .filter_map(|source| {
                 let arg = args.iter().find(|a| a.parameter == source.param)?;
                 Some(Transfer {
+                    component: Vec::new(),
                     slot: Slot::Expr(arg.value.id),
                     mode: Self::mode_for_source(source),
                     place: self.places.get(&arg.value.id).cloned(),

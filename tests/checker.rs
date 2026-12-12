@@ -1943,6 +1943,129 @@ fn main() {
 }
 
 #[test]
+fn imported_result_components_keep_separate_backings() {
+    let helper = r#"pub fn pair(a: Str, b: Str) -> (Str from value a, Str from value b) { (a, b) }
+pub fn lookup(rows: Str, key: Str) -> (Str from value rows) ! (Str from value key) {
+    if rows == key { return rows }
+    fail key
+}
+pub fn explicit(rows: Str, key: Str) -> Result[Str from value rows, Str from value key] {
+    if rows == key { return .Ok(rows) }
+    .Err(key)
+}
+pub fn nested(a: Str, b: Str) -> (Option[Str from value a], Str from value b) { (Some(a), b) }
+pub trait Pair { fn pair(self, a: Str, b: Str) -> (Str from value a, Str from value b) }
+pub struct Picker {}
+impl Pair for Picker { fn pair(self, a, b) { (a, b) } }
+pub fn generic[T: Pair](t: T, a: Str, b: Str) -> (Str from value a, Str from value b) { t.pair(a,b) }
+pub fn erased(t: dyn Pair, a: Str, b: Str) -> (Str from value a, Str from value b) { t.pair(a,b) }
+pub fn wide(a: Str, b: Str) -> (Str, Str) from (value a, value b) { (a, b) }
+pub fn relay(a: Str, b: Str) -> (Str from value a, Str from value b) { pair(a, b) }
+pub fn propagate(a: Str, b: Str) -> (Str from value a) ! (Str from value b) { lookup(a, b)? }
+"#;
+    let main = r#"import .helper.{relay, propagate, explicit, nested, Picker, generic, erased}
+fn main() {
+    let long = Text.from("ok")
+    var short = Text.from("short")
+    let (direct, _) = generic(Picker {}, long.str(), short.str())
+    let (dynamic, _) = erased(Picker {}, long.str(), short.str())
+    let (first, _) = relay(long.str(), short.str())
+    short = Text.from("ok")
+    assert(first == "ok" and direct == first and dynamic == first)
+    let .Ok(row) = propagate(long.str(), short.str()) else { assert(false); return }
+    short = Text.from("short")
+    assert(row == "ok")
+    let .Err(key) = explicit(short.str(), long.str()) else { assert(false); return }
+    short = Text.from("later")
+    assert(key == "ok")
+    let (maybe, _) = nested(long.str(), short.str())
+    short = Text.from("new")
+    assert((maybe ?? "") == "ok")
+}
+"#;
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    put(
+        root,
+        "vero.toml",
+        "[package]\nname = 'pairs'\nentry = 'src'\n",
+    );
+    put(root, "src/helper/lib.vro", helper);
+    put(root, "src/main.vro", main);
+    success(vero(root, "fmt", &[]));
+    success(vero(root, "fmt", &["--check"]));
+    success(vero(root, "check", &[]));
+    let api: Value =
+        serde_json::from_str(&success(vero(root, "inspect", &["src/helper", "--api"]))).unwrap();
+    for (name, result) in [
+        ("pair", "(Str from value a, Str from value b)"),
+        ("lookup", "(Str from value rows) ! (Str from value key)"),
+        (
+            "explicit",
+            "Result[Str from value rows, Str from value key]",
+        ),
+    ] {
+        let decl = api["declarations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["name"] == name)
+            .unwrap();
+        assert!(
+            decl["signature"].as_str().unwrap().ends_with(result),
+            "{decl}"
+        );
+        assert_ne!(
+            decl["from_sources"][0]["component"],
+            decl["from_sources"][1]["component"]
+        );
+    }
+    success(vero(root, "run", &[]));
+    for projection in [
+        "let (_, saved) = pair(a.str(), b.str())",
+        "let (saved, _) = wide(a.str(), b.str())",
+        "let .Err(saved) = lookup(a.str(), b.str()) else { return }",
+        "let .Ok(saved) = explicit(b.str(), a.str()) else { return }",
+    ] {
+        let source = format!(
+            "import .helper.{{pair, wide, lookup, explicit}}\nfn main() {{\n    let a = Text.from(\"a\")\n    let b = Text.from(\"b\")\n    {projection}\n    drop(take b)\n    assert(saved == \"b\")\n}}\n"
+        );
+        put(root, "src/main.vro", &source);
+        let out = vero(root, "check", &["--message-format", "json"]);
+        assert!(!out.status.success(), "{projection}");
+        let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diag["code"], "V1004", "{diag}");
+        assert_eq!(diag["primary"]["line"], 6, "{diag}");
+    }
+    reject(
+        "mixed bounds",
+        "fn bad(a: Str) -> (Str from value a, Str) from a { (a, a) }\nfn main() {}",
+        "V1010",
+        "cannot combine whole and component",
+        1,
+        None,
+    );
+    for (contract, body) in [
+        ("(Str from value a, Str from value b)", "(b, a)"),
+        ("(Str from value a, Str from value b)", "(a, a)"),
+        ("(Str from value a) ! (Str from value b)", "fail a"),
+        ("(Str from value a) ! (Str from value b)", "b"),
+        ("Result[Str from value a, Str from value b]", ".Err(a)"),
+    ] {
+        let source =
+            format!("fn bad(a: Str, b: Str) -> {contract} {{\n    {body}\n}}\nfn main() {{}}\n");
+        reject(
+            body,
+            &source,
+            "V1005",
+            "returned view would escape",
+            2,
+            Some(1),
+        );
+    }
+}
+
+#[test]
 fn view_enum_cases_preserve_only_live_payloads_across_modules() {
     let helper = r#"pub view enum Token {
     Word(int, Str),

@@ -61,8 +61,10 @@ Keep these implementation gaps distinct from the historical checkpoints:
    borrowed tuple and record payloads and drop active owners once. JSON
    pull results coexist across advancement and cursor destruction, but
    invalidating their document or source still rejects. Refillable visits
-   remain scoped. Implement component results and effect-bearing callable
-   signatures through inspection, substitution and erasure.
+   remain scoped. Imported tuple and wrapper results now keep separate
+   backings through propagation, generic dispatch and `dyn` calls. The
+   checker rejects swapped sources, and inspection shows each bound.
+   Invocation effects on callable signatures remain open.
 3. Imported traversal tests cover cancellation before visit cleanup on
    `fail`, `?`, nested return and labeled break. The checker rejects
    ordinary producer work and loop backedges after observing `.Stop`.

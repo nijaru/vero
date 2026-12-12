@@ -85,9 +85,10 @@ impl Builder<'_> {
         } else if let Some(out) = out {
             self.set(out, vec![]);
         }
-        if root.is_some() {
+        if let Some(exit) = root {
             block.exit = root;
             self.emit(Event::Exit {
+                exit,
                 payload: tail,
                 span: result_span,
             });

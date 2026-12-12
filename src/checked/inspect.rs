@@ -425,6 +425,93 @@ impl Names<'_> {
     }
 }
 
+fn result_signature(
+    names: &Names<'_>,
+    g: &GenericParams,
+    ret: &Type,
+    err: Option<&Type>,
+    params: &[CheckedParam],
+    sources: &[DependencySource],
+) -> String {
+    use LoanProjection::{Field, Variant};
+    fn render(
+        names: &Names<'_>,
+        g: &GenericParams,
+        ty: &Type,
+        params: &[CheckedParam],
+        sources: &[DependencySource],
+        path: &[LoanProjection],
+        implicit: bool,
+    ) -> String {
+        let mut below = false;
+        let mut terms = Vec::new();
+        for source in sources {
+            if source.component == path {
+                terms.push(source.display(params));
+            } else if source.component.starts_with(path) {
+                below = true;
+            }
+        }
+        let child = |ty: &Type, suffix: &[LoanProjection]| {
+            let mut next = path.to_vec();
+            next.extend_from_slice(suffix);
+            let text = render(names, g, ty, params, sources, &next, false);
+            if implicit && sources.iter().any(|s| s.component == next) {
+                format!("({text})")
+            } else {
+                text
+            }
+        };
+        let mut result = match ty {
+            Type::Result { ok, err } if implicit || below => {
+                let ok = child(ok, &[Variant(VariantId::Ok), Field(0)]);
+                let err = child(err, &[Variant(VariantId::Err), Field(0)]);
+                if implicit {
+                    format!("{ok} ! {err}")
+                } else {
+                    format!("Result[{ok}, {err}]")
+                }
+            }
+            Type::Option(t) if below => format!(
+                "Option[{}]",
+                child(t, &[Variant(VariantId::Some), Field(0)])
+            ),
+            Type::Tuple(items) if below => {
+                let fields = items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, t)| child(t, &[Field(i)]))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                if items.len() == 1 {
+                    format!("({fields},)")
+                } else {
+                    format!("({fields})")
+                }
+            }
+            _ => names.ty(g, ty),
+        };
+        match terms.as_slice() {
+            [] => {}
+            [name] => result.push_str(&format!(" from {name}")),
+            _ => result.push_str(&format!(" from ({})", terms.join(", "))),
+        }
+        result
+    }
+    match err {
+        None => render(names, g, ret, params, sources, &[], false),
+        Some(err) => render(
+            names,
+            g,
+            &Type::result(ret.clone(), err.clone()),
+            params,
+            sources,
+            &[],
+            true,
+        ),
+    }
+}
+
 fn declaration(
     program: &CheckedProgram,
     module: &CheckedModule,
@@ -606,21 +693,14 @@ fn declaration(
                 .result_header_err
                 .as_ref()
                 .map(|ty| display_with(g, ty));
-            let mut result = display_with(g, &function.return_ty);
-            if let Some(err) = &err {
-                result.push_str(&format!(" ! {err}"));
-            }
-            match from.as_slice() {
-                [] => {}
-                [param] => result.push_str(&format!(" from {param}")),
-                _ => result.push_str(&format!(
-                    " from ({})",
-                    from.iter()
-                        .map(|s| s.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )),
-            }
+            let result = result_signature(
+                &names,
+                g,
+                &function.return_ty,
+                function.result_header_err.as_ref(),
+                &function.params,
+                &function.from_sources,
+            );
             let receiver = function.params.first().filter(|p| p.name == "self");
             let receiver_json = receiver.map(|p| {
                 let mut value = regions::receiver_json(program, p);
@@ -690,7 +770,7 @@ fn declaration(
                 "receiver": receiver_json,
                 "return_type": display_with(g, &function.return_ty), "result_header_error": err,
                 "return_markers": {"storable": function.call_type().is_storable(program, g), "transfer": facts.transfer, "zeroable": facts.zeroable},
-                "from": from, "from_params": function.from_sources.iter().map(|s| s.param).collect::<Vec<_>>(), "from_sources": function.from_sources.iter().map(|s| json!({"param": s.param, "inherited": s.inherited, "selector": s.selector, "text": s.display(&function.params)})).collect::<Vec<_>>(), "may_suspend": function.may_suspend,
+                "from": from, "from_params": function.from_sources.iter().map(|s| s.param).collect::<Vec<_>>(), "from_sources": function.from_sources.iter().map(|s| json!({"param": s.param, "inherited": s.inherited, "selector": s.selector, "component": s.component, "text": s.display(&function.params)})).collect::<Vec<_>>(), "may_suspend": function.may_suspend,
                 "inherent_on": function.inherent_on.as_ref().map(|ty| display_with(g, ty))
             });
             if let Some(k) = kernel {
@@ -840,16 +920,7 @@ fn declaration(
                         text
                     }).collect::<Vec<_>>().join(", ");
                     let generics = format_generics(&names, &mscope, scope.params.len());
-                    let mut result = display_with(&mscope, &m.return_ty);
-                    if let Some(error) = &m.result_header_err {
-                        result.push_str(&format!(" ! {}", display_with(&mscope, error)));
-                    }
-                    let from = m.from_sources.iter().map(|s| s.display(&m.params)).collect::<Vec<_>>();
-                    match from.as_slice() {
-                        [] => {},
-                        [name] => result.push_str(&format!(" from {name}")),
-                        _ => result.push_str(&format!(" from ({})", from.join(", "))),
-                    }
+                    let result = result_signature(&names, &mscope, &m.return_ty, m.result_header_err.as_ref(), &m.params, &m.from_sources);
                     let flavor = if m.portable { "portable fn" } else { "fn" };
                     let mut method = json!({
                         "name": m.name,
@@ -863,7 +934,7 @@ fn declaration(
                         "params": m.params.iter().map(|p| json!({"name": p.name, "intent": p.intent, "type": display_with(&mscope, &p.ty)})).collect::<Vec<_>>(),
                         "from": m.from_sources.iter().map(|s| s.display(&m.params)).collect::<Vec<_>>(),
                         "from_params": m.from_sources.iter().map(|s| s.param).collect::<Vec<_>>(),
-                        "from_sources": m.from_sources.iter().map(|s| json!({"param": s.param, "inherited": s.inherited, "selector": s.selector, "text": s.display(&m.params)})).collect::<Vec<_>>(),
+                        "from_sources": m.from_sources.iter().map(|s| json!({"param": s.param, "inherited": s.inherited, "selector": s.selector, "component": s.component, "text": s.display(&m.params)})).collect::<Vec<_>>(),
                         "return_type": display_with(&mscope, &m.return_ty),
                         "result_header_error": m.result_header_err.as_ref().map(|e| display_with(&mscope, e)),
                     });

@@ -32,6 +32,7 @@ mod markers;
 mod net;
 mod pool;
 mod portable;
+mod result_sources;
 #[path = "search.rs"]
 mod search;
 mod set;

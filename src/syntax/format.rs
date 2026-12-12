@@ -416,6 +416,12 @@ impl<'a> Layout<'a> {
             TypeKind::Tuple(types) | TypeKind::Bound { bounds: types, .. } => {
                 types.iter().for_each(|ty| self.ty(ty))
             }
+            TypeKind::Sourced(inner, _) => {
+                self.ty(inner);
+                if let Some(from) = self.tokens[&self.ends[&inner.span.end]].next {
+                    self.hint(from).separate_after = true;
+                }
+            }
             TypeKind::Pack(ty) | TypeKind::Option(ty) => self.ty(ty),
             TypeKind::Projection {
                 receiver, trait_, ..

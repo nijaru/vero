@@ -567,6 +567,7 @@ impl Checker<'_> {
             }
         }
         Ok(DependencySource {
+            component: Vec::new(),
             param: index,
             inherited: term.inherited,
             selector,
@@ -717,11 +718,17 @@ impl Checker<'_> {
         }
         env.allow_some = false;
 
+        let mut result = f.result.clone();
+        let bounds = match &mut result {
+            Some(ty) => self.result_bounds(ty, &f.from)?,
+            None => vec![(vec![], f.from.clone())],
+        };
+        let explicit = bounds.iter().any(|(_, terms)| !terms.is_empty());
         let (ret, err) = if let Some((_, exp_ret, exp_err, _)) = expected_trait {
-            if f.result.is_none() {
+            if result.is_none() {
                 (exp_ret.clone(), exp_err.clone())
             } else {
-                let (r, e) = self.result_in(f.result.as_ref(), env)?;
+                let (r, e) = self.result_in(result.as_ref(), env)?;
                 let nr = r.normalize(&self.checked, &env.generics);
                 let ne = e
                     .as_ref()
@@ -741,8 +748,8 @@ impl Checker<'_> {
                 }
                 (r, e)
             }
-        } else if allow_opaque_result && let Some(written) = &f.result {
-            let dependent = !f.from.is_empty();
+        } else if allow_opaque_result && let Some(written) = &result {
+            let dependent = explicit;
             match &written.kind {
                 TypeKind::Result(ok, err) => (
                     self.opaque_result(ok, env, dependent)?,
@@ -751,14 +758,10 @@ impl Checker<'_> {
                 _ => (self.opaque_result(written, env, dependent)?, None),
             }
         } else {
-            self.result_in(f.result.as_ref(), env)?
+            self.result_in(result.as_ref(), env)?
         };
 
         env.infer_signature_constraints = false;
-        let carries = ret.may_carry_view(&self.checked, &env.generics)
-            || err
-                .as_ref()
-                .is_some_and(|ty| ty.may_carry_view(&self.checked, &env.generics));
         let mut from = Vec::new();
         for (index, raw) in f.parameters.iter().enumerate() {
             let mut origins: Vec<DependencySource> = Vec::new();
@@ -808,28 +811,51 @@ impl Checker<'_> {
             }
             param.writeback_from = origins;
         }
-        for term in &f.from {
-            let source = self.resolve_dependency_source(
-                term,
-                &params,
-                &names,
-                env,
-                public_contract,
-                "from parameter",
-            )?;
-            if !carries
-                || !eligible_source_param(&self.checked, &env.generics, &params[source.param])
-                || from.contains(&source)
-            {
-                return Err(invalid(
-                    term.span,
-                    format!("invalid from dependency on {}", term.name),
-                ));
+        let call_ty = err
+            .as_ref()
+            .map_or_else(|| ret.clone(), |e| Type::result(ret.clone(), e.clone()));
+        for (component, terms) in bounds {
+            let ty = result_sources::component(&call_ty, &component);
+            let carries = ty.may_carry_view(&self.checked, &env.generics);
+            if terms.is_empty() && carries && (expected_trait.is_none() || explicit) {
+                let mut inputs = params
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| eligible_source_param(&self.checked, &env.generics, p));
+                if let Some((index, p)) = inputs.next()
+                    && (p.name == "self" || inputs.next().is_none())
+                {
+                    let mut source = DependencySource::broad(index);
+                    source.inherited = p.intent == ParamIntent::Take;
+                    source.component = component;
+                    from.push(source);
+                }
+                continue;
             }
-            from.push(source);
+            for term in &terms {
+                let mut source = self.resolve_dependency_source(
+                    term,
+                    &params,
+                    &names,
+                    env,
+                    public_contract,
+                    "from parameter",
+                )?;
+                source.component.clone_from(&component);
+                if !carries
+                    || !eligible_source_param(&self.checked, &env.generics, &params[source.param])
+                    || from.contains(&source)
+                {
+                    return Err(invalid(
+                        term.span,
+                        format!("invalid from dependency on {}", term.name),
+                    ));
+                }
+                from.push(source);
+            }
         }
         if let Some((_, _, _, exp_from)) = expected_trait {
-            if f.from.is_empty() {
+            if !explicit {
                 from = exp_from.clone();
             } else if from != *exp_from {
                 return Err(invalid(
@@ -839,26 +865,6 @@ impl Checker<'_> {
                         f.name
                     ),
                 ));
-            }
-        } else {
-            if carries
-                && from.is_empty()
-                && params.first().is_some_and(|p| {
-                    p.name == "self" && eligible_source_param(&self.checked, &env.generics, p)
-                })
-            {
-                from.push(DependencySource::broad(0));
-            }
-            if carries && from.is_empty() {
-                let mut inputs = params
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, p)| eligible_source_param(&self.checked, &env.generics, p));
-                if let Some((index, _)) = inputs.next()
-                    && inputs.next().is_none()
-                {
-                    from.push(DependencySource::broad(index));
-                }
             }
         }
         Ok((params, ret, err, from))

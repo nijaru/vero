@@ -971,7 +971,7 @@ impl<'a> Parser<'a> {
                     } else {
                         p.intent()
                     };
-                    Ok((intent, p.ty()?))
+                    Ok((intent, p.component_type()?))
                 })?;
                 let trailing_comma = self.tokens[..self.pos - 1]
                     .iter()
@@ -1054,6 +1054,19 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn component_type(&mut self) -> Result<Type> {
+        let ty = self.ty()?;
+        if !self.eat_after_lines("from") {
+            return Ok(ty);
+        }
+        // A comma here separates components, not additional origins.
+        let terms = self.origin_list(false)?;
+        Ok(Type {
+            span: self.span(ty.span),
+            kind: TypeKind::Sourced(Box::new(ty), terms),
+        })
+    }
+
     fn type_argument(&mut self) -> Result<TypeArgument> {
         if matches!(self.token().kind, Kind::Ident(_))
             && self
@@ -1069,7 +1082,7 @@ impl<'a> Parser<'a> {
             ));
         }
         let start = self.pos;
-        let ty = self.ty();
+        let ty = self.component_type();
         self.newline();
         match ty {
             Ok(ty) if self.at(",") || self.at("]") => return Ok(TypeArgument::Type(ty)),

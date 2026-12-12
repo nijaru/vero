@@ -39,6 +39,7 @@ impl Analyzer<'_> {
         };
         sources.iter().any(|source| {
             source.param == param
+                && starts_with(&dep.component, &source.component)
                 && (!source.inherited
                     || dep
                         .via
@@ -836,31 +837,45 @@ impl Analyzer<'_> {
                 state.values.remove(&Slot::Local(*id));
                 state.moved.retain(|place, _| place.root != *id);
             }
-            Event::Exit { payload, span } if validate => {
+            Event::Exit {
+                exit,
+                payload,
+                span,
+            } if validate => {
                 if let Some(payload) = payload {
-                    let payload_deps: Vec<Dependency> = state
+                    let mut payload_deps: Vec<Dependency> = state
                         .values
                         .get(payload)
                         .into_iter()
                         .flatten()
                         .cloned()
                         .collect();
-                    let covered_keys: BTreeSet<(BackingOrigin, Option<(LoanId, Footprint)>)> =
-                        payload_deps
-                            .iter()
-                            .filter(|dep| {
-                                matches!(dep.origin, BackingOrigin::Known(Origin::Static))
-                                    || self.source_covers(self.from, dep)
-                            })
-                            .map(|dep| {
-                                (
-                                    dep.origin,
-                                    dep.loan
-                                        .as_ref()
-                                        .map(|loan| (loan.id, loan.backing.clone())),
-                                )
-                            })
-                            .collect();
+                    let wrapper = match exit {
+                        Exit::ReturnOk => Some(VariantId::Ok),
+                        Exit::Fail | Exit::ReturnErr => Some(VariantId::Err),
+                        _ => None,
+                    };
+                    if let Some(tag) = wrapper {
+                        for dep in &mut payload_deps {
+                            dep.component.splice(..0, payload_path(tag));
+                        }
+                    }
+                    let covered_keys: BTreeSet<_> = payload_deps
+                        .iter()
+                        .filter(|dep| {
+                            matches!(dep.origin, BackingOrigin::Known(Origin::Static))
+                                || self.source_covers(self.from, dep)
+                        })
+                        .map(|dep| {
+                            (
+                                dep.component.clone(),
+                                dep.origin,
+                                dep.loan
+                                    .as_ref()
+                                    .map(|loan| (loan.id, loan.backing.clone())),
+                            )
+                        })
+                        .collect();
                     for dep in &payload_deps {
                         if dep.role.is_token() {
                             continue;
@@ -879,6 +894,7 @@ impl Analyzer<'_> {
                             BackingOrigin::Known(Origin::Static) => continue,
                             BackingOrigin::Known(Origin::Param(_))
                                 if covered_keys.contains(&(
+                                    dep.component.clone(),
                                     dep.origin,
                                     dep.loan
                                         .as_ref()
@@ -1012,6 +1028,9 @@ impl Analyzer<'_> {
                             continue;
                         }
                         for path in carriers {
+                            if !starts_with(path, &transfer.component) {
+                                continue;
+                            }
                             let mut dependency = value.clone();
                             dependency.component.clone_from(path);
                             deps.insert(dependency);

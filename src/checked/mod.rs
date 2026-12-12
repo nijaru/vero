@@ -410,6 +410,8 @@ pub enum Constant {
 /// (`Field(n)` / wildcard `Index(None)`) into the incoming value.
 #[derive(Clone, Debug)]
 pub struct DependencySource {
+    /// Prefix in the call result; empty for a whole-result bound or writeback.
+    pub component: Vec<LoanProjection>,
     pub param: usize,
     pub inherited: bool,
     pub selector: Vec<LoanProjection>,
@@ -420,6 +422,7 @@ pub struct DependencySource {
 impl DependencySource {
     pub fn broad(param: usize) -> Self {
         Self {
+            component: Vec::new(),
             param,
             inherited: false,
             selector: Vec::new(),
@@ -429,6 +432,7 @@ impl DependencySource {
 
     pub fn inherited(param: usize, selector: Vec<LoanProjection>) -> Self {
         Self {
+            component: Vec::new(),
             param,
             inherited: true,
             selector,
@@ -455,6 +459,7 @@ impl DependencySource {
 impl PartialEq for DependencySource {
     fn eq(&self, other: &Self) -> bool {
         self.param == other.param
+            && self.component == other.component
             && self.inherited == other.inherited
             && self.selector == other.selector
     }

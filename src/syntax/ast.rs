@@ -218,6 +218,7 @@ pub struct Type {
 
 #[derive(Clone, Debug)]
 pub enum TypeKind {
+    Sourced(Box<Type>, Vec<DependencyTerm>),
     Path(Vec<TypeSegment>),
     Tuple(Vec<Type>),
     Void,
