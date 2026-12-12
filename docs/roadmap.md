@@ -13,7 +13,8 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   both the returned value and any writes completed before failure.
 - **Make traversal predictable on early exit.** A stopped producer must not
   advance again during cleanup. The [traversal tests](../tests/each.rs) cover
-  direct calls and statically resolved helpers. Indirect calls with unknown
+  direct calls, range iteration through generic helpers, and callback inference
+  from a unique traversal bound. Indirect calls with unknown
   targets and custom cursor updates outside the traversal protocol need more work.
 - **Keep ordinary programs easy to change.** Use parsers, collection operations
   and callbacks to test how much type information a caller has to repeat.

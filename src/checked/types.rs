@@ -1443,7 +1443,7 @@ pub(crate) fn stable_traversal(
         {
             elem
         }
-        Type::Span(elem) if trait_id == b.each_trait => elem,
+        Type::Range(elem) | Type::Span(elem) if trait_id == b.each_trait => elem,
         Type::MutSpan(elem) if [b.each_trait, b.each_mut_trait].contains(&trait_id) => elem,
         _ => return None,
     };

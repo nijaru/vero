@@ -365,6 +365,11 @@ inserting the entries and traps on allocation refusal.
 
 ### Traversal search
 
+`Range[int]` implements `Each[int]`, not `EachMut` or `EachTake`.
+It generates [successive integers](spec/07-numerics-and-text.md#ranges)
+in constant space without allocating or computing the range length.
+An open range can stop at the first match just like a bounded one.
+
 `Each[Item, E]` provides the following helpers using a shared
 receiver. `EachStream[Item, E]` provides the same signatures with
 `mut self`.

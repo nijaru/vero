@@ -395,11 +395,11 @@ impl Body<'_, '_> {
                 start,
                 end,
             } => {
-                let start = start
-                    .as_ref()
-                    .map(|expr| self.integer_operand(expr))
-                    .transpose()?
-                    .map(Box::new);
+                // Resolve the default once for constant, host and device loops.
+                let start = match start {
+                    Some(expr) => self.integer_operand(expr)?,
+                    None => self.node(span, Type::Int, C::Literal(Constant::Integer(0))),
+                };
                 let end = end
                     .as_ref()
                     .map(|expr| self.integer_operand(expr))
@@ -409,7 +409,7 @@ impl Body<'_, '_> {
                     Type::Range(Box::new(Type::Int)),
                     C::Range {
                         inclusive: *inclusive,
-                        start,
+                        start: Some(Box::new(start)),
                         end,
                     },
                 )
@@ -582,9 +582,6 @@ impl Body<'_, '_> {
                     LoopHead::For(pattern, _) => {
                         let range = range.unwrap();
                         let (pattern, elem, mutable) = if let Type::Range(elem) = &range.ty {
-                            if matches!(range.kind, C::Range { start: None, .. }) {
-                                return Err(invalid(range.span, "for range requires a start"));
-                            }
                             (pattern, (**elem).clone(), false)
                         } else if let Some(elem) = self.gpu_partition_element(&range.ty)
                             && let P::Access(ast::Intent::Mut, inner) = &pattern.kind

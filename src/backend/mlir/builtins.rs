@@ -5,8 +5,13 @@ use crate::checked::{
     Acquisition, BuiltinOp, CheckedArgument, CheckedExpr, CheckedParam, FnId, LocalId, ParamIntent,
 };
 
+enum TraversalSource {
+    Range(Value),
+    Stored(TraversalStorage),
+}
+
 enum TraversalStorage {
-    Linear(Value),
+    Linear { base: Value, len: Value },
     Ring(Ring),
 }
 
@@ -261,7 +266,9 @@ impl<'p> Function<'_, 'p> {
         let mut callback = None;
         for arg in args {
             if arg.parameter == 0 {
-                sequence = Some(if matches!(arg.value.ty, Type::Deque(_)) {
+                sequence = Some(if matches!(arg.value.ty, Type::Range(_)) {
+                    TraversalSource::Range(self.expr(&arg.value)?)
+                } else if matches!(arg.value.ty, Type::Deque(_)) {
                     let deque = if intent == ParamIntent::Take {
                         let value = self.expr(&arg.value)?;
                         let ptr = self.spill(&value);
@@ -272,8 +279,7 @@ impl<'p> Function<'_, 'p> {
                         self.load(&ptr, layout::DEQUE)
                     };
                     let ring = self.deque_ring(&deque);
-                    let len = ring.len.clone();
-                    (TraversalStorage::Ring(ring), len)
+                    TraversalSource::Stored(TraversalStorage::Ring(ring))
                 } else if let Type::Array { len, .. } = &arg.value.ty {
                     let ptr = if intent == ParamIntent::Take {
                         let value = self.expr(&arg.value)?;
@@ -286,10 +292,10 @@ impl<'p> Function<'_, 'p> {
                     } else {
                         self.address(&arg.value)?
                     };
-                    (
-                        TraversalStorage::Linear(ptr),
-                        self.int("i64", len.array_length()),
-                    )
+                    TraversalSource::Stored(TraversalStorage::Linear {
+                        base: ptr,
+                        len: self.int("i64", len.array_length()),
+                    })
                 } else {
                     let view =
                         if intent == ParamIntent::Take && matches!(arg.value.ty, Type::List(_)) {
@@ -302,7 +308,7 @@ impl<'p> Function<'_, 'p> {
                             self.sequence(&arg.value)?
                         };
                     let (base, len) = self.view_parts(&view);
-                    (TraversalStorage::Linear(base), len)
+                    TraversalSource::Stored(TraversalStorage::Linear { base, len })
                 });
             } else {
                 callback = Some(if visit.is_some() {
@@ -312,15 +318,10 @@ impl<'p> Function<'_, 'p> {
                 });
             }
         }
-        let (storage, len) = sequence.unwrap();
         let callback = callback.unwrap();
         self.relinquish(owner);
         let source = &args.iter().find(|arg| arg.parameter == 0).unwrap().value;
         let visitor = &args.iter().find(|arg| arg.parameter == 1).unwrap().value;
-        let item = match &source.ty {
-            Type::Deque(elem) => elem,
-            ty => ty.element().unwrap(),
-        };
         let ret = if let Some(id) = visit {
             &self.module.program.functions[id.0].return_ty
         } else {
@@ -332,29 +333,8 @@ impl<'p> Function<'_, 'p> {
         let Type::Enum(control, _) = ret else {
             unreachable!()
         };
-        let ir = self.ty(item);
         let control_ir = self.ty(ret);
-        let param = CheckedParam {
-            local: LocalId(0),
-            name: String::new(),
-            intent,
-            regions: Vec::new(),
-            writeback_from: Vec::new(),
-            ty: item.clone(),
-            span: source.span,
-        };
-        let drop_suffix = intent == ParamIntent::Take && self.module.drop_id(item).is_some();
-        let slot_at = |this: &mut Self, index: &Value| match &storage {
-            TraversalStorage::Linear(base) => this.element_ptr(base, &ir, index),
-            TraversalStorage::Ring(ring) => this.deque_slot(ring, &ir, index),
-        };
-        self.counted_until(&len, |this, index, end| {
-            let address = slot_at(this, &index);
-            let value = if indirect(&param) {
-                address
-            } else {
-                this.load(&address, &ir)
-            };
+        let stopped = |this: &mut Self, value: Value| {
             let result = if let Some(id) = visit {
                 let mut operands = this.closure_operands(&callback, &visitor.ty, id);
                 operands.push(value);
@@ -362,34 +342,86 @@ impl<'p> Function<'_, 'p> {
             } else {
                 this.emit_call(&callback.name, "!llvm.ptr, ", &[value], &control_ir)
             };
-            let stopped = this.tag_is(&result, VariantId::Enum(*control, 1));
-            let advance = this.label();
-            if drop_suffix {
-                let cleanup = this.label();
-                this.conditional(&stopped, cleanup, advance);
-                this.begin(cleanup);
-                let one = this.int("i64", 1);
-                let next = this.op("add", &index, &one);
-                let remaining = this.op("sub", &len, &next);
-                let last = this.op("sub", &len, &one);
-                this.counted(&remaining, |this, offset| {
-                    let reverse = this.op("sub", &last, &offset);
-                    let slot = slot_at(this, &reverse);
-                    this.drop_ptr(&slot, item);
-                });
-                this.jump(end);
-            } else {
-                this.conditional(&stopped, end, advance);
+            this.tag_is(&result, VariantId::Enum(*control, 1))
+        };
+        match sequence.unwrap() {
+            TraversalSource::Range(range) => {
+                let first = self.extract(&range, 0, "i64");
+                let cursor = self.spill(&first);
+                let start = self.label();
+                let advance = self.label();
+                let end = self.label();
+                self.jump(start);
+                self.begin(start);
+                let index = self.range_item(&range, &cursor, end);
+                let done = stopped(self, index);
+                self.conditional(&done, end, advance);
+                self.begin(advance);
+                self.advance_range(&range, &cursor, source.span, start, end);
+                self.begin(end);
             }
-            this.begin(advance);
-        });
-        if let Some(list) = owned_list {
-            self.free_list(&list, item);
-        }
-        if intent == ParamIntent::Take
-            && let TraversalStorage::Ring(ring) = storage
-        {
-            self.free_deque(&ring, item);
+            TraversalSource::Stored(storage) => {
+                let len = match &storage {
+                    TraversalStorage::Linear { len, .. } => len,
+                    TraversalStorage::Ring(ring) => &ring.len,
+                };
+                let item = match &source.ty {
+                    Type::Deque(elem) => elem,
+                    ty => ty.element().unwrap(),
+                };
+                let ir = self.ty(item);
+                let param = CheckedParam {
+                    local: LocalId(0),
+                    name: String::new(),
+                    intent,
+                    regions: Vec::new(),
+                    writeback_from: Vec::new(),
+                    ty: item.clone(),
+                    span: source.span,
+                };
+                let drop_suffix =
+                    intent == ParamIntent::Take && self.module.drop_id(item).is_some();
+                let slot_at = |this: &mut Self, index: &Value| match &storage {
+                    TraversalStorage::Linear { base, .. } => this.element_ptr(base, &ir, index),
+                    TraversalStorage::Ring(ring) => this.deque_slot(ring, &ir, index),
+                };
+                self.counted_until(len, |this, index, end| {
+                    let address = slot_at(this, &index);
+                    let value = if indirect(&param) {
+                        address
+                    } else {
+                        this.load(&address, &ir)
+                    };
+                    let stopped = stopped(this, value);
+                    let advance = this.label();
+                    if drop_suffix {
+                        let cleanup = this.label();
+                        this.conditional(&stopped, cleanup, advance);
+                        this.begin(cleanup);
+                        let one = this.int("i64", 1);
+                        let next = this.op("add", &index, &one);
+                        let remaining = this.op("sub", len, &next);
+                        let last = this.op("sub", len, &one);
+                        this.counted(&remaining, |this, offset| {
+                            let reverse = this.op("sub", &last, &offset);
+                            let slot = slot_at(this, &reverse);
+                            this.drop_ptr(&slot, item);
+                        });
+                        this.jump(end);
+                    } else {
+                        this.conditional(&stopped, end, advance);
+                    }
+                    this.begin(advance);
+                });
+                if let Some(list) = owned_list {
+                    self.free_list(&list, item);
+                }
+                if intent == ParamIntent::Take
+                    && let TraversalStorage::Ring(ring) = storage
+                {
+                    self.free_deque(&ring, item);
+                }
+            }
         }
         let unit = self.unit();
         Some(if matches!(ty, Type::Result { .. }) {

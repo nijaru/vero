@@ -659,7 +659,13 @@ impl Body<'_, '_> {
         for (arg, index) in args.iter().zip(indices) {
             let p = &f.params[index];
             if matches!(p.ty, Type::Callable(_)) {
-                checked.push(self.trait_argument(p, &arg.value, &fixed, &mut solved)?);
+                checked.push(self.trait_argument(
+                    p,
+                    &arg.value,
+                    &fixed,
+                    &mut solved,
+                    &f.generics,
+                )?);
                 continue;
             }
             let mut hint = self.argument_hint(p, &solved, arg.value.span)?;
@@ -914,16 +920,93 @@ impl Body<'_, '_> {
         }
     }
 
+    // Use only the evidence already available at this argument. Match each
+    // witness independently: a partial or failed match must not bind a slot.
+    fn infer_traversal_bounds(&self, generics: &GenericParams, solved: &mut [Option<Type>]) {
+        let b = self.program().builtins;
+        let mut hints = None;
+        let mut infer = |source: &Type, bounds: &[TraitRef]| {
+            for bound in bounds {
+                if ![
+                    b.each_trait,
+                    b.each_mut_trait,
+                    b.each_take_trait,
+                    b.each_stream_trait,
+                ]
+                .contains(&bound.trait_id)
+                    || bound
+                        .args
+                        .iter()
+                        .all(|arg| partial_subst(arg, solved).is_some())
+                {
+                    continue;
+                }
+                let mut candidates = self
+                    .traversal_witnesses(source, bound.trait_id)
+                    .into_iter()
+                    .filter_map(|witness| {
+                        let mut candidate = solved.to_vec();
+                        bound
+                            .args
+                            .iter()
+                            .zip(&witness.args)
+                            .all(|(template, actual)| {
+                                unify_pattern(template, actual, &mut candidate)
+                            })
+                            .then_some(candidate)
+                    });
+                if let Some(candidate) = candidates.next()
+                    && candidates.next().is_none()
+                {
+                    let slots = hints.get_or_insert_with(|| solved.to_vec());
+                    for (slot, ty) in slots.iter_mut().zip(candidate) {
+                        if let Some(ty) = ty {
+                            if slot.as_ref().is_some_and(|known| *known != ty) {
+                                return false;
+                            }
+                            *slot = Some(ty);
+                        }
+                    }
+                }
+            }
+            true
+        };
+        // Trait method slots follow Self and the enclosing trait parameters.
+        let offset = solved.len() - generics.params.len();
+        for (param, source) in generics.params.iter().zip(&solved[offset..]) {
+            if let Some(source) = source
+                && !infer(source, &param.bounds)
+            {
+                return;
+            }
+        }
+        for (ty, bounds) in &generics.predicates {
+            if let Some(source) =
+                partial_subst_and_norm(self.program(), &self.env.generics, ty, solved)
+                && !infer(&source, bounds)
+            {
+                return;
+            }
+        }
+        if let Some(mut slots) = hints {
+            solved.swap_with_slice(&mut slots);
+        }
+    }
+
     pub(super) fn trait_argument(
         &mut self,
         param: &CheckedParam,
         source: &ast::Expr,
         fixed: &[Option<Type>],
         solved: &mut [Option<Type>],
+        generics: &GenericParams,
     ) -> Result<CheckedArgument> {
         // Check the callback once with the known parts of its signature.
         // Its own parameter and result types can constrain the remaining
         // arguments. The substituted contract is verified at the call.
+        if matches!(param.ty, Type::Callable(_)) && solved.iter().any(Option::is_none) {
+            self.infer_traversal_bounds(generics, solved);
+        }
         let hint = self.argument_hint(param, solved, source.span)?;
         let (mut inner, intent) = argument_intent(source);
         while let E::Group(expr) = &inner.kind {

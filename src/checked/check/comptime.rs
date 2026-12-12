@@ -109,7 +109,7 @@ impl Body<'_, '_> {
     ) -> Result<(Type, CheckedExprKind)> {
         let E::Range {
             inclusive: false,
-            start: Some(start),
+            start,
             end: Some(end),
         } = &ungroup(range).kind
         else {
@@ -118,8 +118,12 @@ impl Body<'_, '_> {
                 "comptime for requires a range of the form 0..N",
             ));
         };
-        let start = self.expr(start, Some(&Type::Int))?;
-        if !matches!(start.kind, C::Literal(Constant::Integer(0))) {
+        if let Some(start) = start
+            && !matches!(
+                self.expr(start, Some(&Type::Int))?.kind,
+                C::Literal(Constant::Integer(0))
+            )
+        {
             return Err(invalid(start.span, "comptime for must start at zero"));
         }
         let end = self.integer_operand(end)?;

@@ -58,6 +58,31 @@ fn main() {
 }
 ```
 
+A known source type can also supply a callback's parameter type through
+a [scoped iteration](#scoped-iteration) bound. For example:
+
+```vero
+import std.collections.Each
+
+fn count[T](xs: some Each[T], p: (T) -> bool) -> int {
+    var total = 0
+    for x in xs { if p(x) { total += 1 } }
+    total
+}
+
+fn main() {
+    assert(count(1..5, |x| x > 2) == 2)
+}
+```
+
+Before checking the callback, match the bound's item and error types
+against the source's published implementations or declared bounds.
+Only a unique match compatible with the known arguments supplies new
+types. Deductions from different sources must agree. If a source offers
+both `Each[int]` and `Each[bool]`, write `|x: int| ...` or specify the
+type argument. The checker never chooses between them by trying the
+callback body.
+
 The typed pack `...T` lets `print` and `print_to` accept zero or more
 heterogeneous values. A trailing generic binder `...T: Display`
 introduces the pack and `values: ...T` names its read-only parameters.
@@ -282,7 +307,8 @@ use `T: Copy`.
 Each arm satisfies the surrounding access and result contract. Only the
 selected arm executes or contributes code.
 
-`comptime for i in 0..N` checks the body once with `0 <= i < N` and an
+`comptime for i in 0..N` (equivalently, `comptime for i in ..N`) checks
+the body once with `0 <= i < N` and an
 inductive invariant on loop-carried ownership, initialization, and loans.
 The invariant holds at entry and on every back edge, including `continue`.
 The continuation accounts for every exit, including zero iterations.

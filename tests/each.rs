@@ -531,6 +531,90 @@ fn reject(producer: &str, main: &str, message: &str) -> serde_json::Value {
 }
 
 #[test]
+fn ranges_and_callback_inference_survive_generic_extraction() {
+    let producer = format!(
+        "{PRODUCER}\nimport std.collections.Each\n{}",
+        r#"pub fn count[T](xs: some Each[T], p: (T) -> bool) -> int {
+    var total = 0
+    for n in xs { if p(n) { total += 1 } }
+    total
+}
+"#
+    );
+    let dir = project(
+        &producer,
+        r#"import std.collections.{Control, Each}
+import .source.count
+struct Both {}
+impl Each[int] for Both {
+    fn each(self, visit) { if let .Stop = visit(1) { return } }
+}
+impl Each[bool] for Both {
+    fn each(self, visit) { if let .Stop = visit(true) { return } }
+}
+fn try_count[T, E: Storable](xs: some Each[T, E], p: (T) -> bool) -> int ! E {
+    var total = 0
+    (for n in xs { if p(n) { total += 1 } })?
+    total
+}
+fn stop(n: int) -> Control {
+    assert(n == 9223372036854775807)
+    .Stop
+}
+const fn sum(end: int) -> int {
+    var total = 0
+    for i in ..end { total += i }
+    total
+}
+const SIX = sum(4)
+fn fail_at(xs: some Each[int], mut visits: int) -> void ! int {
+    for n in xs {
+        defer { visits += 1 }
+        if n == 2 { fail n }
+    }
+}
+fn main() {
+    assert(count(Both {}, |n: bool| n) == 1)
+    var total = 0
+    comptime for i in ..4 { total += i }
+    assert(total == SIX)
+    for n in ..=3 { total -= n }
+    assert(total == 0)
+    let values = [1, 2, 3]
+    assert(count(p: |n| n > 1, xs: values) == 2)
+    let Ok(2) = try_count(1..5, |n| n > 2) else { assert(false); return }
+    (9223372036854775807..).each(stop)
+    var visits = 0
+    let Err(2) = fail_at(0.., mut visits) else { assert(false); return }
+    assert(visits == 3)
+    assert(count(..4, |n| n < 2) == 2)
+    assert(count(4..1, |n| true) == 0)
+    assert(count(1..=4, |n| true) == 4)
+    assert(count(9223372036854775806..=9223372036854775807, |n| true) == 2)
+    var seen = 0
+    let found = (5..).find_map(|n| -> int? {
+        seen += 1
+        if n == 7 { return Some(n) }
+        None
+    })
+    assert(seen == 3 and (found ?? 0) == 7)
+}"#,
+    );
+    success(vero(dir.path(), &["run", "--no-cache"]));
+    let source = dir.path().join("app/main.vro");
+    let ambiguous = fs::read_to_string(&source)
+        .unwrap()
+        .replace("|n: bool| n", "|n| n == n");
+    fs::write(source, ambiguous).unwrap();
+    let out = vero(dir.path(), &["check", "--no-cache"]);
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("cannot infer the type of closure parameter 'n'")
+    );
+}
+
+#[test]
 fn rejects_escape_overlap_discard_and_moves() {
     for (main, message) in [
         (
@@ -572,6 +656,14 @@ fn rejects_escape_overlap_discard_and_moves() {
         (
             "struct Item { n: int }; fn bad() { let a = [Item { n: 1 }]; for item in take a { break }; assert(a[0].n == 1) }",
             "moved",
+        ),
+        (
+            "fn bad() { for mut i in 0..3 {} }",
+            "missing EachMut traversal witness",
+        ),
+        (
+            "fn bad() { let xs = 1..3; for i in take xs {} }",
+            "missing EachTake traversal witness",
         ),
         (
             "fn bad(xs: Span[int]) { for x in take xs {} }",

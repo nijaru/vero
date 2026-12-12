@@ -693,7 +693,13 @@ impl Body<'_, '_> {
         checked.extend(receiver);
         let (indices, _) = self.map_arguments(&method.params, offset, args, solved)?;
         for (arg, index) in args.iter().zip(indices) {
-            checked.push(self.trait_argument(&method.params[index], &arg.value, &fixed, solved)?);
+            checked.push(self.trait_argument(
+                &method.params[index],
+                &arg.value,
+                &fixed,
+                solved,
+                &method.generics,
+            )?);
         }
         Ok(checked)
     }

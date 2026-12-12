@@ -52,13 +52,18 @@ are unspecified. `to_bits` and `from_bits` preserve exact bits.
 reassociation, and numerical relaxation require an explicit policy.
 See [operational ceilings](08-concurrency-and-compute.md#operational-ceilings).
 
+### Ranges
+
 Ranges `a..b`, `a..=b`, and `a..` exclude the upper endpoint, include
-it, or leave it open, respectively. In range construction, `Index[N]`
+it, or leave it open, respectively. An omitted start is zero: `..b`,
+`..=b`, and `..` mean `0..b`, `0..=b`, and `0..`. This applies to
+range values, loops, and slices. In range construction, `Index[N]`
 endpoints widen to `int`; the other endpoint must be `int`, widen from
 `Index`, or infer as `int` from a literal. Bounded integer ranges ascend,
 are empty when inverted, and stop after their last element without
-overflow. Iterating an open range uses checked successors. Slicing with
-an open endpoint uses the source length.
+overflow. An open range checks each successor for overflow, but never
+computes a successor after traversal stops. Slicing with an open upper
+endpoint uses the source length.
 
 ## Portable SIMD
 

@@ -383,18 +383,7 @@ impl<'p> Function<'_, 'p> {
                 let range = saved
                     .as_ref()
                     .map_or_else(|| range.clone(), |ptr| self.load(ptr, RANGE));
-                let bound = self.extract(&range, 1, "i64");
-                let inclusive = self.extract(&range, 2, "i1");
-                let open = self.extract(&range, 3, "i1");
-                let index = self.load(cursor, "i64");
-                let before = self.icmp("slt", &index, &bound);
-                let at = self.icmp("eq", &index, &bound);
-                let last = self.op("and", &inclusive, &at);
-                let bounded = self.op("or", &before, &last);
-                let valid = self.op("or", &open, &bounded);
-                let bind = self.label();
-                self.conditional(&valid, bind, end);
-                self.begin(bind);
+                let index = self.range_item(&range, cursor, end);
                 self.pattern(pattern, &index, None, enter, end);
             }
             CheckedLoopHead::ComptimeFor(..) | CheckedLoopHead::Expanded(_) => {
@@ -408,24 +397,53 @@ impl<'p> Function<'_, 'p> {
             && self.begin(advance)
         {
             let range = saved.map_or(range, |ptr| self.load(&ptr, RANGE));
-            let bound = self.extract(&range, 1, "i64");
-            let inclusive = self.extract(&range, 2, "i1");
-            let open = self.extract(&range, 3, "i1");
-            let index = self.load(&cursor, "i64");
-            let at = self.icmp("eq", &index, &bound);
-            let last = self.op("and", &inclusive, &at);
-            let closed = self.invert(&open);
-            let done = self.op("and", &last, &closed);
-            let increment = self.label();
-            self.conditional(&done, end, increment);
-            self.begin(increment);
-            let one = self.int("i64", 1);
-            let next = self.binary(BinaryOp::Add, &Type::Int, &index, &one, span);
-            self.store(&cursor, &next);
-            self.jump(start);
+            self.advance_range(&range, &cursor, span, start, end);
         }
         self.frame.loops.remove(&id);
         self.begin(end).then(|| self.load(&result, ir))
+    }
+
+    // Direct loops and Each visitors must agree even when the range has no
+    // representable length. Only continuing past an item needs a successor.
+    pub(super) fn range_item(&mut self, range: &Value, cursor: &Value, end: usize) -> Value {
+        let bound = self.extract(range, 1, "i64");
+        let inclusive = self.extract(range, 2, "i1");
+        let open = self.extract(range, 3, "i1");
+        let index = self.load(cursor, "i64");
+        let before = self.icmp("slt", &index, &bound);
+        let at = self.icmp("eq", &index, &bound);
+        let last = self.op("and", &inclusive, &at);
+        let bounded = self.op("or", &before, &last);
+        let valid = self.op("or", &open, &bounded);
+        let bind = self.label();
+        self.conditional(&valid, bind, end);
+        self.begin(bind);
+        index
+    }
+
+    pub(super) fn advance_range(
+        &mut self,
+        range: &Value,
+        cursor: &Value,
+        span: Span,
+        start: usize,
+        end: usize,
+    ) {
+        let bound = self.extract(range, 1, "i64");
+        let inclusive = self.extract(range, 2, "i1");
+        let open = self.extract(range, 3, "i1");
+        let index = self.load(cursor, "i64");
+        let at = self.icmp("eq", &index, &bound);
+        let last = self.op("and", &inclusive, &at);
+        let closed = self.invert(&open);
+        let done = self.op("and", &last, &closed);
+        let increment = self.label();
+        self.conditional(&done, end, increment);
+        self.begin(increment);
+        let one = self.int("i64", 1);
+        let next = self.binary(BinaryOp::Add, &Type::Int, &index, &one, span);
+        self.store(cursor, &next);
+        self.jump(start);
     }
 
     pub(super) fn full_expression<T>(
