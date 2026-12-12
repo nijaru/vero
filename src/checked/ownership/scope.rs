@@ -99,7 +99,7 @@ impl Builder<'_> {
                     Transfer {
                         slot: Slot::Expr(value.id),
                         component: source.component.clone(),
-                        mode: Self::mode_for_source(source),
+                        mode: source.mode.clone(),
                         place: self.places.get(&value.id).cloned(),
                         window: Some((None, None)),
                         coerced: false,

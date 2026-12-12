@@ -322,6 +322,158 @@ fn main() {
 }
 
 #[test]
+fn scoped_exits_keep_the_result_region_not_the_visit_counter() {
+    let record = r#"
+pub struct Record {
+    row: Text,
+    count: int,
+    region data { row }
+    region stats { count }
+}
+impl Record {
+    pub fn new() -> Record { Record { row: Text.from(" result "), count: 0 } }
+    pub fn text(read(data) self) -> Str from self { self.row.str() }
+    pub fn hits(read(stats) self) -> int { self.count }
+    pub fn charge(mut(stats) self) { self.count += 1 }
+    pub fn replace(mut(data) self) { self.row = Text.from("changed") }
+    pub fn find(read(data) self, keys: Str) -> Str? from self {
+        for key in keys.lines() {
+            if key == "yes" { return Some(self.text().trim()) }
+        }
+        None
+    }
+}
+"#;
+    let main = r#"
+fn main() {
+    var r = Record.new()
+    let keys = "no\nyes"
+    let saved: Str? = 'found: loop {
+        for key in keys.lines() {
+            defer { r.charge() }
+            if key == "yes" { break 'found Some(r.text().trim()) }
+        }
+        break None
+    }
+    r.charge()
+    assert((saved ?? "") == "result")
+    assert(r.hits() == 3)
+    let again = r.find(keys)
+    r.charge()
+    assert((again ?? "") == "result")
+    r.replace()
+}
+"#;
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'regional'\nentry = 'src'\n",
+    );
+    write(root, "src/rows/lib.vro", record);
+    for caller in [
+        main.to_owned(),
+        main.replace("defer { r.charge() }", "assert(r.hits() == 0)")
+            .replace("hits() == 3", "hits() == 1"),
+    ] {
+        write(
+            root,
+            "src/main.vro",
+            &format!("import .rows.Record\n{caller}"),
+        );
+        success(vero(root, &["run", "--no-cache"]));
+        reject(
+            &format!(
+                "{record}{}",
+                caller.replacen("    r.charge()\n", "    r.replace()\n", 1)
+            ),
+            "V1004",
+            "live loan on region data",
+        );
+    }
+    reject(
+        &format!(
+            "{record}{}",
+            main.replace("defer { r.charge() }", "defer { r.replace() }")
+        ),
+        "V1005",
+        "survives changes to this capture",
+    );
+}
+
+#[test]
+fn regional_capture_also_protects_direct_reads_outside_named_regions() {
+    reject(
+        r#"
+struct Row {
+    text: Text,
+    count: int,
+    region stats { count }
+}
+impl Row {
+    fn hits(read(stats) self) -> int { self.count }
+}
+fn main() {
+    var r = Row { text: Text.from("saved"), count: 0 }
+    let saved: Str? = 'found: loop {
+        for key in "yes".lines() {
+            if r.hits() == 0 { break 'found Some(r.text.str()) }
+        }
+        break None
+    }
+    r.text = Text.from("changed")
+    assert((saved ?? "") == "saved")
+}"#,
+        "V1004",
+        "conflicts with a live loan",
+    );
+}
+
+#[test]
+fn regional_result_selectors_retain_the_stored_view_after_last_receiver_use() {
+    let record = r#"
+view struct Record {
+    row: Str,
+    count: int,
+    region data { row }
+    region stats { count }
+}
+impl Record {
+    fn text(read(data) self) -> Str from value self.row { self.row }
+    fn hits(read(stats) self) -> int { self.count }
+}
+"#;
+    for lookup in [
+        "Some(r.text().trim())",
+        r#"'found: loop {
+            for key in "yes".lines() { break 'found Some(r.text().trim()) }
+            break None
+        }"#,
+        r#"'found: loop {
+            for key in "yes".lines() {
+                if r.hits() == 0 { break 'found Some(r.row.trim()) }
+            }
+            break None
+        }"#,
+    ] {
+        // Do not touch r after the lookup: its liveness would hide a missing
+        // dependency on the returned value.
+        let source = format!(
+            r#"{record}
+fn main() {{
+    var storage = Text.from(" result ")
+    let r = Record {{ row: storage.str(), count: 0 }}
+    let saved: Str? = {lookup}
+    storage = Text.from("changed")
+    assert((saved ?? "") == "result")
+}}"#
+        );
+        reject(&source, "V1004", "conflicts with a live loan");
+    }
+}
+
+#[test]
 fn regional_writeback_preserves_receiver_view_dependencies() {
     let source = r#"
 view struct Windows {

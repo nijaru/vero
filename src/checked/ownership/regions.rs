@@ -178,7 +178,11 @@ pub(super) fn access_set(out: Slot, base: Access, requested: &[CaptureAccess]) -
             access
         })
         .collect();
-    Event::AccessSet { out, accesses }
+    Event::AccessSet {
+        out,
+        base_len: base.place.path.len(),
+        accesses,
+    }
 }
 
 impl Analyzer<'_> {
@@ -188,6 +192,7 @@ impl Analyzer<'_> {
         state: &mut State,
         validate: bool,
         out: Slot,
+        base_len: usize,
         accesses: &[Access],
     ) -> Result<()> {
         // An argument or capture can hold several loans in one pointer. All
@@ -208,7 +213,25 @@ impl Analyzer<'_> {
                     whole_receiver: false,
                 },
             )?;
-            combined.extend(state.values.remove(&out).unwrap());
+            // The environment stores the receiver address, not a tuple of
+            // flattened results. Restore each subplace's path relative to
+            // that address so result selectors can find the stored views.
+            let relative = &access.place.path[base_len..];
+            let prefix = match relative.split_last() {
+                Some((Part::Region(_), fields)) => fields,
+                _ => relative,
+            };
+            combined.extend(
+                state
+                    .values
+                    .remove(&out)
+                    .unwrap()
+                    .into_iter()
+                    .map(|mut dep| {
+                        dep.component.splice(..0, prefix.iter().copied());
+                        dep
+                    }),
+            );
         }
         state.values.insert(out, combined);
         Ok(())
@@ -368,7 +391,12 @@ pub(super) fn projected_access(
         .iter()
         .flat_map(|&field| {
             *path.last_mut().unwrap() = Part::Field(field);
-            projected(prior, &path)
+            // A region grants access to its fields without changing the
+            // receiver-relative component named by `from value self.field`.
+            projected(prior, &path).into_iter().map(move |mut dep| {
+                dep.component.insert(0, Part::Field(field));
+                dep
+            })
         })
         .collect()
 }

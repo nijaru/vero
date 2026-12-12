@@ -805,7 +805,7 @@ pub struct Capture {
     pub accesses: Vec<CaptureAccess>,
     /// Sources by result component for a visitor's synthetic exit slot.
     /// Parameter indices refer to the visitor's captures, never the item.
-    pub(crate) exit_sources: Vec<DependencySource>,
+    pub(crate) exit_sources: Vec<ownership::VisitSource>,
 }
 
 #[derive(Clone, Debug, Serialize)]

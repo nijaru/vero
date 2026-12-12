@@ -14,12 +14,27 @@ impl Analyzer<'_> {
     // forward the capture's incoming dependencies or static values. Never
     // use that proof for a fresh borrow of the changing place itself.
     fn stable_visit_source(&self, source: usize, dep: &Dependency) -> bool {
-        if !self.captures.exit_inputs.contains(&source) {
+        let Some(accesses) = self.captures.exit_inputs.get(&source) else {
             return false;
-        }
+        };
         let param = &self.params[source];
         match param.intent {
             ParamIntent::Read => true,
+            ParamIntent::Mut if !accesses.is_empty() => {
+                // One pointer can hold a read of the result region and
+                // writes elsewhere. No visit may write the borrowed region.
+                let Some(region) = borrowed_region(dep, param) else {
+                    return false;
+                };
+                let path = [Part::Region(region)];
+                accesses
+                    .iter()
+                    .any(|a| a.path == path && a.acquisition == Acquisition::Read)
+                    && !accesses.iter().any(|a| {
+                        a.acquisition == Acquisition::Mut
+                            && paths_overlap(self.program, &path, &a.path)
+                    })
+            }
             ParamIntent::Mut => {
                 dep.via.as_ref().is_some_and(|path| {
                     carrier_paths(self.program, self.generics, &param.ty).contains(path)
@@ -393,8 +408,12 @@ impl Analyzer<'_> {
                 state.values.insert(Slot::Local(*local), values);
                 state.moved.retain(|place, _| place.root != *local);
             }
-            Event::AccessSet { out, accesses } => {
-                self.apply_access_set(node, state, validate, *out, accesses)?;
+            Event::AccessSet {
+                out,
+                base_len,
+                accesses,
+            } => {
+                self.apply_access_set(node, state, validate, *out, *base_len, accesses)?;
             }
             Event::Access {
                 out,
@@ -1903,6 +1922,26 @@ impl Analyzer<'_> {
                 }
                 values
             }
+            TransferMode::Region(region) => {
+                let mut values = projected(slot_deps, &[]);
+                // Only discard disjoint direct loans on this capture. Keep
+                // inherited backing, aliases and any whole-place loan intact.
+                if let Some(place) = &transfer.place {
+                    values.retain(|dep| {
+                        let Some(loan) = &dep.loan else { return true };
+                        if !loan.parents.is_empty() || loan.backing.root != place.root {
+                            return true;
+                        }
+                        loan.backing
+                            .path
+                            .strip_prefix(place.path.as_slice())
+                            .is_none_or(|path| {
+                                paths_overlap(self.program, &[Part::Region(*region)], path)
+                            })
+                    });
+                }
+                values
+            }
             TransferMode::Whole => projected(slot_deps, &[]),
             TransferMode::WholeValue => projected(slot_deps, &[])
                 .into_iter()
@@ -1947,7 +1986,7 @@ impl Analyzer<'_> {
         };
         if matches!(
             transfer.mode,
-            TransferMode::Whole | TransferMode::ArrayStorage
+            TransferMode::Whole | TransferMode::Region(_) | TransferMode::ArrayStorage
         ) {
             for dep in slot_deps
                 .into_iter()

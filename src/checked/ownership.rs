@@ -107,9 +107,30 @@ type Dependencies = BTreeSet<Dependency>;
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum TransferMode {
     ArrayStorage,
+    Region(RegionId),
     Whole,
     WholeValue,
     Selector(Path),
+}
+
+/// One result component and the visitor capture that backs it.
+#[derive(Clone, Debug)]
+pub(crate) struct VisitSource {
+    param: usize,
+    component: Path,
+    mode: TransferMode,
+}
+
+fn borrowed_region(dep: &Dependency, param: &CheckedParam) -> Option<RegionId> {
+    let loan = dep.loan.as_ref()?;
+    match loan.backing.path.as_slice() {
+        [Part::Region(region)]
+            if loan.backing.root == param.local && !loan.exclusive && dep.via.is_none() =>
+        {
+            Some(*region)
+        }
+        _ => None,
+    }
 }
 
 /// One checked source-term transfer at a call/writeback site.
@@ -163,6 +184,7 @@ enum Event {
     },
     AccessSet {
         out: Slot,
+        base_len: usize,
         accesses: Vec<Access>,
     },
     Assign {
@@ -333,7 +355,7 @@ pub(super) use scope::TaskInputs;
 pub(super) struct Effects {
     pub returned: BTreeSet<usize>,
     // Actual sources written to each synthetic traversal exit parameter.
-    pub exits: BTreeMap<LocalId, Vec<DependencySource>>,
+    pub exits: BTreeMap<LocalId, Vec<VisitSource>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -443,17 +465,22 @@ pub(super) fn check(
             {
                 let sources = effects.exits.entry(place.root).or_default();
                 for (source, dep) in param_sources(*value) {
-                    let mut term = match &dep.via {
+                    let param = &params[source];
+                    let mode = match &dep.via {
                         // Earlier visits may have redistributed incoming
                         // dependencies between fields of a mutable capture.
-                        Some(_) if params[source].intent == ParamIntent::Mut => {
-                            DependencySource::inherited(source, Vec::new())
+                        Some(path) if path.is_empty() || param.intent == ParamIntent::Mut => {
+                            TransferMode::WholeValue
                         }
-                        Some(path) => DependencySource::inherited(source, path.clone()),
-                        None => DependencySource::broad(source),
+                        Some(path) => TransferMode::Selector(path.clone()),
+                        None => borrowed_region(dep, param)
+                            .map_or(TransferMode::Whole, TransferMode::Region),
                     };
-                    term.component.clone_from(&dep.component);
-                    sources.push(term);
+                    sources.push(VisitSource {
+                        param: source,
+                        component: dep.component.clone(),
+                        mode,
+                    });
                 }
             }
             _ => {}
@@ -533,8 +560,8 @@ pub(super) struct CaptureBindings {
     pub locals: BTreeMap<CapturePlace, LocalId>,
     /// Remapped visitor parameters, not the outer frame's local IDs.
     pub exit_slots: BTreeSet<LocalId>,
-    /// Whole-place captures, excluding the item and exit slots.
-    pub exit_inputs: BTreeSet<usize>,
+    /// Actual capture footprints, excluding the item and exit slots.
+    pub exit_inputs: BTreeMap<usize, Vec<CaptureAccess>>,
     /// Original pending slot -> stable outer place selected by this exit.
     pub exit_moves: BTreeMap<LocalId, CheckedPlace>,
 }

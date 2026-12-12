@@ -458,8 +458,10 @@ impl Body<'_, '_> {
             });
             if pending.contains(&root) {
                 bindings.exit_slots.insert(local);
-            } else if child.visit.is_some() && accesses.is_empty() {
-                bindings.exit_inputs.insert(params.len() - 1);
+            } else if child.visit.is_some() {
+                bindings
+                    .exit_inputs
+                    .insert(params.len() - 1, accesses.clone());
             }
             sources.push((
                 local,

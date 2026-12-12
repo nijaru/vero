@@ -14,8 +14,10 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   [Scoped loop tests](../tests/each.rs) cover returning slices of read-only
   captures and advancing a shared cursor before returning a field. If an
   earlier visit could have swapped cursor fields, the result keeps both
-  possible sources alive. Fresh borrows of mutable storage and exits through
-  region-specific captures still need a proof that they survive cleanup.
+  possible sources alive. [Regional tests](../tests/regions.rs) check that a
+  saved view keeps its backing alive after the last receiver use and that
+  cleanup can update a disjoint region. Exits that borrow from a region the
+  visitor can also mutate still need a proof that they survive cleanup.
 - **Make traversal predictable on early exit.** A stopped producer must not
   advance again during cleanup. The [traversal tests](../tests/each.rs) cover
   direct calls, range iteration through generic helpers, and inference through
