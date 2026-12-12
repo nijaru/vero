@@ -692,15 +692,12 @@ impl Body<'_, '_> {
         let mut checked = Vec::with_capacity(method.params.len());
         checked.extend(receiver);
         let (indices, _) = self.map_arguments(&method.params, offset, args, solved)?;
+        let mut pending = None;
         for (arg, index) in args.iter().zip(indices) {
-            checked.push(self.trait_argument(
-                &method.params[index],
-                &arg.value,
-                &fixed,
-                solved,
-                &method.generics,
-            )?);
+            self.complete_traversal_bounds(&method.generics, solved, &mut pending);
+            checked.push(self.trait_argument(&method.params[index], &arg.value, &fixed, solved)?);
         }
+        self.complete_traversal_bounds(&method.generics, solved, &mut pending);
         Ok(checked)
     }
 

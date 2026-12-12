@@ -656,16 +656,12 @@ impl Body<'_, '_> {
             return Err(invalid(span, "incorrect number of arguments"));
         }
         let (indices, used) = self.map_arguments(&f.params, offset, args, &mut solved)?;
+        let mut pending = None;
         for (arg, index) in args.iter().zip(indices) {
+            self.complete_traversal_bounds(&f.generics, &mut solved, &mut pending);
             let p = &f.params[index];
             if matches!(p.ty, Type::Callable(_)) {
-                checked.push(self.trait_argument(
-                    p,
-                    &arg.value,
-                    &fixed,
-                    &mut solved,
-                    &f.generics,
-                )?);
+                checked.push(self.trait_argument(p, &arg.value, &fixed, &mut solved)?);
                 continue;
             }
             let mut hint = self.argument_hint(p, &solved, arg.value.span)?;
@@ -724,6 +720,7 @@ impl Body<'_, '_> {
         {
             return Err(invalid(span, "missing required atomic argument"));
         }
+        self.complete_traversal_bounds(&f.generics, &mut solved, &mut pending);
         let mut type_args = Vec::with_capacity(total_generics);
         for (gp, inferred) in f.generics.params.iter().zip(solved) {
             let raw = inferred
@@ -920,6 +917,25 @@ impl Body<'_, '_> {
         }
     }
 
+    // A new source type may expose another bound (Rows: Each[Row],
+    // Row: Each[T]). Slots only fill, so the number of holes both bounds
+    // this loop and tells us when the last argument added no evidence.
+    pub(super) fn complete_traversal_bounds(
+        &self,
+        generics: &GenericParams,
+        solved: &mut [Option<Type>],
+        pending: &mut Option<usize>,
+    ) {
+        loop {
+            let holes = solved.iter().filter(|slot| slot.is_none()).count();
+            if holes == 0 || *pending == Some(holes) {
+                return;
+            }
+            *pending = Some(holes);
+            self.infer_traversal_bounds(generics, solved);
+        }
+    }
+
     // Use only the evidence already available at this argument. Match each
     // witness independently: a partial or failed match must not bind a slot.
     fn infer_traversal_bounds(&self, generics: &GenericParams, solved: &mut [Option<Type>]) {
@@ -999,14 +1015,10 @@ impl Body<'_, '_> {
         source: &ast::Expr,
         fixed: &[Option<Type>],
         solved: &mut [Option<Type>],
-        generics: &GenericParams,
     ) -> Result<CheckedArgument> {
         // Check the callback once with the known parts of its signature.
         // Its own parameter and result types can constrain the remaining
         // arguments. The substituted contract is verified at the call.
-        if matches!(param.ty, Type::Callable(_)) && solved.iter().any(Option::is_none) {
-            self.infer_traversal_bounds(generics, solved);
-        }
         let hint = self.argument_hint(param, solved, source.span)?;
         let (mut inner, intent) = argument_intent(source);
         while let E::Group(expr) = &inner.kind {

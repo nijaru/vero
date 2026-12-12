@@ -615,6 +615,59 @@ fn main() {
 }
 
 #[test]
+fn iteration_bounds_supply_context_without_a_callback() {
+    let producer = [
+        PRODUCER,
+        r#"
+import std.collections.Each
+pub fn cells[T, Row: Each[T]](rows: some Each[Row]) -> int {
+    var total = 0
+    for row in rows { for _ in row { total += 1 } }
+    total
+}
+pub fn first[T: Copy + Storable](xs: some Each[T], fallback: T) -> T {
+    for x in xs { return x }
+    fallback
+}
+"#,
+    ]
+    .concat();
+    let dir = project(
+        &producer,
+        r#"import .source.{cells, first}
+import std.collections.Each
+trait Measure {
+    fn size[T, S: Each[T]](self, xs: S) -> int
+}
+struct Counter {}
+impl Measure for Counter {
+    fn size[T, S: Each[T]](self, xs: S) -> int {
+        var total = 0
+        for _ in xs { total += 1 }
+        total
+    }
+}
+fn via[M: Measure](m: M) -> int {
+    m.size(1..4) + Measure.size(m, "x\ny".lines())
+}
+fn main() {
+    assert(cells([[1, 2], [3, 4]]) == 4)
+    assert(cells("abc\nd".bytes().lines()) == 4)
+    assert(via(Counter {}) == 5)
+    let byte: u8 = 9
+    let x = first([byte], 0)
+    assert(int.from(x) == 9)
+}"#,
+    );
+    success(vero(dir.path(), &["run", "--no-cache"]));
+    reject(
+        &producer,
+        "import .source.first\nfn bad(xs: Span[u8]) { let _ = first(xs, 256) }",
+        "integer value is out of range",
+    );
+}
+
+#[test]
 fn rejects_escape_overlap_discard_and_moves() {
     for (main, message) in [
         (

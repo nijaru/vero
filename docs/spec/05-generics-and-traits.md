@@ -58,8 +58,9 @@ fn main() {
 }
 ```
 
-A known source type can also supply a callback's parameter type through
-a [scoped iteration](#scoped-iteration) bound. For example:
+A known source type can supply item and error types through a
+[scoped iteration](#scoped-iteration) bound. This works with or without
+a callback:
 
 ```vero
 import std.collections.Each
@@ -70,18 +71,30 @@ fn count[T](xs: some Each[T], p: (T) -> bool) -> int {
     total
 }
 
+fn cells[T, Row: Each[T]](rows: some Each[Row]) -> int {
+    var total = 0
+    for row in rows { for _ in row { total += 1 } }
+    total
+}
+
 fn main() {
     assert(count(1..5, |x| x > 2) == 2)
+    assert(cells([[1, 2], [3, 4]]) == 4)
 }
 ```
 
-Before checking the callback, match the bound's item and error types
-against the source's published implementations or declared bounds.
-Only a unique match compatible with the known arguments supplies new
-types. Deductions from different sources must agree. If a source offers
-both `Each[int]` and `Each[bool]`, write `|x: int| ...` or specify the
-type argument. The checker never chooses between them by trying the
-callback body.
+In `cells`, the outer array determines `Row`, then the row determines
+`T`. Before checking each argument and before applying defaults, match
+iteration bounds against the known sources' published implementations
+or declared bounds. A unique compatible match can fill missing types.
+Repeat while new types become known. Deductions from different sources
+must agree.
+
+A later local can supply its type as above. A later expression such as
+a function call is not checked early to provide context. If a source
+offers both `Each[int]` and `Each[bool]`, a caller can select one with
+a type argument or an annotated callback. The checker never chooses
+between them by trying the callback body.
 
 The typed pack `...T` lets `print` and `print_to` accept zero or more
 heterogeneous values. A trailing generic binder `...T: Display`
