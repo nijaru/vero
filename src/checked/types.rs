@@ -2025,6 +2025,25 @@ fn unify_const(
     }
 }
 
+/// Unlike independent impl headers, both payloads use the same enum
+/// binders. Unresolved projections may coincide even with unrelated types;
+/// do not use their spelling as evidence of disjointness.
+pub(super) fn payloads_overlap(a: &Type, b: &Type, params: usize) -> bool {
+    fn abstract_projections(ty: &Type, env: &mut Vec<Option<Type>>) -> Type {
+        if matches!(ty, Type::AssocProj { .. }) {
+            let i = env.len();
+            env.push(None);
+            Type::Param(i)
+        } else {
+            ty.map_children(|t| abstract_projections(t, env))
+        }
+    }
+    let mut env = vec![None; params];
+    let a = abstract_projections(a, &mut env);
+    let b = abstract_projections(b, &mut env);
+    unify_two(&a, &b, &mut env)
+}
+
 /// First-order unification to test whether two generic impl headers can overlap.
 pub fn types_overlap(a: &[Type], a_params: usize, b: &[Type], b_params: usize) -> bool {
     if a.len() != b.len() {
@@ -2061,6 +2080,9 @@ fn variable(ty: &Type) -> Option<usize> {
 fn occurs(var: usize, ty: &Type, env: &[Option<Type>]) -> bool {
     match resolve_var(ty, env) {
         Type::Param(i) => i == var,
+        Type::FnPointer(sig) | Type::Callable(sig) => {
+            sig.params.iter().any(|(_, ty)| occurs(var, ty, env)) || occurs(var, &sig.result, env)
+        }
         ty @ Type::Const(_) => ty.contains_param(var),
         Type::Array { elem, len } | Type::Simd(elem, len) => {
             occurs(var, &elem, env) || occurs(var, &len, env)
@@ -2121,6 +2143,17 @@ fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
             // Nontrivial symbolic arithmetic may overlap. Do not certify such
             // implementations as disjoint without a proof.
             a.literal().is_none() || b.literal().is_none()
+        }
+        (Type::FnPointer(a), Type::FnPointer(b)) | (Type::Callable(a), Type::Callable(b)) => {
+            a.abi == b.abi
+                && a.mode == b.mode
+                && a.owned == b.owned
+                && a.params.len() == b.params.len()
+                && a.params
+                    .iter()
+                    .zip(&b.params)
+                    .all(|((ia, ta), (ib, tb))| ia == ib && unify_two(ta, tb, env))
+                && unify_two(&a.result, &b.result, env)
         }
         (Type::Array { elem: a, len: la }, Type::Array { elem: b, len: lb }) => {
             unify_two(&a, &b, env) && unify_two(&la, &lb, env)

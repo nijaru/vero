@@ -3,15 +3,25 @@ use super::*;
 impl Checker<'_> {
     pub(super) fn validate_from_variants(&self, id: EnumId, source: &[ast::Variant]) -> Result<()> {
         let item = &self.checked.enums[id.0];
-        let mut seen = BTreeSet::new();
+        let mut seen = Vec::new();
         for (source, variant) in source.iter().zip(&item.variants).filter(|(_, v)| v.from) {
             let VariantPayload::Tuple(types) = &variant.payload else {
                 unreachable!()
             };
             let normalized = types[0].normalize(&self.checked, &item.generics);
-            if !seen.insert(normalized) {
-                return Err(invalid(source.span, "duplicate @from payload type"));
+            for (prior, span) in &seen {
+                if types::payloads_overlap(prior, &normalized, item.generics.params.len()) {
+                    let message = if prior == &normalized {
+                        "duplicate @from payload type"
+                    } else {
+                        "overlapping @from payload types; wrap one case explicitly"
+                    };
+                    let mut error = invalid(source.span, message);
+                    error.related.push((*span, "first @from case here".into()));
+                    return Err(error);
+                }
             }
+            seen.push((normalized, source.span));
         }
         Ok(())
     }

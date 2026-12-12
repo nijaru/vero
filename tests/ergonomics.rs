@@ -142,6 +142,13 @@ test "fallible header can use from" -> ! AppError[Detail] {
     );
     success(vero(root, &["test", "main.vro"]));
 
+    // Shared binders cannot be solved independently for the two cases.
+    source(
+        root,
+        "enum Disjoint[T] { @from A((T, int)), @from B((bool, T)) }\nfn main() {}",
+    );
+    success(vero(root, &["check", "main.vro"]));
+
     for (program, reason) in [
         ("enum Bad { @from Unit }", "single-payload tuple variant"),
         (
@@ -157,8 +164,20 @@ test "fallible header can use from" -> ! AppError[Detail] {
             "duplicate @from payload type",
         ),
         (
-            "enum E[T, U] { @from A(T), @from B(U) }\nfn f() -> int ! int { fail 1 }\nfn g() -> int ! E[int, int] { f()? }",
-            "compatible Result",
+            "enum E[T, U] { @from A(T), @from B(U) }",
+            "overlapping @from payload types",
+        ),
+        (
+            "enum E[T] { @from Dynamic(T), @from Fixed(int) }",
+            "overlapping @from payload types",
+        ),
+        (
+            "enum E[T] { @from A((T, int)), @from B((bool, int)) }",
+            "overlapping @from payload types",
+        ),
+        (
+            "trait Source { type Error }\nenum E[T: Source] { @from A(T.Error), @from B(int) }",
+            "overlapping @from payload types",
         ),
         (
             "fn f() -> int ! int { fail 1 }\nfn g[E]() -> int ! E { f()? }",
