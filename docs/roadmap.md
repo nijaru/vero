@@ -20,6 +20,8 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   and callbacks to test how much type information a caller has to repeat.
   [Callback tests](../tests/closures.rs) and [range tests](../tests/each.rs)
   cover inlining a typed literal or range after an unannotated closure.
+  [Array and branch tests](../tests/ergonomics.rs) check that inferring
+  an earlier value from a later one preserves scope and evaluation order.
   Diagnostics should identify the conflicting argument, missing case or
   backing source and point to the declaration that matters.
 - **Verify each execution target separately.** Priorities include cancellation

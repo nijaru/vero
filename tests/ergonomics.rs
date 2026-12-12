@@ -158,6 +158,52 @@ fn branch_context_flows_back_without_reordering_effects() {
 }
 
 #[test]
+fn array_context_preserves_element_order_scope_and_ownership() {
+    let dir = fixture();
+    let root = dir.path();
+    let program = r#"struct Item { id: int }
+impl Drop for Item { fn drop(mut self) { print(self.id) } }
+fn main() {
+    let empty = [None, Some(7)]
+    let full = [Some(7), None]
+    assert(empty[0] == full[1] and empty[1] == full[0])
+    var trace = 0
+    let byte: u8 = 7
+    let row = [
+        ({ trace = trace * 10 + 1; let byte = true; assert(byte); None }),
+        { trace = trace * 10 + 2; Some(0) },
+        { trace = trace * 10 + 3; Some(byte) },
+        { trace = trace * 10 + 4; None },
+    ]
+    assert(trace == 1234)
+    assert(row[0] == None and row[1] == Some(u8.from(0)))
+    assert(row[2] == Some(byte) and row[3] == None)
+    let deep = [Some(None), Some(Some(byte))]
+    assert(deep[1] == Some(Some(byte)))
+    let typed: Array[int?, 2] = [None, None]
+    assert(typed[0] == None)
+    let item = Item { id: 7 }
+    let owned = [None, Some(take item)]
+    assert(owned.len() == 2)
+}"#;
+    source(root, program);
+    assert_eq!(success(vero(root, &["run", "main.vro"])), "7\n");
+    source(
+        root,
+        &program.replace("Some(take item)]", "Some(take item), Some(take item)]"),
+    );
+    failure(vero(root, &["check", "main.vro"]), "use of moved");
+    for (expr, message) in [
+        ("[None, None]", "None requires a contextual"),
+        ("[Some(256), Some(7u8)]", "integer value is out of range"),
+        ("[None, Some(true), Some(7)]", "expected bool, found int"),
+    ] {
+        source(root, &format!("fn main() {{ let row = {expr} }}"));
+        failure(vero(root, &["check", "main.vro"]), message);
+    }
+}
+
+#[test]
 fn inference_and_coverage_errors_identify_the_conflicting_source() {
     let dir = fixture();
     let root = dir.path();

@@ -42,11 +42,21 @@ statically proved bound can eliminate the check.
 
 An array literal `[e0, e1, ...]` of expected type `Array[T, N]`
 checks each element against `T` and requires exactly `N` elements.
-Without an expected type, the elements must determine a common `T`
-and their count determines `N`. Elements are evaluated and acquired
-left to right under ordinary owning rules, copying `Copy` values and
-consuming non-`Copy` owners. A repeat literal `[val; N]` uses a
-nonnegative compile-time count and requires `T: Copy` when `N > 1`.
+Without an expected type, the element count determines `N`. Infer a common
+`T` as for [branch results](04-control-and-errors.md#matching-patterns-and-early-exits):
+an independently typed element can supply context for an earlier unit
+case or unsuffixed number, including through `Some`. Use numeric defaults
+only if no element supplies a type.
+
+For example, `[None, Some(7)]` and `[Some(7), None]` both have type
+`Array[int?, 2]`. In `[Some(0), Some(7u8)]`, the second element makes
+the first payload a `u8`. Neither `[]` nor `[None, None]` determines an
+element type on its own.
+
+Elements are evaluated and acquired left to right under ordinary owning
+rules, copying `Copy` values and consuming non-`Copy` owners. A repeat
+literal `[val; N]` uses a nonnegative compile-time count and requires
+`T: Copy` when `N > 1`.
 It evaluates `val` once, copies it for repetition, and discards the
 acquired value for `N == 0`.
 

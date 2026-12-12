@@ -1,4 +1,4 @@
-//! Local result inference for branches. Only effect-free tails can wait
+//! Local result inference for branches and arrays. Only effect-free tails can wait
 //! for a sibling. Keep their checked statements and lexical bindings.
 use super::*;
 use crate::syntax::lexer::Literal;
@@ -17,7 +17,12 @@ struct JoinContext {
 enum Branch<'a> {
     Checked(CheckedExpr),
     Tail(&'a ast::Expr),
-    Block(&'a ast::Block, CheckedBlock, BTreeMap<String, LocalId>),
+    Block(
+        &'a ast::Block,
+        CheckedBlock,
+        BTreeMap<String, LocalId>,
+        Span,
+    ),
 }
 
 impl Body<'_, '_> {
@@ -71,17 +76,28 @@ impl Body<'_, '_> {
         hint: Option<&Type>,
         context: &mut JoinContext,
     ) -> Result<Branch<'a>> {
+        let mut inner = expr;
+        while let E::Group(group) = &inner.kind {
+            inner = group;
+        }
         if hint.is_none()
-            && let E::Block(source) = &expr.kind
+            && let E::Block(source) = &inner.kind
         {
             let block = self.block_statements(source)?;
             if block.ty != Type::Never
                 && let Some(tail) = source.tail.as_deref()
                 && self.defer_tail(tail, context)?
             {
-                return Ok(Branch::Block(source, block, self.scopes.pop().unwrap()));
+                return Ok(Branch::Block(
+                    source,
+                    block,
+                    self.scopes.pop().unwrap(),
+                    expr.span,
+                ));
             }
-            return Ok(Branch::Checked(self.arm_block(block, source, None)?));
+            return Ok(Branch::Checked(
+                self.arm_block(block, source, None, expr.span)?,
+            ));
         }
         if hint.is_none() && self.defer_tail(expr, context)? {
             return Ok(Branch::Tail(expr));
@@ -101,11 +117,49 @@ impl Body<'_, '_> {
         match value {
             Branch::Checked(body) => Ok(body),
             Branch::Tail(expr) => self.value(expr, hint),
-            Branch::Block(source, block, locals) => {
+            Branch::Block(source, block, locals, span) => {
                 self.scopes.push(locals);
-                self.arm_block(block, source, hint)
+                self.arm_block(block, source, hint, span)
             }
         }
+    }
+
+    pub(super) fn array_elements(
+        &mut self,
+        items: &[ast::Expr],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<(Type, Vec<CheckedExpr>)> {
+        let mut context = JoinContext::default();
+        let mut pending = Vec::new();
+        let mut checked = Vec::with_capacity(items.len());
+        let mut elem = expected.cloned();
+        for item in items {
+            if let Some(ty) = &elem {
+                checked.push(self.value(item, Some(ty))?);
+                continue;
+            }
+            // Check statements now. Only the prefix lacking a type needs
+            // to wait for the first independently typed element.
+            match self.prepare_branch(item, None, &mut context)? {
+                Branch::Checked(value) if value.ty != Type::Never => {
+                    for earlier in pending.drain(..) {
+                        checked.push(self.finish_branch(earlier, &value.ty, &context)?);
+                    }
+                    elem = Some(value.ty.clone());
+                    checked.push(value);
+                }
+                other => pending.push(other),
+            }
+        }
+        for earlier in pending {
+            checked.push(self.finish_branch(earlier, &Type::Never, &context)?);
+        }
+        let elem = elem
+            .or(context.fallback)
+            .or_else(|| checked.first().map(|value| value.ty.clone()))
+            .ok_or_else(|| invalid(span, "empty array requires a contextual element type"))?;
+        Ok((elem, checked))
     }
 
     pub(super) fn if_arms(
@@ -193,9 +247,10 @@ impl Body<'_, '_> {
         block: CheckedBlock,
         source: &ast::Block,
         hint: Option<&Type>,
+        span: Span,
     ) -> Result<CheckedExpr> {
         let block = self.finish_block(block, source, hint, true)?;
-        let value = self.node(source.span, block.ty.clone(), C::Block(block));
+        let value = self.node(span, block.ty.clone(), C::Block(block));
         self.own(value)
     }
 }

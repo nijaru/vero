@@ -228,45 +228,8 @@ impl Body<'_, '_> {
             }
             E::Array(items) => {
                 let length = Type::const_integer(items.len() as i128);
-                let element = self.array_hint(expected, &length, span)?;
-                let elem = match element {
-                    Some(elem) => elem.clone(),
-                    None => {
-                        let hint = items
-                            .iter()
-                            .find(|item| !untyped_number(item))
-                            .or_else(|| items.first())
-                            .ok_or_else(|| {
-                                invalid(span, "empty array requires a contextual element type")
-                            })?;
-                        // Keep the checked inference operand for reuse below.
-                        let probe = self.value(hint, None)?;
-                        let elem = probe.ty.clone();
-                        let mut saved = Some(probe);
-                        let items = items
-                            .iter()
-                            .map(|item| {
-                                if std::ptr::eq(item, hint) {
-                                    Ok(saved.take().unwrap())
-                                } else {
-                                    self.value(item, Some(&elem))
-                                }
-                            })
-                            .collect::<Result<Vec<_>>>()?;
-                        return Ok(self.node(
-                            span,
-                            Type::Array {
-                                elem: Box::new(elem),
-                                len: Box::new(length),
-                            },
-                            C::Array(items),
-                        ));
-                    }
-                };
-                let items = items
-                    .iter()
-                    .map(|item| self.value(item, Some(&elem)))
-                    .collect::<Result<Vec<_>>>()?;
+                let hint = self.array_hint(expected, &length, span)?;
+                let (elem, items) = self.array_elements(items, hint, span)?;
                 (
                     Type::Array {
                         elem: Box::new(elem),
