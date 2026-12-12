@@ -567,6 +567,7 @@ const fn sum(end: int) -> int {
     total
 }
 const SIX = sum(4)
+fn end(mut calls: int) -> int { calls += 1; 4 }
 fn fail_at(xs: some Each[int], mut visits: int) -> void ! int {
     for n in xs {
         defer { visits += 1 }
@@ -582,6 +583,9 @@ fn main() {
     assert(total == 0)
     let values = [1, 2, 3]
     assert(count(p: |n| n > 1, xs: values) == 2)
+    var calls = 0
+    assert(count(p: |n| n > 1, xs: 1..end(mut calls)) == 2)
+    assert(calls == 1)
     let Ok(2) = try_count(1..5, |n| n > 2) else { assert(false); return }
     (9223372036854775807..).each(stop)
     var visits = 0
@@ -602,6 +606,16 @@ fn main() {
     );
     success(vero(dir.path(), &["run", "--no-cache"]));
     let source = dir.path().join("app/main.vro");
+    reject(
+        &producer,
+        r#"import .source.count
+fn end(mut calls: int) -> int { calls += 1; 4 }
+fn main() {
+    var calls = 0
+    let n = count(p: |x| { calls += x; true }, xs: 1..end(mut calls))
+}"#,
+        "V1004",
+    );
     let ambiguous = fs::read_to_string(&source)
         .unwrap()
         .replace("|n: bool| n", "|n| n == n");

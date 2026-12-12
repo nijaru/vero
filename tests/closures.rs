@@ -300,6 +300,12 @@ fn main() {
     let first = apply(|x| int.from(x), byte)
     let last = apply(x: byte, project: |x| int.from(x))
     assert(first == 9 and last == first)
+    assert(apply(|x| int.from(x), 7u8) == 7)
+    assert(apply(|x| int.from(x), -3i16) == -3)
+    assert(apply(|x| x.len(), "example") == 7)
+    assert(apply(|x| x.len(), b"abc") == 3)
+    assert(apply(|x| int.from(x), b'A') == 65)
+    assert(apply(|x| if x { 1 } else { 0 }, true) == 1)
     let named = apply(widen, 7)
     let pointer: fn(u8) -> int = widen
     let stored = apply(pointer, 8)

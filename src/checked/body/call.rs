@@ -864,6 +864,34 @@ impl Body<'_, '_> {
         Ok(())
     }
 
+    // Only use types known without checking an operand or choosing a default.
+    fn known_argument_type(&self, source: &ast::Expr) -> Option<Type> {
+        use crate::syntax::lexer::Literal::*;
+        let (operand, _) = argument_intent(source);
+        let lit = match &operand.kind {
+            E::Name(name) => {
+                return self
+                    .find_local(name)
+                    .map(|id| self.normalize(&self.locals[id.0].ty));
+            }
+            E::Range { .. } => return Some(Type::Range(Box::new(Type::Int))),
+            E::Literal(lit) => lit,
+            E::Unary("-", inner)
+                if let E::Literal(lit @ (Integer { .. } | Float { .. })) = &inner.kind =>
+            {
+                lit
+            }
+            _ => return None,
+        };
+        match lit {
+            Byte(_) => Some(Type::U8),
+            Bool(_) => Some(Type::Bool),
+            Text(_) => Some(Type::Str),
+            Bytes(_) => Some(Type::Span(Box::new(Type::U8))),
+            Integer { suffix, .. } | Float { suffix, .. } => suffix.as_deref().and_then(scalar),
+        }
+    }
+
     pub(super) fn map_arguments(
         &self,
         params: &[CheckedParam],
@@ -872,8 +900,7 @@ impl Body<'_, '_> {
         solved: &mut [Option<Type>],
     ) -> Result<(Vec<usize>, BTreeSet<usize>)> {
         let mut used: BTreeSet<_> = (0..offset).collect();
-        // Resolve labels before checking expressions. A local's declared type
-        // is available even if its use (and acquisition) comes after a closure.
+        // Resolve labels and collect fixed types before checking expressions.
         // Never add these deductions to `fixed`: they cannot request a span.
         let mut indices = Vec::with_capacity(args.len());
         for (position, arg) in args.iter().enumerate() {
@@ -890,11 +917,9 @@ impl Body<'_, '_> {
             let p = &params[index];
             if solved.iter().any(Option::is_none)
                 && !matches!(p.ty, Type::Callable(_))
-                && let E::Name(name) = &argument_intent(&arg.value).0.kind
-                && let Some(id) = self.find_local(name)
+                && let Some(known) = self.known_argument_type(&arg.value)
             {
-                let local = self.normalize(&self.locals[id.0].ty);
-                unify_pattern(&p.ty, &local, solved);
+                unify_pattern(&p.ty, &known, solved);
             }
         }
         Ok((indices, used))

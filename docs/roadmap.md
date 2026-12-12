@@ -18,6 +18,8 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   targets and custom cursor updates outside the traversal protocol need more work.
 - **Keep ordinary programs easy to change.** Use parsers, collection operations
   and callbacks to test how much type information a caller has to repeat.
+  [Callback tests](../tests/closures.rs) and [range tests](../tests/each.rs)
+  cover inlining a typed literal or range after an unannotated closure.
   Diagnostics should identify the conflicting argument, missing case or
   backing source and point to the declaration that matters.
 - **Verify each execution target separately.** Priorities include cancellation

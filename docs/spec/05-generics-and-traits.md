@@ -39,11 +39,16 @@ declaration can omit that argument.
 A callback signature can supply local constraints. In this example,
 `widen` fixes `T` to `u8` and `R` to `int`, so the caller need not
 repeat either type. A closure can supply the same information. Conversely,
-a local passed to a resolved generic function can supply a closure's
-parameter type even when the closure comes first. Match arguments to
-parameters by label or position before using those types. This does not
-acquire the local early or authorize an implicit span conversion to a
-bare type parameter.
+a later argument can supply a closure's parameter type. Match arguments
+to parameters by label or position first. A local, an integer range,
+a suffixed number, or a boolean, byte, text or byte-string literal
+supplies its type without evaluating the argument. An unsuffixed number
+does not supply a default type at this step: in the second call below,
+the closure determines the type of `8`.
+
+These deductions do not authorize an implicit span conversion to a bare
+type parameter. Arguments are still checked and acquired in written order,
+including any expressions in range bounds.
 
 ```vero
 fn apply[T, R: Storable](project: (T) -> R, x: T) -> R { project(x) }
@@ -55,6 +60,7 @@ fn main() {
     let byte: u8 = 9
     let third = apply(|x| int.from(x), byte)
     assert(first + second + third == 24)
+    assert(apply(|x| int.from(x), 9u8) == third)
 }
 ```
 
@@ -79,6 +85,7 @@ fn cells[T, Row: Each[T]](rows: some Each[Row]) -> int {
 
 fn main() {
     assert(count(1..5, |x| x > 2) == 2)
+    assert(count(p: |x| x > 2, xs: 1..5) == 2)
     assert(cells([[1, 2], [3, 4]]) == 4)
 }
 ```
@@ -90,8 +97,9 @@ or declared bounds. A unique compatible match can fill missing types.
 Repeat while new types become known. Deductions from different sources
 must agree.
 
-A later local can supply its type as above. A later expression such as
-a function call is not checked early to provide context. If a source
+In the second `count` call, the range supplies `Range[int]` before the
+checker reaches its bounds. A later function call is not checked early
+to provide context. If a source
 offers both `Each[int]` and `Each[bool]`, a caller can select one with
 a type argument or an annotated callback. The checker never chooses
 between them by trying the callback body.
