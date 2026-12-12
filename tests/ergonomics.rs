@@ -104,6 +104,43 @@ fn main() {
 }
 
 #[test]
+fn branch_context_flows_back_without_reordering_effects() {
+    let dir = fixture();
+    let root = dir.path();
+    source(
+        root,
+        r#"fn main() {
+    var count = 0
+    let skipped = if false { count += 10; None } else { Some(7) }
+    let taken = match skipped {
+        Some(x) if x == 7 => { count += 1; None },
+        Some(x) => Some(x),
+        None => Some(3),
+    }
+    assert(count == 1 and taken == None)
+    let byte: u8 = 7
+    let chosen = if let Some(byte) = Some(true) { assert(byte); 1 } else { byte }
+    assert(chosen == u8.from(1))
+    let numeric = match Some(byte) { None => 0, Some(byte) => byte }
+    assert(numeric == byte)
+    let reversed = if true { Some(7) } else { None }
+    assert(reversed == skipped)
+}"#,
+    );
+    success(vero(root, &["run", "main.vro"]));
+    for expr in [
+        "if true { None } else { None }",
+        "match true { true => None, false => return }",
+    ] {
+        source(root, &format!("fn main() {{ let missing = {expr} }}"));
+        failure(
+            vero(root, &["check", "main.vro"]),
+            "None requires a contextual",
+        );
+    }
+}
+
+#[test]
 fn inference_and_coverage_errors_identify_the_conflicting_source() {
     let dir = fixture();
     let root = dir.path();

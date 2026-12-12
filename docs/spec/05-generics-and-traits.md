@@ -38,7 +38,12 @@ declaration can omit that argument.
 
 A callback signature can supply local constraints. In this example,
 `widen` fixes `T` to `u8` and `R` to `int`, so the caller need not
-repeat either type. A closure can supply the same information.
+repeat either type. A closure can supply the same information. Conversely,
+a local passed to a resolved generic function can supply a closure's
+parameter type even when the closure comes first. Match arguments to
+parameters by label or position before using those types. This does not
+acquire the local early or authorize an implicit span conversion to a
+bare type parameter.
 
 ```vero
 fn apply[T, R: Storable](project: (T) -> R, x: T) -> R { project(x) }
@@ -47,7 +52,9 @@ fn widen(x: u8) -> int { int.from(x) }
 fn main() {
     let first = apply(widen, 7)
     let second = apply(|x: u8| int.from(x), 8)
-    assert(first + second == 15)
+    let byte: u8 = 9
+    let third = apply(|x| int.from(x), byte)
+    assert(first + second + third == 24)
 }
 ```
 

@@ -8,6 +8,12 @@ impl Body<'_, '_> {
         expected: Option<&Type>,
         owning_tail: bool,
     ) -> Result<CheckedBlock> {
+        let block = self.block_statements(source)?;
+        self.finish_block(block, source, expected, owning_tail)
+    }
+
+    // Keep the block scope live until its tail has a context.
+    pub(super) fn block_statements(&mut self, source: &ast::Block) -> Result<CheckedBlock> {
         self.scopes.push(BTreeMap::new());
         let mut block = empty_block(source.span);
         for stmt in &source.statements {
@@ -151,6 +157,16 @@ impl Body<'_, '_> {
             };
             block.statements.push(checked);
         }
+        Ok(block)
+    }
+
+    pub(super) fn finish_block(
+        &mut self,
+        mut block: CheckedBlock,
+        source: &ast::Block,
+        expected: Option<&Type>,
+        owning_tail: bool,
+    ) -> Result<CheckedBlock> {
         if let Some(tail) = &source.tail {
             let expr = self.expr(
                 tail,

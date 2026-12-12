@@ -284,7 +284,22 @@ pub fn merge[T: Storable](f: (T, T) -> T, a: T, b: T) -> T { f(a, b) }
         root.join("app/main.vro"),
         r#"import .helpers.{apply, combine, merge}
 fn widen(x: u8) -> int { int.from(x) }
+trait Apply {
+    fn apply[T, R: Storable](self, f: (T) -> R, x: T) -> R
+}
+struct Runner {}
+impl Apply for Runner {
+    fn apply[T, R: Storable](self, f: (T) -> R, x: T) -> R { f(x) }
+}
+fn via[A: Apply](runner: A, byte: u8) -> int {
+    runner.apply(|n| int.from(n), byte)
+}
 fn main() {
+    let byte: u8 = 9
+    assert(via(Runner {}, byte) == 9)
+    let first = apply(|x| int.from(x), byte)
+    let last = apply(x: byte, project: |x| int.from(x))
+    assert(first == 9 and last == first)
     let named = apply(widen, 7)
     let pointer: fn(u8) -> int = widen
     let stored = apply(pointer, 8)
@@ -304,7 +319,12 @@ fn main() {
 #[test]
 fn inferred_callbacks_still_require_a_consistent_contract() {
     reject(
-        "fn run[T](f: (T) -> void, x: T) { f(x) }\nfn main() { var x = 3; run(|y: int| { x += y }, x) }",
+        "fn apply[T](f: (T) -> int, x: T) -> int { f(x) }\nfn main() { let byte: u8 = 7; let y = apply(|x: bool| 1, byte) }",
+        "V1010",
+        "expected (u8) -> int",
+    );
+    reject(
+        "fn run[T](f: (T) -> void, x: T) { f(x) }\nfn main() { var x = 3; run(|y| { x += y }, x) }",
         "V1004",
         "access conflicts with a live loan",
     );

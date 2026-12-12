@@ -111,23 +111,15 @@ impl Body<'_, '_> {
         })
     }
 
-    pub(super) fn arm(
+    pub(super) fn arm_head(
         &mut self,
         arm: &ast::Arm,
         ty: &Type,
-        expected: Option<&Type>,
-        source: Option<&CheckedExpr>,
-    ) -> Result<CheckedArm> {
+        source: &CheckedExpr,
+    ) -> Result<(CheckedPattern, Option<CheckedExpr>)> {
         self.scopes.push(BTreeMap::new());
         let start = self.locals.len();
-        let pattern = match source {
-            Some(source) => self.pattern_for_value(&arm.pattern, ty, source, false)?,
-            None => {
-                let pattern = self.pattern(&arm.pattern, ty, false)?;
-                self.check_drop_pattern(&pattern)?;
-                pattern
-            }
-        };
+        let pattern = self.pattern_for_value(&arm.pattern, ty, source, false)?;
         let guard_bindings: Vec<_> = (start..self.locals.len())
             .map(LocalId)
             .filter(|id| !self.is_copy(&self.locals[id.0].ty.clone()))
@@ -141,14 +133,7 @@ impl Body<'_, '_> {
         for id in guard_bindings {
             self.guard_bindings.remove(&id);
         }
-        let body = self.value(&arm.body, expected)?;
-        self.scopes.pop();
-        Ok(CheckedArm {
-            pattern,
-            guard,
-            body,
-            cleanup: Vec::new(),
-        })
+        Ok((pattern, guard))
     }
 
     pub(super) fn pattern(

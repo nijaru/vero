@@ -620,7 +620,6 @@ impl Body<'_, '_> {
             unify_pattern(&call_ret_template, &self.normalize(exp), &mut solved);
         }
         let mut checked = Vec::new();
-        let mut used = BTreeSet::new();
         if let Some(mut value) = receiver {
             let param = f
                 .params
@@ -646,27 +645,14 @@ impl Body<'_, '_> {
                 acquisition,
                 value,
             });
-            used.insert(0);
         }
         let offset = checked.len();
         let atomic = super::super::sync::atomic_method(&f);
         if f.params.len() < args.len() + offset {
             return Err(invalid(span, "incorrect number of arguments"));
         }
-        for (position, arg) in args.iter().enumerate() {
-            let index = match &arg.name {
-                Some(name) => f
-                    .params
-                    .iter()
-                    .position(|p| &p.name == name)
-                    .ok_or_else(|| {
-                        invalid(arg.value.span, format!("unknown parameter label {name}"))
-                    })?,
-                None => position + offset,
-            };
-            if !used.insert(index) {
-                return Err(invalid(arg.value.span, "parameter supplied twice"));
-            }
+        let (indices, used) = self.map_arguments(&f.params, offset, args, &mut solved)?;
+        for (arg, index) in args.iter().zip(indices) {
             let p = &f.params[index];
             if matches!(p.ty, Type::Callable(_)) {
                 checked.push(self.trait_argument(p, &arg.value, &fixed, &mut solved)?);
@@ -684,17 +670,19 @@ impl Body<'_, '_> {
                     len: Box::new(Type::const_integer(items.len() as i128)),
                 });
             }
+            let span_requested = self.requests_span(p, &fixed);
             let mut checked_arg = self.argument_with_span_view(
                 &arg.value,
                 index,
                 p.intent,
                 hint.as_ref(),
-                self.requests_read_span(&p.ty, &fixed),
+                span_requested,
             )?;
             let norm_arg_ty = self.normalize(&checked_arg.value.ty);
             unify_arg_with_coercion(&p.ty, &norm_arg_ty, p.intent, &mut solved);
-            // If hint was None (generic param) and array->span coercion applies now that we know p.ty:
+            // A Span[T] template can infer T from the actual element type.
             if hint.is_none()
+                && span_requested
                 && let Some(sub_p) =
                     partial_subst_and_norm(self.program(), &self.env.generics, &p.ty, &solved)
             {
@@ -869,14 +857,56 @@ impl Body<'_, '_> {
         Ok(())
     }
 
-    fn requests_read_span(&self, ty: &Type, fixed: &[Option<Type>]) -> bool {
-        match ty {
-            Type::Span(_) => true,
-            Type::Param(_) | Type::AssocProj { .. } => matches!(
-                partial_subst_and_norm(self.program(), &self.env.generics, ty, fixed),
-                Some(Type::Span(_))
-            ),
-            _ => false,
+    pub(super) fn map_arguments(
+        &self,
+        params: &[CheckedParam],
+        offset: usize,
+        args: &[ast::Argument],
+        solved: &mut [Option<Type>],
+    ) -> Result<(Vec<usize>, BTreeSet<usize>)> {
+        let mut used: BTreeSet<_> = (0..offset).collect();
+        // Resolve labels before checking expressions. A local's declared type
+        // is available even if its use (and acquisition) comes after a closure.
+        // Never add these deductions to `fixed`: they cannot request a span.
+        let mut indices = Vec::with_capacity(args.len());
+        for (position, arg) in args.iter().enumerate() {
+            let index = match &arg.name {
+                Some(name) => params.iter().position(|p| &p.name == name).ok_or_else(|| {
+                    invalid(arg.value.span, format!("unknown parameter label {name}"))
+                })?,
+                None => position + offset,
+            };
+            if !used.insert(index) {
+                return Err(invalid(arg.value.span, "parameter supplied twice"));
+            }
+            indices.push(index);
+            let p = &params[index];
+            if solved.iter().any(Option::is_none)
+                && !matches!(p.ty, Type::Callable(_))
+                && let E::Name(name) = &argument_intent(&arg.value).0.kind
+                && let Some(id) = self.find_local(name)
+            {
+                let local = self.normalize(&self.locals[id.0].ty);
+                unify_pattern(&p.ty, &local, solved);
+            }
+        }
+        Ok((indices, used))
+    }
+
+    fn requests_span(&self, param: &CheckedParam, fixed: &[Option<Type>]) -> bool {
+        let requested = |ty: &Type| {
+            matches!(
+                (param.intent, ty),
+                (ParamIntent::Read, Type::Span(_)) | (ParamIntent::Mut, Type::MutSpan(_))
+            )
+        };
+        match &param.ty {
+            Type::Param(_) | Type::AssocProj { .. } => {
+                partial_subst_and_norm(self.program(), &self.env.generics, &param.ty, fixed)
+                    .as_ref()
+                    .is_some_and(requested)
+            }
+            ty => requested(ty),
         }
     }
 
@@ -959,7 +989,7 @@ impl Body<'_, '_> {
             param.local.0,
             param.intent,
             hint.as_ref(),
-            self.requests_read_span(&param.ty, fixed),
+            self.requests_span(param, fixed),
         )?;
         let actual = self.normalize(&checked.value.ty);
         unify_arg_with_coercion(&param.ty, &actual, param.intent, solved);
@@ -1045,7 +1075,11 @@ impl Body<'_, '_> {
             parameter,
             intent,
             expected,
-            matches!(expected, Some(Type::Span(_))),
+            matches!(
+                (intent, expected),
+                (ParamIntent::Read, Some(Type::Span(_)))
+                    | (ParamIntent::Mut, Some(Type::MutSpan(_)))
+            ),
         )
     }
 
@@ -1057,7 +1091,7 @@ impl Body<'_, '_> {
         parameter: usize,
         intent: ParamIntent,
         expected: Option<&Type>,
-        read_span: bool,
+        span_requested: bool,
     ) -> Result<CheckedArgument> {
         let (source, written) = argument_intent(source);
         if (intent == ParamIntent::Mut && written != Some(ParamIntent::Mut))
@@ -1069,10 +1103,12 @@ impl Body<'_, '_> {
             )
             .at(source.span));
         }
-        let view = matches!(
-            (intent, expected),
-            (ParamIntent::Read, Some(Type::Span(_))) | (ParamIntent::Mut, Some(Type::MutSpan(_)))
-        );
+        let view = span_requested
+            && matches!(
+                (intent, expected),
+                (ParamIntent::Read, Some(Type::Span(_)))
+                    | (ParamIntent::Mut, Some(Type::MutSpan(_)))
+            );
         let array = if view && let Some(Type::Span(elem) | Type::MutSpan(elem)) = expected {
             let len = match &source.kind {
                 E::Array(items) => Some(Type::const_integer(items.len() as i128)),
@@ -1107,10 +1143,10 @@ impl Body<'_, '_> {
             expected
         };
         let mut value = self.expr_with_access(source, hint, intent == ParamIntent::Mut)?;
-        if intent == ParamIntent::Read && (read_span || matches!(expected, Some(Type::Span(_)))) {
+        if intent == ParamIntent::Read && span_requested {
             Self::share_column(&mut value);
         }
-        if read_span
+        if span_requested
             && intent == ParamIntent::Read
             && let Type::MutSpan(elem) = &value.ty
             && expected.is_none_or(
@@ -1161,12 +1197,16 @@ impl Body<'_, '_> {
                 ParamIntent::Read,
                 Some(Type::Span(want)),
                 Type::Array { elem, .. } | Type::List(elem),
-            ) if self.normalize(elem) == self.normalize(want) => Some(Acquisition::Span),
+            ) if span_requested && self.normalize(elem) == self.normalize(want) => {
+                Some(Acquisition::Span)
+            }
             (
                 ParamIntent::Mut,
                 Some(Type::MutSpan(want)),
                 Type::Array { elem, .. } | Type::List(elem),
-            ) if self.normalize(elem) == self.normalize(want) => Some(Acquisition::MutSpan),
+            ) if span_requested && self.normalize(elem) == self.normalize(want) => {
+                Some(Acquisition::MutSpan)
+            }
             _ => None,
         };
         if coercion.is_none() {

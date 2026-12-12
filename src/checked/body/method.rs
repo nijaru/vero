@@ -691,21 +691,8 @@ impl Body<'_, '_> {
         }
         let mut checked = Vec::with_capacity(method.params.len());
         checked.extend(receiver);
-        let mut used = BTreeSet::new();
-        for (pos, arg) in args.iter().enumerate() {
-            let index = match &arg.name {
-                Some(name) => method
-                    .params
-                    .iter()
-                    .position(|p| &p.name == name)
-                    .ok_or_else(|| {
-                        invalid(arg.value.span, format!("unknown parameter label {name}"))
-                    })?,
-                None => pos + offset,
-            };
-            if index < offset || !used.insert(index) {
-                return Err(invalid(arg.value.span, "parameter supplied twice"));
-            }
+        let (indices, _) = self.map_arguments(&method.params, offset, args, solved)?;
+        for (arg, index) in args.iter().zip(indices) {
             checked.push(self.trait_argument(&method.params[index], &arg.value, &fixed, solved)?);
         }
         Ok(checked)

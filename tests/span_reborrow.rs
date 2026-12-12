@@ -229,6 +229,17 @@ fn page_projections_share_validation_not_write_access() {
         "V1003",
         "chosen[0] = 0",
     );
+    // Inferring T from a sibling argument does not turn a bare T into
+    // a request to borrow an array, in either argument order.
+    for call in ["both([1, 2], borrowed)", "both(borrowed, bytes)"] {
+        reject(
+            format!(
+                "fn both[T](a: T, b: T) {{}}\nfn main() {{\n    let bytes = [1, 2]\n    let borrowed = bytes.span()\n    {call}\n}}"
+            ),
+            "V1010",
+            call,
+        );
+    }
     for (statement, code) in [
         ("let v: Span[u8] = m", "V1010"),
         ("let v: Span[u8] = echo(m)", "V1010"),

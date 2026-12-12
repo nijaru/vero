@@ -31,6 +31,14 @@ patterns and expressions. Missing or ambiguous context is an error.
 Use the prelude names `Some`, `None`, `Ok`, and `Err` for the standard
 wrappers.
 
+The arms of an `if` with `else` or a `match` share one result type.
+Use the enclosing expected type first. Otherwise an independently typed
+arm can supply context for a unit case or an unsuffixed number in another
+arm, even a preceding one. For example, `if empty { None } else { Some(7) }`
+produces `int?` in either arm order. A diverging arm supplies no value
+type, and two `None` arms still need context. This rule does not run
+either arm early or bring its bindings into another arm.
+
 `if let Pat = expr { ... }` binds the matched places or values in the
 successful arm. An optional `else` runs on mismatch. For a
 [yielding accessor](02-ownership-and-borrowing.md#yielding-accessors),
