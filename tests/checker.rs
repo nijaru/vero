@@ -4105,3 +4105,113 @@ fn match_and_escape_diagnostics_point_to_declarations() {
         }
     }
 }
+
+#[test]
+#[allow(clippy::type_complexity)]
+fn call_argument_diagnostics_point_to_callee_and_parameter() {
+    // (name, expected_code, source, primary fragment, [(related fragment, exact label)])
+    let cases: &[(&str, &str, &str, &str, &[(&str, &str)])] = &[
+        (
+            "too many arguments",
+            "V1010",
+            "fn target(\n    x: int,\n) {}\nfn main() {\n    target(1, 2)\n}\n",
+            "target(1, 2)",
+            &[("fn target(", "function 'target' is declared here")],
+        ),
+        (
+            "missing required argument",
+            "V1010",
+            "fn target(\n    x: int,\n    y: int,\n) {}\nfn main() {\n    target(1)\n}\n",
+            "target(1)",
+            &[("y: int,", "parameter 'y' is declared here")],
+        ),
+        (
+            "unknown parameter label",
+            "V1010",
+            "fn target(\n    x: int,\n) {}\nfn main() {\n    target(z: 1)\n}\n",
+            "target(z: 1)",
+            &[("fn target(", "function 'target' is declared here")],
+        ),
+        (
+            "parameter supplied twice",
+            "V1010",
+            "fn target(\n    x: int,\n    y: int,\n) {}\nfn main() {\n    target(\n        1,\n        x: 2,\n    )\n}\n",
+            "x: 2,",
+            &[
+                ("1,", "argument first supplied here"),
+                ("x: int,", "parameter 'x' is declared here"),
+            ],
+        ),
+        (
+            "argument intent mismatch",
+            "V1003",
+            "fn bump(\n    mut count: int,\n) { count += 1 }\nfn main() {\n    var n = 1\n    bump(n)\n}\n",
+            "bump(n)",
+            &[("mut count: int,", "parameter 'count' is declared here")],
+        ),
+        (
+            "missing take on affine argument",
+            "V1002",
+            "fn consume(\n    take label: Text,\n) {}\nfn main() {\n    let s = Text.from(\"a\")\n    consume(s)\n}\n",
+            "consume(s)",
+            &[(
+                "take label: Text,",
+                "parameter 'label' takes ownership here",
+            )],
+        ),
+        (
+            "argument type mismatch",
+            "V1010",
+            "fn expect_int(\n    count: int,\n) {}\nfn main() {\n    expect_int(\"bad\")\n}\n",
+            "expect_int(\"bad\")",
+            &[("count: int,", "parameter 'count' is declared here")],
+        ),
+        (
+            "nested call mismatch keeps inner parameter",
+            "V1010",
+            "fn outer(\n    n: int,\n) {}\nfn inner(\n    label: Str,\n) -> int { label.len() }\nfn main() {\n    outer(inner(123))\n}\n",
+            "outer(inner(123))",
+            &[("label: Str,", "parameter 'label' is declared here")],
+        ),
+        (
+            "unsatisfied trait bound",
+            "V1010",
+            "struct Plain { x: int }\ntrait Marker { fn mark(self) -> int }\nfn use_it[T: Marker](\n    value: T,\n) -> int { value.mark() }\nfn main() {\n    let p = Plain { x: 1 }\n    let _ = use_it(p)\n}\n",
+            "use_it(p)",
+            &[("fn use_it", "required by bound on 'use_it'")],
+        ),
+    ];
+    for (name, code, source, primary_fragment, related) in cases {
+        let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+        put(tmp.path(), "main.vro", source);
+        let out = vero(
+            tmp.path(),
+            "check",
+            &["main.vro", "--message-format", "json"],
+        );
+        assert!(!out.status.success(), "{name}");
+        let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diag["code"], *code, "{name}: {diag}");
+        assert_eq!(
+            diag["primary"]["line"],
+            line(source, primary_fragment),
+            "{name}: {diag}"
+        );
+        assert_eq!(
+            diag["related"].as_array().unwrap().len(),
+            related.len(),
+            "{name}: {diag}"
+        );
+        for (index, (fragment, label)) in related.iter().enumerate() {
+            assert_eq!(
+                diag["related"][index]["line"],
+                line(source, fragment),
+                "{name} related[{index}]: {diag}"
+            );
+            assert_eq!(
+                diag["related"][index]["label"], *label,
+                "{name} related[{index}]: {diag}"
+            );
+        }
+    }
+}

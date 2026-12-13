@@ -672,9 +672,19 @@ impl Body<'_, '_> {
         let offset = checked.len();
         let atomic = super::super::sync::atomic_method(&f);
         if f.params.len() < args.len() + offset {
-            return Err(invalid(span, "incorrect number of arguments"));
+            return Err(with_related(
+                invalid(span, "incorrect number of arguments"),
+                f.span,
+                format!("function '{}' is declared here", f.name),
+            ));
         }
-        let (indices, used) = self.map_arguments(&f.params, offset, args, &mut solved)?;
+        let (indices, used) = self.map_arguments(
+            &f.params,
+            offset,
+            args,
+            &mut solved,
+            Some((f.span, f.name.as_str())),
+        )?;
         let mut pending = None;
         for (arg, index) in args.iter().zip(indices) {
             self.complete_traversal_bounds(&f.generics, &mut solved, &mut pending);
@@ -702,6 +712,7 @@ impl Body<'_, '_> {
                 p.intent,
                 hint.as_ref(),
                 span_requested,
+                Some((p.span, p.name.as_str())),
             )?;
             let norm_arg_ty = self.normalize(&checked_arg.value.ty);
             unify_arg_with_coercion(&p.ty, &norm_arg_ty, p.intent, &mut solved);
@@ -787,7 +798,11 @@ impl Body<'_, '_> {
                 .filter(|(i, _)| !used.contains(i))
             {
                 let default = defaults.get(i).and_then(Option::as_ref).ok_or_else(|| {
-                    invalid(span, format!("missing required argument {}", param.name))
+                    with_related(
+                        invalid(span, format!("missing required argument {}", param.name)),
+                        param.span,
+                        format!("parameter '{}' is declared here", param.name),
+                    )
                 })?;
                 let raw = Type::Const(Box::new(default.clone())).substitute(&type_args);
                 self.program().validate_const_type(&raw, span)?;
@@ -851,13 +866,17 @@ impl Body<'_, '_> {
                 let sub_b =
                     bound.substitute_and_normalize(self.program(), &self.env.generics, type_args);
                 if !type_args[i].implements_trait(self.program(), &self.env.generics, &sub_b) {
-                    return Err(invalid(
-                        span,
-                        format!(
-                            "type {} does not implement {}",
-                            type_args[i].display_in(self.program(), &self.env.generics),
-                            sub_b.display_in(self.program(), &self.env.generics)
+                    return Err(with_related(
+                        invalid(
+                            span,
+                            format!(
+                                "type {} does not implement {}",
+                                type_args[i].display_in(self.program(), &self.env.generics),
+                                sub_b.display_in(self.program(), &self.env.generics)
+                            ),
                         ),
+                        f.span,
+                        format!("required by bound on '{}'", f.name),
                     ));
                 }
             }
@@ -869,13 +888,17 @@ impl Body<'_, '_> {
                 let sub_b =
                     bound.substitute_and_normalize(self.program(), &self.env.generics, type_args);
                 if !sub_ty.implements_trait(self.program(), &self.env.generics, &sub_b) {
-                    return Err(invalid(
-                        span,
-                        format!(
-                            "type {} does not implement {}",
-                            sub_ty.display_in(self.program(), &self.env.generics),
-                            sub_b.display_in(self.program(), &self.env.generics)
+                    return Err(with_related(
+                        invalid(
+                            span,
+                            format!(
+                                "type {} does not implement {}",
+                                sub_ty.display_in(self.program(), &self.env.generics),
+                                sub_b.display_in(self.program(), &self.env.generics)
+                            ),
                         ),
+                        f.span,
+                        format!("required by bound on '{}'", f.name),
                     ));
                 }
             }
@@ -961,21 +984,44 @@ impl Body<'_, '_> {
         offset: usize,
         args: &[ast::Argument],
         solved: &mut [Option<Type>],
+        callee: Option<(Span, &str)>,
     ) -> Result<(Vec<usize>, BTreeSet<usize>)> {
         let mut used: BTreeSet<_> = (0..offset).collect();
+        let mut first_supplied: BTreeMap<usize, Span> = BTreeMap::new();
         // Resolve labels and collect fixed types before checking expressions.
         // Never add these deductions to `fixed`: they cannot request a span.
         let mut indices = Vec::with_capacity(args.len());
         for (position, arg) in args.iter().enumerate() {
             let index = match &arg.name {
                 Some(name) => params.iter().position(|p| &p.name == name).ok_or_else(|| {
-                    invalid(arg.value.span, format!("unknown parameter label {name}"))
+                    let mut error =
+                        invalid(arg.value.span, format!("unknown parameter label {name}"));
+                    if let Some((callee_span, callee_name)) = callee {
+                        error = with_related(
+                            error,
+                            callee_span,
+                            format!("function '{callee_name}' is declared here"),
+                        );
+                    }
+                    error
                 })?,
                 None => position + offset,
             };
             if !used.insert(index) {
-                return Err(invalid(arg.value.span, "parameter supplied twice"));
+                let mut error = invalid(arg.value.span, "parameter supplied twice");
+                if let Some(&first_span) = first_supplied.get(&index) {
+                    error = with_related(error, first_span, "argument first supplied here".into());
+                }
+                if let Some(param) = params.get(index) {
+                    error = with_related(
+                        error,
+                        param.span,
+                        format!("parameter '{}' is declared here", param.name),
+                    );
+                }
+                return Err(error);
             }
+            first_supplied.insert(index, arg.value.span);
             indices.push(index);
             let p = &params[index];
             if solved.iter().any(Option::is_none)
@@ -1144,13 +1190,20 @@ impl Body<'_, '_> {
                     self.expr(inner, hint.as_ref())?
                 }
             };
-            let actual = self
-                .callable_signature(&value.ty)
-                .ok_or_else(|| invalid(value.span, "expected a callable argument"))?;
+            let param_decl = Some((param.span, param.name.as_str()));
+            let actual = self.callable_signature(&value.ty).ok_or_else(|| {
+                attach_param(
+                    invalid(value.span, "expected a callable argument"),
+                    param_decl,
+                )
+            })?;
             if actual.params.len() != sig.params.len() {
-                return Err(invalid(
-                    value.span,
-                    "callback parameter count does not match its context",
+                return Err(attach_param(
+                    invalid(
+                        value.span,
+                        "callback parameter count does not match its context",
+                    ),
+                    param_decl,
                 ));
             }
             for ((_, template), (_, ty)) in sig.params.iter().zip(&actual.params) {
@@ -1161,9 +1214,12 @@ impl Body<'_, '_> {
             if partial_subst(&sig.result, solved).is_none()
                 && !unify_pattern(&sig.result, &self.normalize(&actual.result), solved)
             {
-                return Err(invalid(
-                    value.span,
-                    "callback result does not match the method signature",
+                return Err(attach_param(
+                    invalid(
+                        value.span,
+                        "callback result does not match the method signature",
+                    ),
+                    param_decl,
                 ));
             }
             return self.callback_argument(value, param.local.0, param.intent);
@@ -1174,6 +1230,7 @@ impl Body<'_, '_> {
             param.intent,
             hint.as_ref(),
             self.requests_span(param, fixed),
+            Some((param.span, param.name.as_str())),
         )?;
         let actual = self.normalize(&checked.value.ty);
         unify_arg_with_coercion(&param.ty, &actual, param.intent, solved);
@@ -1261,6 +1318,7 @@ impl Body<'_, '_> {
                 (ParamIntent::Read, Some(Type::Span(_)))
                     | (ParamIntent::Mut, Some(Type::MutSpan(_)))
             ),
+            None,
         )
     }
 
@@ -1273,16 +1331,20 @@ impl Body<'_, '_> {
         intent: ParamIntent,
         expected: Option<&Type>,
         span_requested: bool,
+        param_decl: Option<(Span, &str)>,
     ) -> Result<CheckedArgument> {
         let (source, written) = argument_intent(source);
         if (intent == ParamIntent::Mut && written != Some(ParamIntent::Mut))
             || written.is_some_and(|written| written != intent)
         {
-            return Err(Diagnostic::invalid(
-                "V1003",
-                "argument intent does not match the parameter; exclusive access requires mut",
-            )
-            .at(source.span));
+            return Err(attach_param(
+                Diagnostic::invalid(
+                    "V1003",
+                    "argument intent does not match the parameter; exclusive access requires mut",
+                )
+                .at(source.span),
+                param_decl,
+            ));
         }
         let view = span_requested
             && matches!(
@@ -1323,7 +1385,15 @@ impl Body<'_, '_> {
         } else {
             expected
         };
-        let mut value = self.expr_with_access(source, hint, intent == ParamIntent::Mut)?;
+        let mut value = self
+            .expr_with_access(source, hint, intent == ParamIntent::Mut)
+            .map_err(|err| {
+                if err.primary == Some(source.span) {
+                    attach_param(err, param_decl)
+                } else {
+                    err
+                }
+            })?;
         if intent == ParamIntent::Mut {
             value.require_storage()?;
         }
@@ -1344,7 +1414,8 @@ impl Body<'_, '_> {
             value = self.node(span, ty, kind);
         }
         if matches!(expected, Some(Type::Callable(_))) {
-            self.expect(source.span, &value.ty, expected)?;
+            self.expect(source.span, &value.ty, expected)
+                .map_err(|err| attach_param(err, param_decl))?;
             return self.callback_argument(value, parameter, intent);
         }
         if let Some(target) = dyn_target {
@@ -1360,9 +1431,12 @@ impl Body<'_, '_> {
             });
         }
         if matches!(value.ty, Type::Dyn(_)) {
-            return Err(invalid(
-                value.span,
-                "a bare dyn place requires an explicit dyn parameter",
+            return Err(attach_param(
+                invalid(
+                    value.span,
+                    "a bare dyn place requires an explicit dyn parameter",
+                ),
+                param_decl,
             ));
         }
         if let Some(target) = box_target
@@ -1374,7 +1448,14 @@ impl Body<'_, '_> {
             value = self.erase_owner(value, target)?;
         }
         if is_scoped_callable(&value.ty) {
-            return Err(Diagnostic::invalid("V1005", "scoped callable requires a resolved scoped parameter; it cannot pass as an ordinary value").at(source.span));
+            return Err(attach_param(
+                Diagnostic::invalid(
+                    "V1005",
+                    "scoped callable requires a resolved scoped parameter; it cannot pass as an ordinary value",
+                )
+                .at(source.span),
+                param_decl,
+            ));
         }
         let coercion = match (intent, expected, &value.ty) {
             (
@@ -1394,25 +1475,35 @@ impl Body<'_, '_> {
             _ => None,
         };
         if coercion.is_none() {
-            self.expect(source.span, &value.ty, expected)?;
+            self.expect(source.span, &value.ty, expected)
+                .map_err(|err| attach_param(err, param_decl))?;
         }
         let acquisition = match intent {
             ParamIntent::Read => coercion.unwrap_or(Acquisition::Read),
             ParamIntent::Mut => {
-                let place = value
-                    .place()
-                    .ok_or_else(|| invalid(value.span, "mut argument requires a writable place"))?;
+                let place = value.place().ok_or_else(|| {
+                    attach_param(
+                        invalid(value.span, "mut argument requires a writable place"),
+                        param_decl,
+                    )
+                })?;
                 self.writable(place)?;
                 coercion.unwrap_or(Acquisition::Mut)
             }
             ParamIntent::Take if self.is_copy(&value.ty) => Acquisition::Copy,
             ParamIntent::Take => {
                 if value.place().is_some() && written != Some(ParamIntent::Take) {
-                    return Err(Diagnostic::invalid(
-                        "V1002",
-                        "passing a named affine value requires take",
-                    )
-                    .at(value.span));
+                    let mut error =
+                        Diagnostic::invalid("V1002", "passing a named affine value requires take")
+                            .at(value.span);
+                    if let Some((span, name)) = param_decl {
+                        error = with_related(
+                            error,
+                            span,
+                            format!("parameter '{name}' takes ownership here"),
+                        );
+                    }
+                    return Err(error);
                 }
                 value = self.own(value)?;
                 Acquisition::Move
@@ -1606,5 +1697,23 @@ pub(super) fn argument_intent(source: &ast::Expr) -> (&ast::Expr, Option<ParamIn
             }
             _ => return (operand, intent),
         }
+    }
+}
+
+fn with_related(mut error: Diagnostic, span: Span, label: String) -> Diagnostic {
+    if span.file != FileId(u32::MAX) {
+        error.related.push((span, label));
+    }
+    error
+}
+
+fn attach_param(error: Diagnostic, param_decl: Option<(Span, &str)>) -> Diagnostic {
+    if !error.related.is_empty() {
+        return error;
+    }
+    if let Some((span, name)) = param_decl {
+        with_related(error, span, format!("parameter '{name}' is declared here"))
+    } else {
+        error
     }
 }
