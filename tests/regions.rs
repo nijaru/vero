@@ -430,13 +430,16 @@ fn main() {
         &format!("import .rows.Record\n{refreshed}"),
     );
     success(vero(root, &["run", "--no-cache"]));
+    let shared = labeled.replace("region data { row }", "region data { row, label }");
+    write(root, "src/rows/lib.vro", &shared);
+    success(vero(root, &["run", "--no-cache"]));
     reject(
         &format!(
-            "{}{refreshed}",
-            labeled.replace("region data { row }", "region data { row, label }")
+            "{shared}{}",
+            refreshed.replacen("    r.charge()\n", "    r.replace()\n", 1)
         ),
-        "V1005",
-        "survives changes to this capture",
+        "V1004",
+        "live loan on region data",
     );
     for caller in [main, &refreshed] {
         reject(
@@ -530,6 +533,101 @@ fn main() {{
         );
         reject(&source, "V1004", "conflicts with a live loan");
     }
+}
+
+#[test]
+fn regional_loop_exits_keep_every_possible_incoming_backing() {
+    let library = r#"
+pub view struct Cursor {
+    pub row: Str,
+    pub next: Str,
+    region data { row }
+    region pending { next }
+}
+impl Cursor {
+    pub fn advance(mut(data) read(pending) self) { self.row = self.next }
+    pub fn text(read(data) self) -> Str from value self.row { self.row }
+    pub fn reset(mut(data) self) { self.row = "reset" }
+}
+pub fn lookup(mut r: Cursor, keys: Str) -> Str? from value r {
+    for key in keys.lines() {
+        if key == "skip" { r.advance(); continue }
+        return Some(r.text().trim())
+    }
+    None
+}
+"#;
+    let main = r#"import .rows.{Cursor, lookup}
+fn main() {
+    var a = Text.from(" alpha ")
+    var b = Text.from(" beta ")
+    var r = Cursor { row: a.str(), next: b.str() }
+    let saved = lookup(mut r, "skip\nyes")
+    r.reset()
+    assert((saved ?? "") == "beta")
+}"#;
+    let inline = main.replace(
+        r#"lookup(mut r, "skip\nyes")"#,
+        r#"'found: loop {
+        for key in "skip\nyes".lines() {
+            if key == "skip" { r.advance(); continue }
+            defer { r.reset() }
+            break 'found Some(r.text().trim())
+        }
+        break None
+    }"#,
+    );
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'regional'\nentry = 'src'\n",
+    );
+    write(root, "src/rows/lib.vro", library);
+    for caller in [main, &inline] {
+        write(root, "src/main.vro", caller);
+        success(vero(root, &["run", "--no-cache"]));
+        // Replace the receiver before touching either owner, so its own
+        // liveness cannot hide a missing loan on the saved result.
+        for owner in ["a", "b"] {
+            let bad = caller.replace(
+                "    r.reset()\n",
+                &format!("    r = Cursor {{ row: \"x\", next: \"y\" }}\n    {owner} = Text.from(\"changed\")\n"),
+            );
+            write(root, "src/main.vro", &bad);
+            let out = vero(root, &["check"]);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !out.status.success() && stderr.contains("conflicts with a live loan"),
+                "{stderr}"
+            );
+        }
+    }
+    for field in ["row", "next"] {
+        reject(
+            &library.replace("from value r {", &format!("from value r.{field} {{")),
+            "V1005",
+            "returned view would escape",
+        );
+    }
+    reject(
+        &library.replace(
+            "r.advance(); continue",
+            "r.advance(); r.row = key; continue",
+        ),
+        "V1005",
+        "assignment would publish",
+    );
+    // A broad result must still retain the receiver itself through cleanup.
+    let broad = library
+        .replace("from value self.row", "from self")
+        .replace("from value r {", "from r {")
+        .replace(
+            "return Some(r.text()",
+            "defer { r.reset() }; return Some(r.text()",
+        );
+    reject(&broad, "V1004", "live loan on region data");
 }
 
 #[test]

@@ -13,35 +13,63 @@ impl Analyzer<'_> {
     // Captures have no external writeback sources, so each visit can only
     // forward the capture's incoming dependencies or static values. Never
     // use that proof for a fresh borrow of the changing place itself.
-    fn stable_visit_source(&self, source: usize, dep: &Dependency) -> bool {
-        let Some(accesses) = self.captures.exit_inputs.get(&source) else {
-            return false;
-        };
+    pub(super) fn visit_source_mode(
+        &self,
+        source: usize,
+        dep: &Dependency,
+    ) -> Option<TransferMode> {
+        let accesses = self.captures.exit_inputs.get(&source)?;
         let param = &self.params[source];
         match param.intent {
-            ParamIntent::Read => true,
+            ParamIntent::Read => Some(match &dep.via {
+                Some(path) if path.is_empty() => TransferMode::WholeValue,
+                Some(path) => TransferMode::Selector(path.clone()),
+                None => {
+                    borrowed_region(dep, param).map_or(TransferMode::Whole, TransferMode::Region)
+                }
+            }),
             ParamIntent::Mut if !accesses.is_empty() => {
+                // A previous visit can copy a shared descriptor from any
+                // captured region. Retain all incoming backings, not just
+                // the last field selected in this invocation.
+                let shared = loans::only_shared_backing(self.program, self.generics, &param.ty);
+                let loan = dep.loan.as_ref()?;
+                if shared
+                    && !loan.exclusive
+                    && loan.backing.root == param.local
+                    && let Some(path) = loan.backing.path.strip_suffix(&[Part::Referent])
+                    && carrier_paths(self.program, self.generics, &param.ty)
+                        .iter()
+                        .any(|p| p == path)
+                    && accesses
+                        .iter()
+                        .any(|a| paths_overlap(self.program, path, &a.path))
+                {
+                    return Some(TransferMode::VisitBacking);
+                }
                 // Earlier visits may change owned storage before it is borrowed.
                 // Ordinary liveness protects the loan up to publication, then
                 // protect_exit keeps the slot live through cleanup. Stop ends
                 // traversal. Stored views still need the incoming backing proof.
-                let Some(region) = borrowed_region(dep, param) else {
-                    return false;
-                };
+                let region = borrowed_region(dep, param)?;
+                let mode = TransferMode::Region(region);
                 let path = [Part::Region(region)];
                 if !accesses.iter().any(|a| a.path == path) {
-                    return false;
+                    return None;
                 }
-                if !accesses.iter().any(|a| {
-                    a.acquisition == Acquisition::Mut && paths_overlap(self.program, &path, &a.path)
-                }) {
-                    return true;
+                if shared
+                    || !accesses.iter().any(|a| {
+                        a.acquisition == Acquisition::Mut
+                            && paths_overlap(self.program, &path, &a.path)
+                    })
+                {
+                    return Some(mode);
                 }
                 let Type::Struct(owner, args) = param.ty.normalize(self.program, self.generics)
                 else {
-                    return false;
+                    return None;
                 };
-                owner == region.0
+                (owner == region.0
                     && crate::checked::regions::definition(self.program, region)
                         .fields
                         .iter()
@@ -50,18 +78,20 @@ impl Analyzer<'_> {
                                 .ty
                                 .substitute(&args)
                                 .may_carry_view(self.program, self.generics)
-                        })
+                        }))
+                .then_some(mode)
             }
             ParamIntent::Mut => {
-                dep.via.as_ref().is_some_and(|path| {
+                (dep.via.as_ref().is_some_and(|path| {
                     carrier_paths(self.program, self.generics, &param.ty).contains(path)
                 }) && dep.loan.as_ref().is_some_and(|loan| {
                     !loan.exclusive
                         && loan.backing.root == param.local
                         && loan.backing.path.contains(&Part::Referent)
-                }) && loans::only_shared_backing(self.program, self.generics, &param.ty)
+                }) && loans::only_shared_backing(self.program, self.generics, &param.ty))
+                .then_some(TransferMode::WholeValue)
             }
-            ParamIntent::Take => false,
+            ParamIntent::Take => None,
         }
     }
 
@@ -70,7 +100,7 @@ impl Analyzer<'_> {
             let message = match dep.origin {
                 BackingOrigin::Known(Origin::Static) => continue,
                 BackingOrigin::Known(Origin::Param(source))
-                    if self.stable_visit_source(source, dep) =>
+                    if self.visit_source_mode(source, dep).is_some() =>
                 {
                     continue;
                 }
@@ -1965,6 +1995,34 @@ impl Analyzer<'_> {
                     })
                     .collect()
             }
+            TransferMode::VisitBacking => projected(slot_deps, &[])
+                .into_iter()
+                .filter_map(|mut dep| {
+                    // Strip only the address loans formed for this environment.
+                    // Its reborrows of pre-existing backing have parents.
+                    if let (Some(loan), Slot::Expr(id), Some(place)) =
+                        (&dep.loan, transfer.slot, &transfer.place)
+                        && loan.id == LoanId::Argument(id)
+                        && loan.parents.is_empty()
+                        && loan.backing.root == place.root
+                        && loan.backing.path.starts_with(&place.path)
+                        && !loan.backing.path.contains(&Part::Referent)
+                    {
+                        return None;
+                    }
+                    // A regional acquisition names a grant, not a value
+                    // selector. Recover the original incoming carrier, never
+                    // the field it may have been copied into on a prior visit.
+                    if let BackingOrigin::Known(Origin::Param(source)) = dep.origin
+                        && let Some(loan) = &dep.loan
+                        && loan.backing.root == self.params[source].local
+                        && let Some(path) = loan.backing.path.strip_suffix(&[Part::Referent])
+                    {
+                        dep.via = Some(normalize_selector(path));
+                    }
+                    Some(dep)
+                })
+                .collect(),
             TransferMode::Whole => projected(slot_deps, &[]),
             TransferMode::WholeValue => projected(slot_deps, &[])
                 .into_iter()

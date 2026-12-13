@@ -18,9 +18,10 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   saved view keeps its backing alive after the last receiver use and that
   cleanup can update a disjoint region. A visitor can update an owned
   region before borrowing it for the result. A deferred write to that
-  region conflicts with the saved loan. Views stored outside the region
-  do not block the update. Regions that themselves store views still need
-  a proof that earlier visits preserved the backing.
+  region conflicts with the saved loan. For cursors that copy shared views
+  between regions, an inherited result keeps every possible incoming backing
+  alive without borrowing the cursor. A broad result also keeps its region
+  borrowed. Rebinding cursors with exclusive views still needs a separate proof.
 - **Make traversal predictable on early exit.** A stopped producer must not
   advance again during cleanup. The [traversal tests](../tests/each.rs) cover
   direct calls, inline filters, and chains of locally named scoped adapters.
