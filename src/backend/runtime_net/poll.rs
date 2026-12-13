@@ -280,10 +280,15 @@ mod platform {
         }
 
         pub(crate) fn remove(&self, fd: RawFd, _interest: Interest) -> io::Result<()> {
-            retry(|| {
+            match retry(|| {
                 check(unsafe { epoll_ctl(self.epoll.as_raw_fd(), EPOLL_CTL_DEL, fd, ptr::null()) })
-            })?;
-            Ok(())
+            }) {
+                // Like kqueue EV_DELETE above, a missing entry already
+                // satisfies deregistration; token gating ensures a reused
+                // descriptor's new registration is never the one deleted.
+                Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
+                result => result.map(|_| ()),
+            }
         }
 
         pub(crate) fn wait(

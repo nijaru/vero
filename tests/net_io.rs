@@ -444,3 +444,375 @@ fn bad(mut sock: TcpStream, mut buf: MutSpan[u8]) -> ! RunError {
         );
     }
 }
+
+#[test]
+fn udp_recv_from_cancellation_reuses_socket_and_early_exit() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    build(dir.path(), UDP_CANCEL);
+    for single in [false, true] {
+        execute(dir.path(), single);
+    }
+}
+
+const UDP_CANCEL: &str = r#"
+fn cancel_udp_recv(explicit: bool) -> ! RunError {
+    var server = UdpSocket.bind(loopback())?
+    var client = UdpSocket.bind(loopback())?
+    let server_addr = server.local_addr()?
+    let client_addr = client.local_addr()?
+    var buf: Array[u8, 3] = [42; 3]
+    let started = Atomic.new(0)
+    let start = Instant.now()
+    let budget = if explicit { Duration.secs(8) } else { Duration.ms(200) }
+    scope s(deadline: start.after(budget)) {
+        s.spawn(|| {
+            started.fetch_add(1);
+            let Err(.Cancelled) = server.recv_from(mut buf) else { assert(false); return }
+        })?;
+        if explicit {
+            while started.load() != 1 { sleep(Duration.ms(1)) catch _ => assert(false) }
+            sleep(Duration.ms(15)) catch _ => assert(false)
+            s.cancel()
+        }
+    }
+    assert(Instant.now() < start.after(Duration.secs(3)))
+    assert(started.load() == 1 and buf[0] == 42 and buf[1] == 42 and buf[2] == 42)
+    # Reuse the same socket in a fresh context: the cancelled wait must not
+    # consume a datagram sent afterwards or disturb the buffer.
+    scope retry(deadline: Instant.now().after(Duration.secs(5))) {
+        assert(client.send_to("hi".bytes(), server_addr)? == 2)
+        let (n, peer) = server.recv_from(mut buf)?
+        assert(n == 2 and peer == client_addr and buf[0] == b'h' and buf[1] == b'i' and buf[2] == 42)
+    }
+    # Close and reopen: the fresh socket reuses the freed descriptor, so a
+    # leaked readiness registration for the old socket would corrupt this.
+    server.close()?
+    server.close()?
+    server = UdpSocket.bind(loopback())?
+    let reopened_addr = server.local_addr()?
+    assert(reopened_addr.port() != 0)
+    scope again(deadline: Instant.now().after(Duration.secs(5))) {
+        assert(client.send_to("ok".bytes(), reopened_addr)? == 2)
+        var reply: Array[u8, 2] = [7; 2]
+        let (n, peer) = server.recv_from(mut reply)?
+        assert(n == 2 and peer == client_addr and reply[0] == b'o' and reply[1] == b'k')
+    }
+}
+
+fn early_exit_udp(mut server: UdpSocket, mut buf: Array[u8, 3], done: Atomic[int]) -> ! RunError {
+    scope s {
+        s.spawn(|| {
+            let Err(.Cancelled) = server.recv_from(mut buf) else { assert(false); return }
+            done.fetch_add(1);
+        })?;
+        sleep(Duration.ms(15)) catch _ => assert(false)
+        # Early fail exit: leaving this scope requests cancellation and
+        # drains the blocked receiver before the error reaches the caller.
+        match SocketAddr.parse("bad") {
+            Err(err) => fail .Io(err),
+            Ok(_) => assert(false),
+        }
+    }
+}
+
+fn main() -> ! RunError {
+    cancel_udp_recv(true)?
+    cancel_udp_recv(false)?
+    for _ in 0..3 {
+        cancel_udp_recv(true)?
+    }
+    var server = UdpSocket.bind(loopback())?
+    var client = UdpSocket.bind(loopback())?
+    let server_addr = server.local_addr()?
+    let client_addr = client.local_addr()?
+    var buf: Array[u8, 3] = [42; 3]
+    let done = Atomic.new(0)
+    let Err(.Io(.Argument)) = early_exit_udp(mut server, mut buf, done) else { assert(false); return }
+    assert(done.load() == 1 and buf[0] == 42 and buf[1] == 42 and buf[2] == 42)
+    scope retry(deadline: Instant.now().after(Duration.secs(5))) {
+        assert(client.send_to("yo".bytes(), server_addr)? == 2)
+        let (n, peer) = server.recv_from(mut buf)?
+        assert(n == 2 and peer == client_addr and buf[0] == b'y' and buf[1] == b'o' and buf[2] == 42)
+    }
+}
+"#;
+
+#[test]
+fn repeated_blocked_io_cancellation_cycles_close_and_reopen() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    build(dir.path(), CYCLES);
+    for single in [false, true] {
+        execute(dir.path(), single);
+    }
+}
+
+const CYCLES: &str = r#"
+fn accept_read_cycle(explicit: bool) -> ! RunError {
+    let listener = TcpListener.bind(loopback())?
+    var writer = TcpStream.connect(listener.local_addr()?)?
+    var (reader, _) = listener.accept()?
+    var buf: Array[u8, 2] = [42; 2]
+    let started = Atomic.new(0)
+    let start = Instant.now()
+    let budget = if explicit { Duration.secs(8) } else { Duration.ms(200) }
+    scope s(deadline: start.after(budget)) {
+        s.spawn(once || {
+            let listener = take listener
+            started.fetch_add(1);
+            let Err(.Cancelled) = listener.accept() else { assert(false); return }
+        })?;
+        s.spawn(|| {
+            started.fetch_add(1);
+            let Err(.Cancelled) = reader.read_into(mut buf) else { assert(false); return }
+        })?;
+        if explicit {
+            while started.load() != 2 { sleep(Duration.ms(1)) catch _ => assert(false) }
+            sleep(Duration.ms(15)) catch _ => assert(false)
+            s.cancel()
+        }
+    }
+    assert(Instant.now() < start.after(Duration.secs(3)))
+    assert(started.load() == 2 and buf[0] == 42 and buf[1] == 42)
+    scope retry(deadline: Instant.now().after(Duration.secs(5))) {
+        retry.spawn(|| {
+            sleep(Duration.ms(5)) catch _ => assert(false)
+            writer.write_all("!".bytes()) catch _ => assert(false)
+        })?;
+        assert(reader.read_into(mut buf)? == 1 and buf[0] == b'!' and buf[1] == 42)
+    }
+    reader.close()?
+    writer.close()?
+    writer.close()?
+    # The listener was dropped by the cancelled acceptor; the next cycle
+    # reopens fresh descriptors on the freed numbers.
+}
+
+fn partial_write_cycle() -> ! RunError {
+    var listener = TcpListener.bind(loopback())?
+    var writer = TcpStream.connect(listener.local_addr()?)?
+    var (reader, _) = listener.accept()?
+    let size = 8 * 1024 * 1024
+    var payload: Bytes = Bytes.new()
+    for _ in 0..size { payload.push(b'z') }
+    var accepted = 0
+    scope s(deadline: Instant.now().after(Duration.ms(150))) {
+        s.spawn(|| {
+            match write_all_progress(mut writer, payload.span()) {
+                Err((.Write(.Cancelled), prefix)) => { accepted = prefix },
+                _ => assert(false),
+            }
+        })?;
+    }
+    assert(accepted > 0 and accepted < size)
+    var received = 0
+    var buf: Array[u8, 4096] = [0; 4096]
+    scope drain(deadline: Instant.now().after(Duration.secs(5))) {
+        drain.spawn(once || {
+            var writer = take writer
+            writer.write_all(payload.span().slice(accepted..)) catch _ => assert(false)
+            writer.close() catch _ => assert(false)
+        })?;
+        loop {
+            let n = reader.read_into(mut buf)?
+            if n == 0 { break }
+            received += n
+            assert(buf[0] == b'z' and buf[n - 1] == b'z')
+        }
+    }
+    assert(received == size)
+    reader.close()?
+    listener.close()?
+}
+
+fn connect_cancel_cycle() -> ! RunError {
+    # TEST-NET-1: no listener answers, so connect either stays blocked until
+    # cancellation or fails outright; it must never hang the drain.
+    let target = SocketAddr.parse("192.0.2.1:65000")?
+    let started = Atomic.new(0)
+    let start = Instant.now()
+    scope s(deadline: Instant.now().after(Duration.secs(5))) {
+        s.spawn(|| {
+            started.fetch_add(1);
+            match TcpStream.connect(target) {
+                Err(.Cancelled) => {},
+                Err(.Open) => {},
+                Err(_) => assert(false),
+                Ok(_) => assert(false),
+            }
+        })?;
+        while started.load() != 1 { sleep(Duration.ms(1)) catch _ => assert(false) }
+        sleep(Duration.ms(15)) catch _ => assert(false)
+        s.cancel()
+    }
+    assert(started.load() == 1 and Instant.now() < start.after(Duration.secs(3)))
+    # The cancelled/failed connect dropped its descriptor; a fresh
+    # connection on a reused descriptor must work normally.
+    var listener = TcpListener.bind(loopback())?
+    var client = TcpStream.connect(listener.local_addr()?)?
+    var (peer, _) = listener.accept()?
+    assert(client.write_progress("x".bytes())? == 1)
+    var buf: Array[u8, 1] = [0]
+    assert(peer.read_into(mut buf)? == 1 and buf[0] == b'x')
+    client.close()?
+    peer.close()?
+    listener.close()?
+}
+
+fn main() -> ! RunError {
+    for _ in 0..6 {
+        accept_read_cycle(true)?
+    }
+    accept_read_cycle(false)?
+    partial_write_cycle()?
+    partial_write_cycle()?
+    connect_cancel_cycle()?
+}
+"#;
+
+#[test]
+fn mixed_load_echo_parked_readers_and_channel_drain() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    build(dir.path(), MIXED);
+    for single in [false, true] {
+        execute(dir.path(), single);
+    }
+}
+
+const MIXED: &str = r#"
+import std.sync.{Arc, Channel}
+fn atomic_value(counter: Arc[Atomic[int]]) -> int {
+    if let value = counter.inspect() { return value.load() }
+    assert(false)
+    return 0
+}
+
+fn echo_once(mut stream: TcpStream, addr: SocketAddr) -> ! IoError {
+    assert(stream.peer_addr()? == addr)
+    var buf: Array[u8, 1] = [0]
+    assert(stream.read_into(mut buf)? == 1)
+    stream.write_all(buf.span())?
+    stream.flush()?
+}
+
+fn parked_tcp() -> ! RunError {
+    let listener = TcpListener.bind(loopback())?
+    var writer = TcpStream.connect(listener.local_addr()?)?
+    var (reader, _) = listener.accept()?
+    var buf: Array[u8, 2] = [42; 2]
+    scope mine(deadline: Instant.now().after(Duration.ms(250))) {
+        let Err(.Cancelled) = reader.read_into(mut buf) else { assert(false); return }
+    }
+    assert(buf[0] == 42 and buf[1] == 42)
+    writer.write_all("!".bytes())?
+    assert(reader.read_into(mut buf)? == 1 and buf[0] == b'!' and buf[1] == 42)
+}
+
+fn parked_udp() -> ! RunError {
+    var server = UdpSocket.bind(loopback())?
+    var client = UdpSocket.bind(loopback())?
+    let server_addr = server.local_addr()?
+    let client_addr = client.local_addr()?
+    var buf: Array[u8, 3] = [42; 3]
+    scope mine(deadline: Instant.now().after(Duration.ms(250))) {
+        let Err(.Cancelled) = server.recv_from(mut buf) else { assert(false); return }
+    }
+    assert(buf[0] == 42 and buf[1] == 42 and buf[2] == 42)
+    assert(client.send_to("hi".bytes(), server_addr)? == 2)
+    let (n, peer) = server.recv_from(mut buf)?
+    assert(n == 2 and peer == client_addr and buf[0] == b'h' and buf[1] == b'i' and buf[2] == 42)
+}
+
+fn parked_channel() {
+    var (tx, rx) = Channel[int].bounded(1) catch _ => { assert(false); return }
+    scope mine(deadline: Instant.now().after(Duration.ms(250))) {
+        let Err(.Cancelled) = rx.recv() else { assert(false); return }
+    }
+    tx.send(42) catch _ => assert(false)
+    let Some(value) = rx.recv() catch _ => { assert(false); return } else { assert(false); return }
+    assert(value == 42)
+}
+
+fn mixed() -> ! RunError {
+    let listener = TcpListener.bind(loopback())?
+    let addr = listener.local_addr()?
+    let clients_started = Arc.new(Atomic.new(0))
+    let echoed = Arc.new(Atomic.new(0))
+    let parked_done = Atomic.new(0)
+    var (tx, rx) = Channel[int].bounded(4) catch _ => { assert(false); return }
+    let sender = tx.clone()
+    let start = Instant.now()
+    let watchdog = start.after(Duration.secs(5))
+    scope s(deadline: start.after(Duration.secs(8))) {
+        s.spawn(once || {
+            let listener = take listener
+            for _ in 0..12 {
+                var (stream, peer) = listener.accept() catch _ => { assert(false); return }
+                echo_once(mut stream, peer) catch _ => assert(false)
+            }
+        })?;
+        for byte in "123456789abc".bytes() {
+            let started_counter = clients_started.share()
+            let echoed_counter = echoed.share()
+            s.spawn(own || {
+                var socket = TcpStream.connect(addr) catch _ => { assert(false); return }
+                let peer = socket.peer_addr() catch _ => { assert(false); return }
+                assert(peer == addr)
+                if let counter = started_counter.inspect() { counter.fetch_add(1); }
+                sleep(Duration.ms(400)) catch _ => assert(false)
+                let msg = [byte]
+                let written = socket.write_progress(msg.span()) catch _ => 0
+                assert(written == 1)
+                var echo_buf: Array[u8, 1] = [0]
+                let got = socket.read_into(mut echo_buf) catch _ => 0
+                assert(got == 1 and echo_buf[0] == byte)
+                let eof = socket.read_into(mut echo_buf) catch _ => -1
+                assert(eof == 0)
+                if let counter = echoed_counter.inspect() { counter.fetch_add(1); }
+            })?;
+        }
+        for _ in 0..4 {
+            s.spawn(|| {
+                parked_tcp() catch _ => assert(false)
+                parked_done.fetch_add(1);
+            })?;
+        }
+        for _ in 0..2 {
+            s.spawn(|| {
+                parked_udp() catch _ => assert(false)
+                parked_done.fetch_add(1);
+            })?;
+        }
+        s.spawn(|| {
+            parked_channel()
+            parked_done.fetch_add(1);
+        })?;
+        s.spawn(once || {
+            for n in 0..24 {
+                sender.send(n) catch _ => assert(false)
+            }
+        })?;
+        var sum = 0
+        for _ in 0..24 {
+            let Some(n) = rx.recv() catch _ => { assert(false); return } else { assert(false); return }
+            sum += n
+        }
+        assert(sum == 276)
+        # Clients and the acceptor must keep progressing while the parked
+        # readers above are still waiting for their own deadlines.
+        while atomic_value(clients_started) != 12 {
+            assert(Instant.now() < watchdog)
+            sleep(Duration.ms(2)) catch _ => assert(false)
+        }
+        while atomic_value(echoed) != 12 or parked_done.load() != 7 {
+            assert(Instant.now() < watchdog)
+            sleep(Duration.ms(2)) catch _ => assert(false)
+        }
+    }
+    assert(atomic_value(echoed) == 12 and parked_done.load() == 7)
+    assert(Instant.now() < start.after(Duration.secs(4)))
+}
+
+fn main() -> ! RunError {
+    mixed()?
+}
+"#;
