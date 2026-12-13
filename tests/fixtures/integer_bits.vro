@@ -1,0 +1,42 @@
+import std.compute
+import std.simd.Simd
+
+portable fn narrow(x: i8) -> i8 {
+    let lanes = Simd[i8, 3].splat(x)
+    let counts = Simd[i8, 3].splat(-1)
+    lanes.wrapping_shr(counts).count_ones().reduce_max()
+}
+
+portable fn wide(x: u64) -> u64 {
+    x.wrapping_sub(1).wrapping_shl(65).count_ones()
+}
+
+portable fn signed_wide(x: i64) -> i64 {
+    x.count_ones()
+}
+
+portable fn product(x: u16) -> u16 {
+    x.wrapping_mul(x)
+}
+
+fn verify(target: compute.Target) -> ! compute.Error {
+    let bytes = compute.Tensor.from_span([-1i8, 127, -128])?
+    let a = compute.map_to_host(target, bytes, narrow)?
+    assert(a[0] == 8 and a[1] == 0 and a[2] == 8)
+    let words = compute.Tensor.from_span([0u64, 1, 0x1_0000_0002])?
+    let b = compute.map_to_host(target, words, wide)?
+    assert(b[0] == 63 and b[1] == 0 and b[2] == 2)
+    let signed = compute.Tensor.from_span([-1i64, 0, -2])?
+    let bits = compute.map_to_host(target, signed, signed_wide)?
+    assert(bits[0] == 64 and bits[1] == 0 and bits[2] == 63)
+    let shorts = compute.Tensor.from_span([65535u16, 256])?
+    let c = compute.map_to_host(target, shorts, product)?
+    assert(c[0] == 1 and c[1] == 0)
+}
+
+fn main() -> ! compute.Error {
+    verify(.Cpu)?
+    for target in compute.accelerators() {
+        verify(target)?;
+    }
+}

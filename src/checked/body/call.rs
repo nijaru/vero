@@ -401,6 +401,18 @@ impl Body<'_, '_> {
                                 let callee =
                                     self.project(base, Projection::Field(index), ty, span, None)?;
                                 return self.invoke(callee, args, expected, span);
+                            } else if let Some(op) = IntegerOp::method(name)
+                                && (recv_ty.integer_layout().is_some()
+                                    || matches!(recv_ty, Type::Simd(..)))
+                            {
+                                self.integer_method(
+                                    base,
+                                    recv_ty,
+                                    op,
+                                    written.is_some(),
+                                    &positional()?,
+                                    span,
+                                )?
                             } else if matches!(recv_ty, Type::Simd(..))
                                 && super::simd::has_simd_method(name)
                             {

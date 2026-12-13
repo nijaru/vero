@@ -409,7 +409,7 @@ fn total_builtin(op: &BuiltinOp, args: &[CheckedArgument]) -> bool {
         | IndexWiden
         | Min
         | Max
-        | WrappingAdd
+        | Integer(_)
         | RoundFrom { .. }
         | FloatTryFrom { .. }
         | FloatToIntExact { .. }

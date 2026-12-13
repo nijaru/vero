@@ -14,14 +14,15 @@ are checked by default. Addition, subtraction, multiplication, signed
 negation, and left shift trap if the exact result is out of range. Division
 truncates toward zero and traps on zero or signed minimum divided by
 minus one. Remainder has the dividend's sign, traps on zero, and yields
-zero for signed minimum modulo minus one. Shift counts must be in
+zero for signed minimum modulo minus one. For `<<` and `>>`, counts must be in
 `0..width`. Signed right shift extends the sign bit.
 
 Use `try_*` for typed arithmetic failure and `wrapping_*` or
 `saturating_*` where the operation defines that policy. Wrapping reduces
 the result modulo `2^width`, where `width` is the type width in bits.
 Saturation clamps to the type's endpoints. Neither policy defines
-division by zero.
+division by zero. The [integer methods](../stdlib.md#integer-methods) specify
+wrapping shift counts and population counts.
 
 `Index[N].try_from(i: int) -> Index[N] ! NumericError` succeeds exactly
 when `0 <= i < N`. A nonpositive bound admits no values.

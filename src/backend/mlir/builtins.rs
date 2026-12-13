@@ -125,10 +125,14 @@ impl<'p> Function<'_, 'p> {
                 self.drop_value(&owner, &receiver.ty);
                 self.unit()
             }
-            WrappingAdd => {
+            Integer(op) => {
                 let a = self.expr(receiver)?;
-                let b = self.expr(argument())?;
-                self.op("add", &a, &b)
+                let b = if args.len() == 2 {
+                    Some(self.expr(argument())?)
+                } else {
+                    None
+                };
+                self.integer_operation(*op, ty, &a, b.as_ref())
             }
             Min | Max => {
                 let a = self.expr(receiver)?;

@@ -908,7 +908,7 @@ impl Proof<'_> {
             CallTarget::Builtin(
                 BuiltinOp::RoundFrom { .. }
                 | BuiltinOp::MulAdd
-                | BuiltinOp::WrappingAdd
+                | BuiltinOp::Integer(_)
                 | BuiltinOp::ToBits
                 | BuiltinOp::FromBits,
             ) => Ok(Value::Unknown(values.iter().any(Value::varies))),
@@ -925,8 +925,7 @@ impl Proof<'_> {
                 | SimdOp::Extract
                 | SimdOp::Replace
                 | SimdOp::ReduceMin
-                | SimdOp::ReduceMax
-                | SimdOp::WrappingAdd,
+                | SimdOp::ReduceMax,
             )) => Ok(Value::Unknown(values.iter().any(Value::varies))),
             CallTarget::Builtin(BuiltinOp::Simd(SimdOp::ReduceSum))
                 if matches!(e.ty, Type::F32 | Type::F64) =>

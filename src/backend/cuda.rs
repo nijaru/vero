@@ -110,6 +110,8 @@ mod tests {
 #define __shared__ __attribute__((shared))
 struct uint3 { unsigned x, y, z; };
 extern __device__ const uint3 blockIdx, blockDim, threadIdx, gridDim;
+__device__ int __popc(unsigned);
+__device__ int __popcll(unsigned long long);
 __device__ unsigned atomicAdd(unsigned*, unsigned);
 __device__ unsigned long long atomicAdd(unsigned long long*, unsigned long long);
 "#,
@@ -181,6 +183,16 @@ __device__ unsigned long long atomicAdd(unsigned long long*, unsigned long long)
             TempDir::new(&std::env::temp_dir()).unwrap().path(),
             &shaders,
         );
+    }
+
+    #[test]
+    fn cuda_integer_bits() {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/integer_bits.vro");
+        let shaders = sources(&lower_linux(&path));
+        assert!(shaders.iter().any(|s| s.contains("__popc(")));
+        assert!(shaders.iter().any(|s| s.contains("__popcll(")));
+        syntax(dir.path(), &shaders);
     }
 
     #[test]

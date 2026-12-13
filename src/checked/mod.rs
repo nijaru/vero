@@ -1320,7 +1320,7 @@ pub enum BuiltinOp {
     Drop,
     Min,
     Max,
-    WrappingAdd,
+    Integer(IntegerOp),
     Len,
     IsEmpty,
     Span,
@@ -1388,6 +1388,30 @@ impl ComputeOp {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IntegerOp {
+    WrappingAdd,
+    WrappingSub,
+    WrappingMul,
+    WrappingShl,
+    WrappingShr,
+    CountOnes,
+}
+
+impl IntegerOp {
+    fn method(name: &str) -> Option<Self> {
+        Some(match name {
+            "wrapping_add" => Self::WrappingAdd,
+            "wrapping_sub" => Self::WrappingSub,
+            "wrapping_mul" => Self::WrappingMul,
+            "wrapping_shl" => Self::WrappingShl,
+            "wrapping_shr" => Self::WrappingShr,
+            "count_ones" => Self::CountOnes,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SimdOp {
     MaskFrom,
     Splat,
@@ -1398,7 +1422,6 @@ pub enum SimdOp {
     ReduceSum,
     ReduceMin,
     ReduceMax,
-    WrappingAdd,
     MaskedLoad,
     MaskedStore,
 }

@@ -85,6 +85,7 @@ enum Op {
     BitwiseOr = 197,
     BitwiseXor = 198,
     BitwiseAnd = 199,
+    BitCount = 205,
     UConvert = 113,
     SConvert = 114,
     ControlBarrier = 224,
@@ -995,6 +996,63 @@ impl Body<'_, '_> {
         let valid = self.valid(view, ix);
         self.when(valid, |s| s.pack(view, offset, ty, value))
     }
+    fn integer(&mut self, op: IntegerOp, ty: &Type, a: Id, b: Option<Id>) -> Result<Id> {
+        use IntegerOp::*;
+        if let Type::Simd(lane, n) = ty {
+            return self.map_lanes(ty, n.array_length(), |s, i| {
+                let left = s.extract(a, i, lane)?;
+                let right = b.map(|v| s.extract(v, i, lane)).transpose()?;
+                s.integer(op, lane, left, right)
+            });
+        }
+        let (signed, width) = ty.integer_layout().unwrap();
+        let st = self.m.ty(ty, self.span)?;
+        if op == CountOnes {
+            // Vulkan counts 32-bit words. Ignore sign extension of narrow
+            // lanes, and sum both halves of a 64-bit input.
+            let word = self.m.int(false, false);
+            if width == 64 {
+                let low = self.narrow(a);
+                let shift = self.m.u(32);
+                let high = self.op(Op::ShiftRightLogical, st, &[a, shift]);
+                let high = self.narrow(high);
+                let lo = self.op(Op::BitCount, word, &[low]);
+                let hi = self.op(Op::BitCount, word, &[high]);
+                let count = self.word(Op::IAdd, lo, hi);
+                return Ok(if signed {
+                    self.widen(count)
+                } else {
+                    self.op(Op::UConvert, st, &[count])
+                });
+            }
+            let input = if signed && width < 32 {
+                let mask = self
+                    .m
+                    .literal(ty, &Constant::Integer((1 << width) - 1), self.span)?;
+                self.op(Op::BitwiseAnd, st, &[a, mask])
+            } else {
+                a
+            };
+            return Ok(self.op(Op::BitCount, st, &[input]));
+        }
+        let mut b = b.expect("checked binary integer operation");
+        if matches!(op, WrappingShl | WrappingShr) {
+            let mask = self
+                .m
+                .literal(ty, &Constant::Integer((width - 1).into()), self.span)?;
+            b = self.op(Op::BitwiseAnd, st, &[b, mask]);
+        }
+        let binary = match op {
+            WrappingAdd => BinaryOp::Add,
+            WrappingSub => BinaryOp::Sub,
+            WrappingMul => BinaryOp::Mul,
+            WrappingShl => BinaryOp::Shl,
+            WrappingShr => BinaryOp::Shr,
+            CountOnes => unreachable!(),
+        };
+        self.binary(binary, ty, a, b)
+    }
+
     fn binary(&mut self, op: BinaryOp, ty: &Type, a: Id, b: Id) -> Result<Id> {
         use BinaryOp::*;
         let cmp = matches!(op, Eq | Ne | Lt | Le | Gt | Ge | And | Or);
@@ -1909,8 +1967,14 @@ impl Body<'_, '_> {
             CallTarget::Builtin(BuiltinOp::MulAdd) => {
                 self.strict(FloatOp::Fma, &e.ty, &e.ty, &[data(0)?, data(1)?, data(2)?])?
             }
-            CallTarget::Builtin(BuiltinOp::WrappingAdd) => {
-                self.binary(BinaryOp::Add, &e.ty, data(0)?, data(1)?)?
+            CallTarget::Builtin(BuiltinOp::Integer(op)) => {
+                let a = data(0)?;
+                let b = if *op == IntegerOp::CountOnes {
+                    None
+                } else {
+                    Some(data(1)?)
+                };
+                self.integer(*op, &e.ty, a, b)?
             }
             CallTarget::Builtin(BuiltinOp::Simd(op)) => self.simd(*op, &values, &types, e)?,
             CallTarget::Builtin(BuiltinOp::Gpu(op)) => return self.gpu(*op, &values, args, e, f),
@@ -2051,18 +2115,11 @@ impl Body<'_, '_> {
         let read = |i: usize| v[i].data(e.span);
         match op {
             SimdOp::Splat => self.splat(&e.ty, n, read(0)?),
-            SimdOp::Compare(_) | SimdOp::WrappingAdd => {
-                let op = if let SimdOp::Compare(op) = op {
-                    op
-                } else {
-                    BinaryOp::Add
-                };
-                self.map_lanes(&e.ty, n, |s, i| {
-                    let a = s.extract(read(0)?, i, lane)?;
-                    let b = s.extract(read(1)?, i, lane)?;
-                    s.binary(op, lane, a, b)
-                })
-            }
+            SimdOp::Compare(op) => self.map_lanes(&e.ty, n, |s, i| {
+                let a = s.extract(read(0)?, i, lane)?;
+                let b = s.extract(read(1)?, i, lane)?;
+                s.binary(op, lane, a, b)
+            }),
             SimdOp::Select => self.map_lanes(&e.ty, n, |s, i| {
                 let cond = s.extract(read(0)?, i, &Type::Bool)?;
                 let a = s.extract(read(1)?, i, lane)?;
@@ -2449,6 +2506,7 @@ mod tests {
                 | 65
                 | 80..=83
                 | 109..=200
+                | 205
                 | 227
                 | 234
                 | 240
@@ -2487,7 +2545,20 @@ mod tests {
                 54 => {
                     references.insert(args[3]);
                 }
-                57 | 61 | 62 | 65 | 80 | 109..=200 | 224 | 227 | 234 | 240 | 241 | 250 | 254 => {
+                57
+                | 61
+                | 62
+                | 65
+                | 80
+                | 109..=200
+                | 205
+                | 224
+                | 227
+                | 234
+                | 240
+                | 241
+                | 250
+                | 254 => {
                     references.extend(args[result.map_or(0, |n| n + 1)..].iter().copied());
                 }
                 246 => references.extend(&args[..2]),
@@ -2581,6 +2652,37 @@ mod tests {
                 assert!(ins.iter().any(|(op, a)| *op == 59 && a[2] == WORKGROUP));
                 assert!(ins.iter().filter(|(op, _)| *op == 57).count() >= 2);
             }
+        }
+    }
+
+    #[test]
+    fn spirv_integer_bits() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/integer_bits.vro");
+        let native = checked(&path);
+        let p = &native.checked;
+        for (name, counts) in [
+            ("narrow", 3),
+            ("wide", 2),
+            ("signed_wide", 2),
+            ("product", 0),
+        ] {
+            let map = FnId(p.functions.iter().position(|f| f.name == name).unwrap());
+            let f = &p.functions[map.0];
+            let words = compute(
+                p,
+                ComputeOp::MapToHost { map: Some(map) },
+                &f.params[0].ty,
+                &f.return_ty,
+                f.span,
+            )
+            .unwrap();
+            let ins = inspect(name, &words, [COMPUTE_WIDTH, 1]);
+            assert_eq!(
+                ins.iter()
+                    .filter(|(op, _)| *op == Op::BitCount as u32)
+                    .count(),
+                counts
+            );
         }
     }
 

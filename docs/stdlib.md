@@ -59,6 +59,32 @@ Standard library error types implement `Debug`.
 Payload-bearing errors such as `SendError[T]` require their payload
 types to implement `Debug`.
 
+### Integer methods
+
+For each integer type `T`, including `int` and `uint`, these methods
+take and return values of the same type:
+
+```vero
+fn wrapping_add(self, other: T) -> T
+fn wrapping_sub(self, other: T) -> T
+fn wrapping_mul(self, other: T) -> T
+fn wrapping_shl(self, count: T) -> T
+fn wrapping_shr(self, count: T) -> T
+fn count_ones(self) -> T
+```
+
+Addition, subtraction and multiplication keep the low `W` bits, where
+`W` is the bit width of `T`. Both shifts use `count & (W - 1)`, even
+for negative counts. The left shift discards bits shifted out. The right
+shift copies the sign bit for signed integers and shifts in zeros otherwise.
+For example, `3u8.wrapping_shl(8)` is `3` and `(-128i8).wrapping_shr(-1)`
+is `-1`. The ordinary [checked operators](spec/07-numerics-and-text.md#defined-numerics)
+still trap on invalid counts.
+
+`count_ones` counts set bits in the `W`-bit representation, including the
+sign bit: `(-1i16).count_ones()` is `16i16`. All six methods are total,
+allocate nothing and are available in portable functions.
+
 ## Core traits
 
 `std.ops` exports the comparison traits, `Ordering`, and the fixed
@@ -1791,6 +1817,11 @@ are non-suspending.
 [portable SIMD](spec/07-numerics-and-text.md#portable-simd). It is
 `Copy`, `Transfer`, and `Zeroable`. `Mask[N]` is a `Copy` value
 with one boolean per lane.
+
+Integer vectors also provide the [integer methods](#integer-methods)
+lane by lane. Each operand and result has type `Simd[T, N]`, including
+shift counts and population counts. Use `splat` for a shared shift count.
+These operations take O(N) work and allocate no storage on the heap.
 
 ```vero
 fn Mask.from(lanes: Array[bool, N]) -> Mask[N]

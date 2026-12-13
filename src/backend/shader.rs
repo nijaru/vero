@@ -859,9 +859,25 @@ impl Emit<'_, '_> {
             CallTarget::Builtin(BuiltinOp::ToBits | BuiltinOp::FromBits) => {
                 format!("as_type<{}>({})", self.metal.ty(&e.ty, e.span)?, values[0])
             }
-            CallTarget::Builtin(BuiltinOp::WrappingAdd) => {
+            CallTarget::Builtin(BuiltinOp::Integer(op)) => {
+                let dialect = self.metal.dialect;
+                if let Type::Simd(lane, n) = &e.ty {
+                    let dst = self.metal.ty(lane, e.span)?;
+                    return self.map_lanes(&e.ty, n.array_length(), e.span, |i| {
+                        let a = format!("{}.data[{i}]", values[0]);
+                        let b = values.get(1).map(|v| format!("{v}.data[{i}]"));
+                        integer_expr(dialect, *op, lane, &dst, &a, b.as_deref())
+                    });
+                }
                 let dst = self.metal.ty(&e.ty, e.span)?;
-                wrapping_add(&e.ty, &dst, &values[0], &values[1])
+                integer_expr(
+                    dialect,
+                    *op,
+                    &e.ty,
+                    &dst,
+                    &values[0],
+                    values.get(1).map(String::as_str),
+                )
             }
             CallTarget::Builtin(BuiltinOp::Simd(op))
                 if !matches!(op, SimdOp::MaskFrom | SimdOp::Splat) =>
@@ -1002,17 +1018,6 @@ impl Emit<'_, '_> {
                 self.line(format_args!("{result}.data[{}] = {};", v[1], v[2]));
                 Ok(result)
             }
-            SimdOp::WrappingAdd => {
-                let ty = self.metal.ty(lane, e.span)?;
-                self.map_lanes(&e.ty, n, e.span, |i| {
-                    wrapping_add(
-                        lane,
-                        &ty,
-                        &format!("{}.data[{i}]", v[0]),
-                        &format!("{}.data[{i}]", v[1]),
-                    )
-                })
-            }
             SimdOp::ReduceSum | SimdOp::ReduceMin | SimdOp::ReduceMax => {
                 let result = self.temporary(&e.ty, e.span, &format!("{}.data[0]", v[0]))?;
                 let i = self.metal.name("lane");
@@ -1048,14 +1053,50 @@ impl Emit<'_, '_> {
     }
 }
 
-fn wrapping_add(ty: &Type, dst: &str, a: &str, b: &str) -> String {
-    let unsigned = match ty {
-        Type::I8 | Type::U8 => "uchar",
-        Type::I16 | Type::U16 => "ushort",
-        Type::I32 | Type::U32 => "uint",
+fn integer_expr(
+    dialect: Dialect,
+    op: IntegerOp,
+    ty: &Type,
+    dst: &str,
+    a: &str,
+    b: Option<&str>,
+) -> String {
+    use IntegerOp::*;
+    let (signed, width) = ty.integer_layout().unwrap();
+    let bits = match width {
+        8 => "uchar",
+        16 => "ushort",
+        32 => "uint",
         _ => "ulong",
     };
-    format!("as_type<{dst}>({unsigned}({unsigned}({a}) + {unsigned}({b})))")
+    // Narrow unsigned operands otherwise promote to signed int before multiplication.
+    let work = if width == 64 { "ulong" } else { "uint" };
+    if op == CountOnes {
+        let count = match dialect {
+            Dialect::Cuda if width == 64 => "__popcll",
+            Dialect::Cuda => "__popc",
+            Dialect::Metal => "popcount",
+        };
+        return format!("{dst}({count}({work}({bits}({a}))))");
+    }
+    let b = b.expect("checked binary integer operation");
+    let token = match op {
+        WrappingAdd => "+",
+        WrappingSub => "-",
+        WrappingMul => "*",
+        WrappingShl => "<<",
+        WrappingShr => ">>",
+        CountOnes => unreachable!(),
+    };
+    let right = if matches!(op, WrappingShl | WrappingShr) {
+        format!("({work}({b}) & {}u)", width - 1)
+    } else {
+        format!("{work}({b})")
+    };
+    if signed && op == WrappingShr {
+        return format!("{dst}(({a}) >> {right})");
+    }
+    format!("as_type<{dst}>({bits}({work}({a}) {token} {right}))")
 }
 
 enum Place {

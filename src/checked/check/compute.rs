@@ -311,7 +311,7 @@ fn wrapping_reducer(program: &CheckedProgram, mut id: FnId) -> bool {
             return false;
         }
         match target {
-            CallTarget::Builtin(BuiltinOp::WrappingAdd) => return true,
+            CallTarget::Builtin(BuiltinOp::Integer(IntegerOp::WrappingAdd)) => return true,
             CallTarget::Function(callee, _) => id = *callee,
             _ => return false,
         }

@@ -1,5 +1,5 @@
 use super::{BinaryOp, Function, Span, Type, Value, VariantId};
-use crate::checked::{CheckedArgument, SimdOp};
+use crate::checked::{CheckedArgument, IntegerOp, SimdOp};
 
 impl<'p> Function<'_, 'p> {
     pub(super) fn index_try_from(
@@ -57,6 +57,68 @@ impl<'p> Function<'_, 'p> {
             );
         }
         vector
+    }
+
+    pub(super) fn integer_operation(
+        &mut self,
+        op: IntegerOp,
+        ty: &Type,
+        a: &Value,
+        b: Option<&Value>,
+    ) -> Value {
+        let Type::Simd(elem, n) = ty else {
+            return self.integer_instruction(op, ty, a, b);
+        };
+        let lane = self.ty(elem);
+        let n = n.array_length();
+        let left = self.pack_vector(a, &lane, n);
+        let right = b.map(|b| self.pack_vector(b, &lane, n));
+        let result = self.integer_instruction(op, ty, &left, right.as_ref());
+        self.unpack_vector(&result, &a.ir, &lane, n)
+    }
+
+    fn integer_instruction(
+        &mut self,
+        op: IntegerOp,
+        ty: &Type,
+        a: &Value,
+        b: Option<&Value>,
+    ) -> Value {
+        use IntegerOp::*;
+        if op == CountOnes {
+            return self.value(
+                &a.ir,
+                format_args!("\"llvm.intr.ctpop\"({}) : ({}) -> {}", a.name, a.ir, a.ir),
+            );
+        }
+        let b = b.expect("checked binary integer operation");
+        match op {
+            WrappingAdd => self.op("add", a, b),
+            WrappingSub => self.op("sub", a, b),
+            WrappingMul => self.op("mul", a, b),
+            WrappingShl | WrappingShr => {
+                let elem = match ty {
+                    Type::Simd(elem, _) => elem.as_ref(),
+                    _ => ty,
+                };
+                let (signed, width) = elem.integer_layout().unwrap();
+                let mask = if matches!(ty, Type::Simd(..)) {
+                    self.vector_constant(&a.ir, &(width - 1).to_string())
+                } else {
+                    self.int(&a.ir, width - 1)
+                };
+                let count = self.op("and", b, &mask);
+                let name = if op == WrappingShl {
+                    "shl"
+                } else if signed {
+                    "ashr"
+                } else {
+                    "lshr"
+                };
+                self.op(name, a, &count)
+            }
+            CountOnes => unreachable!(),
+        }
     }
 
     pub(super) fn vector_binary(&mut self, op: &str, ty: &Type, a: &Value, b: &Value) -> Value {
@@ -165,7 +227,6 @@ impl<'p> Function<'_, 'p> {
                     this.binary(cmp, elem, &left, &right, span)
                 })
             }
-            WrappingAdd => self.vector_binary("add", ty, a, &values[1]),
             Select => {
                 let (elem, n) = shape(ty);
                 let lane_ir = self.ty(elem);

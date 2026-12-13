@@ -42,6 +42,14 @@ fn rejection(output: Output, needle: &str) -> serde_json::Value {
 }
 
 #[test]
+fn integer_bits_match_across_compute_targets() {
+    success(source(
+        &["run", "main.vro"],
+        include_str!("fixtures/integer_bits.vro"),
+    ));
+}
+
+#[test]
 fn physics_table_qualifies_unchanged() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
@@ -213,21 +221,24 @@ fn main() -> ! compute.Error {
         );
         rejection(source(CHECK, &text), message);
     }
-    rejection(
-        source(
-            CHECK,
-            r#"
+    for expr in ["a ^ b", "a.wrapping_mul(b)", "a.wrapping_sub(b)"] {
+        rejection(
+            source(
+                CHECK,
+                &r#"
 import std.compute
 portable fn id(x: u8) -> u8 { x }
-portable fn xor(a: u8, b: u8) -> u8 { a ^ b }
+portable fn combine(a: u8, b: u8) -> u8 { EXPR }
 fn main() -> ! compute.Error {
     let xs = compute.Tensor.from_span([1u8, 2u8])?
-    let _ = compute.map_reduce(.Cpu, xs, id, xor, seed: 0, policy: .WrappingSum)?
+    let _ = compute.map_reduce(.Cpu, xs, id, combine, seed: 0, policy: .WrappingSum)?
 }
-"#,
-        ),
-        "adds its two arguments with wrapping_add",
-    );
+"#
+                .replace("EXPR", expr),
+            ),
+            "adds its two arguments with wrapping_add",
+        );
+    }
 }
 
 #[test]

@@ -1315,8 +1315,8 @@ impl Type {
         )
     }
 
-    pub(crate) fn integer_bounds(&self) -> Option<(i128, i128)> {
-        let (signed, bits) = match self {
+    pub(crate) fn integer_layout(&self) -> Option<(bool, u32)> {
+        Some(match self {
             Self::Int => (true, usize::BITS),
             Self::UInt => (false, usize::BITS),
             Self::I8 => (true, 8),
@@ -1328,7 +1328,11 @@ impl Type {
             Self::U32 => (false, 32),
             Self::U64 => (false, 64),
             _ => return None,
-        };
+        })
+    }
+
+    pub(crate) fn integer_bounds(&self) -> Option<(i128, i128)> {
+        let (signed, bits) = self.integer_layout()?;
         let high = 1_i128 << (bits - u32::from(signed));
         Some((if signed { -high } else { 0 }, high - 1))
     }

@@ -198,6 +198,52 @@ fn main() {
 }
 
 #[test]
+fn integer_methods_wrap_and_count_at_the_declared_lane_width() {
+    simd_run(
+        r#"
+import std.simd.Simd
+
+fn main() {
+    assert(0u8.wrapping_sub(1) == 255)
+    assert(127i8.wrapping_mul(2) == -2)
+    assert((-1i16).count_ones() == 16)
+    assert((-1).count_ones() == 64)
+    assert(0u64.count_ones() == 0)
+    assert(3u8.wrapping_shl(8) == 3)
+    assert(255u8.wrapping_shl(9) == 254)
+    assert((-128i8).wrapping_shr(-1) == -1)
+    assert(128u8.wrapping_shr(255) == 1)
+    assert(1u64.wrapping_shl(127) == 0x8000_0000_0000_0000)
+
+    let .Ok(i) = Index[3].try_from(1) else { assert(false); return }
+    let x = Simd[u8, 3].splat(0).replace(i, 4)
+    let mask = x.wrapping_sub(Simd[u8, 3].splat(1))
+    let y = mask.wrapping_mul(Simd[u8, 3].splat(2))
+    let counts = Simd[u8, 3].splat(8).replace(i, 9)
+    let bits = y.wrapping_shl(counts).count_ones()
+    assert(bits.extract(i) == 2 and bits.reduce_sum() == 16)
+}
+"#,
+    );
+    simd_reject(
+        "import std.simd.Simd\nfn bad(v: Simd[f32, 4]) { let _ = v.count_ones() }",
+        "integer methods require integer SIMD lanes",
+    );
+    simd_reject(
+        "fn bad(x: u32) { let _ = x.count_ones[u8]() }",
+        "integer methods take no type arguments",
+    );
+    simd_reject(
+        "fn bad(x: u32) { let _ = x.wrapping_mul(1u64) }",
+        "expected u32",
+    );
+    simd_reject(
+        "fn bad(x: i8) { let _ = x.count_ones(1) }",
+        "incorrect method arity",
+    );
+}
+
+#[test]
 fn simd_integer_vectors_cover_width_extremes() {
     simd_run(
         r#"

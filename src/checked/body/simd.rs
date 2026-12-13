@@ -194,10 +194,6 @@ impl Body<'_, '_> {
             ("reduce_sum", []) => (*elem.clone(), SimdOp::ReduceSum),
             ("reduce_min", []) => (*elem.clone(), SimdOp::ReduceMin),
             ("reduce_max", []) => (*elem.clone(), SimdOp::ReduceMax),
-            ("wrapping_add", [other]) if elem.integer_bounds().is_some() => {
-                values.push(self.argument(other, 1, ParamIntent::Read, Some(ty))?);
-                (ty.clone(), SimdOp::WrappingAdd)
-            }
             ("masked_store", [dst, base, mask]) => {
                 values.push(self.argument(
                     dst,
@@ -238,7 +234,6 @@ pub(super) fn has_simd_method(name: &str) -> bool {
             | "reduce_sum"
             | "reduce_min"
             | "reduce_max"
-            | "wrapping_add"
             | "masked_store"
     )
 }

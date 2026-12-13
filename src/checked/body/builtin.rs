@@ -119,6 +119,44 @@ impl Body<'_, '_> {
         )
     }
 
+    pub(super) fn integer_method(
+        &mut self,
+        base: CheckedExpr,
+        ty: Type,
+        op: IntegerOp,
+        explicit: bool,
+        args: &[&ast::Expr],
+        span: Span,
+    ) -> Result<(Type, C)> {
+        if explicit {
+            return Err(invalid(span, "integer methods take no type arguments"));
+        }
+        let acquisition = if let Type::Simd(elem, _) = &ty {
+            if elem.integer_layout().is_none() {
+                return Err(invalid(span, "integer methods require integer SIMD lanes"));
+            }
+            Acquisition::Read
+        } else {
+            Acquisition::Copy
+        };
+        let mut values = vec![CheckedArgument {
+            parameter: 0,
+            acquisition,
+            value: base,
+        }];
+        match (op, args) {
+            (IntegerOp::CountOnes, []) => {}
+            (_, [other]) if op != IntegerOp::CountOnes => {
+                values.push(self.argument(other, 1, ParamIntent::Read, Some(&ty))?);
+            }
+            _ => return Err(invalid(span, "incorrect method arity")),
+        }
+        Ok((
+            ty,
+            C::Call(CallTarget::Builtin(BuiltinOp::Integer(op)), values),
+        ))
+    }
+
     pub(super) fn try_builtin_method(
         &mut self,
         base: &CheckedExpr,
@@ -152,12 +190,6 @@ impl Body<'_, '_> {
         let sequence = elem.is_some() || base.ty == Type::Str;
         let range = Type::Range(Box::new(Type::Int));
         let (op, ty, access, parameter) = match name {
-            "wrapping_add" if base.ty.integer_bounds().is_some() => (
-                BuiltinOp::WrappingAdd,
-                base.ty.clone(),
-                Acquisition::Copy,
-                Some(&base.ty),
-            ),
             "to_text_radix" if base.ty.integer_bounds().is_some() => (
                 BuiltinOp::Text(TextOp::FormatRadix),
                 Type::Text,
