@@ -28,6 +28,7 @@ impl Checker<'_> {
                     from: false,
                     name: (*name).into(),
                     payload: VariantPayload::Unit,
+                    span: builtin_span(),
                 })
                 .collect(),
             span: builtin_span(),

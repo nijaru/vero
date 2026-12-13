@@ -11,6 +11,7 @@ pub(super) struct JobLoan {
 }
 
 pub(super) fn admit(
+    analyzer: &Analyzer<'_>,
     state: &mut State,
     out: Slot,
     scope: usize,
@@ -38,14 +39,18 @@ pub(super) fn admit(
                 dep.origin,
                 BackingOrigin::Temporary(..)
                     | BackingOrigin::Projection(_)
-                    | BackingOrigin::GpuScope(_)
+                    | BackingOrigin::GpuScope(..)
             )
         {
-            return Err(Diagnostic::invalid(
+            let mut error = Diagnostic::invalid(
                 "V1005",
                 "temporary GPU backing cannot survive through completion",
             )
-            .at(span));
+            .at(span);
+            if let Some(related) = analyzer.origin_related(dep.origin) {
+                error.related.push(related);
+            }
+            return Err(error);
         }
         if let Some(loan) = &dep.loan {
             state.gpu.insert(JobLoan {
@@ -64,7 +69,7 @@ pub(super) fn admit(
         }
     }
     carried.insert(Dependency {
-        origin: BackingOrigin::GpuScope(scope),
+        origin: BackingOrigin::GpuScope(scope, span.file, span.start, span.end),
         loan: None,
         component: path.clone(),
         role: DependencyRole::Provenance,

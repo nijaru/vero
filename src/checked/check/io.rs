@@ -101,6 +101,7 @@ impl Checker<'_> {
                         from: false,
                         name: format!("{tag:?}"),
                         payload: VariantPayload::Unit,
+                        span: builtin_span(),
                     }
                 })
                 .collect(),
@@ -182,11 +183,13 @@ impl Checker<'_> {
                     from: false,
                     name: "NoProgress".into(),
                     payload: VariantPayload::Unit,
+                    span,
                 },
                 CheckedVariant {
                     from: false,
                     name: "Write".into(),
                     payload: VariantPayload::Tuple(vec![Type::Param(0)]),
+                    span,
                 },
             ],
             span,

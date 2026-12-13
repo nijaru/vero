@@ -338,6 +338,7 @@ pub struct CheckedVariant {
     pub name: String,
     pub from: bool,
     pub payload: VariantPayload,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]

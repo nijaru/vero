@@ -7,6 +7,7 @@ impl Checker<'_> {
             from: false,
             name: name.into(),
             payload: VariantPayload::Unit,
+            span,
         };
 
         // Built-in enums: Control, Ordering, IoError

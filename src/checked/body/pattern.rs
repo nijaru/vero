@@ -420,22 +420,49 @@ impl Body<'_, '_> {
         ) else {
             return Ok(());
         };
-        let example = match gap {
+        let (example, related) = match gap {
             Constructor::Variant(id) => {
-                let name = match id {
-                    VariantId::Enum(id, index) => &self.program().enums[id.0].variants[index].name,
-                    VariantId::Some => "Some",
-                    VariantId::None => "None",
-                    VariantId::Ok => "Ok",
-                    VariantId::Err => "Err",
+                let (name, decl) = match id {
+                    VariantId::Enum(id, index) => {
+                        let decl = &self.program().enums[id.0];
+                        let variant = &decl.variants[index];
+                        let target = (!decl.is_builtin && variant.span.file != FileId(u32::MAX))
+                            .then(|| {
+                                (
+                                    variant.span,
+                                    format!("variant '.{}' is declared here", variant.name),
+                                )
+                            });
+                        (variant.name.as_str(), target)
+                    }
+                    VariantId::Some => ("Some", None),
+                    VariantId::None => ("None", None),
+                    VariantId::Ok => ("Ok", None),
+                    VariantId::Err => ("Err", None),
                 };
-                format!("not all .{name} cases are covered")
+                (format!("not all .{name} cases are covered"), decl)
             }
-            Constructor::Bool(value) => format!("missing {value}"),
-            Constructor::Integer(n) => format!("missing {n}"),
-            Constructor::Product => return Err(invalid(span, "non-exhaustive match")),
+            Constructor::Bool(value) => (format!("missing {value}"), None),
+            Constructor::Integer(n) => (format!("missing {n}"), None),
+            Constructor::Product => {
+                let mut error = invalid(span, "non-exhaustive match");
+                if let Type::Struct(id, _) = ty.normalize(self.program(), &self.env.generics) {
+                    let decl = &self.program().structs[id.0];
+                    if decl.span.file != FileId(u32::MAX) {
+                        error.related.push((
+                            decl.span,
+                            format!("struct '{}' is declared here", decl.name),
+                        ));
+                    }
+                }
+                return Err(error);
+            }
         };
-        Err(invalid(span, format!("non-exhaustive match: {example}")))
+        let mut error = invalid(span, format!("non-exhaustive match: {example}"));
+        if let Some(note) = related {
+            error.related.push(note);
+        }
+        Err(error)
     }
 }
 

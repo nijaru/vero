@@ -199,37 +199,38 @@ impl Analyzer<'_> {
         error
     }
 
+    pub(super) fn origin_related(&self, origin: BackingOrigin) -> Option<(Span, String)> {
+        match origin {
+            BackingOrigin::Known(Origin::Local(id)) => Some((
+                self.locals[id.0].span,
+                "local backing storage is declared here".into(),
+            )),
+            BackingOrigin::Temporary(file, start, end) => Some((
+                Span { file, start, end },
+                "temporary backing storage is acquired here".into(),
+            )),
+            BackingOrigin::Projection(local) => {
+                Some((self.locals[local.0].span, "projection is bound here".into()))
+            }
+            BackingOrigin::GpuScope(_, file, start, end) => {
+                Some((Span { file, start, end }, "GPU work admitted here".into()))
+            }
+            BackingOrigin::Known(Origin::Param(source)) => self.params.get(source).map(|param| {
+                let label = if source < self.captures.locals.len() {
+                    format!("captured binding '{}' is declared here", param.name)
+                } else {
+                    format!("parameter '{}' is declared here", param.name)
+                };
+                (param.span, label)
+            }),
+            BackingOrigin::Known(Origin::Static) => None,
+        }
+    }
+
     fn visit_result_violation(&self, dep: &Dependency, span: Span, message: &str) -> Diagnostic {
         let mut error = Diagnostic::invalid("V1005", message).at(span);
-        match dep.origin {
-            BackingOrigin::Known(Origin::Local(id)) => {
-                error.related.push((
-                    self.locals[id.0].span,
-                    "local backing storage is declared here".into(),
-                ));
-            }
-            BackingOrigin::Temporary(file, start, end) => {
-                error.related.push((
-                    Span { file, start, end },
-                    "temporary backing storage is acquired here".into(),
-                ));
-            }
-            BackingOrigin::Known(Origin::Param(source)) => {
-                if let Some(param) = self.params.get(source) {
-                    if source < self.captures.locals.len() {
-                        error.related.push((
-                            param.span,
-                            format!("captured binding '{}' is declared here", param.name),
-                        ));
-                    } else {
-                        error.related.push((
-                            param.span,
-                            format!("parameter '{}' is declared here", param.name),
-                        ));
-                    }
-                }
-            }
-            _ => {}
+        if let Some(related) = self.origin_related(dep.origin) {
+            error.related.push(related);
         }
         error
     }
@@ -484,15 +485,19 @@ impl Analyzer<'_> {
                 }
                 if validate
                     && let Slot::Local(id) = out
-                    && values
+                    && let Some(dep) = values
                         .iter()
-                        .any(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
+                        .find(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
                 {
-                    return Err(Diagnostic::invalid(
+                    let mut error = Diagnostic::invalid(
                         "V1005",
                         "view of temporary storage cannot be stored in a local",
                     )
-                    .at(self.locals[id.0].span));
+                    .at(self.locals[id.0].span);
+                    if let Some(related) = self.origin_related(dep.origin) {
+                        error.related.push(related);
+                    }
+                    return Err(error);
                 }
                 state.values.insert(*out, values);
                 if let Slot::Local(id) = out {
@@ -510,15 +515,19 @@ impl Analyzer<'_> {
                     if *task || matches!(formation, Acquisition::Read | Acquisition::Mut) {
                         values.extend(deps.cloned());
                     } else if validate
-                        && deps
+                        && let Some(dep) = deps
                             .clone()
-                            .any(|dep| dep.origin != BackingOrigin::Known(Origin::Static))
+                            .find(|dep| dep.origin != BackingOrigin::Known(Origin::Static))
                     {
-                        return Err(Diagnostic::invalid(
+                        let mut error = Diagnostic::invalid(
                             "V1005",
                             "owning capture requires program-long view backing",
                         )
-                        .at(*span));
+                        .at(*span);
+                        if let Some(related) = self.origin_related(dep.origin) {
+                            error.related.push(related);
+                        }
+                        return Err(error);
                     }
                 }
                 state.values.insert(*out, values);
@@ -529,19 +538,23 @@ impl Analyzer<'_> {
                 scope,
                 inputs,
                 span,
-            } => gpu::admit(state, *out, *scope, inputs, *span, validate)?,
+            } => gpu::admit(self, state, *out, *scope, inputs, *span, validate)?,
             Event::DrainGpu(scope, span) => {
                 if validate
-                    && self.live[node]
+                    && let Some(dep) = self.live[node]
                         .iter()
                         .flat_map(|slot| state.values.get(slot).into_iter().flatten())
-                        .any(|dep| dep.origin == BackingOrigin::GpuScope(*scope))
+                        .find(|dep| matches!(dep.origin, BackingOrigin::GpuScope(s, ..) if s == *scope))
                 {
-                    return Err(Diagnostic::invalid(
+                    let mut error = Diagnostic::invalid(
                         "V1005",
                         "GPU completion cannot outlive its lexical admission scope",
                     )
-                    .at(*span));
+                    .at(*span);
+                    if let Some(related) = self.origin_related(dep.origin) {
+                        error.related.push(related);
+                    }
+                    return Err(error);
                 }
                 state.gpu.retain(|job| job.scope != *scope);
             }
@@ -1208,12 +1221,16 @@ impl Analyzer<'_> {
                             BackingOrigin::Projection(local) => {
                                 return Err(self.projection_escape(*span, local));
                             }
-                            BackingOrigin::GpuScope(_) => {
-                                return Err(Diagnostic::invalid(
+                            BackingOrigin::GpuScope(..) => {
+                                let mut error = Diagnostic::invalid(
                                     "V1005",
                                     "GPU completion cannot escape its lexical admission scope",
                                 )
-                                .at(*span));
+                                .at(*span);
+                                if let Some(related) = self.origin_related(dep.origin) {
+                                    error.related.push(related);
+                                }
+                                return Err(error);
                             }
                             BackingOrigin::Known(Origin::Static) => continue,
                             BackingOrigin::Known(Origin::Param(_))

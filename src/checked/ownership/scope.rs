@@ -208,11 +208,19 @@ impl Analyzer<'_> {
                     _ => false,
                 };
                 if !survives {
-                    return Err(Diagnostic::invalid(
+                    let mut error = Diagnostic::invalid(
                         "V1005",
                         "task capture cannot be proven to survive this Scope registrar's drain",
                     )
-                    .at(*span));
+                    .at(*span);
+                    if let Some(related) = self.origin_related(dep.origin) {
+                        error.related.push(related);
+                    }
+                    error.related.push((
+                        self.locals[admission.registrar.0].span,
+                        "Scope registrar is declared here".into(),
+                    ));
+                    return Err(error);
                 }
             }
             if let Some(loan) = &dep.loan {
@@ -282,11 +290,16 @@ impl Analyzer<'_> {
                 .find(|loan| loan.lifetime_only && loan.backing.root == registrar);
             if let Some(loan) = escape {
                 let (file, start, end) = loan.span;
-                return Err(Diagnostic::invalid(
+                let mut error = Diagnostic::invalid(
                     "V1005",
                     "TaskHandle cannot escape its Scope registrar's drain",
                 )
-                .at(Span { file, start, end }));
+                .at(Span { file, start, end });
+                error.related.push((
+                    self.locals[registrar.0].span,
+                    "Scope registrar is declared here".into(),
+                ));
+                return Err(error);
             }
         }
         Ok(())

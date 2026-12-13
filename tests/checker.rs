@@ -3986,3 +3986,122 @@ fn writeback_diagnostics_point_to_backing_source_and_target() {
         }
     }
 }
+
+#[test]
+#[allow(clippy::type_complexity)]
+fn match_and_escape_diagnostics_point_to_declarations() {
+    // (name, expected_code, source, primary fragment, [(related fragment, exact label)])
+    let cases: &[(&str, &str, &str, &str, &[(&str, &str)])] = &[
+        (
+            "non-exhaustive enum match",
+            "V1010",
+            "enum State {\n    Ready,\n    Pending,\n}\nfn label(s: State) -> int {\n    match s {\n        .Ready => 1,\n    }\n}\nfn main() { assert(true) }\n",
+            "match s",
+            &[("Pending,", "variant '.Pending' is declared here")],
+        ),
+        (
+            "non-exhaustive struct match",
+            "V1010",
+            "struct Pair {\n    a: bool,\n    b: bool,\n}\nfn check(p: Pair) -> int {\n    match p {\n        Pair { a: true, b: true } => 1,\n    }\n}\nfn main() { assert(true) }\n",
+            "match p",
+            &[("struct Pair", "struct 'Pair' is declared here")],
+        ),
+        (
+            "local store of temporary view",
+            "V1005",
+            "fn bad() {\n    let s = [1, 2].span()\n    assert(s.len() == 2)\n}\nfn main() { assert(true) }\n",
+            "let s = [1, 2].span()",
+            &[(
+                "let s = [1, 2].span()",
+                "temporary backing storage is acquired here",
+            )],
+        ),
+        (
+            "owning capture of local view",
+            "V1005",
+            "fn bad() {\n    let buf = Text.from(\"hi\")\n    let s = buf.str()\n    let cb = own || s.len()\n    assert(cb() == 2)\n}\nfn main() { assert(true) }\n",
+            "own || s.len()",
+            &[("let buf =", "local backing storage is declared here")],
+        ),
+        (
+            "scope task capture escapes registrar drain",
+            "V1005",
+            "import std.sync.Scope\nimport std.sync.SpawnError\nfn enqueue(s: Scope) -> void ! SpawnError {\n    let local = [1, 2]\n    s.spawn(|| { assert(local[0] == 1) })?;\n}\nfn main() { assert(true) }\n",
+            "|| { assert(local[0] == 1) }",
+            &[
+                ("let local =", "local backing storage is declared here"),
+                ("fn enqueue", "Scope registrar is declared here"),
+            ],
+        ),
+        (
+            "task handle escapes scope drain",
+            "V1005",
+            "import std.sync.SpawnError\nfn bad() -> void ! SpawnError {\n    var leaked: TaskHandle[int]? = None\n    scope s {\n        let h = s.spawn(|| 1)?\n        leaked = Some(h)\n    }\n    if let Some(h) = leaked { let _ = h.join() }\n}\nfn main() { assert(true) }\n",
+            "s.spawn(|| 1)",
+            &[("scope s", "Scope registrar is declared here")],
+        ),
+        (
+            "temporary GPU backing",
+            "V1005",
+            "import std.gpu\nfn bad() -> ! gpu.Error {\n    let device = gpu.open()?\n    var host = [0.0f32]\n    let t = device.download_async(device.allocate_zeroed[f32](1)?.span(), mut host)?\n    t.wait()?\n}\nfn main() { assert(true) }\n",
+            "device.download_async(",
+            &[(
+                "device.download_async(",
+                "temporary backing storage is acquired here",
+            )],
+        ),
+        (
+            "GPU completion outlives lexical scope",
+            "V1005",
+            "import std.gpu\nfn bad() -> ! gpu.Error {\n    let device = gpu.open()?\n    var dst = device.allocate_zeroed[f32](1)?\n    var host = [0.0f32]\n    var host2 = [0.0f32]\n    var ticket = device.download_async(dst.span(), mut host)?\n    var i = 0\n    while i < 1 {\n        ticket.wait()?\n        ticket = device.download_async(dst.span(), mut host2)?\n        i += 1\n    }\n    ticket.wait()?\n}\nfn main() { assert(true) }\n",
+            "while i < 1",
+            &[(
+                "ticket = device.download_async(dst.span(), mut host2)?",
+                "GPU work admitted here",
+            )],
+        ),
+        (
+            "GPU completion escapes return",
+            "V1005",
+            "import std.gpu\nfn bad(device: gpu.Device, src: gpu.DeviceSpan[f32], mut host: Array[f32, 1]) -> gpu.Completion[void] ! gpu.Error from src, host {\n    device.download_async(src, mut host)?\n}\nfn main() { assert(true) }\n",
+            "device.download_async(src, mut host)?",
+            &[(
+                "device.download_async(src, mut host)?",
+                "GPU work admitted here",
+            )],
+        ),
+    ];
+    for (name, code, source, primary_fragment, related) in cases {
+        let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+        put(tmp.path(), "main.vro", source);
+        let out = vero(
+            tmp.path(),
+            "check",
+            &["main.vro", "--message-format", "json"],
+        );
+        assert!(!out.status.success(), "{name}");
+        let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diag["code"], *code, "{name}: {diag}");
+        assert_eq!(
+            diag["primary"]["line"],
+            line(source, primary_fragment),
+            "{name}: {diag}"
+        );
+        assert_eq!(
+            diag["related"].as_array().unwrap().len(),
+            related.len(),
+            "{name}: {diag}"
+        );
+        for (index, (fragment, label)) in related.iter().enumerate() {
+            assert_eq!(
+                diag["related"][index]["line"],
+                line(source, fragment),
+                "{name} related[{index}]: {diag}"
+            );
+            assert_eq!(
+                diag["related"][index]["label"], *label,
+                "{name} related[{index}]: {diag}"
+            );
+        }
+    }
+}

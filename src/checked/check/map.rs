@@ -105,6 +105,7 @@ impl Checker<'_> {
                 from: false,
                 name: "Refused".into(),
                 payload: VariantPayload::Unit,
+                span,
             }],
             span,
         });

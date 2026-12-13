@@ -68,7 +68,7 @@ enum LoanId {
 enum BackingOrigin {
     Known(Origin),
     Projection(LocalId),
-    GpuScope(usize),
+    GpuScope(usize, FileId, u32, u32),
     Temporary(FileId, u32, u32),
 }
 

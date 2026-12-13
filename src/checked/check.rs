@@ -413,6 +413,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                             name: variant.name.clone(),
                             from: variant.from.is_some(),
                             payload,
+                            span: variant.span,
                         })
                     })
                     .collect::<Result<_>>()?;
