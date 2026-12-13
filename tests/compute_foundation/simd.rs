@@ -123,6 +123,56 @@ fn main() {
 }
 
 #[test]
+fn simd_integer_vectors_preserve_packed_odd_width_lanes() {
+    let source = r#"
+import std.simd.Simd
+
+fn mix(x: Simd[u64, 3], counts: Simd[u64, 3]) -> Simd[u64, 3] {
+    ((~x & Simd[u64, 3].splat(7)) | (x >> counts)) ^ x.wrapping_add(Simd[u64, 3].splat(1))
+}
+
+fn main() {
+    let .Ok(i) = Index[3].try_from(1) else { assert(false); return }
+    let .Ok(j) = Index[3].try_from(2) else { assert(false); return }
+    let x = Simd[u64, 3].splat(0).replace(i, u64.max).replace(j, 8)
+    let counts = Simd[u64, 3].splat(0).replace(i, 63).replace(j, 3)
+    let values = [x, mix(x, counts)]
+    assert(values[1].extract(i) == 1)
+    assert(values[1].extract(j) == 14)
+    assert(values[1].reduce_sum() == 21)
+    let signed = Simd[i8, 3].splat(-128) >> Simd[i8, 3].splat(7)
+    assert(signed.reduce_sum() == -3)
+}
+"#;
+    simd_run(source);
+
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let path = dir.path().join("main.vro");
+    std::fs::write(&path, source).unwrap();
+    let graph = vero::pkg::load(
+        dir.path(),
+        Some(&path),
+        None,
+        vero::pkg::Target::host(),
+        vero::pkg::Mode::Compile,
+    )
+    .unwrap();
+    let mut sources = vero::diag::SourceMap::default();
+    let hir = vero::hir::build(&graph, &mut sources).unwrap();
+    let checked = vero::checked::check_package(&hir, &graph).unwrap();
+    let mlir = vero::backend::emit_mlir(&checked, &sources).unwrap();
+    for op in ["and", "or", "xor", "add", "lshr"] {
+        assert!(
+            mlir.lines()
+                .any(|line| line.contains(&format!("llvm.{op} "))
+                    && line.ends_with(": vector<3xi64>")),
+            "missing vector {op}"
+        );
+    }
+    assert!(mlir.contains("!llvm.array<3 x i64>"));
+}
+
+#[test]
 fn simd_signatures_supply_generic_lane_and_width_constraints() {
     simd_run(
         r#"
@@ -182,6 +232,23 @@ fn main() {
     assert!(!overflow.status.success());
     let stderr = String::from_utf8_lossy(&overflow.stderr);
     assert!(stderr.contains("integer overflow"), "{stderr}");
+
+    let shift = simd_cli(
+        "run",
+        r#"
+import std.simd.Simd
+
+fn main() {
+    let .Ok(last) = Index[3].try_from(2) else { assert(false); return }
+    let counts = Simd[i8, 3].splat(1).replace(last, -1)
+    let shifted = Simd[i8, 3].splat(4) >> counts
+    assert(shifted.reduce_min() == 2)
+}
+"#,
+    );
+    assert!(!shift.status.success());
+    let stderr = String::from_utf8_lossy(&shift.stderr);
+    assert!(stderr.contains("shift count out of bounds"), "{stderr}");
 }
 
 #[test]

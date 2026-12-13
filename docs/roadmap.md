@@ -60,7 +60,7 @@ combination of features or targets works.
 | Collections and layout | [List and arena storage](../tests/arena_list.rs), [map entries](../tests/map_gate2.rs), [pool identity](../tests/pool.rs) and [table columns](../tests/table.rs). |
 | Applications | [JSON codecs](../tests/json_codec.rs), [a directory inventory](../tests/fixtures/inventory/README.md), [journal recovery](../tests/append_journal.rs) and [a multi-package server](../tests/kv_server.rs). |
 | Hosted tasks | [Admission, cancellation and drain](../tests/scope_gate3.rs), [channels](../tests/mutex_channel.rs) and [socket readiness](../tests/net_io.rs) with kqueue on macOS and epoll on Linux. |
-| Compute | [Portable operations](../tests/compute.rs), [kernel specialization](../tests/gpu_compute.rs) and [device completion](../tests/gpu_gate4.rs). |
+| Compute | [Packed SIMD storage and native integer vector operations](../tests/compute_foundation/simd.rs), [portable operations](../tests/compute.rs), [kernel specialization](../tests/gpu_compute.rs) and [device completion](../tests/gpu_gate4.rs). |
 | Native interfaces | [C layout, callbacks, linking and owner-backed spans](../tests/ffi.rs). Raw loads and stores of potentially view-bearing values are not supported. |
 | Tools | [Formatting](../tests/fmt.rs), [incremental checking and LSP](../tests/incremental_lsp.rs), and [end-to-end applications](../tests/e2e_apps.rs). |
 

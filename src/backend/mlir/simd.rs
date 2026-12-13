@@ -40,6 +40,60 @@ impl<'p> Function<'_, 'p> {
         result
     }
 
+    // LLVM vectors can have stronger alignment and a padded allocation
+    // size. Use them only in SSA; memory and call boundaries stay arrays.
+    fn pack_vector(&mut self, array: &Value, lane: &str, n: u64) -> Value {
+        let ir = format!("vector<{n}x{lane}>");
+        let mut vector = self.zero(&ir);
+        for i in 0..n as usize {
+            let item = self.extract(array, i, lane);
+            let index = self.int("i32", i);
+            vector = self.value(
+                &ir,
+                format_args!(
+                    "llvm.insertelement {}, {}[{} : i32] : {ir}",
+                    item.name, vector.name, index.name
+                ),
+            );
+        }
+        vector
+    }
+
+    pub(super) fn vector_binary(&mut self, op: &str, ty: &Type, a: &Value, b: &Value) -> Value {
+        let (elem, n) = shape(ty);
+        let lane = self.ty(elem);
+        let left = self.pack_vector(a, &lane, n);
+        let right = self.pack_vector(b, &lane, n);
+        let result = self.op(op, &left, &right);
+        self.unpack_vector(&result, &a.ir, &lane, n)
+    }
+
+    pub(super) fn vector_bit_not(&mut self, ty: &Type, a: &Value) -> Value {
+        let (elem, n) = shape(ty);
+        let lane = self.ty(elem);
+        let vector = self.pack_vector(a, &lane, n);
+        let ir = &vector.ir;
+        let ones = self.value(
+            ir,
+            format_args!("llvm.mlir.constant(dense<-1> : {ir}) : {ir}"),
+        );
+        let result = self.op("xor", &vector, &ones);
+        self.unpack_vector(&result, &a.ir, &lane, n)
+    }
+
+    fn unpack_vector(&mut self, result: &Value, array: &str, lane: &str, n: u64) -> Value {
+        self.simd_map(array, n, |this, i| {
+            let index = this.int("i32", i);
+            this.value(
+                lane,
+                format_args!(
+                    "llvm.extractelement {}[{} : i32] : {}",
+                    result.name, index.name, result.ir
+                ),
+            )
+        })
+    }
+
     pub(super) fn simd_operation(
         &mut self,
         op: SimdOp,
@@ -76,15 +130,7 @@ impl<'p> Function<'_, 'p> {
                     this.binary(cmp, elem, &left, &right, span)
                 })
             }
-            WrappingAdd => {
-                let (elem, n) = shape(ty);
-                let lane_ir = self.ty(elem);
-                self.simd_map(&a.ir, n, |this, i| {
-                    let left = this.extract(a, i, &lane_ir);
-                    let right = this.extract(&values[1], i, &lane_ir);
-                    this.op("add", &left, &right)
-                })
-            }
+            WrappingAdd => self.vector_binary("add", ty, a, &values[1]),
             Select => {
                 let (elem, n) = shape(ty);
                 let lane_ir = self.ty(elem);

@@ -133,6 +133,9 @@ impl Function<'_, '_> {
     pub(super) fn unary(&mut self, op: UnaryOp, ty: &Type, value: &Value, span: Span) -> Value {
         if let Type::Simd(elem, n) = ty {
             let ir = self.ty(elem);
+            if matches!(op, UnaryOp::BitNot) {
+                return self.vector_bit_not(ty, value);
+            }
             return self.simd_map(&value.ir, n.array_length(), |this, i| {
                 let lane = this.extract(value, i, &ir);
                 this.unary(op, elem, &lane, span)
@@ -151,6 +154,11 @@ impl Function<'_, '_> {
         }
     }
 
+    fn check_shift_count(&mut self, count: &Value, width: &Value, span: Span) {
+        let in_range = self.icmp("ult", count, width);
+        self.require(&in_range, span, "shift count out of bounds");
+    }
+
     pub(super) fn binary(
         &mut self,
         op: BinaryOp,
@@ -162,6 +170,23 @@ impl Function<'_, '_> {
         use BinaryOp::*;
         if let Type::Simd(elem, n) = ty {
             let ir = self.ty(elem);
+            let instruction = match op {
+                BitAnd => Some("and"),
+                BitOr => Some("or"),
+                BitXor => Some("xor"),
+                Shr => {
+                    let width = self.int(&ir, &ir[1..]);
+                    for i in 0..n.array_length() as usize {
+                        let count = self.extract(b, i, &ir);
+                        self.check_shift_count(&count, &width, span);
+                    }
+                    Some(if signed(elem) { "ashr" } else { "lshr" })
+                }
+                _ => None,
+            };
+            if let Some(instruction) = instruction {
+                return self.vector_binary(instruction, ty, a, b);
+            }
             return self.simd_map(&a.ir, n.array_length(), |this, i| {
                 let left = this.extract(a, i, &ir);
                 let right = this.extract(b, i, &ir);
@@ -268,8 +293,7 @@ impl Function<'_, '_> {
             }
             Shl | Shr => {
                 let width = self.int(&a.ir, &a.ir[1..]);
-                let in_range = self.icmp("ult", b, &width);
-                self.require(&in_range, span, "shift count out of bounds");
+                self.check_shift_count(b, &width, span);
                 let right = if is_signed { "ashr" } else { "lshr" };
                 if op == Shr {
                     return self.op(right, a, b);
