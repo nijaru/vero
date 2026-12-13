@@ -206,6 +206,27 @@ impl<'p> Function<'_, 'p> {
                     |this| Some(this.sum(ty, VariantId::None, &[])),
                 );
             }
+            SpanInspect => {
+                let view = self.sequence(receiver)?;
+                let index = self.expr(argument())?;
+                let (ptr, len) = self.view_parts(&view);
+                let valid = self.icmp("ult", &index, &len);
+                let elem = receiver.ty.element().unwrap();
+                let zst = layout::of(self.module.program, elem).size == 0;
+                return self.choose(
+                    &valid,
+                    "!llvm.ptr",
+                    |this| {
+                        let ir = this.ty(elem);
+                        if zst {
+                            Some(this.slot(&ir))
+                        } else {
+                            Some(this.element_ptr(&ptr, &ir, &index))
+                        }
+                    },
+                    |this| Some(this.zero("!llvm.ptr")),
+                );
+            }
             Slice { fallible } => {
                 let view = self.sequence(receiver)?;
                 let range = self.expr(argument())?;

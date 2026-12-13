@@ -578,3 +578,152 @@ fn main() {
         line(caller, "escaped = bytes.span()"),
     );
 }
+
+#[test]
+fn span_inspect_and_mut_span_entry_accessors_enforce_bounds_and_loans() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    fs::write(
+        dir.path().join("main.vro"),
+        r#"
+import std.collections.List
+
+struct Unit {}
+
+enum Err { Stop }
+
+fn update(mut xs: List[Text], i: int, suffix: Str) -> bool ! Err {
+    var sp = xs.span_mut()
+    if let mut slot = sp.entry(i) {
+        if suffix == "bad" {
+            fail .Stop
+        }
+        slot = Text.from(suffix)
+        return true
+    }
+    false
+}
+
+fn read_len(sp: Span[Text], i: int) -> int {
+    var out = -2
+    if let item = sp.inspect(i) {
+        out = item.len()
+    } else {
+        out = -1
+    }
+    out
+}
+
+fn main() {
+    var xs = List[Text].of(Text.from("alpha"), Text.from("beta"))
+    let sp = xs.span()
+    assert(read_len(sp, 0) == 5)
+    assert(read_len(sp, 1) == 4)
+    assert(read_len(sp, -1) == -1)
+    assert(read_len(sp, 2) == -1)
+
+    var ms = xs.span_mut()
+    if let item = ms.inspect(1) {
+        assert(item.str() == "beta")
+    } else {
+        assert(false)
+    }
+
+    let Ok(hit) = update(mut xs, 1, "gamma") else {
+        assert(false)
+        return
+    }
+    assert(hit and xs[1].str() == "gamma")
+    let Ok(miss) = update(mut xs, 5, "delta") else {
+        assert(false)
+        return
+    }
+    assert(not miss)
+    let Err(.Stop) = update(mut xs, 0, "bad") else {
+        assert(false)
+        return
+    }
+    assert(xs[0].str() == "alpha")
+
+    let units = List[Unit].of(Unit {}, Unit {})
+    let usp = units.span()
+    var hits = 0
+    if let _u = usp.inspect(1) { hits += 1 }
+    if let _u = usp.inspect(2) { hits += 10 }
+    if let _u = usp.inspect(-1) { hits += 100 }
+    assert(hits == 1)
+}
+"#,
+    )
+    .unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(dir.path())
+        .args(["run", "main.vro"])
+        .output()
+        .unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+
+    for (source, code, msg, site) in [
+        (
+            "fn main() {\n    var xs = [Text.from(\"a\"), Text.from(\"b\")]\n    let sp = xs.span()\n    if let item = sp.inspect(0) {\n        xs[0] = Text.from(\"freed\")\n        assert(item.str() == \"a\")\n    }\n}\n",
+            "V1004",
+            "conflicts with a live loan",
+            "xs[0] = Text.from(\"freed\")",
+        ),
+        (
+            "fn main() {\n    var xs = [Text.from(\"a\"), Text.from(\"b\")]\n    var sp = xs.span_mut()\n    if let mut item = sp.entry(0) {\n        let _ = xs[1].len()\n        item = Text.from(\"c\")\n    }\n}\n",
+            "V1004",
+            "conflicts with a live loan",
+            "let _ = xs[1].len()",
+        ),
+        (
+            "fn bad(sp: Span[Text]) -> Str? from sp {\n    if let item = sp.inspect(0) {\n        return Some(item.str())\n    }\n    None\n}\nfn main() {}\n",
+            "V1005",
+            "yielded place would escape",
+            "return Some(item.str())",
+        ),
+        (
+            "fn main() {\n    var xs = [Text.from(\"a\")]\n    let sp = xs.span()\n    if let mut item = sp.inspect(0) {\n        item = Text.from(\"b\")\n    }\n}\n",
+            "V1010",
+            "projection binding intent",
+            "if let mut item",
+        ),
+        (
+            "fn main() {\n    let xs = [Text.from(\"a\")]\n    let sp = xs.span()\n    if let mut item = sp.entry(0) {\n        item = Text.from(\"b\")\n    }\n}\n",
+            "V1010",
+            "unknown method entry",
+            "sp.entry(0)",
+        ),
+        (
+            "fn main() {\n    var xs = [Text.from(\"a\")]\n    var sp = xs.span_mut()\n    if let mut item = sp.entry(0) {\n        drop(take item)\n    }\n}\n",
+            "V1002",
+            "cannot move out of a borrowed pattern binding",
+            "drop(take item)",
+        ),
+        (
+            "fn main() {\n    let xs = [Text.from(\"a\")]\n    let sp = xs.span()\n    with item = sp.inspect(0) {\n        assert(item.len() == 1)\n    }\n}\n",
+            "V1010",
+            "accessor can skip the body; use if let",
+            "sp.inspect(0)",
+        ),
+    ] {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        fs::write(dir.path().join("main.vro"), source).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(dir.path())
+            .args(["check", "main.vro", "--message-format", "json"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "accepted:\n{source}");
+        let diag: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diag["code"], code, "{diag}");
+        assert!(
+            diag["message"].as_str().unwrap_or("").contains(msg),
+            "{msg}: {diag}"
+        );
+        assert_eq!(diag["primary"]["line"], line(source, site), "{diag}");
+    }
+}

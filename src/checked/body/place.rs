@@ -222,11 +222,14 @@ impl Body<'_, '_> {
             self.checker
                 .check_view_storage(&arg.value.ty, &self.env, arg.value.span)?;
         }
-        // A guard lends the storage-eligible payload it protects; its
-        // dependency keeps the mutex alive but is not a payload alias.
+        // A guard or span lends the storage-eligible payload it protects; its
+        // dependency keeps the backing alive but is not a payload alias.
         if ty.is_view_in(self.program(), &self.env.generics)
             || (receiver.ty.is_view_in(self.program(), &self.env.generics)
-                && !matches!(receiver.ty, Type::Sync(SyncKind::MutexGuard, _)))
+                && !matches!(
+                    receiver.ty,
+                    Type::Sync(SyncKind::MutexGuard, _) | Type::Span(_) | Type::MutSpan(_)
+                ))
         {
             return Err(unsupported(
                 span,

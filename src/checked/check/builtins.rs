@@ -431,9 +431,53 @@ impl Checker<'_> {
         self.register_pool();
         self.register_arena();
         self.register_list();
+        self.register_span_accessors();
         self.register_deque();
         self.register_box();
         self.register_search_defaults();
+    }
+
+    fn register_span_accessors(&mut self) {
+        let elem = Type::Param(0);
+        let span = Type::Span(Box::new(elem.clone()));
+        let mut_span = Type::MutSpan(Box::new(elem.clone()));
+        for (name, owner, self_intent, projection_intent) in [
+            ("inspect", span, ParamIntent::Read, ProjectionIntent::Read),
+            (
+                "inspect",
+                mut_span.clone(),
+                ParamIntent::Read,
+                ProjectionIntent::Read,
+            ),
+            ("entry", mut_span, ParamIntent::Mut, ProjectionIntent::Mut),
+        ] {
+            self.register_container_intrinsic(
+                name,
+                owner.clone(),
+                Some("T"),
+                vec![
+                    ("self", self_intent, owner),
+                    ("index", ParamIntent::Read, Type::Int),
+                ],
+                Type::CaptureAddress,
+                None,
+                vec![],
+                BuiltinOp::SpanInspect,
+            );
+            let function = self.checked.functions.last_mut().unwrap();
+            function.accessor = Some(CheckedAccessor {
+                always: false,
+                intent: projection_intent,
+                ty: elem.clone(),
+            });
+            function.return_ty = Type::Void;
+            function.body.ty = Type::Void;
+            let address = *function.body.tail.take().unwrap();
+            function
+                .body
+                .statements
+                .push(CheckedStmt::YieldIfPresent(address));
+        }
     }
 
     fn operator_requirement(

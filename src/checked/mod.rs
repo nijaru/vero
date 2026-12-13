@@ -1331,6 +1331,7 @@ pub enum BuiltinOp {
     Span,
     SpanMut,
     Get,
+    SpanInspect,
     Slice {
         fallible: bool,
     },

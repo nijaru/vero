@@ -74,7 +74,12 @@ impl Checker<'_> {
     ) {
         let impl_generic_count = usize::from(matches!(
             owner,
-            Type::Box(_) | Type::List(_) | Type::Deque(_) | Type::Sync(..)
+            Type::Box(_)
+                | Type::List(_)
+                | Type::Deque(_)
+                | Type::Span(_)
+                | Type::MutSpan(_)
+                | Type::Sync(..)
         ));
         let generics = GenericParams {
             params: generic
