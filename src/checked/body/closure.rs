@@ -292,7 +292,7 @@ impl Body<'_, '_> {
             .flat_map(|v| v.pending.iter().map(|p| p.slot))
             .collect();
         let unresolved_view = |ty: &Type| {
-            ty.has_generic() && ty.may_carry_view(&child.checker.checked, &child.env.generics)
+            generic_capture(ty) && ty.may_carry_view(&child.checker.checked, &child.env.generics)
         };
         let result = err
             .as_ref()
@@ -638,6 +638,19 @@ pub(super) fn callable_signature(ty: &Type) -> Option<&CallableSignature> {
         Type::Callable(sig) | Type::FnPointer(sig) => Some(sig),
         Type::Closure(shape) => Some(&shape.signature),
         _ => None,
+    }
+}
+
+// A scoped closure inherits all enclosing type arguments for specialization.
+// Only its environment and callable interface can carry a generic dependency.
+fn generic_capture(ty: &Type) -> bool {
+    match ty {
+        Type::Closure(shape) if !shape.signature.owned => {
+            shape.fields.iter().any(|(_, t)| generic_capture(t))
+                || shape.signature.params.iter().any(|(_, t)| t.has_generic())
+                || shape.signature.result.has_generic()
+        }
+        _ => ty.has_generic(),
     }
 }
 

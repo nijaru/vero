@@ -9,7 +9,7 @@ use super::*;
 use crate::diag::{Diagnostic, Result};
 use CheckedExprKind as C;
 use CheckedPatternKind as Pat;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
@@ -90,7 +90,7 @@ pub(super) fn check(
             program,
             stream_calls,
             checks_cleanup: &checks_cleanup,
-            callbacks,
+            callbacks: RefCell::new(callbacks),
             slots: visit_exits.get(&id),
             summaries: &summaries,
             control: &control,
@@ -189,7 +189,9 @@ struct Protocol<'a> {
     program: &'a CheckedProgram,
     stream_calls: &'a BTreeMap<ExprId, bool>,
     checks_cleanup: &'a Cell<bool>,
-    callbacks: BTreeSet<LocalId>,
+    // A scoped let has one initializer and a unique LocalId. Its protocol
+    // identity, unlike a visit result, is invariant across paths and calls.
+    callbacks: RefCell<BTreeSet<LocalId>>,
     control: &'a Type,
     more: VariantId,
     stop: VariantId,
@@ -451,6 +453,23 @@ impl Protocol<'_> {
     }
 
     fn stmt(&self, stmt: &CheckedStmt, state: State) -> Result<Paths> {
+        if let CheckedStmt::Bind { pattern, value, .. } = stmt
+            && let Pat::Bind(id) = pattern.kind
+            && value.is_scoped_closure_literal()
+            && let Some(captures) = self.adapter(value)
+        {
+            if state.phase == Phase::Stopped && !state.unwinding_stop {
+                return Err(violation(value.span, "cannot form an adapter after .Stop"));
+            }
+            if !returns_control(&value.ty, self.control) {
+                return Err(violation(
+                    value.span,
+                    "a named visit adapter must return Control",
+                ));
+            }
+            self.callbacks.borrow_mut().insert(id);
+            return self.captures(captures, state);
+        }
         match stmt {
             CheckedStmt::Bind {
                 pattern,
@@ -653,7 +672,16 @@ impl Protocol<'_> {
 
     fn protocol_place(&self, expr: &CheckedExpr) -> bool {
         expr.place()
-            .is_some_and(|p| p.projections.is_empty() && self.callbacks.contains(&p.root))
+            .is_some_and(|p| p.projections.is_empty() && self.callbacks.borrow().contains(&p.root))
+    }
+
+    fn adapter<'a>(&self, expr: &'a CheckedExpr) -> Option<&'a [Capture]> {
+        match &expr.kind {
+            C::Closure(captures) if captures.iter().any(|c| self.protocol_place(&c.value)) => {
+                Some(captures)
+            }
+            _ => None,
+        }
     }
 
     // A literal adapter has its own checked function: its captured visit is
@@ -730,12 +758,7 @@ impl Protocol<'_> {
         let mut dispatch = None;
         let mut paths = self.sequence(callee, state)?;
         for arg in args {
-            let adapter = match &arg.value.kind {
-                C::Closure(captures) if captures.iter().any(|c| self.protocol_place(&c.value)) => {
-                    Some(captures)
-                }
-                _ => None,
-            };
+            let adapter = self.adapter(&arg.value);
             if adapter.is_some() || self.protocol_place(&arg.value) {
                 if !self.checks_visit(target, arg) {
                     return Err(violation(
@@ -855,10 +878,10 @@ impl Protocol<'_> {
                 _ => Ok(Self::value(s, Value::Unknown)),
             }),
             C::Closure(captures) => {
-                if captures.iter().any(|c| self.protocol_place(&c.value)) {
+                if self.adapter(expr).is_some() {
                     return Err(violation(
                         expr.span,
-                        "pass visit directly or use an inline adapter returning Control",
+                        "pass visit directly or use a scoped adapter returning Control",
                     ));
                 }
                 self.captures(captures, state)

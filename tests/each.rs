@@ -1195,7 +1195,7 @@ fn main() {
 }
 
 #[test]
-fn adapters_forward_stop_through_loops_and_inline_callbacks() {
+fn adapters_forward_stop_through_loops_and_scoped_callbacks() {
     let producer = format!(
         "{PRODUCER}\n{}",
         r#"
@@ -1230,6 +1230,14 @@ fn selected(xs: some Each[int], visit: (int) -> Control) {
     xs.each(|n| if n < 2 { .More } else { visit(n) })
 }
 
+fn named(xs: some Each[int], visit: (int) -> Control) {
+    let step = |n: int| visit(n + 1)
+    if let .Stop = step(0) { return }
+    let filtered = |n: int| if n < 2 { .More } else { step(n) }
+    let relay = |n: int| filtered(n)
+    xs.each(relay)
+}
+
 fn nested(xs: some Each[int], visit: (int) -> Control) {
     for n in xs {
         for m in xs {
@@ -1241,6 +1249,11 @@ fn nested(xs: some Each[int], visit: (int) -> Control) {
 
 fn offer(visit: (int) -> Control) -> Control {
     relay(|n| visit(n + 1))
+}
+
+fn offer_named(visit: (int) -> Control) -> Control {
+    let bump = |n: int| visit(n + 1)
+    relay(bump)
 }
 
 fn main() {
@@ -1259,11 +1272,18 @@ fn main() {
     assert(fresh.fills() == 1 and fresh.cleanups() == 1)
     let .Err(.Refused) = until_stop(mut fresh, |n| .More) else { assert(false); return }
     assert(fresh.fills() == 2 and fresh.cleanups() == 2)
+    var trace = 0
+    named(0..5, |n| { trace = trace * 10 + n; if n == 3 { .Stop } else { .More } })
+    assert(trace == 13)
+    named(0..5, |n| { trace = trace * 10 + n; .Stop })
+    assert(trace == 131)
     nested(1..3, |n| { assert(n == 2); .Stop })
     selected(0..10, |n| { total += n; .Stop })
     assert(total == 8)
     let .Stop = offer(|n| { total += n; .Stop }) else { assert(false); return }
     assert(total == 16)
+    let .Stop = offer_named(|n| { total += n; .Stop }) else { assert(false); return }
+    assert(total == 24)
 }
 "#,
     );
@@ -1315,6 +1335,34 @@ pub fn discard[R](callback: (int) -> R) { let _ = callback(1) }
         ),
         (
             "for n in xs { if n == 0 { if let .Stop = visit(n) { return } } else { if let .Stop = visit(n) { break } } }; print(1)",
+            "after .Stop",
+        ),
+        (
+            "let step = |n: int| visit(n); discard(step)",
+            "declared to return Control",
+        ),
+        (
+            "let step = |n: int| visit(n); xs.each(step); fail .Refused",
+            "after .Stop",
+        ),
+        (
+            "let step = |n: int| visit(n); let wrap = |n: int| step(n); let _ = wrap(1)",
+            "visit result cannot be ignored",
+        ),
+        (
+            "let step = |n: int| visit(n); let wrap = |n: int| step(n); if let .Stop = wrap(1) { return }; let _ = step(2)",
+            "visit result cannot be ignored",
+        ),
+        (
+            "let hide = |n: int| { if let .Stop = visit(n) { return } }; hide(1)",
+            "adapter must return Control",
+        ),
+        (
+            "if let .Stop = visit(1) { let step = |n: int| visit(n); return }",
+            "cannot form an adapter after .Stop",
+        ),
+        (
+            "let step = |n: int| visit(n); defer { if let .Stop = step(2) {} }; if let .Stop = step(1) { return }",
             "after .Stop",
         ),
         ("discard(visit)", "declared to return Control"),

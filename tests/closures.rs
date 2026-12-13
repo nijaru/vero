@@ -596,7 +596,12 @@ fn main() {
     reject(
         "import std.collections.Control\nfn broken(visit: (int) -> Control) { let f = || visit(1); let _ = f() }\nfn main() {}",
         "V1012",
-        "pass visit directly",
+        "visit result cannot be ignored",
+    );
+    reject(
+        "import std.collections.Control\nfn broken(visit: fn(int) -> Control) { let step = own |n: int| visit(n); let _ = step(1) }\nfn main() {}",
+        "V1012",
+        "use a scoped adapter",
     );
 }
 
