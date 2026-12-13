@@ -43,6 +43,7 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<u8> 
                         "positionEncoding": "utf-16",
                         "textDocumentSync": {"openClose": true, "change": 2, "save": {"includeText": true}},
                         "hoverProvider": true, "definitionProvider": true,
+                        "referencesProvider": true,
                         "documentSymbolProvider": true, "documentFormattingProvider": true
                     }, "serverInfo": {"name": "vero", "version": env!("CARGO_PKG_VERSION")}}))
                 }
@@ -460,6 +461,7 @@ impl Server {
             method,
             "textDocument/hover"
                 | "textDocument/definition"
+                | "textDocument/references"
                 | "textDocument/documentSymbol"
                 | "textDocument/formatting"
         ) {
@@ -498,7 +500,7 @@ impl Server {
         self.analyze(&path);
         let analysis = self.analysis(&path);
         let (Ok(program), Some(file)) = (&analysis.checked, analysis.sources.find(&path)) else {
-            return Ok(if cursor.is_none() {
+            return Ok(if cursor.is_none() || method == "textDocument/references" {
                 json!([])
             } else {
                 Value::Null
@@ -510,7 +512,11 @@ impl Server {
             return Ok(document_symbols(program, source, file, &tokens));
         };
         let Some(offset) = source.utf16_offset(line, character) else {
-            return Ok(Value::Null);
+            return Ok(if method == "textDocument/references" {
+                json!([])
+            } else {
+                Value::Null
+            });
         };
         let expression = inspect::expression_at(program, file, offset);
         let (target, span) = target_at(program, file, offset, &tokens, expression);
@@ -528,6 +534,18 @@ impl Server {
             });
             return Ok(location.unwrap_or(Value::Null));
         }
+        if method == "textDocument/references" {
+            let include_declaration = params["context"]["includeDeclaration"]
+                .as_bool()
+                .unwrap_or(false);
+            let Some(target) = target else {
+                return Ok(json!([]));
+            };
+            let Some(key) = target_identity(&analysis.sources, program, &target) else {
+                return Ok(json!([]));
+            };
+            return Ok(self.references(&key, include_declaration));
+        }
         let details = target.and_then(|target| target.details(program, file));
         Ok(hover(
             program,
@@ -538,6 +556,97 @@ impl Server {
             span,
         ))
     }
+
+    fn references(&self, key: &TargetKey, include_declaration: bool) -> Value {
+        let mut found: BTreeMap<(String, usize, usize, usize, usize), Value> = BTreeMap::new();
+        let mut insert = |source: &Source, span: Span| {
+            let uri = self.uri(source);
+            let (sl, sc) = source.utf16_position(span.start);
+            let (el, ec) = source.utf16_position(span.end);
+            found.entry((uri.clone(), sl, sc, el, ec)).or_insert_with(|| {
+                json!({"uri": uri, "range": {"start": position(sl, sc), "end": position(el, ec)}})
+            });
+        };
+        if include_declaration {
+            for analysis in self.analyses.values() {
+                if let Some(file) = analysis.sources.find(&key.path) {
+                    let source = analysis.sources.get(file);
+                    if source.bundled {
+                        continue;
+                    }
+                    let decl_span = Span {
+                        file,
+                        start: key.start,
+                        end: key.end,
+                    };
+                    let tokens = lexer::lex(&source.text, file).unwrap_or_default();
+                    let span = if key.name.is_empty() {
+                        decl_span
+                    } else {
+                        name_span(&tokens, decl_span, &key.name).unwrap_or(decl_span)
+                    };
+                    insert(source, span);
+                    break;
+                }
+            }
+        }
+        for analysis in self.analyses.values() {
+            let Ok(program) = &analysis.checked else {
+                continue;
+            };
+            let mut lexed: BTreeMap<FileId, Vec<Token>> = BTreeMap::new();
+            for reference in &program.source_index.references {
+                if target_identity(&analysis.sources, program, &reference.target).as_ref()
+                    != Some(key)
+                {
+                    continue;
+                }
+                let Some(source) = analysis.sources.try_get(reference.span.file) else {
+                    continue;
+                };
+                if source.bundled {
+                    continue;
+                }
+                let span = match &reference.spelling {
+                    Some(name) => {
+                        let tokens = lexed.entry(reference.span.file).or_insert_with(|| {
+                            lexer::lex(&source.text, reference.span.file).unwrap_or_default()
+                        });
+                        name_span(tokens, reference.span, name).unwrap_or(reference.span)
+                    }
+                    None => reference.span,
+                };
+                insert(source, span);
+            }
+        }
+        json!(found.into_values().collect::<Vec<_>>())
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct TargetKey {
+    path: PathBuf,
+    start: u32,
+    end: u32,
+    name: String,
+}
+
+fn target_identity(
+    sources: &SourceMap,
+    program: &CheckedProgram,
+    target: &inspect::SourceTarget,
+) -> Option<TargetKey> {
+    let (name, span) = target.site(program)?;
+    let source = sources.try_get(span.file)?;
+    if source.bundled {
+        return None;
+    }
+    Some(TargetKey {
+        path: source.path.clone(),
+        start: span.start,
+        end: span.end,
+        name: name.to_owned(),
+    })
 }
 
 /// Byte offset of a UTF-16 `(line, character)` position in `text`, or

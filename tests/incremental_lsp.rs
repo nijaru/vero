@@ -1050,6 +1050,99 @@ fn main() {
         "{def}"
     );
 
+    // Find all references to Inner.count from its declaration across both modules.
+    let mut refs_req = |mut pos: Value, include_decl: bool| {
+        pos["context"] = json!({"includeDeclaration": include_decl});
+        client.request("textDocument/references", pos)
+    };
+    let ref_lines = |resp: &Value| -> Vec<(String, u64)> {
+        resp.as_array()
+            .unwrap()
+            .iter()
+            .map(|loc| {
+                (
+                    loc["uri"].as_str().unwrap().to_owned(),
+                    loc["range"]["start"]["line"].as_u64().unwrap(),
+                )
+            })
+            .collect()
+    };
+    let count_decl = pos_in(&model_uri, model, "pub count: int", "count: int");
+    let count_refs = ref_lines(&refs_req(count_decl.clone(), false));
+    assert_eq!(
+        count_refs,
+        vec![
+            (main_uri.clone(), line_of(main, "count: 3") as u64),
+            (main_uri.clone(), line_of(main, "count: c") as u64),
+            (main_uri.clone(), line_of(main, "store.inner.count") as u64),
+            (model_uri.clone(), line_of(model, "self.inner.count") as u64),
+        ]
+    );
+    let count_refs_with_decl = ref_lines(&refs_req(count_decl, true));
+    assert_eq!(count_refs_with_decl.len(), 5, "{count_refs_with_decl:?}");
+    assert!(
+        count_refs_with_decl
+            .contains(&(model_uri.clone(), line_of(model, "pub count: int") as u64))
+    );
+
+    // Find all references to State.Pending across expression, pattern, and declaration.
+    let pending_refs = ref_lines(&refs_req(
+        pos_in(&main_uri, main, ".Pending(store", "Pending(store"),
+        true,
+    ));
+    assert_eq!(
+        pending_refs,
+        vec![
+            (main_uri.clone(), line_of(main, ".Pending(n)") as u64),
+            (main_uri.clone(), line_of(main, ".Pending(store") as u64),
+            (model_uri.clone(), line_of(model, "Pending(int)") as u64),
+        ]
+    );
+
+    // Find all references to region Store.stats with and without declaration.
+    let stats_refs = ref_lines(&refs_req(
+        pos_in(&model_uri, model, "mut(stats)", "stats)"),
+        true,
+    ));
+    assert_eq!(
+        stats_refs,
+        vec![
+            (model_uri.clone(), line_of(model, "region stats") as u64),
+            (model_uri.clone(), line_of(model, "mut(stats)") as u64),
+        ]
+    );
+
+    // Find all references to local variable `store` in main.vro.
+    let store_refs = ref_lines(&refs_req(
+        pos_in(&main_uri, main, "var store =", "store ="),
+        false,
+    ));
+    assert_eq!(
+        store_refs,
+        vec![
+            (main_uri.clone(), line_of(main, "store.bump()") as u64),
+            (main_uri.clone(), line_of(main, "= store") as u64),
+            (main_uri.clone(), line_of(main, "store.inner.count") as u64),
+        ]
+    );
+
+    // Find all references to function `require_count` (import, call, and declaration).
+    let fn_refs = ref_lines(&refs_req(
+        pos_in(&main_uri, main, "require_count(1)", "require_count(1)"),
+        true,
+    ));
+    assert_eq!(
+        fn_refs,
+        vec![
+            (main_uri.clone(), line_of(main, "import .model") as u64),
+            (main_uri.clone(), line_of(main, "require_count(1)") as u64),
+            (
+                model_uri.clone(),
+                line_of(model, "pub fn require_count") as u64
+            ),
+        ]
+    );
+
     // Cross-module call argument mismatch surfaces relatedInformation pointing to model/lib.vro.
     client.change(
         &main_uri,
