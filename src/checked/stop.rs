@@ -19,14 +19,17 @@ enum Value {
     Bool(bool),
     Tag(VariantId),
     // Only the compiler-generated dispatch can read an exit slot.
-    Pending(VariantId),
+    EmptyExit,
+    Pending(Option<VariantId>),
     Visit(ExprId, VariantId),
 }
 
 impl Value {
     fn tag(self) -> Option<VariantId> {
         match self {
-            Self::Tag(tag) | Self::Pending(tag) | Self::Visit(_, tag) => Some(tag),
+            Self::Tag(tag) | Self::Visit(_, tag) => Some(tag),
+            Self::EmptyExit => Some(VariantId::None),
+            Self::Pending(_) => Some(VariantId::Some),
             _ => None,
         }
     }
@@ -112,12 +115,12 @@ pub(super) fn check(
             {
                 // A local break publishes no slot. A nonlocal exit publishes
                 // exactly one, before returning Stop to the producer.
-                outcomes.insert(
-                    slots
-                        .iter()
-                        .copied()
-                        .find(|slot| state.locals.get(slot) == Some(&Value::Tag(VariantId::Some))),
-                );
+                outcomes.insert(slots.iter().find_map(|slot| {
+                    let value @ Value::Pending(_) = *state.locals.get(slot)? else {
+                        return None;
+                    };
+                    Some((*slot, value))
+                }));
             }
             checker.finish(function, state, exit, value, span)?;
         }
@@ -144,7 +147,7 @@ fn returns_control(ty: &Type, control: &Type) -> bool {
 
 struct StopExits {
     captures: Vec<(usize, LocalId)>,
-    outcomes: BTreeSet<Option<LocalId>>,
+    outcomes: BTreeSet<Option<(LocalId, Value)>>,
 }
 
 impl StopExits {
@@ -157,12 +160,11 @@ impl StopExits {
                 let mut stop = state.clone();
                 for &(index, slot) in &self.captures {
                     let place = captures[index].value.place().expect("exit slot capture");
-                    let tag = if *outcome == Some(slot) {
-                        VariantId::Some
-                    } else {
-                        VariantId::None
+                    let saved = match *outcome {
+                        Some((selected, value)) if selected == slot => value,
+                        _ => Value::EmptyExit,
                     };
-                    stop.locals.insert(place.root, Value::Pending(tag));
+                    stop.locals.insert(place.root, saved);
                 }
                 (stop, Flow::Value(success))
             })
@@ -178,8 +180,12 @@ impl State {
         let CheckedCondition::Let(_, read) = cond.as_ref() else {
             return false;
         };
-        read.place()
-            .is_some_and(|p| matches!(self.locals.get(&p.root), Some(Value::Pending(_))))
+        read.place().is_some_and(|p| {
+            matches!(
+                self.locals.get(&p.root),
+                Some(Value::EmptyExit | Value::Pending(_))
+            )
+        })
     }
 }
 
@@ -434,6 +440,14 @@ impl Protocol<'_> {
                 for id in binds {
                     yes.locals.remove(&id);
                 }
+                // Dispatch binds the saved payload, not the Stop returned to
+                // the producer. In particular, return .More must stay .More.
+                if let Value::Pending(Some(payload)) = value
+                    && let [(0, field)] = fields.as_slice()
+                    && let Pat::Bind(id) = field.kind
+                {
+                    yes.locals.insert(id, Value::Tag(payload));
+                }
                 let refutable = fields.iter().any(|(_, p)| !irrefutable(p));
                 (
                     matched.then_some(yes),
@@ -489,13 +503,23 @@ impl Protocol<'_> {
                 }
                 Ok(paths)
             }),
+            CheckedStmt::Assign { place, value, .. }
+                if self.slots.is_some_and(|slots| slots.contains(&place.root)) =>
+            {
+                // route_exit publishes exactly one Some(payload) before the
+                // visitor unwinds. Evaluate the payload under the usual rules.
+                let C::Variant(VariantId::Some, fields) = &value.kind else {
+                    unreachable!("exit slot publication")
+                };
+                self.then(self.expr(&fields[0].1, state)?, |mut s, payload| {
+                    s.locals.insert(place.root, Value::Pending(payload.tag()));
+                    Ok(Self::value(s, Value::Unknown))
+                })
+            }
             CheckedStmt::Assign { place, op, value } => {
                 self.then(self.expr(value, state)?, |s, v| {
                     self.then(self.indices(place, s)?, |mut s, _| {
-                        if s.phase == Phase::Stopped
-                            && !s.unwinding_stop
-                            && !self.slots.is_some_and(|slots| slots.contains(&place.root))
-                        {
+                        if s.phase == Phase::Stopped && !s.unwinding_stop {
                             return Err(violation(place.span, "cannot assign after .Stop"));
                         }
                         if place.projections.is_empty() && op.is_none() {

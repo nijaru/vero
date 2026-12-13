@@ -1392,6 +1392,66 @@ fn main() {{}}
 }
 
 #[test]
+fn forwarding_loops_resume_the_saved_control_after_cleanup() {
+    let producer = format!(
+        "{PRODUCER}\n{}",
+        r#"import std.collections.Each
+pub fn pairs(xs: some Each[int], mut cleanups: int, visit: (int) -> Control) -> Control {
+    defer { cleanups += 1 }
+    for n in xs {
+        for m in xs {
+            let decision = visit(n + m)
+            if n == m {
+                if let .Stop = decision { return .Stop }
+            } else {
+                if let .Stop = decision { return decision }
+            }
+        }
+    }
+    .More
+}"#
+    );
+    let dir = project(
+        &producer,
+        r#"import .source.pairs
+fn main() {
+    var calls = 0
+    var cleanups = 0
+    let .Stop = pairs(1..3, mut cleanups, |n| {
+        calls += 1
+        if n == 3 { .Stop } else { .More }
+    }) else { assert(false); return }
+    assert(calls == 2 and cleanups == 1)
+    let .More = pairs(1..3, mut cleanups, |n| { calls += 1; .More }) else {
+        assert(false); return
+    }
+    assert(calls == 6 and cleanups == 2)
+    let .Stop = pairs(1..3, mut cleanups, |n| .Stop) else { assert(false); return }
+    assert(cleanups == 3)
+}"#,
+    );
+    success(vero(dir.path(), &["run"]));
+
+    for (exit, message) in [
+        ("return .More", "after .Stop"),
+        ("return visit(n)", "after .Stop"),
+    ] {
+        let main = format!(
+            r#"import std.collections.{{Control, Each}}
+fn wrong(xs: some Each[int], visit: (int) -> Control) -> Control {{
+    for n in xs {{
+        if let .Stop = visit(n) {{ {exit} }}
+    }}
+    .More
+}}
+fn main() {{}}"#
+        );
+        let diag = reject(PRODUCER, &main, message);
+        assert_eq!(diag["primary"]["line"], 5, "{diag}");
+    }
+}
+
+#[test]
 fn forwarding_control_keeps_the_stop_obligation_during_cleanup() {
     let helper = r#"fn advance(mut r: Reader) { let _ = find(mut r, 3) }"#;
     let dir = project(
@@ -1415,6 +1475,19 @@ fn forward(mut r: Reader, visit: (int) -> Control) -> Control {{
 }}"#
         ),
         "check the visit result",
+    );
+    assert_eq!(diag["primary"]["line"], 4, "{diag}");
+    let diag = reject(
+        PRODUCER,
+        &format!(
+            r#"{helper}
+fn forward(mut r: Reader, visit: (int) -> Control) -> Control {{
+    defer {{ advance(mut r) }}
+    for n in 0..3 {{ if let .Stop = visit(n) {{ return .Stop }} }}
+    .More
+}}"#
+        ),
+        "cleanup may advance a stream after .Stop",
     );
     assert_eq!(diag["primary"]["line"], 4, "{diag}");
 }
