@@ -16,8 +16,11 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   earlier visit could have swapped cursor fields, the result keeps both
   possible sources alive. [Regional tests](../tests/regions.rs) check that a
   saved view keeps its backing alive after the last receiver use and that
-  cleanup can update a disjoint region. Exits that borrow from a region the
-  visitor can also mutate still need a proof that they survive cleanup.
+  cleanup can update a disjoint region. A visitor can update an owned
+  region before borrowing it for the result. A deferred write to that
+  region conflicts with the saved loan. Views stored outside the region
+  do not block the update. Regions that themselves store views still need
+  a proof that earlier visits preserved the backing.
 - **Make traversal predictable on early exit.** A stopped producer must not
   advance again during cleanup. The [traversal tests](../tests/each.rs) cover
   direct calls, inline filters, and chains of locally named scoped adapters.

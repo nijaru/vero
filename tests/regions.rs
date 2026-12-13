@@ -356,6 +356,7 @@ fn main() {
         break None
     }
     r.charge()
+    assert(r.text().trim() == (saved ?? ""))
     assert((saved ?? "") == "result")
     assert(r.hits() == 3)
     let again = r.find(keys)
@@ -372,8 +373,12 @@ fn main() {
         "[package]\nname = 'regional'\nentry = 'src'\n",
     );
     write(root, "src/rows/lib.vro", record);
+    let refreshed = main
+        .replace("defer { r.charge() }", "r.replace(); defer { r.charge() }")
+        .replace("== \"result\"", "== \"changed\"");
     for caller in [
         main.to_owned(),
+        refreshed.clone(),
         main.replace("defer { r.charge() }", "assert(r.hits() == 0)")
             .replace("hits() == 3", "hits() == 1"),
     ] {
@@ -392,13 +397,67 @@ fn main() {
             "live loan on region data",
         );
     }
+    // The capture is still exclusive during traversal, even though the
+    // loan that survives it is shared.
+    let borrowed = refreshed
+        .replace("let keys =", "let prior = r.text(); let keys =")
+        .replace("assert(r.hits() == 3)", "assert(prior == \" result \")");
+    write(
+        root,
+        "src/main.vro",
+        &format!("import .rows.Record\n{borrowed}"),
+    );
+    let output = vero(root, &["check"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && stderr.contains("live loan on region data"),
+        "{stderr}"
+    );
+    // An unrelated borrowed field doesn't change ownership of the data region.
+    let labeled = record
+        .replace(
+            "pub struct Record {",
+            "pub view struct Record { label: Str,",
+        )
+        .replace(
+            "Record { row: Text.from",
+            "Record { label: \"label\", row: Text.from",
+        );
+    write(root, "src/rows/lib.vro", &labeled);
+    write(
+        root,
+        "src/main.vro",
+        &format!("import .rows.Record\n{refreshed}"),
+    );
+    success(vero(root, &["run", "--no-cache"]));
     reject(
         &format!(
-            "{record}{}",
-            main.replace("defer { r.charge() }", "defer { r.replace() }")
+            "{}{refreshed}",
+            labeled.replace("region data { row }", "region data { row, label }")
         ),
         "V1005",
         "survives changes to this capture",
+    );
+    for caller in [main, &refreshed] {
+        reject(
+            &format!(
+                "{record}{}",
+                caller.replace("defer { r.charge() }", "defer { r.replace() }")
+            ),
+            "V1004",
+            "live loan on region data",
+        );
+    }
+    reject(
+        &format!(
+            "{record}{}",
+            refreshed.replace(
+                "break 'found Some(r.text().trim())",
+                "let row = r.text(); r.replace(); break 'found Some(row.trim())"
+            )
+        ),
+        "V1004",
+        "live loan on region data",
     );
 }
 

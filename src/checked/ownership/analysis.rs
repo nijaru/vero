@@ -21,19 +21,36 @@ impl Analyzer<'_> {
         match param.intent {
             ParamIntent::Read => true,
             ParamIntent::Mut if !accesses.is_empty() => {
-                // One pointer can hold a read of the result region and
-                // writes elsewhere. No visit may write the borrowed region.
+                // Earlier visits may change owned storage before it is borrowed.
+                // Ordinary liveness protects the loan up to publication, then
+                // protect_exit keeps the slot live through cleanup. Stop ends
+                // traversal. Stored views still need the incoming backing proof.
                 let Some(region) = borrowed_region(dep, param) else {
                     return false;
                 };
                 let path = [Part::Region(region)];
-                accesses
-                    .iter()
-                    .any(|a| a.path == path && a.acquisition == Acquisition::Read)
-                    && !accesses.iter().any(|a| {
-                        a.acquisition == Acquisition::Mut
-                            && paths_overlap(self.program, &path, &a.path)
-                    })
+                if !accesses.iter().any(|a| a.path == path) {
+                    return false;
+                }
+                if !accesses.iter().any(|a| {
+                    a.acquisition == Acquisition::Mut && paths_overlap(self.program, &path, &a.path)
+                }) {
+                    return true;
+                }
+                let Type::Struct(owner, args) = param.ty.normalize(self.program, self.generics)
+                else {
+                    return false;
+                };
+                owner == region.0
+                    && crate::checked::regions::definition(self.program, region)
+                        .fields
+                        .iter()
+                        .all(|&index| {
+                            !self.program.structs[owner.0].fields[index]
+                                .ty
+                                .substitute(&args)
+                                .may_carry_view(self.program, self.generics)
+                        })
             }
             ParamIntent::Mut => {
                 dep.via.as_ref().is_some_and(|path| {
@@ -1923,24 +1940,30 @@ impl Analyzer<'_> {
                 values
             }
             TransferMode::Region(region) => {
-                let mut values = projected(slot_deps, &[]);
-                // Only discard disjoint direct loans on this capture. Keep
-                // inherited backing, aliases and any whole-place loan intact.
-                if let Some(place) = &transfer.place {
-                    values.retain(|dep| {
-                        let Some(loan) = &dep.loan else { return true };
-                        if !loan.parents.is_empty() || loan.backing.root != place.root {
-                            return true;
+                let result = [Part::Region(*region)];
+                projected(slot_deps, &[])
+                    .into_iter()
+                    .filter_map(|mut dep| {
+                        // The environment retains exclusive access during the call.
+                        // Only the direct result loan becomes shared. Keep inherited
+                        // backing, aliases and whole-place loans intact.
+                        if let Some(place) = &transfer.place
+                            && let Some(loan) = &mut dep.loan
+                            && loan.parents.is_empty()
+                            && loan.backing.root == place.root
+                            && let Some(path) =
+                                loan.backing.path.strip_prefix(place.path.as_slice())
+                        {
+                            if !paths_overlap(self.program, &result, path) {
+                                return None;
+                            }
+                            if path == result && dep.role == DependencyRole::Provenance {
+                                loan.exclusive = false;
+                            }
                         }
-                        loan.backing
-                            .path
-                            .strip_prefix(place.path.as_slice())
-                            .is_none_or(|path| {
-                                paths_overlap(self.program, &[Part::Region(*region)], path)
-                            })
-                    });
-                }
-                values
+                        Some(dep)
+                    })
+                    .collect()
             }
             TransferMode::Whole => projected(slot_deps, &[]),
             TransferMode::WholeValue => projected(slot_deps, &[])
