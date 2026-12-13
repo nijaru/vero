@@ -29,15 +29,12 @@ impl Analyzer<'_> {
                 }
             }),
             ParamIntent::Mut if !accesses.is_empty() => {
-                // A previous visit can copy a shared descriptor from any
-                // captured region. Retain all incoming backings, not just
-                // the last field selected in this invocation.
-                let shared = accesses.iter().all(|a| {
+                let shared_access = |a: &CaptureAccess| {
                     regions::shared_access(self.program, self.generics, &param.ty, &a.path)
-                });
+                };
+                let shared = accesses.iter().all(shared_access);
                 let loan = dep.loan.as_ref()?;
-                if shared
-                    && !loan.exclusive
+                if !loan.exclusive
                     && loan.backing.root == param.local
                     && let Some(path) = loan.backing.path.strip_suffix(&[Part::Referent])
                     && carrier_paths(self.program, self.generics, &param.ty)
@@ -47,7 +44,23 @@ impl Analyzer<'_> {
                         .iter()
                         .any(|a| paths_overlap(self.program, path, &a.path))
                 {
-                    return Some(TransferMode::VisitBacking);
+                    // A read-only carrier cannot have been rebound on a
+                    // previous visit. Keep its exact selector even when
+                    // another region lends exclusive access.
+                    if dep.via.as_deref() == Some(path)
+                        && matches!(path, [Part::Field(_)])
+                        && accesses
+                            .iter()
+                            .filter(|a| paths_overlap(self.program, path, &a.path))
+                            .all(|a| a.acquisition == Acquisition::Read && shared_access(a))
+                    {
+                        return Some(TransferMode::Selector(path.to_vec()));
+                    }
+                    // A previous visit can copy a descriptor from any
+                    // captured region into a mutable field.
+                    if shared {
+                        return Some(TransferMode::VisitBacking);
+                    }
                 }
                 // Earlier visits may change owned storage before it is borrowed.
                 // Ordinary liveness protects the loan up to publication, then
@@ -157,8 +170,31 @@ impl Analyzer<'_> {
         })
     }
 
-    /// Annotate param-origin facts loaded through `place` with the
-    /// selector path used to reach them from that parameter.
+    fn incoming_carrier<'a>(&self, dep: &'a Dependency) -> Option<&'a [Part]> {
+        let BackingOrigin::Known(Origin::Param(source)) = dep.origin else {
+            return None;
+        };
+        let loan = dep.loan.as_ref()?;
+        if loan.backing.root != self.params[source].local {
+            return None;
+        }
+        loan.backing.path.strip_suffix(&[Part::Referent])
+    }
+
+    // A position after writeback is not an incoming selector. A field
+    // load or method can see a descriptor copied from another field.
+    // Element selectors additionally describe loads through the referent.
+    fn field_origin(&self, dep: &Dependency, via: Path) -> Path {
+        if via.iter().all(|p| matches!(p, Part::Field(_)))
+            && let Some(path) = self.incoming_carrier(dep)
+            && path.iter().all(|p| matches!(p, Part::Field(_)))
+        {
+            return path.to_vec();
+        }
+        via
+    }
+
+    /// Annotate param-origin facts loaded through `place`.
     fn annotate_loaded(
         &self,
         prior: Option<&Dependencies>,
@@ -203,7 +239,7 @@ impl Analyzer<'_> {
                     .map(|loan| (loan.id, loan.backing.clone())),
             );
             if let Some(annotation) = annotations.get(&key) {
-                dep.via = Some(annotation.clone());
+                dep.via = Some(self.field_origin(&dep, annotation.clone()));
             }
             values.insert(dep);
         }
@@ -2015,11 +2051,7 @@ impl Analyzer<'_> {
                     // A regional acquisition names a grant, not a value
                     // selector. Recover the original incoming carrier, never
                     // the field it may have been copied into on a prior visit.
-                    if let BackingOrigin::Known(Origin::Param(source)) = dep.origin
-                        && let Some(loan) = &dep.loan
-                        && loan.backing.root == self.params[source].local
-                        && let Some(path) = loan.backing.path.strip_suffix(&[Part::Referent])
-                    {
+                    if let Some(path) = self.incoming_carrier(&dep) {
                         dep.via = Some(normalize_selector(path));
                     }
                     Some(dep)
@@ -2088,7 +2120,7 @@ impl Analyzer<'_> {
                 if matches!(dep.origin, BackingOrigin::Known(Origin::Param(_))) {
                     let mut via = dep.via.clone().unwrap_or_default();
                     via.extend(suffix.iter().copied());
-                    dep.via = Some(via);
+                    dep.via = Some(self.field_origin(&dep, via));
                 }
                 values.insert(dep);
             }

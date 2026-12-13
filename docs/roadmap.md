@@ -22,8 +22,11 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   between regions, an inherited result keeps every possible incoming backing
   alive without borrowing the cursor. A broad result also keeps its region
   borrowed. A regional method can leave a mutable scratch span outside
-  its grants and reuse it while the result is live. The checker still
-  rejects this rebinding when a captured region contains an exclusive view.
+  its grants and reuse it while the result is live. A visitor can also
+  update scratch during traversal and cleanup if it returns a shared field
+  from a separate read-only region. The result tracks the incoming owner
+  even if the field was reassigned before traversal. Rebinding the result
+  field during traversal while capturing exclusive views remains unsupported.
 - **Make traversal predictable on early exit.** A stopped producer must not
   advance again during cleanup. The [traversal tests](../tests/each.rs) cover
   direct calls, inline filters, and chains of locally named scoped adapters.
