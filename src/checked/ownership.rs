@@ -646,6 +646,8 @@ pub(super) struct CaptureBindings {
     pub locals: BTreeMap<CapturePlace, LocalId>,
     /// Outer declaration span for each captured parameter local.
     pub decl_spans: BTreeMap<LocalId, Span>,
+    /// Regional capture footprints for non-owning scoped closures.
+    pub capture_accesses: BTreeMap<usize, Vec<CaptureAccess>>,
     /// Remapped visitor parameters, not the outer frame's local IDs.
     pub exit_slots: BTreeSet<LocalId>,
     /// Actual capture footprints, excluding the item and exit slots.

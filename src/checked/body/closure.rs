@@ -466,10 +466,17 @@ impl Body<'_, '_> {
             });
             if pending.contains(&root) {
                 bindings.exit_slots.insert(local);
-            } else if child.visit.is_some() {
-                bindings
-                    .exit_inputs
-                    .insert(params.len() - 1, accesses.clone());
+            } else {
+                if !owned && !accesses.is_empty() {
+                    bindings
+                        .capture_accesses
+                        .insert(params.len() - 1, accesses.clone());
+                }
+                if child.visit.is_some() {
+                    bindings
+                        .exit_inputs
+                        .insert(params.len() - 1, accesses.clone());
+                }
             }
             sources.push((
                 local,

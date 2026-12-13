@@ -175,6 +175,14 @@ impl Analyzer<'_> {
                             )
                         };
                         error.related.push((source_span, label));
+                    } else if source < capture_count {
+                        error.related.push((
+                            source_span,
+                            format!(
+                                "stored view depends on captured binding '{}', which cannot be published through parameter '{}'",
+                                source_param.name, target.name
+                            ),
+                        ));
                     } else if target.writeback_from.iter().any(|s| s.param == source) {
                         error.related.push((
                             source_span,
@@ -293,6 +301,36 @@ impl Analyzer<'_> {
         Ok(())
     }
 
+    fn read_only_capture_source(&self, source: usize, dep: &Dependency) -> bool {
+        let Some(accesses) = self.captures.capture_accesses.get(&source) else {
+            return false;
+        };
+        let param = &self.params[source];
+        if let Some(region) = borrowed_region(dep, param) {
+            let target = [Part::Region(region)];
+            return accesses
+                .iter()
+                .any(|a| a.path == target && a.acquisition == Acquisition::Read)
+                && accesses.iter().all(|a| {
+                    !paths_overlap(self.program, &target, &a.path)
+                        || a.acquisition == Acquisition::Read
+                });
+        }
+        if let Some(loan) = &dep.loan
+            && !loan.exclusive
+            && loan.backing.root == param.local
+            && let Some(path) = loan.backing.path.strip_suffix(&[Part::Referent])
+            && !path.is_empty()
+        {
+            return accesses.iter().any(|a| {
+                paths_overlap(self.program, path, &a.path) && a.acquisition == Acquisition::Read
+            }) && accesses.iter().all(|a| {
+                !paths_overlap(self.program, path, &a.path) || a.acquisition == Acquisition::Read
+            });
+        }
+        false
+    }
+
     fn allowed_for_param(&self, dep: &Dependency, index: usize, _descriptor: bool) -> bool {
         match dep.origin {
             BackingOrigin::Known(Origin::Static) => true,
@@ -308,7 +346,10 @@ impl Analyzer<'_> {
                                 .via
                                 .as_ref()
                                 .is_some_and(|via| starts_with(via, &s.selector)))
-                })
+                }) || (index < self.captures.locals.len()
+                    && source < self.captures.locals.len()
+                    && !self.captures.exit_slots.contains(&self.params[index].local)
+                    && self.read_only_capture_source(source, dep))
             }
             _ => false,
         }

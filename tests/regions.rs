@@ -1253,3 +1253,170 @@ fn regional_receiver_diagnostics_point_to_receiver_and_region() {
         "{diag}"
     );
 }
+
+#[test]
+fn regional_read_only_capture_writebacks_pin_only_the_read_region() {
+    let dir = temp();
+    let root = dir.path();
+    let shared = r#"
+struct Store {
+    pub name: Text,
+    pub total: int,
+    region meta { name }
+    region stats { total }
+}
+impl Store {
+    fn name_str(read(meta) self) -> Str from self { self.name.str() }
+    fn set_name(mut(meta) self, take t: Text) { self.name = take t }
+    fn bump(mut(stats) self) { self.total += 1 }
+}
+
+view struct ViewStore {
+    pub row: Str,
+    pub count: int,
+    region data { row }
+    region stats { count }
+}
+impl ViewStore {
+    fn current(read(data) self) -> Str from value self.row { self.row }
+    fn bump(mut(stats) self) { self.count += 1 }
+}
+"#;
+    write(
+        root,
+        "main.vro",
+        &format!(
+            "{shared}\n{}",
+            r#"
+fn via_view_store(input: Str) -> Str? from value input {
+    var vs = ViewStore { row: input, count: 0 }
+    var saved: Str? = None
+    for _ in [1, 2] {
+        vs.bump()
+        saved = Some(vs.current())
+    }
+    vs.bump()
+    assert(vs.count == 3)
+    saved
+}
+
+fn main() {
+    var store = Store { name: Text.from("ok"), total: 0 }
+    var saved: Str? = None
+    for _ in [1, 2] {
+        store.bump()
+        saved = Some(store.name_str())
+    }
+    store.bump()
+    assert(saved == Some("ok") and store.total == 3)
+
+    let text = Text.from("hello")
+    assert(via_view_store(text.str()) == Some("hello"))
+}
+"#
+        ),
+    );
+    success(vero(root, &["run", "main.vro"]));
+
+    for (body, code, msg) in [
+        (
+            r#"
+fn main() {
+    var store = Store { name: Text.from("ok"), total: 0 }
+    var saved: Str? = None
+    for _ in [1, 2] {
+        store.bump()
+        saved = Some(store.name_str())
+    }
+    store.set_name(Text.from("freed"))
+    assert(saved == Some("ok"))
+}
+"#,
+            "V1004",
+            "conflicts with a live loan on region meta",
+        ),
+        (
+            r#"
+fn main() {
+    var store = Store { name: Text.from("ok"), total: 0 }
+    var saved: Str? = None
+    var step = 0
+    for _ in [1, 2] {
+        if step == 0 { saved = Some(store.name_str()) } else { store.set_name(Text.from("freed")) }
+        step += 1
+    }
+    assert(saved == Some("ok"))
+}
+"#,
+            "V1005",
+            "undeclared or self-referential view dependency",
+        ),
+        (
+            r#"
+fn main() {
+    var store = Store { name: Text.from("ok"), total: 0 }
+    var saved: Str? = None
+    var step = 0
+    for _ in [1, 2] {
+        if step == 0 {
+            saved = Some(store.name_str())
+        } else {
+            store = Store { name: Text.from("freed"), total: 0 }
+        }
+        step += 1
+    }
+    assert(saved == Some("ok"))
+}
+"#,
+            "V1005",
+            "undeclared or self-referential view dependency",
+        ),
+        (
+            r#"
+fn bad() -> Str? {
+    var store = Store { name: Text.from("dead"), total: 0 }
+    var saved: Str? = None
+    for _ in [1] {
+        store.bump()
+        saved = Some(store.name_str())
+    }
+    saved
+}
+fn main() {}
+"#,
+            "V1005",
+            "returned view would escape its permitted backing storage",
+        ),
+        (
+            r#"
+fn bad(input: Str) -> Str? from value input {
+    let local = Text.from("dead")
+    var vs = ViewStore { row: local.str(), count: 0 }
+    var saved: Str? = None
+    for _ in [1] {
+        vs.bump()
+        saved = Some(vs.current())
+    }
+    saved
+}
+fn main() {}
+"#,
+            "V1005",
+            "returned view would escape its permitted backing storage",
+        ),
+    ] {
+        let dir = temp();
+        write(dir.path(), "main.vro", &format!("{shared}\n{body}"));
+        let out = vero(
+            dir.path(),
+            &["check", "main.vro", "--message-format", "json"],
+        );
+        assert!(!out.status.success(), "accepted:\n{body}");
+        let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diag["code"], code, "{diag}");
+        assert!(
+            diag["message"].as_str().unwrap_or("").contains(msg),
+            "{msg}: {diag}"
+        );
+    }
+}

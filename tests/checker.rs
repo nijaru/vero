@@ -3981,6 +3981,18 @@ fn writeback_diagnostics_point_to_backing_source_and_target() {
                 ),
             ],
         ),
+        (
+            "for mut parameter from captured binding",
+            "fn fill(mut xs: MutSpan[Str] <= value label,\n    label: Str) {\n    for mut x in xs {\n        x = label\n    }\n}\nfn main() { assert(true) }\n",
+            "x = label",
+            &[
+                (
+                    "label: Str",
+                    "stored view depends on captured binding 'label', which cannot be published through parameter 'x'",
+                ),
+                ("for mut x in xs", "writeback target 'x' declared here"),
+            ],
+        ),
     ];
     for (name, source, primary_fragment, related) in cases {
         let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
