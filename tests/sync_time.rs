@@ -171,6 +171,18 @@ pub fn deferred() {{ defer wait() }}
 pub fn indirect(f: fn() -> void) {{ f() }}
 pub fn indirect_wait() {{ let f: fn() -> void = wait; f() }}
 pub fn sync_pointer() {{ let f: fn() -> void = noop; f() }}
+pub fn sync_choice(flag: bool) {{
+    let f: fn() -> void = if flag {{ noop }} else {{ sync_direct }}
+    defer f()
+}}
+pub fn mixed_choice(flag: bool) {{
+    let f: fn() -> void = match flag {{ true => noop, false => wait }}
+    f()
+}}
+pub fn selecting_wait(flag: bool) {{
+    let f: fn() -> void = if flag {{ wait(); noop }} else {{ sync_direct }}
+    f()
+}}
 pub fn generic[T: Work](x: T) {{ x.work() }}
 pub fn trait_wait() {{ Job {{}}.work() }}
 pub fn sync_trait() {{ Ready {{}}.work() }}
@@ -200,6 +212,8 @@ fn main() {{}}
         "deferred",
         "indirect",
         "indirect_wait",
+        "mixed_choice",
+        "selecting_wait",
         "generic",
         "trait_wait",
     ] {
@@ -209,6 +223,7 @@ fn main() {{}}
         "sync_trait",
         "sync_direct",
         "sync_pointer",
+        "sync_choice",
         "sync_closure",
         "uncalled_closure",
     ] {
@@ -220,11 +235,12 @@ fn main() {{}}
         "defer wait()",
         "Job {}.work()",
         "(self.f)()",
+        "let f: fn() -> void = if self.flag { noop } else { wait }; f()",
     ] {
         source(
             root,
             &format!(
-                "{helpers}\nstruct Token {{ f: fn() -> void }}\nimpl Drop for Token {{ fn drop(mut self) {{ {body} }} }}\nfn main() {{}}"
+                "{helpers}\nstruct Token {{ f: fn() -> void, flag: bool }}\nimpl Drop for Token {{ fn drop(mut self) {{ {body} }} }}\nfn main() {{}}"
             ),
         );
         failure(

@@ -1493,6 +1493,44 @@ fn forward(mut r: Reader, visit: (int) -> Control) -> Control {{
 }
 
 #[test]
+fn stopped_cleanup_checks_every_branch_of_an_immutable_pointer() {
+    let producer = format!(
+        "{PRODUCER}\n{}",
+        r#"pub fn record(mut r: Reader) { r.cleanups += 1 }
+pub fn twice(mut r: Reader) { r.cleanups += 2 }
+pub fn advance(mut r: Reader) { let _ = find(mut r, 3) }"#
+    );
+    let main = r#"import .source.{record, twice, advance}
+fn finish(mut r: Reader, mode: int, unknown: fn(mut Reader) -> void, visit: (int) -> Control) {
+    let pair: fn(mut Reader) -> void = if mode == 0 { record } else { twice }
+    let chosen: fn(mut Reader) -> void = match mode { 2 => record, _ => pair }
+    let cleanup = chosen
+    defer { cleanup(mut r) }
+    if let .Stop = visit(1) { return }
+}
+fn main() {
+    var r = Reader.new()
+    finish(mut r, 0, advance, |n| .Stop)
+    assert(r.cleanups() == 1)
+    finish(mut r, 1, advance, |n| .Stop)
+    assert(r.cleanups() == 3)
+    finish(mut r, 2, advance, |n| .Stop)
+    assert(r.cleanups() == 4 and r.fills() == 0)
+}"#;
+    let dir = project(&producer, main);
+    success(vero(dir.path(), &["run", "--no-cache"]));
+    for bad in [
+        main.replace("{ record }", "{ advance }"),
+        main.replace("{ twice }", "{ unknown }"),
+        main.replace("2 => record", "2 => advance"),
+        main.replace("_ => pair", "_ => unknown"),
+    ] {
+        let diag = reject(&producer, &bad, "cleanup may advance a stream after .Stop");
+        assert_eq!(diag["primary"]["line"], 7, "{diag}");
+    }
+}
+
+#[test]
 fn stopped_cleanup_requires_a_proven_non_advancing_target() {
     let producer = format!(
         "{PRODUCER}\n{}",

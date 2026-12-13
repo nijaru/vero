@@ -24,8 +24,10 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   They check `break` and early `return` after `.Stop`, including producer
   cleanup on a fallible stream. Nested forwarding loops can return `.Stop`
   or the checked decision itself. Cleanup that can run after a stop rejects
-  unresolved callbacks and trait calls. Immutable function pointers with
-  known targets use the target's checked effects. [JSON cursor tests](../tests/json.rs)
+  unresolved callbacks and trait calls. When `if` or `match` selects an
+  immutable function pointer, the checker accounts for every possible target
+  in both cleanup and [suspension checks](../tests/sync_time.rs).
+  [JSON cursor tests](../tests/json.rs)
   cover explicit `next()` calls on both item and member cursors, including
   calls through helpers. The checker cannot yet distinguish a custom
   cursor advance from bookkeeping such as updating a cleanup counter.

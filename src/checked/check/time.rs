@@ -235,7 +235,7 @@ struct Calls<'a> {
     program: &'a CheckedProgram,
     env: &'a GenericParams,
     locals: &'a [CheckedLocal],
-    pointers: BTreeMap<LocalId, FnId>,
+    pointers: BTreeMap<LocalId, BTreeSet<FnId>>,
     edges: Vec<(FnId, Site)>,
     advances: Vec<ExprId>,
     suspends: Option<Span>,
@@ -366,20 +366,39 @@ impl Calls<'_> {
         }
     }
 
-    fn callable_target(&self, callee: &CheckedExpr) -> Option<FnId> {
+    // Keep the complete set or none of it. An unknown arm must not inherit
+    // the effects of a known sibling. expr() separately visits the work
+    // done while selecting the pointer, including guards and block statements.
+    fn callable_targets(&self, callee: &CheckedExpr) -> Option<BTreeSet<FnId>> {
+        use CheckedExprKind as C;
         match (&callee.kind, &callee.ty) {
-            (CheckedExprKind::FunctionAddress(id, _), _) => Some(*id),
-            (_, Type::Closure(shape)) => Some(shape.function),
-            (CheckedExprKind::Place(place), Type::FnPointer(_)) if place.projections.is_empty() => {
-                self.pointers.get(&place.root).copied()
+            (C::FunctionAddress(id, _), _) => Some(BTreeSet::from([*id])),
+            (_, Type::Closure(shape)) => Some(BTreeSet::from([shape.function])),
+            (C::Place(place), Type::FnPointer(_)) if place.projections.is_empty() => {
+                self.pointers.get(&place.root).cloned()
+            }
+            (C::Block(block), Type::FnPointer(_)) => self.callable_targets(block.tail.as_deref()?),
+            (C::If(_, yes, Some(no), _), Type::FnPointer(_)) => {
+                let mut targets = self.callable_targets(yes.tail.as_deref()?)?;
+                targets.extend(self.callable_targets(no)?);
+                Some(targets)
+            }
+            (C::Match(_, arms), Type::FnPointer(_)) if !arms.is_empty() => {
+                let mut targets = BTreeSet::new();
+                for arm in arms {
+                    targets.extend(self.callable_targets(&arm.body)?);
+                }
+                Some(targets)
             }
             _ => None,
         }
     }
 
     fn callable(&mut self, callee: &CheckedExpr, direct: Option<FnId>, site: Site) {
-        if let Some(id) = direct.or_else(|| self.callable_target(callee)) {
+        if let Some(id) = direct {
             self.edges.push((id, site));
+        } else if let Some(targets) = self.callable_targets(callee) {
+            self.edges.extend(targets.into_iter().map(|id| (id, site)));
         } else {
             self.unknown_dispatch(site);
         }
@@ -395,14 +414,14 @@ impl Calls<'_> {
                 } => {
                     self.expr(value);
                     // Local IDs are unique in a checked function. Only an
-                    // immutable binding keeps its initializer's target on
+                    // immutable binding keeps its initializer's targets on
                     // every path, including loop backedges and cleanup.
                     if let CheckedPatternKind::Bind(local) = pattern.kind
                         && matches!(pattern.ty, Type::FnPointer(_))
                         && !self.locals[local.0].mutable
-                        && let Some(id) = self.callable_target(value)
+                        && let Some(targets) = self.callable_targets(value)
                     {
-                        self.pointers.insert(local, id);
+                        self.pointers.insert(local, targets);
                     }
                     if let Some(block) = otherwise {
                         self.block(block);
