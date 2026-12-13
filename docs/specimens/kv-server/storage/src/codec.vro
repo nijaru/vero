@@ -1,7 +1,9 @@
 import std.collections.{List, Span}
 
 const record_tag: u8 = b'K'
+
 const header_size: int = 5
+
 const max_field_size: int = 65535
 
 fn check_record(key: Str, val: Str) -> void ! StoreError {
@@ -21,16 +23,12 @@ fn append_size(mut frame: Bytes, size: int) {
 
 fn encode_record(key: Str, val: Str) -> Bytes ! StoreError {
     check_record(key, val)?
-    var frame = List[u8].new()
+    var frame = List[u8].with_capacity(header_size + key.len() + val.len())
     frame.push(record_tag)
     append_size(mut frame, key.len())
     append_size(mut frame, val.len())
-    for byte in key.bytes() {
-        frame.push(byte)
-    }
-    for byte in val.bytes() {
-        frame.push(byte)
-    }
+    frame.extend(key.bytes())
+    frame.extend(val.bytes())
     frame
 }
 
@@ -47,7 +45,6 @@ fn decode_record(frame: Span[u8]) -> (Str, Str) ! StoreError from frame {
     if key_size == 0 or frame.len() != key_end + val_size {
         fail .InvalidFrame
     }
-
     let key = Str.try_from_bytes(frame.slice(header_size..key_end)) catch _ => fail .InvalidFrame
     let val = Str.try_from_bytes(frame.slice(key_end..)) catch _ => fail .InvalidFrame
     (key, val)
@@ -57,7 +54,6 @@ test "codec_frame_roundtrip" -> void ! StoreError {
     let frame = encode_record("city", "Zürich")?
     let (key, val) = decode_record(frame)?
     assert(key == "city" and val == "Zürich")
-
     let truncated: Array[u8, 5] = [record_tag, 0, 1, 0, 1]
     let Err(.InvalidFrame) = decode_record(truncated) else {
         fail .InvalidFrame

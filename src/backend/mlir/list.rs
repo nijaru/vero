@@ -128,9 +128,14 @@ impl<'p> Function<'_, 'p> {
             self.store(&len_ptr, &last);
             return Some(removed);
         }
-        if matches!(op, Append | TryAppend) {
-            let other = self.address(&args[1].value)?;
-            let source = self.load(&other, layout::LIST);
+        if matches!(op, Append | Extend) {
+            // append transfers ownership; extend only reads a disjoint span.
+            let (source, moved) = if op == Append {
+                let other = self.address(&args[1].value)?;
+                (self.load(&other, layout::LIST), Some(other))
+            } else {
+                (self.sequence(&args[1].value)?, None)
+            };
             let (from, count) = self.view_parts(&source);
             // Both lengths are at most int.max, so the sum fits unsigned i64.
             let required = self.op("add", &len, &count);
@@ -143,8 +148,10 @@ impl<'p> Function<'_, 'p> {
                     let dest = this.element_ptr(&target, &elem_ir, &offset);
                     this.store(&dest, &value);
                 });
-                let other_len = this.gep(&other, layout::LIST, "0, 1", "");
-                this.store(&other_len, &zero);
+                if let Some(other) = moved {
+                    let other_len = this.gep(&other, layout::LIST, "0, 1", "");
+                    this.store(&other_len, &zero);
+                }
                 this.store(&len_ptr, &required);
             });
         }

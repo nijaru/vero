@@ -13,17 +13,20 @@ impl Checker<'_> {
             ("filled", "try_filled", Filled),
             ("reserve", "try_reserve", Reserve),
             ("resize", "try_resize", Resize),
+            ("extend", "try_extend", Extend),
+            ("append", "try_append", Append),
         ] {
             let mut inputs = Vec::new();
-            let mutates = matches!(op, Reserve | Resize);
+            let mutates = matches!(op, Reserve | Resize | Extend | Append);
             if mutates {
                 inputs.push(("self", Mut, list.clone()));
             }
-            inputs.push((
-                if op == Reserve { "additional" } else { "n" },
-                Read,
-                Type::Int,
-            ));
+            inputs.push(match op {
+                Append => ("other", Mut, list.clone()),
+                Extend => ("items", Read, Type::Span(Box::new(elem.clone()))),
+                Reserve => ("additional", Read, Type::Int),
+                _ => ("n", Read, Type::Int),
+            });
             if matches!(op, Filled | Resize) {
                 inputs.push(("value", Read, elem.clone()));
             }
@@ -38,7 +41,7 @@ impl Checker<'_> {
                     vec![],
                     BuiltinOp::List(op),
                 );
-                if matches!(op, Filled | Resize) {
+                if matches!(op, Filled | Resize | Extend) {
                     self.require_copy_element();
                 }
             }
@@ -92,20 +95,6 @@ impl Checker<'_> {
                 SwapRemove,
                 vec![("self", Mut, list.clone()), ("index", Read, Type::Int)],
                 elem,
-                None,
-            ),
-            (
-                "try_append",
-                TryAppend,
-                vec![("self", Mut, list.clone()), ("other", Mut, list.clone())],
-                Type::Void,
-                Some(allocation_error),
-            ),
-            (
-                "append",
-                Append,
-                vec![("self", Mut, list.clone()), ("other", Mut, list.clone())],
-                Type::Void,
                 None,
             ),
         ] {

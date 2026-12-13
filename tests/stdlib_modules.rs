@@ -331,6 +331,9 @@ fn sized_lists_initialize_once_preserve_owners_and_recover_on_refusal() {
         root.join("src/buffers/lib.vro"),
         r#"
 pub fn repeated[T: Copy](n: int, value: T) -> List[T] { List[T].filled(n, value) }
+pub fn add[T: Copy](mut xs: List[T], items: Span[T]) -> ! AllocationError {
+    xs.try_extend(items)?
+}
 pub fn grow[T](mut xs: List[T], n: int) -> ! AllocationError { xs.try_reserve(n)? }
 "#,
     )
@@ -339,7 +342,7 @@ pub fn grow[T](mut xs: List[T], n: int) -> ! AllocationError { xs.try_reserve(n)
     fs::write(
         &main,
         r#"
-import .buffers.{repeated, grow}
+import .buffers.{repeated, grow, add}
 struct Item { id: int }
 impl Drop for Item { fn drop(mut self) { print(self.id) } }
 fn tick(mut calls: int) -> int { calls += 1; calls }
@@ -360,6 +363,16 @@ fn main() {
     assert(xs.len() == 8 and xs[7] == 4)
     let ys = repeated(9, -1)
     assert(ys[0] == -1 and ys[8] == -1)
+    var tail = [6, 7, 8]
+    let Ok(()) = add(mut xs, tail.span().slice(1..)) else { assert(false); return }
+    tail[1] = 0
+    assert(xs.len() == 10 and xs[7] == 4 and xs[8] == 7 and xs[9] == 8)
+    xs.extend(ys)
+    assert(xs.len() == 19 and xs[10] == -1 and ys.len() == 9)
+    var bytes = Bytes.new()
+    bytes.extend(b"")
+    bytes.extend(b"a\x00b")
+    assert(bytes.span() == b"a\x00b")
     let Ok(zs) = List[int].try_filled(3, 5) else { assert(false); return }
     assert(zs.len() == 3 and zs[2] == 5)
     let Err(.Refused) = List[int].try_filled(int.max, 5) else { assert(false); return }
@@ -387,6 +400,14 @@ fn main() {
         (
             "var xs = List[Text].new(); xs.resize(2, Text.from(\"owner\"))",
             "Copy",
+        ),
+        (
+            "var xs = List[Text].new(); let ys = List[Text].new(); xs.extend(ys)",
+            "Copy",
+        ),
+        (
+            "var xs = List.of(1); let saved = xs.span(); xs.extend(saved)",
+            "V1004",
         ),
         (
             "var xs = List.of(1); let saved = xs.span(); xs.reserve(10); print(saved[0])",

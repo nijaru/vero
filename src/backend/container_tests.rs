@@ -95,6 +95,9 @@ fn native_arena_and_list_cleanup_ledger() {
             "buffer 7 freed",
             "refused",
             "buffer 12 freed",
+            "refused",
+            "buffer 13 freed",
+            "buffer 15 freed",
             "buffer 8 freed",
             "drop 16",
             "drop 15",
@@ -188,6 +191,16 @@ fn main() {
     a.reverse()
     a.sort_unstable_by(|x, y| Order.cmp(x.id, y.id))
     for i in 0..5 { assert(a[i].id == 12 + i) }
+
+    {
+        var bytes = Bytes.with_capacity(2)
+        bytes.extend(b"AB")
+        let suffix = b"CDE"
+        let Err(.Refused) = bytes.try_extend(suffix) else { assert(false); return }
+        assert(bytes.span() == b"AB" and suffix == b"CDE")
+        let Ok(()) = bytes.try_extend(suffix) else { assert(false); return }
+        assert(bytes.span() == b"ABCDE")
+    }
 }
 "#;
 
@@ -214,7 +227,7 @@ unsafe extern "C" fn __test_arena_free(ptr: *mut ArenaHeader) {
 #[unsafe(no_mangle)]
 extern "C" fn __test_alloc_zeroed(size: usize, align: usize) -> *mut u8 {
     let id = ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    if matches!(id, 2 | 9 | 11) {
+    if matches!(id, 2 | 9 | 11 | 14) {
         println!("refused");
         return std::ptr::null_mut();
     }

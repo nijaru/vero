@@ -1462,7 +1462,7 @@ pub enum ListOp {
     Truncate,
     SwapRemove,
     Append,
-    TryAppend,
+    Extend,
 }
 
 /// Growable ring-buffer queue operations from `std.collections`.

@@ -238,13 +238,15 @@ fn append(mut self, mut other: List[T]) -> void
 fn try_append(mut self, mut other: List[T]) -> void ! AllocationError
 ```
 
-For `T: Copy`, a list can also repeat an element:
+For `T: Copy`, a list can repeat an element or copy a span:
 
 ```vero
 fn filled(n: int, value: T) -> List[T]
 fn try_filled(n: int, value: T) -> List[T] ! AllocationError
 fn resize(mut self, n: int, value: T) -> void
 fn try_resize(mut self, n: int, value: T) -> void ! AllocationError
+fn extend(mut self, items: Span[T]) -> void
+fn try_extend(mut self, items: Span[T]) -> void ! AllocationError
 ```
 
 `with_capacity(n)` returns an empty list with room for at least `n`
@@ -261,6 +263,14 @@ allocate at most once and allocate nothing for zero elements. Reserving or
 resizing within capacity does not allocate. Growth costs O(new capacity)
 including relocation; without growth the cost is constant plus the work
 of filling new elements. These costs treat each element as fixed size.
+
+`extend` copies the elements of `items` to the end of the list in order.
+The source stays usable and must not borrow the destination. Unlike
+`append`, this operation does not move any source element. It takes
+linear time in the number of copies plus relocation if the list grows.
+It allocates at most once and never within capacity. On capacity overflow
+or allocation refusal, `extend` traps and `try_extend` returns
+`AllocationError.Refused` without changing the list.
 
 `clear` and `truncate` destroy removed elements in reverse index order
 and retain capacity. `truncate` traps for a negative length and does

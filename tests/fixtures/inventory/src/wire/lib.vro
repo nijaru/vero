@@ -11,39 +11,34 @@ import ..error.Failure
 # Decoding is strict: truncation, trailing bytes, an oversize name or row
 # count, a negative size, invalid UTF-8, and duplicate names all refuse.
 
-fn put_u16le(take out: List[u8], value: int) -> List[u8] ! Failure {
+fn put_u16le(mut out: Bytes, value: int) -> ! Failure {
     out.try_push(u8.from(value & 255)) catch (err, _) => fail .Allocation(err)
     out.try_push(u8.from((value >> 8) & 255)) catch (err, _) => fail .Allocation(err)
-    take out
 }
 
-fn put_u32le(take out: List[u8], value: int) -> List[u8] ! Failure {
+fn put_u32le(mut out: Bytes, value: int) -> ! Failure {
     for shift in [0, 8, 16, 24] {
         out.try_push(u8.from((value >> shift) & 255)) catch (err, _) => fail .Allocation(err)
     }
-    take out
 }
 
-fn put_i64le(take out: List[u8], value: int) -> List[u8] ! Failure {
+fn put_i64le(mut out: Bytes, value: int) -> ! Failure {
     for shift in [0, 8, 16, 24, 32, 40, 48, 56] {
         out.try_push(u8.from((value >> shift) & 255)) catch (err, _) => fail .Allocation(err)
     }
-    take out
 }
 
-pub fn encode(rows: List[Entry]) -> List[u8] ! Failure {
-    var out = List[u8].new()
-    out = put_u32le(take out, rows.len())?
+pub fn encode(rows: List[Entry]) -> Bytes ! Failure {
+    var out = Bytes.new()
+    put_u32le(mut out, rows.len())?
     for i in 0..rows.len() {
         check_name(rows[i].name.str())?
         if rows[i].size < 0 {
             fail .NegativeSize
         }
-        out = put_u16le(take out, rows[i].name.str().len())?
-        for byte in rows[i].name.str().bytes() {
-            out.try_push(byte) catch (err, _) => fail .Allocation(err)
-        }
-        out = put_i64le(take out, rows[i].size)?
+        put_u16le(mut out, rows[i].name.str().len())?
+        out.try_extend(rows[i].name.str().bytes())?
+        put_i64le(mut out, rows[i].size)?
     }
     take out
 }
@@ -61,9 +56,9 @@ fn take_u32le(bytes: Span[u8], pos: int) -> (int, int) ! Failure {
     }
     (
         int.from(bytes[pos])
-            + int.from(bytes[pos + 1]) * 256
-            + int.from(bytes[pos + 2]) * 65536
-            + int.from(bytes[pos + 3]) * 16777216,
+        + int.from(bytes[pos + 1]) * 256
+        + int.from(bytes[pos + 2]) * 65536
+        + int.from(bytes[pos + 3]) * 16777216,
         pos + 4,
     )
 }
