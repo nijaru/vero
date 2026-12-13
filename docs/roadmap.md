@@ -25,8 +25,11 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   its grants and reuse it while the result is live. A visitor can also
   update scratch during traversal and cleanup if it returns a shared field
   from a separate read-only region. The result tracks the incoming owner
-  even if the field was reassigned before traversal. Rebinding the result
-  field during traversal while capturing exclusive views remains unsupported.
+  even if the field was reassigned before traversal. Regional methods can
+  also rebind the result field during traversal when their writeback
+  contracts keep the shared fields independent of scratch. A method that
+  can copy a view from exclusive scratch into those fields still blocks
+  this proof.
 - **Make traversal predictable on early exit.** A stopped producer must not
   advance again during cleanup. The [traversal tests](../tests/each.rs) cover
   direct calls, inline filters, and chains of locally named scoped adapters.

@@ -191,6 +191,69 @@ pub(super) fn shared_access(
     loans::only_shared_backing(program, generics, ty)
 }
 
+impl Analyzer<'_> {
+    // A set of shared regions is closed under repeated visits if every
+    // write to its fields can draw only from that set. Check the same
+    // writeback edges used by widen_carriers, including deferred calls.
+    pub(super) fn shared_visit_fields(
+        &self,
+        param: &CheckedParam,
+        accesses: &[CaptureAccess],
+        result: &[Part],
+    ) -> Option<Vec<usize>> {
+        let [Part::Field(field)] = result else {
+            return None;
+        };
+        let mut fields = Vec::new();
+        let mut grants = Vec::new();
+        for access in accesses {
+            let [Part::Region(region)] = access.path.as_slice() else {
+                return None;
+            };
+            if shared_access(self.program, self.generics, &param.ty, &access.path) {
+                grants.push(&access.path);
+                fields.extend_from_slice(&definition(self.program, *region).fields);
+            }
+        }
+        if !fields.contains(field) {
+            return None;
+        }
+        let selected = |path: &[Part]| {
+            fields
+                .iter()
+                .any(|&i| paths_overlap(self.program, path, &[Part::Field(i)]))
+        };
+        for instruction in self.graph {
+            match &instruction.event {
+                // A projected alias or direct assignment isn't a regional
+                // call with a closed receiver writeback contract.
+                Event::BindProjection { .. } => return None,
+                Event::Assign { place, .. } if place.root == param.local => return None,
+                Event::MutateArg {
+                    place: Some(place),
+                    sources,
+                    carriers,
+                    incoming,
+                    ..
+                } if place.root == param.local => {
+                    if !place.path.is_empty() {
+                        return None;
+                    }
+                    if carriers.iter().any(|path| selected(path))
+                        && (!incoming.is_empty()
+                            || sources.is_empty()
+                            || !sources.iter().all(|source| grants.contains(&source)))
+                    {
+                        return None;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Some(fields)
+    }
+}
+
 pub(super) fn access_set(
     program: &CheckedProgram,
     generics: &GenericParams,

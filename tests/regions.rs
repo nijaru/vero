@@ -807,13 +807,110 @@ fn main() {
         "V1005",
         "returned view would escape",
     );
-    reject(
-        &library
-            .replace("read(data) mut(work)", "mut(data) mut(work)")
-            .replace("self.charge(); continue", "self.reset(); continue"),
-        "V1005",
-        "survives changes to this capture",
+    let reset = library
+        .replace("read(data) mut(work)", "mut(data) mut(work)")
+        .replace("self.charge(); continue", "self.reset(); continue");
+    write(root, "src/rows/lib.vro", &reset);
+    write(
+        root,
+        "src/main.vro",
+        &main
+            .replace("== 3", "== 2")
+            .replace("== \"alpha\"", "== \"reset\""),
     );
+    success(vero(root, &["run", "--no-cache"]));
+}
+
+#[test]
+fn regional_rebinding_keeps_independent_scratch_out_of_the_result() {
+    let library = r#"
+pub view struct Cursor {
+    pub row: Str,
+    pub next: Str,
+    pub scratch: MutSpan[int],
+    region work { scratch }
+    region data { row }
+    region pending { next }
+}
+impl Cursor {
+    pub fn advance(mut(data) read(pending) self) { self.row = self.next }
+    pub fn text(read(data) self) -> Str from value self.row { self.row }
+    pub fn reset(mut(data) self) { self.row = "reset" }
+    pub fn charge(mut(work) self) { self.scratch[0] += 1 }
+    pub fn lookup(mut(data) read(pending) mut(work) self, keys: Str) -> Str? from (value self.row, value self.next) {
+        for key in keys.lines() {
+            if key == "skip" { self.advance(); self.charge(); continue }
+            defer { self.charge() }
+            return Some(self.text().trim())
+        }
+        None
+    }
+}
+"#;
+    let main = r#"import .rows.Cursor
+fn main() {
+    var a = Text.from(" alpha ")
+    var b = Text.from(" beta ")
+    var nums = [1]
+    var r = Cursor { row: a.str(), next: b.str(), scratch: nums.span_mut() }
+    let saved = r.lookup("skip\nyes")
+    r.reset()
+    assert(r.scratch[0] == 3)
+    nums[0] = 9
+    assert((saved ?? "") == "beta")
+}"#;
+    let inline = main.replace(
+        r#"r.lookup("skip\nyes")"#,
+        r#"'found: loop {
+        for key in "skip\nyes".lines() {
+            if key == "skip" { r.advance(); r.charge(); continue }
+            defer { r.charge() }
+            break 'found Some(r.text().trim())
+        }
+        break None
+    }"#,
+    );
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'regional'\nentry = 'src'\n",
+    );
+    write(root, "src/rows/lib.vro", library);
+    for caller in [main, &inline] {
+        write(root, "src/main.vro", caller);
+        success(vero(root, &["run", "--no-cache"]));
+        for owner in ["a", "b"] {
+            let mutation = format!("{owner} = Text.from(\"new\")");
+            write(
+                root,
+                "src/main.vro",
+                &caller.replace("nums[0] = 9", &mutation),
+            );
+            let out = vero(root, &["check"]);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                !out.status.success() && stderr.contains("V1004") && stderr.contains(&mutation),
+                "{stderr}"
+            );
+        }
+    }
+    reject(
+        &library.replace("(value self.row, value self.next)", "value self.row"),
+        "V1005",
+        "returned view would escape",
+    );
+    // A previous visit can now copy a view from scratch into the result.
+    let linked = library
+        .replace("MutSpan[int]", "MutSpan[Str]")
+        .replace(
+            "advance(mut(data) read(pending)",
+            "advance(mut(data) read(work)",
+        )
+        .replace("self.row = self.next", "self.row = self.scratch[0]")
+        .replace("self.scratch[0] += 1", "self.scratch[0] = \"done\"");
+    reject(&linked, "V1005", "survives changes to this capture");
 }
 
 #[test]

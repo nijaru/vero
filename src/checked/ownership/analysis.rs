@@ -61,6 +61,9 @@ impl Analyzer<'_> {
                     if shared {
                         return Some(TransferMode::VisitBacking);
                     }
+                    return self
+                        .shared_visit_fields(param, accesses, path)
+                        .map(TransferMode::VisitFields);
                 }
                 // Earlier visits may change owned storage before it is borrowed.
                 // Ordinary liveness protects the loan up to publication, then
@@ -2033,9 +2036,16 @@ impl Analyzer<'_> {
                     })
                     .collect()
             }
-            TransferMode::VisitBacking => projected(slot_deps, &[])
+            TransferMode::VisitBacking | TransferMode::VisitFields(_) => projected(slot_deps, &[])
                 .into_iter()
                 .filter_map(|mut dep| {
+                    if let TransferMode::VisitFields(fields) = &transfer.mode
+                        && !fields.iter().any(|&i| {
+                            paths_overlap(self.program, &dep.component, &[Part::Field(i)])
+                        })
+                    {
+                        return None;
+                    }
                     // Strip only the address loans formed for this environment.
                     // Its reborrows of pre-existing backing have parents.
                     if let (Some(loan), Slot::Expr(id), Some(place)) =

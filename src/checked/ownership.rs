@@ -109,6 +109,7 @@ enum TransferMode {
     ArrayStorage,
     Region(RegionId),
     VisitBacking,
+    VisitFields(Vec<usize>),
     Whole,
     WholeValue,
     Selector(Path),
