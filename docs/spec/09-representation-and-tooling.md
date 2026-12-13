@@ -291,6 +291,12 @@ by module-qualified ID, one process per test. Modules in the tested
 package can import test-only files from within that package, even when
 the imported modules' tests were not selected to run. Dependency
 packages compile without their test files or test declarations.
+
+The runner may reuse a compiled harness for the same ordered selection of
+tests. It never reuses test results: every invocation runs each selected
+test again, even when only its input data changed. Use `vero test --no-cache`
+to bypass the compiler and native artifact caches.
+
 An infallible test passes on normal return confirmed by the harness. A
 fallible test passes on `Ok(())` confirmed by the harness; `Err(e)` fails
 the test and reports `e` via `Debug`. A trap, signal termination, or

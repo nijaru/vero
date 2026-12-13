@@ -94,6 +94,70 @@ fn lib_summary(record: &Value) -> &Value {
 }
 
 #[test]
+fn test_harness_reuses_code_but_reruns_the_selected_cases() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let (lib, app) = pair(
+        temp.path(),
+        "pub fn expected() -> Str { \"one\" }\n",
+        "fn main() {}\n",
+    );
+    let suite = r#"
+import lib.expected
+import std.fs
+import std.io.IoError
+
+test "read fixture" -> ! IoError {
+    let input = fs.read("data")?
+    assert(input.str() == expected())
+}
+test "other case" { assert(true) }
+"#;
+    let file = write(&app, "src/input_test.vro", suite);
+    let data = write(&app, "data", "one");
+    let run = |filter| vero(&app, &["test", "--filter", filter]);
+    success(run("read fixture"));
+    let entries = artifacts(&app);
+    assert_eq!(entries.len(), 1);
+    let record = entries[0].join("build.json");
+    age(&record);
+    age(&entries[0]);
+
+    // Same dispatch table, different filter and output format. The new input
+    // must be observed even though no source changed.
+    fs::write(&data, "two").unwrap();
+    let failed = vero(
+        &app,
+        &["test", "--filter", "fixture", "--message-format", "json"],
+    );
+    assert_eq!(failed.status.code(), Some(1));
+    let events = String::from_utf8(failed.stdout).unwrap();
+    assert!(events.contains("\"trapped\":1"), "{events}");
+    assert_eq!(mtime(&record), OLD);
+    assert_ne!(mtime(&entries[0]), OLD);
+    assert_eq!(artifacts(&app), entries);
+
+    // A bad artifact must not be executed. A bypass must leave it untouched.
+    let executable = entries[0].join("executable");
+    fs::write(&executable, b"incomplete").unwrap();
+    fs::write(&data, "one").unwrap();
+    success(vero(&app, &["test", "--filter", "fixture", "--no-cache"]));
+    assert_eq!(fs::read(&executable).unwrap(), b"incomplete");
+    success(run("fixture"));
+    assert_ne!(mtime(&record), OLD);
+    fs::write(&data, "two").unwrap();
+
+    // A different single-case harness also dispatches ordinal zero.
+    success(run("other case"));
+    assert_eq!(artifacts(&app).len(), 2);
+    fs::write(lib, "pub fn expected() -> Str { \"two\" }\n").unwrap();
+    success(run("fixture"));
+    assert_eq!(artifacts(&app).len(), 3);
+    fs::write(file, suite.replace("== expected()", "!= expected()")).unwrap();
+    assert_eq!(run("fixture").status.code(), Some(1));
+    assert_eq!(artifacts(&app).len(), 4);
+}
+
+#[test]
 fn bundled_source_resolves_through_facades_and_preserves_cache_reuse() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let lib_source = r#"

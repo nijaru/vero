@@ -157,14 +157,16 @@ impl Commands {
         )?;
         let package = graph.root_package();
         let selected = &graph.selected;
-        let cache = matches!(self, Self::Check(_) | Self::Build(_) | Self::Run(_))
-            .then(|| cache::Cache::open(&graph, target))
-            .flatten();
+        let cache = match self {
+            Self::Inspect(_) => None,
+            _ => cache::Cache::open(&graph, target),
+        };
         if matches!(self, Self::Check(_)) && cache.as_ref().is_some_and(cache::Cache::checked) {
             return Ok(0);
         }
+        let compiler = std::cell::LazyCell::new(backend::Rustc::probe);
         let native = if matches!(self, Self::Build(_) | Self::Run(_)) {
-            cache.as_ref().and_then(cache::Cache::native)
+            cache.as_ref().and_then(|cache| cache.native(&compiler))
         } else {
             None
         };
@@ -202,7 +204,10 @@ impl Commands {
             None => hir::build(&graph, sources)?,
         };
         let checked = checked::check_package(&program, &graph)?;
-        if let Some(cache) = &cache {
+        // A test graph includes test-only sources and is not a compile-mode check.
+        if let Some(cache) = &cache
+            && mode == Mode::Compile
+        {
             cache.store_check(&program, &checked, sources);
         }
         let libraries = std::iter::once(package)
@@ -221,11 +226,18 @@ impl Commands {
             Self::Build(build) => {
                 let executable = checked.entry.is_some();
                 let output = build_output(build, executable);
-                backend::build_with_artifact(&checked, sources, &libraries, &output, |artifact| {
-                    if let Some(native) = &native {
-                        native.store(executable, artifact, &program);
-                    }
-                })
+                backend::build_with_artifact(
+                    &checked,
+                    sources,
+                    &libraries,
+                    &output,
+                    &compiler,
+                    |artifact| {
+                        if let Some(native) = &native {
+                            native.store(executable, artifact, &program);
+                        }
+                    },
+                )
                 .map(|()| 0)
             }
             Self::Run(run) => backend::run_with_artifact(
@@ -233,6 +245,7 @@ impl Commands {
                 sources,
                 &libraries,
                 &run.arguments,
+                &compiler,
                 |artifact| {
                     if let Some(native) = &native {
                         native.store(true, artifact, &program);
@@ -246,6 +259,7 @@ impl Commands {
                 selected,
                 test.filter.as_deref(),
                 compile.options.message_format == "json",
+                cache.as_ref().map(|cache| (cache, &program)),
             ),
             Self::Inspect(inspect) => {
                 use checked::inspect::{Format, Selection};

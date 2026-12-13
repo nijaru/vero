@@ -170,7 +170,7 @@ def release_vero(env):
     raise RuntimeError("cargo did not report the release vero executable")
 
 
-def bench_cli(vero, root, env):
+def bench_cli(vero, root, env, samples=SAMPLES):
     kv = root / "kv-server"
     shutil.copytree(
         REPO / "docs/specimens/kv-server", kv,
@@ -186,18 +186,21 @@ def bench_cli(vero, root, env):
     results = {}
     for name, args, output in (
         ("check", ["check", *manifest], None),
+        ("test", ["test", *manifest], None),
         ("build_default", ["build", *manifest], default),
         ("build_custom", ["build", *manifest, "-o", custom], custom),
     ):
         cold, warm = [], []
-        for _ in range(SAMPLES):
+        for _ in range(samples):
             shutil.rmtree(project_cache)
-            for samples in (cold, warm):
+            for timings in (cold, warm):
                 if output is not None:
                     output.unlink(missing_ok=True)
                 start = time.perf_counter_ns()
-                run([vero, *args], cwd=root, env=env)
-                samples.append((time.perf_counter_ns() - start) / 1e6)
+                stdout = run([vero, *args], cwd=root, env=env)
+                timings.append((time.perf_counter_ns() - start) / 1e6)
+                if name == "test" and "2 passed, 0 failed, 0 trapped" not in stdout:
+                    raise RuntimeError(f"unexpected server test results: {stdout!r}")
                 if output is not None and not os.access(output, os.X_OK):
                     raise RuntimeError(f"build did not install executable: {output}")
         cold_ms, warm_ms = statistics.median(cold), statistics.median(warm)
@@ -313,7 +316,7 @@ def main():
             "operations": args.operations,
             "channel_capacity": CHANNEL_CAPACITY,
             "tcp_clients": args.tcp_clients,
-            "kv_server": bench_cli(vero, root, env),
+            "kv_server": bench_cli(vero, root, env, samples=args.samples),
             "runtime": bench_runtime(
                 vero, root, env,
                 samples=args.samples,

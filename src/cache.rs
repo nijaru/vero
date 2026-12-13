@@ -349,7 +349,7 @@ impl<'a> Cache<'a> {
         );
     }
 
-    pub fn native(&self) -> Option<Native<'_>> {
+    pub fn native(&self, compiler: &crate::backend::Rustc) -> Option<Native<'_>> {
         // Hash all manifest link lists, including transitive ones. The subset
         // passed to the linker is determined by the checked import graph.
         // This does not hash the contents of the system's native libraries;
@@ -362,9 +362,26 @@ impl<'a> Cache<'a> {
                 self.selection_key(),
                 &self.sources,
                 links,
-                crate::backend::native_cache_inputs()?,
+                crate::backend::native_cache_inputs(compiler)?,
             )),
         })
+    }
+
+    pub(crate) fn test_harness(
+        &self,
+        program: &CheckedProgram,
+        tests: &[usize],
+        compiler: &crate::backend::Rustc,
+    ) -> Option<Native<'_>> {
+        // The harness dispatches by ordinal. Different filters selecting the
+        // same ordered cases can share code; an ordinary executable never can.
+        let cases: Vec<_> = tests
+            .iter()
+            .map(|&i| (i, &program.tests[i].id_json))
+            .collect();
+        let mut native = self.native(compiler)?;
+        native.key = digest(&("test-harness", &native.key, cases));
+        Some(native)
     }
 
     fn read<T: Serialize + DeserializeOwned>(&self, name: &str) -> Option<T> {

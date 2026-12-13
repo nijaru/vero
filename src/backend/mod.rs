@@ -146,10 +146,33 @@ fn load_cached_runtime(cache_dir: &Path) -> Option<(RuntimeDir, String, String, 
 }
 
 pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
-    prepare_runtime_for_target(source, false)
+    prepare_runtime_for_target(source, false, &Rustc::probe())
 }
 
-fn prepare_runtime_for_target(source: &str, gpu: bool) -> Result<Runtime, String> {
+/// One invocation's runtime compiler identity, shared by the artifact and runtime keys.
+pub struct Rustc {
+    bin: OsString,
+    version: Option<Vec<u8>>,
+}
+
+impl Rustc {
+    pub fn probe() -> Self {
+        let bin = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        let version = Command::new(&bin)
+            .arg("--version")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| o.stdout);
+        Self { bin, version }
+    }
+}
+
+fn prepare_runtime_for_target(
+    source: &str,
+    gpu: bool,
+    compiler: &Rustc,
+) -> Result<Runtime, String> {
     if !cfg!(all(
         target_pointer_width = "64",
         any(target_os = "macos", target_os = "linux"),
@@ -182,17 +205,10 @@ fn prepare_runtime_for_target(source: &str, gpu: bool) -> Result<Runtime, String
             include_str!("runtime_net/socket.rs"),
         ),
     ];
-    let rustc_bin = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let rustc_version = Command::new(&rustc_bin)
-        .arg("--version")
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| o.stdout)
-        .unwrap_or_default();
+    let rustc_version = compiler.version.as_deref().unwrap_or_default();
     // Length-prefix each input so source boundaries are part of the key.
     let mut hash_input = vec![u8::from(gpu)];
-    for input in std::iter::once(rustc_version.as_slice()).chain(
+    for input in std::iter::once(rustc_version).chain(
         sources
             .iter()
             .flat_map(|(path, contents)| [path.as_bytes(), contents.as_bytes()]),
@@ -234,7 +250,7 @@ fn prepare_runtime_for_target(source: &str, gpu: bool) -> Result<Runtime, String
             .map_err(|error| format!("cannot stage runtime sources: {error}"))?;
         write(&path, contents)?;
     }
-    let mut rustc = Command::new(&rustc_bin);
+    let mut rustc = Command::new(&compiler.bin);
     if gpu {
         rustc.args(["--cfg", "vero_gpu_runtime"]);
     }
@@ -572,7 +588,7 @@ impl Tools {
 
 /// Include tool identities and the environment that selects the native SDK.
 /// This is a local artifact cache, not a reproducible cross-machine build key.
-pub(crate) fn native_cache_inputs() -> Option<impl Serialize> {
+pub(crate) fn native_cache_inputs(compiler: &Rustc) -> Option<impl Serialize> {
     let resolve = |name: &Path| {
         if name.is_absolute() || name.components().count() > 1 {
             name.canonicalize().ok()
@@ -592,12 +608,10 @@ pub(crate) fn native_cache_inputs() -> Option<impl Serialize> {
         let metadata = path.metadata().ok()?;
         Some((path, metadata.len(), metadata.modified().ok()?))
     };
-    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let version = Command::new(&rustc).arg("--version").output().ok()?;
-    if !version.status.success() {
-        return None;
-    }
-    let rustc = (stamp(resolve(Path::new(&rustc))?)?, version.stdout);
+    let rustc = (
+        stamp(resolve(Path::new(&compiler.bin))?)?,
+        compiler.version.as_ref()?,
+    );
     let directory = std::env::var_os("LLVM_BIN_DIR");
     let tools: Vec<_> = [
         "mlir-opt",
@@ -655,12 +669,13 @@ fn native(
     libraries: &[String],
     entry: mlir::Entry<'_>,
     directory: &Path,
+    compiler: &Rustc,
 ) -> DiagnosticResult<PathBuf> {
     let library = matches!(entry, mlir::Entry::Library);
     let mono = crate::lower::specialize_for_artifact(program, library)?;
     let gpu = mono.checked.gpu.compute_runtime || !mono.checked.gpu.types.is_empty();
-    let runtime =
-        prepare_runtime_for_target(include_str!("runtime.rs"), gpu).map_err(native_error)?;
+    let runtime = prepare_runtime_for_target(include_str!("runtime.rs"), gpu, compiler)
+        .map_err(native_error)?;
     let mono_entry = match entry {
         mlir::Entry::Executable(_) => {
             mlir::Entry::Executable(mono.checked.entry.expect("monomorphized entry point"))
@@ -701,7 +716,7 @@ pub fn build(
     libraries: &[String],
     output: &Path,
 ) -> DiagnosticResult<()> {
-    build_with_artifact(program, sources, libraries, output, |_| {})
+    build_with_artifact(program, sources, libraries, output, &Rustc::probe(), |_| {})
 }
 
 pub fn build_with_artifact(
@@ -709,6 +724,7 @@ pub fn build_with_artifact(
     sources: &SourceMap,
     libraries: &[String],
     output: &Path,
+    compiler: &Rustc,
     on_artifact: impl FnOnce(&Path),
 ) -> DiagnosticResult<()> {
     let parent = output
@@ -721,7 +737,14 @@ pub fn build_with_artifact(
     let entry = program
         .entry
         .map_or(mlir::Entry::Library, mlir::Entry::Executable);
-    let staged = native(program, sources, libraries, entry, directory.path())?;
+    let staged = native(
+        program,
+        sources,
+        libraries,
+        entry,
+        directory.path(),
+        compiler,
+    )?;
     on_artifact(&staged);
     fs::rename(staged, output).map_err(|error| {
         native_error(format!(
@@ -737,7 +760,14 @@ pub fn run(
     libraries: &[String],
     arguments: &[OsString],
 ) -> DiagnosticResult<u8> {
-    run_with_artifact(program, sources, libraries, arguments, |_| {})
+    run_with_artifact(
+        program,
+        sources,
+        libraries,
+        arguments,
+        &Rustc::probe(),
+        |_| {},
+    )
 }
 
 pub fn run_with_artifact(
@@ -745,6 +775,7 @@ pub fn run_with_artifact(
     sources: &SourceMap,
     libraries: &[String],
     arguments: &[OsString],
+    compiler: &Rustc,
     on_artifact: impl FnOnce(&Path),
 ) -> DiagnosticResult<u8> {
     let entry = program.entry.ok_or_else(|| {
@@ -757,6 +788,7 @@ pub fn run_with_artifact(
         libraries,
         mlir::Entry::Executable(entry),
         directory.path(),
+        compiler,
     )?;
     on_artifact(&executable);
     run_artifact(&executable, arguments)
@@ -844,6 +876,7 @@ pub fn test(
     selected: &[PathBuf],
     filter: Option<&str>,
     json: bool,
+    cache: Option<(&crate::cache::Cache<'_>, &crate::hir::Program)>,
 ) -> DiagnosticResult<u8> {
     let tests = program
         .tests
@@ -861,13 +894,32 @@ pub fn test(
         })
         .collect::<Vec<_>>();
     let directory = staging(&std::env::temp_dir())?;
-    let harness = native(
-        program,
-        sources,
-        libraries,
-        mlir::Entry::Tests(&tests),
-        directory.path(),
-    )?;
+    let compiler = Rustc::probe();
+    let artifact = cache.and_then(|(cache, hir)| {
+        cache
+            .test_harness(program, &tests, &compiler)
+            .map(|native| (native, hir))
+    });
+    let staged = directory.path().join("program");
+    let harness = if artifact
+        .as_ref()
+        .is_some_and(|(native, _)| native.restore(true, &staged))
+    {
+        staged
+    } else {
+        let harness = native(
+            program,
+            sources,
+            libraries,
+            mlir::Entry::Tests(&tests),
+            directory.path(),
+            &compiler,
+        )?;
+        if let Some((native, hir)) = artifact {
+            native.store(true, &harness, hir);
+        }
+        harness
+    };
     let started = Instant::now();
     let (mut passed, mut failed, mut trapped) = (0, 0, 0);
     for (index, test) in tests.into_iter().enumerate() {
