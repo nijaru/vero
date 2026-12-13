@@ -43,7 +43,7 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<u8> 
                         "positionEncoding": "utf-16",
                         "textDocumentSync": {"openClose": true, "change": 2, "save": {"includeText": true}},
                         "hoverProvider": true, "definitionProvider": true,
-                        "referencesProvider": true,
+                        "referencesProvider": true, "renameProvider": {"prepareProvider": true},
                         "documentSymbolProvider": true, "documentFormattingProvider": true
                     }, "serverInfo": {"name": "vero", "version": env!("CARGO_PKG_VERSION")}}))
                 }
@@ -462,6 +462,8 @@ impl Server {
             "textDocument/hover"
                 | "textDocument/definition"
                 | "textDocument/references"
+                | "textDocument/prepareRename"
+                | "textDocument/rename"
                 | "textDocument/documentSymbol"
                 | "textDocument/formatting"
         ) {
@@ -520,6 +522,34 @@ impl Server {
         };
         let expression = inspect::expression_at(program, file, offset);
         let (target, span) = target_at(program, file, offset, &tokens, expression);
+        if matches!(method, "textDocument/prepareRename" | "textDocument/rename") {
+            let Some(inspect::SourceTarget::Local(decl, name)) = target else {
+                return Ok(Value::Null);
+            };
+            let replacement = if method == "textDocument/rename" {
+                let new = params["newName"].as_str().ok_or(bad_params)?;
+                if !lexer::is_identifier(new) || new == "_" || !crate::checked::binds_local(new) {
+                    return Ok(Value::Null);
+                }
+                Some(new)
+            } else {
+                None
+            };
+            let Some(spans) = local_rename_spans(program, &tokens, decl, &name, replacement) else {
+                return Ok(Value::Null);
+            };
+            let Some(selection) = spans.iter().find(|s| (s.start..s.end).contains(&offset)) else {
+                return Ok(Value::Null);
+            };
+            let Some(new) = replacement else {
+                return Ok(span_range(source, *selection));
+            };
+            let edits: Vec<_> = spans
+                .into_iter()
+                .map(|span| json!({"range": span_range(source, span), "newText": new}))
+                .collect();
+            return Ok(json!({"changes": {(self.uri(source)): edits}}));
+        }
         if method == "textDocument/definition" {
             let location = target.and_then(|target| {
                 let (name, span) = target.site(program)?;
@@ -621,6 +651,65 @@ impl Server {
         }
         json!(found.into_values().collect::<Vec<_>>())
     }
+}
+
+/// Only plain let/var bindings. Within one checked file the local's span and
+/// name identify it directly; never turn a navigation fallback into an edit.
+fn local_rename_spans(
+    program: &CheckedProgram,
+    tokens: &[Token],
+    decl: Span,
+    name: &str,
+    replacement: Option<&str>,
+) -> Option<Vec<Span>> {
+    let owner = program
+        .functions
+        .iter()
+        .map(|f| f.span)
+        .chain(program.tests.iter().map(|t| t.span))
+        .find(|s| s.file == decl.file && s.start <= decl.start && decl.end <= s.end)?;
+    let index = tokens.partition_point(|t| t.span.start < decl.start);
+    if !matches!(
+        tokens.get(index.checked_sub(1)?)?.kind,
+        Kind::Keyword("let" | "var")
+    ) {
+        return None;
+    }
+    let mut sites = BTreeMap::from([(decl.start, decl)]);
+    for reference in &program.source_index.references {
+        if let inspect::SourceTarget::Local(span, spelling) = &reference.target
+            && *span == decl
+            && spelling == name
+        {
+            sites.insert(reference.span.start, reference.span);
+        }
+    }
+    // Require complete coverage. An unindexed use or a second binding with
+    // the same spelling makes this conservative first slice unavailable.
+    // A fresh name throughout the owner cannot capture or shadow another use.
+    let mut edits = Vec::new();
+    let mut pending: Vec<_> = tokens_in(tokens, owner).collect();
+    while let Some(token) = pending.pop() {
+        match &token.kind {
+            Kind::Interpolated(parts) => {
+                for part in parts {
+                    if let lexer::Fragment::Expression(inner) = part {
+                        pending.extend(inner);
+                    }
+                }
+            }
+            Kind::Ident(id) if id == name => {
+                if sites.remove(&token.span.start)? != token.span {
+                    return None;
+                }
+                edits.push(token.span);
+            }
+            Kind::Ident(id) if Some(id.as_str()) == replacement => return None,
+            _ => {}
+        }
+    }
+    edits.sort_by_key(|s| s.start);
+    sites.is_empty().then_some(edits)
 }
 
 #[derive(Clone, PartialEq, Eq)]

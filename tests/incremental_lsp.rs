@@ -644,6 +644,60 @@ fn column(line: &str, token: &str) -> usize {
 }
 
 #[test]
+fn rename_edits_only_exact_local_identifiers_in_the_open_revision() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let file = write(temp.path(), "rename.vro", "fn main() {}\n");
+    let uri = uri(&file);
+    let mut client = Client::launch(temp.path());
+    let line = "fn main(){ let note=\"😀 value\"; let value=1; assert(value==value) }";
+    let text = format!("fn other(value:int)->int {{ value }}\r\n{line}\r\n");
+    client.open(&uri, &text);
+    assert_eq!(client.diagnostics(&uri)["diagnostics"], json!([]));
+    let decl = column(line, "value=1");
+    let usage = column(line, "value==");
+    let last = column(line, "value)");
+    for col in [decl, usage, last] {
+        let mut pos = at(&uri, 1, col + 1);
+        assert_eq!(
+            client.request("textDocument/prepareRename", pos.clone()),
+            range(1, col, col + 5)
+        );
+        pos["newName"] = json!("count");
+        let edits = [decl, usage, last]
+            .map(|start| json!({"range":range(1,start,start+5),"newText":"count"}));
+        assert_eq!(
+            client.request("textDocument/rename", pos),
+            json!({"changes":{(uri.clone()):edits}})
+        );
+    }
+    for name in ["note", "assert", "let", "_", "None", "i64", "not valid"] {
+        let mut pos = at(&uri, 1, usage);
+        pos["newName"] = json!(name);
+        assert!(
+            client.request("textDocument/rename", pos).is_null(),
+            "{name}"
+        );
+    }
+    for pos in [
+        at(&uri, 0, 4),
+        at(&uri, 0, 10),
+        at(&uri, 1, column(line, "value\"")),
+    ] {
+        assert!(client.request("textDocument/prepareRename", pos).is_null());
+    }
+    let changed = "fn main(){ var n=1; n=2; if true { let inner=3; assert(n<inner) } }";
+    client.change(&uri, 2, changed);
+    assert_eq!(client.diagnostics(&uri)["diagnostics"], json!([]));
+    let mut pos = at(&uri, 0, column(changed, "n=1"));
+    pos["newName"] = json!("inner");
+    assert!(client.request("textDocument/rename", pos.clone()).is_null());
+    pos["newName"] = json!("next");
+    let edits = client.request("textDocument/rename", pos);
+    assert_eq!(edits["changes"][&uri].as_array().unwrap().len(), 3);
+    client.finish();
+}
+
+#[test]
 fn stdio_lsp_queries_and_live_utf16_diagnostics() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let text = concat!(

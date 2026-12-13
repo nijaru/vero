@@ -186,11 +186,7 @@ impl Body<'_, '_> {
             P::Path {
                 contextual: false,
                 names: path,
-            } if path.len() == 1
-                && path[0] != "None"
-                && scalar(&path[0]).is_none()
-                && path[0] != "Self" =>
-            {
+            } if path.len() == 1 && crate::checked::binds_local(&path[0]) => {
                 let name = &path[0];
                 if !names.insert(name.clone()) {
                     return Err(invalid(span, "duplicate pattern binding"));

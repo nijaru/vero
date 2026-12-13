@@ -16,6 +16,12 @@ mod transfer;
 pub mod types;
 
 pub use check::{DynTrait, check_package};
+
+/// An unqualified name pattern binds a local rather than matching a value.
+pub(crate) fn binds_local(name: &str) -> bool {
+    !matches!(name, "None" | "Self") && check::scalar(name).is_none()
+}
+
 pub use const_expr::{ConstExpr, ConstExprKind};
 pub use math::MathOp;
 pub use types::{

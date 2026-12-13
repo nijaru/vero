@@ -97,7 +97,7 @@ combination of features or targets works.
 | Hosted tasks | [Admission, cancellation and drain](../tests/scope_gate3.rs), [channels](../tests/mutex_channel.rs) and [socket readiness and blocked-I/O cancellation](../tests/net_io.rs) (UDP receive, close/reopen descriptor reuse, early scope exit, and mixed load) with kqueue on macOS and epoll on Linux. |
 | Compute | [Packed SIMD storage and vectorized SSA operations](../tests/compute_foundation/simd.rs), [portable wrapping arithmetic and population counts](../tests/fixtures/integer_bits.vro), [portable operations](../tests/compute.rs), [kernel specialization](../tests/gpu_compute.rs) and [device completion](../tests/gpu_gate4.rs). |
 | Native interfaces | [C layout, callbacks, linking and owner-backed spans](../tests/ffi.rs). Raw loads and stores of potentially view-bearing values are not supported. |
-| Tools | [Formatting](../tests/fmt.rs), [incremental checking and LSP](../tests/incremental_lsp.rs), and [end-to-end applications](../tests/e2e_apps.rs). |
+| Tools | [Formatting](../tests/fmt.rs), [incremental checking and LSP](../tests/incremental_lsp.rs), and [end-to-end applications](../tests/e2e_apps.rs). References cover loaded analyses. Rename supports plain `let` and `var` locals when every matching identifier in the enclosing function or test resolves to that binding and the new name is unused there. |
 
 Metal tests have run on Apple Silicon. Linux Vulkan tests have run on
 Lavapipe, a software implementation, including the [transpose program](specimens/gpu-transpose/README.md).
