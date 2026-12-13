@@ -121,6 +121,17 @@ impl<'p> Function<'_, 'p> {
         }
     }
 
+    pub(super) fn vector_unary(&mut self, op: &str, ty: &Type, a: &Value) -> Value {
+        let (elem, n) = shape(ty);
+        let lane = self.ty(elem);
+        let vector = self.pack_vector(a, &lane, n);
+        let result = self.value(
+            &vector.ir,
+            format_args!("llvm.{op} {} : {}", vector.name, vector.ir),
+        );
+        self.unpack_vector(&result, &a.ir, &lane, n)
+    }
+
     pub(super) fn vector_binary(&mut self, op: &str, ty: &Type, a: &Value, b: &Value) -> Value {
         let (elem, n) = shape(ty);
         let lane = self.ty(elem);
@@ -137,7 +148,24 @@ impl<'p> Function<'_, 'p> {
         )
     }
 
-    pub(super) fn vector_shr(&mut self, ty: &Type, a: &Value, b: &Value, span: Span) -> Value {
+    fn vector_all_true(&mut self, mask: &Value) -> Value {
+        self.value(
+            "i1",
+            format_args!(
+                "\"llvm.intr.vector.reduce.and\"({}) : ({}) -> i1",
+                mask.name, mask.ir
+            ),
+        )
+    }
+
+    pub(super) fn vector_shift(
+        &mut self,
+        left_shift: bool,
+        ty: &Type,
+        a: &Value,
+        b: &Value,
+        span: Span,
+    ) -> Value {
         let (elem, n) = shape(ty);
         let lane = self.ty(elem);
         let left = self.pack_vector(a, &lane, n);
@@ -152,21 +180,29 @@ impl<'p> Function<'_, 'p> {
                 counts.name, width.name, counts.ir
             ),
         );
-        let all = self.value(
-            "i1",
-            format_args!(
-                "\"llvm.intr.vector.reduce.and\"({}) : ({}) -> i1",
-                valid.name, valid.ir
-            ),
-        );
+        let all = self.vector_all_true(&valid);
         self.require(&all, span, "shift count out of bounds");
-        let op = if super::numeric::signed(elem) {
+        let right = if super::numeric::signed(elem) {
             "ashr"
         } else {
             "lshr"
         };
-        let result = self.op(op, &left, &counts);
-        self.unpack_vector(&result, &a.ir, &lane, n)
+        if !left_shift {
+            let result = self.op(right, &left, &counts);
+            return self.unpack_vector(&result, &a.ir, &lane, n);
+        }
+        let shifted = self.op("shl", &left, &counts);
+        let restored = self.op(right, &shifted, &counts);
+        let exact = self.value(
+            &format!("vector<{n}xi1>"),
+            format_args!(
+                "llvm.icmp \"eq\" {}, {} : {}",
+                left.name, restored.name, left.ir
+            ),
+        );
+        let all_exact = self.vector_all_true(&exact);
+        self.require(&all_exact, span, "left shift overflow");
+        self.unpack_vector(&shifted, &a.ir, &lane, n)
     }
 
     pub(super) fn vector_bit_not(&mut self, ty: &Type, a: &Value) -> Value {
@@ -221,47 +257,113 @@ impl<'p> Function<'_, 'p> {
             Compare(cmp) => {
                 let (elem, n) = shape(arg_ty(0));
                 let lane_ir = self.ty(elem);
-                self.simd_map(&self.ty(ty), n, |this, i| {
-                    let left = this.extract(a, i, &lane_ir);
-                    let right = this.extract(&values[1], i, &lane_ir);
-                    this.binary(cmp, elem, &left, &right, span)
-                })
+                let left = self.pack_vector(a, &lane_ir, n);
+                let right = self.pack_vector(&values[1], &lane_ir, n);
+                let mask_vec_ir = format!("vector<{n}xi1>");
+                let predicate = match cmp {
+                    BinaryOp::Eq => "eq",
+                    BinaryOp::Ne => "ne",
+                    BinaryOp::Lt => "lt",
+                    BinaryOp::Le => "le",
+                    BinaryOp::Gt => "gt",
+                    BinaryOp::Ge => "ge",
+                    _ => unreachable!("checked SIMD comparison"),
+                };
+                let mask = if matches!(elem, Type::F32 | Type::F64) {
+                    let order = if cmp == BinaryOp::Ne { "u" } else { "o" };
+                    self.value(
+                        &mask_vec_ir,
+                        format_args!(
+                            "llvm.fcmp \"{order}{predicate}\" {}, {} : {}",
+                            left.name, right.name, left.ir
+                        ),
+                    )
+                } else {
+                    let prefix = match cmp {
+                        BinaryOp::Eq | BinaryOp::Ne => "",
+                        _ if super::numeric::signed(elem) => "s",
+                        _ => "u",
+                    };
+                    self.value(
+                        &mask_vec_ir,
+                        format_args!(
+                            "llvm.icmp \"{prefix}{predicate}\" {}, {} : {}",
+                            left.name, right.name, left.ir
+                        ),
+                    )
+                };
+                let mask_ir = self.ty(ty);
+                self.unpack_vector(&mask, &mask_ir, "i1", n)
             }
             Select => {
                 let (elem, n) = shape(ty);
                 let lane_ir = self.ty(elem);
-                self.simd_map(&self.ty(ty), n, |this, i| {
-                    let active = this.extract(a, i, "i1");
-                    let yes = this.extract(&values[1], i, &lane_ir);
-                    let no = this.extract(&values[2], i, &lane_ir);
-                    this.select(&active, &yes, &no)
-                })
+                let active = self.pack_vector(a, "i1", n);
+                let yes = self.pack_vector(&values[1], &lane_ir, n);
+                let no = self.pack_vector(&values[2], &lane_ir, n);
+                let selected = self.value(
+                    &yes.ir,
+                    format_args!(
+                        "llvm.select {}, {}, {} : {}, {}",
+                        active.name, yes.name, no.name, active.ir, yes.ir
+                    ),
+                );
+                let result_ir = self.ty(ty);
+                self.unpack_vector(&selected, &result_ir, &lane_ir, n)
             }
             Extract | Replace => {
-                let (elem, _) = shape(arg_ty(0));
+                let (elem, n) = shape(arg_ty(0));
                 let lane_ir = self.ty(elem);
-                let ptr = self.spill(a);
+                let vector = self.pack_vector(a, &lane_ir, n);
                 // The bound of the checked Index equals this vector's width.
-                let address = self.element_ptr(&ptr, &lane_ir, &values[1]);
                 if op == Extract {
-                    self.load(&address, &lane_ir)
+                    self.value(
+                        &lane_ir,
+                        format_args!(
+                            "llvm.extractelement {}[{} : {}] : {}",
+                            vector.name, values[1].name, values[1].ir, vector.ir
+                        ),
+                    )
                 } else {
-                    self.store(&address, &values[2]);
-                    self.load(&ptr, &a.ir)
+                    let updated = self.value(
+                        &vector.ir,
+                        format_args!(
+                            "llvm.insertelement {}, {}[{} : {}] : {}",
+                            values[2].name, vector.name, values[1].name, values[1].ir, vector.ir
+                        ),
+                    );
+                    self.unpack_vector(&updated, &a.ir, &lane_ir, n)
                 }
             }
             ReduceSum | ReduceMin | ReduceMax => {
                 let (elem, n) = shape(arg_ty(0));
                 let lane_ir = self.ty(elem);
-                let mut acc = self.extract(a, 0, &lane_ir);
-                for i in 1..n as usize {
-                    let lane = self.extract(a, i, &lane_ir);
-                    acc = match op {
-                        ReduceSum => self.binary(BinaryOp::Add, elem, &acc, &lane, span),
-                        _ => self.simd_extremum(elem, &acc, &lane, op == ReduceMin, span),
+                if matches!(op, ReduceMin | ReduceMax) && !matches!(elem, Type::F32 | Type::F64) {
+                    let vector = self.pack_vector(a, &lane_ir, n);
+                    let sign = if super::numeric::signed(elem) {
+                        "s"
+                    } else {
+                        "u"
                     };
+                    let kind = if op == ReduceMin { "min" } else { "max" };
+                    self.value(
+                        &lane_ir,
+                        format_args!(
+                            "\"llvm.intr.vector.reduce.{sign}{kind}\"({}) : ({}) -> {lane_ir}",
+                            vector.name, vector.ir
+                        ),
+                    )
+                } else {
+                    let mut acc = self.extract(a, 0, &lane_ir);
+                    for i in 1..n as usize {
+                        let lane = self.extract(a, i, &lane_ir);
+                        acc = match op {
+                            ReduceSum => self.binary(BinaryOp::Add, elem, &acc, &lane, span),
+                            _ => self.simd_extremum(elem, &acc, &lane, op == ReduceMin, span),
+                        };
+                    }
+                    acc
                 }
-                acc
             }
             MaskedLoad => {
                 let (elem, n) = shape(ty);

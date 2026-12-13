@@ -198,6 +198,138 @@ fn main() {
 }
 
 #[test]
+fn simd_vectorizes_floats_shifts_comparisons_select_extract_and_reductions() {
+    let source = r#"
+import std.simd.Simd
+
+fn float_ops(a: Simd[f32, 4], b: Simd[f32, 4]) -> Simd[f32, 4] {
+    let sum = -(a + b)
+    let diff = (a - b) * (a / b)
+    let mask = a.lt(b)
+    Simd.select(mask, sum, diff)
+}
+
+fn int_ops(
+    a: Simd[i32, 3],
+    b: Simd[i32, 3],
+    counts: Simd[i32, 3],
+    lane: Index[3],
+) -> i32 {
+    let shifted = a << counts
+    let chosen = Simd.select(shifted.gt(b), shifted, b)
+    let updated = chosen.replace(lane, 9)
+    updated.extract(lane) + updated.reduce_min() + updated.reduce_max()
+}
+
+fn unsigned_extrema(a: Simd[u16, 4]) -> u16 {
+    a.reduce_min() + a.reduce_max()
+}
+
+fn main() {
+    let .Ok(i0) = Index[4].try_from(0) else { assert(false); return }
+    let .Ok(i1) = Index[4].try_from(1) else { assert(false); return }
+    let .Ok(i2) = Index[4].try_from(2) else { assert(false); return }
+    let .Ok(i3) = Index[4].try_from(3) else { assert(false); return }
+    let a = Simd[f32, 4].splat(2.0).replace(i1, 6.0).replace(i3, 1.0)
+    let b = Simd[f32, 4].splat(4.0).replace(i1, 2.0).replace(i2, 2.0)
+    let out = float_ops(a, b)
+    assert(out.extract(i0) == -6.0)
+    assert(out.extract(i1) == 12.0)
+    assert(out.extract(i2) == 0.0)
+    assert(out.extract(i3) == -5.0)
+
+    let .Ok(k1) = Index[3].try_from(1) else { assert(false); return }
+    let .Ok(k2) = Index[3].try_from(2) else { assert(false); return }
+    let iv = Simd[i32, 3].splat(2).replace(k1, -3).replace(k2, 5)
+    let bv = Simd[i32, 3].splat(10).replace(k1, -20).replace(k2, 1)
+    let sh = Simd[i32, 3].splat(1).replace(k2, 2)
+    assert(int_ops(iv, bv, sh, k1) == 9 + 9 + 20)
+
+    let uv = Simd[u16, 4].splat(100).replace(i0, 5).replace(i3, 60000)
+    assert(unsigned_extrema(uv) == 60005)
+}
+"#;
+    simd_run(source);
+
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let main = dir.path().join("main.vro");
+    std::fs::write(&main, source).unwrap();
+    let graph = vero::pkg::load(
+        dir.path(),
+        Some(&main),
+        None,
+        vero::pkg::Target::host(),
+        vero::pkg::Mode::Compile,
+    )
+    .unwrap();
+    let mut sources = vero::diag::SourceMap::default();
+    let hir = vero::hir::build(&graph, &mut sources).unwrap();
+    let checked = vero::checked::check_package(&hir, &graph).unwrap();
+    let mlir = vero::backend::emit_mlir(&checked, &sources).unwrap();
+    for needle in [
+        "llvm.fneg ",
+        "llvm.fadd ",
+        "llvm.fsub ",
+        "llvm.fmul ",
+        "llvm.fdiv ",
+        "llvm.fcmp \"olt\" ",
+        "llvm.select ",
+        "llvm.shl ",
+        "llvm.icmp \"sgt\" ",
+        "llvm.intr.vector.reduce.and",
+        "llvm.intr.vector.reduce.smin",
+        "llvm.intr.vector.reduce.smax",
+        "llvm.intr.vector.reduce.umin",
+        "llvm.intr.vector.reduce.umax",
+    ] {
+        assert!(mlir.contains(needle), "missing vectorized IR `{needle}`");
+    }
+    for line in mlir.lines() {
+        if [
+            "llvm.func ",
+            "llvm.call ",
+            "llvm.return ",
+            "llvm.alloca ",
+            "llvm.load ",
+            "llvm.store ",
+            "llvm.getelementptr ",
+        ]
+        .iter()
+        .any(|op| line.contains(op))
+        {
+            assert!(
+                !line.contains("vector<"),
+                "vector crossed a storage or call boundary: {line}"
+            );
+        }
+    }
+
+    // Checked left shift traps both on shift-count bounds and left-shift overflow.
+    for (body, expected) in [
+        (
+            "let _ = Simd[i8, 3].splat(1) << Simd[i8, 3].splat(8)",
+            "shift count out of bounds",
+        ),
+        (
+            "let _ = Simd[i8, 3].splat(64) << Simd[i8, 3].splat(1)",
+            "left shift overflow",
+        ),
+        (
+            "let _ = Simd[u8, 3].splat(128) << Simd[u8, 3].splat(1)",
+            "left shift overflow",
+        ),
+    ] {
+        let trap = simd_cli(
+            "run",
+            &format!("import std.simd.Simd\nfn main() {{\n    {body}\n}}\n"),
+        );
+        assert!(!trap.status.success(), "expected trap for: {body}");
+        let stderr = String::from_utf8_lossy(&trap.stderr);
+        assert!(stderr.contains(expected), "{body}: {stderr}");
+    }
+}
+
+#[test]
 fn integer_methods_wrap_and_count_at_the_declared_lane_width() {
     simd_run(
         r#"

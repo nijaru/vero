@@ -136,6 +136,9 @@ impl Function<'_, '_> {
             if matches!(op, UnaryOp::BitNot) {
                 return self.vector_bit_not(ty, value);
             }
+            if matches!(op, UnaryOp::Negate) && matches!(elem.as_ref(), Type::F32 | Type::F64) {
+                return self.vector_unary("fneg", ty, value);
+            }
             return self.simd_map(&value.ir, n.array_length(), |this, i| {
                 let lane = this.extract(value, i, &ir);
                 this.unary(op, elem, &lane, span)
@@ -169,7 +172,12 @@ impl Function<'_, '_> {
                 BitAnd => Some("and"),
                 BitOr => Some("or"),
                 BitXor => Some("xor"),
-                Shr => return self.vector_shr(ty, a, b, span),
+                Add if matches!(elem.as_ref(), Type::F32 | Type::F64) => Some("fadd"),
+                Sub if matches!(elem.as_ref(), Type::F32 | Type::F64) => Some("fsub"),
+                Mul if matches!(elem.as_ref(), Type::F32 | Type::F64) => Some("fmul"),
+                Div if matches!(elem.as_ref(), Type::F32 | Type::F64) => Some("fdiv"),
+                Shl => return self.vector_shift(true, ty, a, b, span),
+                Shr => return self.vector_shift(false, ty, a, b, span),
                 _ => None,
             };
             if let Some(instruction) = instruction {
