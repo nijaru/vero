@@ -1273,7 +1273,7 @@ fn main() {
         (
             "invocation input published into a capture",
             "fn main() { var elems: Array[Span[u8], 1] = [b\"\"]; var ms = elems.span_mut(); let cb = |src: Span[u8]| { ms[0] = src }; cb(b\"x\") }\n",
-            "assignment through a span would publish an undeclared view dependency",
+            "cannot retain a view of 'src' in 'ms'",
             "ms[0]",
             "V1005",
         ),

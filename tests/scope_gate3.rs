@@ -843,7 +843,7 @@ fn full_streaming_processor_and_readme_controls() {
         &[],
         "processor/lib.vro",
         "retained = line",
-        &["view dependency"],
+        &["cannot retain a view of 'line' in 'retained'"],
     );
 
     write(root, "processor/lib.vro", STREAM_PROCESSOR);

@@ -281,7 +281,7 @@ fn main() -> void ! IoError {
     for (body, cause, span) in [
         (
             "let _ = cmd.stream(|channel, chunk| { saved = chunk; Ok(.More) })?",
-            "undeclared or self-referential view dependency",
+            "cannot retain a view of 'chunk' in 'saved'",
             "saved",
         ),
         (

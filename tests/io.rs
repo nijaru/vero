@@ -234,7 +234,12 @@ fn file_lines_cross_module_gate_and_refill() {
         &["inspect", "app/processor", "--decl", "measure", "--json"],
     ));
     fs::write(root.join("app/processor/lib.vro"), measure(true, true)).unwrap();
-    reject(root, &["check"], "retained = line", "view dependency");
+    reject(
+        root,
+        &["check"],
+        "retained = line",
+        "cannot retain a view of 'line' in 'retained' after the callback returns",
+    );
 }
 
 const LINES: &str = r#"
@@ -316,7 +321,7 @@ fn file_cursor_loans_and_affine_file() {
             assert(retained.is_empty())
         "#,
             "retained = line",
-            "view dependency",
+            "cannot retain a view of 'line' in 'retained'",
         ),
         (
             r#"

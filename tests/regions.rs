@@ -636,7 +636,7 @@ fn main() {
             "r.advance(); r.row = key; continue",
         ),
         "V1005",
-        "assignment would publish",
+        "cannot retain a view of 'key' in 'r'",
     );
     // A broad result must still retain the receiver itself through cleanup.
     let broad = library

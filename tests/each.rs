@@ -601,7 +601,7 @@ fn bad(mut reader: Reader, fallback: Span[u8]) -> Saved from fallback {
     } catch _ => {}
     take saved
 }"#,
-        "undeclared or self-referential view dependency",
+        "cannot retain a view of 'line' in 'saved'",
     );
     for cleanup in ["x.push_str(\"late\")", "x = TextBuilder.new()"] {
         let diag = reject(
@@ -954,7 +954,7 @@ fn rejects_escape_overlap_discard_and_moves() {
     for (main, message) in [
         (
             "fn bad(mut r: Reader, mut saved: Span[u8]) { let _ = for item in mut r { saved = item } }",
-            "view dependency",
+            "cannot retain a view of 'item' in 'saved'",
         ),
         (
             "fn bad(mut r: Reader, backup: Span[u8]) -> Span[u8] from backup { let _ = for item in mut r { return item }; backup }",
@@ -962,7 +962,7 @@ fn rejects_escape_overlap_discard_and_moves() {
         ),
         (
             "fn use_cb(f: (Span[u8]) -> void, item: Span[u8]) { f(item) }\nfn bad(mut r: Reader, mut saved: Span[u8]) { let _ = for item in mut r { use_cb(|line| { saved = line }, item) } }",
-            "view dependency",
+            "cannot retain a view of 'line' in 'saved'",
         ),
         (
             "fn bad(mut r: Reader) -> Option[Span[u8]] ! ScanError from r { find_map[Span[u8]](mut r, |item| Some(item))? }",

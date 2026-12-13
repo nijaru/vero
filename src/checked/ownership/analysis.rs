@@ -159,6 +159,10 @@ impl Analyzer<'_> {
                     let source_span = self.param_decl_span(source_param);
                     if target_is_capture {
                         let label = if source >= capture_count {
+                            error.message = format!(
+                                "cannot retain a view of '{}' in '{}' after the callback returns",
+                                source_param.name, target.name
+                            );
                             format!(
                                 "stored view depends on callback parameter '{}', which cannot escape the closure",
                                 source_param.name

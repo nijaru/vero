@@ -398,7 +398,7 @@ fn bad(input: Str) {
         error["message"]
             .as_str()
             .unwrap()
-            .contains("view dependency"),
+            .contains("cannot retain a view of 'word' in 'words'"),
         "{error}"
     );
 }

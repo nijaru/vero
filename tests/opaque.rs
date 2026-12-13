@@ -360,7 +360,7 @@ fn rejects_opaque_identity_leaks_and_visit_escapes() {
         (
             "",
             "fn main() { var b = Buf.new(); var s = stream_of(mut b); var saved: Option[Span[u8]] = None; let _ = s.find(|_| true, |item| { saved = Some(item) }) }",
-            "assignment would publish",
+            "cannot retain a view of 'item' in 'saved'",
         ),
         (
             "",

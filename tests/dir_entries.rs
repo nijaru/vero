@@ -129,7 +129,7 @@ fn directory_cursor_cross_module_stop_resume_and_escape() {
     assert!(
         !out.status.success()
             && stderr.contains("retained = name")
-            && stderr.contains("view dependency"),
+            && stderr.contains("cannot retain a view of 'name' in 'retained'"),
         "{stderr}"
     );
 }

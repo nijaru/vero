@@ -667,7 +667,7 @@ fn main() {
 }
 "#,
         "V1005",
-        "undeclared or self-referential view dependency",
+        "cannot retain a view of 'item' in 'saved'",
     );
     reject(
         r#"
