@@ -236,6 +236,21 @@ including through helpers and deferred cleanup. A helper receiving
 `visit` must preserve this contract in its checked interface. Reject
 when the checker cannot establish the required behavior.
 
+For example, a filter can skip an item with `.More` and otherwise
+forward the visitor's decision unchanged:
+
+```vero
+fn positives(xs: some Each[int], visit: (int) -> Control) {
+    xs.each(|n| if n > 0 { visit(n) } else { .More })
+}
+```
+
+Both the adapter and the receiving helper must preserve the stop
+contract. A parameter of type `(int) -> R` does not establish that
+contract just because one caller chooses `R = Control`. A helper that
+returns successful `void` can hide a stop, so the caller cannot assume
+it may resume traversal after the call.
+
 ### Fallible loops
 
 The selected traversal requirement determines the loop's result type.

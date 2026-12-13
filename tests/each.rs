@@ -1195,6 +1195,120 @@ fn main() {
 }
 
 #[test]
+fn adapters_forward_stop_through_loops_and_inline_callbacks() {
+    let producer = format!(
+        "{PRODUCER}\n{}",
+        r#"
+pub fn even(mut r: Reader, visit: (u8) -> Control) -> ! ScanError {
+    for item in mut r {
+        if item[0] % 2 == 0 {
+            if let .Stop = visit(item[0]) { break }
+        }
+    }?
+}
+
+pub fn relay(visit: (int) -> Control) -> Control {
+    visit(7)
+}
+"#
+    );
+    let dir = project(
+        &producer,
+        r#"
+import .source.{even, relay}
+import std.collections.{Each, Control}
+
+fn selected(xs: some Each[int], visit: (int) -> Control) {
+    xs.each(|n| if n < 2 { .More } else { visit(n) })
+}
+
+fn offer(visit: (int) -> Control) -> Control {
+    relay(|n| visit(n + 1))
+}
+
+fn main() {
+    var reader = Reader.new()
+    var total = 0
+    let .Ok(()) = even(mut reader, |n| { total += int.from(n); .Stop }) else {
+        assert(false); return
+    }
+    assert(total == 2 and reader.fills() == 1 and reader.cleanups() == 1)
+    let .Err(.Refused) = even(mut reader, |n| { total += int.from(n); .More }) else {
+        assert(false); return
+    }
+    assert(total == 6 and reader.fills() == 2 and reader.cleanups() == 2)
+    selected(0..10, |n| { total += n; .Stop })
+    assert(total == 8)
+    let .Stop = offer(|n| { total += n; .Stop }) else { assert(false); return }
+    assert(total == 16)
+}
+"#,
+    );
+    success(vero(dir.path(), &["run", "--manifest", "vero.toml"]));
+}
+
+#[test]
+fn adapters_cannot_erase_or_resume_a_stopped_visit() {
+    let producer = format!(
+        "{PRODUCER}\n{}",
+        r#"
+pub fn relay(visit: (int) -> Control) -> Control { visit(7) }
+pub fn discard[R](callback: (int) -> R) { let _ = callback(1) }
+"#
+    );
+    for (body, message) in [
+        (
+            "xs.each(|n| { if let .Stop = visit(n) { return .More }; .More })",
+            "after .Stop",
+        ),
+        (
+            "xs.each(|n| { let _ = visit(n); .More })",
+            "visit result cannot be ignored",
+        ),
+        ("xs.each(|n| visit(n)); fail .Refused", "after .Stop"),
+        (
+            "defer { xs.each(|n| visit(n)) }; xs.each(|n| visit(n))",
+            "after .Stop",
+        ),
+        (
+            "for n in xs { for m in xs { if let .Stop = visit(m) { break } } }",
+            "after .Stop",
+        ),
+        (
+            "for n in xs { if let .Stop = visit(n) { continue } }",
+            "after .Stop",
+        ),
+        (
+            "for n in xs { if let .Stop = visit(n) { break } }; print(1)",
+            "after .Stop",
+        ),
+        ("discard(visit)", "declared to return Control"),
+        ("discard(|n| visit(n))", "declared to return Control"),
+        (
+            "let _ = relay(|n| visit(n))",
+            "visit result cannot be ignored",
+        ),
+        (
+            "var seen = false; if let .Stop = relay(|n| { seen = true; visit(n) }) { return }; if seen { let _ = visit(1) }",
+            "visit result cannot be ignored",
+        ),
+    ] {
+        let main = format!(
+            r#"
+import .source.{{relay, discard}}
+import std.collections.{{Each, Control}}
+fn bad(xs: some Each[int], visit: (int) -> Control) -> ! ScanError {{
+    {body}
+}}
+fn main() {{}}
+"#
+        );
+        let diagnostic = reject(&producer, &main, message);
+        assert_eq!(diagnostic["code"], "V1012");
+    }
+}
+
+#[test]
 fn forwarding_control_keeps_the_stop_obligation_during_cleanup() {
     let helper = r#"fn advance(mut r: Reader) { let _ = find(mut r, 3) }"#;
     let dir = project(

@@ -574,6 +574,43 @@ impl Protocol<'_> {
             .is_some_and(|p| p.projections.is_empty() && self.callbacks.contains(&p.root))
     }
 
+    // A literal adapter has its own checked function: its captured visit is
+    // a parameter, so finish() requires Stop to cross that boundary. Only
+    // lend it where the receiving declaration also checks Control, not
+    // where an unconstrained result happens to specialize to Control.
+    fn checks_visit(&self, target: &CallTarget, arg: &CheckedArgument) -> bool {
+        let params = match target {
+            CallTarget::Function(id, _) => &self.program.functions[id.0].params,
+            CallTarget::TraitMethod {
+                trait_id,
+                method_index,
+                ..
+            } => &self.program.traits[trait_id.0].methods[*method_index].params,
+            _ => return false,
+        };
+        params
+            .get(arg.parameter)
+            .is_some_and(|p| returns_control(&p.ty, self.control))
+            && returns_control(&arg.value.ty, self.control)
+    }
+
+    fn captures(&self, captures: &[Capture], state: State) -> Result<Paths> {
+        self.then(
+            self.sequence(captures.iter().map(|c| &c.value), state)?,
+            |mut s, _| {
+                // A visit can change a captured guard before the next decision.
+                for capture in captures {
+                    if capture.formation == Acquisition::Mut
+                        && let Some(p) = capture.value.place()
+                    {
+                        s.locals.remove(&p.root);
+                    }
+                }
+                Ok(Self::value(s, Value::Unknown))
+            },
+        )
+    }
+
     fn call(
         &self,
         expr: &CheckedExpr,
@@ -607,17 +644,35 @@ impl Protocol<'_> {
             _ => None,
         };
         let direct = callee.is_some_and(|e| self.protocol_place(e));
-        let forwarded = args.iter().any(|arg| self.protocol_place(&arg.value));
+        let mut forwarded = false;
+        let mut paths = self.sequence(callee, state)?;
+        for arg in args {
+            let adapter = match &arg.value.kind {
+                C::Closure(captures) if captures.iter().any(|c| self.protocol_place(&c.value)) => {
+                    Some(captures)
+                }
+                _ => None,
+            };
+            if adapter.is_some() || self.protocol_place(&arg.value) {
+                if !self.checks_visit(target, arg) {
+                    return Err(violation(
+                        arg.value.span,
+                        "forward visit only to a parameter declared to return Control",
+                    ));
+                }
+                forwarded = true;
+            }
+            paths = self.then(paths, |s, _| match adapter {
+                Some(captures) => self.captures(captures, s),
+                None => self.expr(&arg.value, s),
+            })?;
+        }
         let traversal = direct
             || forwarded
             || args
                 .iter()
                 .any(|a| returns_control(&a.value.ty, self.control));
         let fallible = matches!(&expr.ty, Type::Result { err, .. } if **err != Type::Never);
-        let paths = self.sequence(
-            callee.into_iter().chain(args.iter().map(|a| &a.value)),
-            state,
-        )?;
         self.then(paths, |mut s, _| {
             self.check_cleanup_call(&s, expr)?;
             if traversal || fallible || (s.phase == Phase::Stopped && !s.unwinding_stop) {
@@ -709,13 +764,10 @@ impl Protocol<'_> {
                 if captures.iter().any(|c| self.protocol_place(&c.value)) {
                     return Err(violation(
                         expr.span,
-                        "pass visit directly to helpers so its Stop contract is preserved",
+                        "pass visit directly or use an inline adapter returning Control",
                     ));
                 }
-                self.then(
-                    self.sequence(captures.iter().map(|c| &c.value), state)?,
-                    |s, _| Ok(Self::value(s, Value::Unknown)),
-                )
+                self.captures(captures, state)
             }
             C::Call(target, args) => self.call(expr, target, args, state),
             C::Unary(op, value) => self.then(self.expr(value, state)?, |s, v| {
