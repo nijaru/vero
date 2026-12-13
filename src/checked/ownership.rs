@@ -124,6 +124,13 @@ pub(crate) struct VisitSource {
     mode: TransferMode,
 }
 
+/// A captured-to-captured writeback observed in a scoped closure body.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct CaptureWriteback {
+    param: usize,
+    mode: TransferMode,
+}
+
 fn borrowed_region(dep: &Dependency, param: &CheckedParam) -> Option<RegionId> {
     let loan = dep.loan.as_ref()?;
     match loan.backing.path.as_slice() {
@@ -360,6 +367,8 @@ pub(super) struct Effects {
     pub returned: BTreeSet<usize>,
     // Actual sources written to each synthetic traversal exit parameter.
     pub exits: BTreeMap<LocalId, Vec<VisitSource>>,
+    // Actual captured-to-captured writebacks observed in a scoped closure body.
+    pub writebacks: BTreeMap<LocalId, Vec<CaptureWriteback>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -437,9 +446,68 @@ pub(super) fn check(
     let states = analyzer.solve(entry, initial)?;
     let mut partial_initializations = BTreeSet::new();
     let mut effects = Effects::default();
+    let capture_count = capture_bindings.locals.len();
+    let mut capture_writes: BTreeMap<LocalId, BTreeSet<CaptureWriteback>> = BTreeMap::new();
+    let mut_captures: Vec<(usize, LocalId)> = params
+        .iter()
+        .take(capture_count)
+        .enumerate()
+        .filter(|(_, param)| {
+            param.intent == ParamIntent::Mut && !capture_bindings.exit_slots.contains(&param.local)
+        })
+        .map(|(index, param)| (index, param.local))
+        .collect();
     for (node, state) in states.iter().enumerate() {
         let Some(state) = state else { continue };
         let event = &builder.graph[node].event;
+        if !mut_captures.is_empty() {
+            let mut after = state.clone();
+            if analyzer.apply(node, &mut after, None).is_ok() {
+                for &(target, local) in &mut_captures {
+                    for dep in after.values.get(&Slot::Local(local)).into_iter().flatten() {
+                        if dep.role != DependencyRole::Provenance {
+                            continue;
+                        }
+                        let BackingOrigin::Known(Origin::Param(source)) = dep.origin else {
+                            continue;
+                        };
+                        if source == target || source >= capture_count {
+                            continue;
+                        }
+                        let mode = if let Some(loan) = &dep.loan {
+                            if let Some(pos) =
+                                loan.backing.path.iter().position(|p| *p == Part::Referent)
+                            {
+                                if pos == 0 {
+                                    TransferMode::WholeValue
+                                } else {
+                                    TransferMode::Selector(loan.backing.path[..pos].to_vec())
+                                }
+                            } else if let Some(region) = borrowed_region(dep, &params[source]) {
+                                TransferMode::Region(region)
+                            } else {
+                                TransferMode::Whole
+                            }
+                        } else if let Some(via) = &dep.via {
+                            if via.is_empty() {
+                                TransferMode::WholeValue
+                            } else {
+                                TransferMode::Selector(via.clone())
+                            }
+                        } else {
+                            TransferMode::Whole
+                        };
+                        capture_writes
+                            .entry(local)
+                            .or_default()
+                            .insert(CaptureWriteback {
+                                param: source,
+                                mode,
+                            });
+                    }
+                }
+            }
+        }
         let param_sources = |slot| {
             state
                 .values
@@ -542,6 +610,28 @@ pub(super) fn check(
         .partial_initializations
         .extend(partial_initializations);
     program.inspected_exprs.extend(exprs.into_values());
+    for sources in effects.exits.values_mut() {
+        let extra: Vec<VisitSource> = sources
+            .iter()
+            .flat_map(|src| {
+                capture_writes
+                    .get(&params[src.param].local)
+                    .into_iter()
+                    .flatten()
+                    .map(|wb| VisitSource {
+                        param: wb.param,
+                        component: src.component.clone(),
+                        mode: wb.mode.clone(),
+                    })
+            })
+            .collect();
+        sources.extend(extra);
+    }
+    for (local, writes) in capture_writes {
+        effects
+            .writebacks
+            .insert(local, writes.into_iter().collect());
+    }
     Ok(effects)
 }
 
@@ -554,6 +644,8 @@ pub(super) struct CapturePlace {
 #[derive(Default)]
 pub(super) struct CaptureBindings {
     pub locals: BTreeMap<CapturePlace, LocalId>,
+    /// Outer declaration span for each captured parameter local.
+    pub decl_spans: BTreeMap<LocalId, Span>,
     /// Remapped visitor parameters, not the outer frame's local IDs.
     pub exit_slots: BTreeSet<LocalId>,
     /// Actual capture footprints, excluding the item and exit slots.

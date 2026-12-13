@@ -114,6 +114,14 @@ impl Analyzer<'_> {
         }
     }
 
+    fn param_decl_span(&self, param: &CheckedParam) -> Span {
+        self.captures
+            .decl_spans
+            .get(&param.local)
+            .copied()
+            .unwrap_or(param.span)
+    }
+
     fn writeback_violation(
         &self,
         index: usize,
@@ -122,22 +130,54 @@ impl Analyzer<'_> {
         message: &str,
     ) -> Diagnostic {
         let target = &self.params[index];
+        let capture_count = self.captures.locals.len();
+        let target_is_capture = index < capture_count;
+        let target_span = self.param_decl_span(target);
+        let target_note = if target_is_capture {
+            format!("captured binding '{}' is declared here", target.name)
+        } else {
+            format!("writeback target '{}' declared here", target.name)
+        };
         let mut error = Diagnostic::invalid("V1005", message).at(span);
         match dep.origin {
             BackingOrigin::Known(Origin::Param(source)) if source == index => {
+                let kind = if target_is_capture {
+                    "captured binding"
+                } else {
+                    "parameter"
+                };
                 error.related.push((
-                    target.span,
+                    target_span,
                     format!(
-                        "parameter '{}' cannot store a self-referential view of its own storage",
+                        "{kind} '{}' cannot store a self-referential view of its own storage",
                         target.name
                     ),
                 ));
             }
             BackingOrigin::Known(Origin::Param(source)) => {
                 if let Some(source_param) = self.params.get(source) {
-                    if target.writeback_from.iter().any(|s| s.param == source) {
+                    let source_span = self.param_decl_span(source_param);
+                    if target_is_capture {
+                        let label = if source >= capture_count {
+                            format!(
+                                "stored view depends on callback parameter '{}', which cannot escape the closure",
+                                source_param.name
+                            )
+                        } else if source_param.intent == ParamIntent::Mut {
+                            format!(
+                                "stored view depends on mutable capture '{}', which can be modified across invocations",
+                                source_param.name
+                            )
+                        } else {
+                            format!(
+                                "captured binding '{}' cannot retain a view from '{}'",
+                                target.name, source_param.name
+                            )
+                        };
+                        error.related.push((source_span, label));
+                    } else if target.writeback_from.iter().any(|s| s.param == source) {
                         error.related.push((
-                            source_param.span,
+                            source_span,
                             format!(
                                 "the declared writeback dependency on '{}' does not cover this stored view",
                                 source_param.name
@@ -146,7 +186,7 @@ impl Analyzer<'_> {
                     } else {
                         let qualifier = if dep.via.is_some() { "value " } else { "" };
                         error.related.push((
-                            source_param.span,
+                            source_span,
                             format!(
                                 "stored view depends on '{}'; include '{qualifier}{}' in the <= clause of '{}'",
                                 source_param.name, source_param.name, target.name
@@ -154,30 +194,21 @@ impl Analyzer<'_> {
                         ));
                     }
                 }
-                error.related.push((
-                    target.span,
-                    format!("writeback target '{}' declared here", target.name),
-                ));
+                error.related.push((target_span, target_note));
             }
             BackingOrigin::Known(Origin::Local(id)) => {
                 error.related.push((
                     self.locals[id.0].span,
                     "local backing storage is declared here".into(),
                 ));
-                error.related.push((
-                    target.span,
-                    format!("writeback target '{}' declared here", target.name),
-                ));
+                error.related.push((target_span, target_note));
             }
             BackingOrigin::Temporary(file, start, end) => {
                 error.related.push((
                     Span { file, start, end },
                     "temporary backing storage is acquired here".into(),
                 ));
-                error.related.push((
-                    target.span,
-                    format!("writeback target '{}' declared here", target.name),
-                ));
+                error.related.push((target_span, target_note));
             }
             _ => {}
         }
@@ -216,12 +247,13 @@ impl Analyzer<'_> {
                 Some((Span { file, start, end }, "GPU work admitted here".into()))
             }
             BackingOrigin::Known(Origin::Param(source)) => self.params.get(source).map(|param| {
+                let span = self.param_decl_span(param);
                 let label = if source < self.captures.locals.len() {
                     format!("captured binding '{}' is declared here", param.name)
                 } else {
                     format!("parameter '{}' is declared here", param.name)
                 };
-                (param.span, label)
+                (span, label)
             }),
             BackingOrigin::Known(Origin::Static) => None,
         }

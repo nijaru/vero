@@ -80,12 +80,14 @@ impl Builder<'_> {
                 &capture.accesses,
                 false,
             );
-            self.capture_writeback(capture);
             prepared.push((
                 Slot::Expr(capture.value.id),
                 capture.formation,
                 capture.value.span,
             ));
+        }
+        for capture in captures.iter() {
+            self.capture_writeback(capture, captures);
         }
         // The visitor may publish an exit payload before its captures are
         // released. Resolve its checked sources against the acquired places,

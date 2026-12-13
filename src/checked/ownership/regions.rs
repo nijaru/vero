@@ -90,15 +90,30 @@ impl Builder<'_> {
         }
     }
 
-    pub(super) fn capture_writeback(&mut self, capture: &Capture) {
+    pub(super) fn capture_writeback(&mut self, capture: &Capture, captures: &[Capture]) {
         self.rebind_elements(&capture.value, capture.formation);
         if capture.formation == Acquisition::Mut
             && !matches!(capture.value.ty, Type::Callable(_) | Type::Closure(_))
         {
             let place = self.places[&capture.value.id].clone();
+            let incoming = capture
+                .writebacks
+                .iter()
+                .map(|wb| {
+                    let source = &captures[wb.param].value;
+                    Transfer {
+                        slot: Slot::Expr(source.id),
+                        component: Vec::new(),
+                        mode: wb.mode.clone(),
+                        place: self.places.get(&source.id).cloned(),
+                        window: Some((None, None)),
+                        coerced: false,
+                    }
+                })
+                .collect();
             // The scoped callback may run before its loan is released. Account
             // for its possible writeback now, without assuming it is invoked.
-            self.writeback(place, &capture.value, &capture.accesses, Vec::new(), true);
+            self.writeback(place, &capture.value, &capture.accesses, incoming, true);
         }
     }
 
@@ -135,15 +150,10 @@ impl Builder<'_> {
                 place: Some(place),
                 argument: Slot::Expr(value.id),
                 rebind: rebind.then_some(value.id),
-                descriptor: matches!(
-                    ty,
-                    Type::Span(_)
-                        | Type::MutSpan(_)
-                        | Type::Str
-                        | Type::Table(TableKind::Shared | TableKind::Exclusive, _)
-                ) || loans::mutable_elements(self.program, self.generics, ty)
-                    .next()
-                    .is_some(),
+                descriptor: matches!(ty, Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _))
+                    || loans::mutable_elements(self.program, self.generics, ty)
+                        .next()
+                        .is_some(),
                 deref_projections: self
                     .deref_projections(value.place().expect("checked writeback place")),
                 carriers,

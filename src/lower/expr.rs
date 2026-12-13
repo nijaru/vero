@@ -323,6 +323,7 @@ impl Specializer<'_> {
                         value: self.lower_expr(&c.value, src_subst),
                         accesses: c.accesses.clone(),
                         exit_sources: c.exit_sources.clone(),
+                        writebacks: c.writebacks.clone(),
                     })
                     .collect(),
             ),

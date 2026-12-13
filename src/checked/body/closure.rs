@@ -489,8 +489,28 @@ impl Body<'_, '_> {
                 },
             ));
             bindings.locals.insert(capture, local);
+            bindings.decl_spans.insert(local, original.span);
         }
         let capture_count = params.len();
+        if !owned {
+            let read_captures: Vec<usize> = params
+                .iter()
+                .take(capture_count)
+                .enumerate()
+                .filter(|(_, p)| p.intent == ParamIntent::Read)
+                .map(|(i, _)| i)
+                .collect();
+            for (target, param) in params.iter_mut().take(capture_count).enumerate() {
+                if param.intent == ParamIntent::Mut && !bindings.exit_slots.contains(&param.local) {
+                    param.writeback_from = read_captures
+                        .iter()
+                        .copied()
+                        .filter(|&source| source != target)
+                        .map(DependencySource::broad)
+                        .collect();
+                }
+            }
+        }
         // Invocation input indices exclude the environment. In the checked
         // function, captures precede explicit parameters.
         for (i, mut param) in explicit.into_iter().enumerate() {
@@ -595,6 +615,7 @@ impl Body<'_, '_> {
                     value,
                     accesses,
                     exit_sources: effects.exits.remove(&local).unwrap_or_default(),
+                    writebacks: effects.writebacks.remove(&local).unwrap_or_default(),
                 }
             })
             .collect();

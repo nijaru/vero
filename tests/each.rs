@@ -521,7 +521,19 @@ fn main() {
     }
     None
 }"#,
-            "assignment would publish",
+            "returned view would escape",
+        ),
+        (
+            r#"fn bad(names: Str, row: Str) -> Str? from row {
+    let local = Text.from("dead")
+    var cursor = row
+    for name in names.split(",") {
+        if name == "skip" { cursor = local.str(); continue }
+        return Some(cursor.trim())
+    }
+    None
+}"#,
+            "returned view would escape",
         ),
         (
             r#"fn bad(names: Str, mut owner: Text) -> Str? from owner {

@@ -3947,9 +3947,39 @@ fn writeback_diagnostics_point_to_backing_source_and_target() {
             "fn bad(names: Str, mut owner: Text) -> Str? from owner {\n    for name in names.split(\",\") {\n        owner = Text.from(name)\n        return Some(owner.str())\n    }\n    None\n}\nfn main() { assert(true) }\n",
             "return Some(owner.str())",
             &[(
-                "owner = Text.from(name)",
+                "mut owner: Text",
                 "captured binding 'owner' is declared here",
             )],
+        ),
+        (
+            "closure capture from callback parameter",
+            "import std.collections.Map\nfn bad(mut m: Map[Text, Text]) -> Str? from m {\n    var saved: Str? = None\n    m.each_entry_mut(|k, mut v| {\n        saved = Some(k.str())\n        v = Text.from(\"changed\")\n        .Stop\n    })\n    saved\n}\nfn main() { assert(true) }\n",
+            "saved = Some(k.str())",
+            &[
+                (
+                    "m.each_entry_mut(|k, mut v| {",
+                    "stored view depends on callback parameter 'k', which cannot escape the closure",
+                ),
+                (
+                    "var saved: Str? = None",
+                    "captured binding 'saved' is declared here",
+                ),
+            ],
+        ),
+        (
+            "closure capture from mutable capture",
+            "fn bad() {\n    var buf = Text.from(\"hi\")\n    var saved: Str? = None\n    var step = 0\n    var xs = [3, 1, 2]\n    xs.sort_by(|a, b| {\n        if step == 0 {\n            saved = Some(buf.str())\n        } else {\n            buf = Text.from(\"freed\")\n        }\n        step += 1\n        a.cmp(b)\n    })\n    assert(saved == Some(\"hi\"))\n}\nfn main() { assert(true) }\n",
+            "saved = Some(buf.str())",
+            &[
+                (
+                    "var buf = Text.from(\"hi\")",
+                    "stored view depends on mutable capture 'buf', which can be modified across invocations",
+                ),
+                (
+                    "var saved: Str? = None",
+                    "captured binding 'saved' is declared here",
+                ),
+            ],
         ),
     ];
     for (name, source, primary_fragment, related) in cases {

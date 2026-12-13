@@ -798,3 +798,298 @@ fn rejects_invalid_once_moves_and_function_value_formation() {
         "erase a return backing dependency",
     );
 }
+
+#[test]
+fn scoped_closure_captured_to_captured_writebacks_track_exact_backing() {
+    let dir = temp();
+    fs::write(
+        dir.path().join("main.vro"),
+        r#"
+import std.sync.SpawnError
+
+view struct Pair {
+    pub first: Str,
+    pub second: Str,
+}
+
+struct Ledger {
+    pub a: Text,
+    pub b: Text,
+    region left { a }
+    region right { b }
+}
+
+impl Ledger {
+    fn left_str(read(left) self) -> Str from self {
+        self.a.str()
+    }
+    fn set_right(mut(right) self, take t: Text) {
+        self.b = take t
+    }
+}
+
+fn via_for(input: Str) -> Str? from value input {
+    let scratch = Text.from("unused")
+    var saved: Str? = None
+    for x in [1, 2, 6] {
+        if x == scratch.len() {
+            saved = Some(input)
+        }
+    }
+    saved
+}
+
+fn via_sort(input: Str) -> Str? from value input {
+    var saved: Str? = None
+    var xs = [3, 1, 2]
+    xs.sort_by(|a, b| {
+        if a > b {
+            saved = Some(input)
+        }
+        a.cmp(b)
+    })
+    saved
+}
+
+fn via_nested(input: Str) -> Str? from value input {
+    var saved: Str? = None
+    for _ in [1] {
+        for _ in [2] {
+            saved = Some(input)
+        }
+    }
+    saved
+}
+
+fn via_selector(input: Str) -> Str? from value input {
+    let local = Text.from("dead")
+    let pair = Pair { first: input, second: local.str() }
+    var saved: Str? = None
+    for _ in [1] {
+        saved = Some(pair.first)
+    }
+    saved
+}
+
+fn via_declared_param(mut out: Str? <= value src, src: Str) {
+    for _ in [1] {
+        out = Some(src)
+    }
+}
+
+fn via_scope() -> void ! SpawnError {
+    let data = Text.from("task")
+    var saved: Str? = None
+    scope s {
+        s.spawn(|| { saved = Some(data.str()) })?;
+    }
+    assert(saved == Some("task"))
+}
+
+fn main() {
+    let owned = Text.from("hello")
+    assert(via_for(owned.str()) == Some("hello"))
+    assert(via_sort(owned.str()) == Some("hello"))
+    assert(via_nested(owned.str()) == Some("hello"))
+    assert(via_selector(owned.str()) == Some("hello"))
+
+    var out: Str? = None
+    via_declared_param(mut out, owned.str())
+    assert(out == Some("hello"))
+
+    let local = Text.from("alive")
+    var saved: Str? = None
+    for _ in [1] {
+        saved = Some(local.str())
+    }
+    assert(saved == Some("alive"))
+
+    var ledger = Ledger { a: Text.from("keep"), b: Text.from("old") }
+    var reg_saved: Str? = None
+    for _ in [1] {
+        reg_saved = Some(ledger.left_str())
+    }
+    ledger.set_right(Text.from("new"))
+    assert(reg_saved == Some("keep") and ledger.b.str() == "new")
+
+    let Ok(_) = via_scope() else {
+        assert(false)
+        return
+    }
+}
+"#,
+    )
+    .unwrap();
+    success(vero(dir.path(), &["run", "main.vro"]));
+
+    // Local backing written through a scoped closure cannot escape return or drop.
+    reject(
+        r#"
+fn bad(input: Str) -> Str? from value input {
+    let local = Text.from("dead")
+    var saved: Str? = None
+    for _ in [1] { saved = Some(local.str()) }
+    saved
+}
+fn main() {}
+"#,
+        "V1005",
+        "returned view would escape its permitted backing storage",
+    );
+    reject(
+        r#"
+fn main() {
+    let local = Text.from("dead")
+    var saved: Str? = None
+    for _ in [1] { saved = Some(local.str()) }
+    drop(take local)
+    assert(saved == Some("dead"))
+}
+"#,
+        "V1004",
+        "conflicts with a live loan",
+    );
+    reject(
+        r#"
+fn main() {
+    let local = Text.from("dead")
+    var arr = ["a", "b"]
+    var sp = arr.span_mut()
+    for _ in [1] { sp[0] = local.str() }
+    drop(take local)
+    assert(arr[0] == "dead")
+}
+"#,
+        "V1004",
+        "conflicts with a live loan",
+    );
+    reject(
+        r#"
+view struct Wrap { pub sp: MutSpan[Str] }
+fn main() {
+    let local = Text.from("dead")
+    var arr = [local.str(), "ok"]
+    let w = Wrap { sp: arr.span_mut() }
+    var saved: Str? = None
+    for _ in [1] { saved = Some(w.sp[0]) }
+    drop(take local)
+    assert(saved == Some("dead"))
+}
+"#,
+        "V1004",
+        "conflicts with a live loan",
+    );
+    reject(
+        r#"
+fn main() {
+    let local = Text.from("dead")
+    var saved: Str? = None
+    for _ in [1] { defer { saved = Some(local.str()) } }
+    drop(take local)
+    assert(saved == Some("dead"))
+}
+"#,
+        "V1004",
+        "conflicts with a live loan",
+    );
+    reject(
+        r#"
+struct Ledger { pub a: Text, pub b: Text, region left { a } }
+impl Ledger {
+    fn left_str(read(left) self) -> Str from self { self.a.str() }
+    fn set_left(mut(left) self, take t: Text) { self.a = take t }
+}
+fn main() {
+    var l = Ledger { a: Text.from("keep"), b: Text.from("old") }
+    var saved: Str? = None
+    for _ in [1] { saved = Some(l.left_str()) }
+    l.set_left(Text.from("freed"))
+    assert(saved == Some("keep"))
+}
+"#,
+        "V1004",
+        "conflicts with a live loan on region left",
+    );
+    reject(
+        r#"
+import std.sync.SpawnError
+fn bad() -> void ! SpawnError {
+    var saved: Str? = None
+    scope s {
+        let inner = Text.from("dead")
+        s.spawn(|| { saved = Some(inner.str()) })?;
+    }
+    assert(saved == Some("dead"))
+}
+fn main() {}
+"#,
+        "V1004",
+        "conflicts with a live loan",
+    );
+    reject(
+        r#"
+fn bad(input: Str) -> Str? from value input {
+    var saved: Str? = None
+    for _ in [1] {
+        let inner = Text.from("dead")
+        for _ in [2] { saved = Some(inner.str()) }
+    }
+    saved
+}
+fn main() {}
+"#,
+        "V1005",
+        "undeclared or self-referential writeback dependency",
+    );
+    reject(
+        r#"
+view struct Pair { pub a: Text, pub b: Str? }
+fn bad(mut p: Pair) {
+    for _ in [1] { p.b = Some(p.a.str()) }
+}
+fn main() {}
+"#,
+        "V1005",
+        "undeclared or self-referential writeback dependency",
+    );
+    reject(
+        r#"
+fn bad(mut out: Str?, src: Str) {
+    for _ in [1] { out = Some(src) }
+}
+fn main() {}
+"#,
+        "V1005",
+        "undeclared or self-referential writeback dependency",
+    );
+    reject(
+        r#"
+fn main() {
+    var buf = Text.from("hi")
+    var saved: Str? = None
+    var step = 0
+    var xs = [3, 1, 2]
+    xs.sort_by(|a, b| {
+        if step == 0 { saved = Some(buf.str()) } else { buf = Text.from("freed") }
+        step += 1
+        a.cmp(b)
+    })
+    assert(saved == Some("hi"))
+}
+"#,
+        "V1005",
+        "undeclared or self-referential view dependency",
+    );
+    reject(
+        r#"
+fn main() {
+    let local = Text.from("hi")
+    var saved: Str? = None
+    var cb = own mut || { saved = Some(local.str()) }
+    cb()
+}
+"#,
+        "V1005",
+        "undeclared or self-referential view dependency",
+    );
+}
