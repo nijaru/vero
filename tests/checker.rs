@@ -3385,3 +3385,473 @@ fn main() { assert(true) }"#,
         );
     }
 }
+
+#[test]
+fn generic_and_trait_nested_writebacks_survive_failure() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let dep = r#"pub view struct Wrap { pub sp: MutSpan[Str] }
+pub view struct WrapExtra { pub sp: MutSpan[Str], pub extra: Str }
+pub view struct Pair { pub sp: MutSpan[Str], pub s: Str }
+pub view struct GenWrap[T] { pub sp: MutSpan[T] }
+pub view struct GenPair[T] { pub ws: MutSpan[T], pub s: Str }
+
+pub trait Slot {
+    fn put(mut self <= s, s: Str)
+    fn put_fail(mut self <= s, s: Str) -> ! int
+    fn put_and_fail(mut self <= s, s: Str) -> ! int {
+        self.put(s)
+        fail 11
+    }
+}
+
+impl Slot for Wrap {
+    fn put(mut self, s: Str) { self.sp[0] = s }
+    fn put_fail(mut self, s: Str) -> ! int {
+        self.sp[0] = s
+        fail 7
+    }
+}
+
+pub trait Copier {
+    fn copy_fail(mut self) -> ! int
+}
+
+impl Copier for WrapExtra {
+    fn copy_fail(mut self) -> ! int {
+        self.sp[0] = self.extra
+        fail 5
+    }
+}
+
+impl Copier for Pair {
+    fn copy_fail(mut self) -> ! int {
+        self.sp[0] = self.s
+        fail 5
+    }
+}
+
+pub trait Writer {
+    fn write_fail(self, mut ws: MutSpan[Wrap] <= s, s: Str) -> ! int
+}
+
+pub struct Impl {}
+
+impl Writer for Impl {
+    fn write_fail(self, mut ws: MutSpan[Wrap] <= s, s: Str) -> ! int {
+        ws[0].sp[0] = s
+        fail 3
+    }
+}
+
+pub fn drive_span[S: Slot](mut ws: MutSpan[S] <= v, v: Str) -> ! int {
+    ws[0].put_fail(v)?;
+    fail 9
+}
+
+pub fn drive_arr[S: Slot](mut ws: Array[S, 1] <= v, v: Str) -> ! int {
+    ws[0].put_fail(v)?;
+    fail 9
+}
+
+pub fn drive_one[S: Slot](mut slot: S <= v, v: Str) -> ! int {
+    slot.put_fail(v)?
+}
+
+pub fn drive_default[S: Slot](mut ws: MutSpan[S] <= v, v: Str) -> ! int {
+    ws[0].put_and_fail(v)?
+}
+
+pub fn via_dyn(w: dyn Writer, mut ws: MutSpan[Wrap] <= s, s: Str) -> ! int {
+    w.write_fail(mut ws, s)?
+}
+
+pub fn via_some(w: some Writer, mut ws: MutSpan[Wrap] <= s, s: Str) -> ! int {
+    w.write_fail(mut ws, s)?
+}
+
+pub fn put_nested_fail(mut ws: MutSpan[Wrap] <= s, s: Str) -> ! int {
+    ws[0].sp[0] = s
+    fail 3
+}
+
+pub fn call_ptr(
+    f: fn(mut MutSpan[Wrap] <= s, s: Str) -> void ! int,
+    mut ws: MutSpan[Wrap] <= s,
+    s: Str,
+) -> ! int {
+    f(mut ws, s)?
+}
+
+pub fn put_gen_span[T](mut ws: MutSpan[GenWrap[T]] <= item, take item: T) -> ! int {
+    ws[0].sp[0] = take item
+    fail 4
+}
+
+pub fn copy_gen[T: Copy](mut dst: MutSpan[T] <= value src[*], src: Span[T]) -> ! int {
+    dst[0] = src[0]
+    fail 3
+}
+
+pub fn run_copy[C: Copier](mut cs: MutSpan[C]) -> ! int {
+    cs[0].copy_fail()?
+}
+
+pub fn run_one[C: Copier](mut c: C) -> ! int {
+    c.copy_fail()?
+}
+
+pub fn run_pair[S: Slot](mut p: GenPair[S]) -> ! int {
+    p.ws[0].put_fail(p.s)?
+}
+"#;
+    put(
+        tmp.path(),
+        "vero.toml",
+        "[package]\nname = \"generic_nested_wb\"\nroot = \"src\"\nentry = \"src\"\n",
+    );
+    put(tmp.path(), "src/helper/lib.vro", dep);
+
+    // Valid controls: writes before failure survive recovery across generic,
+    // static trait, default trait, dyn trait, and function-pointer helpers,
+    // while disjoint columns outside the slice remain independent.
+    let valid_main = r#"import .helper.{
+    Wrap, Impl,
+    drive_span, drive_arr, drive_one, drive_default,
+    via_dyn, via_some, put_nested_fail, call_ptr, copy_gen,
+}
+
+fn check_slices(i: int) {
+    var owner = Text.from("new")
+    var rows = [["a", "b"], ["c", "d"]]
+    var raw = rows[i].span_mut()
+    var wraps = [Wrap { sp: raw.slice(1..2) }]
+    var ws = wraps.span_mut()
+    var code = 0
+    drive_span(mut ws, owner.str()) catch e => { code = e }
+    assert(code == 7 and rows[0][1] == "new")
+    let saved = rows[0][0]
+    owner = Text.from("replaced")
+    assert(saved == "a")
+
+    var owner2 = Text.from("new2")
+    var rows2 = [["a", "b"], ["c", "d"]]
+    var raw2 = rows2[i].span_mut()
+    var wraps2 = [Wrap { sp: raw2.slice(1..2) }]
+    drive_arr(mut wraps2, owner2.str()) catch e => { code = e }
+    assert(code == 7 and rows2[0][1] == "new2")
+    let saved2 = rows2[0][0]
+    owner2 = Text.from("replaced")
+    assert(saved2 == "a")
+
+    var owner3 = Text.from("new3")
+    var rows3 = [["a", "b"], ["c", "d"]]
+    var raw3 = rows3[i].span_mut()
+    var w3 = Wrap { sp: raw3.slice(1..2) }
+    drive_one(mut w3, owner3.str()) catch e => { code = e }
+    assert(code == 7 and rows3[0][1] == "new3")
+    let saved3 = rows3[0][0]
+    owner3 = Text.from("replaced")
+    assert(saved3 == "a")
+
+    var owner4 = Text.from("new4")
+    var rows4 = [["a", "b"], ["c", "d"]]
+    var raw4 = rows4[i].span_mut()
+    var wraps4 = [Wrap { sp: raw4.slice(1..2) }]
+    var ws4 = wraps4.span_mut()
+    drive_default(mut ws4, owner4.str()) catch e => { code = e }
+    assert(code == 11 and rows4[0][1] == "new4")
+    let saved4 = rows4[0][0]
+    owner4 = Text.from("replaced")
+    assert(saved4 == "a")
+
+    var owner5 = Text.from("new5")
+    var rows5 = [["a", "b"], ["c", "d"]]
+    var raw5 = rows5[i].span_mut()
+    var wraps5 = [Wrap { sp: raw5.slice(1..2) }]
+    var ws5 = wraps5.span_mut()
+    let imp = Impl {}
+    via_dyn(imp, mut ws5, owner5.str()) catch e => { code = e }
+    assert(code == 3 and rows5[0][1] == "new5")
+    let saved5 = rows5[0][0]
+    owner5 = Text.from("replaced")
+    assert(saved5 == "a")
+
+    var owner6 = Text.from("new6")
+    var rows6 = [["a", "b"], ["c", "d"]]
+    var raw6 = rows6[i].span_mut()
+    var wraps6 = [Wrap { sp: raw6.slice(1..2) }]
+    var ws6 = wraps6.span_mut()
+    via_some(Impl {}, mut ws6, owner6.str()) catch e => { code = e }
+    assert(code == 3 and rows6[0][1] == "new6")
+    let saved6 = rows6[0][0]
+    owner6 = Text.from("replaced")
+    assert(saved6 == "a")
+
+    var owner7 = Text.from("new7")
+    var rows7 = [["a", "b"], ["c", "d"]]
+    var raw7 = rows7[i].span_mut()
+    var wraps7 = [Wrap { sp: raw7.slice(1..2) }]
+    var ws7 = wraps7.span_mut()
+    call_ptr(put_nested_fail, mut ws7, owner7.str()) catch e => { code = e }
+    assert(code == 3 and rows7[0][1] == "new7")
+    let saved7 = rows7[0][0]
+    owner7 = Text.from("replaced")
+    assert(saved7 == "a")
+}
+
+fn main() {
+    check_slices(0)
+
+    var owner = Text.from("new")
+    var src = [owner.str(), "b"]
+    var dst = ["x", "y"]
+    var sp = dst.span_mut()
+    var code = 0
+    copy_gen(mut sp, src.span()) catch e => { code = e }
+    assert(code == 3)
+    src[0] = "safe"
+    assert(dst[0] == "new")
+}
+"#;
+    put(tmp.path(), "src/main.vro", valid_main);
+    success(vero(tmp.path(), "run", &["--no-cache"]));
+
+    // Cross-module checker-only rejections: saved views of the written cell
+    // must retain the written owner across caught failure for every dispatch route.
+    let bad_mains = [
+        (
+            "generic MutSpan[S: Slot] writeback survives failure",
+            r#"import .helper.{Wrap, drive_span}
+fn visit(i: int) {
+    var owner = Text.from("new")
+    var rows = [["a", "b"], ["c", "d"]]
+    var raw = rows[i].span_mut()
+    var wraps = [Wrap { sp: raw.slice(1..2) }]
+    var ws = wraps.span_mut()
+    drive_span(mut ws, owner.str()) catch _ => ()
+    let saved = rows[0][1]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}
+fn main() { visit(0) }"#,
+        ),
+        (
+            "generic Array[S: Slot, 1] writeback survives failure",
+            r#"import .helper.{Wrap, drive_arr}
+fn visit(i: int) {
+    var owner = Text.from("new")
+    var rows = [["a", "b"], ["c", "d"]]
+    var raw = rows[i].span_mut()
+    var wraps = [Wrap { sp: raw.slice(1..2) }]
+    drive_arr(mut wraps, owner.str()) catch _ => ()
+    let saved = rows[0][1]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}
+fn main() { visit(0) }"#,
+        ),
+        (
+            "generic S: Slot inherited-writeback impl survives failure",
+            r#"import .helper.{Wrap, drive_one}
+fn visit(i: int) {
+    var owner = Text.from("new")
+    var rows = [["a", "b"], ["c", "d"]]
+    var raw = rows[i].span_mut()
+    var w = Wrap { sp: raw.slice(1..2) }
+    drive_one(mut w, owner.str()) catch _ => ()
+    let saved = rows[0][1]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}
+fn main() { visit(0) }"#,
+        ),
+        (
+            "trait default method writeback survives failure",
+            r#"import .helper.{Wrap, drive_default}
+fn visit(i: int) {
+    var owner = Text.from("new")
+    var rows = [["a", "b"], ["c", "d"]]
+    var raw = rows[i].span_mut()
+    var wraps = [Wrap { sp: raw.slice(1..2) }]
+    var ws = wraps.span_mut()
+    drive_default(mut ws, owner.str()) catch _ => ()
+    let saved = rows[0][1]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}
+fn main() { visit(0) }"#,
+        ),
+        (
+            "dyn Writer writeback survives failure",
+            r#"import .helper.{Wrap, Impl, via_dyn}
+fn visit(i: int) {
+    var owner = Text.from("new")
+    var rows = [["a", "b"], ["c", "d"]]
+    var raw = rows[i].span_mut()
+    var wraps = [Wrap { sp: raw.slice(1..2) }]
+    var ws = wraps.span_mut()
+    let imp = Impl {}
+    via_dyn(imp, mut ws, owner.str()) catch _ => ()
+    let saved = rows[0][1]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}
+fn main() { visit(0) }"#,
+        ),
+        (
+            "some Writer writeback survives failure",
+            r#"import .helper.{Wrap, Impl, via_some}
+fn visit(i: int) {
+    var owner = Text.from("new")
+    var rows = [["a", "b"], ["c", "d"]]
+    var raw = rows[i].span_mut()
+    var wraps = [Wrap { sp: raw.slice(1..2) }]
+    var ws = wraps.span_mut()
+    via_some(Impl {}, mut ws, owner.str()) catch _ => ()
+    let saved = rows[0][1]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}
+fn main() { visit(0) }"#,
+        ),
+        (
+            "function pointer writeback survives failure",
+            r#"import .helper.{Wrap, put_nested_fail, call_ptr}
+fn visit(i: int) {
+    var owner = Text.from("new")
+    var rows = [["a", "b"], ["c", "d"]]
+    var raw = rows[i].span_mut()
+    var wraps = [Wrap { sp: raw.slice(1..2) }]
+    var ws = wraps.span_mut()
+    call_ptr(put_nested_fail, mut ws, owner.str()) catch _ => ()
+    let saved = rows[0][1]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}
+fn main() { visit(0) }"#,
+        ),
+        (
+            "generic MutSpan[GenWrap[T]] writeback survives failure",
+            r#"import .helper.{GenWrap, put_gen_span}
+fn main() {
+    var owner = Text.from("new")
+    var arr = ["a", "b"]
+    var wraps = [GenWrap { sp: arr.span_mut() }]
+    var ws = wraps.span_mut()
+    put_gen_span(mut ws, take owner.str()) catch _ => ()
+    let saved = arr[0]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}"#,
+        ),
+        (
+            "generic value-selector span copy survives failure",
+            r#"import .helper.copy_gen
+fn main() {
+    var owner = Text.from("new")
+    var src = [owner.str(), "b"]
+    var dst = ["x", "y"]
+    var sp = dst.span_mut()
+    copy_gen(mut sp, src.span()) catch _ => ()
+    let saved = dst[0]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}"#,
+        ),
+        (
+            "generic Copier rebind through MutSpan[WrapExtra] survives failure",
+            r#"import .helper.{WrapExtra, run_copy}
+fn main() {
+    var owner = Text.from("new")
+    var arr = ["a", "b"]
+    var wraps = [WrapExtra { sp: arr.span_mut(), extra: owner.str() }]
+    var ws = wraps.span_mut()
+    run_copy(mut ws) catch _ => ()
+    let saved = arr[0]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}"#,
+        ),
+        (
+            "generic GenPair[S: Slot] rebind survives failure",
+            r#"import .helper.{Wrap, GenPair, run_pair}
+fn main() {
+    var owner = Text.from("new")
+    var arr = ["a", "b"]
+    var wraps = [Wrap { sp: arr.span_mut() }]
+    var p = GenPair { ws: wraps.span_mut(), s: owner.str() }
+    run_pair(mut p) catch _ => ()
+    let saved = arr[0]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}"#,
+        ),
+    ];
+    for (label, main_src) in bad_mains {
+        let (ok, diag) = probe_pkg(dep, main_src);
+        assert!(!ok, "{label} must reject: ok={ok} diag={diag}");
+        let diag: Value = serde_json::from_str(&diag).unwrap();
+        assert_eq!(diag["code"], "V1004", "{label}: {diag}");
+        assert_eq!(
+            diag["primary"]["line"],
+            line(main_src, "replaced"),
+            "{label} must reject at owner replacement: {diag}"
+        );
+    }
+
+    // Undeclared publications through generic and trait helpers must reject with V1005.
+    let bad_param_mains = [
+        (
+            "generic drive_span publishes undeclared param into mut array",
+            r#"import .helper.{Wrap, drive_span}
+fn leak(mut arr: Array[Str, 2], other: Str) {
+    var wraps = [Wrap { sp: arr.span_mut() }]
+    var ws = wraps.span_mut()
+    drive_span(mut ws, other) catch _ => ()
+}
+fn main() { assert(true) }"#,
+            "drive_span(mut ws, other)",
+        ),
+        (
+            "generic GenPair rebind publishes undeclared param into mut array",
+            r#"import .helper.{Wrap, GenPair, run_pair}
+fn leak(mut arr: Array[Str, 2], other: Str) {
+    var wraps = [Wrap { sp: arr.span_mut() }]
+    var p = GenPair { ws: wraps.span_mut(), s: other }
+    run_pair(mut p) catch _ => ()
+}
+fn main() { assert(true) }"#,
+            "run_pair(mut p)",
+        ),
+        (
+            "generic Copier rebind publishes undeclared param into mut array",
+            r#"import .helper.{Pair, run_one}
+fn leak(mut arr: Array[Str, 2], other: Str) {
+    var p = Pair { sp: arr.span_mut(), s: other }
+    run_one(mut p) catch _ => ()
+}
+fn main() { assert(true) }"#,
+            "run_one(mut p)",
+        ),
+        (
+            "generic wrapper omitting <= cannot forward to Slot.put_fail",
+            r#"import .helper.Slot
+fn bad_gen[S: Slot](mut ws: MutSpan[S], v: Str) -> ! int {
+    ws[0].put_fail(v)?
+}
+fn main() { assert(true) }"#,
+            "ws[0].put_fail(v)?",
+        ),
+    ];
+    for (label, main_src, marker) in bad_param_mains {
+        let (ok, diag) = probe_pkg(dep, main_src);
+        assert!(!ok, "{label} must reject: ok={ok} diag={diag}");
+        let diag: Value = serde_json::from_str(&diag).unwrap();
+        assert_eq!(diag["code"], "V1005", "{label}: {diag}");
+        assert_eq!(
+            diag["primary"]["line"],
+            line(main_src, marker),
+            "{label} must reject at call site: {diag}"
+        );
+    }
+}

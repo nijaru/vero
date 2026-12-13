@@ -18,7 +18,9 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   descriptors (`MutSpan[Wrap]`, `MutSpan[MutSpan[Str]]`, and multi-span
   aggregates) retain written and rebound backing without leaving sibling
   buffers exclusively borrowed for reads, and reject undeclared, local,
-  or self-referential rebinds into parameters.
+  or self-referential rebinds into parameters—including through imported
+  generic, trait, `dyn`, and function-pointer helpers that fail after
+  writing.
   [Scoped loop tests](../tests/each.rs) cover returning slices of read-only
   captures and advancing a shared cursor before returning a field. If an
   earlier visit could have swapped cursor fields, the result keeps both
