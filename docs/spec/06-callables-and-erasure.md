@@ -124,6 +124,30 @@ including a conflict with an earlier argument loan or another capture.
 Consuming an outer owner requires an owning capture and a single-use
 call.
 
+A simple local binding can name a scoped closure literal. It forms one
+environment at the binding, not a fresh environment at each use. The
+binding can invoke the closure or pass it to compatible scoped parameters.
+Without an expected signature, write the argument types on the literal.
+
+```vero
+var total = 0
+let add = |n: int| { total += n }
+add(2)
+add(3)
+assert(total == 5)
+```
+
+The binding need not be writable to mutate a captured place. The
+capture loans last through the closure's last possible use, including
+uses in other scoped closures, later loop iterations and deferred calls.
+Here a read of `total` between the two calls would conflict with the
+exclusive capture. Disjoint places remain accessible.
+
+Naming the literal does not make a scoped callable an ordinary stored
+value. It cannot be copied to another binding, placed in an aggregate,
+returned, or captured by an owned closure or a spawned task. Naming it
+does not change its invocation mode or the [stop protocol](05-generics-and-traits.md#scoped-iteration).
+
 An `own` closure copies each captured `Copy` value and moves other
 captured owners when it forms. Moving out of a borrowed input rejects at
 formation. An escaping environment needs independently owned captures

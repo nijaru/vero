@@ -394,6 +394,10 @@ in the same drain. The scope waits for both tasks on exit.
 - **Accept** a scoped `(int) -> void` callback that updates an outer
   accumulator across repeated serial calls. Accept forwarding to another
   scoped parameter. Reject storing it for use after the accepting call.
+- **Accept** naming a scoped closure that borrows a search key and updates
+  a counter, passing it to two searches, then reading the counter. **Reject**
+  replacing the key or reading the counter between calls. A deferred call
+  keeps both captures live through that call.
 - **Accept** returning `opaque own (int) -> int` with a closure that
   captures a scalar offset by structural copy at formation. Reject an
   escaping closure carrying a non-escaping view, even inside a capture.

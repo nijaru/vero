@@ -10,6 +10,11 @@ impl Body<'_, '_> {
         destructure: bool,
     ) -> Result<CheckedExpr> {
         let value = self.expr(expr, expected)?;
+        // A simple local binding can name a fresh environment without
+        // acquiring an escaping value or aliasing a callable parameter.
+        if !destructure && value.is_scoped_closure_literal() {
+            return Ok(value);
+        }
         self.acquire_pattern_value(value, destructure)
     }
 

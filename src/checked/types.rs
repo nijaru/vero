@@ -1021,7 +1021,11 @@ impl Type {
             Self::Array { elem, .. } | Self::Option(elem) => carries(&elem),
             Self::Tuple(types) => types.iter().any(carries),
             Self::Result { ok, err } => carries(&ok) || carries(&err),
-            Self::Closure(shape) => shape.fields.iter().any(|(_, ty)| carries(ty)),
+            // The environment borrows the captured place even when its
+            // contents (for example an integer counter) carry no views.
+            Self::Closure(shape) => shape.fields.iter().any(|(mode, ty)| {
+                matches!(mode, Acquisition::Read | Acquisition::Mut) || carries(ty)
+            }),
             _ => false,
         }
     }

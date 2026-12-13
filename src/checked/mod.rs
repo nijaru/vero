@@ -1544,6 +1544,11 @@ pub enum UnaryOp {
 }
 
 impl CheckedExpr {
+    pub(crate) fn is_scoped_closure_literal(&self) -> bool {
+        matches!(self.kind, CheckedExprKind::Closure(_))
+            && matches!(&self.ty, Type::Closure(shape) if !shape.signature.owned)
+    }
+
     fn place(&self) -> Option<&CheckedPlace> {
         match &self.kind {
             CheckedExprKind::Place(place) => Some(place),

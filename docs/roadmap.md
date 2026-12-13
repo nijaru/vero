@@ -37,6 +37,9 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   including when a later row supplies an earlier callback’s parameter type.
   Tuple cases split type information across rows and conditional arms.
   Result cases check independent success and error types and reject missing payload types.
+  [Scoped closure tests](../tests/closures.rs) also cover binding a closure
+  locally and reusing it across modules, including nested callbacks whose
+  concrete environments differ between callers.
   Diagnostics should identify the conflicting argument, missing case or
   backing source and point to the declaration that matters.
 - **Verify each execution target separately.** Priorities include cancellation

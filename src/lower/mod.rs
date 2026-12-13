@@ -170,6 +170,7 @@ pub(crate) fn specialize_for_artifact(
     for (index, test) in program.tests.iter().enumerate() {
         let err_ty = test.err_ty.as_ref().map(|t| spec.mono_type(t));
         spec.used_locals.clear();
+        spec.active_shapes.clear();
         let body = spec.lower_block(&test.body, &[]);
         if let Some(error) = spec.comptime_error.take() {
             return Err(error);
@@ -675,6 +676,7 @@ impl Specializer<'_> {
                 ty: self.mono_type(&self.concrete(&a.ty, src_subst)),
                 intent: a.intent,
             });
+        let is_pub = f.is_pub && src_subst.is_empty() && key.shapes.is_empty();
         self.active_shapes = key.shapes;
         self.active_compute_callbacks = key.compute_callbacks;
         self.used_locals.clear();
@@ -692,7 +694,7 @@ impl Specializer<'_> {
             inherent_on: None,
             impl_trait: None,
             impl_generic_count: 0,
-            is_pub: f.is_pub && src_subst.is_empty() && self.active_shapes.is_empty(),
+            is_pub,
             is_builtin: f.is_builtin,
             generics: GenericParams::default(),
             params,

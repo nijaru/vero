@@ -440,6 +440,117 @@ fn main() {
 }
 
 #[test]
+fn local_scoped_closures_retain_loans_until_last_use() {
+    let dir = temp();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'local'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src/search")).unwrap();
+    fs::write(
+        root.join("src/search/lib.vro"),
+        r#"
+pub fn find(input: Str, accept: mut (Str) -> bool) -> bool {
+    let check = |row: Str| accept(row)
+    let matches = |row: Str| check(row)
+    for row in input.lines() {
+        if matches(row) { return true }
+    }
+    false
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"import .search.find
+struct Stats { seen: int, files: int }
+fn missing(row: Str) -> bool { row.is_empty() }
+fn lookup(key: Str) -> int {
+    var stats = Stats { seen: 0, files: 0 }
+    let project = |row: Str| {
+        stats.seen += 1
+        row == key
+    }
+    if not find("a\nb", project) {
+        stats.files += 1
+        assert(find("c\nd\nlate", project))
+    }
+    stats.seen += 10
+    stats.seen + stats.files
+}
+fn main() {
+    let owner = Text.from("d")
+    assert(lookup(owner.str()) == 15)
+    assert(lookup("b") == 12)
+    assert(find("a\n\nlast", missing))
+    var runs = 0
+    let step = || { runs += 1 }
+    step()
+    step()
+    assert(runs == 2)
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["check", "--no-cache", "src"]));
+    success(vero(root, &["run", "--no-cache", "src"]));
+    for body in [
+        "step(); n = 0; step()",
+        "defer step(); n = 0",
+        "let again = || step(); n = 0; again()",
+        "for _ in 0..2 { step(); n = 0 }",
+        "with(step, mut n)",
+    ] {
+        reject(
+            &format!(
+                "fn with(f: () -> void, mut n: int) {{ f() }}\nfn main() {{ var n = 0; let step = || {{ n += 1 }}; {body} }}"
+            ),
+            "V1004",
+            "conflicts with a live loan",
+        );
+    }
+    reject(
+        r#"fn main() {
+        var text = Text.from("abc")
+        let slice = text.str()
+        let size = || slice.len()
+        text = Text.from("")
+        let _ = size()
+    }"#,
+        "V1004",
+        "conflicts with a live loan",
+    );
+    reject(
+        "fn main() { let f = once || 1; let _ = f(); let _ = f() }",
+        "V1001",
+        "use of moved",
+    );
+    reject(
+        "fn main() { let f = || 1; let pair = (f, 0) }",
+        "V1005",
+        "scoped callable cannot escape",
+    );
+    reject(
+        "fn main() { let f = || 1; let g = own || f() }",
+        "V1005",
+        "owned closure cannot capture a scoped callable",
+    );
+    reject(
+        "fn main() { let f = || 1; scope s { let _ = s.spawn(|| f()) } }",
+        "V1010",
+        "scoped callable cannot outlive",
+    );
+    reject(
+        "import std.collections.Control\nfn broken(visit: (int) -> Control) { let f = || visit(1); let _ = f() }\nfn main() {}",
+        "V1012",
+        "pass visit directly",
+    );
+}
+
+#[test]
 fn closure_local_return_contextual_propagation_and_visit_writeback() {
     let dir = temp();
     fs::write(dir.path().join("main.vro"), r#"

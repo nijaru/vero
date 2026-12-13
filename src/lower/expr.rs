@@ -32,11 +32,21 @@ impl Specializer<'_> {
                 pattern,
                 value,
                 otherwise,
-            } => CheckedStmt::Bind {
-                pattern: self.lower_pattern(pattern, src_subst),
-                value: self.lower_expr(value, src_subst),
-                otherwise: otherwise.as_ref().map(|b| self.lower_block(b, src_subst)),
-            },
+            } => {
+                // A local closure may close over a scoped parameter whose
+                // representation is supplied by this particular caller.
+                if let CheckedPatternKind::Bind(id) = pattern.kind
+                    && value.is_scoped_closure_literal()
+                {
+                    let shape = self.expression_type(value, src_subst);
+                    self.active_shapes.insert(id, shape);
+                }
+                CheckedStmt::Bind {
+                    pattern: self.lower_pattern(pattern, src_subst),
+                    value: self.lower_expr(value, src_subst),
+                    otherwise: otherwise.as_ref().map(|b| self.lower_block(b, src_subst)),
+                }
+            }
             CheckedStmt::Assign { place, op, value } => {
                 if self.src.partial_initializations.contains(&value.id) {
                     self.record_drop_path(place);
@@ -245,24 +255,24 @@ impl Specializer<'_> {
             .fields
             .iter()
             .zip(&f.params)
-            .filter(|(_, param)| matches!(param.ty, Type::Callable(_)))
+            .filter(|(_, param)| matches!(param.ty, Type::Callable(_) | Type::Closure(_)))
             .map(|((_, ty), param)| (param.local, ty.clone()))
             .collect();
         self.request_shaped_fn(shape.function, shape.type_args, shapes, BTreeMap::new())
     }
 
     fn expression_type(&self, expr: &CheckedExpr, src_subst: &[Type]) -> Type {
-        if matches!(expr.ty, Type::Callable(_)) {
-            let CheckedExprKind::Place(place) = &expr.kind else {
-                unreachable!("scoped parameters are not first-class values")
-            };
-            return self.active_shapes[&place.root].clone();
+        if let CheckedExprKind::Place(place) = &expr.kind
+            && place.projections.is_empty()
+            && let Some(shape) = self.active_shapes.get(&place.root)
+        {
+            return shape.clone();
         }
         if let CheckedExprKind::Closure(captures) = &expr.kind
             && let Type::Closure(mut shape) = self.concrete(&expr.ty, src_subst)
         {
             for ((_, ty), capture) in shape.fields.iter_mut().zip(captures) {
-                if matches!(ty, Type::Callable(_)) {
+                if matches!(ty, Type::Callable(_) | Type::Closure(_)) {
                     *ty = self.expression_type(&capture.value, src_subst);
                 }
             }
