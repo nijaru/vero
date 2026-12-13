@@ -49,8 +49,12 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   in both cleanup and [suspension checks](../tests/sync_time.rs).
   [JSON cursor tests](../tests/json.rs)
   cover explicit `next()` calls on both item and member cursors, including
-  calls through helpers. The checker cannot yet distinguish a custom
-  cursor advance from bookkeeping such as updating a cleanup counter.
+  calls through helpers. Preserving custom logical cursor state across
+  ordinary field mutations remains a producer obligation; [traversal
+  tests](../tests/each.rs) qualify using regions and disjoint exclusive
+  access when compile-time isolation between traversal and cleanup is
+  desired, alongside deferred consumed-buffer scrubbing and non-consuming
+  parse recovery.
 - **Keep ordinary programs easy to change.** Use parsers, collection operations
   and callbacks to test how much type information a caller has to repeat.
   [Callback tests](../tests/closures.rs) and [range tests](../tests/each.rs)

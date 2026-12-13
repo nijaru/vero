@@ -229,12 +229,16 @@ visitor closure has its own return boundary.
 The checker requires the producer to handle every result from `visit`
 before another invocation or a fallible step. After `.Stop`, the only
 permitted path is immediate successful termination with registered cleanup,
-or forwarding the stop through a checked traversal helper. Neither the
-producer nor its cleanup may advance to another item on that path. A reachable
+or forwarding the stop through a checked traversal helper. A reachable
 subsequent visit, failure, or other traversal work on that path rejects,
-including through helpers and deferred cleanup. A helper receiving
-`visit` must preserve this contract in its checked interface. Reject
-when the checker cannot establish the required behavior.
+including through helpers and deferred cleanup. During stop-sensitive
+cleanup, the checker rejects recognized stream advancement and unresolved
+callbacks or trait dispatch. A helper receiving `visit` must preserve this
+contract in its checked interface. Preserving custom logical cursor state
+across ordinary field mutations remains a producer obligation; when a
+program wants compiler-proved isolation between traversal and cleanup,
+separate the cursor state from bookkeeping with ordinary exclusive access
+or regions.
 
 For example, a filter can skip an item with `.More` and otherwise
 forward the visitor's decision unchanged:

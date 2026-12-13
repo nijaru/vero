@@ -1666,3 +1666,170 @@ fn broken(visit: (int) -> Control) -> void ! ScanError {{ {body}; return }}
         );
     }
 }
+
+#[test]
+fn custom_cursor_cleanup_isolates_advancement_through_access_and_regions() {
+    let producer = format!(
+        "{PRODUCER}\n{}",
+        r##"
+pub view struct Input { pub rest: Str }
+pub view struct Records {
+    pub input: Input,
+    visits: int,
+    scans: int,
+    region data { input }
+    region metrics { visits, scans }
+}
+pub enum SettingError { MissingEquals, EmptyName }
+
+fn next_line(mut rest: Str) -> Str? from value rest {
+    if rest.is_empty() { return None }
+    if let Some((head, tail)) = rest.split_once("\n") {
+        rest = tail
+        return Some(head)
+    }
+    let last = rest
+    rest = ""
+    Some(last)
+}
+
+fn significant(mut rest: Str) -> Str? from value rest {
+    while let Some(line) = next_line(mut rest) {
+        let text = line.trim()
+        if not text.is_empty() and not text.starts_with("#") {
+            return Some(text)
+        }
+    }
+    None
+}
+
+impl Records {
+    pub fn new(text: Str) -> Records from value text {
+        Records { input: Input { rest: text }, visits: 0, scans: 0 }
+    }
+    pub fn visits(read(metrics) self) -> int { self.visits }
+    pub fn scans(read(metrics) self) -> int { self.scans }
+    pub fn next(mut(data) self) -> Str? from value self.input.rest {
+        significant(mut self.input.rest)
+    }
+    pub fn setting(mut(data) self) -> (Str, Str)? ! SettingError from value self.input.rest {
+        var trial = self.input.rest
+        let line = significant(mut trial) ?? return None
+        if line.starts_with("[") and line.ends_with("]") { return None }
+        let (key, value) = line.split_once("=") ?? fail .MissingEquals
+        let name = key.trim()
+        if name.is_empty() { fail .EmptyName }
+        self.input.rest = trial
+        Some((name, value.trim()))
+    }
+    pub fn finish(mut(metrics) self, count: int) {
+        self.visits += count
+        self.scans += 1
+    }
+}
+
+impl EachStream[Str] for Records {
+    fn each_stream(mut self, visit) {
+        var count = 0
+        defer { self.finish(count) }
+        while let Some(line) = self.next() {
+            count += 1
+            if let .Stop = visit(line) { return }
+        }
+    }
+}
+
+pub trait Pull {
+    type Item
+    fn pull(mut self) -> Self.Item? from self
+}
+
+impl Pull for Input {
+    type Item = Str
+    fn pull(mut self) -> Str? from self { significant(mut self.rest) }
+}
+
+pub fn seek[S: Pull](mut source: S, matches: (S.Item) -> bool, finish: (int) -> void) -> bool {
+    var count = 0
+    defer { finish(count) }
+    while let Some(item) = source.pull() {
+        count += 1
+        if matches(item) { return true }
+    }
+    false
+}
+"##
+    );
+
+    let main = r##"import .source.{Records, SettingError, seek}
+
+fn visit_marker(mut rows: Records, marker: Str) -> bool {
+    for row in mut rows {
+        if row == marker { return true }
+    }
+    false
+}
+
+fn seek_marker(mut rows: Records, marker: Str) -> bool {
+    seek(mut rows.input, |row| row == marker, |count| rows.finish(count))
+}
+
+fn check_resume(skip_to: (mut Records, Str) -> bool) {
+    let owner = Text.from("# header\n[dev]\nport=80\n[prod]\nport = 443\n[empty]\n")
+    var rows = Records.new(owner.str())
+    assert(skip_to(mut rows, "[prod]"))
+    assert(rows.visits() == 3 and rows.scans() == 1)
+    let Ok(Some((k, v))) = rows.setting() else { assert(false); return }
+    assert(k == "port" and v == "443")
+    assert(skip_to(mut rows, "[empty]"))
+    assert(rows.visits() == 4 and rows.scans() == 2)
+    let Ok(None) = rows.setting() else { assert(false); return }
+}
+
+fn check_reader() -> ! ScanError {
+    # Gate 1 refillable Reader: defer scrubs consumed byte and tracks cleanups.
+    var reader = Reader.new()
+    var seen: u8 = 0
+    for item in mut reader {
+        seen = item[0]
+        break
+    }?
+    assert(seen == 1 and reader.cleanups() == 1 and reader.fills() == 1)
+    assert(find(mut reader, 2)? == Some(2))
+    assert(reader.cleanups() == 2 and reader.fills() == 1)
+}
+
+fn main() {
+    let Ok(()) = check_reader() else { assert(false); return }
+
+    # Custom cursor with regional metrics cleanup and exact resumption.
+    check_resume(visit_marker)
+    check_resume(seek_marker)
+
+    # Malformed settings report typed errors without consuming the cursor line.
+    var bad = Records.new("not a setting\n =bad\nok = yes\n")
+    let Err(.MissingEquals) = bad.setting() else { assert(false); return }
+    assert((bad.next() ?? "") == "not a setting")
+    let Err(.EmptyName) = bad.setting() else { assert(false); return }
+    assert((bad.next() ?? "") == "=bad")
+    let Ok(Some((k, v))) = bad.setting() else { assert(false); return }
+    assert(k == "ok" and v == "yes")
+}
+"##;
+    let dir = project(&producer, main);
+    success(vero(dir.path(), &["check", "--no-cache"]));
+    success(vero(dir.path(), &["run", "--no-cache"]));
+
+    // A metrics-only cleanup helper cannot advance the input region.
+    let bad_metrics_producer = producer.replace(
+        "self.visits += count\n        self.scans += 1",
+        "self.visits += count\n        let _ = self.next()",
+    );
+    let diag = reject(&bad_metrics_producer, main, "region");
+    assert_eq!(diag["code"], "V1003", "{diag}");
+
+    // A seek cleanup callback cannot advance the exclusively borrowed input.
+    let bad_seek_main = main.replace("|count| rows.finish(count)", "|_| { let _ = rows.next() }");
+    let diag = reject(&producer, &bad_seek_main, "conflicts with a live loan");
+    assert_eq!(diag["code"], "V1004", "{diag}");
+}
