@@ -23,6 +23,9 @@ pub(crate) struct SourceReference {
 pub(crate) enum SourceTarget {
     Declaration(Declaration),
     TraitMethod(TraitId, usize),
+    EnumVariant(EnumId, usize),
+    StructField(StructId, usize),
+    Region(RegionId),
     FromVariant(EnumId, usize),
     Local(Span, String),
     Module(PathBuf),
@@ -55,6 +58,34 @@ impl SourceTarget {
             Self::TraitMethod(id, i) => {
                 let method = &program.traits[id.0].methods[*i];
                 Some((&method.name, method.span))
+            }
+            Self::EnumVariant(id, index) => {
+                let item = &program.enums[id.0];
+                if item.is_builtin {
+                    return None;
+                }
+                let variant = &item.variants[*index];
+                let span = if variant.span.file != FileId(u32::MAX) {
+                    variant.span
+                } else {
+                    item.span
+                };
+                Some((&variant.name, span))
+            }
+            Self::StructField(id, index) => {
+                let item = &program.structs[id.0];
+                let field = &item.fields[*index];
+                if field.span.file == FileId(u32::MAX) {
+                    return None;
+                }
+                Some((&field.name, field.span))
+            }
+            Self::Region(RegionId(owner, index)) => {
+                let region = &program.structs[owner.0].regions[*index];
+                if region.span.file == FileId(u32::MAX) {
+                    return None;
+                }
+                Some((&region.name, region.span))
             }
             Self::FromVariant(id, index) => {
                 let span = *program.source_index.from_variants.get(&(*id, *index))?;
@@ -102,6 +133,57 @@ impl SourceTarget {
                     false,
                 );
                 Some(entry["methods"][index].clone())
+            }
+            Self::EnumVariant(id, index) => {
+                let item = &program.enums[id.0];
+                let variant = &item.variants[*index];
+                let sig = match &variant.payload {
+                    VariantPayload::Unit => format!("{}.{}", item.name, variant.name),
+                    VariantPayload::Tuple(types) => {
+                        let args = types
+                            .iter()
+                            .map(|ty| ty.display_in(program, &item.generics))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        format!("{}.{}({args})", item.name, variant.name)
+                    }
+                    VariantPayload::Record(fields) => {
+                        let args = fields
+                            .iter()
+                            .map(|f| {
+                                format!("{}: {}", f.name, f.ty.display_in(program, &item.generics))
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        format!("{}.{} {{ {args} }}", item.name, variant.name)
+                    }
+                };
+                Some(json!({"signature": sig}))
+            }
+            Self::StructField(id, index) => {
+                let item = &program.structs[id.0];
+                let field = &item.fields[*index];
+                Some(json!({
+                    "signature": format!(
+                        "{}.{}: {}",
+                        item.name,
+                        field.name,
+                        field.ty.display_in(program, &item.generics)
+                    )
+                }))
+            }
+            Self::Region(RegionId(owner, index)) => {
+                let item = &program.structs[owner.0];
+                let region = &item.regions[*index];
+                let fields = region
+                    .fields
+                    .iter()
+                    .map(|&i| item.fields[i].name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                Some(json!({
+                    "signature": format!("region {}.{} {{ {fields} }}", item.name, region.name)
+                }))
             }
             Self::FromVariant(id, index) => {
                 let item = &program.enums[id.0];

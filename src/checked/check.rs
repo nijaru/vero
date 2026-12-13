@@ -360,9 +360,20 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                     TypeEnv::from_generics(checker.checked.structs[index.0].generics.clone(), None);
                 env.infer_signature_constraints = true;
                 let fields = checker.fields_in(fields, &mut env)?;
+                let region_decls = regions::declarations(regions, &fields)?;
+                for region in &region_decls {
+                    for &field_index in &region.fields {
+                        checker.note_field(
+                            region.span,
+                            &fields[field_index].name,
+                            index,
+                            field_index,
+                        );
+                    }
+                }
                 let item = &mut checker.checked.structs[index.0];
                 item.generics = env.generics;
-                item.regions = regions::declarations(regions, &fields)?;
+                item.regions = region_decls;
                 item.fields = fields;
             }
             (DeclKind::Enum { variants, .. }, Declaration::Enum(index)) => {

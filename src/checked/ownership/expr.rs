@@ -34,8 +34,8 @@ impl Builder<'_> {
                 CheckedExprKind::Record(id, _) => {
                     Some(inspect::SourceTarget::Declaration(Declaration::Struct(*id)))
                 }
-                CheckedExprKind::Variant(VariantId::Enum(id, _), _) => {
-                    Some(inspect::SourceTarget::Declaration(Declaration::Enum(*id)))
+                CheckedExprKind::Variant(VariantId::Enum(id, index), _) => {
+                    Some(inspect::SourceTarget::EnumVariant(*id, *index))
                 }
                 _ => call.as_ref().and_then(inspect::SourceTarget::call),
             },

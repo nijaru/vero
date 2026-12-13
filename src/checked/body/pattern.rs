@@ -303,7 +303,13 @@ impl Body<'_, '_> {
                     return Err(invalid(span, "record pattern needs every field or .."));
                 }
                 match (&ty, variant) {
-                    (Type::Struct(id, _), _) => Pat::Record(*id, values),
+                    (Type::Struct(id, _), _) => {
+                        for (index, _) in &values {
+                            self.checker
+                                .note_field(span, &fields[*index].name, *id, *index);
+                        }
+                        Pat::Record(*id, values)
+                    }
                     (_, Some(id)) => Pat::Variant(id, values),
                     _ => unreachable!(),
                 }

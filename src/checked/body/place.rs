@@ -389,6 +389,7 @@ impl Body<'_, '_> {
             Type::Struct(id, args) => {
                 let s = &self.program().structs[id.0];
                 let (index, field) = self.visible_field(&s.fields, s.span, name, span)?;
+                self.checker.note_field(span, name, id, index);
                 let field_ty =
                     field
                         .ty

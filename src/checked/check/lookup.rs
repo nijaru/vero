@@ -249,6 +249,42 @@ impl Checker<'_> {
         });
     }
 
+    pub(in crate::checked) fn note_variant(
+        &self,
+        span: Span,
+        name: &str,
+        id: EnumId,
+        index: usize,
+    ) {
+        self.references.borrow_mut().push(inspect::SourceReference {
+            span,
+            spelling: Some(name.to_owned()),
+            target: inspect::SourceTarget::EnumVariant(id, index),
+        });
+    }
+
+    pub(in crate::checked) fn note_field(
+        &self,
+        span: Span,
+        name: &str,
+        id: StructId,
+        index: usize,
+    ) {
+        self.references.borrow_mut().push(inspect::SourceReference {
+            span,
+            spelling: Some(name.to_owned()),
+            target: inspect::SourceTarget::StructField(id, index),
+        });
+    }
+
+    pub(in crate::checked) fn note_region(&self, span: Span, name: &str, region: RegionId) {
+        self.references.borrow_mut().push(inspect::SourceReference {
+            span,
+            spelling: Some(name.to_owned()),
+            target: inspect::SourceTarget::Region(region),
+        });
+    }
+
     /// Collect all traits currently in scope for dot-method resolution in `file`.
     /// Note (Ch 1): A module alias alone brings none of its traits into scope.
     pub(in crate::checked) fn traits_in_scope(&self, file: FileId) -> Vec<TraitId> {

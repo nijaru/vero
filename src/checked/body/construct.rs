@@ -341,6 +341,10 @@ impl Body<'_, '_> {
                 }
             }
             let values = self.record_values_inferred(&s.fields, s.span, args, &mut solved, span)?;
+            for (index, _) in &values {
+                self.checker
+                    .note_field(span, &s.fields[*index].name, id, *index);
+            }
             let final_args =
                 self.complete_inferred_args(&s.generics.params, solved, &s.name, span)?;
             self.checker
@@ -502,6 +506,8 @@ impl Body<'_, '_> {
         }
         let ty = Type::Enum(id, inferred);
         self.expect(span, &ty, expected)?;
+        let variant_name = &self.program().enums[id.0].variants[index].name;
+        self.checker.note_variant(span, variant_name, id, index);
         Ok(Some(self.node(
             span,
             ty,
@@ -578,6 +584,7 @@ impl Body<'_, '_> {
                     .ok_or_else(|| invalid(span, format!("unknown enum variant {name}")))?;
                 let payload =
                     substitute_payload(self.program(), &self.env.generics, &variant.payload, args);
+                self.checker.note_variant(span, name, *id, index);
                 (VariantId::Enum(*id, index), payload, e.span)
             }
             (Type::Option(_), "None") => (VariantId::None, VariantPayload::Unit, span),

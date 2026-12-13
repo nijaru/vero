@@ -621,6 +621,11 @@ impl Checker<'_> {
                 receiver.as_ref(),
                 expected_trait.is_some(),
             )?;
+            for grant in &regions {
+                let region_name =
+                    &self.checked.structs[grant.region.0.0].regions[grant.region.1].name;
+                self.note_region(p.span, region_name, grant.region);
+            }
             let trait_param = expected_trait.map(|(ep, _, _, _)| &ep[index]);
             let intent = if !regions.is_empty() {
                 if regions

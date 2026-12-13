@@ -883,3 +883,220 @@ fn incremental_range_edits_apply_sequentially_and_invalid_ranges_are_ignored() {
     client.close(&uri);
     client.finish();
 }
+
+#[test]
+fn lsp_navigates_fields_variants_regions_and_cross_module_related_diagnostics() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'nav'\nentry = 'src'\n",
+    );
+    let model = r#"pub struct Inner {
+    pub count: int,
+}
+
+pub struct Store {
+    pub inner: Inner,
+    pub total: int,
+    region meta { inner }
+    region stats { total }
+}
+
+impl Store {
+    pub fn bump(mut(stats) read(meta) self) {
+        self.total += self.inner.count
+    }
+}
+
+pub enum State {
+    Ready,
+    Pending(int),
+}
+
+pub fn require_count(
+    amount: int,
+) -> int {
+    amount
+}
+"#;
+    let main = r#"import .model.{Inner, State, Store, require_count}
+
+fn inspect_state(s: State) -> int {
+    match s {
+        .Ready => 0,
+        .Pending(n) => n,
+    }
+}
+
+fn main() {
+    var store = Store { inner: Inner { count: 3 }, total: 0 }
+    store.bump()
+    let Store { inner: Inner { count: c }, total: _ } = store
+    let state: State = .Pending(store.inner.count + c)
+    assert(inspect_state(state) == 6)
+    let _ = require_count(1)
+}
+"#;
+    let model_uri = uri(&write(root, "src/model/lib.vro", model));
+    let main_uri = uri(&write(root, "src/main.vro", main));
+    let mut client = Client::launch(root);
+    client.open(&main_uri, main);
+    assert_eq!(client.diagnostics(&main_uri)["diagnostics"], json!([]));
+    client.open(&model_uri, model);
+    assert_eq!(client.diagnostics(&model_uri)["diagnostics"], json!([]));
+
+    let line_of = |text: &str, needle: &str| {
+        text.lines()
+            .position(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("missing {needle}"))
+    };
+    let pos_in = |uri: &str, text: &str, line_needle: &str, tok: &str| {
+        let l = line_of(text, line_needle);
+        let row = text.lines().nth(l).unwrap();
+        at(uri, l, column(row, tok))
+    };
+
+    // Chained field access `store.inner.count` -> Inner.count.
+    let chained = pos_in(&main_uri, main, "store.inner.count", "count + c");
+    let def = client.request("textDocument/definition", chained.clone());
+    assert_eq!(def["uri"], model_uri, "{def}");
+    assert_eq!(
+        def["range"]["start"]["line"],
+        line_of(model, "pub count: int"),
+        "{def}"
+    );
+    let hov = client.request("textDocument/hover", chained);
+    assert!(
+        hov["contents"]["value"]
+            .as_str()
+            .unwrap_or("")
+            .contains("Inner.count: int"),
+        "{hov}"
+    );
+
+    // Struct literal field `count: 3` -> Inner.count.
+    let lit_field = pos_in(&main_uri, main, "count: 3", "count: 3");
+    let def = client.request("textDocument/definition", lit_field);
+    assert_eq!(def["uri"], model_uri, "{def}");
+    assert_eq!(
+        def["range"]["start"]["line"],
+        line_of(model, "pub count: int"),
+        "{def}"
+    );
+
+    // Struct pattern field `count: c` -> Inner.count.
+    let pat_field = pos_in(&main_uri, main, "count: c", "count: c");
+    let def = client.request("textDocument/definition", pat_field);
+    assert_eq!(def["uri"], model_uri, "{def}");
+    assert_eq!(
+        def["range"]["start"]["line"],
+        line_of(model, "pub count: int"),
+        "{def}"
+    );
+
+    // Enum variant expression `.Pending(...)` -> State.Pending.
+    let var_expr = pos_in(&main_uri, main, ".Pending(store", "Pending(store");
+    let def = client.request("textDocument/definition", var_expr.clone());
+    assert_eq!(def["uri"], model_uri, "{def}");
+    assert_eq!(
+        def["range"]["start"]["line"],
+        line_of(model, "Pending(int)"),
+        "{def}"
+    );
+    let hov = client.request("textDocument/hover", var_expr);
+    assert!(
+        hov["contents"]["value"]
+            .as_str()
+            .unwrap_or("")
+            .contains("State.Pending(int)"),
+        "{hov}"
+    );
+
+    // Enum variant pattern `.Pending(n)` -> State.Pending.
+    let var_pat = pos_in(&main_uri, main, ".Pending(n)", "Pending(n)");
+    let def = client.request("textDocument/definition", var_pat);
+    assert_eq!(def["uri"], model_uri, "{def}");
+    assert_eq!(
+        def["range"]["start"]["line"],
+        line_of(model, "Pending(int)"),
+        "{def}"
+    );
+
+    // Region grant `mut(stats)` -> region stats, and field inside region -> Store.total.
+    let reg_grant = pos_in(&model_uri, model, "mut(stats)", "stats)");
+    let def = client.request("textDocument/definition", reg_grant.clone());
+    assert_eq!(def["uri"], model_uri, "{def}");
+    assert_eq!(
+        def["range"]["start"]["line"],
+        line_of(model, "region stats"),
+        "{def}"
+    );
+    let hov = client.request("textDocument/hover", reg_grant);
+    assert!(
+        hov["contents"]["value"]
+            .as_str()
+            .unwrap_or("")
+            .contains("region Store.stats { total }"),
+        "{hov}"
+    );
+    let reg_field = pos_in(&model_uri, model, "region stats", "total }");
+    let def = client.request("textDocument/definition", reg_field);
+    assert_eq!(def["uri"], model_uri, "{def}");
+    assert_eq!(
+        def["range"]["start"]["line"],
+        line_of(model, "pub total: int"),
+        "{def}"
+    );
+
+    // Cross-module call argument mismatch surfaces relatedInformation pointing to model/lib.vro.
+    client.change(
+        &main_uri,
+        2,
+        &main.replace("require_count(1)", "require_count(\"bad\")"),
+    );
+    let report = client.diagnostics(&main_uri);
+    let diag = &report["diagnostics"][0];
+    assert_eq!(diag["code"], "V1010", "{report}");
+    assert_eq!(
+        diag["relatedInformation"][0]["location"]["uri"], model_uri,
+        "{report}"
+    );
+    assert_eq!(
+        diag["relatedInformation"][0]["location"]["range"]["start"]["line"],
+        line_of(model, "amount: int,"),
+        "{report}"
+    );
+    assert_eq!(
+        diag["relatedInformation"][0]["message"], "parameter 'amount' is declared here",
+        "{report}"
+    );
+
+    // Cross-module non-exhaustive match surfaces relatedInformation pointing to State.Pending.
+    client.change(
+        &main_uri,
+        3,
+        &main.replace("        .Pending(n) => n,\n", ""),
+    );
+    let report = client.diagnostics(&main_uri);
+    let diag = &report["diagnostics"][0];
+    assert_eq!(diag["code"], "V1010", "{report}");
+    assert_eq!(
+        diag["relatedInformation"][0]["location"]["uri"], model_uri,
+        "{report}"
+    );
+    assert_eq!(
+        diag["relatedInformation"][0]["location"]["range"]["start"]["line"],
+        line_of(model, "Pending(int)"),
+        "{report}"
+    );
+    assert_eq!(
+        diag["relatedInformation"][0]["message"], "variant '.Pending' is declared here",
+        "{report}"
+    );
+
+    client.close(&model_uri);
+    client.close(&main_uri);
+    client.finish();
+}

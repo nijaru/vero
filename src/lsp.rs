@@ -680,6 +680,35 @@ fn target_at(
                 .map(|(index, _)| SourceTarget::TraitMethod(TraitId(i), index)),
         );
     }
+    for (i, st) in program
+        .structs
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| contains(s.span))
+    {
+        declarations.extend(
+            st.fields
+                .iter()
+                .enumerate()
+                .map(|(index, _)| SourceTarget::StructField(crate::checked::StructId(i), index)),
+        );
+        declarations.extend(st.regions.iter().enumerate().map(|(index, _)| {
+            SourceTarget::Region(crate::checked::RegionId(crate::checked::StructId(i), index))
+        }));
+    }
+    for (i, en) in program
+        .enums
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| !e.is_builtin && contains(e.span))
+    {
+        declarations.extend(
+            en.variants
+                .iter()
+                .enumerate()
+                .map(|(index, _)| SourceTarget::EnumVariant(crate::checked::EnumId(i), index)),
+        );
+    }
     for test in program.tests.iter().filter(|test| contains(test.span)) {
         declarations.extend(
             test.locals
