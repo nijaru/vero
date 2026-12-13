@@ -28,6 +28,12 @@ impl Body<'_, '_> {
                     let ty = ty.as_ref().map(|ty| self.ty(ty)).transpose()?;
                     let destructure = !matches!(&pattern.kind, P::Path { contextual: false, names } if names.len() == 1 && names[0] != "None");
                     let value = self.pattern_value(value, ty.as_ref(), destructure)?;
+                    if *mutable && value.is_scoped_closure_literal() {
+                        return Err(invalid(
+                            pattern.span,
+                            "scoped closure bindings cannot be writable; use let",
+                        ));
+                    }
                     if matches!(&pattern.kind, P::Wildcard) {
                         scope::check_discard(&value)?;
                         if is_fallible_traversal(&value) {

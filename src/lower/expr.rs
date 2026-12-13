@@ -97,8 +97,10 @@ impl Specializer<'_> {
 
     fn lower_place(&mut self, place: &CheckedPlace, src_subst: &[Type]) -> CheckedPlace {
         self.used_locals.insert(place.root);
-        let ty_c = if matches!(place.ty, Type::Callable(_)) {
-            self.active_shapes[&place.root].clone()
+        let ty_c = if place.projections.is_empty()
+            && let Some(shape) = self.active_shapes.get(&place.root)
+        {
+            shape.clone()
         } else {
             self.concrete(&place.ty, src_subst)
         };
@@ -130,7 +132,13 @@ impl Specializer<'_> {
         pattern: &CheckedPattern,
         src_subst: &[Type],
     ) -> CheckedPattern {
-        let ty_c = self.concrete(&pattern.ty, src_subst);
+        let ty_c = if let CheckedPatternKind::Bind(id) = pattern.kind
+            && let Some(shape) = self.active_shapes.get(&id)
+        {
+            shape.clone()
+        } else {
+            self.concrete(&pattern.ty, src_subst)
+        };
         let mono_ty = self.mono_type(&ty_c);
         let kind = match &pattern.kind {
             CheckedPatternKind::Wildcard => CheckedPatternKind::Wildcard,

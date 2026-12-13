@@ -49,14 +49,22 @@ impl Body<'_, '_> {
                 self.check_project_move(value)?;
             }
             Acquisition::Mut => {
-                value.require_storage()?;
-                let place = value.place().ok_or_else(|| {
-                    invalid(
-                        value.span,
-                        "mutable owned invocation requires writable callable storage",
-                    )
-                })?;
-                self.writable(place)?;
+                // Only an owned `mut` callable requires writable (`var`)
+                // storage; a scoped callable borrows its captures exclusively
+                // without requiring the binding itself to be writable.
+                if self
+                    .callable_signature(&value.ty)
+                    .is_some_and(|sig| sig.owned)
+                {
+                    value.require_storage()?;
+                    let place = value.place().ok_or_else(|| {
+                        invalid(
+                            value.span,
+                            "mutable owned invocation requires writable callable storage",
+                        )
+                    })?;
+                    self.writable(place)?;
+                }
             }
             _ => {}
         }
@@ -80,7 +88,7 @@ impl Body<'_, '_> {
         let acquisition = match &callee.ty {
             Type::FnPointer(_) => Acquisition::Copy,
             _ if signature.mode == CallableMode::Once => Acquisition::Move,
-            _ if signature.owned && signature.mode == CallableMode::Mut => Acquisition::Mut,
+            _ if self.callable_requires_exclusive_access(&callee.ty) => Acquisition::Mut,
             _ => Acquisition::Read,
         };
         self.check_callable_access(&callee, acquisition)?;
@@ -599,6 +607,26 @@ impl Body<'_, '_> {
         }));
         child.expect(span, &ty, expected)?;
         Ok(child.node(span, ty, C::Closure(captures)))
+    }
+    /// Whether invoking or forwarding this callable requires exclusive access to
+    /// its environment (for mutable owned state or a potentially mutating scoped capture).
+    pub(super) fn callable_requires_exclusive_access(&self, ty: &Type) -> bool {
+        let Some(sig) = self.callable_signature(ty) else {
+            return false;
+        };
+        if sig.owned {
+            sig.mode == CallableMode::Mut
+        } else if sig.mode == CallableMode::Once || matches!(ty, Type::FnPointer(_)) {
+            false
+        } else if let Type::Closure(shape) = ty {
+            shape
+                .fields
+                .iter()
+                .any(|(formation, _)| *formation == Acquisition::Mut)
+        } else {
+            // A scoped callable parameter may hide an environment with exclusive captures.
+            true
+        }
     }
 }
 

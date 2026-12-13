@@ -1160,7 +1160,10 @@ impl Builder<'_> {
                 self.writeback(place, &arg.value, &[], Vec::new(), opaque);
             } else if arg.acquisition == Acquisition::Mut
                 && let Some(place) = self.places.get(&arg.value.id).cloned()
-                && !matches!(arg.value.ty, Type::Dyn(_))
+                && !matches!(
+                    arg.value.ty,
+                    Type::Dyn(_) | Type::Callable(_) | Type::Closure(_)
+                )
                 && !matches!(place.path.last(), Some(Part::Column(_)))
             {
                 let incoming = self.writeback_transfers(args, sources);

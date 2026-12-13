@@ -1178,10 +1178,7 @@ impl Body<'_, '_> {
             Acquisition::Copy
         } else if intent == ParamIntent::Take {
             Acquisition::Move
-        } else if self
-            .callable_signature(&value.ty)
-            .is_some_and(|sig| sig.owned && sig.mode == CallableMode::Mut)
-        {
+        } else if self.callable_requires_exclusive_access(&value.ty) {
             Acquisition::Mut
         } else {
             Acquisition::Read

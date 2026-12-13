@@ -91,7 +91,9 @@ impl Builder<'_> {
 
     pub(super) fn capture_writeback(&mut self, capture: &Capture) {
         self.rebind_elements(&capture.value, capture.formation);
-        if capture.formation == Acquisition::Mut {
+        if capture.formation == Acquisition::Mut
+            && !matches!(capture.value.ty, Type::Callable(_) | Type::Closure(_))
+        {
             let place = self.places[&capture.value.id].clone();
             // The scoped callback may run before its loan is released. Account
             // for its possible writeback now, without assuming it is invoked.

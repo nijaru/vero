@@ -137,11 +137,16 @@ add(3)
 assert(total == 5)
 ```
 
-The binding need not be writable to mutate a captured place. The
-capture loans last through the closure's last possible use, including
-uses in other scoped closures, later loop iterations and deferred calls.
-Here a read of `total` between the two calls would conflict with the
-exclusive capture. Disjoint places remain accessible.
+The binding must use `let`; it need not be writable to mutate a captured
+place, and it cannot be reassigned. The capture loans last through the
+closure's last possible use, including uses in other scoped closures,
+later loop iterations and deferred calls. Calling or forwarding a scoped
+closure that borrows a place mutably — or an opaque scoped callback
+parameter — requires exclusive access to that binding, so it cannot be
+passed twice to one call or combined with another live capture of it.
+Read-only local closures remain shareable. Here a read of `total`
+between the two calls would conflict with the exclusive capture.
+Disjoint places remain accessible.
 
 Naming the literal does not make a scoped callable an ordinary stored
 value. It cannot be copied to another binding, placed in an aggregate,

@@ -481,11 +481,38 @@ fn lookup(key: Str) -> int {
     stats.seen += 10
     stats.seen + stats.files
 }
+fn both_read(a: () -> int, b: () -> int) -> int { a() + b() }
+fn call_int(f: (int) -> void, x: int) { f(x) }
+fn apply_nested(cb: (int) -> void) {
+    let w1 = |x: int| cb(x + 1)
+    let w2 = |x: int| w1(x * 2)
+    w2(3)
+    call_int(w2, 4)
+}
+fn run_deferred() -> int {
+    var runs = 0
+    {
+        let step = || { runs += 1 }
+        defer step()
+        let again = || step()
+        again()
+        step()
+    }
+    runs
+}
 fn main() {
     let owner = Text.from("d")
     assert(lookup(owner.str()) == 15)
     assert(lookup("b") == 12)
     assert(find("a\n\nlast", missing))
+    let base = 5
+    let read = || base
+    assert(both_read(read, read) == 10)
+    assert(both_read(read, || read()) == 10)
+    var total = 0
+    apply_nested(|n| { total += n })
+    assert(total == 16)
+    assert(run_deferred() == 3)
     var runs = 0
     let step = || { runs += 1 }
     step()
@@ -500,18 +527,41 @@ fn main() {
     for body in [
         "step(); n = 0; step()",
         "defer step(); n = 0",
+        "defer step(); call(step); n = 0",
         "let again = || step(); n = 0; again()",
+        "let again = || step(); step(); again()",
         "for _ in 0..2 { step(); n = 0 }",
         "with(step, mut n)",
+        "both(step, step)",
+        "both(step, || step())",
+        "let a = || step(); let b = || step(); both(a, b)",
     ] {
         reject(
             &format!(
-                "fn with(f: () -> void, mut n: int) {{ f() }}\nfn main() {{ var n = 0; let step = || {{ n += 1 }}; {body} }}"
+                "fn call(f: () -> void) {{ f() }}\nfn both(a: () -> void, b: () -> void) {{ a(); b() }}\nfn with(f: () -> void, mut n: int) {{ f() }}\nfn main() {{ var n = 0; let step = || {{ n += 1 }}; {body} }}"
             ),
             "V1004",
             "conflicts with a live loan",
         );
     }
+    for body in [
+        "both(cb, cb)",
+        "both(cb, || cb())",
+        "let a = || cb(); let b = || cb(); both(a, b)",
+    ] {
+        reject(
+            &format!(
+                "fn both(a: () -> void, b: () -> void) {{ a(); b() }}\nfn forward(cb: () -> void) {{ {body} }}\nfn main() {{ var n = 0; forward(|| {{ n += 1 }}) }}"
+            ),
+            "V1004",
+            "conflicts with a live loan",
+        );
+    }
+    reject(
+        "fn main() { var n = 0; var step = || { n += 1 }; step() }",
+        "V1010",
+        "scoped closure bindings cannot be writable",
+    );
     reject(
         r#"fn main() {
         var text = Text.from("abc")
