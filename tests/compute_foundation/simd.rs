@@ -170,6 +170,50 @@ fn main() {
         );
     }
     assert!(mlir.contains("!llvm.array<3 x i64>"));
+    assert!(mlir.contains("dense<-1> : vector<3xi64>"));
+    assert!(
+        mlir.lines()
+            .any(|line| line.contains("llvm.ashr ") && line.ends_with(": vector<3xi8>"))
+    );
+    assert_eq!(mlir.matches("llvm.intr.vector.reduce.and").count(), 2);
+    for line in mlir.lines() {
+        if [
+            "llvm.func ",
+            "llvm.call ",
+            "llvm.return ",
+            "llvm.alloca ",
+            "llvm.load ",
+            "llvm.store ",
+            "llvm.getelementptr ",
+        ]
+        .iter()
+        .any(|op| line.contains(op))
+        {
+            assert!(
+                !line.contains("vector<"),
+                "vector crossed a storage or call boundary: {line}"
+            );
+        }
+    }
+}
+
+#[test]
+fn simd_integer_vectors_cover_width_extremes() {
+    simd_run(
+        r#"
+import std.simd.Simd
+
+fn main() {
+    let single = ~Simd[u8, 1].splat(127)
+    assert((single >> Simd[u8, 1].splat(7)).reduce_sum() == 1)
+    let .Ok(last) = Index[64].try_from(63) else { assert(false); return }
+    let counts = Simd[u16, 64].splat(0).replace(last, 15)
+    let wide = Simd[u16, 64].splat(32768) >> counts
+    assert(wide.reduce_min() == 1)
+    assert(wide.reduce_max() == 32768)
+}
+"#,
+    );
 }
 
 #[test]
@@ -233,22 +277,23 @@ fn main() {
     let stderr = String::from_utf8_lossy(&overflow.stderr);
     assert!(stderr.contains("integer overflow"), "{stderr}");
 
-    let shift = simd_cli(
-        "run",
-        r#"
+    for count in ["-1", "8"] {
+        let source = r#"
 import std.simd.Simd
 
 fn main() {
     let .Ok(last) = Index[3].try_from(2) else { assert(false); return }
-    let counts = Simd[i8, 3].splat(1).replace(last, -1)
+    let counts = Simd[i8, 3].splat(1).replace(last, COUNT)
     let shifted = Simd[i8, 3].splat(4) >> counts
     assert(shifted.reduce_min() == 2)
 }
-"#,
-    );
-    assert!(!shift.status.success());
-    let stderr = String::from_utf8_lossy(&shift.stderr);
-    assert!(stderr.contains("shift count out of bounds"), "{stderr}");
+"#
+        .replace("COUNT", count);
+        let shift = simd_cli("run", &source);
+        assert!(!shift.status.success());
+        let stderr = String::from_utf8_lossy(&shift.stderr);
+        assert!(stderr.contains("shift count out of bounds"), "{stderr}");
+    }
 }
 
 #[test]

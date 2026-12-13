@@ -154,11 +154,6 @@ impl Function<'_, '_> {
         }
     }
 
-    fn check_shift_count(&mut self, count: &Value, width: &Value, span: Span) {
-        let in_range = self.icmp("ult", count, width);
-        self.require(&in_range, span, "shift count out of bounds");
-    }
-
     pub(super) fn binary(
         &mut self,
         op: BinaryOp,
@@ -174,14 +169,7 @@ impl Function<'_, '_> {
                 BitAnd => Some("and"),
                 BitOr => Some("or"),
                 BitXor => Some("xor"),
-                Shr => {
-                    let width = self.int(&ir, &ir[1..]);
-                    for i in 0..n.array_length() as usize {
-                        let count = self.extract(b, i, &ir);
-                        self.check_shift_count(&count, &width, span);
-                    }
-                    Some(if signed(elem) { "ashr" } else { "lshr" })
-                }
+                Shr => return self.vector_shr(ty, a, b, span),
                 _ => None,
             };
             if let Some(instruction) = instruction {
@@ -293,7 +281,8 @@ impl Function<'_, '_> {
             }
             Shl | Shr => {
                 let width = self.int(&a.ir, &a.ir[1..]);
-                self.check_shift_count(b, &width, span);
+                let in_range = self.icmp("ult", b, &width);
+                self.require(&in_range, span, "shift count out of bounds");
                 let right = if is_signed { "ashr" } else { "lshr" };
                 if op == Shr {
                     return self.op(right, a, b);

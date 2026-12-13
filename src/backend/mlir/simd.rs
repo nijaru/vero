@@ -68,15 +68,50 @@ impl<'p> Function<'_, 'p> {
         self.unpack_vector(&result, &a.ir, &lane, n)
     }
 
+    fn vector_constant(&mut self, ir: &str, value: &str) -> Value {
+        self.value(
+            ir,
+            format_args!("llvm.mlir.constant(dense<{value}> : {ir}) : {ir}"),
+        )
+    }
+
+    pub(super) fn vector_shr(&mut self, ty: &Type, a: &Value, b: &Value, span: Span) -> Value {
+        let (elem, n) = shape(ty);
+        let lane = self.ty(elem);
+        let left = self.pack_vector(a, &lane, n);
+        let counts = self.pack_vector(b, &lane, n);
+        // Every count must be valid before LLVM can shift. Unsigned
+        // comparison also rejects negative counts in signed lanes.
+        let width = self.vector_constant(&counts.ir, &lane[1..]);
+        let valid = self.value(
+            &format!("vector<{n}xi1>"),
+            format_args!(
+                "llvm.icmp \"ult\" {}, {} : {}",
+                counts.name, width.name, counts.ir
+            ),
+        );
+        let all = self.value(
+            "i1",
+            format_args!(
+                "\"llvm.intr.vector.reduce.and\"({}) : ({}) -> i1",
+                valid.name, valid.ir
+            ),
+        );
+        self.require(&all, span, "shift count out of bounds");
+        let op = if super::numeric::signed(elem) {
+            "ashr"
+        } else {
+            "lshr"
+        };
+        let result = self.op(op, &left, &counts);
+        self.unpack_vector(&result, &a.ir, &lane, n)
+    }
+
     pub(super) fn vector_bit_not(&mut self, ty: &Type, a: &Value) -> Value {
         let (elem, n) = shape(ty);
         let lane = self.ty(elem);
         let vector = self.pack_vector(a, &lane, n);
-        let ir = &vector.ir;
-        let ones = self.value(
-            ir,
-            format_args!("llvm.mlir.constant(dense<-1> : {ir}) : {ir}"),
-        );
+        let ones = self.vector_constant(&vector.ir, "-1");
         let result = self.op("xor", &vector, &ones);
         self.unpack_vector(&result, &a.ir, &lane, n)
     }
