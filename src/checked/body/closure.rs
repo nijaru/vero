@@ -537,6 +537,9 @@ impl Body<'_, '_> {
             }
         }
         let fun = FnId(child.checker.checked.functions.len());
+        if !bindings.exit_slots.is_empty() {
+            child.checker.visit_exits.insert(fun, bindings.exit_slots);
+        }
         let generics = child.env.generics.clone();
         let type_args = generics
             .params

@@ -18,13 +18,15 @@ enum Value {
     Unknown,
     Bool(bool),
     Tag(VariantId),
+    // Only the compiler-generated dispatch can read an exit slot.
+    Pending(VariantId),
     Visit(ExprId, VariantId),
 }
 
 impl Value {
     fn tag(self) -> Option<VariantId> {
         match self {
-            Self::Tag(tag) | Self::Visit(_, tag) => Some(tag),
+            Self::Tag(tag) | Self::Pending(tag) | Self::Visit(_, tag) => Some(tag),
             _ => None,
         }
     }
@@ -62,10 +64,20 @@ fn violation(span: Span, message: &str) -> Diagnostic {
 pub(super) fn check(
     program: &CheckedProgram,
     stream_calls: &BTreeMap<ExprId, bool>,
+    visit_exits: &BTreeMap<FnId, BTreeSet<LocalId>>,
 ) -> Result<bool> {
     let checks_cleanup = Cell::new(false);
     let control = Type::Enum(program.builtins.control_enum, Vec::new());
-    for function in &program.functions {
+    // Nested visitors are emitted before their enclosing visitor. Check
+    // visitors with saved transfers first, then their named callers.
+    let mut summaries = BTreeMap::new();
+    let functions = (0..program.functions.len()).map(FnId);
+    for id in visit_exits
+        .keys()
+        .copied()
+        .chain(functions.filter(|id| !visit_exits.contains_key(id)))
+    {
+        let function = &program.functions[id.0];
         let callbacks = function
             .params
             .iter()
@@ -79,10 +91,13 @@ pub(super) fn check(
             stream_calls,
             checks_cleanup: &checks_cleanup,
             callbacks,
+            slots: visit_exits.get(&id),
+            summaries: &summaries,
             control: &control,
             more: VariantId::Enum(program.builtins.control_enum, 0),
             stop: VariantId::Enum(program.builtins.control_enum, 1),
         };
+        let mut outcomes = BTreeSet::new();
         for (state, flow) in checker.block(&function.body, State::default())? {
             let (exit, value, span) = match flow {
                 Flow::Value(value) => (
@@ -92,7 +107,28 @@ pub(super) fn check(
                 ),
                 Flow::Exit(exit, value, span) => (exit, value, span),
             };
+            if let Some(slots) = checker.slots
+                && state.phase == Phase::Stopped
+            {
+                // A local break publishes no slot. A nonlocal exit publishes
+                // exactly one, before returning Stop to the producer.
+                outcomes.insert(
+                    slots
+                        .iter()
+                        .copied()
+                        .find(|slot| state.locals.get(slot) == Some(&Value::Tag(VariantId::Some))),
+                );
+            }
             checker.finish(function, state, exit, value, span)?;
+        }
+        if let Some(slots) = checker.slots {
+            let captures = function
+                .params
+                .iter()
+                .enumerate()
+                .filter_map(|(i, p)| slots.contains(&p.local).then_some((i, p.local)))
+                .collect();
+            summaries.insert(id, StopExits { captures, outcomes });
         }
     }
     Ok(checks_cleanup.get())
@@ -106,7 +142,50 @@ fn returns_control(ty: &Type, control: &Type) -> bool {
     }
 }
 
+struct StopExits {
+    captures: Vec<(usize, LocalId)>,
+    outcomes: BTreeSet<Option<LocalId>>,
+}
+
+impl StopExits {
+    // Reconstruct only the compiler's saved transfer, never the visitor's
+    // other mutations. Each possible stop resumes its own dispatch path.
+    fn resume(&self, captures: &[Capture], state: &State, success: Value) -> Paths {
+        self.outcomes
+            .iter()
+            .map(|outcome| {
+                let mut stop = state.clone();
+                for &(index, slot) in &self.captures {
+                    let place = captures[index].value.place().expect("exit slot capture");
+                    let tag = if *outcome == Some(slot) {
+                        VariantId::Some
+                    } else {
+                        VariantId::None
+                    };
+                    stop.locals.insert(place.root, Value::Pending(tag));
+                }
+                (stop, Flow::Value(success))
+            })
+            .collect()
+    }
+}
+
+impl State {
+    fn dispatches_exit(&self, expr: &CheckedExpr) -> bool {
+        let C::If(cond, ..) = &expr.kind else {
+            return false;
+        };
+        let CheckedCondition::Let(_, read) = cond.as_ref() else {
+            return false;
+        };
+        read.place()
+            .is_some_and(|p| matches!(self.locals.get(&p.root), Some(Value::Pending(_))))
+    }
+}
+
 struct Protocol<'a> {
+    slots: Option<&'a BTreeSet<LocalId>>,
+    summaries: &'a BTreeMap<FnId, StopExits>,
     program: &'a CheckedProgram,
     stream_calls: &'a BTreeMap<ExprId, bool>,
     checks_cleanup: &'a Cell<bool>,
@@ -394,7 +473,10 @@ impl Protocol<'_> {
             CheckedStmt::Assign { place, op, value } => {
                 self.then(self.expr(value, state)?, |s, v| {
                     self.then(self.indices(place, s)?, |mut s, _| {
-                        if s.phase == Phase::Stopped && !s.unwinding_stop {
+                        if s.phase == Phase::Stopped
+                            && !s.unwinding_stop
+                            && !self.slots.is_some_and(|slots| slots.contains(&place.root))
+                        {
                             return Err(violation(place.span, "cannot assign after .Stop"));
                         }
                         if place.projections.is_empty() && op.is_none() {
@@ -645,6 +727,7 @@ impl Protocol<'_> {
         };
         let direct = callee.is_some_and(|e| self.protocol_place(e));
         let mut forwarded = false;
+        let mut dispatch = None;
         let mut paths = self.sequence(callee, state)?;
         for arg in args {
             let adapter = match &arg.value.kind {
@@ -661,6 +744,11 @@ impl Protocol<'_> {
                     ));
                 }
                 forwarded = true;
+                if let (Some(captures), Type::Closure(shape)) = (adapter, &arg.value.ty)
+                    && let Some(summary) = self.summaries.get(&shape.function)
+                {
+                    dispatch = Some((captures, summary));
+                }
             }
             paths = self.then(paths, |s, _| match adapter {
                 Some(captures) => self.captures(captures, s),
@@ -689,17 +777,22 @@ impl Protocol<'_> {
                 return Ok(paths);
             }
             if forwarded {
-                let mut stop = s.clone();
-                stop.phase = Phase::Stopped;
-                return Ok(match &expr.ty {
-                    Type::Void => vec![(s, Flow::Value(Value::Unknown)), (stop, Flow::Value(Value::Unknown))],
-                    Type::Result { ok, .. } if **ok == Type::Void => vec![
-                        (s.clone(), Flow::Value(Value::Tag(VariantId::Ok))),
-                        (s, Flow::Value(Value::Tag(VariantId::Err))),
-                        (stop, Flow::Value(Value::Tag(VariantId::Ok))),
-                    ],
+                let success = match &expr.ty {
+                    Type::Void => Value::Unknown,
+                    Type::Result { ok, .. } if **ok == Type::Void => Value::Tag(VariantId::Ok),
                     _ => return Err(violation(expr.span, "helper receiving visit must return Control or successful void after .Stop")),
-                });
+                };
+                let mut paths = Self::value(s.clone(), success);
+                if success != Value::Unknown {
+                    paths.extend(Self::value(s.clone(), Value::Tag(VariantId::Err)));
+                }
+                s.phase = Phase::Stopped;
+                if let Some((captures, summary)) = dispatch {
+                    paths.extend(summary.resume(captures, &s, success));
+                } else {
+                    paths.extend(Self::value(s, success));
+                }
+                return Ok(paths);
             }
             Ok(Self::value(s, Value::Unknown))
         })
@@ -710,6 +803,7 @@ impl Protocol<'_> {
         // In particular a nonfallible helper can still advance the producer.
         if state.phase == Phase::Stopped
             && !state.unwinding_stop
+            && !state.dispatches_exit(expr)
             && !matches!(
                 &expr.kind,
                 C::Block(_)

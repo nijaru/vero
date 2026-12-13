@@ -92,6 +92,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     let mut checker = Checker {
         hir,
         checked: CheckedProgram::default(),
+        visit_exits: BTreeMap::new(),
         declarations: BTreeMap::new(),
         active_aliases: BTreeSet::new(),
         pending_consts: BTreeMap::new(),
@@ -1139,7 +1140,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     portable::check(&checker.checked, &checker.compute_callbacks)?;
     compute::check_wrapping_reducers(&checker.checked, &checker.compute_callbacks)?;
     let stream_calls = time::check_effects(&mut checker.checked)?;
-    let checks_cleanup = super::stop::check(&checker.checked, &stream_calls)?;
+    let checks_cleanup = super::stop::check(&checker.checked, &stream_calls, &checker.visit_exits)?;
     checker.checked.body_sensitive_checks = checks_cleanup
         || !checker.compute_callbacks.is_empty()
         || !checker.checked.gpu.kernels.is_empty();
@@ -1358,6 +1359,7 @@ fn reserve_trait_names(generics: &[ast::Generic], span: Span) -> Result<GenericP
 pub(super) struct Checker<'a> {
     pub(super) hir: &'a Program,
     pub(super) checked: CheckedProgram,
+    pub(super) visit_exits: BTreeMap<FnId, BTreeSet<LocalId>>,
     pub(super) declarations: BTreeMap<DeclId, Declaration>,
     active_aliases: BTreeSet<DeclId>,
     pending_consts: BTreeMap<DeclId, ConstId>,

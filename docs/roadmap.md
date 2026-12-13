@@ -20,11 +20,10 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   visitor can also mutate still need a proof that they survive cleanup.
 - **Make traversal predictable on early exit.** A stopped producer must not
   advance again during cleanup. The [traversal tests](../tests/each.rs) cover
-  direct calls, inline filters, and `break` in a forwarding loop over a
-  fallible stream. A stored adapter capturing `visit` and a nonlocal
-  `return` from that loop after `.Stop` remain unsupported. Cleanup that
-  can run after a stop rejects
-  unresolved callbacks and trait calls. Immutable function pointers with
+  direct calls, inline filters, and both `break` and early `return` after
+  `.Stop` in forwarding loops. They check nested loops and producer cleanup
+  on a fallible stream. Stored adapters capturing `visit` remain unsupported.
+  Cleanup that can run after a stop rejects unresolved callbacks and trait calls. Immutable function pointers with
   known targets use the target's checked effects. [JSON cursor tests](../tests/json.rs)
   cover explicit `next()` calls on both item and member cursors, including
   calls through helpers. The checker cannot yet distinguish a custom

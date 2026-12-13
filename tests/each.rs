@@ -1207,6 +1207,14 @@ pub fn even(mut r: Reader, visit: (u8) -> Control) -> ! ScanError {
     }?
 }
 
+pub fn until_stop(mut r: Reader, visit: (u8) -> Control) -> ! ScanError {
+    for item in mut r {
+        if item[0] == 0 { fail .Refused }
+        if let .Stop = visit(item[0]) { return }
+    }?
+    fail .Refused
+}
+
 pub fn relay(visit: (int) -> Control) -> Control {
     visit(7)
 }
@@ -1215,11 +1223,20 @@ pub fn relay(visit: (int) -> Control) -> Control {
     let dir = project(
         &producer,
         r#"
-import .source.{even, relay}
+import .source.{even, relay, until_stop}
 import std.collections.{Each, Control}
 
 fn selected(xs: some Each[int], visit: (int) -> Control) {
     xs.each(|n| if n < 2 { .More } else { visit(n) })
+}
+
+fn nested(xs: some Each[int], visit: (int) -> Control) {
+    for n in xs {
+        for m in xs {
+            if let .Stop = visit(n + m) { return }
+        }
+    }
+    assert(false)
 }
 
 fn offer(visit: (int) -> Control) -> Control {
@@ -1237,6 +1254,12 @@ fn main() {
         assert(false); return
     }
     assert(total == 6 and reader.fills() == 2 and reader.cleanups() == 2)
+    var fresh = Reader.new()
+    let .Ok(()) = until_stop(mut fresh, |n| .Stop) else { assert(false); return }
+    assert(fresh.fills() == 1 and fresh.cleanups() == 1)
+    let .Err(.Refused) = until_stop(mut fresh, |n| .More) else { assert(false); return }
+    assert(fresh.fills() == 2 and fresh.cleanups() == 2)
+    nested(1..3, |n| { assert(n == 2); .Stop })
     selected(0..10, |n| { total += n; .Stop })
     assert(total == 8)
     let .Stop = offer(|n| { total += n; .Stop }) else { assert(false); return }
@@ -1280,6 +1303,18 @@ pub fn discard[R](callback: (int) -> R) { let _ = callback(1) }
         ),
         (
             "for n in xs { if let .Stop = visit(n) { break } }; print(1)",
+            "after .Stop",
+        ),
+        (
+            "for n in xs { if let .Stop = visit(n) { fail .Refused } }",
+            "after .Stop",
+        ),
+        (
+            "for n in xs { if n == 0 { return }; if let .Stop = visit(n) { break } }; print(1)",
+            "after .Stop",
+        ),
+        (
+            "for n in xs { if n == 0 { if let .Stop = visit(n) { return } } else { if let .Stop = visit(n) { break } } }; print(1)",
             "after .Stop",
         ),
         ("discard(visit)", "declared to return Control"),
