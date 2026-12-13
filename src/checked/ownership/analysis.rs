@@ -15,6 +15,7 @@ impl Analyzer<'_> {
     // use that proof for a fresh borrow of the changing place itself.
     pub(super) fn visit_source_mode(
         &self,
+        states: &[Option<State>],
         source: usize,
         dep: &Dependency,
     ) -> Option<TransferMode> {
@@ -62,7 +63,7 @@ impl Analyzer<'_> {
                         return Some(TransferMode::VisitBacking);
                     }
                     return self
-                        .shared_visit_fields(param, accesses, path)
+                        .shared_visit_fields(states, source, param, accesses, path)
                         .map(TransferMode::VisitFields);
                 }
                 // Earlier visits may change owned storage before it is borrowed.
@@ -113,12 +114,17 @@ impl Analyzer<'_> {
         }
     }
 
-    fn check_visit_result(&self, incoming: &Dependencies, span: Span) -> Result<()> {
+    fn check_visit_result(
+        &self,
+        states: &[Option<State>],
+        incoming: &Dependencies,
+        span: Span,
+    ) -> Result<()> {
         for dep in incoming {
             let message = match dep.origin {
                 BackingOrigin::Known(Origin::Static) => continue,
                 BackingOrigin::Known(Origin::Param(source))
-                    if self.visit_source_mode(source, dep).is_some() =>
+                    if self.visit_source_mode(states, source, dep).is_some() =>
                 {
                     continue;
                 }
@@ -188,11 +194,14 @@ impl Analyzer<'_> {
     // load or method can see a descriptor copied from another field.
     // Element selectors additionally describe loads through the referent.
     fn field_origin(&self, dep: &Dependency, via: Path) -> Path {
-        if via.iter().all(|p| matches!(p, Part::Field(_)))
-            && let Some(path) = self.incoming_carrier(dep)
-            && path.iter().all(|p| matches!(p, Part::Field(_)))
+        if let Some(existing) = &dep.via {
+            return existing.clone();
+        }
+        if let Some(path) = self.incoming_carrier(dep)
+            && !path.is_empty()
+            && !starts_with(&via, path)
         {
-            return path.to_vec();
+            return normalize_selector(path);
         }
         via
     }
@@ -256,7 +265,7 @@ impl Analyzer<'_> {
         while let Some(node) = pending.pop_front() {
             queued[node] = false;
             let mut state = states[node].clone().unwrap();
-            self.apply(node, &mut state, false)?;
+            self.apply(node, &mut state, None)?;
             for &next in &self.graph[node].next {
                 let mut incoming = state.clone();
                 // A live view reaches its backing cell: retain backing slots
@@ -311,23 +320,29 @@ impl Analyzer<'_> {
                         .at(*span));
                     }
                 }
-                self.apply(node, &mut state.clone(), true)?;
+                self.apply(node, &mut state.clone(), Some(&states))?;
             }
         }
         Ok(states)
     }
 
-    pub(super) fn apply(&self, node: Node, state: &mut State, validate: bool) -> Result<()> {
-        self.apply_event(node, state, validate, &self.graph[node].event)
+    pub(super) fn apply(
+        &self,
+        node: Node,
+        state: &mut State,
+        all_states: Option<&[Option<State>]>,
+    ) -> Result<()> {
+        self.apply_event(node, state, all_states, &self.graph[node].event)
     }
 
     pub(super) fn apply_event(
         &self,
         node: Node,
         state: &mut State,
-        validate: bool,
+        all_states: Option<&[Option<State>]>,
         event: &Event,
     ) -> Result<()> {
+        let validate = all_states.is_some();
         match event {
             Event::Nop | Event::ComptimeBackEdge { .. } | Event::Use(_) => {}
             Event::ProtectExit { place, span } => {
@@ -501,7 +516,7 @@ impl Analyzer<'_> {
                 base_len,
                 accesses,
             } => {
-                self.apply_access_set(node, state, validate, *out, *base_len, accesses)?;
+                self.apply_access_set(node, state, all_states, *out, *base_len, accesses)?;
             }
             Event::Access {
                 out,
@@ -894,7 +909,7 @@ impl Analyzer<'_> {
                 let destinations: Vec<Footprint> = if direct {
                     vec![place.clone()]
                 } else if let Some((finals, _, _)) = &resolved {
-                    finals.iter().map(|(fp, _)| fp.clone()).collect()
+                    finals.iter().map(|(fp, _, _)| fp.clone()).collect()
                 } else {
                     let first = deref_projections[0];
                     if legacy.is_empty() {
@@ -925,11 +940,11 @@ impl Analyzer<'_> {
                 let exact = (direct || resolved_complete)
                     && canonicals.len() == 1
                     && Self::is_exact_path(&canonicals[0].path);
-                if validate {
+                if let Some(all_states) = all_states {
                     for canonical in &canonicals {
                         if let Some((index, param)) = self.parameter(canonical.root) {
                             if direct && self.captures.exit_slots.contains(&param.local) {
-                                self.check_visit_result(&incoming, *span)?;
+                                self.check_visit_result(all_states, &incoming, *span)?;
                                 continue;
                             }
                             let violation = incoming.iter().any(|dep| {
@@ -952,12 +967,6 @@ impl Analyzer<'_> {
                     }
                 }
                 for canonical in &canonicals {
-                    // A symbolic parameter referent has no caller cell facts
-                    // in this body; its writeback is accounted at the call
-                    // site. Known local cells receive the store.
-                    if !direct && self.parameter(canonical.root).is_some() {
-                        continue;
-                    }
                     let target = state.values.entry(Slot::Local(canonical.root)).or_default();
                     target.retain(|dep| match dep.role {
                         DependencyRole::Alias => true,
@@ -1312,9 +1321,26 @@ impl Analyzer<'_> {
             } => {
                 // Follow writable descriptors through the caller's actual store.
                 // Recursive view types need only visit each backing cell once.
-                let mut pending = vec![(Slot::Expr(*argument), path.clone(), elem.clone())];
+                // Also propagate other views carried in the same acquired
+                // argument (such as sibling fields in a view struct) into the
+                // writable referent cells.
+                let top_views: Vec<Dependency> = state
+                    .values
+                    .get(&Slot::Expr(*argument))
+                    .into_iter()
+                    .flatten()
+                    .filter(|dep| {
+                        dep.role == DependencyRole::Provenance
+                            && dep.component != *path
+                            && dep.loan.as_ref().is_none_or(|loan| {
+                                !(loan.id == LoanId::Argument(*argument) && loan.parents.is_empty())
+                            })
+                    })
+                    .cloned()
+                    .collect();
+                let mut pending = vec![(Slot::Expr(*argument), path.clone(), elem.clone(), true)];
                 let mut seen = BTreeSet::new();
-                while let Some((slot, mut path, elem)) = pending.pop() {
+                while let Some((slot, mut path, elem, is_top)) = pending.pop() {
                     let index = path.len();
                     path.push(Part::Index(None));
                     let Some((targets, _, _)) =
@@ -1323,17 +1349,35 @@ impl Analyzer<'_> {
                         continue;
                     };
                     let carriers = carrier_paths(self.program, self.generics, &elem);
-                    for (dest, _) in targets {
+                    for (dest, _, exact_step) in targets {
                         if !seen.insert(dest.clone()) {
                             continue;
                         }
-                        self.widen_carriers(state, &dest, &[], &carriers, Some(*argument));
-                        for (suffix, inner) in
-                            loans::mutable_elements(self.program, self.generics, &elem)
-                        {
-                            let mut member = dest.path.clone();
-                            member.extend(suffix);
-                            pending.push((Slot::Local(dest.root), member, inner));
+                        let dest_carriers: Vec<Path> = if exact_step {
+                            carriers.clone()
+                        } else {
+                            vec![Vec::new()]
+                        };
+                        self.widen_carriers(state, &dest, &[], &dest_carriers, Some(*argument));
+                        if is_top && !top_views.is_empty() {
+                            let target = state.values.entry(Slot::Local(dest.root)).or_default();
+                            for dep in &top_views {
+                                for carrier in &dest_carriers {
+                                    let mut forwarded = dep.clone();
+                                    forwarded.component.clone_from(&dest.path);
+                                    forwarded.component.extend_from_slice(carrier);
+                                    target.insert(forwarded);
+                                }
+                            }
+                        }
+                        if exact_step {
+                            for (suffix, inner) in
+                                loans::mutable_elements(self.program, self.generics, &elem)
+                            {
+                                let mut member = dest.path.clone();
+                                member.extend(suffix);
+                                pending.push((Slot::Local(dest.root), member, inner, false));
+                            }
                         }
                     }
                 }
@@ -1387,8 +1431,23 @@ impl Analyzer<'_> {
                     let direct = deref_projections.is_empty();
                     // May-writeback: destinations keep the full typed suffix
                     // after the dereference, but union weakly (no kill).
-                    let mut destinations = match place {
-                        Some(place) if direct => vec![place.clone()],
+                    let strip_carriers = |prefix: &[Part], exact_step: bool| -> Vec<Path> {
+                        if !exact_step {
+                            return vec![Vec::new()];
+                        }
+                        let stripped: Vec<Path> = carriers
+                            .iter()
+                            .filter(|carrier| starts_with(carrier, prefix))
+                            .map(|carrier| carrier[prefix.len()..].to_vec())
+                            .collect();
+                        if stripped.is_empty() {
+                            vec![Vec::new()]
+                        } else {
+                            stripped
+                        }
+                    };
+                    let mut destinations: Vec<(Footprint, Vec<Path>)> = match place {
+                        Some(place) if direct => vec![(place.clone(), carriers.clone())],
                         Some(place) => {
                             if let Some((finals, _, _)) = self.resolve_deref(
                                 state,
@@ -1396,7 +1455,17 @@ impl Analyzer<'_> {
                                 &place.path,
                                 deref_projections,
                             ) {
-                                finals.into_iter().map(|(fp, _)| fp).collect()
+                                finals
+                                    .into_iter()
+                                    .map(|(fp, _, exact_step)| {
+                                        let dest_carriers = if exact_step {
+                                            carriers.clone()
+                                        } else {
+                                            vec![Vec::new()]
+                                        };
+                                        (fp, dest_carriers)
+                                    })
+                                    .collect()
                             } else {
                                 let first = deref_projections[0];
                                 backing
@@ -1405,7 +1474,7 @@ impl Analyzer<'_> {
                                         let mut dest =
                                             self.translate_rel(&backing, &Part::Index(None));
                                         dest.path.extend_from_slice(&place.path[first + 1..]);
-                                        dest
+                                        (dest, carriers.clone())
                                     })
                                     .collect()
                             }
@@ -1414,7 +1483,7 @@ impl Analyzer<'_> {
                     };
                     if *descriptor {
                         let descriptor_start = destinations.len();
-                        let mut resolved_ext = false;
+                        let mut resolved_bare = false;
                         if let Some(place) = place {
                             let mut ext_path = place.path.clone();
                             ext_path.push(Part::Index(None));
@@ -1426,42 +1495,55 @@ impl Analyzer<'_> {
                                 &ext_path,
                                 &ext_derefs,
                             ) {
-                                destinations.extend(finals.into_iter().map(|(fp, _)| fp));
-                                resolved_ext = true;
+                                let prefix = [Part::Index(None)];
+                                destinations.extend(finals.into_iter().map(
+                                    |(fp, _, exact_step)| (fp, strip_carriers(&prefix, exact_step)),
+                                ));
+                                resolved_bare = true;
                             }
                         }
-                        if !resolved_ext {
-                            // A temporary descriptor may be wrapped in an
-                            // aggregate (`Holder { s: ms.slice(1..) }`):
-                            // try resolving through each stored component
-                            // prefix of the argument value, not only the
-                            // bare descriptor path.
-                            let mut candidates: Vec<Path> = vec![vec![Part::Index(None)]];
-                            if let Some(deps) = state.values.get(argument) {
-                                for dep in deps {
-                                    let mut path = dep.component.clone();
-                                    path.push(Part::Index(None));
-                                    if !candidates.contains(&path) {
-                                        candidates.push(path);
-                                    }
+                        // A temporary or place-backed descriptor may be wrapped
+                        // in an aggregate (`Holder { s: ms.slice(1..) }`):
+                        // resolve through each stored component prefix of the
+                        // argument value that overlaps the mutated carriers.
+                        let mut candidates: Vec<Path> = Vec::new();
+                        if !resolved_bare {
+                            candidates.push(vec![Part::Index(None)]);
+                        }
+                        if let Some(deps) = state.values.get(argument) {
+                            for dep in deps {
+                                if dep.role != DependencyRole::Provenance {
+                                    continue;
+                                }
+                                if place.is_some()
+                                    && !carriers.iter().any(|carrier| {
+                                        paths_overlap(self.program, &dep.component, carrier)
+                                    })
+                                {
+                                    continue;
+                                }
+                                let mut path = dep.component.clone();
+                                path.push(Part::Index(None));
+                                if !candidates.contains(&path) {
+                                    candidates.push(path);
                                 }
                             }
-                            for path in candidates {
-                                let derefs: Vec<usize> = path
-                                    .iter()
-                                    .enumerate()
-                                    .filter_map(|(i, part)| {
-                                        matches!(part, Part::Index(_)).then_some(i)
-                                    })
-                                    .collect();
-                                if let Some((finals, _, _)) = self.resolve_deref(
-                                    state,
-                                    state.values.get(argument),
-                                    &path,
-                                    &derefs,
-                                ) {
-                                    destinations.extend(finals.into_iter().map(|(fp, _)| fp));
-                                }
+                        }
+                        for path in candidates {
+                            let derefs: Vec<usize> = path
+                                .iter()
+                                .enumerate()
+                                .filter_map(|(i, part)| matches!(part, Part::Index(_)).then_some(i))
+                                .collect();
+                            if let Some((finals, _, _)) = self.resolve_deref(
+                                state,
+                                state.values.get(argument),
+                                &path,
+                                &derefs,
+                            ) {
+                                destinations.extend(finals.into_iter().map(
+                                    |(fp, _, exact_step)| (fp, strip_carriers(&path, exact_step)),
+                                ));
                             }
                         }
                         // `translate_rel` drops the span-window marker for a
@@ -1489,7 +1571,7 @@ impl Analyzer<'_> {
                         if let Some(place) = place {
                             note_windows(state.values.get(&Slot::Local(place.root)));
                         }
-                        for dest in destinations.iter_mut().skip(descriptor_start) {
+                        for (dest, _) in destinations.iter_mut().skip(descriptor_start) {
                             if let Some(at) = dest
                                 .path
                                 .iter()
@@ -1498,18 +1580,20 @@ impl Analyzer<'_> {
                                 && set.len() == 1
                             {
                                 let (start, len) = *set.iter().next().unwrap();
-                                dest.path.insert(
-                                    at,
-                                    Part::SpanWindow {
-                                        operation: ExprId(0),
-                                        start,
-                                        len,
-                                    },
-                                );
+                                if start.is_some() || len.is_some() {
+                                    dest.path.insert(
+                                        at,
+                                        Part::SpanWindow {
+                                            operation: ExprId(0),
+                                            start,
+                                            len,
+                                        },
+                                    );
+                                }
                             }
                         }
                     }
-                    for destination in destinations {
+                    for (destination, dest_carriers) in destinations {
                         let destination = self.canonical_footprint(&destination);
                         if validate
                             && let Some((index, _)) = self.parameter(destination.root)
@@ -1523,7 +1607,7 @@ impl Analyzer<'_> {
                             .values
                             .entry(Slot::Local(destination.root))
                             .or_default();
-                        for carrier in carriers {
+                        for carrier in &dest_carriers {
                             for dep in &published {
                                 let mut dep = dep.clone();
                                 dep.component.clone_from(&destination.path);
@@ -1553,7 +1637,7 @@ impl Analyzer<'_> {
                         deref_projections,
                     )
                 {
-                    slots.extend(targets.into_iter().map(|(fp, _)| fp));
+                    slots.extend(targets.into_iter().map(|(fp, _, _)| fp));
                 }
                 for dest in slots {
                     let selected = if dest == *place {
@@ -1653,9 +1737,9 @@ impl Analyzer<'_> {
             (Part::Field(i), Type::ArenaVal(elem) | Type::Pool(PoolKind::PoolView, elem)) => {
                 self.step_type(elem, &Part::Field(*i))
             }
-            // A span window does not step into the container's element;
-            // the translated index after it does.
-            (Part::SpanWindow { .. }, _) => ty.clone(),
+            // A span window or split marker does not step into the
+            // container's element; the translated index after it does.
+            (Part::SpanWindow { .. } | Part::Split { .. }, _) => ty.clone(),
             (
                 Part::Index(_),
                 Type::Array { elem, .. }
@@ -1851,6 +1935,79 @@ impl Analyzer<'_> {
         }
     }
 
+    /// Resolve one dereference step `rel` on `backing`.
+    /// Returns `(targets, exact_step)`:
+    /// - `exact_step == true` when `rel` applies directly to `backing`
+    ///   (an indexable container, table column, or symbolic parameter referent).
+    /// - `exact_step == false` when `backing` is a coarse region or enclosing
+    ///   aggregate; the returned footprints cover the entire container/region
+    ///   members and must not receive element-relative suffixes or strong updates.
+    fn translate_targets(&self, backing: &Footprint, rel: &Part) -> (Vec<Footprint>, bool) {
+        if backing.path.contains(&Part::Referent) {
+            return (vec![self.translate_rel(backing, rel)], true);
+        }
+        let (container, _window, suffix) = split_window(&backing.path);
+        if let Some(pos) = container
+            .iter()
+            .rposition(|part| matches!(part, Part::Region(_)))
+            && let Part::Region(region) = container[pos]
+        {
+            let fields = &crate::checked::regions::definition(self.program, region).fields;
+            if fields.is_empty() {
+                return (
+                    vec![Footprint {
+                        root: backing.root,
+                        path: container[..=pos].to_vec(),
+                    }],
+                    false,
+                );
+            }
+            let base = &container[..pos];
+            let expanded = fields
+                .iter()
+                .map(|&field| {
+                    let mut path = base.to_vec();
+                    path.push(Part::Field(field));
+                    Footprint {
+                        root: backing.root,
+                        path,
+                    }
+                })
+                .collect();
+            return (expanded, false);
+        }
+        let mut ty = self.locals[backing.root.0].ty.clone();
+        for part in container.iter().chain(&suffix) {
+            ty = self.step_type(&ty, part);
+        }
+        let ty = ty.normalize(self.program, self.generics);
+        let direct = match rel {
+            Part::Index(_) => matches!(
+                ty,
+                Type::Array { .. }
+                    | Type::List(_)
+                    | Type::Span(_)
+                    | Type::MutSpan(_)
+                    | Type::Table(_, _)
+            ),
+            Part::Column(_) => matches!(ty, Type::Table(_, _)),
+            _ => true,
+        };
+        if direct {
+            (vec![self.translate_rel(backing, rel)], true)
+        } else {
+            let mut path = container;
+            path.extend(suffix);
+            (
+                vec![Footprint {
+                    root: backing.root,
+                    path,
+                }],
+                false,
+            )
+        }
+    }
+
     /// Resolve descriptor dereferences in `path` left to right against the
     /// current store: at each level the descriptor value loaded at that
     /// prefix supplies the next referent targets, translated through any
@@ -1864,7 +2021,7 @@ impl Analyzer<'_> {
         root_deps: Option<&Dependencies>,
         path: &[Part],
         derefs: &[usize],
-    ) -> Option<(ResolvedTargets, ResolvedTargets, bool)> {
+    ) -> Option<(FinalTargets, ResolvedTargets, bool)> {
         if derefs.is_empty() {
             return None;
         }
@@ -1873,7 +2030,7 @@ impl Analyzer<'_> {
             .filter(|dep| dep.role == DependencyRole::Provenance && dep.component.is_empty())
             .collect();
         let mut all: ResolvedTargets = Vec::new();
-        let mut targets: ResolvedTargets = Vec::new();
+        let mut targets: FinalTargets = Vec::new();
         let mut complete = true;
         for (level, &d) in derefs.iter().enumerate() {
             targets.clear();
@@ -1891,6 +2048,7 @@ impl Analyzer<'_> {
                                     path: Vec::new(),
                                 },
                                 BTreeSet::new(),
+                                false,
                             ));
                         }
                         BackingOrigin::Known(Origin::Param(param)) if param < self.params.len() => {
@@ -1900,6 +2058,7 @@ impl Analyzer<'_> {
                                     path: vec![Part::Referent],
                                 },
                                 BTreeSet::new(),
+                                false,
                             ));
                         }
                         _ => {}
@@ -1911,8 +2070,13 @@ impl Analyzer<'_> {
                 }
                 let mut authority = loan.parents.clone();
                 authority.insert(loan.id);
-                let footprint = self.translate_rel(&loan.backing, &path[d]);
-                targets.push((footprint, authority));
+                let (translated, exact_step) = self.translate_targets(&loan.backing, &path[d]);
+                if !exact_step || loan.backing.path.contains(&Part::Referent) {
+                    complete = false;
+                }
+                for footprint in translated {
+                    targets.push((footprint, authority.clone(), exact_step));
+                }
             }
             if targets.is_empty() {
                 return None;
@@ -1924,18 +2088,25 @@ impl Analyzer<'_> {
                     merged.append(&mut b.1);
                     a.1 = merged.clone();
                     b.1 = merged;
+                    b.2 &= a.2;
                     true
                 } else {
                     false
                 }
             });
-            all.extend(targets.iter().cloned());
+            all.extend(
+                targets
+                    .iter()
+                    .map(|(fp, auth, _)| (fp.clone(), auth.clone())),
+            );
             if level + 1 < derefs.len() {
                 let next = derefs[level + 1];
                 let mut loaded = Dependencies::new();
-                for (footprint, _) in &targets {
+                for (footprint, _, exact_step) in &targets {
                     let mut suffix = footprint.path.clone();
-                    suffix.extend_from_slice(&path[d + 1..next]);
+                    if *exact_step {
+                        suffix.extend_from_slice(&path[d + 1..next]);
+                    }
                     loaded.extend(projected(
                         state.values.get(&Slot::Local(footprint.root)),
                         &suffix,
@@ -1952,13 +2123,19 @@ impl Analyzer<'_> {
         let last = *derefs.last().unwrap();
         let finals = targets
             .iter()
-            .map(|(footprint, authority)| {
+            .map(|(footprint, authority, exact_step)| {
                 let mut footprint = footprint.clone();
-                footprint.path.extend_from_slice(&path[last + 1..]);
-                (footprint, authority.clone())
+                if *exact_step {
+                    footprint.path.extend_from_slice(&path[last + 1..]);
+                }
+                (footprint, authority.clone(), *exact_step)
             })
             .collect::<Vec<_>>();
-        all.extend(finals.iter().cloned());
+        all.extend(
+            finals
+                .iter()
+                .map(|(fp, auth, _)| (fp.clone(), auth.clone())),
+        );
         Some((finals, all, complete))
     }
 
@@ -1975,7 +2152,7 @@ impl Analyzer<'_> {
     ) -> Option<(Dependencies, ResolvedTargets, bool)> {
         let (finals, all, complete) = self.resolve_deref(state, root_deps, path, derefs)?;
         let mut loaded = Dependencies::new();
-        for (footprint, _) in &finals {
+        for (footprint, _, _) in &finals {
             loaded.extend(projected(
                 state.values.get(&Slot::Local(footprint.root)),
                 &footprint.path,

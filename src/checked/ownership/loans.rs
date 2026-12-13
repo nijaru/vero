@@ -163,6 +163,42 @@ fn window_excludes(start: Option<i128>, len: Option<i128>, k: i128) -> bool {
     }
 }
 
+fn project_match(component: &[Part], path: &[Part]) -> Option<(usize, usize)> {
+    let (mut ci, mut pi) = (0, 0);
+    while ci < component.len() && pi < path.len() {
+        match (component[ci], path[pi]) {
+            (Part::SpanWindow { start, len, .. }, Part::Index(idx))
+                if matches!(component.get(ci + 1), Some(Part::Index(None))) =>
+            {
+                if let Some(k) = idx
+                    && window_excludes(start, len, k)
+                {
+                    return None;
+                }
+                ci += 2;
+                pi += 1;
+            }
+            (Part::Index(idx), Part::SpanWindow { start, len, .. })
+                if matches!(path.get(pi + 1), Some(Part::Index(None))) =>
+            {
+                if let Some(k) = idx
+                    && window_excludes(start, len, k)
+                {
+                    return None;
+                }
+                ci += 1;
+                pi += 2;
+            }
+            (a, b) if part_matches(a, b) => {
+                ci += 1;
+                pi += 1;
+            }
+            _ => return None,
+        }
+    }
+    Some((ci, pi))
+}
+
 pub(super) fn projected(deps: Option<&Dependencies>, path: &[Part]) -> Dependencies {
     deps.into_iter()
         .flatten()
@@ -172,17 +208,14 @@ pub(super) fn projected(deps: Option<&Dependencies>, path: &[Part]) -> Dependenc
         })
         .filter_map(|dep| {
             let mut dep = dep.clone();
-            if starts_with(&dep.component, path) {
-                dep.component.drain(..path.len());
-            } else if starts_with(path, &dep.component) {
+            let (ci, pi) = project_match(&dep.component, path)?;
+            if pi == path.len() {
+                dep.component.drain(..ci);
+            } else {
                 if let Some(loan) = &mut dep.loan {
-                    loan.backing
-                        .path
-                        .extend(column_parts(&path[dep.component.len()..]));
+                    loan.backing.path.extend(column_parts(&path[pi..]));
                 }
                 dep.component.clear();
-            } else {
-                return None;
             }
             Some(dep)
         })

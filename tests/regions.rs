@@ -914,6 +914,106 @@ fn main() {
 }
 
 #[test]
+fn regional_indirect_stores_preserve_closure_and_disjoint_regions() {
+    let library = r#"
+pub view struct Wrap { pub sp: MutSpan[Str] }
+pub fn put(mut w: Wrap <= s, s: Str) { w.sp[0] = s }
+
+pub view struct Cursor {
+    pub rows: Array[Str, 2],
+    pub row: Str,
+    pub next: Str,
+    pub label: Str,
+    pub scratch: MutSpan[Str],
+    region work { scratch }
+    region data { rows, row }
+    region pending { next }
+    region meta { label }
+}
+impl Cursor {
+    pub fn rows_mut(mut(data) self) -> MutSpan[Str] from self { self.rows.span_mut() }
+    pub fn wrap_mut(mut(data) self) -> Wrap from self { Wrap { sp: self.rows.span_mut() } }
+    pub fn peek(read(work) self) -> Str from value self.scratch[*] { self.scratch[0] }
+    pub fn text(read(data) self) -> Str from value self.row { self.row }
+    pub fn from_rows(mut(data) self) { self.row = self.rows[0] }
+    pub fn charge(mut(work) self) { self.scratch[0] = "done" }
+}
+"#;
+    let valid_main = r#"import .rows.Cursor
+fn main() {
+    var a = Text.from("alpha")
+    var evil = Text.from("evil")
+    var buf = ["init"]
+    var r = Cursor {
+        rows: ["x", "y"],
+        row: "r",
+        next: "n",
+        label: a.str(),
+        scratch: buf.span_mut(),
+    }
+    var sp = r.rows_mut()
+    sp[0] = evil.str()
+    let saved = r.label
+    evil = Text.from("freed")
+    assert(saved == "alpha")
+}
+"#;
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'regional'\nentry = 'src'\n",
+    );
+    write(root, "src/rows/lib.vro", library);
+    write(root, "src/main.vro", valid_main);
+    success(vero(root, &["run", "--no-cache"]));
+
+    // Reading back from the mutated region retains the indirectly stored owner.
+    write(
+        root,
+        "src/main.vro",
+        &valid_main.replace("let saved = r.label", "let saved = r.rows[0]"),
+    );
+    let out = vero(root, &["check"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && stderr.contains("V1004") && stderr.contains("evil = Text.from"),
+        "{stderr}"
+    );
+
+    // An indirect store through a regional span cannot be hidden behind an
+    // incoming `value self.rows[*]` return contract.
+    let sneaky_method = format!(
+        "{library}\nimpl Cursor {{\n    pub fn sneaky(mut(data) read(work) self) -> Str from value self.rows[*] {{\n        var sp = self.rows_mut()\n        sp[0] = self.peek()\n        self.rows[0]\n    }}\n}}\n"
+    );
+    reject(&sneaky_method, "V1005", "returned view would escape");
+
+    // Across loop visits, neither a derived MutSpan nor a wrapped MutSpan may
+    // smuggle scratch backing into the shared regions.
+    for body in [
+        "var sp = self.rows_mut(); sp[0] = self.peek()",
+        "var w = self.wrap_mut(); put(mut w, self.peek())",
+    ] {
+        let loop_lib = format!(
+            "{library}
+impl Cursor {{
+    pub fn lookup(mut(data) read(pending) mut(work) self, keys: Str) -> Str? from (value self.row, value self.rows[*], value self.next) {{
+        for key in keys.lines() {{
+            if key == \"a\" {{ {body}; self.charge(); continue }}
+            if key == \"b\" {{ self.from_rows(); continue }}
+            return Some(self.text().trim())
+        }}
+        None
+    }}
+}}
+"
+        );
+        reject(&loop_lib, "V1005", "survives changes to this capture");
+    }
+}
+
+#[test]
 fn regional_writeback_preserves_receiver_view_dependencies() {
     let source = r#"
 view struct Windows {

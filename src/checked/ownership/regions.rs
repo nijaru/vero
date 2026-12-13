@@ -140,7 +140,9 @@ impl Builder<'_> {
                         | Type::MutSpan(_)
                         | Type::Str
                         | Type::Table(TableKind::Shared | TableKind::Exclusive, _)
-                ),
+                ) || loans::mutable_elements(self.program, self.generics, ty)
+                    .next()
+                    .is_some(),
                 deref_projections: self
                     .deref_projections(value.place().expect("checked writeback place")),
                 carriers,
@@ -193,10 +195,14 @@ pub(super) fn shared_access(
 
 impl Analyzer<'_> {
     // A set of shared regions is closed under repeated visits if every
-    // write to its fields can draw only from that set. Check the same
-    // writeback edges used by widen_carriers, including deferred calls.
+    // reachable state leaves its fields backed only by static values or
+    // incoming referents from that same set. This checks direct writes,
+    // indirect stores through derived spans, writeback calls, and defers
+    // through one solved dataflow view.
     pub(super) fn shared_visit_fields(
         &self,
+        states: &[Option<State>],
+        source: usize,
         param: &CheckedParam,
         accesses: &[CaptureAccess],
         result: &[Part],
@@ -205,13 +211,11 @@ impl Analyzer<'_> {
             return None;
         };
         let mut fields = Vec::new();
-        let mut grants = Vec::new();
         for access in accesses {
             let [Part::Region(region)] = access.path.as_slice() else {
                 return None;
             };
             if shared_access(self.program, self.generics, &param.ty, &access.path) {
-                grants.push(&access.path);
                 fields.extend_from_slice(&definition(self.program, *region).fields);
             }
         }
@@ -223,31 +227,43 @@ impl Analyzer<'_> {
                 .iter()
                 .any(|&i| paths_overlap(self.program, path, &[Part::Field(i)]))
         };
-        for instruction in self.graph {
-            match &instruction.event {
-                // A projected alias or direct assignment isn't a regional
-                // call with a closed receiver writeback contract.
-                Event::BindProjection { .. } => return None,
-                Event::Assign { place, .. } if place.root == param.local => return None,
-                Event::MutateArg {
-                    place: Some(place),
-                    sources,
-                    carriers,
-                    incoming,
-                    ..
-                } if place.root == param.local => {
-                    if !place.path.is_empty() {
-                        return None;
-                    }
-                    if carriers.iter().any(|path| selected(path))
-                        && (!incoming.is_empty()
-                            || sources.is_empty()
-                            || !sources.iter().all(|source| grants.contains(&source)))
-                    {
-                        return None;
-                    }
+        for (node, state) in states.iter().enumerate() {
+            let Some(state) = state else { continue };
+            // A projected alias writes through its own local rather than the
+            // receiver's stored field facts.
+            if matches!(self.graph[node].event, Event::BindProjection { .. }) {
+                return None;
+            }
+            let mut after = state.clone();
+            if self.apply(node, &mut after, None).is_err() {
+                return None;
+            }
+            for dep in after
+                .values
+                .get(&Slot::Local(param.local))
+                .into_iter()
+                .flatten()
+            {
+                if dep.role != DependencyRole::Provenance || !selected(&dep.component) {
+                    continue;
                 }
-                _ => {}
+                match dep.origin {
+                    BackingOrigin::Known(Origin::Static) => {}
+                    BackingOrigin::Known(Origin::Param(origin)) if origin == source => {
+                        let loan = dep.loan.as_ref()?;
+                        if loan.exclusive
+                            || loan.backing.root != param.local
+                            || !loan.backing.path.contains(&Part::Referent)
+                            || !matches!(
+                                loan.backing.path.first(),
+                                Some(Part::Field(origin_field)) if fields.contains(origin_field)
+                            )
+                        {
+                            return None;
+                        }
+                    }
+                    _ => return None,
+                }
             }
         }
         Some(fields)
@@ -287,7 +303,7 @@ impl Analyzer<'_> {
         &self,
         node: Node,
         state: &mut State,
-        validate: bool,
+        all_states: Option<&[Option<State>]>,
         out: Slot,
         base_len: usize,
         accesses: &[Access],
@@ -303,7 +319,7 @@ impl Analyzer<'_> {
             self.apply_event(
                 node,
                 state,
-                validate,
+                all_states,
                 &Event::Access {
                     out,
                     access: access.clone(),

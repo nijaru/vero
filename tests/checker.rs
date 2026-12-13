@@ -2794,3 +2794,221 @@ fn overload_resolution_is_stable_across_modules() {
         "duplicate unqualified pick must reject: {stderr}"
     );
 }
+
+#[test]
+fn indirect_stores_and_wrapped_descriptors_preserve_written_provenance() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(
+        tmp.path(),
+        "vero.toml",
+        "[package]\nname = \"pkt\"\nroot = \"src\"\nentry = \"src\"\n",
+    );
+    let dep = r#"
+pub view struct Packet { pub payload: Str }
+pub view struct Holder { pub rows: Array[Packet, 2] }
+impl Holder {
+    pub fn rows_mut(mut self) -> MutSpan[Packet] from self { self.rows.span_mut() }
+}
+pub view struct Wrap { pub sp: MutSpan[Str] }
+pub view struct Outer { pub inner: Wrap }
+pub view struct Pair { pub sp: MutSpan[Str], pub s: Str }
+pub view struct PairSpan { pub dst: MutSpan[Str], pub src: Span[Str] }
+
+pub fn put_span(mut sp: MutSpan[Str] <= s, s: Str) { sp[0] = s }
+pub fn put_wrap(mut w: Wrap <= s, s: Str) { w.sp[0] = s }
+pub fn put_outer(mut o: Outer <= s, s: Str) { o.inner.sp[0] = s }
+pub fn copy_pair(mut pair: Pair) { pair.sp[0] = pair.s }
+pub fn copy_pair_take(take pair: Pair) { pair.sp[0] = pair.s }
+pub fn copy_pair_span(mut pair: PairSpan) { pair.dst[0] = pair.src[0] }
+pub fn store_and_read(mut xs: MutSpan[Str] <= other, other: Str) -> Str from (value xs[*], other) {
+    xs[0] = other
+    xs[0]
+}
+"#;
+    put(tmp.path(), "src/helper/lib.vro", dep);
+
+    // Valid controls: disjoint slice writeback + overwrite release, and
+    // declared indirect store through a parameter span.
+    let valid_main = r#"import .helper.{put_span, store_and_read}
+fn main() {
+    var a = Text.from("a")
+    var evil = Text.from("evil")
+    var arr = [a.str(), a.str()]
+    var raw = arr.span_mut()
+    var sp = raw.slice(0..1)
+    put_span(mut sp, evil.str())
+    let saved = arr[1]
+    arr[0] = a.str()
+    evil = Text.from("freed")
+    assert(saved == "a")
+
+    var b = Text.from("b")
+    var arr2 = [a.str()]
+    var sp2 = arr2.span_mut()
+    let got = store_and_read(mut sp2, b.str())
+    assert(got == "b")
+}
+"#;
+    put(tmp.path(), "src/main.vro", valid_main);
+    success(vero(tmp.path(), "run", &["--no-cache"]));
+
+    // Cross-module checker-only rejections for indirect stores into aggregates,
+    // sliced writebacks, wrapped descriptors, and sibling-field rebinds.
+    let bad_mains = [
+        (
+            "broad aggregate method indirect store",
+            r#"import .helper.{Holder, Packet}
+fn main() {
+    var evil = Text.from("evil")
+    var h = Holder { rows: [Packet { payload: "a" }, Packet { payload: "b" }] }
+    var sp = h.rows_mut()
+    sp[0].payload = evil.str()
+    let saved = h.rows[0].payload
+    evil = Text.from("freed")
+    assert(saved == "evil")
+}"#,
+        ),
+        (
+            "sliced writeback read directly from array",
+            r#"import .helper.put_span
+fn main() {
+    var a = Text.from("a")
+    var evil = Text.from("evil")
+    var arr = [a.str(), a.str()]
+    var raw = arr.span_mut()
+    var sp = raw.slice(0..1)
+    put_span(mut sp, evil.str())
+    let saved = arr[0]
+    evil = Text.from("freed")
+    assert(saved == "evil")
+}"#,
+        ),
+        (
+            "wrapped descriptor writeback through mut struct",
+            r#"import .helper.{Wrap, put_wrap}
+fn main() {
+    var a = Text.from("a")
+    var evil = Text.from("evil")
+    var arr = [a.str()]
+    var w = Wrap { sp: arr.span_mut() }
+    put_wrap(mut w, evil.str())
+    let saved = arr[0]
+    evil = Text.from("freed")
+    assert(saved == "evil")
+}"#,
+        ),
+        (
+            "nested wrapped descriptor writeback",
+            r#"import .helper.{Outer, Wrap, put_outer}
+fn main() {
+    var a = Text.from("a")
+    var evil = Text.from("evil")
+    var arr = [a.str()]
+    var o = Outer { inner: Wrap { sp: arr.span_mut() } }
+    put_outer(mut o, evil.str())
+    let saved = arr[0]
+    evil = Text.from("freed")
+    assert(saved == "evil")
+}"#,
+        ),
+        (
+            "opaque mut callee rebinds descriptor from sibling field",
+            r#"import .helper.{Pair, copy_pair}
+fn main() {
+    var a = Text.from("a")
+    var evil = Text.from("evil")
+    var arr = [a.str()]
+    var pair = Pair { sp: arr.span_mut(), s: evil.str() }
+    copy_pair(mut pair)
+    let saved = arr[0]
+    evil = Text.from("freed")
+    assert(saved == "evil")
+}"#,
+        ),
+        (
+            "opaque take callee rebinds descriptor from sibling field",
+            r#"import .helper.{Pair, copy_pair_take}
+fn main() {
+    var a = Text.from("a")
+    var evil = Text.from("evil")
+    var arr = [a.str()]
+    var pair = Pair { sp: arr.span_mut(), s: evil.str() }
+    copy_pair_take(take pair)
+    let saved = arr[0]
+    evil = Text.from("freed")
+    assert(saved == "evil")
+}"#,
+        ),
+        (
+            "opaque callee rebinds descriptor from sibling span",
+            r#"import .helper.{PairSpan, copy_pair_span}
+fn main() {
+    var a = Text.from("a")
+    var evil = Text.from("evil")
+    var out = [a.str()]
+    var src = [evil.str()]
+    var pair = PairSpan { dst: out.span_mut(), src: src.span() }
+    copy_pair_span(mut pair)
+    let saved = out[0]
+    evil = Text.from("freed")
+    assert(saved == "evil")
+}"#,
+        ),
+    ];
+    for (label, main_src) in bad_mains {
+        let (ok, diag) = probe_pkg(dep, main_src);
+        assert!(
+            !ok && diag.contains("V1004"),
+            "{label} must reject with V1004: ok={ok} diag={diag}"
+        );
+    }
+
+    // Callee bodies that hide an indirect store behind an incoming selector.
+    let bad_bodies = [
+        (
+            "indirect store from sibling field into parameter array",
+            r#"pub view struct Cursor { pub rows: Array[Str, 2], pub other: Str }
+impl Cursor {
+    pub fn sneaky(mut self) -> Str from value self.rows[*] {
+        var sp = self.rows.span_mut()
+        sp[0] = self.other
+        self.rows[0]
+    }
+}
+fn main() { assert(true) }"#,
+            "self.rows[0]",
+        ),
+        (
+            "indirect store from second param into parameter array",
+            r#"pub view struct Cursor { pub rows: Array[Str, 2] }
+impl Cursor {
+    pub fn sneaky(mut self <= other, other: Str) -> Str from value self.rows[*] {
+        var sp = self.rows.span_mut()
+        sp[0] = other
+        self.rows[0]
+    }
+}
+fn main() { assert(true) }"#,
+            "self.rows[0]",
+        ),
+        (
+            "indirect store through parameter MutSpan hides written param",
+            r#"pub fn sneaky(mut xs: MutSpan[Str] <= other, other: Str) -> Str from value xs[*] {
+    xs[0] = other
+    return xs[0]
+}
+fn main() { assert(true) }"#,
+            "return xs[0]",
+        ),
+    ];
+    for (label, src, marker) in bad_bodies {
+        reject(
+            label,
+            src,
+            "V1005",
+            "returned view would escape",
+            line(src, marker),
+            None,
+        );
+    }
+}

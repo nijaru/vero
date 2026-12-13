@@ -26,6 +26,7 @@ type Path = Vec<Part>;
 /// Resolved storage footprints paired with the loan authority that
 /// reaches them through descriptor dereferences.
 type ResolvedTargets = Vec<(Footprint, BTreeSet<LoanId>)>;
+type FinalTargets = Vec<(Footprint, BTreeSet<LoanId>, bool)>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Slot {
@@ -468,7 +469,7 @@ pub(super) fn check(
                 let sources = effects.exits.entry(place.root).or_default();
                 for (source, dep) in param_sources(*value) {
                     let mode = analyzer
-                        .visit_source_mode(source, dep)
+                        .visit_source_mode(&states, source, dep)
                         .expect("validated traversal exit source");
                     sources.push(VisitSource {
                         param: source,
@@ -496,7 +497,7 @@ pub(super) fn check(
             && let Some(expr) = builder.exprs.get_mut(&id)
         {
             let mut after = state.clone();
-            analyzer.apply(node, &mut after, false)?;
+            analyzer.apply(node, &mut after, None)?;
             if let Some(deps) = after.values.get(&Slot::Expr(id)) {
                 let mut loans: BTreeSet<_> = expr.loans.drain(..).collect();
                 loans.extend(deps.iter().filter_map(|dep| {
