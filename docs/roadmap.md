@@ -71,7 +71,9 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   locally and reusing it across modules, including nested callbacks whose
   concrete environments differ between callers.
   Diagnostics should identify the conflicting argument, missing case or
-  backing source and point to the declaration that matters.
+  backing source and point to the declaration that matters. Writeback V1005
+  and regional receiver V1003 diagnostics now cite the backing source and
+  the writeback target or region declaration in related spans.
 - **Verify each execution target separately.** Priorities include cancellation
   during blocked I/O, scheduler behavior under load, and hardware validation
   for CUDA and Vulkan. Software execution alone cannot establish device behavior.

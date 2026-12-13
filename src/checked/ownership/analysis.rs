@@ -114,6 +114,126 @@ impl Analyzer<'_> {
         }
     }
 
+    fn writeback_violation(
+        &self,
+        index: usize,
+        dep: &Dependency,
+        span: Span,
+        message: &str,
+    ) -> Diagnostic {
+        let target = &self.params[index];
+        let mut error = Diagnostic::invalid("V1005", message).at(span);
+        match dep.origin {
+            BackingOrigin::Known(Origin::Param(source)) if source == index => {
+                error.related.push((
+                    target.span,
+                    format!(
+                        "parameter '{}' cannot store a self-referential view of its own storage",
+                        target.name
+                    ),
+                ));
+            }
+            BackingOrigin::Known(Origin::Param(source)) => {
+                if let Some(source_param) = self.params.get(source) {
+                    if target.writeback_from.iter().any(|s| s.param == source) {
+                        error.related.push((
+                            source_param.span,
+                            format!(
+                                "the declared writeback dependency on '{}' does not cover this stored view",
+                                source_param.name
+                            ),
+                        ));
+                    } else {
+                        let qualifier = if dep.via.is_some() { "value " } else { "" };
+                        error.related.push((
+                            source_param.span,
+                            format!(
+                                "stored view depends on '{}'; include '{qualifier}{}' in the <= clause of '{}'",
+                                source_param.name, source_param.name, target.name
+                            ),
+                        ));
+                    }
+                }
+                error.related.push((
+                    target.span,
+                    format!("writeback target '{}' declared here", target.name),
+                ));
+            }
+            BackingOrigin::Known(Origin::Local(id)) => {
+                error.related.push((
+                    self.locals[id.0].span,
+                    "local backing storage is declared here".into(),
+                ));
+                error.related.push((
+                    target.span,
+                    format!("writeback target '{}' declared here", target.name),
+                ));
+            }
+            BackingOrigin::Temporary(file, start, end) => {
+                error.related.push((
+                    Span { file, start, end },
+                    "temporary backing storage is acquired here".into(),
+                ));
+                error.related.push((
+                    target.span,
+                    format!("writeback target '{}' declared here", target.name),
+                ));
+            }
+            _ => {}
+        }
+        error
+    }
+
+    fn temporary_writeback_violation(&self, dep: &Dependency, span: Span) -> Diagnostic {
+        let mut error = Diagnostic::invalid(
+            "V1005",
+            "writeback would retain a view of temporary storage",
+        )
+        .at(span);
+        if let BackingOrigin::Temporary(file, start, end) = dep.origin {
+            error.related.push((
+                Span { file, start, end },
+                "temporary backing storage is acquired here".into(),
+            ));
+        }
+        error
+    }
+
+    fn visit_result_violation(&self, dep: &Dependency, span: Span, message: &str) -> Diagnostic {
+        let mut error = Diagnostic::invalid("V1005", message).at(span);
+        match dep.origin {
+            BackingOrigin::Known(Origin::Local(id)) => {
+                error.related.push((
+                    self.locals[id.0].span,
+                    "local backing storage is declared here".into(),
+                ));
+            }
+            BackingOrigin::Temporary(file, start, end) => {
+                error.related.push((
+                    Span { file, start, end },
+                    "temporary backing storage is acquired here".into(),
+                ));
+            }
+            BackingOrigin::Known(Origin::Param(source)) => {
+                if let Some(param) = self.params.get(source) {
+                    if source < self.captures.locals.len() {
+                        error.related.push((
+                            param.span,
+                            format!("captured binding '{}' is declared here", param.name),
+                        ));
+                    } else {
+                        error.related.push((
+                            param.span,
+                            format!("parameter '{}' is declared here", param.name),
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+        error
+    }
+
     fn check_visit_result(
         &self,
         states: &[Option<State>],
@@ -135,7 +255,7 @@ impl Analyzer<'_> {
                 }
                 _ => "loop exit carries a view dependency that cannot outlive the visit",
             };
-            return Err(Diagnostic::invalid("V1005", message).at(span));
+            return Err(self.visit_result_violation(dep, span, message));
         }
         Ok(())
     }
@@ -893,15 +1013,29 @@ impl Analyzer<'_> {
                 }
                 let incoming = state.values.get(value).cloned().unwrap_or_default();
                 if validate
-                    && incoming
+                    && let Some(dep) = incoming
                         .iter()
-                        .any(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
+                        .find(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
                 {
-                    return Err(Diagnostic::invalid(
+                    let mut error = Diagnostic::invalid(
                         "V1005",
                         "view of temporary storage cannot be assigned to a place",
                     )
-                    .at(*span));
+                    .at(*span);
+                    if let BackingOrigin::Temporary(file, start, end) = dep.origin {
+                        error.related.push((
+                            Span { file, start, end },
+                            "temporary backing storage is acquired here".into(),
+                        ));
+                    }
+                    if let Some((index, _)) = self.parameter(place.root) {
+                        let param = &self.params[index];
+                        error.related.push((
+                            param.span,
+                            format!("writeback target '{}' declared here", param.name),
+                        ));
+                    }
+                    return Err(error);
                 }
 
                 let direct = deref_projections.is_empty();
@@ -947,7 +1081,7 @@ impl Analyzer<'_> {
                                 self.check_visit_result(all_states, &incoming, *span)?;
                                 continue;
                             }
-                            let violation = incoming.iter().any(|dep| {
+                            let violation = incoming.iter().find(|dep| {
                                 if direct {
                                     param.intent == ParamIntent::Mut
                                         && !self.allowed_for_param(dep, index, true)
@@ -955,13 +1089,13 @@ impl Analyzer<'_> {
                                     !self.allowed_for_param(dep, index, false)
                                 }
                             });
-                            if violation {
+                            if let Some(dep) = violation {
                                 let message = if direct {
                                     "assignment would publish an undeclared or self-referential view dependency through a mut parameter"
                                 } else {
                                     "assignment through a span would publish an undeclared view dependency"
                                 };
-                                return Err(Diagnostic::invalid("V1005", message).at(*span));
+                                return Err(self.writeback_violation(index, dep, *span, message));
                             }
                         }
                     }
@@ -1421,26 +1555,34 @@ impl Analyzer<'_> {
                                 );
                         if !forwarded.is_empty() {
                             if validate {
-                                if forwarded
+                                if let Some(dep) = forwarded
                                     .iter()
-                                    .any(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
+                                    .find(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
                                 {
-                                    return Err(Diagnostic::invalid(
-                                        "V1005",
-                                        "writeback would retain a view of temporary storage",
-                                    )
-                                    .at(*span));
+                                    return Err(
+                                        if let Some((index, _)) = self.parameter(dest.root) {
+                                            self.writeback_violation(
+                                                index,
+                                                dep,
+                                                *span,
+                                                "writeback would retain a view of temporary storage",
+                                            )
+                                        } else {
+                                            self.temporary_writeback_violation(dep, *span)
+                                        },
+                                    );
                                 }
                                 if let Some((index, _)) = self.parameter(dest.root)
-                                    && forwarded
+                                    && let Some(dep) = forwarded
                                         .iter()
-                                        .any(|dep| !self.allowed_for_param(dep, index, false))
+                                        .find(|dep| !self.allowed_for_param(dep, index, false))
                                 {
-                                    return Err(Diagnostic::invalid(
-                                        "V1005",
+                                    return Err(self.writeback_violation(
+                                        index,
+                                        dep,
+                                        *span,
                                         "call would publish an undeclared or self-referential writeback dependency",
-                                    )
-                                    .at(*span));
+                                    ));
                                 }
                             }
                             let target = state.values.entry(Slot::Local(dest.root)).or_default();
@@ -1499,15 +1641,11 @@ impl Analyzer<'_> {
                     .collect();
                 if !published.is_empty() {
                     if validate
-                        && published
+                        && let Some(dep) = published
                             .iter()
-                            .any(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
+                            .find(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
                     {
-                        return Err(Diagnostic::invalid(
-                            "V1005",
-                            "writeback would retain a view of temporary storage",
-                        )
-                        .at(*span));
+                        return Err(self.temporary_writeback_violation(dep, *span));
                     }
                     let backing = place
                         .as_ref()
@@ -1708,11 +1846,16 @@ impl Analyzer<'_> {
                         let destination = self.canonical_footprint(&destination);
                         if validate
                             && let Some((index, _)) = self.parameter(destination.root)
-                            && published
+                            && let Some(dep) = published
                                 .iter()
-                                .any(|dep| !self.allowed_for_param(dep, index, direct))
+                                .find(|dep| !self.allowed_for_param(dep, index, direct))
                         {
-                            return Err(Diagnostic::invalid("V1005", "call would publish an undeclared or self-referential writeback dependency").at(*span));
+                            return Err(self.writeback_violation(
+                                index,
+                                dep,
+                                *span,
+                                "call would publish an undeclared or self-referential writeback dependency",
+                            ));
                         }
                         let target = state
                             .values

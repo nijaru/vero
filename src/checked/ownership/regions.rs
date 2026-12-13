@@ -723,10 +723,20 @@ mod tests {
                     CheckedRegion {
                         name: "accounting".into(),
                         fields: vec![0, 2],
+                        span: Span {
+                            file: FileId(0),
+                            start: 0,
+                            end: 0,
+                        },
                     },
                     CheckedRegion {
                         name: "policy".into(),
                         fields: vec![1],
+                        span: Span {
+                            file: FileId(0),
+                            start: 0,
+                            end: 0,
+                        },
                     },
                 ],
                 span: Span {

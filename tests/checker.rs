@@ -3855,3 +3855,134 @@ fn main() { assert(true) }"#,
         );
     }
 }
+
+#[test]
+#[allow(clippy::type_complexity)]
+fn writeback_diagnostics_point_to_backing_source_and_target() {
+    // (name, source, primary fragment, [(related fragment, exact label)])
+    let cases: &[(&str, &str, &str, &[(&str, &str)])] = &[
+        (
+            "assign undeclared param",
+            "fn replace(mut dst: MutSpan[Span[u8]],\n    src: Span[u8]) {\n    dst[0] = src\n}\nfn main() { assert(true) }\n",
+            "dst[0] = src",
+            &[
+                (
+                    "src: Span[u8]",
+                    "stored view depends on 'src'; include 'value src' in the <= clause of 'dst'",
+                ),
+                ("fn replace", "writeback target 'dst' declared here"),
+            ],
+        ),
+        (
+            "assign local backing",
+            "fn leak(mut out: MutSpan[Span[u8]]) {\n    let local: Array[u8, 1] = [1]\n    out[0] = local.span()\n}\nfn main() { assert(true) }\n",
+            "out[0] = local.span()",
+            &[
+                ("let local", "local backing storage is declared here"),
+                ("fn leak", "writeback target 'out' declared here"),
+            ],
+        ),
+        (
+            "assign self-referential",
+            "fn poison(mut out: (Array[u8, 1], Span[u8])) {\n    out.1 = out.0.span()\n}\nfn main() { assert(true) }\n",
+            "out.1 = out.0.span()",
+            &[(
+                "fn poison",
+                "parameter 'out' cannot store a self-referential view of its own storage",
+            )],
+        ),
+        (
+            "assign temporary",
+            "fn leak(mut out: MutSpan[Span[u8]]) {\n    out[0] = [7u8].span()\n}\nfn main() { assert(true) }\n",
+            "out[0] = [7u8].span()",
+            &[
+                (
+                    "out[0] = [7u8].span()",
+                    "temporary backing storage is acquired here",
+                ),
+                ("fn leak", "writeback target 'out' declared here"),
+            ],
+        ),
+        (
+            "call undeclared param",
+            "fn put(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn leak(mut arr: Array[Span[u8], 1],\n    other: Span[u8]) {\n    var ms = arr.span_mut()\n    put(mut ms, other)\n}\nfn main() { assert(true) }\n",
+            "put(mut ms, other)",
+            &[
+                (
+                    "other: Span[u8]",
+                    "stored view depends on 'other'; include 'value other' in the <= clause of 'arr'",
+                ),
+                ("fn leak", "writeback target 'arr' declared here"),
+            ],
+        ),
+        (
+            "call temporary",
+            "fn put(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn leak(mut arr: Array[Span[u8], 1]) {\n    var ms = arr.span_mut()\n    put(mut ms, [7u8].span())\n}\nfn main() { assert(true) }\n",
+            "put(mut ms, [7u8].span())",
+            &[(
+                "put(mut ms, [7u8].span())",
+                "temporary backing storage is acquired here",
+            )],
+        ),
+        (
+            "rebind undeclared param",
+            "view struct Pair { pub sp: MutSpan[Str], pub s: Str }\nfn copy_pair(mut p: Pair) { p.sp[0] = p.s }\nfn leak(mut arr: Array[Str, 2],\n    other: Str) {\n    var p = Pair { sp: arr.span_mut(), s: other }\n    copy_pair(mut p)\n}\nfn main() { assert(true) }\n",
+            "copy_pair(mut p)",
+            &[
+                (
+                    "other: Str",
+                    "stored view depends on 'other'; include 'value other' in the <= clause of 'arr'",
+                ),
+                ("fn leak", "writeback target 'arr' declared here"),
+            ],
+        ),
+        (
+            "loop exit local backing",
+            "fn bad(input: Str) -> Str? from input {\n    for line in input.lines() {\n        let local = Text.from(line)\n        return Some(local.str())\n    }\n    None\n}\nfn main() { assert(true) }\n",
+            "return Some(local.str())",
+            &[("let local", "local backing storage is declared here")],
+        ),
+        (
+            "loop exit captured binding",
+            "fn bad(names: Str, mut owner: Text) -> Str? from owner {\n    for name in names.split(\",\") {\n        owner = Text.from(name)\n        return Some(owner.str())\n    }\n    None\n}\nfn main() { assert(true) }\n",
+            "return Some(owner.str())",
+            &[(
+                "owner = Text.from(name)",
+                "captured binding 'owner' is declared here",
+            )],
+        ),
+    ];
+    for (name, source, primary_fragment, related) in cases {
+        let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+        put(tmp.path(), "main.vro", source);
+        let out = vero(
+            tmp.path(),
+            "check",
+            &["main.vro", "--message-format", "json"],
+        );
+        assert!(!out.status.success(), "{name}");
+        let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diag["code"], "V1005", "{name}: {diag}");
+        assert_eq!(
+            diag["primary"]["line"],
+            line(source, primary_fragment),
+            "{name}: {diag}"
+        );
+        assert_eq!(
+            diag["related"].as_array().unwrap().len(),
+            related.len(),
+            "{name}: {diag}"
+        );
+        for (index, (fragment, label)) in related.iter().enumerate() {
+            assert_eq!(
+                diag["related"][index]["line"],
+                line(source, fragment),
+                "{name} related[{index}]: {diag}"
+            );
+            assert_eq!(
+                diag["related"][index]["label"], *label,
+                "{name} related[{index}]: {diag}"
+            );
+        }
+    }
+}

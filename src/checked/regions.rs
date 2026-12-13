@@ -37,6 +37,7 @@ pub(super) fn declarations(
             Ok(CheckedRegion {
                 name: name.clone(),
                 fields: members,
+                span: region.span,
             })
         })
         .collect()
@@ -168,7 +169,20 @@ pub(super) fn check_access(
             grant.region == region && (!exclusive || grant.intent == ProjectionIntent::Mut)
         })
     };
-    let error = |message| Err(Diagnostic::invalid("V1003", message).at(span));
+    let error = |message: String, region: Option<RegionId>| {
+        let mut diagnostic = Diagnostic::invalid("V1003", message).at(span);
+        diagnostic
+            .related
+            .push((param.span, "regional receiver declared here".into()));
+        if let Some(region) = region {
+            let definition = definition(program, region);
+            diagnostic.related.push((
+                definition.span,
+                format!("region '{}' declared here", definition.name),
+            ));
+        }
+        Err(diagnostic)
+    };
     let region = match path.first() {
         Some(Part::Field(field)) => {
             let Some(index) = item
@@ -176,10 +190,13 @@ pub(super) fn check_access(
                 .iter()
                 .position(|region| region.fields.contains(field))
             else {
-                return error(format!(
-                    "field {} is outside the named regions of self",
-                    item.fields[*field].name
-                ));
+                return error(
+                    format!(
+                        "field {} is outside the named regions of self",
+                        item.fields[*field].name
+                    ),
+                    None,
+                );
             };
             RegionId(id, index)
         }
@@ -199,15 +216,19 @@ pub(super) fn check_access(
             }
             return error(
                 "whole self access is not permitted by this regional receiver footprint".into(),
+                None,
             );
         }
     };
     if !allowed(region) {
         let intent = if exclusive { "mut" } else { "read" };
-        return error(format!(
-            "regional receiver access requires {intent}({})",
-            definition(program, region).name
-        ));
+        return error(
+            format!(
+                "regional receiver access requires {intent}({})",
+                definition(program, region).name
+            ),
+            Some(region),
+        );
     }
     Ok(())
 }

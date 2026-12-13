@@ -76,6 +76,25 @@ fn reject(source: &str, code: &str, diagnostic: &str) {
     );
 }
 
+fn diag_json(source: &str) -> Value {
+    let dir = temp();
+    write(dir.path(), "main.vro", source);
+    let output = vero(
+        dir.path(),
+        &["check", "main.vro", "--message-format", "json"],
+    );
+    assert!(!output.status.success(), "{source}");
+    serde_json::from_slice(&output.stderr).unwrap()
+}
+
+fn line_of(source: &str, fragment: &str) -> usize {
+    source
+        .lines()
+        .position(|line| line.contains(fragment))
+        .unwrap()
+        + 1
+}
+
 #[test]
 fn rejects_invalid_region_declarations_and_signatures() {
     for (decl, message) in [
@@ -1150,4 +1169,87 @@ fn main() {
     );
     assert_eq!(diag["primary"]["line"], 5);
     assert_eq!(diag["related"][0]["line"], 4);
+}
+
+#[test]
+fn regional_receiver_diagnostics_point_to_receiver_and_region() {
+    // Missing read grant: receiver first, then the region declaration.
+    let source =
+        format!("{LEDGER}\nimpl Ledger {{ fn bad(mut(accounting) self) -> int {{ self.limit }} }}");
+    let diag = diag_json(&source);
+    assert_eq!(diag["code"], "V1003", "{diag}");
+    assert_eq!(
+        diag["message"], "regional receiver access requires read(policy)",
+        "{diag}"
+    );
+    assert_eq!(
+        diag["primary"]["line"],
+        line_of(&source, "fn bad(mut(accounting) self) -> int"),
+        "{diag}"
+    );
+    assert_eq!(diag["related"].as_array().unwrap().len(), 2, "{diag}");
+    assert_eq!(
+        diag["related"][0]["line"],
+        line_of(&source, "fn bad(mut(accounting) self) -> int"),
+        "{diag}"
+    );
+    assert_eq!(
+        diag["related"][0]["label"], "regional receiver declared here",
+        "{diag}"
+    );
+    assert_eq!(
+        diag["related"][1]["line"],
+        line_of(&source, "region policy"),
+        "{diag}"
+    );
+    assert_eq!(
+        diag["related"][1]["label"], "region 'policy' declared here",
+        "{diag}"
+    );
+
+    // Insufficient mut grant for the same region.
+    let source = format!(
+        "{LEDGER}\nimpl Ledger {{ fn bad(mut(accounting) read(policy) self) {{ self.limit += 1 }} }}"
+    );
+    let diag = diag_json(&source);
+    assert_eq!(diag["code"], "V1003", "{diag}");
+    assert_eq!(
+        diag["message"], "regional receiver access requires mut(policy)",
+        "{diag}"
+    );
+    assert_eq!(diag["related"].as_array().unwrap().len(), 2, "{diag}");
+    assert_eq!(
+        diag["related"][0]["label"], "regional receiver declared here",
+        "{diag}"
+    );
+    assert_eq!(
+        diag["related"][1]["line"],
+        line_of(&source, "region policy"),
+        "{diag}"
+    );
+    assert_eq!(
+        diag["related"][1]["label"], "region 'policy' declared here",
+        "{diag}"
+    );
+
+    // Whole-self access: only the receiver declaration is cited.
+    let source = format!(
+        "{LEDGER}\nimpl Ledger {{ fn bad(mut(accounting) self) -> (int, int, int) {{ self.totals() }} }}"
+    );
+    let diag = diag_json(&source);
+    assert_eq!(diag["code"], "V1003", "{diag}");
+    assert_eq!(
+        diag["message"], "whole self access is not permitted by this regional receiver footprint",
+        "{diag}"
+    );
+    assert_eq!(diag["related"].as_array().unwrap().len(), 1, "{diag}");
+    assert_eq!(
+        diag["related"][0]["line"],
+        line_of(&source, "fn bad(mut(accounting) self) -> (int, int, int)"),
+        "{diag}"
+    );
+    assert_eq!(
+        diag["related"][0]["label"], "regional receiver declared here",
+        "{diag}"
+    );
 }

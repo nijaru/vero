@@ -294,6 +294,7 @@ pub struct CheckedStruct {
 pub struct CheckedRegion {
     pub name: String,
     pub fields: Vec<usize>,
+    pub span: Span,
 }
 
 /// Identity in the source checked program, shared by all specializations of
