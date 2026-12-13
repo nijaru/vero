@@ -1318,66 +1318,157 @@ impl Analyzer<'_> {
                 argument,
                 path,
                 elem,
+                span,
             } => {
                 // Follow writable descriptors through the caller's actual store.
                 // Recursive view types need only visit each backing cell once.
-                // Also propagate other views carried in the same acquired
-                // argument (such as sibling fields in a view struct) into the
-                // writable referent cells.
-                let top_views: Vec<Dependency> = state
+                // Exclude the argument's own bare address loan so resolution
+                // follows stored descriptors rather than the argument place
+                // itself. Propagate sibling views from both the acquired
+                // argument and intermediate referent cells into every reachable
+                // writable cell.
+                let arg_deps: Dependencies = state
                     .values
                     .get(&Slot::Expr(*argument))
                     .into_iter()
                     .flatten()
                     .filter(|dep| {
-                        dep.role == DependencyRole::Provenance
-                            && dep.component != *path
-                            && dep.loan.as_ref().is_none_or(|loan| {
-                                !(loan.id == LoanId::Argument(*argument) && loan.parents.is_empty())
-                            })
+                        dep.loan.as_ref().is_none_or(|loan| {
+                            !(loan.id == LoanId::Argument(*argument) && loan.parents.is_empty())
+                        })
                     })
                     .cloned()
                     .collect();
-                let mut pending = vec![(Slot::Expr(*argument), path.clone(), elem.clone(), true)];
+                let top_views: Vec<Dependency> = arg_deps
+                    .iter()
+                    .filter(|dep| dep.role == DependencyRole::Provenance)
+                    .cloned()
+                    .collect();
+                let mut pending = vec![(arg_deps, path.clone(), (**elem).clone(), top_views)];
                 let mut seen = BTreeSet::new();
-                while let Some((slot, mut path, elem, is_top)) = pending.pop() {
+                while let Some((slot_deps, mut path, elem, incoming)) = pending.pop() {
                     let index = path.len();
                     path.push(Part::Index(None));
                     let Some((targets, _, _)) =
-                        self.resolve_deref(state, state.values.get(&slot), &path, &[index])
+                        self.resolve_deref(state, Some(&slot_deps), &path, &[index])
                     else {
                         continue;
                     };
-                    let carriers = carrier_paths(self.program, self.generics, &elem);
+                    let descriptor_path = &path[..index];
                     for (dest, _, exact_step) in targets {
+                        let dest = self.canonical_footprint(&dest);
                         if !seen.insert(dest.clone()) {
                             continue;
                         }
+                        let actual_ty = self.footprint_type(&dest);
+                        let dest_ty = if exact_step {
+                            elem.clone()
+                        } else {
+                            actual_ty.clone()
+                        };
                         let dest_carriers: Vec<Path> = if exact_step {
-                            carriers.clone()
+                            carrier_paths(self.program, self.generics, &dest_ty)
                         } else {
                             vec![Vec::new()]
                         };
+                        let nested_targets: Vec<_> =
+                            loans::mutable_elements(self.program, self.generics, &dest_ty)
+                                .collect();
+                        let exact_descriptor = !descriptor_path
+                            .iter()
+                            .any(|part| matches!(part, Part::Index(None)));
+                        let is_traversed = |dep: &Dependency| {
+                            (exact_descriptor && dep.component == descriptor_path)
+                                || (paths_overlap(self.program, &dep.component, descriptor_path)
+                                    && dep.loan.as_ref().is_some_and(|loan| {
+                                        overlaps(self.program, &dest, &loan.backing)
+                                    }))
+                        };
+                        let forwarded: Vec<Dependency> = incoming
+                            .iter()
+                            .filter(|dep| !is_traversed(dep))
+                            .cloned()
+                            .collect();
+                        // Snapshot the intermediate cell's pre-widening
+                        // descriptors and sibling views before widening it,
+                        // so nested resolution preserves pre-call slice bounds.
+                        let (nested_deps, nested_views) = if nested_targets.is_empty() {
+                            (Dependencies::new(), Vec::new())
+                        } else {
+                            let cell_deps = state
+                                .values
+                                .get(&Slot::Local(dest.root))
+                                .cloned()
+                                .unwrap_or_default();
+                            let mut views = forwarded.clone();
+                            for dep in &cell_deps {
+                                if dep.role == DependencyRole::Provenance
+                                    && paths_overlap(self.program, &dep.component, &dest.path)
+                                    && !views.contains(dep)
+                                {
+                                    views.push(dep.clone());
+                                }
+                            }
+                            (cell_deps, views)
+                        };
                         self.widen_carriers(state, &dest, &[], &dest_carriers, Some(*argument));
-                        if is_top && !top_views.is_empty() {
+                        let shared_dest =
+                            loans::only_shared_backing(self.program, self.generics, &elem)
+                                || loans::only_shared_backing(
+                                    self.program,
+                                    self.generics,
+                                    &actual_ty,
+                                );
+                        if !forwarded.is_empty() {
+                            if validate {
+                                if forwarded
+                                    .iter()
+                                    .any(|dep| matches!(dep.origin, BackingOrigin::Temporary(..)))
+                                {
+                                    return Err(Diagnostic::invalid(
+                                        "V1005",
+                                        "writeback would retain a view of temporary storage",
+                                    )
+                                    .at(*span));
+                                }
+                                if let Some((index, _)) = self.parameter(dest.root)
+                                    && forwarded
+                                        .iter()
+                                        .any(|dep| !self.allowed_for_param(dep, index, false))
+                                {
+                                    return Err(Diagnostic::invalid(
+                                        "V1005",
+                                        "call would publish an undeclared or self-referential writeback dependency",
+                                    )
+                                    .at(*span));
+                                }
+                            }
                             let target = state.values.entry(Slot::Local(dest.root)).or_default();
-                            for dep in &top_views {
+                            for dep in &forwarded {
                                 for carrier in &dest_carriers {
-                                    let mut forwarded = dep.clone();
-                                    forwarded.component.clone_from(&dest.path);
-                                    forwarded.component.extend_from_slice(carrier);
-                                    target.insert(forwarded);
+                                    let mut entry = dep.clone();
+                                    entry.component.clone_from(&dest.path);
+                                    entry.component.extend_from_slice(carrier);
+                                    // A shared-only element cell cannot store
+                                    // an exclusive descriptor loan; retain its
+                                    // backing as shared so reads stay legal
+                                    // while mutations still conflict.
+                                    if shared_dest && let Some(loan) = &mut entry.loan {
+                                        loan.exclusive = false;
+                                    }
+                                    target.insert(entry);
                                 }
                             }
                         }
-                        if exact_step {
-                            for (suffix, inner) in
-                                loans::mutable_elements(self.program, self.generics, &elem)
-                            {
-                                let mut member = dest.path.clone();
-                                member.extend(suffix);
-                                pending.push((Slot::Local(dest.root), member, inner, false));
-                            }
+                        for (suffix, inner) in nested_targets {
+                            let mut member = dest.path.clone();
+                            member.extend(suffix);
+                            pending.push((
+                                nested_deps.clone(),
+                                member,
+                                *inner,
+                                nested_views.clone(),
+                            ));
                         }
                     }
                 }
@@ -1533,19 +1624,83 @@ impl Analyzer<'_> {
                                 }
                             }
                         }
+                        let arg_deps: Dependencies = state
+                            .values
+                            .get(argument)
+                            .into_iter()
+                            .flatten()
+                            .filter(|dep| {
+                                !matches!(
+                                    (*argument, &dep.loan),
+                                    (Slot::Expr(id), Some(loan))
+                                        if loan.id == LoanId::Argument(id)
+                                            && loan.parents.is_empty()
+                                )
+                            })
+                            .cloned()
+                            .collect();
                         for path in candidates {
                             // Indices in the component select inline array
                             // elements. Only the appended index dereferences it.
                             let derefs = [path.len() - 1];
-                            if let Some((finals, _, _)) = self.resolve_deref(
-                                state,
-                                state.values.get(argument),
-                                &path,
-                                &derefs,
-                            ) {
+                            if let Some((finals, _, _)) =
+                                self.resolve_deref(state, Some(&arg_deps), &path, &derefs)
+                            {
                                 destinations.extend(finals.into_iter().map(
                                     |(fp, _, exact_step)| (fp, strip_carriers(&path, exact_step)),
                                 ));
+                            }
+                        }
+                        // Follow nested writable descriptors (such as
+                        // `MutSpan[Wrap]` or `MutSpan[MutSpan[Str]]`) through
+                        // the caller's store so writes through inner spans
+                        // reach their actual backing cells.
+                        let mut expanded = BTreeSet::new();
+                        let mut cursor = 0;
+                        while cursor < destinations.len() {
+                            let (dest, dest_carriers) = destinations[cursor].clone();
+                            cursor += 1;
+                            let dest = self.canonical_footprint(&dest);
+                            if !expanded.insert(dest.clone()) {
+                                continue;
+                            }
+                            let dest_ty = self.footprint_type(&dest);
+                            for (suffix, _) in
+                                loans::mutable_elements(self.program, self.generics, &dest_ty)
+                            {
+                                if !dest_carriers.iter().any(|carrier| {
+                                    carrier.is_empty()
+                                        || paths_overlap(self.program, &suffix, carrier)
+                                }) {
+                                    continue;
+                                }
+                                let mut next_path = dest.path.clone();
+                                next_path.extend(&suffix);
+                                next_path.push(Part::Index(None));
+                                let derefs = [next_path.len() - 1];
+                                if let Some((finals, _, _)) = self.resolve_deref(
+                                    state,
+                                    state.values.get(&Slot::Local(dest.root)),
+                                    &next_path,
+                                    &derefs,
+                                ) {
+                                    for (fp, _, exact_step) in finals {
+                                        let next_carriers = if exact_step {
+                                            let canonical = self.canonical_footprint(&fp);
+                                            let fp_ty = self.footprint_type(&canonical);
+                                            let paths =
+                                                carrier_paths(self.program, self.generics, &fp_ty);
+                                            if paths.is_empty() {
+                                                vec![Vec::new()]
+                                            } else {
+                                                paths
+                                            }
+                                        } else {
+                                            vec![Vec::new()]
+                                        };
+                                        destinations.push((fp, next_carriers));
+                                    }
+                                }
                             }
                         }
                     }
@@ -1679,6 +1834,19 @@ impl Analyzer<'_> {
 
     /// The type below one projection part, or `Void` when the checked type
     /// structure does not determine it (unknown is never exact).
+    fn footprint_type(&self, footprint: &Footprint) -> Type {
+        footprint
+            .path
+            .iter()
+            .fold(self.locals[footprint.root.0].ty.clone(), |ty, part| {
+                if matches!(part, Part::Referent) {
+                    ty
+                } else {
+                    self.step_type(&ty, part)
+                }
+            })
+    }
+
     fn step_type(&self, ty: &Type, part: &Part) -> Type {
         let ty = ty.normalize(self.program, self.generics);
         match (part, &ty) {
@@ -2447,31 +2615,50 @@ impl Analyzer<'_> {
         // visible here too. Copied scalars carry only CallAccess loans, so
         // following Provenance roles does not poison values copied out
         // while their backing was alive.
-        let mut slots: BTreeSet<Slot> = self.live[node].iter().copied().collect();
+        // Exclusive authority propagates only through exclusive loans from
+        // directly live slots: a dead container reached solely via a shared
+        // dependency still pins its transitive backing against mutation, but
+        // cannot resurrect exclusive write conflicts on reads.
+        let mut slots: std::collections::BTreeMap<Slot, bool> = self.live[node]
+            .iter()
+            .copied()
+            .map(|slot| (slot, true))
+            .collect();
         loop {
-            let mut added = Vec::new();
-            for slot in &slots {
-                for dep in state.values.get(slot).into_iter().flatten() {
+            let mut updates = Vec::new();
+            for (&slot, &exclusive_reach) in &slots {
+                for dep in state.values.get(&slot).into_iter().flatten() {
                     if dep.role == DependencyRole::Provenance
                         && let Some(loan) = &dep.loan
                     {
                         let backing = Slot::Local(loan.backing.root);
-                        if state.values.contains_key(&backing) && !slots.contains(&backing) {
-                            added.push(backing);
+                        let child_exclusive = exclusive_reach && loan.exclusive;
+                        if state.values.contains_key(&backing)
+                            && slots
+                                .get(&backing)
+                                .is_none_or(|&prev| child_exclusive && !prev)
+                        {
+                            updates.push((backing, child_exclusive));
                         }
                     }
                 }
             }
-            if added.is_empty() {
+            if updates.is_empty() {
                 break;
             }
-            slots.extend(added);
+            for (slot, child_exclusive) in updates {
+                let entry = slots.entry(slot).or_insert(false);
+                *entry |= child_exclusive;
+            }
         }
-        let live = slots
-            .iter()
-            .filter_map(|slot| state.values.get(slot))
-            .flatten()
-            .filter_map(|dep| dep.loan.as_ref());
+        let live = slots.iter().flat_map(|(slot, &exclusive_reach)| {
+            state
+                .values
+                .get(slot)
+                .into_iter()
+                .flatten()
+                .filter_map(move |dep| dep.loan.as_ref().map(|loan| (loan, exclusive_reach)))
+        });
         for job in &state.gpu {
             if (exclusive || job.loan.exclusive)
                 && overlaps(self.program, actual, &job.loan.backing)
@@ -2489,8 +2676,10 @@ impl Analyzer<'_> {
                 return Err(error);
             }
         }
-        for active in live.chain(state.tasks.iter().map(|task| &task.loan)) {
-            if (exclusive || active.exclusive)
+        for (active, exclusive_reach) in
+            live.chain(state.tasks.iter().map(|task| (&task.loan, true)))
+        {
+            if (exclusive || (active.exclusive && exclusive_reach))
                 && !authority.contains(&active.id)
                 && !split_siblings(authority, active)
                 && overlaps(self.program, actual, &active.backing)

@@ -3051,3 +3051,337 @@ fn main() { assert(true) }"#,
         );
     }
 }
+
+#[test]
+fn nested_descriptor_writebacks_and_sibling_rebinds() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let dep = r#"pub view struct Wrap { pub sp: MutSpan[Str] }
+pub view struct WrapExtra { pub sp: MutSpan[Str], pub extra: Str }
+pub view struct WrapHolder { pub rows: Array[Wrap, 1] }
+impl WrapHolder {
+    pub fn rows_mut(mut self) -> MutSpan[Wrap] from self { self.rows.span_mut() }
+}
+pub view struct Pair { pub sp: MutSpan[Str], pub s: Str }
+pub view struct Pair2 { pub a: MutSpan[Str], pub b: MutSpan[Str] }
+pub view struct PairNested { pub ws: MutSpan[Wrap], pub s: Str }
+pub view struct PairMixed { pub ws: MutSpan[Wrap], pub other: MutSpan[Str] }
+pub view struct PairByte { pub dst: MutSpan[Span[u8]], pub src: Span[u8] }
+
+pub fn put_nested(mut ws: MutSpan[Wrap] <= s, s: Str) { ws[0].sp[0] = s }
+pub fn put_nested_take(take ws: MutSpan[Wrap] <= s, s: Str) { ws[0].sp[0] = s }
+pub fn put_nested_span(mut ws: MutSpan[MutSpan[Str]] <= s, s: Str) { ws[0][0] = s }
+pub fn put_opt(take w: Wrap? <= s, s: Str) {
+    if let Some(inner) = take w {
+        var x = inner
+        x.sp[0] = s
+    }
+}
+pub fn put_arr2(mut ws: Array[Wrap, 2] <= s, s: Str) { ws[1].sp[0] = s }
+pub fn put_pair2(mut p: Pair2 <= s, s: Str) { p.b[0] = s }
+pub fn copy_pair(mut p: Pair) { p.sp[0] = p.s }
+pub fn copy_nested(mut p: PairNested) { p.ws[0].sp[0] = p.s }
+pub fn copy_inner(mut ws: MutSpan[WrapExtra]) { ws[0].sp[0] = ws[0].extra }
+pub fn copy_arr2(mut ws: Array[Wrap, 2]) { ws[1].sp[0] = ws[0].sp[0] }
+pub fn copy_pair2(mut p: Pair2) { p.b[0] = p.a[0] }
+pub fn touch_mixed(mut p: PairMixed) { p.other[0] = "ok" }
+pub fn copy_byte(mut p: PairByte) { p.dst[0] = p.src }
+"#;
+    put(
+        tmp.path(),
+        "vero.toml",
+        "[package]\nname = \"nested_wb\"\nroot = \"src\"\nentry = \"src\"\n",
+    );
+    put(tmp.path(), "src/helper/lib.vro", dep);
+
+    // Valid controls: multi-descriptor aggregates remain readable after
+    // writeback/rebind, nested slices stay on the written column, and
+    // declared parameter writebacks through a pair helper succeed.
+    let valid_main = r#"import .helper.{
+    Wrap, WrapHolder, Pair, Pair2, PairMixed,
+    put_nested, put_arr2, put_pair2, copy_pair, touch_mixed,
+}
+
+fn check_nested_slice(i: int) {
+    var owner = Text.from("new")
+    var rows = [["a", "b"], ["c", "d"]]
+    var raw = rows[i].span_mut()
+    var wraps = [Wrap { sp: raw.slice(1..2) }]
+    var ws = wraps.span_mut()
+    put_nested(mut ws, owner.str())
+    assert(rows[0][1] == "new")
+    let saved = rows[0][0]
+    owner = Text.from("replaced")
+    assert(saved == "a")
+}
+
+fn ok_param_pair(mut arr: Array[Str, 2] <= other, other: Str) {
+    var p = Pair { sp: arr.span_mut(), s: other }
+    copy_pair(mut p)
+}
+
+fn ok_mutspan_pair(mut sp: MutSpan[Str] <= other, other: Str) {
+    var p = Pair { sp: sp.slice(0..1), s: other }
+    copy_pair(mut p)
+}
+
+fn main() {
+    check_nested_slice(0)
+
+    var owner = Text.from("new")
+    var a = ["a", "b"]
+    var b = ["c", "d"]
+    var wraps = [Wrap { sp: a.span_mut() }, Wrap { sp: b.span_mut() }]
+    put_arr2(mut wraps, owner.str())
+    let saved_a = a[0]
+    let saved_b = b[0]
+    assert(saved_a == "a")
+    assert(saved_b == "new")
+
+    var p2a = ["a", "b"]
+    var p2b = ["c", "d"]
+    var p2 = Pair2 { a: p2a.span_mut(), b: p2b.span_mut() }
+    put_pair2(mut p2, owner.str())
+    assert(p2b[0] == "new")
+
+    var ha = ["a", "b"]
+    var h = WrapHolder { rows: [Wrap { sp: ha.span_mut() }] }
+    var hws = h.rows_mut()
+    put_nested(mut hws, owner.str())
+    assert(ha[0] == "new")
+
+    var arr = ["x", "y"]
+    var other_arr = ["p", "q"]
+    var nested = [Wrap { sp: arr.span_mut() }]
+    var mixed = PairMixed { ws: nested.span_mut(), other: other_arr.span_mut() }
+    touch_mixed(mut mixed)
+    let left = arr[0]
+    let right = other_arr[0]
+    assert(left == "x")
+    assert(right == "ok")
+
+    var param_arr = ["x", "y"]
+    ok_param_pair(mut param_arr, owner.str())
+    assert(param_arr[0] == "new")
+    var param_other = ["p", "q"]
+    var sp = param_other.span_mut()
+    ok_mutspan_pair(mut sp, owner.str())
+    assert(param_other[0] == "new")
+}
+"#;
+    put(tmp.path(), "src/main.vro", valid_main);
+    success(vero(tmp.path(), "run", &["--no-cache"]));
+
+    // Cross-module checker-only rejections: every case must reject at the
+    // owner replacement line (never spuriously on the read before it).
+    let bad_mains = [
+        (
+            "writeback through MutSpan[Wrap]",
+            r#"import .helper.{Wrap, put_nested}
+fn main() {
+    var owner = Text.from("new")
+    var arr = ["a", "b"]
+    var wraps = [Wrap { sp: arr.span_mut() }]
+    var ws = wraps.span_mut()
+    put_nested(mut ws, owner.str())
+    let saved = arr[0]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}"#,
+        ),
+        (
+            "writeback through temporary take MutSpan[Wrap]",
+            r#"import .helper.{Wrap, put_nested_take}
+fn main() {
+    var owner = Text.from("new")
+    var arr = ["a", "b"]
+    var wraps = [Wrap { sp: arr.span_mut() }]
+    put_nested_take(take wraps.span_mut(), owner.str())
+    let saved = arr[0]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}"#,
+        ),
+        (
+            "writeback through MutSpan[MutSpan[Str]]",
+            r#"import .helper.put_nested_span
+fn main() {
+    var owner = Text.from("new")
+    var arr = ["a", "b"]
+    var wraps = [arr.span_mut()]
+    var ws = wraps.span_mut()
+    put_nested_span(mut ws, owner.str())
+    let saved = arr[0]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}"#,
+        ),
+        (
+            "writeback through nested slice into written column",
+            r#"import .helper.{Wrap, put_nested}
+fn visit(i: int) {
+    var owner = Text.from("new")
+    var rows = [["a", "b"], ["c", "d"]]
+    var raw = rows[i].span_mut()
+    var wraps = [Wrap { sp: raw.slice(1..2) }]
+    var ws = wraps.span_mut()
+    put_nested(mut ws, owner.str())
+    let saved = rows[0][1]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}
+fn main() { visit(0) }"#,
+        ),
+        (
+            "writeback through coarse from-self wrapper holder",
+            r#"import .helper.{Wrap, WrapHolder, put_nested}
+fn main() {
+    var owner = Text.from("new")
+    var arr = ["a", "b"]
+    var h = WrapHolder { rows: [Wrap { sp: arr.span_mut() }] }
+    var ws = h.rows_mut()
+    put_nested(mut ws, owner.str())
+    let saved = arr[0]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}"#,
+        ),
+        (
+            "writeback through Option[Wrap]",
+            r#"import .helper.{Wrap, put_opt}
+fn main() {
+    var owner = Text.from("new")
+    var arr = ["a", "b"]
+    var w: Wrap? = Some(Wrap { sp: arr.span_mut() })
+    put_opt(take w, owner.str())
+    let saved = arr[0]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}"#,
+        ),
+        (
+            "sibling field rebind through nested MutSpan[Wrap]",
+            r#"import .helper.{Wrap, PairNested, copy_nested}
+fn main() {
+    var owner = Text.from("new")
+    var arr = ["a", "b"]
+    var wraps = [Wrap { sp: arr.span_mut() }]
+    var p = PairNested { ws: wraps.span_mut(), s: owner.str() }
+    copy_nested(mut p)
+    let saved = arr[0]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}"#,
+        ),
+        (
+            "inner element sibling view rebind through MutSpan[WrapExtra]",
+            r#"import .helper.{WrapExtra, copy_inner}
+fn main() {
+    var owner = Text.from("new")
+    var arr = ["a", "b"]
+    var wraps = [WrapExtra { sp: arr.span_mut(), extra: owner.str() }]
+    var ws = wraps.span_mut()
+    copy_inner(mut ws)
+    let saved = arr[0]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}"#,
+        ),
+        (
+            "sibling element copy across Array[Wrap, 2]",
+            r#"import .helper.{Wrap, copy_arr2}
+fn main() {
+    var owner = Text.from("new")
+    var a = [owner.str(), "b"]
+    var b = ["c", "d"]
+    var wraps = [Wrap { sp: a.span_mut() }, Wrap { sp: b.span_mut() }]
+    copy_arr2(mut wraps)
+    let saved = b[0]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}"#,
+        ),
+        (
+            "sibling span copy across Pair2",
+            r#"import .helper.{Pair2, copy_pair2}
+fn main() {
+    var owner = Text.from("new")
+    var a = [owner.str(), "b"]
+    var b = ["c", "d"]
+    var p = Pair2 { a: a.span_mut(), b: b.span_mut() }
+    copy_pair2(mut p)
+    let saved = b[0]
+    owner = Text.from("replaced")
+    assert(saved == "new")
+}"#,
+        ),
+    ];
+    for (label, main_src) in bad_mains {
+        let (ok, diag) = probe_pkg(dep, main_src);
+        assert!(!ok, "{label} must reject: ok={ok} diag={diag}");
+        let diag: Value = serde_json::from_str(&diag).unwrap();
+        assert_eq!(diag["code"], "V1004", "{label}: {diag}");
+        assert_eq!(
+            diag["primary"]["line"],
+            line(main_src, "replaced"),
+            "{label} must reject at owner replacement, not earlier: {diag}"
+        );
+    }
+
+    // Undeclared, local, and self-referential rebinds into parameters must reject with V1005.
+    let bad_param_mains = [
+        (
+            "pair rebind publishes undeclared param into mut array",
+            r#"import .helper.{Pair, copy_pair}
+fn leak(mut arr: Array[Str, 2], other: Str) {
+    var p = Pair { sp: arr.span_mut(), s: other }
+    copy_pair(mut p)
+}
+fn main() { assert(true) }"#,
+            "copy_pair(mut p)",
+        ),
+        (
+            "pair rebind publishes local owner into mut array",
+            r#"import .helper.{Pair, copy_pair}
+fn leak(mut arr: Array[Str, 2]) {
+    var local = Text.from("dangling")
+    var p = Pair { sp: arr.span_mut(), s: local.str() }
+    copy_pair(mut p)
+}
+fn main() { assert(true) }"#,
+            "copy_pair(mut p)",
+        ),
+        (
+            "nested MutSpan[Wrap] writeback publishes undeclared param into mut array",
+            r#"import .helper.{Wrap, put_nested}
+fn leak(mut arr: Array[Str, 2], other: Str) {
+    var wraps = [Wrap { sp: arr.span_mut() }]
+    var ws = wraps.span_mut()
+    put_nested(mut ws, other)
+}
+fn main() { assert(true) }"#,
+            "put_nested(mut ws, other)",
+        ),
+        (
+            "pair rebind publishes self-referential slice into mut struct",
+            r#"import .helper.{PairByte, copy_byte}
+view struct SelfRef { pub buf: Array[u8, 4], pub views: Array[Span[u8], 1] }
+fn bad_self(mut s: SelfRef) {
+    var p = PairByte { dst: s.views.span_mut(), src: s.buf.span() }
+    copy_byte(mut p)
+}
+fn main() { assert(true) }"#,
+            "copy_byte(mut p)",
+        ),
+    ];
+    for (label, main_src, marker) in bad_param_mains {
+        let (ok, diag) = probe_pkg(dep, main_src);
+        assert!(!ok, "{label} must reject: ok={ok} diag={diag}");
+        let diag: Value = serde_json::from_str(&diag).unwrap();
+        assert_eq!(diag["code"], "V1005", "{label}: {diag}");
+        assert_eq!(
+            diag["primary"]["line"],
+            line(main_src, marker),
+            "{label} must reject at call site: {diag}"
+        );
+    }
+}

@@ -84,6 +84,7 @@ impl Builder<'_> {
                     argument: value.id,
                     path,
                     elem,
+                    span: value.span,
                 });
             }
         }

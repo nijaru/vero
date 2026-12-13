@@ -1141,9 +1141,6 @@ impl Builder<'_> {
     fn mutate_arguments(&mut self, args: &[CheckedArgument], target: &CallTarget) {
         for arg in args {
             let opaque = !matches!(target, CallTarget::Builtin(_));
-            if opaque {
-                self.rebind_elements(&arg.value, arg.acquisition);
-            }
             let sources = regions::call_writebacks(self.program, target, arg.parameter);
             let accesses = || {
                 regions::call_parameter(self.program, target, arg.parameter)
@@ -1200,6 +1197,12 @@ impl Builder<'_> {
                 // into the surviving referent cells.
                 let incoming = self.writeback_transfers(args, sources);
                 self.writeback(place, &arg.value, &accesses(), incoming, false);
+            }
+            // Run element rebinding after declared writebacks so nested
+            // descriptors keep their pre-call slice bounds during writeback
+            // resolution.
+            if opaque {
+                self.rebind_elements(&arg.value, arg.acquisition);
             }
         }
     }

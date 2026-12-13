@@ -14,7 +14,11 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   [Writeback tests](../tests/checker.rs) cover a helper that writes through
   a wrapped slice of `rows[i]` and then fails. A saved view of the written
   column keeps its owner alive even when the row is unknown. A view of
-  a neighboring column outside the slice does not.
+  a neighboring column outside the slice does not. Nested writable
+  descriptors (`MutSpan[Wrap]`, `MutSpan[MutSpan[Str]]`, and multi-span
+  aggregates) retain written and rebound backing without leaving sibling
+  buffers exclusively borrowed for reads, and reject undeclared, local,
+  or self-referential rebinds into parameters.
   [Scoped loop tests](../tests/each.rs) cover returning slices of read-only
   captures and advancing a shared cursor before returning a field. If an
   earlier visit could have swapped cursor fields, the result keeps both

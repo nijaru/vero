@@ -263,6 +263,7 @@ enum Event {
         argument: ExprId,
         path: Path,
         elem: Box<Type>,
+        span: Span,
     },
     MutateArg {
         /// Caller place for place arguments; `None` for temporary
