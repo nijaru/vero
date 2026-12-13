@@ -11,6 +11,10 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   wrap its result, or call it through a trait. The caller should retain the
   necessary backing storage without keeping unrelated owners alive. Check
   both the returned value and any writes completed before failure.
+  [Writeback tests](../tests/checker.rs) cover a helper that writes through
+  a wrapped slice of `rows[i]` and then fails. A saved view of the written
+  column keeps its owner alive even when the row is unknown. A view of
+  a neighboring column outside the slice does not.
   [Scoped loop tests](../tests/each.rs) cover returning slices of read-only
   captures and advancing a shared cursor before returning a field. If an
   earlier visit could have swapped cursor fields, the result keeps both

@@ -167,6 +167,22 @@ fn project_match(component: &[Part], path: &[Part]) -> Option<(usize, usize)> {
     let (mut ci, mut pi) = (0, 0);
     while ci < component.len() && pi < path.len() {
         match (component[ci], path[pi]) {
+            (
+                Part::SpanWindow {
+                    start: a, len: al, ..
+                },
+                Part::SpanWindow {
+                    start: b, len: bl, ..
+                },
+            ) if matches!(component.get(ci + 1), Some(Part::Index(None)))
+                && matches!(path.get(pi + 1), Some(Part::Index(None))) =>
+            {
+                if window_disjoint(a, al, b, bl) {
+                    return None;
+                }
+                ci += 2;
+                pi += 2;
+            }
             (Part::SpanWindow { start, len, .. }, Part::Index(idx))
                 if matches!(component.get(ci + 1), Some(Part::Index(None))) =>
             {
@@ -378,7 +394,12 @@ fn map_carriers<T>(
             .enumerate()
             .flat_map(|(i, ty)| nested(ty, vec![Part::Field(i)]))
             .collect(),
-        Type::Array { elem, .. } => nested(elem, vec![Part::Index(None)]).collect(),
+        Type::Array { elem, len } => {
+            // Match the stored component of a singleton array exactly. It
+            // cannot provide a sibling descriptor to its own writeback.
+            let index = (len.as_const_integer() == Some(1)).then_some(0);
+            nested(elem, vec![Part::Index(index)]).collect()
+        }
         Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _) => vec![(vec![], leaf(ty))],
         ty if ty.may_carry_view(program, generics) => vec![(vec![], leaf(ty))],
         _ => vec![],

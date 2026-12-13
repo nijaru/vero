@@ -2816,6 +2816,10 @@ pub view struct PairSpan { pub dst: MutSpan[Str], pub src: Span[Str] }
 
 pub fn put_span(mut sp: MutSpan[Str] <= s, s: Str) { sp[0] = s }
 pub fn put_wrap(mut w: Wrap <= s, s: Str) { w.sp[0] = s }
+pub fn put_then_fail(mut ws: Array[Wrap, 1] <= s, s: Str) -> ! int {
+    put_wrap(mut ws[0], s)
+    fail 7
+}
 pub fn put_outer(mut o: Outer <= s, s: Str) { o.inner.sp[0] = s }
 pub fn copy_pair(mut pair: Pair) { pair.sp[0] = pair.s }
 pub fn copy_pair_take(take pair: Pair) { pair.sp[0] = pair.s }
@@ -2851,6 +2855,41 @@ fn main() {
 "#;
     put(tmp.path(), "src/main.vro", valid_main);
     success(vero(tmp.path(), "run", &["--no-cache"]));
+
+    // The slice bounds constrain the column, never the dynamic row index.
+    // The write survives both helper extraction and a caught failure.
+    let nested = r#"import .helper.{Wrap, put_then_fail}
+fn visit(i: int) {
+    var owner = Text.from("new")
+    var rows = [["a", "b"], ["c", "d"]]
+    var raw = rows[i].span_mut()
+    var wrappers = [Wrap { sp: raw.slice(1..2) }]
+    put_then_fail(mut wrappers, owner.str()) catch _ => ()
+    assert(rows[0][1] == "new")
+    let saved = rows[0][0]
+    owner = Text.from("replaced")
+    assert(saved == "a")
+}
+fn main() { visit(0) }
+"#;
+    put(tmp.path(), "src/main.vro", nested);
+    success(vero(tmp.path(), "run", &["--no-cache"]));
+    let bad = nested.replace("let saved = rows[0][0]", "let saved = rows[0][1]");
+    let direct = bad
+        .replace("{Wrap, put_then_fail}", "put_span")
+        .replace("[Wrap { sp: raw.slice(1..2) }]", "raw.slice(1..2)")
+        .replace(
+            "put_then_fail(mut wrappers, owner.str()) catch _ => ()",
+            "put_span(mut wrappers, owner.str())",
+        );
+    for source in [&direct, &bad] {
+        let (ok, diag) = probe_pkg(dep, source);
+        assert!(!ok, "saved view must retain the written owner: {source}");
+        let diag: Value = serde_json::from_str(&diag).unwrap();
+        assert_eq!(diag["code"], "V1004");
+        assert_eq!(diag["primary"]["line"], line(source, "replaced"));
+        assert_eq!(diag["related"][0]["line"], line(source, "owner.str()"));
+    }
 
     // Cross-module checker-only rejections for indirect stores into aggregates,
     // sliced writebacks, wrapped descriptors, and sibling-field rebinds.
