@@ -59,6 +59,16 @@ impl Body<'_, '_> {
         let hint = written_type.as_ref().or(contextual.as_ref());
         let read = ParamIntent::Read;
         let (ty, op, values) = match (declaration, name, args) {
+            (Declaration::Index, "from", [source]) => {
+                let Some(output @ Type::Index(_)) = hint else {
+                    return Err(invalid(span, "Index.from needs an Index bound"));
+                };
+                return Ok(intrinsic(
+                    output.clone(),
+                    BuiltinOp::IndexFrom,
+                    vec![self.argument(source, 0, read, Some(&Type::Int))?],
+                ));
+            }
             (Declaration::Index, "try_from", [source]) => {
                 let output = written_type
                     .or(match contextual {

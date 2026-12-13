@@ -832,7 +832,7 @@ impl Builder<'_> {
                         self.current = Some(enter);
                         self.bind(pattern, Slot::Expr(range.id), vec![]);
                     }
-                    CheckedLoopHead::ComptimeFor(pattern, bound) => {
+                    CheckedLoopHead::ComptimeFor(pattern, range) => {
                         self.jump(entry);
                         self.current = Some(entry);
                         self.jump(iterate);
@@ -840,8 +840,8 @@ impl Builder<'_> {
                         self.fork(enter, end);
                         self.current = Some(enter);
                         // The immutable int binding is freshly initialized in
-                        // each visit with the induction value in 0..bound.
-                        let source = Slot::Expr(bound.id);
+                        // each visit with the induction value in the checked range.
+                        let source = Slot::Expr(range.id);
                         self.set(source, vec![]);
                         self.bind(pattern, source, vec![]);
                     }

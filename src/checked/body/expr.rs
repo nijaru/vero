@@ -534,7 +534,7 @@ impl Body<'_, '_> {
                     breaks: false,
                     result,
                     induction: None,
-                    induction_bound: None,
+                    index_bounds: BTreeMap::new(),
                 });
                 self.scopes.push(BTreeMap::new());
                 let head = match head.as_ref() {
@@ -560,8 +560,7 @@ impl Body<'_, '_> {
                         if !self.irrefutable(&pattern) {
                             return Err(invalid(pattern.span, "for pattern must be irrefutable"));
                         }
-                        let bound = self.range_index_bound(&pattern, &range);
-                        self.loops.last_mut().unwrap().induction_bound = bound;
+                        self.record_range_bound(&pattern, &range);
                         CheckedLoopHead::For(pattern, range)
                     }
                 };

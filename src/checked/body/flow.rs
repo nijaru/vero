@@ -64,6 +64,9 @@ impl Body<'_, '_> {
                     if value.ty == Type::Never {
                         block.ty = Type::Never;
                     }
+                    if !*mutable {
+                        self.record_index_binding(&pattern, &value);
+                    }
                     CheckedStmt::Bind {
                         pattern,
                         value,

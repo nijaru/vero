@@ -52,18 +52,31 @@ impl Specializer<'_> {
         &mut self,
         id: LoopId,
         pattern: &CheckedPattern,
-        bound: &CheckedExpr,
+        range: &CheckedExpr,
         body: &CheckedBlock,
         cleanup: &[CleanupStep],
         subst: &[Type],
     ) -> Result<CheckedExprKind> {
-        let Constant::Integer(end) =
-            self.src
-                .eval_scalar_with_locals(bound, subst, &self.induction_values)?
+        let CheckedExprKind::Range {
+            start: Some(start),
+            end: Some(bound),
+            inclusive: false,
+        } = &range.kind
         else {
-            unreachable!("checked comptime for bound has type int")
+            unreachable!("checked comptime range")
         };
-        let count = usize::try_from(end.max(0)).ok().filter(|count| *count <= self.expansion_left)
+        let endpoint = |expr: &CheckedExpr| -> Result<i128> {
+            let Constant::Integer(n) =
+                self.src
+                    .eval_scalar_with_locals(expr, subst, &self.induction_values)?
+            else {
+                unreachable!("checked comptime for bound has type int")
+            };
+            Ok(n)
+        };
+        let start = endpoint(start)?;
+        let end = endpoint(bound)?;
+        let count = usize::try_from((end - start).max(0)).ok().filter(|count| *count <= self.expansion_left)
             .ok_or_else(|| Diagnostic::new(
                 "V0610",
                 DiagClass::ImplementationLimit,
@@ -77,7 +90,7 @@ impl Specializer<'_> {
         };
         let mut iterations = Vec::with_capacity(count);
         for i in 0..count {
-            let value = Constant::Integer(i as i128);
+            let value = Constant::Integer(start + i as i128);
             if let Some(local) = binding {
                 self.induction_values.insert(local, value.clone());
             }

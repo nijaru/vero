@@ -22,6 +22,93 @@ fn success(out: Output) -> Vec<u8> {
 }
 
 #[test]
+fn next_line_retains_backing_not_the_cursor_across_modules() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src/scan")).unwrap();
+    fs::write(
+        root.join("vero.toml"),
+        r#"[package]
+name = "scan"
+root = "src"
+entry = "src"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/scan/lib.vro"),
+        r#"pub fn line(mut rest: Str) -> Str? from value rest {
+    rest.next_line()
+}
+pub fn raw(mut rest: Span[u8]) -> Span[u8]? from value rest {
+    rest.next_line()
+}
+"#,
+    )
+    .unwrap();
+    let main = root.join("src/main.vro");
+    let source = r#"import .scan.{line, raw}
+import std.text.Text
+fn compare(input: Str) {
+    var rest = input
+    var data = input.bytes()
+    for expected in input.lines() {
+        let Some(actual) = rest.next_line() else { assert(false); return }
+        assert(actual == expected)
+    }
+    for expected in input.bytes().lines() {
+        let Some(actual) = data.next_line() else { assert(false); return }
+        assert(actual.len() == expected.len())
+        for i in 0..expected.len() { assert(actual[i] == expected[i]) }
+    }
+    let None = rest.next_line() else { assert(false); return }
+    let None = data.next_line() else { assert(false); return }
+}
+
+fn main() {
+    compare("")
+    compare("\n")
+    compare("\r\n\n")
+    compare("a\rb\rc")
+    compare("a\r\r\nb\n")
+    compare("é\nlast\r")
+    var owner = Text.from("one\ntwo\r\nthree\r")
+    var rest = owner.str()
+    let first = line(mut rest) ?? ""
+    let second = rest.next_line() ?? ""
+    assert(second == "two" and rest == "three\r")
+    assert(first == "one")
+    var bytes: Array[u8, 4] = [255, 13, 10, 1]
+    var data = bytes.span()
+    let a = raw(mut data) ?? "".bytes()
+    let b = data.next_line() ?? "".bytes()
+    assert(b[0] == 1 and data.is_empty())
+    assert(a.len() == 1 and a[0] == 255)
+}
+"#;
+    fs::write(&main, source).unwrap();
+    success(vero(root, &["run"]));
+
+    // Only the first line returned through the module boundary is still live.
+    for (use_site, mutation) in [
+        ("assert(first", r#"owner = Text.from("")"#),
+        ("assert(a.len", "bytes[0] = 0"),
+    ] {
+        fs::write(
+            &main,
+            source.replace(use_site, &format!("{mutation}\n    {use_site}")),
+        )
+        .unwrap();
+        let out = vero(root, &["check"]);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && error.contains("V1004") && error.contains(mutation),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn log_aggregator_and_storage_specimens() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();

@@ -48,6 +48,59 @@ fn simd_reject(source: &str, expected: &str) {
 }
 
 #[test]
+fn fixed_array_subranges_prove_only_immutable_in_bounds_indexes() {
+    let source = r#"
+fn bump(mut x: int) { x += 1 }
+fn update[const H: int](mut p: Array[int, H]) {
+    for r in 1..H {
+        bump(mut p[r])
+        let prev = r - 1
+        let x = p[r - 1]
+        p[prev] += x
+    }
+}
+fn main() {
+    var p = [1, 2, 3]
+    update(mut p)
+    assert(p[0] == 2 and p[1] == 6 and p[2] == 4)
+}
+"#;
+    for prefix in ["for", "comptime for"] {
+        let program = source.replace("for r", &format!("{prefix} r"));
+        simd_run(&program);
+        assert!(!simd_mlir(&program).contains("llvm.icmp \"ult\""));
+    }
+
+    let span = r#"
+fn sum(p: Span[int]) -> int {
+    var n = 0
+    for r in 1..3 { n += p[r - 1] }
+    n
+}
+fn main() { let p = [1]; assert(sum(p.slice(0..1)) == 1) }
+"#;
+    super::expect_failure(super::invoke("run", span, &[]), "index out of bounds");
+
+    for (range, body) in [
+        ("start..3", "bump(mut p[r - 1])"),
+        ("0..3", "let prev = r - 1; bump(mut p[prev])"),
+        ("1..3", "let prev = r - 1; bump(mut p[prev - 1])"),
+        ("1..3", "var prev = r - 1; prev = 3; bump(mut p[prev])"),
+        ("1..3", "let r = 3; bump(mut p[r])"),
+        ("1..3", "bump(mut p[r - -1])"),
+        ("1..=3", "bump(mut p[r])"),
+        ("1..4", "bump(mut p[r])"),
+        ("-1..3", "bump(mut p[r])"),
+    ] {
+        let bad = format!(
+            "fn bump(mut x: int) {{ x += 1 }}\nfn main() {{ let start = 0; var p = [1, 2, 3]; for r in {range} {{ {body} }} }}"
+        );
+        assert!(simd_mlir(&bad).contains("llvm.icmp \"ult\""), "{bad}");
+        super::expect_failure(super::invoke("run", &bad, &[]), "index out of bounds");
+    }
+}
+
+#[test]
 fn index_checks_bounds_and_widens_in_integer_expressions() {
     simd_run(
         r#"
@@ -74,6 +127,44 @@ fn main() {
     assert(map.contains(copy))
 }
 "#,
+    );
+}
+
+#[test]
+fn simd_context_supplies_lane_bounds_and_shift_types() {
+    simd_run(
+        r#"
+import std.simd.Simd
+
+fn carry[const N: int](hi: Simd[u64, N], lo: Simd[u64, N], i: int) -> u64 {
+    let shifted = hi.wrapping_shl(Simd.splat(1)) | (lo >> Simd.splat(63))
+    shifted.extract(Index.from(i))
+}
+
+fn main() {
+    let last = Index[3].from(2)
+    let hi = Simd[u64, 3].splat(0).replace(last, 0x8000_0000_0000_0001)
+    assert(carry(hi, hi, 2) == 3)
+    assert(carry(hi, hi, 0) == 0)
+    let x = Simd[i8, 3].splat(-128)
+    assert(x.wrapping_shr(Simd.splat(-1)).extract(last) == -1)
+    assert(x.wrapping_shl(Simd.splat(8)).extract(last) == -128)
+}
+"#,
+    );
+    for (bound, value) in [(3, -1), (3, 3), (0, 0), (-1, 0)] {
+        let trap = simd_cli(
+            "run",
+            &format!("fn main() {{ let _ = Index[{bound}].from({value}) }}"),
+        );
+        assert!(!trap.status.success());
+        let stderr = String::from_utf8_lossy(&trap.stderr);
+        assert!(stderr.contains("Index out of bounds"), "{stderr}");
+    }
+    simd_reject("fn bad() { let _ = Index.from(0) }", "needs an Index bound");
+    simd_reject(
+        "import std.simd.Simd\nfn bad(v: Simd[u64, 3]) { let _ = v >> 1 }",
+        "expected Simd[u64, 3], found int",
     );
 }
 
@@ -350,11 +441,11 @@ fn main() {
     // Checked left shift traps both on shift-count bounds and left-shift overflow.
     for (body, expected) in [
         (
-            "let _ = Simd[i8, 3].splat(1) << Simd[i8, 3].splat(8)",
+            "let _ = Simd[i8, 3].splat(1) << Simd.splat(8)",
             "shift count out of bounds",
         ),
         (
-            "let _ = Simd[i8, 3].splat(64) << Simd[i8, 3].splat(1)",
+            "let _ = Simd[i8, 3].splat(64) << Simd.splat(1)",
             "left shift overflow",
         ),
         (

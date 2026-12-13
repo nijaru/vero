@@ -7,6 +7,42 @@ impl Checker<'_> {
 
         let elem = Type::Param(0);
         let list = Type::List(Box::new(elem.clone()));
+        let allocation_error = Type::Enum(self.checked.builtins.allocation_error_enum, vec![]);
+        for (name, fallible, op) in [
+            ("with_capacity", "try_with_capacity", WithCapacity),
+            ("filled", "try_filled", Filled),
+            ("reserve", "try_reserve", Reserve),
+            ("resize", "try_resize", Resize),
+        ] {
+            let mut inputs = Vec::new();
+            let mutates = matches!(op, Reserve | Resize);
+            if mutates {
+                inputs.push(("self", Mut, list.clone()));
+            }
+            inputs.push((
+                if op == Reserve { "additional" } else { "n" },
+                Read,
+                Type::Int,
+            ));
+            if matches!(op, Filled | Resize) {
+                inputs.push(("value", Read, elem.clone()));
+            }
+            for (method, error) in [(name, None), (fallible, Some(allocation_error.clone()))] {
+                self.register_container_intrinsic(
+                    method,
+                    list.clone(),
+                    Some("T"),
+                    inputs.clone(),
+                    if mutates { Type::Void } else { list.clone() },
+                    error,
+                    vec![],
+                    BuiltinOp::List(op),
+                );
+                if matches!(op, Filled | Resize) {
+                    self.require_copy_element();
+                }
+            }
+        }
         for (name, op, inputs, ret, error) in [
             ("new", New, vec![], list.clone(), None),
             (
@@ -63,10 +99,7 @@ impl Checker<'_> {
                 TryAppend,
                 vec![("self", Mut, list.clone()), ("other", Mut, list.clone())],
                 Type::Void,
-                Some(Type::Enum(
-                    self.checked.builtins.allocation_error_enum,
-                    vec![],
-                )),
+                Some(allocation_error),
             ),
             (
                 "append",
@@ -87,13 +120,24 @@ impl Checker<'_> {
                 BuiltinOp::List(op),
             );
             if op == From {
-                self.checked.functions.last_mut().unwrap().generics.params[0]
-                    .bounds
-                    .push(TraitRef {
-                        trait_id: self.checked.builtins.copy_trait,
-                        args: vec![],
-                    });
+                self.require_copy_element();
             }
         }
+    }
+
+    fn require_copy_element(&mut self) {
+        // This is a requirement of the operation, not of List itself. Keep
+        // resize visible on non-Copy lists so the call reports the missing bound.
+        let copy = TraitRef {
+            trait_id: self.checked.builtins.copy_trait,
+            args: vec![],
+        };
+        self.checked
+            .functions
+            .last_mut()
+            .unwrap()
+            .generics
+            .predicates
+            .push((Type::Param(0), vec![copy]));
     }
 }

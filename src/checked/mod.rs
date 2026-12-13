@@ -853,7 +853,7 @@ pub enum CheckedLoopHead {
     Loop,
     While(CheckedCondition),
     For(CheckedPattern, CheckedExpr),
-    /// A half-open range whose start is zero and whose end is a checked constant expression.
+    /// A half-open range with two checked compile-time endpoints.
     ComptimeFor(CheckedPattern, CheckedExpr),
     /// Present only in a native program. Each iteration already has its induction binding.
     Expanded(Vec<CheckedBlock>),
@@ -1279,6 +1279,7 @@ pub enum BuiltinOp {
     Gpu(gpu::GpuOp),
     /// A checked launch interface and its inferred or explicit generic arguments.
     GpuSubmit(FnId, Vec<Type>),
+    IndexFrom,
     IndexTryFrom,
     IndexWiden,
     Simd(SimdOp),
@@ -1449,6 +1450,10 @@ pub enum ArenaOp {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ListOp {
     New,
+    WithCapacity,
+    Filled,
+    Reserve,
+    Resize,
     From,
     Push,
     TryPush,

@@ -547,6 +547,23 @@ impl Checker<'_> {
     }
 
     fn register_split(&mut self, item: Type, separator: Type) {
+        let mut line = io_function(
+            "next_line",
+            params(&[("self", Mut, item.clone())]),
+            Type::Option(Box::new(item.clone())),
+            None,
+        );
+        line.inherent_on = Some(item.clone());
+        line.from_sources
+            .push(DependencySource::inherited(0, vec![]));
+        let source = if item == Type::Str {
+            include_str!("../../../stdlib/str_next_line.vro")
+        } else {
+            include_str!("../../../stdlib/bytes_next_line.vro")
+        };
+        self.check_io_body(&mut line, source);
+        self.push_io_function(line);
+
         let cursor = Type::Tuple(vec![item.clone(), separator.clone(), Type::U8]);
         let view = self.text_opaque(&cursor, &item, true);
         for (name, op) in [

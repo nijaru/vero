@@ -3,6 +3,11 @@ use crate::checked::{CheckedArgument, CheckedExpr, ListOp};
 
 const PTR: &str = "!llvm.ptr";
 
+enum ListInit {
+    Copy(Value),
+    Fill(Value),
+}
+
 impl<'p> Function<'_, 'p> {
     pub(super) fn list_operation(
         &mut self,
@@ -15,8 +20,25 @@ impl<'p> Function<'_, 'p> {
         if op == New {
             return Some(self.zero(layout::LIST));
         }
-        if op == From {
-            return self.list_from(&args[0].value, span);
+        if matches!(op, From | WithCapacity | Filled) {
+            let list_ty = match ty {
+                Type::Result { ok, .. } => ok.as_ref(),
+                _ => ty,
+            };
+            let elem = list_ty.element().unwrap();
+            if op == From {
+                let view = self.sequence(&args[0].value)?;
+                let (base, len) = self.view_parts(&view);
+                return self.new_list(&len, elem, ty, span, Some(ListInit::Copy(base)));
+            }
+            let n = self.expr(&args[0].value)?;
+            let init = if op == Filled {
+                Some(ListInit::Fill(self.expr(&args[1].value)?))
+            } else {
+                None
+            };
+            self.check_list_size(&n, span);
+            return self.new_list(&n, elem, ty, span, init);
         }
         let receiver = self.address(&args[0].value)?;
         let elem = args[0].value.ty.element().unwrap();
@@ -26,6 +48,36 @@ impl<'p> Function<'_, 'p> {
         let len_ptr = self.gep(&receiver, layout::LIST, "0, 1", "");
         let zero = self.int("i64", 0);
         let one = self.int("i64", 1);
+        if matches!(op, Reserve | Resize) {
+            let n = self.expr(&args[1].value)?;
+            let fill = if op == Resize {
+                Some(self.expr(&args[2].value)?)
+            } else {
+                None
+            };
+            self.check_list_size(&n, span);
+            // Both operands are nonnegative signed integers; the sum fits u64.
+            let required = if op == Reserve {
+                self.op("add", &len, &n)
+            } else {
+                n
+            };
+            let (target, accepted) = self.prepare_list(&receiver, &list, &required, elem)?;
+            return self.on_allocation(&accepted, ty, span, "List allocation refused", |this| {
+                if let Some(value) = fill {
+                    // Copy elements have no destructor. Shrinking only changes len.
+                    let grows = this.icmp("ugt", &required, &len);
+                    let delta = this.op("sub", &required, &len);
+                    let count = this.select(&grows, &delta, &zero);
+                    this.counted(&count, |this, i| {
+                        let offset = this.op("add", &len, &i);
+                        let slot = this.element_ptr(&target, &elem_ir, &offset);
+                        this.store(&slot, &value);
+                    });
+                    this.store(&len_ptr, &required);
+                }
+            });
+        }
         if op == Pop {
             let nonempty = self.icmp("ne", &len, &zero);
             return self.choose(
@@ -82,19 +134,7 @@ impl<'p> Function<'_, 'p> {
             let (from, count) = self.view_parts(&source);
             // Both lengths are at most int.max, so the sum fits unsigned i64.
             let required = self.op("add", &len, &count);
-            let capacity = self.extract(&list, 2, "i64");
-            let need_growth = self.icmp("ugt", &required, &capacity);
-            let target = self.choose(
-                &need_growth,
-                PTR,
-                |this| Some(this.grow_list(&receiver, &list, &required, elem)),
-                |_| Some(base.clone()),
-            )?;
-            // Two empty lists may both have null data without a refusal.
-            let null = self.zero(PTR);
-            let allocated = self.icmp("ne", &target, &null);
-            let reused = self.invert(&need_growth);
-            let accepted = self.op("or", &reused, &allocated);
+            let (target, accepted) = self.prepare_list(&receiver, &list, &required, elem)?;
             return self.on_allocation(&accepted, ty, span, "List allocation refused", |this| {
                 this.counted(&count, |this, index| {
                     let source = this.element_ptr(&from, &elem_ir, &index);
@@ -141,39 +181,105 @@ impl<'p> Function<'_, 'p> {
         )
     }
 
-    fn list_from(&mut self, source: &'p CheckedExpr, span: Span) -> Option<Value> {
-        let view = self.sequence(source)?;
-        let (base, len) = self.view_parts(&view);
-        let elem = source.ty.element().unwrap();
-        let storage = layout::of(self.module.program, elem);
+    fn check_list_size(&mut self, n: &Value, span: Span) {
         let zero = self.int("i64", 0);
-        let nonempty = self.icmp("ne", &len, &zero);
-        self.module.alloc_zeroed = true;
-        self.choose(
-            &nonempty,
-            layout::LIST,
-            |this| {
-                let max = this.int("i64", i64::MAX as u64 / storage.size.max(1));
-                let fits = this.icmp("ule", &len, &max);
-                this.require(&fits, span, "List allocation refused");
-                let (size, align) = this.list_bytes(&len, elem);
-                let data = this.call("__vero_alloc_zeroed", &[size, align], PTR);
-                let null = this.zero(PTR);
-                let allocated = this.icmp("ne", &data, &null);
-                this.require(&allocated, span, "List allocation refused");
-                this.counted(&len, |this, index| {
-                    let src = this.element_ptr(&base, &storage.ir, &index);
-                    let dest = this.element_ptr(&data, &storage.ir, &index);
-                    let item = this.load(&src, &storage.ir);
-                    this.store(&dest, &item);
+        let valid = self.icmp("sge", n, &zero);
+        self.require(&valid, span, "negative List size");
+    }
+
+    fn new_list(
+        &mut self,
+        n: &Value,
+        elem: &Type,
+        ty: &Type,
+        span: Span,
+        init: Option<ListInit>,
+    ) -> Option<Value> {
+        let data = self.allocate_list_data(n, elem);
+        let zero = self.int("i64", 0);
+        let empty = self.icmp("eq", n, &zero);
+        let null = self.zero(PTR);
+        let allocated = self.icmp("ne", &data, &null);
+        let accepted = self.op("or", &empty, &allocated);
+        let build = |this: &mut Self| {
+            let mut list = this.zero(layout::LIST);
+            list = this.insert(&list, 0, &data);
+            if let Some(init) = init {
+                let ir = this.ty(elem);
+                this.counted(n, |this, i| {
+                    let value = match &init {
+                        ListInit::Copy(base) => {
+                            let src = this.element_ptr(base, &ir, &i);
+                            this.load(&src, &ir)
+                        }
+                        ListInit::Fill(value) => value.clone(),
+                    };
+                    let dest = this.element_ptr(&data, &ir, &i);
+                    this.store(&dest, &value);
                 });
-                let list = this.zero(layout::LIST);
-                let list = this.insert(&list, 0, &data);
-                let list = this.insert(&list, 1, &len);
-                Some(this.insert(&list, 2, &len))
+                list = this.insert(&list, 1, n);
+            }
+            this.insert(&list, 2, n)
+        };
+        let Type::Result { err, .. } = ty else {
+            self.require(&accepted, span, "List allocation refused");
+            return Some(build(self));
+        };
+        self.choose(
+            &accepted,
+            &self.ty(ty),
+            |this| {
+                let list = build(this);
+                Some(this.sum(ty, VariantId::Ok, &[(0, list)]))
             },
-            |this| Some(this.zero(layout::LIST)),
+            |this| {
+                let refused = layout::variants(this.module.program, err)[0];
+                let error = this.sum(err, refused, &[]);
+                Some(this.sum(ty, VariantId::Err, &[(0, error)]))
+            },
         )
+    }
+
+    fn prepare_list(
+        &mut self,
+        receiver: &Value,
+        list: &Value,
+        required: &Value,
+        elem: &Type,
+    ) -> Option<(Value, Value)> {
+        let capacity = self.extract(list, 2, "i64");
+        let grows = self.icmp("ugt", required, &capacity);
+        let data = self.choose(
+            &grows,
+            PTR,
+            |this| Some(this.grow_list(receiver, list, required, elem)),
+            |this| Some(this.extract(list, 0, PTR)),
+        )?;
+        // Reusing an empty allocation is success even though its base is null.
+        let null = self.zero(PTR);
+        let allocated = self.icmp("ne", &data, &null);
+        let reused = self.invert(&grows);
+        Some((data, self.op("or", &reused, &allocated)))
+    }
+
+    fn allocate_list_data(&mut self, cap: &Value, elem: &Type) -> Value {
+        self.module.alloc_zeroed = true;
+        let stride = layout::of(self.module.program, elem).size.max(1);
+        let max = self.int("i64", i64::MAX as u64 / stride);
+        let fits = self.icmp("ule", cap, &max);
+        let zero = self.int("i64", 0);
+        let nonempty = self.icmp("ne", cap, &zero);
+        let allocate = self.op("and", &fits, &nonempty);
+        self.choose(
+            &allocate,
+            PTR,
+            |this| {
+                let (size, align) = this.list_bytes(cap, elem);
+                Some(this.call("__vero_alloc_zeroed", &[size, align], PTR))
+            },
+            |this| Some(this.zero(PTR)),
+        )
+        .unwrap()
     }
 
     pub(super) fn list_view(&mut self, expr: &'p CheckedExpr) -> Option<Value> {
@@ -184,7 +290,6 @@ impl<'p> Function<'_, 'p> {
     }
 
     fn grow_list(&mut self, receiver: &Value, old: &Value, required: &Value, elem: &Type) -> Value {
-        self.module.alloc_zeroed = true;
         let layout = layout::of(self.module.program, elem);
         let old_cap = self.extract(old, 2, "i64");
         let (base, len) = self.view_parts(old);
@@ -195,42 +300,32 @@ impl<'p> Function<'_, 'p> {
         let doubled = self.op("add", &old_cap, &old_cap);
         let preferred = self.select(&empty, &initial, &doubled);
         let max = self.int("i64", i64::MAX as u64 / layout.size.max(1));
-        let fits = self.icmp("ule", required, &max);
         let oversized = self.icmp("ugt", &preferred, &max);
         let too_small = self.icmp("ult", &preferred, required);
         let use_required = self.op("or", &oversized, &too_small);
         let cap = self.select(&use_required, required, &preferred);
+        let data = self.allocate_list_data(&cap, elem);
         let null = self.zero(PTR);
+        let allocated = self.icmp("ne", &data, &null);
         self.choose(
-            &fits,
+            &allocated,
             PTR,
             |this| {
-                let (size, align) = this.list_bytes(&cap, elem);
-                let data = this.call("__vero_alloc_zeroed", &[size, align], PTR);
-                let allocated = this.icmp("ne", &data, &null);
-                this.choose(
-                    &allocated,
-                    PTR,
-                    |this| {
-                        // Move the initialized prefix; neither the old buffer nor its
-                        // stale bytes retain element ownership after this transfer.
-                        this.counted(&len, |this, index| {
-                            let from = this.element_ptr(&base, &layout.ir, &index);
-                            let to = this.element_ptr(&data, &layout.ir, &index);
-                            let value = this.load(&from, &layout.ir);
-                            this.store(&to, &value);
-                        });
-                        this.free_list(old, elem);
-                        let data_ptr = this.gep(receiver, layout::LIST, "0, 0", "");
-                        let cap_ptr = this.gep(receiver, layout::LIST, "0, 2", "");
-                        this.store(&data_ptr, &data);
-                        this.store(&cap_ptr, &cap);
-                        Some(data)
-                    },
-                    |_| Some(null.clone()),
-                )
+                // Move only the initialized prefix. Refusal leaves the owner intact.
+                this.counted(&len, |this, index| {
+                    let from = this.element_ptr(&base, &layout.ir, &index);
+                    let to = this.element_ptr(&data, &layout.ir, &index);
+                    let value = this.load(&from, &layout.ir);
+                    this.store(&to, &value);
+                });
+                this.free_list(old, elem);
+                let data_ptr = this.gep(receiver, layout::LIST, "0, 0", "");
+                let cap_ptr = this.gep(receiver, layout::LIST, "0, 2", "");
+                this.store(&data_ptr, &data);
+                this.store(&cap_ptr, &cap);
+                Some(data)
             },
-            |_| Some(null.clone()),
+            |_| Some(null),
         )
         .unwrap()
     }

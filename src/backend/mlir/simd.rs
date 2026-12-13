@@ -1,6 +1,5 @@
 use super::{
     BinaryOp, CallTarget, CheckedExpr, CheckedPlace, Expr, Function, Projection, Span, Type, Value,
-    VariantId,
 };
 use crate::checked::{BuiltinOp, CheckedArgument, Constant, IntegerOp, SimdOp};
 
@@ -68,28 +67,28 @@ fn read_only(expr: &CheckedExpr) -> bool {
 }
 
 impl<'p> Function<'_, 'p> {
-    pub(super) fn index_try_from(
+    pub(super) fn index_from(
         &mut self,
         args: &'p [CheckedArgument],
         ty: &Type,
         span: Span,
     ) -> Option<Value> {
-        let Type::Result { ok, .. } = ty else {
-            unreachable!("checked Index result")
+        let (output, fallible) = match ty {
+            Type::Result { ok, .. } => (ok.as_ref(), true),
+            _ => (ty, false),
         };
-        let Type::Index(n) = ok.as_ref() else {
+        let Type::Index(n) = output else {
             unreachable!("checked Index")
         };
         let bound = n.as_const_integer().expect("specialized Index bound");
         let value = self.expr(&args[0].value)?;
-        if bound <= 0 {
-            let error = self.sum(&Type::NumericError, VariantId::None, &[]);
-            return Some(self.sum(ty, VariantId::Err, &[(0, error)]));
-        }
-        let bound = self.int("i64", bound);
+        // Nonpositive bounds admit no values.
+        let bound = self.int("i64", bound.max(0));
         // Unsigned comparison also rejects negative i64 inputs.
         let valid = self.icmp("ult", &value, &bound);
-        self.checked_builtin(&valid, true, ty, span, "Index out of bounds", |_, _| value)
+        self.checked_builtin(&valid, fallible, ty, span, "Index out of bounds", |_, _| {
+            value
+        })
     }
 
     pub(super) fn simd_map(

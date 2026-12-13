@@ -1,0 +1,13 @@
+# Body of Str.next_line, registered in checked/check/text.rs.
+fn body() {
+    if self.is_empty() {
+        return None
+    }
+    let Some((head, tail)) = self.split_once("\n") else {
+        let last = self
+        self = ""
+        return Some(last)
+    }
+    self = tail
+    Some(head.strip_suffix("\r") ?? head)
+}

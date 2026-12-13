@@ -24,8 +24,10 @@ Saturation clamps to the type's endpoints. Neither policy defines
 division by zero. The [integer methods](../stdlib.md#integer-methods) specify
 wrapping shift counts and population counts.
 
-`Index[N].try_from(i: int) -> Index[N] ! NumericError` succeeds exactly
-when `0 <= i < N`. A nonpositive bound admits no values.
+Both `Index[N].from(i: int)` and `Index[N].try_from(i: int)` require
+`0 <= i < N` for success. A nonpositive bound admits no values.
+On failure, `from` traps and `try_from` returns a `NumericError`.
+The expected type can supply the bound, as in `v.extract(Index.from(i))`.
 An `Index[N]` widens losslessly to `int` where an integer expression
 uses an `int` operand, as in `by * side + r` with `r: Index[N]`.
 Two `Index` operands in ordinary integer arithmetic compute an `int`
@@ -81,6 +83,10 @@ padding. All bytes are initialized, so vectors satisfy `Transfer`
 and `Zeroable`.
 
 Arithmetic applies the scalar rules independently to each lane.
+Shift counts have the same vector type as the left operand or method
+receiver. This expected type supplies the lane type and width for `Simd.splat`
+in `v >> Simd.splat(1)` and `v.wrapping_shl(Simd.splat(1))`.
+A scalar count is not implicitly broadcast.
 Checked arithmetic traps if any lane violates its scalar precondition.
 Floats use strict IEEE semantics, with the same explicit relaxation
 policy as scalars. Portable kernels use total operations such as

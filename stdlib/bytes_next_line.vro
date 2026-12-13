@@ -1,0 +1,16 @@
+# Body of Span[u8].next_line, registered in checked/check/text.rs.
+fn body() {
+    if self.is_empty() {
+        return None
+    }
+    let Some((head, tail)) = self.split_once(b'\n') else {
+        let last = self
+        self = last.slice(last.len()..)
+        return Some(last)
+    }
+    self = tail
+    if not head.is_empty() and head[head.len() - 1] == b'\r' {
+        return Some(head.slice(0..head.len() - 1))
+    }
+    Some(head)
+}

@@ -35,7 +35,7 @@ impl<'p> Function<'_, 'p> {
         match operation {
             Compute(op) => return self.compute_operation(*op, args, ty, span),
             Gpu(op) => return self.gpu_operation(*op, args, ty),
-            IndexTryFrom => return self.index_try_from(args, ty, span),
+            IndexFrom | IndexTryFrom => return self.index_from(args, ty, span),
             IndexWiden => return self.expr(&args[0].value),
             Simd(op) => return self.simd_operation(*op, args, ty, span),
             Math(op) => return self.math_operation(*op, args, span),
@@ -73,6 +73,7 @@ impl<'p> Function<'_, 'p> {
             Compute(_)
             | Gpu(_)
             | GpuSubmit(..)
+            | IndexFrom
             | IndexTryFrom
             | IndexWiden
             | Simd(_)

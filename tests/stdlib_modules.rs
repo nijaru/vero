@@ -318,6 +318,89 @@ test "all byte orders and widths" -> ! SliceError { exercise()? }
 }
 
 #[test]
+fn sized_lists_initialize_once_preserve_owners_and_recover_on_refusal() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src/buffers")).unwrap();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = \"sizes\"\nroot = \"src\"\nentry = \"src\"\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/buffers/lib.vro"),
+        r#"
+pub fn repeated[T: Copy](n: int, value: T) -> List[T] { List[T].filled(n, value) }
+pub fn grow[T](mut xs: List[T], n: int) -> ! AllocationError { xs.try_reserve(n)? }
+"#,
+    )
+    .unwrap();
+    let main = root.join("src/main.vro");
+    fs::write(
+        &main,
+        r#"
+import .buffers.{repeated, grow}
+struct Item { id: int }
+impl Drop for Item { fn drop(mut self) { print(self.id) } }
+fn tick(mut calls: int) -> int { calls += 1; calls }
+fn main() {
+    var calls = 0
+    var xs = List.filled(0, tick(mut calls))
+    xs.reserve(0)
+    assert(xs.is_empty() and calls == 1)
+    xs.resize(6, tick(mut calls))
+    xs[3] = 99
+    assert(xs.len() == 6 and xs[2] == 2 and xs[4] == 2)
+    xs.resize(4, tick(mut calls))
+    let Ok(()) = xs.try_resize(8, tick(mut calls)) else { assert(false); return }
+    assert(calls == 4 and xs[3] == 99 and xs[4] == 4 and xs[7] == 4)
+    let Err(.Refused) = xs.try_resize(int.max, 0) else { assert(false); return }
+    assert(xs.len() == 8 and xs[3] == 99)
+    let Err(.Refused) = grow(mut xs, int.max) else { assert(false); return }
+    assert(xs.len() == 8 and xs[7] == 4)
+    let ys = repeated(9, -1)
+    assert(ys[0] == -1 and ys[8] == -1)
+    let Ok(zs) = List[int].try_filled(3, 5) else { assert(false); return }
+    assert(zs.len() == 3 and zs[2] == 5)
+    let Err(.Refused) = List[int].try_filled(int.max, 5) else { assert(false); return }
+    let Err(.Refused) = List[int].try_with_capacity(int.max) else { assert(false); return }
+    let Ok(empty) = List[Item].try_with_capacity(0) else { assert(false); return }
+    assert(empty.is_empty())
+    var items = List[Item].with_capacity(1)
+    assert(items.is_empty())
+    items.push(Item { id: 1 })
+    items.reserve(20)
+    items.push(Item { id: 2 })
+    let Err(.Refused) = items.try_reserve(int.max) else { assert(false); return }
+    assert(items[0].id == 1 and items[1].id == 2)
+}
+"#,
+    )
+    .unwrap();
+    let out = success(cli(root).arg("run").output().unwrap());
+    assert_eq!(out.stdout, b"2\n1\n");
+    for (body, reason) in [
+        (
+            "let xs = List[Text].filled(2, Text.from(\"owner\"))",
+            "Copy",
+        ),
+        (
+            "var xs = List[Text].new(); xs.resize(2, Text.from(\"owner\"))",
+            "Copy",
+        ),
+        (
+            "var xs = List.of(1); let saved = xs.span(); xs.reserve(10); print(saved[0])",
+            "V1004",
+        ),
+    ] {
+        fs::write(&main, format!("fn main() {{ {body} }}\n")).unwrap();
+        let out = cli(root).arg("check").output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && err.contains(reason), "{err}");
+    }
+}
+
+#[test]
 fn list_mutators_transfer_and_destroy_only_the_owned_elements() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
@@ -372,6 +455,8 @@ fn main() {
         root.join("trap.vro"),
         r#"
 test "negative length" { var list = List.of(1); list.truncate(int.min) }
+test "negative reserve" { var list = List.of(1); let _ = list.try_reserve(-1) }
+test "size overflow" { let _ = List[int].filled(int.max, 0) }
 test "invalid removal" { var list = List.of(1); let end = list.len(); let _ = list.swap_remove(end) }
 "#,
     )
@@ -385,6 +470,8 @@ test "invalid removal" { var list = List.of(1); let end = list.len(); let _ = li
     assert_eq!(out.status.code(), Some(1), "{report}");
     assert!(
         report.contains("negative List truncation length")
+            && report.contains("negative List size")
+            && report.contains("List allocation refused")
             && report.contains("List removal index out of bounds"),
         "{report}"
     );

@@ -191,7 +191,13 @@ struct LoopContext {
     breaks: bool,
     result: Option<Type>,
     induction: Option<LocalId>,
-    induction_bound: Option<(LocalId, Type)>,
+    index_bounds: BTreeMap<LocalId, IndexBounds>,
+}
+
+#[derive(Clone)]
+struct IndexBounds {
+    lower: i128,
+    upper: Type,
 }
 
 struct Visit {

@@ -804,10 +804,10 @@ impl Specializer<'_> {
             CheckedExprKind::Loop(id, head, body, cleanup)
                 if matches!(head.as_ref(), CheckedLoopHead::ComptimeFor(..)) =>
             {
-                let CheckedLoopHead::ComptimeFor(pattern, bound) = head.as_ref() else {
+                let CheckedLoopHead::ComptimeFor(pattern, range) = head.as_ref() else {
                     unreachable!()
                 };
-                match self.lower_comptime_for(*id, pattern, bound, body, cleanup, src_subst) {
+                match self.lower_comptime_for(*id, pattern, range, body, cleanup, src_subst) {
                     Ok(kind) => kind,
                     Err(error) => {
                         self.comptime_error = Some(error);

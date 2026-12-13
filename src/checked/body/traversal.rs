@@ -193,7 +193,7 @@ impl Body<'_, '_> {
                 breaks: false,
                 result: Some(Type::Void),
                 induction: None,
-                induction_bound: None,
+                index_bounds: BTreeMap::new(),
             });
             let pattern = child.pattern(pattern, item, mutable)?;
             if !child.irrefutable(&pattern) {

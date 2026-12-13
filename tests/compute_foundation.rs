@@ -299,6 +299,36 @@ fn main() {
 }
 
 #[test]
+fn comptime_subranges_use_both_endpoints_and_charge_only_the_trip_count() {
+    let source = r#"
+const fn total[const L: int]() -> int {
+    var sum = 0
+    comptime for i in L..3 {
+        comptime for j in i..3 { sum += j }
+    }
+    comptime for _ in 5..2 { sum += 100 }
+    comptime for k in 1000000..1000001 { sum += k }
+    sum
+}
+const RESULT = total[-1]()
+fn main() { assert(RESULT == 1000010 and total[-1]() == RESULT) }
+"#;
+    expect_success(invoke("run", source, &[]));
+    expect_failure(
+        invoke("check", "fn bad() { comptime for i in 1u8..3 {} }", &[]),
+        "expected int, found u8",
+    );
+    expect_failure(
+        invoke("check", "fn bad(n: int) { comptime for i in n..3 {} }", &[]),
+        "compile-time scalar expression",
+    );
+    expect_failure(
+        invoke("check", "fn bad() { comptime for i in 1..=3 {} }", &[]),
+        "half-open range",
+    );
+}
+
+#[test]
 fn comptime_expansion_has_a_deterministic_limit() {
     expect_failure(
         invoke(

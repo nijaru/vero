@@ -63,7 +63,7 @@ impl Body<'_, '_> {
                 let LoopHead::For(pattern, range) = head.as_ref() else {
                     return Err(invalid(
                         form.span,
-                        "comptime for requires a range of the form 0..N",
+                        "comptime for requires a half-open range L..N",
                     ));
                 };
                 self.comptime_for(form.span, label, pattern, range, body)
@@ -107,27 +107,20 @@ impl Body<'_, '_> {
         range: &ast::Expr,
         body: &ast::Block,
     ) -> Result<(Type, CheckedExprKind)> {
-        let E::Range {
+        let range = self.expr(range, None)?;
+        let C::Range {
             inclusive: false,
-            start,
+            start: Some(start),
             end: Some(end),
-        } = &ungroup(range).kind
+        } = &range.kind
         else {
             return Err(invalid(
                 range.span,
-                "comptime for requires a range of the form 0..N",
+                "comptime for requires a half-open range L..N",
             ));
         };
-        if let Some(start) = start
-            && !matches!(
-                self.expr(start, Some(&Type::Int))?.kind,
-                C::Literal(Constant::Integer(0))
-            )
-        {
-            return Err(invalid(start.span, "comptime for must start at zero"));
-        }
-        let end = self.integer_operand(end)?;
-        self.require_comptime_scalar(&end)?;
+        self.require_comptime_scalar(start)?;
+        self.require_comptime_scalar(end)?;
         self.scopes.push(BTreeMap::new());
         let pattern = self.pattern(pattern, &Type::Int, false)?;
         let induction = match pattern.kind {
@@ -142,15 +135,15 @@ impl Body<'_, '_> {
         };
         let id = LoopId(self.next_loop);
         self.next_loop += 1;
-        let induction_bound = induction.zip(self.index_bound(&end));
         self.loops.push(LoopContext {
             id,
             label: label.clone(),
             breaks: false,
             result: Some(Type::Void),
             induction,
-            induction_bound,
+            index_bounds: BTreeMap::new(),
         });
+        self.record_range_bound(&pattern, &range);
         let checked = self.block(body, Some(&Type::Void), true)?;
         self.loops.pop();
         self.scopes.pop();
@@ -159,33 +152,76 @@ impl Body<'_, '_> {
             Type::Void,
             C::Loop(
                 id,
-                Box::new(CheckedLoopHead::ComptimeFor(pattern, end)),
+                Box::new(CheckedLoopHead::ComptimeFor(pattern, range)),
                 checked,
                 Vec::new(),
             ),
         ))
     }
 
-    pub(super) fn range_index_bound(
-        &self,
-        pattern: &CheckedPattern,
-        range: &CheckedExpr,
-    ) -> Option<(LocalId, Type)> {
-        let Pat::Bind(local) = pattern.kind else {
-            return None;
-        };
-        let C::Range {
-            inclusive: false,
-            start: Some(start),
-            end: Some(end),
-        } = &range.kind
-        else {
-            return None;
-        };
-        if !matches!(start.kind, C::Literal(Constant::Integer(0))) {
+    pub(super) fn record_range_bound(&mut self, pattern: &CheckedPattern, range: &CheckedExpr) {
+        if let Pat::Bind(local) = pattern.kind
+            && !self.locals[local.0].mutable
+            && pattern.ty == Type::Int
+            && let C::Range {
+                inclusive: false,
+                start: Some(start),
+                end: Some(end),
+            } = &range.kind
+            && start.ty == Type::Int
+            && end.ty == Type::Int
+            && let C::Literal(Constant::Integer(lower)) = start.kind
+            && lower >= 0
+            && let Some(upper) = self.index_bound(end)
+        {
+            self.loops
+                .last_mut()
+                .unwrap()
+                .index_bounds
+                .insert(local, IndexBounds { lower, upper });
+        }
+    }
+
+    pub(super) fn record_index_binding(&mut self, pattern: &CheckedPattern, value: &CheckedExpr) {
+        if !self.loops.is_empty()
+            && let Pat::Bind(local) = pattern.kind
+            && !self.locals[local.0].mutable
+            && pattern.ty == Type::Int
+            && let Some(bounds) = self.index_bounds(value)
+        {
+            self.loops
+                .last_mut()
+                .unwrap()
+                .index_bounds
+                .insert(local, bounds);
+        }
+    }
+
+    // Subtraction preserves the exclusive upper bound. Reduce the lower bound
+    // too, so a chain of immutable aliases cannot spend the same offset twice.
+    fn index_bounds(&self, expr: &CheckedExpr) -> Option<IndexBounds> {
+        if expr.ty != Type::Int {
             return None;
         }
-        self.index_bound(end).map(|bound| (local, bound))
+        match &expr.kind {
+            C::Place(place) if place.projections.is_empty() => self
+                .loops
+                .iter()
+                .rev()
+                .find_map(|context| context.index_bounds.get(&place.root).cloned()),
+            C::Binary(BinaryOp::Sub, left, right) => {
+                let C::Literal(Constant::Integer(offset)) = right.kind else {
+                    return None;
+                };
+                let mut bounds = self.index_bounds(left)?;
+                if right.ty != Type::Int || !(0..=bounds.lower).contains(&offset) {
+                    return None;
+                }
+                bounds.lower -= offset;
+                Some(bounds)
+            }
+            _ => None,
+        }
     }
 
     fn index_bound(&self, end: &CheckedExpr) -> Option<Type> {
@@ -211,11 +247,7 @@ impl Body<'_, '_> {
                     .as_const_integer()
                     .is_some_and(|len| (0..len).contains(n));
             }
-            C::Place(place) if place.projections.is_empty() => self
-                .loops
-                .iter()
-                .filter_map(|context| context.induction_bound.as_ref())
-                .find_map(|(local, bound)| (*local == place.root).then(|| bound.clone())),
+            C::Place(_) | C::Binary(..) => self.index_bounds(index).map(|bounds| bounds.upper),
             C::Call(CallTarget::Builtin(BuiltinOp::IndexWiden), args) => {
                 match self.normalize(&args[0].value.ty) {
                     Type::Index(bound) => Some(*bound),

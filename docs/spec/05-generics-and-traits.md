@@ -362,8 +362,11 @@ use `T: Copy`.
 Each arm satisfies the surrounding access and result contract. Only the
 selected arm executes or contributes code.
 
-`comptime for i in 0..N` (equivalently, `comptime for i in ..N`) checks
-the body once with `0 <= i < N` and an
+`comptime for i in L..N` uses a half-open range of compile-time `int`
+endpoints. An omitted start is zero. Evaluate the endpoints in order
+for each expansion, including when they depend on an enclosing compile-time
+induction binding. Expand in increasing order, with no iterations if
+`L >= N`. The checker checks the body once with `L <= i < N` and an
 inductive invariant on loop-carried ownership, initialization, and loans.
 The invariant holds at entry and on every back edge, including `continue`.
 The continuation accounts for every exit, including zero iterations.

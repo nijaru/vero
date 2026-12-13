@@ -498,31 +498,29 @@ impl Eval<'_> {
         body: &CheckedBlock,
         frame: &mut Frame<'_>,
     ) -> Evaluation {
-        let mut range = if let CheckedLoopHead::For(_, e) = head {
-            let CheckedExprKind::Range {
-                inclusive,
-                start: Some(start),
-                end,
-            } = &e.kind
-            else {
-                return Err(failure(
-                    e.span,
-                    "const fn for loops require a scalar range expression",
-                )
-                .into());
+        let mut range =
+            if let CheckedLoopHead::For(_, e) | CheckedLoopHead::ComptimeFor(_, e) = head {
+                let CheckedExprKind::Range {
+                    inclusive,
+                    start: Some(start),
+                    end,
+                } = &e.kind
+                else {
+                    return Err(failure(
+                        e.span,
+                        "const fn for loops require a scalar range expression",
+                    )
+                    .into());
+                };
+                let start = integer(scalar(self.expr(start, frame)?, e.span)?, e.span)?;
+                let end = end
+                    .as_ref()
+                    .map(|end| integer(scalar(self.expr(end, frame)?, e.span)?, e.span))
+                    .transpose()?;
+                Some((start, end, *inclusive))
+            } else {
+                None
             };
-            let start = integer(scalar(self.expr(start, frame)?, e.span)?, e.span)?;
-            let end = end
-                .as_ref()
-                .map(|end| integer(scalar(self.expr(end, frame)?, e.span)?, e.span))
-                .transpose()?;
-            Some((start, end, *inclusive))
-        } else if let CheckedLoopHead::ComptimeFor(_, end) = head {
-            let bound = integer(scalar(self.expr(end, frame)?, end.span)?, end.span)?;
-            Some((0, Some(bound), false))
-        } else {
-            None
-        };
         loop {
             self.tick(body.span)?;
             match head {
@@ -669,7 +667,7 @@ pub(super) fn validate_scalar_expression(program: &CheckedProgram, e: &CheckedEx
             match &**head {
                 CheckedLoopHead::Loop => (),
                 CheckedLoopHead::While(c) => cond(c)?,
-                CheckedLoopHead::For(p, range) => {
+                CheckedLoopHead::For(p, range) | CheckedLoopHead::ComptimeFor(p, range) => {
                     validate_pattern(p)?;
                     let C::Range {
                         start: Some(start),
@@ -686,10 +684,6 @@ pub(super) fn validate_scalar_expression(program: &CheckedProgram, e: &CheckedEx
                     if let Some(end) = end {
                         expr(end)?;
                     }
-                }
-                CheckedLoopHead::ComptimeFor(p, end) => {
-                    validate_pattern(p)?;
-                    expr(end)?;
                 }
                 CheckedLoopHead::Expanded(_) => {
                     unreachable!("constant validation precedes specialization")

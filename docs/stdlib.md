@@ -224,6 +224,10 @@ one logical element, and `pop` transfers the last element if present.
 
 ```vero
 fn new() -> List[T]
+fn with_capacity(n: int) -> List[T]
+fn try_with_capacity(n: int) -> List[T] ! AllocationError
+fn reserve(mut self, additional: int) -> void
+fn try_reserve(mut self, additional: int) -> void ! AllocationError
 fn push(mut self, take item: T) -> void
 fn try_push(mut self, take item: T) -> void ! (AllocationError, T)
 fn pop(mut self) -> Option[T]
@@ -233,6 +237,30 @@ fn swap_remove(mut self, index: int) -> T
 fn append(mut self, mut other: List[T]) -> void
 fn try_append(mut self, mut other: List[T]) -> void ! AllocationError
 ```
+
+For `T: Copy`, a list can also repeat an element:
+
+```vero
+fn filled(n: int, value: T) -> List[T]
+fn try_filled(n: int, value: T) -> List[T] ! AllocationError
+fn resize(mut self, n: int, value: T) -> void
+fn try_resize(mut self, n: int, value: T) -> void ! AllocationError
+```
+
+`with_capacity(n)` returns an empty list with room for at least `n`
+elements. `reserve(k)` makes room for at least `k` more elements without
+changing the length. Spare slots are not accessible. `filled(n, value)`
+returns `n` copies of `value`. `resize(n, value)` preserves the common
+prefix, filling only new slots and retaining capacity when shrinking.
+Arguments evaluate once in written order, even when no copies are needed.
+
+Negative counts trap, including in the `try_` forms. Capacity overflow and
+allocation refusal trap in the plain operations; `try_` returns
+`AllocationError.Refused` without changing an existing list. Constructors
+allocate at most once and allocate nothing for zero elements. Reserving or
+resizing within capacity does not allocate. Growth costs O(new capacity)
+including relocation; without growth the cost is constant plus the work
+of filling new elements. These costs treat each element as fixed size.
 
 `clear` and `truncate` destroy removed elements in reverse index order
 and retain capacity. `truncate` traps for a negative length and does
@@ -712,6 +740,25 @@ fn split_once(self, sep: u8) -> Option[(Span[u8], Span[u8])] from self
 `Span[u8].split_once` returns `(before, after)` around the first `sep`
 with `from self`. Because `Bytes` is `List[u8]`, callers can invoke these
 through `.span()` or at a `Span[u8]` parameter without copying.
+
+To keep lines across calls, advance a mutable view instead of borrowing
+a scoped visit. These methods are on the views, not their owners:
+
+```vero
+# Str
+fn next_line(mut self) -> Str? from value self
+# Span[u8]
+fn next_line(mut self) -> Span[u8]? from value self
+```
+
+With `var rest = text.str()` or `var rest = bytes.span()`, each
+`rest.next_line()` returns the next line under the same rules as `lines()`
+and replaces `rest` with the unconsumed suffix. A final lone `\r` stays
+in the line. An empty view returns `None` and stays empty. Returned lines
+depend on the original backing storage, not the cursor, so advancing
+`rest` keeps earlier lines valid but mutating their backing is forbidden
+until their last use. Each call takes time linear in the bytes consumed
+plus constant overhead and uses constant space without copying bytes.
 
 ### Integer parsing
 
@@ -1844,6 +1891,11 @@ fn masked_load(src: Span[T], base: int, mask: Mask[N],
 fn masked_store(self, mut dst: MutSpan[T], base: int, mask: Mask[N]) -> void
 ```
 
+Use `Simd.splat(value)` when the expected vector type supplies `T` and
+`N`, or `Simd[T, N].splat(value)` otherwise. For example, with
+`v: Simd[u64, N]`, `v >> Simd.splat(64)` traps, whereas
+`v.wrapping_shr(Simd.splat(64))` returns `v`.
+
 Value-only operations are `portable` on CPU and GPU. `replace` returns
 a vector with the selected lane replaced. Sum uses the scalar addition
 and accumulation order specified in [portable SIMD](spec/07-numerics-and-text.md#portable-simd).
@@ -1862,10 +1914,12 @@ The operations allocate no storage and carry no span loan beyond the call.
 `Tensor` owns shaped storage with a declared element type, layout, and
 space. `Tile` is a bounded dependent view into shaped storage.
 `Index[N]` is a checked integer in `0..N`.
+`Index[N].from(i: int) -> Index[N]` traps unless `0 <= i < N`.
+For example, `v.extract(Index.from(i))` checks `i` against the lane count.
 `Index[N].try_from(i: int) -> Index[N] ! NumericError` succeeds exactly
 when `0 <= i < N`. It fails when `N <= 0`, `i < 0`, or `i >= N`.
-An index widens losslessly
-to `int` in integer arithmetic. An `R`-by-`C` tile uses `Index[R]` for
+Both conversions take constant time and allocate no storage.
+An index widens losslessly to `int` in integer arithmetic. An `R`-by-`C` tile uses `Index[R]` for
 its row and `Index[C]` for its column.
 `std.compute` exports `DeviceSpan[T]` and `DeviceMutSpan[T]` for
 shared and exclusive contiguous device regions, respectively. Both
