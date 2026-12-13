@@ -83,6 +83,17 @@ impl<'p> Function<'_, 'p> {
                 self.commit_pattern(pattern, &input);
             }
             CheckedStmt::Assign { place, op, value } => {
+                if op.is_none()
+                    && let Some((receiver, lane, replacement)) = simd::lane_update(place, value)
+                {
+                    let base = self.place(receiver)?;
+                    let index = self.expr(lane)?;
+                    let scalar = self.expr(replacement)?;
+                    // SIMD storage is a packed lane array. Index[N] proves the bound.
+                    let ptr = self.element_ptr(&base, &scalar.ir, &index);
+                    self.store(&ptr, &scalar);
+                    return Some(());
+                }
                 let partial = self
                     .module
                     .program

@@ -20,6 +20,24 @@ fn simd_run(source: &str) {
     );
 }
 
+fn simd_mlir(source: &str) -> String {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let path = dir.path().join("main.vro");
+    std::fs::write(&path, source).unwrap();
+    let graph = vero::pkg::load(
+        dir.path(),
+        Some(&path),
+        None,
+        vero::pkg::Target::host(),
+        vero::pkg::Mode::Compile,
+    )
+    .unwrap();
+    let mut sources = vero::diag::SourceMap::default();
+    let hir = vero::hir::build(&graph, &mut sources).unwrap();
+    let checked = vero::checked::check_package(&hir, &graph).unwrap();
+    vero::backend::emit_mlir(&checked, &sources).unwrap()
+}
+
 fn simd_reject(source: &str, expected: &str) {
     let output = simd_cli("check", source);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -123,6 +141,59 @@ fn main() {
 }
 
 #[test]
+fn simd_in_place_replacement_stores_only_the_selected_lane() {
+    let source = r#"
+import std.simd.Simd
+
+fn update(mut rows: MutSpan[Simd[u64, 3]], base: int, offset: int, lane: Index[3], src: Span[u64]) {
+    rows[base + offset] = rows[base + offset].replace(lane, src[offset])
+}
+
+fn main() {
+    let .Ok(lane) = Index[3].try_from(1) else { assert(false); return }
+    var rows = [Simd[u64, 3].splat(2); 3]
+    let src: Array[u64, 2] = [4, 9]
+    update(mut rows, 1, 1, lane, src)
+    assert(rows[0].reduce_sum() == 6)
+    assert(rows[1].reduce_sum() == 6)
+    assert(rows[2].reduce_sum() == 13)
+}
+"#;
+    simd_run(source);
+    assert!(!simd_mlir(source).contains("llvm.insertelement"));
+}
+
+#[test]
+fn simd_replace_preserves_receiver_when_destination_changes() {
+    simd_run(
+        r#"
+import std.simd.Simd
+
+fn advance(mut index: int) -> u64 {
+    index += 1
+    9
+}
+
+fn main() {
+    let .Ok(lane) = Index[3].try_from(2) else { assert(false); return }
+    var rows = [Simd[u64, 3].splat(2), Simd[u64, 3].splat(5)]
+    var i = 0
+    rows[i] = rows[i].replace(lane, advance(mut i))
+    assert(i == 1)
+    assert(rows[0].reduce_sum() == 6)
+    assert(rows[1].reduce_sum() == 13)
+    let j = 0
+    rows[j] = Simd[u64, 3].splat(5)
+    rows[j] = rows[i].replace(lane, 7)
+    assert(rows[0].reduce_sum() == 11)
+    assert(rows[0].extract(lane) == 7)
+    assert(rows[1].extract(lane) == 9)
+}
+"#,
+    );
+}
+
+#[test]
 fn simd_integer_vectors_preserve_packed_odd_width_lanes() {
     let source = r#"
 import std.simd.Simd
@@ -146,21 +217,7 @@ fn main() {
 "#;
     simd_run(source);
 
-    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
-    let path = dir.path().join("main.vro");
-    std::fs::write(&path, source).unwrap();
-    let graph = vero::pkg::load(
-        dir.path(),
-        Some(&path),
-        None,
-        vero::pkg::Target::host(),
-        vero::pkg::Mode::Compile,
-    )
-    .unwrap();
-    let mut sources = vero::diag::SourceMap::default();
-    let hir = vero::hir::build(&graph, &mut sources).unwrap();
-    let checked = vero::checked::check_package(&hir, &graph).unwrap();
-    let mlir = vero::backend::emit_mlir(&checked, &sources).unwrap();
+    let mlir = simd_mlir(source);
     for op in ["and", "or", "xor", "add", "lshr"] {
         assert!(
             mlir.lines()
@@ -251,21 +308,7 @@ fn main() {
 "#;
     simd_run(source);
 
-    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
-    let main = dir.path().join("main.vro");
-    std::fs::write(&main, source).unwrap();
-    let graph = vero::pkg::load(
-        dir.path(),
-        Some(&main),
-        None,
-        vero::pkg::Target::host(),
-        vero::pkg::Mode::Compile,
-    )
-    .unwrap();
-    let mut sources = vero::diag::SourceMap::default();
-    let hir = vero::hir::build(&graph, &mut sources).unwrap();
-    let checked = vero::checked::check_package(&hir, &graph).unwrap();
-    let mlir = vero::backend::emit_mlir(&checked, &sources).unwrap();
+    let mlir = simd_mlir(source);
     for needle in [
         "llvm.fneg ",
         "llvm.fadd ",
