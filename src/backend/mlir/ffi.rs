@@ -379,6 +379,7 @@ impl<'p> Function<'_, 'p> {
         args: &'p [CheckedArgument],
         ty: &Type,
     ) -> Option<Value> {
+        self.uses_unsafe = true;
         if *op == RawOp::Null {
             return Some(self.zero("!llvm.ptr"));
         }

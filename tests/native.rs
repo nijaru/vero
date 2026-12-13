@@ -631,3 +631,146 @@ fn main() -> void ! Empty {
     );
     silent_success(output(&mut vero(root, &["run", "bytes.vro"])));
 }
+
+#[test]
+fn safe_mut_params_emit_noalias_and_simd_slots_align_16() {
+    let directory = temp();
+    let root = directory.path();
+    let file = write(
+        root,
+        "noalias.vro",
+        r#"
+import std.simd.Simd
+import std.sync.Atomic
+import std.ffi.Ptr
+
+struct Pair {
+    pub left: int
+    pub right: int
+    region a { left }
+}
+
+impl Pair {
+    fn bump_left(mut(a) self, mut other: int) {
+        self.left += other
+        other += 1
+    }
+}
+
+fn safe_add(mut dst: Array[int, 2], src: Span[int]) {
+    dst[0] += src[0]
+    dst[1] += src[1]
+}
+
+fn with_raw_param(mut dst: Array[int, 2], _p: Ptr[int]) {
+    dst[0] += 1
+}
+
+fn with_atomic(mut counter: Atomic[int]) {
+    let _ = counter.fetch_add(1)
+}
+
+unsafe fn unsafe_add(mut dst: Array[int, 2], p: Ptr[int]) {
+    dst[0] += p.read()
+}
+
+unsafe fn unsafe_inc(x: int) -> int {
+    x + 1
+}
+
+fn with_inline_unsafe(mut dst: Array[int, 2], src: Span[int]) {
+    unsafe { dst[0] += src.as_ptr().read() }
+}
+
+fn with_unsafe_fn_ptr(mut dst: Array[int, 2], f: unsafe fn(int) -> int) {
+    dst[0] += unsafe { f(2) }
+}
+
+fn uses_simd_stack() -> u64 {
+    var lanes: Array[Simd[u64, 4], 2] = [Simd[u64, 4].splat(3); 2]
+    lanes[0] = lanes[0].wrapping_add(lanes[1])
+    lanes[0].reduce_min()
+}
+
+fn main() {
+    var a = [10, 20]
+    let b = [1, 2]
+    safe_add(mut a, b.span())
+    assert(a[0] == 11 and a[1] == 22)
+    let p = Ptr[int].null()
+    with_raw_param(mut a, p)
+    assert(a[0] == 12)
+    var c = Atomic.new(0)
+    with_atomic(mut c)
+    assert(c.load() == 1)
+    let xs = [5]
+    unsafe { unsafe_add(mut a, xs.span().as_ptr()) }
+    assert(a[0] == 17)
+    with_inline_unsafe(mut a, xs.span())
+    assert(a[0] == 22)
+    with_unsafe_fn_ptr(mut a, unsafe_inc)
+    assert(a[0] == 25)
+    var pair = Pair { left: 10, right: 4 }
+    pair.bump_left(mut pair.right)
+    assert(pair.left == 14 and pair.right == 5)
+    assert(uses_simd_stack() == 6)
+}
+"#,
+    );
+    silent_success(output(&mut vero(root, &["run", "noalias.vro"])));
+
+    let graph = vero::pkg::load(
+        root,
+        Some(&file),
+        None,
+        vero::pkg::Target::host(),
+        vero::pkg::Mode::Compile,
+    )
+    .unwrap();
+    let mut sources = vero::diag::SourceMap::default();
+    let hir = vero::hir::build(&graph, &mut sources).unwrap();
+    let checked = vero::checked::check_package(&hir, &graph).unwrap();
+    let mono = vero::lower::specialize(&checked).unwrap();
+    let mlir = vero::backend::emit_mlir(&checked, &sources).unwrap();
+
+    let fn_line = |name: &str| {
+        let index = mono
+            .checked
+            .functions
+            .iter()
+            .position(|f| f.name == name)
+            .unwrap_or_else(|| panic!("missing lowered function {name}"));
+        let needle = format!("@vero_fn_{index}(");
+        mlir.lines()
+            .find(|line| line.trim_start().starts_with("llvm.func ") && line.contains(&needle))
+            .unwrap_or_else(|| panic!("missing MLIR signature for {name} ({needle})"))
+    };
+    assert!(
+        fn_line("safe_add").contains("%arg0: !llvm.ptr {llvm.noalias}"),
+        "safe mut param should carry llvm.noalias: {}",
+        fn_line("safe_add")
+    );
+    for name in [
+        "with_raw_param",
+        "with_atomic",
+        "unsafe_add",
+        "with_inline_unsafe",
+        "with_unsafe_fn_ptr",
+    ] {
+        assert!(
+            !fn_line(name).contains("llvm.noalias"),
+            "{name} must not emit llvm.noalias: {}",
+            fn_line(name)
+        );
+    }
+    let bump = fn_line("bump_left");
+    assert!(
+        !bump.contains("%arg0: !llvm.ptr {llvm.noalias}")
+            && bump.contains("%arg1: !llvm.ptr {llvm.noalias}"),
+        "regional receiver must omit whole-object llvm.noalias while non-regional mut param keeps it: {bump}"
+    );
+    assert!(
+        mlir.contains("{alignment = 16 : i64} : (i64) -> !llvm.ptr"),
+        "SIMD stack alloca should align to 16 bytes"
+    );
+}

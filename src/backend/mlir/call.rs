@@ -43,6 +43,9 @@ impl<'p> Function<'_, 'p> {
         expected: &Type,
     ) -> Option<Value> {
         let callee = &self.module.program.functions[id.0];
+        if callee.boundary != crate::checked::FunctionBoundary::Safe {
+            self.uses_unsafe = true;
+        }
         if callee.boundary.abi() == crate::checked::CallableAbi::C {
             return self.c_function_call(id, args);
         }
@@ -79,12 +82,18 @@ impl<'p> Function<'_, 'p> {
         else {
             unreachable!()
         };
+        if signature.abi != crate::checked::CallableAbi::Native {
+            self.uses_unsafe = true;
+        }
         let ret = &signature.result;
         let value = if let Some(id) = direct {
             let Type::Tuple(fields) = &callee.ty else {
                 unreachable!("specialized callable environment")
             };
             let function = &self.module.program.functions[id.0];
+            if function.boundary != crate::checked::FunctionBoundary::Safe {
+                self.uses_unsafe = true;
+            }
             let params = &function.params;
             let consuming = *acquisition == Acquisition::Move;
             let (env, owner) = if consuming {

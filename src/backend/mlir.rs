@@ -121,6 +121,7 @@ pub(super) fn lower_with_ffi(
         let ret = function.call_type();
         let mut emitter = Function::new(&mut module, ret);
         emitter.noinline = emitter.module.cyclic.contains(&index);
+        emitter.uses_unsafe = function.boundary != FunctionBoundary::Safe;
         emitter.locals(
             DropBody::Function(FnId(index)),
             &function.locals,
@@ -300,6 +301,7 @@ struct Function<'m, 'p> {
     code: String,
     frame: Frame<'p>,
     noinline: bool,
+    uses_unsafe: bool,
 }
 
 #[derive(Default)]
@@ -618,14 +620,31 @@ impl<'m, 'p> Function<'m, 'p> {
             code: String::new(),
             frame: Frame::default(),
             noinline: false,
+            uses_unsafe: false,
         }
     }
 
     fn finish(self, symbol: &str, params: &[CheckedParam]) {
+        let allow_noalias = !self.uses_unsafe
+            && !params
+                .iter()
+                .any(|p| contains_raw_ptr(self.module.program, &p.ty));
         let args = params
             .iter()
             .enumerate()
-            .map(|(i, p)| format!("%arg{i}: {}", parameter_abi(self.module.program, p)))
+            .map(|(i, p)| {
+                let abi = parameter_abi(self.module.program, p);
+                let noalias = allow_noalias
+                    && p.intent == ParamIntent::Mut
+                    && p.regions.is_empty()
+                    && indirect(p)
+                    && !contains_sync(self.module.program, &p.ty);
+                if noalias {
+                    format!("%arg{i}: {abi} {{llvm.noalias}}")
+                } else {
+                    format!("%arg{i}: {abi}")
+                }
+            })
             .collect::<Vec<_>>()
             .join(", ");
         self.finish_abi(symbol, &args);
@@ -646,17 +665,25 @@ impl<'m, 'p> Function<'m, 'p> {
             })
             .collect();
         for (index, local) in locals.iter().enumerate() {
-            let ir = if local.borrowed
-                || self
+            let direct = !local.borrowed
+                && !self
                     .frame
                     .indirect_slots
-                    .contains(&crate::checked::LocalId(index))
-            {
-                "!llvm.ptr".into()
+                    .contains(&crate::checked::LocalId(index));
+            let slot = if direct {
+                let ir = self.ty(&local.ty);
+                let layout = layout::of(self.module.program, &local.ty);
+                if contains_simd(self.module.program, &local.ty)
+                    && layout.size >= 16
+                    && layout.align < 16
+                {
+                    self.slot_aligned(&ir, 16)
+                } else {
+                    self.slot(&ir)
+                }
             } else {
-                self.ty(&local.ty)
+                self.slot("!llvm.ptr")
             };
-            let slot = self.slot(&ir);
             self.frame.locals.push(slot);
         }
     }
@@ -718,6 +745,14 @@ impl<'m, 'p> Function<'m, 'p> {
     }
 
     fn slot(&mut self, ir: &str) -> Value {
+        self.slot_with_alignment(ir, None)
+    }
+
+    fn slot_aligned(&mut self, ir: &str, alignment: u64) -> Value {
+        self.slot_with_alignment(ir, Some(alignment))
+    }
+
+    fn slot_with_alignment(&mut self, ir: &str, alignment: Option<u64>) -> Value {
         let count = self.name();
         let ptr = self.name();
         writeln!(
@@ -725,11 +760,19 @@ impl<'m, 'p> Function<'m, 'p> {
             "    {count} = llvm.mlir.constant(1 : i64) : i64"
         )
         .unwrap();
-        writeln!(
-            self.prologue,
-            "    {ptr} = llvm.alloca {count} x {ir} : (i64) -> !llvm.ptr"
-        )
-        .unwrap();
+        if let Some(alignment) = alignment {
+            writeln!(
+                self.prologue,
+                "    {ptr} = llvm.alloca {count} x {ir} {{alignment = {alignment} : i64}} : (i64) -> !llvm.ptr"
+            )
+            .unwrap();
+        } else {
+            writeln!(
+                self.prologue,
+                "    {ptr} = llvm.alloca {count} x {ir} : (i64) -> !llvm.ptr"
+            )
+            .unwrap();
+        }
         Value {
             name: ptr,
             ir: "!llvm.ptr".into(),
@@ -922,4 +965,93 @@ impl<'m, 'p> Function<'m, 'p> {
         )
         .unwrap();
     }
+}
+
+fn contains_raw_ptr(program: &CheckedProgram, ty: &Type) -> bool {
+    any_type(program, ty, false, &|t| matches!(t, Type::RawPtr(..)))
+}
+
+fn contains_sync(program: &CheckedProgram, ty: &Type) -> bool {
+    any_type(program, ty, false, &|t| matches!(t, Type::Sync(..)))
+}
+
+fn contains_simd(program: &CheckedProgram, ty: &Type) -> bool {
+    any_type(program, ty, true, &|t| matches!(t, Type::Simd(..)))
+}
+
+fn any_type(
+    program: &CheckedProgram,
+    root: &Type,
+    inline_only: bool,
+    predicate: &impl Fn(&Type) -> bool,
+) -> bool {
+    let mut pending = vec![root.clone()];
+    let mut seen = BTreeSet::new();
+    while let Some(ty) = pending.pop() {
+        if !seen.insert(ty.clone()) {
+            continue;
+        }
+        if predicate(&ty) {
+            return true;
+        }
+        match ty {
+            Type::Array { elem, .. }
+            | Type::Option(elem)
+            | Type::Simd(elem, _)
+            | Type::Range(elem)
+            | Type::Index(elem)
+            | Type::Mask(elem) => pending.push(*elem),
+            Type::Span(elem)
+            | Type::MutSpan(elem)
+            | Type::List(elem)
+            | Type::Deque(elem)
+            | Type::Box(elem)
+            | Type::ArenaVal(elem)
+            | Type::Pool(_, elem)
+            | Type::Table(_, elem)
+            | Type::RawPtr(_, elem)
+            | Type::Sync(_, elem)
+            | Type::TaskHandle(elem)
+                if !inline_only =>
+            {
+                pending.push(*elem);
+            }
+            Type::Map { key, value } if !inline_only => {
+                pending.push(*key);
+                pending.push(*value);
+            }
+            Type::Result { ok, err } => {
+                pending.push(*ok);
+                pending.push(*err);
+            }
+            Type::Tuple(items) => pending.extend(items),
+            Type::Closure(shape) => {
+                pending.extend(shape.fields.into_iter().map(|(_, field_ty)| field_ty));
+            }
+            Type::Struct(id, args) => {
+                for field in &program.structs[id.0].fields {
+                    pending.push(field.ty.substitute(&args));
+                }
+            }
+            Type::Enum(id, args) => {
+                for variant in &program.enums[id.0].variants {
+                    match &variant.payload {
+                        crate::checked::VariantPayload::Unit => {}
+                        crate::checked::VariantPayload::Tuple(fields) => {
+                            for field in fields {
+                                pending.push(field.substitute(&args));
+                            }
+                        }
+                        crate::checked::VariantPayload::Record(fields) => {
+                            for field in fields {
+                                pending.push(field.ty.substitute(&args));
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
