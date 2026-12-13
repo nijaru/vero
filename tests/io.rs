@@ -291,6 +291,35 @@ fn reject(root: &Path, args: &[&str], site: &str, message: &str) {
 }
 
 #[test]
+fn buffered_writer_forwards_errors_and_requires_an_independent_sink() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let source = root.join("main.vro");
+    fs::write(&source, include_str!("fixtures/buffered_writer.vro")).unwrap();
+    success(vero(root, &["test", "main.vro"]));
+    fs::write(
+        &source,
+        r#"
+import std.buffer.Writer
+import std.io.Write
+view struct Borrowed { data: Str }
+impl Write for Borrowed {
+    type Error = int
+    fn write_all(mut self, input: Span[u8]) -> ! int {}
+}
+fn main() { let out = Writer.with_capacity(Borrowed { data: "test" }, 4) }
+"#,
+    )
+    .unwrap();
+    reject(
+        root,
+        &["check", "main.vro"],
+        "Writer.with_capacity",
+        "Storable",
+    );
+}
+
+#[test]
 fn file_cursor_loans_and_affine_file() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();

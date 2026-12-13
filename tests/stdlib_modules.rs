@@ -269,7 +269,7 @@ fn main() -> ! IoError {
 }
 
 #[test]
-fn endian_reads_are_unaligned_checked_and_host_independent() {
+fn integer_bytes_and_unaligned_reads_are_host_independent() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     fs::write(
@@ -277,6 +277,20 @@ fn endian_reads_are_unaligned_checked_and_host_independent() {
         r#"
 fn exercise() -> ! SliceError {
     let bytes = "_abcdefgh".bytes()
+    let pair: Array[u8, 2] = u16.from(0x6162).to_be_bytes()
+    assert(pair.span() == b"ab")
+    let word = i32.from(-2).to_le_bytes()
+    assert(word.span() == b"\xfe\xff\xff\xff")
+    let signed = i16.min.to_be_bytes()
+    assert(signed.span() == b"\x80\x00")
+    let single = i8.from(-1).to_le_bytes()
+    assert(single[0] == 255)
+    let wide = bytes.read_u64_be(1).to_le_bytes()
+    assert(wide.span() == b"hgfedcba")
+    let full = u64.max.to_be_bytes()
+    assert(full.span().read_u64_be(0) == u64.max)
+    let native = int.min.to_le_bytes()
+    assert(native.len() == 8 and native[7] == 128)
     assert(bytes.read_u16_be(1) == 0x6162)
     assert(bytes.read_u16_le(1) == 0x6261)
     assert(bytes.read_u32_be(1) == 0x61626364)

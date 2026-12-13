@@ -14,6 +14,7 @@ const ARCH: &[&str] = &["x86_64", "aarch64", "wasm32", "riscv64"];
 // and cannot collide with the canonical absolute paths of user packages.
 const STD_ROOT: &str = "<std>";
 const STD_SOURCES: &[(&str, &str)] = &[
+    ("buffer", include_str!("../stdlib/buffer.vro")),
     ("json", include_str!("../stdlib/json.vro")),
     ("path", include_str!("../stdlib/path.vro")),
 ];

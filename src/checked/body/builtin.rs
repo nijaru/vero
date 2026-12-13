@@ -190,6 +190,21 @@ impl Body<'_, '_> {
         let sequence = elem.is_some() || base.ty == Type::Str;
         let range = Type::Range(Box::new(Type::Int));
         let (op, ty, access, parameter) = match name {
+            "to_be_bytes" | "to_le_bytes" if let Some((_, bits)) = base.ty.integer_layout() => {
+                let width = (bits / 8) as u8;
+                (
+                    BuiltinOp::IntegerBytes {
+                        width,
+                        little: name == "to_le_bytes",
+                    },
+                    Type::Array {
+                        elem: Box::new(Type::U8),
+                        len: Box::new(Type::const_integer(i128::from(width))),
+                    },
+                    Acquisition::Read,
+                    None,
+                )
+            }
             "to_text_radix" if base.ty.integer_bounds().is_some() => (
                 BuiltinOp::Text(TextOp::FormatRadix),
                 Type::Text,

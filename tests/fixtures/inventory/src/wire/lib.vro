@@ -11,94 +11,45 @@ import ..error.Failure
 # Decoding is strict: truncation, trailing bytes, an oversize name or row
 # count, a negative size, invalid UTF-8, and duplicate names all refuse.
 
-fn put_u16le(mut out: Bytes, value: int) -> ! Failure {
-    out.try_push(u8.from(value & 255)) catch (err, _) => fail .Allocation(err)
-    out.try_push(u8.from((value >> 8) & 255)) catch (err, _) => fail .Allocation(err)
-}
-
-fn put_u32le(mut out: Bytes, value: int) -> ! Failure {
-    for shift in [0, 8, 16, 24] {
-        out.try_push(u8.from((value >> shift) & 255)) catch (err, _) => fail .Allocation(err)
-    }
-}
-
-fn put_i64le(mut out: Bytes, value: int) -> ! Failure {
-    for shift in [0, 8, 16, 24, 32, 40, 48, 56] {
-        out.try_push(u8.from((value >> shift) & 255)) catch (err, _) => fail .Allocation(err)
-    }
-}
-
 pub fn encode(rows: List[Entry]) -> Bytes ! Failure {
+    if rows.len() > MAX_ROWS {
+        fail .TooManyRows
+    }
     var out = Bytes.new()
-    put_u32le(mut out, rows.len())?
-    for i in 0..rows.len() {
-        check_name(rows[i].name.str())?
-        if rows[i].size < 0 {
+    out.try_extend(u32.from(rows.len()).to_le_bytes())?
+    for row in rows {
+        let name = row.name.str()
+        check_name(name)?
+        if row.size < 0 {
             fail .NegativeSize
         }
-        put_u16le(mut out, rows[i].name.str().len())?
-        out.try_extend(rows[i].name.str().bytes())?
-        put_i64le(mut out, rows[i].size)?
+        out.try_extend(u16.from(name.len()).to_le_bytes())?
+        out.try_extend(name.bytes())?
+        out.try_extend(i64.from(row.size).to_le_bytes())?
     }
     take out
 }
 
-fn take_u16le(bytes: Span[u8], pos: int) -> (int, int) ! Failure {
-    if pos + 2 > bytes.len() {
-        fail .Truncated
-    }
-    (int.from(bytes[pos]) + int.from(bytes[pos + 1]) * 256, pos + 2)
-}
-
-fn take_u32le(bytes: Span[u8], pos: int) -> (int, int) ! Failure {
-    if pos + 4 > bytes.len() {
-        fail .Truncated
-    }
-    (
-        int.from(bytes[pos])
-        + int.from(bytes[pos + 1]) * 256
-        + int.from(bytes[pos + 2]) * 65536
-        + int.from(bytes[pos + 3]) * 16777216,
-        pos + 4,
-    )
-}
-
-fn take_i64le(bytes: Span[u8], pos: int) -> (int, int) ! Failure {
-    if pos + 8 > bytes.len() {
-        fail .Truncated
-    }
-    var value: u64 = 0
-    for i in 0..8 {
-        value = value | u64.from(bytes[pos + i]) << u64.from(8 * i)
-    }
-    # Sizes are nonnegative; a value past i64.max is a refused negative.
-    if value > u64.from(9223372036854775807) {
-        fail .NegativeSize
-    }
-    (int.from(value), pos + 8)
-}
-
 pub fn decode(bytes: Span[u8]) -> List[Entry] ! Failure {
-    var pos = 0
-    let (count, next) = take_u32le(bytes, pos)?
-    pos = next
+    let count = int.from(bytes.try_read_u32_le(0) catch _ => fail .Truncated)
     if count > MAX_ROWS {
         fail .TooManyRows
     }
-    var rows = List[Entry].new()
+    var pos = 4
+    var rows = List[Entry].try_with_capacity(count)?
     for _ in 0..count {
-        let (name_len, after_len) = take_u16le(bytes, pos)?
-        pos = after_len
-        if pos + name_len > bytes.len() {
-            fail .Truncated
-        }
-        let raw = bytes.slice(pos..pos + name_len)
+        let name_len = int.from(bytes.try_read_u16_le(pos) catch _ => fail .Truncated)
+        pos += 2
+        let raw = bytes.try_slice(pos..pos + name_len) catch _ => fail .Truncated
         pos += name_len
         let name = Str.try_from_bytes(raw) catch _ => fail .InvalidName
         check_name(name)?
-        let (size, after_size) = take_i64le(bytes, pos)?
-        pos = after_size
-        rows.try_push(Entry { name: Text.try_from(name)?, size: size }) catch (err, _) => fail .Allocation(err)
+        let size = bytes.try_read_u64_le(pos) catch _ => fail .Truncated
+        if size > u64.from(i64.max) {
+            fail .NegativeSize
+        }
+        pos += 8
+        rows.push(Entry { name: Text.try_from(name)?, size: int.from(size) })
     }
     if pos != bytes.len() {
         fail .TrailingBytes

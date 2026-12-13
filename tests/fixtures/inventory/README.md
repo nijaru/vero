@@ -15,14 +15,14 @@ vero build --manifest tests/fixtures/inventory/vero.toml -o "$tmp/inventory"
 
 `diff` accepts manifests in any row or field order. Each record needs exactly one `name` and one `size`. Names are decoded before duplicate detection; they are not case-folded or Unicode-normalized. A size is a nonnegative decimal integer that fits in `int`; a fraction, exponent or minus sign is refused. An added empty file has `old: null, new: 0`, not two zeroes. Input errors set a nonzero exit status before any diff is printed.
 
-`report DIR` scans and validates the same entries as `scan`, then prints one line per file. It right-aligns the decimal byte count in 19 ASCII character positions (one byte each, enough for `int.max`), followed by one space and an unpadded, JSON-quoted filename. The quotes and escapes keep an embedded newline from starting a new row. If stdout refuses a write, `report` returns `Output(Write)`; an already accepted prefix can remain, even within a field.
+`report DIR` scans and validates the same entries as `scan`, then prints one line per file. It right-aligns the decimal byte count in 19 ASCII character positions (one byte each, enough for `int.max`), followed by one space and an unpadded, JSON-quoted filename. The quotes and escapes keep an embedded newline from starting a new row. The CLI batches writes in an 8 KiB `std.buffer.Writer` and flushes after the last row. If stdout refuses a write during rendering or the final flush, `report` returns `Output(Write)`; an already accepted prefix can remain, even within a field.
 
 `src/wire` is the binary-format control for the derive evaluation: the same
 `Entry` rows in a fixed length-prefixed layout (`u32le` count, then
 `u16le` name length, name bytes, `i64le` size per row), decoded strictly
 (truncation, trailing bytes, oversize counts, negative sizes, invalid
-UTF-8, and duplicates all refuse). It is ordinary library Vero with no
-compiler support, directly comparable to the JSON manifest codec above;
+UTF-8, and duplicates all refuse). The encoder uses `to_le_bytes` and `try_extend` without
+an intermediate list or a format-specific compiler feature;
 the `wire_test` cases assert the exact byte layout and every refusal.
 
 This example bounds directory enumeration and manifest rows at 256, names at 255 UTF-8 bytes and manifest input at 512 KiB. It sorts each input once and merges the two sorted lists in a single pass. The [native tests](../../inventory.rs) exercise exact output, refusal and these limits.

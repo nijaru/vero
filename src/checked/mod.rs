@@ -1344,6 +1344,10 @@ pub enum BuiltinOp {
     },
     SplitAt,
     BytesView,
+    IntegerBytes {
+        width: u8,
+        little: bool,
+    },
     ReadEndian {
         width: u8,
         little: bool,

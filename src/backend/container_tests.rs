@@ -98,6 +98,8 @@ fn native_arena_and_list_cleanup_ledger() {
             "refused",
             "buffer 13 freed",
             "buffer 15 freed",
+            "refused",
+            "drop 17",
             "buffer 8 freed",
             "drop 16",
             "drop 15",
@@ -110,9 +112,15 @@ fn native_arena_and_list_cleanup_ledger() {
 }
 
 const SOURCE: &str = r#"
+import std.buffer.Writer
+import std.io.Write
 struct Tracked { id: int }
 fn record_drop(id: int) { assert(id > 0) }
 impl Drop for Tracked { fn drop(mut self) { record_drop(self.id) } }
+impl Write for Tracked {
+    type Error = int
+    fn write_all(mut self, input: Span[u8]) -> ! int { assert(false) }
+}
 
 fn exercise_arena(explicit: bool) {
     var arena = Arena.new(16)
@@ -201,6 +209,12 @@ fn main() {
         let Ok(()) = bytes.try_extend(suffix) else { assert(false); return }
         assert(bytes.span() == b"ABCDE")
     }
+    let Err((.Refused, writer)) = Writer.try_with_capacity(Tracked { id: 17 }, 8) else {
+        assert(false)
+        return
+    }
+    assert(writer.id == 17)
+    drop(take writer)
 }
 "#;
 
@@ -227,7 +241,7 @@ unsafe extern "C" fn __test_arena_free(ptr: *mut ArenaHeader) {
 #[unsafe(no_mangle)]
 extern "C" fn __test_alloc_zeroed(size: usize, align: usize) -> *mut u8 {
     let id = ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    if matches!(id, 2 | 9 | 11 | 14) {
+    if matches!(id, 2 | 9 | 11 | 14 | 16) {
         println!("refused");
         return std::ptr::null_mut();
     }

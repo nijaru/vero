@@ -1,0 +1,136 @@
+import std.buffer.Writer
+import std.io.{Output, Write}
+
+@derive(Debug)
+enum Refusal {
+    Partial,
+    Flush,
+}
+
+struct Sink {
+    data: Bytes,
+    writes: int,
+    flushes: int,
+    fail_at: int?,
+    fail_flush: bool,
+}
+
+fn sink() -> Sink {
+    Sink { data: Bytes.new(), writes: 0, flushes: 0, fail_at: None, fail_flush: false }
+}
+
+impl Write for Sink {
+    type Error = Refusal
+    fn write_all(mut self, input: Span[u8]) -> ! Refusal {
+        assert(not input.is_empty())
+        self.writes += 1
+        if let Some(n) = self.fail_at {
+            self.fail_at = None
+            self.data.extend(input.slice(0..n))
+            fail .Partial
+        }
+        self.data.extend(input)
+    }
+}
+
+impl Output for Sink {
+    fn flush(mut self) -> ! Refusal {
+        self.flushes += 1
+        if self.fail_flush {
+            fail .Flush
+        }
+    }
+}
+
+struct NoIo {}
+
+impl Write for NoIo {
+    type Error = Refusal
+    fn write_all(mut self, input: Span[u8]) -> ! Refusal {
+        assert(false)
+    }
+}
+
+test "small writes coalesce and flush forwards even when empty" -> ! Refusal {
+    var batch = Writer.with_capacity(sink(), 4)
+    batch.write_all(b"ab")?
+    batch.write_all(b"cd")?
+    batch.write_all(b"")?
+    batch.write_all(b"large")?
+    batch.write_all(b"!")?
+    batch.flush()?
+    batch.flush()?
+    let Ok(done) = batch.into_inner() else {
+        assert(false);
+        return
+    }
+    assert(done.data.span() == b"abcdlarge!" and done.writes == 3 and done.flushes == 2)
+    var inner = Writer.with_capacity(sink(), 16)
+    var outer = Writer.with_capacity(take inner, 8)
+    outer.write_all(b"nested")?
+    outer.flush()?
+    let nested = outer.discard().discard()
+    assert(nested.data.span() == b"nested" and nested.flushes == 1)
+}
+
+test "failed drains neither retry nor flush the inner output" -> ! Refusal {
+    var broken = sink()
+    broken.fail_at = Some(2)
+    var out = Writer.with_capacity(take broken, 8)
+    out.write_all(b"abcd")?
+    let Err(.Partial) = out.flush() else {
+        assert(false);
+        return
+    }
+    out.flush()?
+    let recovered = out.discard()
+    assert(recovered.data.span() == b"ab" and recovered.writes == 1 and recovered.flushes == 1)
+    var blocked = sink()
+    blocked.fail_at = Some(1)
+    var batch = Writer.with_capacity(take blocked, 3)
+    batch.write_all(b"ab")?
+    let Err(.Partial) = batch.write_all(b"later") else {
+        assert(false);
+        return
+    }
+    let Ok(original) = batch.into_inner() else {
+        assert(false);
+        return
+    }
+    assert(original.data.span() == b"a" and original.writes == 1)
+}
+
+test "unwrapping returns the owner on refusal" -> ! Refusal {
+    var partial = sink()
+    partial.fail_at = Some(1)
+    var pending = Writer.with_capacity(take partial, 4)
+    pending.write_all(b"ab")?
+    let Err((.Partial, owner)) = pending.into_inner() else {
+        assert(false);
+        return
+    }
+    assert(owner.data.span() == b"a" and owner.writes == 1)
+}
+
+test "zero capacity bypasses buffering and propagates flush errors" -> ! Refusal {
+    var refused = sink()
+    refused.fail_flush = true
+    var direct = Writer.with_capacity(take refused, 0)
+    direct.write_all(b"")?
+    direct.write_all(b"x")?
+    let Err(.Flush) = direct.flush() else {
+        assert(false);
+        return
+    }
+    let direct_sink = direct.discard()
+    assert(direct_sink.data.span() == b"x" and direct_sink.writes == 1 and direct_sink.flushes == 1)
+}
+
+test "drop and discard never write to a Write-only sink" -> ! Refusal {
+    var dirty = Writer.with_capacity(NoIo {}, 8)
+    dirty.write_all(b"pending")?
+    drop(take dirty)
+    var abandoned = Writer.with_capacity(NoIo {}, 8)
+    abandoned.write_all(b"drop")?
+    let _ = abandoned.discard()
+}

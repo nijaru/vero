@@ -1,0 +1,57 @@
+import std.io.{Output, Write}
+
+pub struct Writer[W] {
+    inner: W,
+    bytes: Bytes,
+    capacity: int,
+}
+
+impl[W: Write] Writer[W] {
+    pub fn with_capacity(take inner: W, capacity: int) -> Self {
+        Self { inner: take inner, bytes: Bytes.with_capacity(capacity), capacity }
+    }
+    pub fn try_with_capacity(take inner: W, capacity: int) -> Self ! (AllocationError, W) {
+        let bytes = Bytes.try_with_capacity(capacity) catch err => fail (err, take inner)
+        Self { inner: take inner, bytes: take bytes, capacity }
+    }
+    fn drain(mut self) -> ! W.Error {
+        if not self.bytes.is_empty() {
+            # An error may have accepted an unknown prefix. Never replay it.
+            let result = self.inner.write_all(self.bytes.span())
+            self.bytes.clear()
+            (take result)?
+        }
+    }
+    pub fn into_inner(take self) -> W ! (W.Error, W) {
+        var writer = take self
+        writer.drain() catch err => fail (take err, take writer.inner)
+        take writer.inner
+    }
+    pub fn discard(take self) -> W {
+        take self.inner
+    }
+}
+
+impl[W: Write] Write for Writer[W] {
+    type Error = W.Error
+    fn write_all(mut self, input: Span[u8]) -> ! W.Error {
+        if input.is_empty() {
+            return
+        }
+        if input.len() > self.capacity - self.bytes.len() {
+            self.drain()?
+        }
+        if input.len() >= self.capacity {
+            self.inner.write_all(input)?
+        } else {
+            self.bytes.extend(input)
+        }
+    }
+}
+
+impl[W: Output] Output for Writer[W] {
+    fn flush(mut self) -> ! W.Error {
+        self.drain()?
+        self.inner.flush()?
+    }
+}

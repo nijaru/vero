@@ -248,6 +248,22 @@ impl<'p> Function<'_, 'p> {
                 let tuple = self.insert(&tuple, 0, &left);
                 self.insert(&tuple, 1, &right)
             }
+            IntegerBytes { width, little } => {
+                let value = self.expr(receiver)?;
+                let mut bytes = self.zero(&self.ty(ty));
+                for i in 0..*width {
+                    let byte = if *width == 1 {
+                        value.clone()
+                    } else {
+                        let shift = self.int(&value.ir, 8 * i);
+                        let shifted = self.op("lshr", &value, &shift);
+                        self.cast("trunc", &shifted, "i8")
+                    };
+                    let index = if *little { i } else { width - 1 - i };
+                    bytes = self.insert(&bytes, usize::from(index), &byte);
+                }
+                bytes
+            }
             ReadEndian {
                 width,
                 little,

@@ -11,6 +11,7 @@
 | [`std.text`](#stdtext) | UTF-8 and byte text types, text sinks, parsing, presentation, and formatting | `Bytes` is `List[u8]`; `print_to` writes through `std.io.Write`. |
 | [`std.json`](#stdjson) | Bounded validation, indexed views, and JSON string escaping | Borrows UTF-8 `Str`; file I/O and typed interpretation are separate. |
 | [`std.io`](#stdio) | `IoError`, writer traits, progress helpers, and process standard streams | Re-exports `File` and provides legacy whole-file read aliases. |
+| [`std.buffer`](#stdbuffer) | Bounded output buffering | `Writer[W]` implements `Write` and forwards `Output.flush` when available. |
 | [`std.fs`](#stdfs) | Files, directory operations, and filesystem metadata | Uses `std.io.IoError`, `Write`, and `Output`. |
 | [`std.path`](#stdpath) | Lexical path operations | Does not access the filesystem. |
 | [`std.env`](#stdenv) | Process arguments, environment variables, and directory discovery | Does not mutate the process environment. |
@@ -810,6 +811,21 @@ values. It writes no radix prefix or padding. It allocates an owned `Text`
 in time proportional to the digit count, and traps on allocation refusal
 or a radix outside `2..=36`.
 
+### Integer byte encoding
+
+`to_le_bytes()` and `to_be_bytes()` return the integer's bits in little-
+or big-endian order, independent of the host byte order. The result is
+an owned `Array[u8, N]` where `N` is the integer width in bytes. Signed
+values use two's complement. Each call evaluates its receiver once,
+takes constant time and allocates no heap storage. For wire formats use
+a fixed-width type rather than the target-sized `int` or `uint`.
+
+```vero
+var packet = Bytes.new()
+packet.extend(u16.from(258).to_be_bytes())
+assert(packet.span() == b"\x01\x02")
+```
+
 ### Endian byte reads
 
 `Span[u8]` provides these read-only methods. Each takes `offset: int`
@@ -1148,8 +1164,51 @@ worker; it does not park a fiber or report scope cancellation.
 and implement `Output`. As with `print`, writes go directly to the OS
 and retry interrupts. They may report `IoError.Write` after accepting a
 prefix. `flush` succeeds without further I/O because there is no Vero
-buffer; it does not imply delivery or durability. Use a separate buffered
-writer when buffering is required.
+buffer; it does not imply delivery or durability. Use [`std.buffer.Writer`](#stdbuffer) to batch small writes.
+
+## `std.buffer`
+
+[Writer](../stdlib/buffer.vro) owns a storage-eligible `W: Write` and a
+fixed-capacity byte buffer. It implements `Write` with `Error = W.Error`.
+When `W: Output`, it also implements `Output`.
+
+```vero
+import std.buffer.Writer
+import std.io.{IoError, Output, stdout}
+
+fn report() -> ! IoError {
+    var out = Writer.with_capacity(stdout(), 8192)
+    print_to(mut out, "first")?
+    print_to(mut out, "second")?
+    out.flush()?
+}
+```
+
+- `Writer.with_capacity(take inner, capacity)` reserves space once, in
+  bytes. Negative capacity traps. Zero passes nonempty writes straight
+  through. Allocation refusal traps; `try_with_capacity` instead fails
+  with `(AllocationError, W)`, returning the original writer.
+- `write_all` ignores empty input. If the next offer will not fit, it
+  drains pending bytes first. It sends offers at least as large as the
+  capacity directly to the inner writer and copies smaller ones into
+  the buffer. The buffer never grows. Success can mean buffered acceptance,
+  so a later operation may report an earlier write's failure.
+- `flush()` drains the buffer and then calls the inner output's `flush()`.
+  Flush before waiting for a peer that needs this output. Other handles,
+  including stderr, are not synchronized with this buffer.
+- `into_inner(take self) -> W ! (W.Error, W)` drains this layer only,
+  returning the inner writer on either outcome. It does not flush the
+  inner writer, sync a file or close it. `discard(take self) -> W` returns
+  the writer without sending pending bytes. Dropping the wrapper discards
+  pending bytes and drops the inner writer normally; it never tries to
+  write or flush them.
+
+A failed drain discards the offered buffer, including any unaccepted
+suffix. It does not forward a waiting new offer or call the inner
+`flush`. The inner writer may have accepted an unknown prefix. The
+wrapper never retries those bytes, and continuing cannot restore a
+contiguous stream. Use [exact write progress](#exact-write-progress)
+when recovery depends on the prefix length.
 
 ## `std.fs`
 

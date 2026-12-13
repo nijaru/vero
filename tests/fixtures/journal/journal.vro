@@ -1,3 +1,4 @@
+import std.buffer.Writer
 import std.fs
 import std.io.{Write, IoError}
 import std.json.{JsonError, parse, quote}
@@ -69,7 +70,7 @@ pub fn append(path: Str, message: Str, limit: int, sync: bool) -> ! Error {
     if record.len() >= limit {
         fail .Full
     }
-    var log = fs.File.open_append(path)?
+    let log = fs.File.open_append(path)?
     let bytes = fs.read_bytes(path, max_bytes: limit)?
     let result = scan(bytes.span(), false)?
     if result.end != bytes.len() {
@@ -78,8 +79,10 @@ pub fn append(path: Str, message: Str, limit: int, sync: bool) -> ! Error {
     if bytes.len() >= limit - record.len() {
         fail .Full
     }
-    log.write_all(record.bytes())?
-    log.write_all(b"\n")?
+    var out = Writer.try_with_capacity(take log, record.len() + 1) catch (err, _) => fail .Alloc(err)
+    out.write_all(record.bytes())?
+    out.write_all(b"\n")?
+    var log = out.into_inner() catch (err, _) => fail .File(err)
     if sync {
         log.sync_all()?
     }
