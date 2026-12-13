@@ -32,7 +32,9 @@ impl Analyzer<'_> {
                 // A previous visit can copy a shared descriptor from any
                 // captured region. Retain all incoming backings, not just
                 // the last field selected in this invocation.
-                let shared = loans::only_shared_backing(self.program, self.generics, &param.ty);
+                let shared = accesses.iter().all(|a| {
+                    regions::shared_access(self.program, self.generics, &param.ty, &a.path)
+                });
                 let loan = dep.loan.as_ref()?;
                 if shared
                     && !loan.exclusive

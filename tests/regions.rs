@@ -631,6 +631,80 @@ fn main() {
 }
 
 #[test]
+fn regional_cursor_can_leave_exclusive_scratch_outside_the_grant() {
+    let library = r#"
+pub view struct Cursor {
+    pub row: Str,
+    pub next: Str,
+    pub scratch: MutSpan[int],
+    region work { scratch }
+    region data { row }
+    region pending { next }
+}
+impl Cursor {
+    pub fn advance(mut(data) read(pending) self) { self.row = self.next }
+    pub fn text(read(data) self) -> Str from value self.row { self.row }
+    pub fn reset(mut(data) self) { self.row = "reset" }
+    pub fn lookup(mut(data) read(pending) self, keys: Str) -> Str? from (value self.row, value self.next) {
+        for key in keys.lines() {
+            if key == "skip" { self.advance(); continue }
+            return Some(self.text().trim())
+        }
+        None
+    }
+}
+"#;
+    let main = r#"import .rows.Cursor
+fn main() {
+    var a = Text.from(" alpha ")
+    var b = Text.from(" beta ")
+    var nums = [1]
+    var r = Cursor { row: a.str(), next: b.str(), scratch: nums.span_mut() }
+    let saved = r.lookup("skip\nyes")
+    r.reset()
+    r.scratch[0] = 2
+    assert(r.scratch[0] == 2)
+    assert(a.str() == " alpha ")
+    assert(b.str() == " beta ")
+    assert((saved ?? "") == "beta")
+}"#;
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'regional'\nentry = 'src'\n",
+    );
+    write(root, "src/rows/lib.vro", library);
+    write(root, "src/main.vro", main);
+    success(vero(root, &["run", "--no-cache"]));
+
+    // Neither owner may be replaced even after the last receiver use.
+    for owner in ["a", "b"] {
+        let bad = main.replace(
+            "    assert((saved",
+            &format!("    {owner} = Text.from(\"new\")\n    assert((saved"),
+        );
+        write(root, "src/main.vro", &bad);
+        let out = vero(root, &["check"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success()
+                && stderr.contains("V1004")
+                && stderr.contains(&format!("{owner} = Text.from")),
+            "{stderr}"
+        );
+    }
+    reject(
+        &library
+            .replace("region work { scratch }", "")
+            .replace("region data { row }", "region data { row, scratch }"),
+        "V1005",
+        "survives changes to this capture",
+    );
+}
+
+#[test]
 fn regional_writeback_preserves_receiver_view_dependencies() {
     let source = r#"
 view struct Windows {

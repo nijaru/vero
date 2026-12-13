@@ -167,13 +167,45 @@ pub(super) fn receiver_accesses(param: &CheckedParam, span: Span) -> Vec<Capture
         .collect()
 }
 
-pub(super) fn access_set(out: Slot, base: Access, requested: &[CaptureAccess]) -> Event {
+// An exclusive view outside the grant cannot supply a backing to this access.
+// For non-regional projections keep the whole-value proof.
+pub(super) fn shared_access(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+    path: &[Part],
+) -> bool {
+    if let [Part::Region(region)] = path
+        && let Type::Struct(owner, args) = ty.normalize(program, generics)
+        && owner == region.0
+    {
+        return definition(program, *region).fields.iter().all(|&index| {
+            let field = &program.structs[owner.0].fields[index];
+            loans::only_shared_backing(
+                program,
+                generics,
+                &field.ty.substitute_and_normalize(program, generics, &args),
+            )
+        });
+    }
+    loans::only_shared_backing(program, generics, ty)
+}
+
+pub(super) fn access_set(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+    out: Slot,
+    base: Access,
+    requested: &[CaptureAccess],
+) -> Event {
     let accesses = requested
         .iter()
         .map(|request| {
             let mut access = base.clone();
             access.place.path.extend_from_slice(&request.path);
             access.acquisition = request.acquisition;
+            access.shared_backing = shared_access(program, generics, ty, &request.path);
             access.span = request.span;
             access.descriptor &= request.path.is_empty();
             access.loan = true;

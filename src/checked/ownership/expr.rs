@@ -252,7 +252,7 @@ impl Builder<'_> {
                     whole_receiver,
                 }
             } else {
-                regions::access_set(out, access, requested)
+                regions::access_set(self.program, self.env(), &expr.ty, out, access, requested)
             });
         } else if carry_backing && matches!(expr.kind, CheckedExprKind::Project(_, _)) {
             let id = expr.id;

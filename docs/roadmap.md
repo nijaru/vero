@@ -21,7 +21,9 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
   region conflicts with the saved loan. For cursors that copy shared views
   between regions, an inherited result keeps every possible incoming backing
   alive without borrowing the cursor. A broad result also keeps its region
-  borrowed. Rebinding cursors with exclusive views still needs a separate proof.
+  borrowed. A regional method can leave a mutable scratch span outside
+  its grants and reuse it while the result is live. The checker still
+  rejects this rebinding when a captured region contains an exclusive view.
 - **Make traversal predictable on early exit.** A stopped producer must not
   advance again during cleanup. The [traversal tests](../tests/each.rs) cover
   direct calls, inline filters, and chains of locally named scoped adapters.
