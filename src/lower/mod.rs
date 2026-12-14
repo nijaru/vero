@@ -62,9 +62,14 @@ pub(crate) enum DropBody {
     Test(usize),
 }
 
+// None denotes the entry diagnostic buffer; otherwise the key is the
+// concrete sink's specialized write_str function.
+pub(crate) type DebugHooks = BTreeMap<Option<FnId>, BTreeMap<Type, FnId>>;
+
 pub struct NativeProgram {
     pub checked: CheckedProgram,
     pub drop_hooks: BTreeMap<Type, FnId>,
+    pub(crate) debug_hooks: DebugHooks,
     pub(crate) vtables: Vec<Vtable>,
     pub(crate) library_exports: BTreeSet<FnId>,
     pub(crate) drop_paths: BTreeMap<DropBody, DropPaths>,
@@ -112,6 +117,7 @@ pub(crate) fn specialize_for_artifact(
             gpu: Default::default(),
         },
         drop_hooks: BTreeMap::new(),
+        debug_hooks: BTreeMap::new(),
         vtables: Vec::new(),
         vtable_ids: BTreeMap::new(),
         struct_map: BTreeMap::new(),
@@ -159,6 +165,9 @@ pub(crate) fn specialize_for_artifact(
     // Explicit C exports remain roots, independent of ordinary Vero visibility.
     if let Some(entry) = program.entry {
         spec.out.entry = Some(spec.request_fn(entry, Vec::new()));
+        if let Some(err) = &program.functions[entry.0].result_header_err {
+            spec.register_debug(err, &Type::TextBuilder, None);
+        }
     }
     let library_exports = if library {
         program
@@ -176,7 +185,10 @@ pub(crate) fn specialize_for_artifact(
     }
 
     for (index, test) in program.tests.iter().enumerate() {
-        let err_ty = test.err_ty.as_ref().map(|t| spec.mono_type(t));
+        let err_ty = test.err_ty.as_ref().map(|t| {
+            spec.register_debug(t, &Type::TextBuilder, None);
+            spec.mono_type(t)
+        });
         spec.used_locals.clear();
         spec.active_shapes.clear();
         spec.adapter_shapes.clear();
@@ -216,6 +228,7 @@ pub(crate) fn specialize_for_artifact(
     Ok(NativeProgram {
         checked: spec.out,
         drop_hooks: spec.drop_hooks,
+        debug_hooks: spec.debug_hooks,
         vtables: spec.vtables,
         library_exports,
         drop_paths: spec.drop_paths,
@@ -234,6 +247,7 @@ struct Specializer<'a> {
     src: &'a CheckedProgram,
     out: CheckedProgram,
     drop_hooks: BTreeMap<Type, FnId>,
+    debug_hooks: DebugHooks,
     struct_map: BTreeMap<(StructId, Vec<Type>), StructId>,
     enum_map: BTreeMap<(EnumId, Vec<Type>), EnumId>,
     fn_map: BTreeMap<FunctionInstance, FnId>,
@@ -571,6 +585,64 @@ impl Specializer<'_> {
             Type::Enum(mono_id, vec![]),
         );
         mono_id
+    }
+
+    // Resolve custom witnesses while source identities and generic arguments
+    // are still available. A custom formatter owns the entire subtree.
+    fn register_debug(&mut self, root: &Type, sink: &Type, write: Option<FnId>) {
+        let debug = self.src.builtins.debug_trait;
+        if !self
+            .src
+            .impls
+            .iter()
+            .any(|imp| imp.trait_ref.trait_id == debug)
+        {
+            return;
+        }
+        let mut pending = vec![self.concrete(root, &[])];
+        let mut seen = BTreeSet::new();
+        while let Some(ty) = pending.pop() {
+            if !seen.insert(ty.clone()) {
+                continue;
+            }
+            if let Some((id, mut args)) =
+                find_matching_impl(self.src, &GenericParams::default(), debug, &ty, &[])
+                && self.src.impls[id.0].trait_ref.trait_id == debug
+            {
+                args.push(sink.clone());
+                let hook = self.request_fn(self.src.impls[id.0].methods[0].1, args);
+                let mono = self.mono_type(&ty);
+                self.debug_hooks
+                    .entry(write)
+                    .or_default()
+                    .insert(mono, hook);
+                continue;
+            }
+            match ty {
+                Type::Struct(id, args) => {
+                    for field in &self.src.structs[id.0].fields {
+                        pending.push(self.concrete(&field.ty, &args));
+                    }
+                }
+                Type::Enum(id, args) => {
+                    for field in
+                        crate::checked::types::enum_payload_types(&self.src.enums[id.0], &args)
+                    {
+                        pending.push(self.concrete(&field, &[]));
+                    }
+                }
+                Type::Tuple(items) => pending.extend(items),
+                Type::Map { key, value } => pending.extend([*key, *value]),
+                Type::Result { ok, err } => pending.extend([*ok, *err]),
+                Type::List(t)
+                | Type::Box(t)
+                | Type::Option(t)
+                | Type::Span(t)
+                | Type::MutSpan(t)
+                | Type::Array { elem: t, .. } => pending.push(*t),
+                _ => {}
+            }
+        }
     }
 
     fn register_drop_hook(&mut self, source: Type, mono: Type) {

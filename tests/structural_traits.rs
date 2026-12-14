@@ -180,11 +180,25 @@ struct Name { label: Text }
 impl Debug for Name {
     fn debug[S: TextSink](self, mut sink: S) -> void ! S.Error { sink.write_str(self.label)? }
 }
+@derive(Debug)
+enum Envelope { Named(Name) }
+struct RejectName { seen: int }
+impl TextSink for RejectName {
+    type Error = int
+    fn write_str(mut self, text: Str) -> ! int {
+        assert(self.seen == 0)
+        if text == "custom" { self.seen += 1; fail 23 }
+    }
+}
 fn emit[T: Debug, S: TextSink](x: T, mut sink: S) -> void ! S.Error { x.debug(mut sink)? }
 fn main() -> ! AllocationError {
     var sink = Limited { calls: 0 }
     let Err(17) = emit([1, 2], mut sink) else { assert(false); return }
     assert(sink.calls == 2)
+    var reject = RejectName { seen: 0 }
+    let wrapped = Envelope.Named(Name { label: Text.from("custom") })
+    let Err(23) = emit(wrapped, mut reject) else { assert(false); return }
+    assert(reject.seen == 1)
     var b = TextBuilder.new()
     emit(Name { label: Text.from("custom") }, mut b)?
     Debug.debug(42, mut b)?

@@ -82,7 +82,7 @@ impl<'p> Function<'_, 'p> {
         ty: &Type,
     ) -> Option<Value> {
         let receiver = &args[0].value;
-        let value = self.expr(receiver)?;
+        let value = self.read_operand(receiver)?;
         let ptr = self.address(&args[1].value)?;
         let ir = self.ty(ty);
         let result = self.slot(&ir);
@@ -116,13 +116,17 @@ impl<'p> Function<'_, 'p> {
             } => {
                 let view = self.view(&data, &len);
                 let outcome = self.call(&format!("vero_fn_{}", write.0), &[ptr.clone(), view], ir);
-                self.store(result, &outcome);
-                let success = self.tag_is(&outcome, VariantId::Ok);
-                let next = self.label();
-                self.conditional(&success, next, *done);
-                self.begin(next);
+                self.sink_result(result, &outcome, *done);
             }
         }
+    }
+
+    fn sink_result(&mut self, result: &Value, outcome: &Value, done: usize) {
+        self.store(result, outcome);
+        let success = self.tag_is(outcome, VariantId::Ok);
+        let next = self.label();
+        self.conditional(&success, next, done);
+        self.begin(next);
     }
 
     fn debug_number(&mut self, out: &Output, bits: Value, kind: i32) {
@@ -258,7 +262,55 @@ impl<'p> Function<'_, 'p> {
         self.fragment(out, ptr, len);
     }
 
+    fn custom_debug(&mut self, out: &Output, value: &Value, hook: FnId) {
+        let function = &self.module.program.functions[hook.0];
+        let receiver = if super::indirect(&function.params[0]) {
+            self.spill(value)
+        } else {
+            value.clone()
+        };
+        let sink = match out {
+            Output::Sink { ptr, .. } => ptr.clone(),
+            Output::Diagnostic(_) => {
+                let empty = self.zero("!llvm.ptr");
+                self.spill(&empty)
+            }
+        };
+        let ir = self.ty(&function.call_type());
+        let outcome = self.call(
+            &format!("vero_fn_{}", hook.0),
+            &[receiver, sink.clone()],
+            &ir,
+        );
+        match out {
+            Output::Sink { result, done, .. } => self.sink_result(result, &outcome, *done),
+            Output::Diagnostic(_) => {
+                let success = self.tag_is(&outcome, VariantId::Ok);
+                // The generic formatter writes into a private TextBuilder. Do
+                // not publish partial output or fall back to private fields.
+                self.require(&success, function.span, "error formatting failed");
+                let owner = self.load(&sink, "!llvm.ptr");
+                let text = self.text_view(&owner);
+                let (data, len) = self.view_parts(&text);
+                self.fragment(out, data, len);
+                self.drop_ptr(&sink, &Type::TextBuilder);
+            }
+        }
+    }
+
     fn debug(&mut self, out: &Output, value: &Value, ty: &Type) {
+        let write = match out {
+            Output::Diagnostic(_) => None,
+            Output::Sink { write, .. } => Some(*write),
+        };
+        if let Some(&hook) = self
+            .module
+            .debug_hooks
+            .get(&write)
+            .and_then(|hooks| hooks.get(ty))
+        {
+            return self.custom_debug(out, value, hook);
+        }
         match ty {
             Type::Void => self.append(out, "()"),
             Type::Never => self.unreachable(),

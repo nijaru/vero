@@ -415,6 +415,57 @@ fn events(output: Output, code: i32) -> Vec<Value> {
 }
 
 #[test]
+fn entry_errors_use_the_same_custom_debug_as_explicit_sinks() {
+    let directory = temp();
+    let root = directory.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname='report'\nroot='src'\nentry='src'\n",
+    );
+    write(
+        root,
+        "src/detail/lib.vro",
+        r#"
+import std.text.TextSink
+pub struct Detail { hidden: Text }
+impl Debug for Detail {
+    fn debug[S: TextSink](self, mut sink: S) -> ! S.Error {
+        sink.write_str("redacted")?
+    }
+}
+pub fn detail() -> Detail { Detail { hidden: Text.from("private") } }
+"#,
+    );
+    write(
+        root,
+        "src/main.vro",
+        r#"
+import .detail.{Detail, detail}
+@derive(Debug)
+enum Report { Invalid(Detail) }
+fn main() -> ! Detail { fail detail() }
+test "nested failure" -> ! Report { fail .Invalid(detail()) }
+test "explicit sink" -> ! AllocationError {
+    var sink = TextBuilder.new()
+    let report = Report.Invalid(detail())
+    report.debug(mut sink)?
+    assert(sink.str() == "Invalid(redacted)")
+}
+"#,
+    );
+    let run = output(&mut vero(root, &["run"]));
+    expect_code(&run, 1);
+    assert_eq!(run.stderr, b"redacted\n");
+    let results = events(
+        output(&mut vero(root, &["test", "--message-format", "json"])),
+        1,
+    );
+    assert_eq!(results[0]["error"], "Invalid(redacted)");
+    assert_eq!(results[1]["status"], "pass");
+}
+
+#[test]
 fn test_runner_confirms_passes_and_typed_failures_and_continues_after_trap() {
     let directory = temp();
     let root = directory.path();

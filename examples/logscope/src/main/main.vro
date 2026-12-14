@@ -3,11 +3,10 @@ import logscope.{IndexError, LogIndex, LogRecord, ParseError, Summary}
 import std.buffer.Writer
 import std.env.{Args, args}
 import std.fs
-import std.io.{IoError, Output, stderr, stdout}
+import std.io.{IoError, Output, stdout}
 import std.json
-import std.process.exit
+import std.text.{Display, TextSink}
 
-@derive(Debug)
 enum CliError {
     Usage,
     @from Argument(Utf8Error),
@@ -19,28 +18,41 @@ enum CliError {
     @from Json(json.WriteError[IoError]),
 }
 
-fn diagnose(error: CliError) -> ! IoError {
-    var err = Writer.with_capacity(stderr(), 512)
-    match error {
-        .Usage => {
-            err.write_str("usage: logscope (summary | json | filter <service>) <file>...")?
-        },
-        .Input(path, cause) => {
-            path.debug(mut err)?
-            err.write_str(": ")?
-            cause.debug(mut err)?
-        },
-        .Line(path, number, cause) => {
-            path.debug(mut err)?
-            print_to(mut err, ":", number, ": ", sep: "", end: "")?
-            cause.debug(mut err)?
-        },
-        _ => {
-            error.debug(mut err)?
-        },
+impl Debug for CliError {
+    fn debug[S: TextSink] (self, mut sink: S) -> ! S.Error {
+        match self {
+            .Usage => {
+                sink.write_str("usage: logscope (summary | json | filter <service>) <file>...")?
+            },
+            .Input(path, cause) => {
+                path.debug(mut sink)?
+                sink.write_str(": ")?
+                cause.debug(mut sink)?
+            },
+            .Line(path, number, cause) => {
+                path.debug(mut sink)?
+                sink.write_str(":")?
+                number.display(mut sink)?
+                sink.write_str(": ")?
+                cause.debug(mut sink)?
+            },
+            .Argument(e) => {
+                e.debug(mut sink)?
+            },
+            .Index(e) => {
+                e.debug(mut sink)?
+            },
+            .Spawn(e) => {
+                e.debug(mut sink)?
+            },
+            .Output(e) => {
+                e.debug(mut sink)?
+            },
+            .Json(e) => {
+                e.debug(mut sink)?
+            },
+        }
     }
-    err.write_str("\n")?
-    err.flush()?
 }
 
 view enum Query {
@@ -132,7 +144,7 @@ fn collect(argv: Args, command: Query) -> Batch ! CliError {
     take result
 }
 
-fn run() -> ! CliError {
+fn main() -> ! CliError {
     let argv = args()
     let verb = argv.get(0)? ?? fail .Usage
     let next = argv.get(1)? ?? fail .Usage
@@ -154,11 +166,4 @@ fn run() -> ! CliError {
         },
     }
     out.flush()?
-}
-
-fn main() -> ! IoError {
-    run() catch error => {
-        diagnose(error)?
-        exit(1)
-    }
 }

@@ -655,6 +655,10 @@ impl Specializer<'_> {
                                 &[],
                                 Self::request_fn,
                             );
+                            if args.len() == 3 {
+                                let receiver = self.concrete(&args[0].value.ty, src_subst);
+                                self.register_debug(&receiver, &sink, Some(write));
+                            }
                             crate::checked::BuiltinOp::DisplayScalar(Some(write))
                         }
                         crate::checked::BuiltinOp::WriteSink(_) => {

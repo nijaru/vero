@@ -52,7 +52,9 @@ line without a terminator.
 
 ## Follow a request through the package
 
-- [main](src/main/main.vro) reads files in pairs. A scoped task scans the
+- [main](src/main/main.vro) returns `CliError` on failure. Its `Debug`
+  implementation formats the path, line number and cause for stderr.
+  The command reads files in pairs. A scoped task scans the
   second file while the caller scans the first. Each `std.fs.read` owns up
   to 64 MiB of input. Only summaries or matching text survive a scan. Filter
   mode retains all matches until the last file passes validation.

@@ -336,7 +336,7 @@ fields where needed.
 | `Equal` | Compares the case and active fields in declaration order. |
 | `Order` | Requires `Equal`. Orders cases by declaration order and fields lexicographically. |
 | `Hash` | Requires `Equal`. Hashes the case and active fields in declaration order. Equal values hash alike. |
-| `Debug` | Streams the case or type name and active fields to a text sink. |
+| `Debug` | Streams the case or type name and calls `Debug` on each active field, stopping at the first sink error. |
 | `Zeroable` | Lets the defining module opt a struct or enum into [zero initialization](08-concurrency-and-compute.md#memory-spaces-and-transfer). Requires a defined `Transfer` representation and zeroable fields or zero-case payload. |
 
 Standard aggregates can supply structural implementations without a
