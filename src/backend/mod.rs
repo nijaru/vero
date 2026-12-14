@@ -67,6 +67,7 @@ impl RuntimeDir {
 pub struct Runtime {
     directory: RuntimeDir,
     tools: Tools,
+    sanitize: String,
     triple: String,
     data_layout: String,
     native_libraries: String,
@@ -218,6 +219,7 @@ pub struct Rustc {
     version: Option<Vec<u8>>,
     // Nonzero program profiles share the same optimized runtime and hot IR.
     program_opt: u8,
+    sanitize: OsString,
 }
 
 impl Rustc {
@@ -233,6 +235,7 @@ impl Rustc {
             bin,
             version,
             program_opt: 2,
+            sanitize: std::env::var_os("VERO_SANITIZE").unwrap_or_default(),
         }
     }
 
@@ -287,17 +290,25 @@ fn prepare_runtime_for_target(
     // musl). Darwin also folds the deployment target into the emitted triple.
     let deployment = std::env::var_os("MACOSX_DEPLOYMENT_TARGET").unwrap_or_default();
     let hot = compiler.program_opt != 0;
+    let sanitize = compiler
+        .sanitize
+        .to_str()
+        .ok_or("invalid VERO_SANITIZE")?
+        .to_owned();
     // Length-prefix each input so source boundaries are part of the key.
     let mut hash_input = vec![u8::from(gpu), u8::from(hot)];
-    for input in [rustc_version, deployment.as_encoded_bytes()]
-        .into_iter()
-        .chain(HOT_PASSES.iter().map(|arg| arg.as_bytes()))
-        .chain(
-            sources
-                .iter()
-                .flat_map(|(path, contents)| [path.as_bytes(), contents.as_bytes()]),
-        )
-    {
+    for input in [
+        rustc_version,
+        deployment.as_encoded_bytes(),
+        sanitize.as_bytes(),
+    ]
+    .into_iter()
+    .chain(HOT_PASSES.iter().map(|arg| arg.as_bytes()))
+    .chain(
+        sources
+            .iter()
+            .flat_map(|(path, contents)| [path.as_bytes(), contents.as_bytes()]),
+    ) {
         hash_input.extend_from_slice(&(input.len() as u64).to_le_bytes());
         hash_input.extend_from_slice(input);
     }
@@ -316,6 +327,7 @@ fn prepare_runtime_for_target(
             return Ok(Runtime {
                 directory,
                 tools: Tools::for_build(library, hot, false)?,
+                sanitize,
                 triple,
                 data_layout,
                 native_libraries,
@@ -437,6 +449,7 @@ fn prepare_runtime_for_target(
     Ok(Runtime {
         directory: stored,
         tools,
+        sanitize,
         triple: triple.into(),
         data_layout: data_layout.into(),
         native_libraries,
@@ -480,6 +493,19 @@ fn compile_with_ffi(
 ) -> Result<PathBuf, String> {
     let opt = format!("-O{program_opt}");
     let tools = &runtime.tools;
+    // A static archive has no final Clang link; its external host owns that link.
+    let sanitize = if library { "" } else { &runtime.sanitize };
+    let address = sanitize.split(',').any(|name| name == "address");
+    let clang = || {
+        let mut command = tools.command("clang");
+        command.arg(&opt).arg("-target").arg(&runtime.triple);
+        if !sanitize.is_empty() {
+            command
+                .arg(format!("-fsanitize={sanitize}"))
+                .arg("-fno-omit-frame-pointer");
+        }
+        command
+    };
     let runtime_archive = runtime.directory.path().join(ARCHIVE);
     let source = directory.join("program.mlir");
     let lowered = directory.join("program.lowered.mlir");
@@ -508,9 +534,33 @@ fn compile_with_ffi(
             .arg(&translated),
         "MLIR LLVM translator",
     )?;
+    let mut native = clang();
     let translated = if program_opt == 0 {
+        if address {
+            // Clang doesn't add ASan function attributes to IR inputs, and
+            // -O0 skips LLVM's force-attribute pass. Mark the translated definitions.
+            let ir =
+                fs::read_to_string(&translated).map_err(|e| format!("cannot read LLVM IR: {e}"))?;
+            let mut marked = String::new();
+            for line in ir.lines() {
+                if line.starts_with("define ") {
+                    marked.push_str(
+                        line.strip_suffix(" {")
+                            .ok_or("unexpected LLVM definition")?,
+                    );
+                    marked.push_str(" sanitize_address {");
+                } else {
+                    marked.push_str(line);
+                }
+                marked.push('\n');
+            }
+            write(&translated, &marked)?;
+        }
         translated
     } else {
+        if address {
+            native.args(["-mllvm", "-force-attribute=sanitize_address"]);
+        }
         let linked = directory.join("program.bc");
         // Keep public program/FFI symbols, never re-export archive definitions.
         execute(
@@ -532,17 +582,8 @@ fn compile_with_ffi(
         let object = directory.join("ffi.o");
         write(&source, foreign_adapters)?;
         execute(
-            tools
-                .command("clang")
-                .args([
-                    "-std=c11",
-                    &opt,
-                    "-fno-builtin",
-                    "-fvisibility=hidden",
-                    "-c",
-                    "-target",
-                ])
-                .arg(&runtime.triple)
+            clang()
+                .args(["-std=c11", "-fno-builtin", "-fvisibility=hidden", "-c"])
                 .arg(&source)
                 .arg("-o")
                 .arg(&object),
@@ -553,14 +594,7 @@ fn compile_with_ffi(
     if library {
         let object = directory.join("program.o");
         execute(
-            tools
-                .command("clang")
-                .arg(&opt)
-                .args(["-c", "-target"])
-                .arg(&runtime.triple)
-                .arg(&translated)
-                .arg("-o")
-                .arg(&object),
+            native.arg("-c").arg(&translated).arg("-o").arg(&object),
             "native object compiler",
         )?;
         // Start with ordinary runtime archive members, then index the program object.
@@ -581,11 +615,7 @@ fn compile_with_ffi(
     // Clang optimizes the program and imported primitives together. The rest
     // of the runtime stays in the archive until the final native link.
     execute(
-        tools
-            .command("clang")
-            .arg(&opt)
-            .arg("-target")
-            .arg(&runtime.triple)
+        native
             .arg(&translated)
             .args(adapters)
             .arg(&runtime_archive)
@@ -855,7 +885,13 @@ pub(crate) fn native_cache_inputs(compiler: &Rustc) -> Option<impl Serialize> {
         "C_INCLUDE_PATH",
     ]
     .map(|name| std::env::var_os(name).map(|value| value.as_encoded_bytes().to_vec()));
-    Some((rustc, tools, env, compiler.program_opt))
+    Some((
+        rustc,
+        tools,
+        env,
+        compiler.program_opt,
+        compiler.sanitize.as_encoded_bytes(),
+    ))
 }
 
 fn native_error(message: impl Into<String>) -> Diagnostic {

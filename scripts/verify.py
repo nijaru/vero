@@ -3,6 +3,7 @@
 import argparse
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -10,7 +11,20 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
-LLVM_TOOLS = ("mlir-opt", "mlir-translate", "llvm-link", "opt", "clang", "llvm-ar")
+NATIVE_TOOLS = ("mlir-opt", "mlir-translate", "clang")
+LLVM_TOOLS = (*NATIVE_TOOLS, "llvm-link", "opt", "llvm-ar")
+SANITIZER_SUITES = (
+    "drop",
+    "arena_list",
+    "map_gate2",
+    "pool",
+    "scope_gate3",
+    "net_io",
+    "ffi",
+    "stdlib_contracts",
+    "stdlib_breadth",
+    "core_ops",
+)
 
 
 def run(*args, cwd=ROOT):
@@ -49,8 +63,8 @@ def extract_llvm(directory):
     return directory / "bin"
 
 
-def llvm_23(directory):
-    for tool in LLVM_TOOLS:
+def llvm_23(directory, required):
+    for tool in required:
         path = directory / tool if directory else tool
         try:
             version = output(path, "--version")
@@ -61,8 +75,11 @@ def llvm_23(directory):
     return True
 
 
-def configure_llvm(extract, temp):
-    if extract:
+def configure_llvm(args, temp):
+    # Individual suites may build only at -O0 or never archive a library.
+    # Let the backend validate optional tools when those routes are taken.
+    required = NATIVE_TOOLS if args.suite or args.doctests else LLVM_TOOLS
+    if args.extract_homebrew_llvm:
         candidates = [extract_llvm(temp)]
     elif "LLVM_BIN_DIR" in os.environ:
         candidates = [Path(os.environ["LLVM_BIN_DIR"]).resolve()]
@@ -75,13 +92,13 @@ def configure_llvm(extract, temp):
             Path("/usr/lib/llvm-23/bin"),
         ]
     for directory in candidates:
-        if llvm_23(directory):
+        if llvm_23(directory, required):
             if directory:
                 os.environ["LLVM_BIN_DIR"] = str(directory)
             print(f"LLVM 23: {directory or 'PATH'}", flush=True)
             return
     sys.exit(
-        f"Set LLVM_BIN_DIR to the LLVM 23 bin directory with {', '.join(LLVM_TOOLS)}."
+        f"Set LLVM_BIN_DIR to the LLVM 23 bin directory with {', '.join(required)}."
     )
 
 
@@ -155,6 +172,47 @@ def editors(required):
         print(f"Skipping Zed build (need {target})")
 
 
+def relocate_asan(temp):
+    # An unpacked Homebrew bottle still has a placeholder install name. Use a
+    # private resource directory: /bin/sh strips DYLD_* before launching tests.
+    directory = os.environ.get("LLVM_BIN_DIR")
+    clang = shutil.which("clang", path=directory)
+    resources = Path(output(clang, "-print-resource-dir"))
+    runtime = Path("lib/darwin/libclang_rt.asan_osx_dynamic.dylib")
+    if "@@HOMEBREW_PREFIX@@" not in output("otool", "-D", resources / runtime):
+        return
+    private = temp / "resources"
+    shutil.copytree(resources / runtime.parent, private / runtime.parent)
+    (private / "include").symlink_to(resources / "include")
+    dylib = private / runtime
+    dylib.chmod(0o644)
+    run("install_name_tool", "-id", dylib, dylib)
+    run("codesign", "--force", "--sign", "-", dylib)
+    tools = temp / "tools"
+    tools.mkdir()
+    for tool in LLVM_TOOLS:
+        if tool != "clang":
+            (tools / tool).symlink_to(shutil.which(tool, path=directory))
+    wrapper = tools / "clang"
+    command = shlex.join([clang, "-resource-dir", str(private)])
+    wrapper.write_text(f'#!/bin/sh\nexec {command} "$@"\n')
+    wrapper.chmod(0o755)
+    os.environ["LLVM_BIN_DIR"] = str(tools)
+
+
+def sanitizers(temp):
+    if sys.platform == "darwin":
+        relocate_asan(temp)
+    # The allocation-refusal tests deliberately request int.max bytes.
+    os.environ.update(
+        VERO_SANITIZE="address,undefined",
+        ASAN_OPTIONS=f"detect_leaks={int(sys.platform == 'linux')}:allocator_may_return_null=1",
+        UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1",
+    )
+    targets = [arg for suite in SANITIZER_SUITES for arg in ("--test", suite)]
+    run("cargo", "test", "--locked", "--no-fail-fast", *targets)
+
+
 def linux(args):
     engine = shutil.which("docker") or shutil.which("podman")
     if not engine:
@@ -166,6 +224,10 @@ def linux(args):
     flags = ["--suite", args.suite] if args.suite else []
     if args.quick:
         flags.append("--quick")
+    if args.sanitizers:
+        flags.append("--sanitizers")
+    if args.doctests:
+        flags.append("--doctests")
     run(
         engine,
         "run",
@@ -198,6 +260,16 @@ def main():
     )
     mode.add_argument("--suite", help="run just one Cargo integration test target")
     mode.add_argument(
+        "--sanitizers",
+        action="store_true",
+        help="exercise native programs under ASan and UBSan",
+    )
+    mode.add_argument(
+        "--doctests",
+        action="store_true",
+        help="check and run complete Vero documentation examples",
+    )
+    mode.add_argument(
         "--editors", action="store_true", help="require and run only editor checks"
     )
     mode.add_argument(
@@ -209,7 +281,9 @@ def main():
     if args.arch and not args.linux:
         parser.error("--arch requires --linux")
     if args.linux and (args.extract_homebrew_llvm or args.editors or args.cpu_only):
-        parser.error("--linux supports --arch, --quick or --suite")
+        parser.error(
+            "--linux supports --arch, --quick, --suite, --sanitizers or --doctests"
+        )
     if args.extract_homebrew_llvm and (args.quick or args.editors):
         parser.error("--quick and --editors do not use LLVM")
     suites = sorted(path.stem for path in Path("tests").glob("*.rs"))
@@ -224,7 +298,11 @@ def main():
         return run("cargo", "test", "--locked", "--test", "frontend")
 
     with TemporaryDirectory() as temp:
-        configure_llvm(args.extract_homebrew_llvm, Path(temp))
+        configure_llvm(args, Path(temp))
+        if args.sanitizers:
+            return sanitizers(Path(temp))
+        if args.doctests:
+            return run(sys.executable, "tests/check_doctests.py")
         if os.environ.get("VERO_TEST_VULKAN") and shutil.which("vulkaninfo"):
             run("vulkaninfo", "--summary")
         if args.suite:

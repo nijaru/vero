@@ -12,7 +12,7 @@ RUN set -eux; \
     echo 'deb [signed-by=/etc/apt/keyrings/llvm.asc] https://apt.llvm.org/trixie/ llvm-toolchain-trixie-23 main' > /etc/apt/sources.list.d/llvm.list; \
     apt-get update -o APT::Update::Error-Mode=any; \
     apt-get install -y --no-install-recommends \
-        clang-23 llvm-23 mlir-23-tools python3 zlib1g-dev \
+        clang-23 libclang-rt-23-dev llvm-23 mlir-23-tools python3 zlib1g-dev \
         mesa-vulkan-drivers libvulkan1 vulkan-tools spirv-tools; \
     rm -rf /var/lib/apt/lists/*; \
     mkdir -m 700 /tmp/xdg; \

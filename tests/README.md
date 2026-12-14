@@ -14,17 +14,23 @@ python3 scripts/verify.py --quick                 # No LLVM or native Vero tests
 python3 scripts/verify.py                         # Host, including macOS arm64
 python3 scripts/verify.py --linux --arch amd64    # Linux x86-64 (default)
 python3 scripts/verify.py --linux --suite net_io  # Just the Linux socket tests
+python3 scripts/verify.py --sanitizers           # Native executables under ASan and UBSan
+python3 scripts/verify.py --linux --sanitizers   # Also check for leaks on Linux
+python3 scripts/verify.py --suite differential_prop
+python3 scripts/verify.py --doctests             # Complete Markdown examples
 ```
 
-`--quick` runs Rust formatting and Clippy, both documentation checks, the
+`--quick` runs Rust formatting and Clippy, the link checker and its tests, the
 `frontend` suite and `vero fmt --check` on examples, the standard library
 and specimens. A full run replaces the frontend-only test command with
 `cargo test --locked`. Use `--suite NAME` on either host or Linux to run
 just `tests/NAME.rs`.
 
 **Host.** Use stable Rust with rustfmt and Clippy and the [native build tools](../README.md).
-Set `LLVM_BIN_DIR` to the directory containing all six LLVM 23 tools or put
-them on `PATH`. The script also checks `/opt/homebrew/opt/{llvm@23,llvm}/bin`,
+Set `LLVM_BIN_DIR` to the LLVM 23 `bin` directory or put its tools on `PATH`.
+Native builds use `mlir-opt`, `mlir-translate` and `clang`, plus `llvm-link`
+above `--opt 0`, `opt` to prepare an uncached optimized runtime and `llvm-ar`
+for libraries. The full verification toolchain includes all six. The script also checks `/opt/homebrew/opt/{llvm@23,llvm}/bin`,
 `/usr/lib/llvm/23/bin` and `/usr/lib/llvm-23/bin`.
 
 On macOS, run `brew install llvm@23`. To avoid installing LLVM when its
@@ -47,6 +53,42 @@ exercise software Vulkan, not a hardware GPU.
 when Node and Tree-sitter CLI 0.27.2 are available and build the Zed adapter
 when the Rust `wasm32-wasip2` target is installed. CI uses
 `python3 scripts/verify.py --editors` to require both checks.
+
+## Native correctness checks
+
+[The differential suite](differential_prop.rs) generates 36 seeded programs.
+It compares stdout, stderr and exit status at `--opt 0` and `--opt 2`, formats
+_twice_ to check idempotence, then builds and runs the formatted source. It
+also checks diagnostic classes, codes and spans for malformed input. Failures
+include the seed and source.
+
+`--sanitizers` runs the ownership, collection, concurrency, network, FFI and
+standard library suites listed in [verify.py](../scripts/verify.py). It sets
+`VERO_SANITIZE=address,undefined` for native executables and test harnesses.
+ASan checks generated memory accesses; Clang instruments C adapters for both
+ASan and UBSan. The separately compiled Rust archive and libraries linked by
+external hosts are not instrumented. Linux also enables leak detection. The
+allocator may return null so tests can exercise allocation refusal.
+
+To isolate a case with an installed LLVM toolchain, run
+`VERO_SANITIZE=address cargo test --locked --test drop recursive_scan`.
+Sanitized builds use separate runtime and native artifact cache keys.
+
+## Executable documentation
+
+`python3 tests/check_doctests.py` (or `python3 scripts/verify.py --doctests`)
+checks complete `vero` fences in the main and examples READMEs, guide, spec,
+standard library reference and specimen READMEs. Each program gets a temporary
+directory. README programs also run, without arguments or input. In the guide,
+each `text` fence is the expected stdout of the preceding program. Use
+`text,stdin` for input. For a package, start each Vero block with a file
+comment like `# src/main.vro`; the runner also runs its tests. Untagged
+fragments without `fn main` and examples with ellipsis placeholders are skipped.
+Variadic packs such as `...T` are not placeholders.
+
+Use `vero,check` for a check-only example, `vero,run` to require execution,
+`vero,reject` to require an `invalid_source` diagnostic without running the
+program, and `vero,ignore` for illustrations requiring external context.
 
 ## Suites
 
