@@ -1,5 +1,6 @@
 node_modules/
 build/
+/parser.so
 *.wasm
 target/
 /log.html

@@ -43,7 +43,9 @@
 [(parameter name: (identifier) @variable.parameter)
  (closure_parameter name: (identifier) @variable.parameter)]
 [(field_declaration name: (identifier) @property)
- (field_expression member: (identifier) @property)
+ ; Keep the parent check in the query (a leading concrete child lets
+ ; Tree-sitter skip a wildcard parent, including its negated field).
+ (_ !function (_)? (field_expression member: (identifier) @property))
  (record_field name: (identifier) @property)
  (field_pattern field: (identifier) @property)
  (named_argument name: (identifier) @property)]

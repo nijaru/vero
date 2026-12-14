@@ -1,0 +1,193 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Vero",
+  "scopeName": "source.vero",
+  "fileTypes": ["vro"],
+  "patterns": [{ "include": "#code" }],
+  "repository": {
+    "code": {
+      "patterns": [
+        { "name": "comment.line.number-sign.vero", "match": "#.*$" },
+        { "include": "#strings" },
+        { "include": "#numbers" },
+        { "name": "entity.name.label.vero", "match": "'[A-Za-z_][A-Za-z_0-9]*" },
+        { "name": "entity.other.attribute-name.vero", "match": "@(?:derive|from|must_use|repr)\\b" },
+        { "include": "#declarations" },
+        { "include": "#contextual" },
+        { "include": "#keywords" },
+        { "include": "#names" },
+        { "include": "#operators" },
+        { "name": "punctuation.section.block.begin.vero", "match": "\\{" },
+        { "name": "punctuation.section.block.end.vero", "match": "\\}" },
+        { "name": "punctuation.section.group.vero", "match": "[()]" },
+        { "name": "punctuation.section.brackets.vero", "match": "[\\[\\]]" },
+        { "name": "punctuation.separator.vero", "match": "[.,:;]" }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.interpolated.vero",
+          "begin": "\\bf\"",
+          "end": "\"|$",
+          "patterns": [
+            { "include": "#text-escapes" },
+            { "name": "constant.character.escape.brace.vero", "match": "\\{\\{|\\}\\}" },
+            {
+              "name": "meta.interpolation.vero",
+              "contentName": "meta.embedded.expression.vero",
+              "begin": "\\{",
+              "beginCaptures": { "0": { "name": "punctuation.section.interpolation.begin.vero" } },
+              "end": "\\}",
+              "endCaptures": { "0": { "name": "punctuation.section.interpolation.end.vero" } },
+              "patterns": [{ "include": "#nested-block" }, { "include": "#code" }]
+            },
+            { "name": "invalid.illegal.unmatched-brace.vero", "match": "\\}" }
+          ]
+        },
+        {
+          "name": "string.quoted.double.byte.vero",
+          "begin": "\\bb\"",
+          "end": "\"|$",
+          "patterns": [{ "include": "#byte-escapes" }]
+        },
+        {
+          "name": "string.quoted.single.byte.vero",
+          "begin": "\\bb'",
+          "end": "'|$",
+          "patterns": [{ "include": "#byte-escapes" }]
+        },
+        {
+          "name": "string.quoted.double.vero",
+          "begin": "\"",
+          "end": "\"|$",
+          "patterns": [{ "include": "#text-escapes" }]
+        }
+      ]
+    },
+    "nested-block": {
+      "name": "meta.block.vero",
+      "begin": "\\{",
+      "beginCaptures": { "0": { "name": "punctuation.section.block.begin.vero" } },
+      "end": "\\}",
+      "endCaptures": { "0": { "name": "punctuation.section.block.end.vero" } },
+      "patterns": [{ "include": "#nested-block" }, { "include": "#code" }]
+    },
+    "text-escapes": {
+      "patterns": [
+        { "name": "constant.character.escape.unicode.vero", "match": "\\\\u\\{[0-9a-fA-F]{1,6}\\}" },
+        { "include": "#byte-escapes" }
+      ]
+    },
+    "byte-escapes": {
+      "patterns": [
+        { "name": "constant.character.escape.vero", "match": "\\\\(?:[nrt0\\\\\"']|x[0-9a-fA-F]{2})" },
+        { "name": "invalid.illegal.escape.vero", "match": "\\\\.?" }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.integer.tuple-index.vero", "match": "(?<=\\.)(?<!\\.\\.)[0-9](?:_?[0-9])*\\b" },
+        {
+          "name": "constant.numeric.float.vero",
+          "match": "\\b[0-9](?:_?[0-9])*(?:\\.[0-9](?:_?[0-9])*(?:[eE][+-]?[0-9](?:_?[0-9])*)?|[eE][+-]?[0-9](?:_?[0-9])*)(?:f32|f64)?\\b"
+        },
+        {
+          "name": "constant.numeric.integer.vero",
+          "match": "\\b(?:0x[0-9a-fA-F](?:_?[0-9a-fA-F])*|0b[01](?:_?[01])*|0o[0-7](?:_?[0-7])*|[0-9](?:_?[0-9])*)(?:u?int|[iu](?:8|16|32|64))?\\b"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(?:(fn)|(accessor)(?:\\s+(always))?)\\s+([A-Za-z_][A-Za-z_0-9]*)(?=\\s*[\\[(])",
+          "captures": {
+            "1": { "name": "storage.type.function.vero" },
+            "2": { "name": "storage.type.function.vero" },
+            "3": { "name": "storage.modifier.vero" },
+            "4": { "name": "entity.name.function.vero" }
+          }
+        },
+        {
+          "match": "\\b(struct|enum|trait|type)\\s+([A-Za-z_][A-Za-z_0-9]*)",
+          "captures": {
+            "1": { "name": "storage.type.vero" },
+            "2": { "name": "entity.name.type.vero" }
+          }
+        },
+        {
+          "match": "\\b(const)\\s+(?!fn\\b)([A-Za-z_][A-Za-z_0-9]*)",
+          "captures": {
+            "1": { "name": "storage.modifier.vero" },
+            "2": { "name": "variable.other.constant.vero" }
+          }
+        },
+        {
+          "match": "\\b(region)\\s+([A-Za-z_][A-Za-z_0-9]*)",
+          "captures": {
+            "1": { "name": "storage.type.vero" },
+            "2": { "name": "entity.name.region.vero" }
+          }
+        }
+      ]
+    },
+    "contextual": {
+      "patterns": [
+        {
+          "name": "meta.region.vero",
+          "begin": "(?<!\\.)\\b(mut|read)\\s*(\\()(?=[A-Za-z_0-9, \\t]+\\)\\s*(?!(?:and|or|catch|else|implements)\\b)[A-Za-z_])",
+          "beginCaptures": {
+            "1": { "name": "storage.modifier.vero" },
+            "2": { "name": "punctuation.section.group.begin.vero" }
+          },
+          "end": "\\)|$",
+          "endCaptures": { "0": { "name": "punctuation.section.group.end.vero" } },
+          "patterns": [
+            { "name": "variable.other.region.vero", "match": "[A-Za-z_][A-Za-z_0-9]*" },
+            { "name": "punctuation.separator.vero", "match": "," }
+          ]
+        },
+        { "name": "storage.type.test.vero", "match": "\\btest(?=\\s*\")" },
+        { "name": "storage.modifier.vero", "match": "(?<!\\.)\\b(?:read|origin|ref|move|deref)(?=\\s+(?!(?:as|in|and|or|implements|catch)\\b)[A-Za-z_])" },
+        { "name": "keyword.other.dependency.vero", "match": "(?<!\\.)\\bfrom(?=\\s+\\()" },
+        { "name": "keyword.other.dependency.vero", "match": "(?<!\\.)\\b(?:from|value)(?=\\s+(?!(?:as|in|and|or|implements|from|where|catch|if|else)\\b)[A-Za-z_])" },
+        { "name": "keyword.control.vero", "match": "(?<!\\.)\\bwith(?=\\s+(?:mut\\s+)?[A-Za-z_][A-Za-z_0-9]*\\s*=(?!=))" },
+        { "name": "keyword.control.vero", "match": "(?<!\\.)\\b(?:yield|requires)(?=\\s+(?!(?:as|in|and|or|implements|catch)\\b)[A-Za-z_0-9\"'({.~-])" },
+        { "name": "keyword.control.concurrent.vero", "match": "\\bspawn(?=\\s*\\()" }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        { "name": "keyword.control.import.vero", "match": "\\b(?:import|as)\\b" },
+        { "name": "keyword.control.vero", "match": "\\b(?:if|else|match|for|in|while|loop|break|continue|return|fail|defer|catch|scope|comptime)\\b" },
+        { "name": "storage.type.vero", "match": "\\b(?:fn|fnptr|let|var|struct|enum|trait|impl|type|region)\\b" },
+        { "name": "storage.modifier.vero", "match": "\\b(?:pub|const|mut|take|unsafe|extern|portable|kernel|where|own|once|some|dyn|opaque|view(?=\\s+(?:struct|enum)\\b))\\b" },
+        { "name": "keyword.operator.word.vero", "match": "\\b(?:implements|and|or|not)\\b" },
+        { "name": "constant.language.boolean.vero", "match": "\\b(?:true|false)\\b" },
+        { "name": "variable.language.vero", "match": "\\b(?:self|_)\\b" }
+      ]
+    },
+    "names": {
+      "patterns": [
+        { "name": "storage.type.primitive.vero", "match": "\\b(?:u?int|[iu](?:8|16|32|64)|f(?:32|64)|bool|void|never)\\b" },
+        { "name": "constant.language.variant.vero", "match": "\\b(?:Some|None|Ok|Err)\\b" },
+        { "name": "support.type.vero", "match": "\\b(?:Self|Str|Text|Bytes|TextBuilder|Array|Box|List|Span|MutSpan|Range|Map|Set|Arena|Pool|Id|Table|TableSpan|MutTableSpan|Option|Result|Shared|Weak|Arc|Mutex|Atomic|Utf8Error|SliceError|NumericError|ParseIntError|AllocationError)\\b" },
+        { "name": "support.type.trait.vero", "match": "\\b(?:Copy|Storable|Clone|TryClone|Drop|Each|Control|Send|Share|Transfer|Zeroable|Equal|PartialOrder|Order|Hash|Debug|Display)\\b" },
+        { "name": "entity.name.type.vero", "match": "\\b[A-Z][A-Za-z_0-9]*\\b" },
+        { "name": "entity.name.function.call.vero", "match": "\\b[A-Za-z_][A-Za-z_0-9]*(?=\\s*(?:\\[[^\\[\\]#\"']*\\]\\s*)?\\()" },
+        { "name": "variable.other.property.vero", "match": "(?<=\\.)[A-Za-z_][A-Za-z_0-9]*" },
+        { "name": "variable.other.vero", "match": "\\b[A-Za-z_][A-Za-z_0-9]*\\b" }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        { "name": "keyword.operator.spread.vero", "match": "\\.\\.\\." },
+        { "name": "keyword.operator.range.vero", "match": "\\.\\.=?" },
+        { "name": "keyword.operator.arrow.vero", "match": "->|=>" },
+        { "name": "keyword.operator.comparison.vero", "match": "==|!=|<=|>=" },
+        { "name": "keyword.operator.vero", "match": "\\?\\?|\\|>|<<=?|>>=?|[-+*/%&|^]=?|[~!?=<>]" }
+      ]
+    }
+  }
+}

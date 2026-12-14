@@ -12,6 +12,6 @@ languages = ["Vero"]
 language_ids = { Vero = "vero" }
 
 [grammars.vero]
-repository = "git@github.com:nijaru/vero.git"
+repository = "https://github.com/nijaru/vero.git"
 rev = "main"
 path = "editors/tree-sitter-vero"

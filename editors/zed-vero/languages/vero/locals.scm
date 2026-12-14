@@ -16,7 +16,13 @@
 (binding
   pattern: (binding_pattern (identifier) @local.definition)
   value: (_) @local.definition-value)
-(binding_pattern (identifier) @local.definition)
+; Keep the parent check for nested patterns, excluding simple bindings
+; already paired with their value above. Other value-bearing parents follow.
+(_ !value (_)? (binding_pattern (identifier) @local.definition))
+(let_condition pattern: (binding_pattern (identifier) @local.definition))
+(with_expression pattern: (binding_pattern (identifier) @local.definition))
+(match_arm pattern: (binding_pattern (identifier) @local.definition))
+(catch_expression pattern: (binding_pattern (identifier) @local.definition))
 (field_pattern name: (identifier) @local.definition)
 (parameter name: (identifier) @local.definition)
 (closure_parameter name: (identifier) @local.definition)
@@ -25,6 +31,7 @@
   name: (identifier) @local.definition
   value: (_) @local.definition-value)
 (import_declaration alias: (identifier) @local.definition)
+(import_declaration !alias path: (import_path (identifier) @local.definition .) .)
 (import_item alias: (identifier) @local.definition)
 (import_item !alias name: (identifier) @local.definition)
 

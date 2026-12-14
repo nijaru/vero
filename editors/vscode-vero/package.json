@@ -1,0 +1,68 @@
+{
+  "name": "vero",
+  "displayName": "Vero",
+  "description": "Syntax highlighting and language server support for Vero.",
+  "publisher": "nijaru",
+  "version": "0.0.1",
+  "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nijaru/vero.git",
+    "directory": "editors/vscode-vero"
+  },
+  "engines": { "vscode": "^1.82.0" },
+  "categories": ["Programming Languages"],
+  "main": "./dist/extension.js",
+  "activationEvents": ["onLanguage:vero"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Syntax highlighting works in restricted mode. The Vero server runs only in trusted workspaces."
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "vero",
+        "aliases": ["Vero", "vero"],
+        "extensions": [".vro"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      { "language": "vero", "scopeName": "source.vero", "path": "./syntaxes/vero.tmLanguage.json" }
+    ],
+    "configuration": {
+      "title": "Vero",
+      "properties": {
+        "vero.server.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Start vero lsp for Vero files. Reload the window after changing this setting."
+        },
+        "vero.server.path": {
+          "type": "string",
+          "scope": "machine",
+          "default": "vero",
+          "description": "Vero executable name or absolute path, without arguments. Reload the window after changing this setting."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "node test/validate_grammar.mjs",
+    "vscode:prepublish": "npm run build"
+  },
+  "dependencies": {
+    "vscode-languageclient": "9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "1.82.0",
+    "typescript": "^5.9.3",
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.4.1"
+  }
+}

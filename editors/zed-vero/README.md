@@ -30,10 +30,10 @@ uncommitted edits. Keep the checkout in place while using the extension.
 Regenerate the C parser after editing the grammar; restage the extension
 when its queries, manifest, or adapter change.
 
-After the grammar lands on the repository's `main`, the checked-in manifest
-can also be installed directly from `editors/zed-vero/`. That route fetches
-the grammar over Git SSH and requires repository access. Pin `rev` to a
-commit that includes the generated grammar for reproducible builds.
+Installing `editors/zed-vero/` directly fetches the grammar from `main`
+over public HTTPS, without SSH keys. This does not include local edits.
+Before releasing, pin `[grammars.vero].rev` in `extension.toml` to the full
+commit SHA containing the generated parser that matches the bundled queries.
 
 ## Build the server adapter without Zed
 
