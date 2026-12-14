@@ -264,8 +264,16 @@ fn native_tool_errors_explain_versions_and_configuration() {
     let temp = temp();
     let root = temp.path();
     put(root, "app.vro", "fn main() {}\n");
-    put(root, "mlir-opt", "#!/bin/sh\necho 'LLVM version 22.1.0'\n");
-    fs::set_permissions(root.join("mlir-opt"), fs::Permissions::from_mode(0o755)).unwrap();
+    put(
+        root,
+        "mlir-translate",
+        "#!/bin/sh\necho 'LLVM version 22.1.0'\n",
+    );
+    fs::set_permissions(
+        root.join("mlir-translate"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
     let mut command = vero(root, &["build", "app.vro"]);
     let out = expect(command.env("LLVM_BIN_DIR", root), 1);
     let message = String::from_utf8(out.stderr).unwrap();
@@ -274,7 +282,6 @@ fn native_tool_errors_explain_versions_and_configuration() {
         "LLVM 23",
         "LLVM_BIN_DIR=",
         "rustc",
-        "mlir-opt",
         "mlir-translate",
         "llvm-link",
         "opt",

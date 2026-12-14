@@ -508,28 +508,14 @@ fn compile_with_ffi(
     };
     let runtime_archive = runtime.directory.path().join(ARCHIVE);
     let source = directory.join("program.mlir");
-    let lowered = directory.join("program.lowered.mlir");
     let translated = directory.join("program.ll");
     let executable = directory.join("program");
     write(&source, mlir)?;
     execute(
         tools
-            .command("mlir-opt")
-            .arg(&source)
-            .args([
-                "--convert-arith-to-llvm",
-                "--convert-cf-to-llvm",
-                "--reconcile-unrealized-casts",
-            ])
-            .arg("-o")
-            .arg(&lowered),
-        "MLIR verifier/lowerer",
-    )?;
-    execute(
-        tools
             .command("mlir-translate")
             .arg("--mlir-to-llvmir")
-            .arg(&lowered)
+            .arg(&source)
             .arg("-o")
             .arg(&translated),
         "MLIR LLVM translator",
@@ -710,14 +696,7 @@ pub struct Tools {
     directory: Option<OsString>,
 }
 
-const LLVM_TOOLS: [&str; 6] = [
-    "mlir-opt",
-    "mlir-translate",
-    "llvm-link",
-    "opt",
-    "clang",
-    "llvm-ar",
-];
+const LLVM_TOOLS: [&str; 5] = ["mlir-translate", "llvm-link", "opt", "clang", "llvm-ar"];
 
 fn toolchain_error(reason: String) -> String {
     format!(
@@ -1246,7 +1225,7 @@ mod runtime_cache_tests {
     fn unchanged_tools_are_probed_once_and_replacements_are_revalidated() {
         use std::os::unix::fs::PermissionsExt;
         let temp = TempDir::new(&std::env::temp_dir()).unwrap();
-        let tool = temp.path().join("mlir-opt");
+        let tool = temp.path().join("mlir-translate");
         let install = |major, time| {
             fs::write(
                 &tool,
@@ -1263,10 +1242,10 @@ mod runtime_cache_tests {
             Tools {
                 directory: Some(temp.path().into()),
             }
-            .validated(&["mlir-opt"])
+            .validated(&["mlir-translate"])
         };
         install(23, 1);
-        let (record, _) = version_record(&Command::new(&tool), "mlir-opt").unwrap();
+        let (record, _) = version_record(&Command::new(&tool), "mlir-translate").unwrap();
         fs::create_dir_all(record.parent().unwrap()).unwrap();
         validate().unwrap();
         validate().unwrap();

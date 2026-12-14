@@ -39,14 +39,8 @@ impl<'p> Function<'_, 'p> {
                     let byte = self.expr(&arg.value)?;
                     let byte = self.cast("zext", &byte, "i64");
                     let shift = self.int("i64", (3 - index as i64) * 8);
-                    let byte = self.value(
-                        "i64",
-                        format_args!("arith.shli {}, {} : i64", byte.name, shift.name),
-                    );
-                    ip = self.value(
-                        "i64",
-                        format_args!("arith.ori {}, {} : i64", ip.name, byte.name),
-                    );
+                    let byte = self.op("shl", &byte, &shift);
+                    ip = self.op("or", &ip, &byte);
                 }
                 let port = self.expr(&args[4].value)?;
                 let port = self.cast("zext", &port, "i64");

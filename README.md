@@ -42,9 +42,9 @@ vero check examples/hello.vro
 
 Checking, formatting, inspection and test discovery work without LLVM.
 For native builds, runs and tests, keep `rustc` on `PATH` (or set `RUSTC`).
-Use an **LLVM 23** installation that includes MLIR: `mlir-opt`,
-`mlir-translate`, `llvm-link`, `opt`, `clang` and `llvm-ar`. Put its `bin`
-directory on `PATH` or set `LLVM_BIN_DIR` to that directory.
+Use an **LLVM 23** installation that includes MLIR: `mlir-translate`,
+`llvm-link`, `opt`, `clang` and `llvm-ar`. Put its `bin` directory on `PATH`
+or set `LLVM_BIN_DIR` to that directory.
 
 On macOS with Homebrew:
 

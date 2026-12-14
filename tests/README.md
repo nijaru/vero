@@ -28,9 +28,10 @@ just `tests/NAME.rs`.
 
 **Host.** Use stable Rust with rustfmt and Clippy and the [native build tools](../README.md).
 Set `LLVM_BIN_DIR` to the LLVM 23 `bin` directory or put its tools on `PATH`.
-Native builds use `mlir-opt`, `mlir-translate` and `clang`, plus `llvm-link`
+Native builds use `mlir-translate` and `clang`, plus `llvm-link`
 above `--opt 0`, `opt` to prepare an uncached optimized runtime and `llvm-ar`
-for libraries. The full verification toolchain includes all six. The script also checks `/opt/homebrew/opt/{llvm@23,llvm}/bin`,
+for libraries. The full verification toolchain includes all five.
+The script also checks `/opt/homebrew/opt/{llvm@23,llvm}/bin`,
 `/usr/lib/llvm/23/bin` and `/usr/lib/llvm-23/bin`.
 
 On macOS, run `brew install llvm@23`. To avoid installing LLVM when its
