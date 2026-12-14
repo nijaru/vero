@@ -9,6 +9,7 @@
 | [`std.ffi`](#stdffi) | Raw pointer types and C ABI types | Raw pointer operations are also described under `std.mem`. |
 | [`std.ops`](#core-traits) | Core comparison, hashing, and cloning traits and comparison `Ordering` | `Hasher` is in `std.collections`. |
 | [`std.text`](#stdtext) | UTF-8 and byte text types, text sinks, parsing, presentation, and formatting | `Bytes` is `List[u8]`; `print_to` writes through `std.io.Write`. |
+| [`std.fmt`](#stdfmt) | Streaming alignment, radix and fixed-point adapters | Implements `std.text.Display` for use with any `TextSink`. |
 | [`std.json`](#stdjson) | Bounded validation, indexed views, and JSON string escaping | Borrows UTF-8 `Str`; file I/O and typed interpretation are separate. |
 | [`std.io`](#stdio) | `IoError`, writer traits, progress helpers, and process standard streams | Re-exports `File` and provides legacy whole-file read aliases. |
 | [`std.buffer`](#stdbuffer) | Bounded output buffering | `Writer[W]` implements `Write` and forwards `Output.flush` when available. |
@@ -853,6 +854,29 @@ outside `[T.min, T.max]` returns `Err(.Overflow)`, while `T.min` parses
 exactly for signed types without overflowing intermediate magnitude. Both
 functions are pure, non-suspending, O(`s.len()`), and allocate nothing.
 
+### Floating-point parsing
+
+```vero
+@derive(Copy, Clone, Equal, Debug)
+pub enum ParseFloatError { Empty, Invalid }
+
+fn f32.parse(s: Str) -> f32 ! ParseFloatError
+fn f64.parse(s: Str) -> f64 ! ParseFloatError
+```
+
+Both methods accept a complete ASCII decimal matching
+`[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?`.
+For example, `+12`, `.5`, `1.` and `-2.5e-3` are valid. Empty input
+returns `Err(.Empty)`. Whitespace, `_`, radix prefixes, `NaN`, infinity
+spellings and other invalid input return `Err(.Invalid)`.
+
+Conversion rounds directly to the destination precision, nearest with ties
+to even. A result that would be infinite returns `Err(.Invalid)`.
+Subnormals and underflow to signed zero succeed. Both methods are pure,
+non-suspending, take O(`s.len()`) time and allocate nothing. Like
+`ParseIntError`, `ParseFloatError` is available from `std.text` and the
+prelude.
+
 ### ASCII bytes and integer formatting
 
 `u8` provides `is_ascii_digit`, `is_ascii_whitespace`,
@@ -959,10 +983,8 @@ A sink accepts validated UTF-8 and has scoped access to each offered
 fragment. `TextSink.Error` is an independent storage-eligible type and
 carries no scoped dependency on the sink. `Debug.debug` and
 `Display.display` can therefore forward `sink.write_str(...)?` unchanged
-while streaming fragments in order. `fmt.hex(value)` is a
-formatting adapter for integer hexadecimal output. It uses lowercase
-digits and adds no prefix unless requested. Formatting has no implicit
-flush.
+while streaming fragments in order. The [standard formatting adapters](#stdfmt)
+use the same contract. Formatting has no implicit flush.
 
 ### Printing
 
@@ -981,6 +1003,64 @@ rendering and preserves earlier accepted output. `try_print` returns the
 error; `print` traps on it, terminating immediately without unwinding.
 Hosted Vero executables ignore `SIGPIPE` so writes to a closed pipe
 can report `IoError.Write` rather than terminating by signal.
+
+## `std.fmt`
+
+```vero
+import std.fmt
+
+print(fmt.align_right(83, 5), fmt.align_left_with(fmt.hex(255), 4, b'.'), fmt.fixed(1.375, 2))
+# Writes "   83 ff.. 1.38\n".
+```
+
+The adapters implement `Display`. Construction prepares the arguments and
+checks the bounds below; rendering starts only when `display` runs. With
+standard inputs, the adapters use fixed scratch space and no heap allocation
+of their own. They propagate the first sink error without retrying, writing
+later fragments or flushing. The sink can retain an accepted prefix.
+
+```vero
+pub trait Width { fn display_width(self) -> int }
+fn align_right[T: Copy + Width + Display](item: T, width: int) -> Aligned[T] from value item
+fn align_left[T: Copy + Width + Display](item: T, width: int) -> Aligned[T] from value item
+fn align_right_with[T: Copy + Width + Display](item: T, width: int, fill: u8) -> Aligned[T] from value item
+fn align_left_with[T: Copy + Width + Display](item: T, width: int, fill: u8) -> Aligned[T] from value item
+```
+
+Width is a minimum in UTF-8 **bytes**, not scalars or terminal columns.
+Right alignment pads before the item, left alignment after it. Neither
+truncates. The default fill is ASCII space. Negative widths and non-ASCII
+fill bytes trap. Padding streams in blocks of up to 32 bytes even at
+`int.max` width. A refusal during leading padding skips the item's own
+`display` call.
+
+All built-in integers, `Str`, `Radix`, `Fixed` and `Aligned` support
+alignment. `Aligned` copies the item, retaining its backing dependencies.
+For owned text pass `text.str()`. A custom `Width` implementation must
+report the byte length of the complete display without emitting it, capped
+at `int.max`. Alignment measures the item before calling `display` once.
+
+```vero
+pub trait Integer { fn sign_magnitude(self) -> (bool, u64) }
+fn radix[T: Integer](value: T, base: int) -> Radix
+fn bin[T: Integer](value: T) -> Radix
+fn oct[T: Integer](value: T) -> Radix
+fn hex[T: Integer](value: T) -> Radix
+
+pub trait Float { fn as_f64(self) -> f64 }
+fn fixed[T: Float](value: T, decimals: int) -> Fixed
+```
+
+All built-in integers supply `(negative, magnitude)`, including signed
+minima. `radix` traps outside `2..=36` and writes lowercase digits without
+a prefix, with a leading `-` for negative values. `bin`, `oct` and `hex`
+select bases 2, 8 and 16.
+
+`fixed` accepts `f32` and `f64`. It rounds the exact binary value to the
+requested number of decimal places, nearest with ties to even. It preserves
+the sign of zero, omits the point at zero places, and streams trailing zeros
+as needed. Negative precision traps. Non-finite values render as `NaN`,
+`inf` or `-inf` regardless of precision.
 
 ## `std.json`
 
@@ -1045,7 +1125,8 @@ fn Members.next(mut self) -> (Value, Value)? from value self
 
 `offset` is the start of the value in UTF-8 bytes. `raw` is its original
 spelling, including string quotes and whitespace inside containers. Convert
-numbers from `raw()` with a caller-selected numeric parser when needed.
+numbers from `raw()` with a caller-selected numeric parser when needed,
+for example `f64.parse(value.raw())` after checking `value.kind() == .Number`.
 `boolean`, `items`, and `members` return `None` on a different kind.
 `string_view` lends the unquoted contents of an unescaped string and returns
 `None` otherwise. `decode_string` returns owned, unquoted text for either
@@ -1070,6 +1151,9 @@ decode the pieces that must outlive them.
 ```vero
 pub enum FieldsError { NotObject(int), Schema(int), Unknown(int), Duplicate(int), @from Json(JsonError) }
 fn Value.fields[K: Copy, const N: int](self, take schema: Array[(Str, K), N]) -> Fields[K, N] ! FieldsError from (self, schema)
+# Schema[K: Copy, const N: int]
+fn Schema.new(take entries: Array[(Str, K), N]) -> Schema[K, N] ! FieldsError from entries
+fn Value.fields_with[K: Copy, const N: int](self, index: Schema[K, N]) -> Fields[K, N] ! FieldsError from (self, value index)
 # Fields[K, N] implements EachStream[(K, Value), FieldsError].
 ```
 
@@ -1094,11 +1178,14 @@ A required-field reader instead checks its typed output slots after exhausting
 not be distinct: duplicate detection compares decoded UTF-8 names exactly,
 without case folding or Unicode normalization.
 
-Construction first rejects a non-object with `NotObject(value.offset())`.
-Repeated names in the *schema* return `Schema(i)`, the zero-based index of
-the second declaration. The cursor owns its schema array, not the backing
-storage of the `Str` names or any dependent tags. Construction does not
-inspect the object's members.
+`fields` first rejects a non-object with `NotObject(value.offset())`, then
+builds an index. Repeated names in the *schema* return `Schema(i)`, the
+zero-based index of the first repeated declaration. To validate and index
+names once for many objects, use `let index = json.Schema.new(entries)?`
+and `var fields = object.fields_with(index)?`. Each cursor copies the
+index and starts with independent seen flags. The index and cursors retain
+the backing dependencies of the `Str` names and any dependent tags. Neither
+constructor inspects the object's members.
 
 Traversal follows source order. An unlisted name returns `Unknown(offset)`;
 revisiting a name returns `Duplicate(offset)`. Both offsets point to the
@@ -1109,11 +1196,14 @@ does **not** certify the rest of the object. A caller's value-conversion
 error therefore need not lose to a later duplicate; JSON *syntax* errors
 are still reported earlier by `parse`.
 
-This cursor is for small fixed schemas. It stores `N` entries and `N` seen
-flags inline, checks schema uniqueness with at most `N(N-1)/2` name
-comparisons, and makes at most `N` comparisons per member. Unescaped keys
-are borrowed; an escaped key is decoded once per visit attempt into temporary
-owned text, with allocation refusal reported through `FieldsError.Json`.
+Indexing uses O(`N`) inline space, no heap allocation and one hash per
+name. With well-distributed hashes, construction takes linear time in the
+number of entries and name bytes. Lookup hashes the member name and checks
+only its bucket. Collisions can require up to `N` name comparisons per
+lookup and quadratic comparisons during construction. `fields_with` takes
+O(`N`) time without rehashing or revalidating the schema. Unescaped keys
+are borrowed directly. Each attempted visit to an escaped key decodes it
+once into temporary owned text; allocation refusal returns `FieldsError.Json`.
 
 ### Writing a JSON string
 

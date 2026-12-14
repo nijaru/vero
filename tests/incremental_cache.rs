@@ -1,0 +1,244 @@
+use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::time::{Instant, SystemTime};
+use vero::util::TempDir;
+
+fn write(root: &Path, path: &str, source: &str) -> PathBuf {
+    let path = root.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, source).unwrap();
+    path
+}
+
+fn vero(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(root)
+        .env_remove("VERO_NO_CACHE")
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn success(root: &Path, args: &[&str]) -> Vec<u8> {
+    let out = vero(root, args);
+    assert!(
+        out.status.success() && out.stderr.is_empty(),
+        "{args:?}: {out:?}"
+    );
+    out.stdout
+}
+
+fn same_error(root: &Path, args: &[&str], file: &Path) {
+    let mut args = args.to_vec();
+    args.extend(["--message-format", "json"]);
+    let cached = vero(root, &args);
+    args.push("--no-cache");
+    let fresh = vero(root, &args);
+    for out in [&cached, &fresh] {
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(out.stdout.is_empty());
+    }
+    assert_eq!(cached.stderr, fresh.stderr);
+    let diagnostic: Value = serde_json::from_slice(&cached.stderr).unwrap();
+    assert_eq!(diagnostic["code"], "V1010", "{diagnostic}");
+    assert_eq!(
+        diagnostic["primary"]["file"],
+        file.canonicalize().unwrap().to_str().unwrap()
+    );
+}
+
+fn check_record(root: &Path) -> PathBuf {
+    let mut records = fs::read_dir(root.join(".vero-cache/v1"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join("check.json"))
+        .filter(|p| p.is_file());
+    let path = records.next().unwrap();
+    assert!(records.next().is_none());
+    path
+}
+
+// Successful misses replace the record atomically. Measure hits independently
+// of wall time, timestamp resolution and the speed of the test host.
+fn age(path: &Path) {
+    fs::File::open(path)
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH)
+        .unwrap();
+}
+
+fn reused(path: &Path) -> bool {
+    path.metadata().unwrap().modified().unwrap() == SystemTime::UNIX_EPOCH
+}
+
+#[test]
+fn large_package_reuses_only_the_selected_import_closure() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    let manifest = "[package]\nname = 'reports'\nentry = 'src/report'\n";
+    write(root, "vero.toml", manifest);
+    write(
+        root,
+        "src/report/main.vro",
+        "import ..part0\nfn main() { print(part0.value()) }\n",
+    );
+    // 32 sibling modules, 12 reached transitively from the entry. Separate
+    // files in each directory share private declarations.
+    for i in 0..32 {
+        let source = if i < 11 {
+            format!(
+                "import ..part{} as next\npub fn value() -> int {{ next.value() + local() }}\n",
+                i + 1
+            )
+        } else {
+            "pub fn value() -> int { local() }\n".to_owned()
+        };
+        write(root, &format!("src/part{i}/lib.vro"), &source);
+        let mut helpers = format!("fn local() -> int {{ {i} }}\n");
+        for j in 0..20 {
+            helpers.push_str(&format!(
+                "fn offset{j}(n: int) -> int {{ n + local() + {j} }}\n"
+            ));
+        }
+        write(root, &format!("src/part{i}/helpers.vro"), &helpers);
+    }
+    let check = || {
+        let start = Instant::now();
+        assert!(success(root, &["check", "src/report"]).is_empty());
+        start.elapsed()
+    };
+    let cold = check();
+    let record = check_record(root);
+    age(&record);
+    let warm = check();
+    assert!(reused(&record));
+    success(root, &["check", "--all"]);
+    let bad = "fn local() -> int { true }\n";
+    let unrelated = write(root, "src/part31/helpers.vro", bad);
+    let edited = check();
+    assert!(reused(&record), "unrelated module forced a fresh check");
+    eprintln!("32 siblings, 12 imported: cold={cold:?} warm={warm:?} unrelated-edit={edited:?}");
+    same_error(root, &["check", "--all"], &unrelated);
+    // Even an unreadable UTF-8 source outside the closure must not disable reuse.
+    fs::write(unrelated, [0xff]).unwrap();
+    check();
+    assert!(reused(&record));
+
+    let leaf = root.join("src/part11/helpers.vro");
+    let original = fs::read(&leaf).unwrap();
+    fs::write(&leaf, bad).unwrap();
+    same_error(root, &["check"], &leaf);
+    same_error(root, &["inspect", "--api"], &leaf);
+    fs::write(&leaf, original).unwrap();
+    check();
+    assert!(reused(&record), "failed checks replaced a valid success");
+
+    // The empty root participates in resolving `..part0`. The first source
+    // added there must invalidate the old result too.
+    let facade = write(root, "src/lib.vro", bad);
+    same_error(root, &["check"], &facade);
+    fs::remove_file(facade).unwrap();
+    let added = write(root, "src/part11/extra.vro", "fn extra() -> int { true }\n");
+    same_error(root, &["check"], &added);
+    fs::write(&added, "fn extra() -> int { 7 }\n").unwrap();
+    check();
+    assert!(!reused(&record), "new file missing from the snapshot");
+    age(&record);
+    fs::remove_file(added).unwrap();
+    check();
+    assert!(!reused(&record), "removed file still in the snapshot");
+    age(&record);
+    write(root, "vero.toml", &format!("{manifest}# manifest edit\n"));
+    check();
+    assert!(!reused(&record));
+}
+
+#[cfg(unix)]
+#[test]
+fn retargeting_an_import_invalidates_unchanged_source_files() {
+    use std::os::unix::fs::symlink;
+
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(root, "vero.toml", "[package]\nname = 'routes'\n");
+    write(
+        root,
+        "src/lib.vro",
+        "pub import \"./selected\" as selected\n",
+    );
+    write(root, "src/good/lib.vro", "pub fn value() -> int { 1 }\n");
+    let bad = write(root, "src/bad/lib.vro", "pub fn value() -> int { false }\n");
+    let alias = root.join("src/selected");
+    symlink("good", &alias).unwrap();
+    success(root, &["check"]);
+    fs::remove_file(&alias).unwrap();
+    symlink("bad", alias).unwrap();
+    same_error(root, &["check"], &bad);
+    same_error(root, &["inspect", "--api"], &bad);
+}
+
+#[test]
+fn inspection_reuses_only_the_exact_query_and_current_sources() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'book'\n[dependencies.rates]\npath = 'rates'\n",
+    );
+    write(root, "rates/vero.toml", "[package]\nname = 'rates'\n");
+    let dep = write(root, "rates/src/lib.vro", "pub fn rate() -> int { 5 }\n");
+    let a = write(root, "src/a.vro", "pub fn one() -> int { 1 }\n");
+    write(root, "src/b.vro", "pub fn two() -> int { 2 }\n");
+    write(
+        root,
+        "src/lib.vro",
+        "import rates\npub fn price() -> int { rates.rate() }\n",
+    );
+    write(root, "src/other/lib.vro", "fn hidden() {}\n");
+    success(root, &["check"]);
+    let record = check_record(root);
+    age(&record);
+    let api = success(root, &["inspect", "--api"]);
+    assert_eq!(api, success(root, &["inspect", "--api", "--no-cache"]));
+    assert!(reused(&record), "check did not prime module API inspection");
+    for args in [
+        &["inspect"][..],
+        &["inspect", "--json"],
+        &["inspect", "--json", "--decl", "one"],
+        &["inspect", "--json", "--decl", "two"],
+        &["inspect", "src/a.vro", "--json", "--at", "1:23"],
+        &["inspect", "src/b.vro", "--json", "--at", "1:23"],
+    ] {
+        let mut fresh = args.to_vec();
+        fresh.push("--no-cache");
+        let expected = success(root, &fresh);
+        assert!(reused(&record), "--no-cache wrote metadata");
+        assert_eq!(success(root, args), expected);
+        assert!(!reused(&record), "wrong query hit: {args:?}");
+        age(&record);
+        assert_eq!(success(root, args), expected);
+        assert!(reused(&record), "repeated query missed: {args:?}");
+    }
+    let inspect = || success(root, &["inspect", "--api"]);
+    assert_eq!(inspect(), api);
+    age(&record);
+    write(root, "src/other/lib.vro", "invalid source\n");
+    assert_eq!(inspect(), api);
+    assert!(reused(&record));
+    fs::write(a, "pub fn one() -> bool { true }\n").unwrap();
+    let updated = inspect();
+    assert_ne!(updated, api);
+    assert_eq!(updated, success(root, &["inspect", "--api", "--no-cache"]));
+    age(&record);
+    fs::write(&dep, "pub fn rate() -> int { 6 }\n").unwrap();
+    assert_eq!(inspect(), updated);
+    assert!(
+        !reused(&record),
+        "inspection reused an old dependency snapshot"
+    );
+    fs::write(&dep, "pub fn rate() -> int { false }\n").unwrap();
+    same_error(root, &["inspect", "--api"], &dep);
+    same_error(root, &["check"], &dep);
+}

@@ -5,11 +5,72 @@ use std::process::Command;
 use vero::util::TempDir;
 
 #[test]
+fn reuse_an_index_across_objects_and_interleave_independent_cursors() {
+    const N: usize = 256;
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let entries = (0..N)
+        .map(|i| format!(r#"("key{i}", {i})"#))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let members = (0..N)
+        .rev()
+        .map(|i| {
+            let prefix = if i % 2 == 0 { "key" } else { r"\u006bey" };
+            format!(r#""{prefix}{i}":{i}"#)
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let input = format!(r#"[{{{members}}},{{"key255":1,"\u006bey255":2}}]"#);
+    let program = format!(
+        r#"
+import std.json
+@derive(Debug)
+enum Error {{ @from Json(json.JsonError), @from Field(json.FieldsError), @from Int(ParseIntError) }}
+fn main() -> ! Error {{
+    let index = json.Schema.new([{entries}])?
+    let doc = json.parse({input:?})?
+    var items = doc.root().items() ?? fail .Json(.Argument)
+    let large = items.next() ?? fail .Json(.Argument)
+    let duplicate = items.next() ?? fail .Json(.Argument)
+    var other = duplicate.fields_with(index)?
+    for pair in mut other {{ assert(pair.0 == 255); break }}?
+    for pass in 0..16 {{
+        var cursor = large.fields_with(index)?
+        var remaining = {N}
+        for pair in mut cursor {{
+            remaining -= 1
+            assert(pair.0 == remaining and int.parse(pair.1.raw())? == remaining)
+        }}?
+        assert(remaining == 0)
+    }}
+    let Err(.Duplicate(at)) = drain(mut other) else {{ assert(false); return }}
+    assert(at == duplicate.offset() + 12)
+    let Err(.Schema(3)) = json.Schema.new([("a", 0), ("b", 1), ("c", 2), ("b", 3), ("a", 4)]) else {{ assert(false); return }}
+}}
+fn drain(mut cursor: json.Fields[int, {N}]) -> ! json.FieldsError {{
+    for pair in mut cursor {{ assert(false) }}?
+}}
+"#
+    );
+    fs::write(temp.path().join("schema.vro"), program).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(temp.path())
+        .args(["run", "schema.vro"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
 fn fields_track_names_not_tags_and_preserve_schema_loans() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let path = temp.path().join("fields.vro");
     let program = r#"
-import std.json.{parse, Fields, FieldsError, JsonError, Value}
+import std.json.{parse, Schema, Fields, FieldsError, JsonError, Value}
 @derive(Debug)
 enum Error { @from Json(JsonError), @from Field(FieldsError) }
 
@@ -104,6 +165,16 @@ fn main() -> ! Error {
     return obj.fields([("key", tag.str())])?
 }"#,
             "V1005",
+        ),
+        (
+            r#"fn indexed(obj: Value) -> ! FieldsError {
+    var key = Text.from("name")
+    let index = Schema.new([(key.str(), true)])?
+    var fields = obj.fields_with(index)?
+    key = Text.from("other")
+    let _ = drain(mut fields)?
+}"#,
+            "V1004",
         ),
         (
             r#"fn change(obj: Value) -> ! FieldsError {

@@ -55,7 +55,7 @@ impl<'p> Function<'_, 'p> {
                 intent,
                 visit,
             } => return self.hash_traverse(args, *item, *intent, *visit),
-            ParseInt => return self.parse_int(args, ty, span),
+            ParseInt => return self.parse_number(args, ty, span),
             Interpolate(renders) => return self.interpolate(renders, args, span),
             Arena(op) => return self.arena_operation(*op, args, ty, span),
             Box(op) => return self.box_operation(*op, args, ty, span),

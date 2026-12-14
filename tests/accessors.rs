@@ -195,6 +195,112 @@ impl Counter {
 "#;
 
 #[test]
+fn indexed_receiver_suspends_once_and_deferred_access_uses_the_final_index() {
+    let caller = r#"import .storage.Counter
+import std.collections.{List, Map}
+fn refuse() -> void ! int { fail 7 }
+struct IndexOwner { i: int }
+impl Drop for IndexOwner { fn drop(mut self) { print("index") } }
+fn index(mut count: int) -> IndexOwner { count += 1; IndexOwner { i: 0 } }
+fn update(mut records: List[Counter], mut count: int) -> void ! int {
+    defer { records[0].mark(6); print("outer") }
+    with mut n = records[index(mut count).i].value() {
+        defer { n = n * 10 + 3; print("caller") }
+        n += 1
+        refuse()?
+    }
+}
+fn late(mut records: List[Counter], mut maps: List[Map[int, int]]) {
+    var i = 0
+    defer {
+        with mut n = records[i].value() { n += 2 }
+        if let mut v = maps[i].entry(3) { v += 4 } else { assert(false) }
+        if let _v = maps[i].inspect(2) { assert(false) } else { print("miss") }
+    }
+    i = 1
+    records[i].mark(2)
+    maps[i].insert(3, 5)
+}
+fn main() {
+    var records = List[Counter].of(Counter.new(), Counter.new())
+    var count = 0
+    let Err(7) = update(mut records, mut count) else { assert(false); return }
+    assert(count == 1)
+    var maps = List[Map[int, int]].of(Map[int, int].new(), Map[int, int].new())
+    late(mut records, mut maps)
+    with n = records[0].read_value() { assert(n == 23456) }
+    with n = records[1].read_value() { assert(n == 1445) }
+    assert(maps[1].get(3) == Some(9))
+}
+"#;
+    let dir = package(COUNTER, caller);
+    success(vero(dir.path(), &["check"]));
+    assert_eq!(
+        success(vero(dir.path(), &["run"])),
+        "caller\nindex\nouter\nmiss\n"
+    );
+}
+
+#[test]
+fn indexed_receiver_checks_bounds_before_activation() {
+    let caller = r#"import .storage.Counter
+fn read(xs: Array[Counter, 1], i: int) {
+    defer print("cleanup")
+    with n = xs[i].read_value() { print(n) }
+}
+fn main() { read([Counter.new()], 1) }
+"#;
+    let dir = package(COUNTER, caller);
+    success(vero(dir.path(), &["check"]));
+    let out = vero(dir.path(), &["run"]);
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+    assert!(error.contains("index out of bounds"), "{error}");
+}
+
+#[test]
+fn indexed_receiver_freezes_parent_through_body_and_deferred_cleanup() {
+    for conflict in [
+        "maps.push(Map[int, int].new())",
+        "maps[j].insert(4, 1)",
+        "let _ = maps[j].len()",
+        "defer { if let mut other = maps[j].entry(3) { other += 1 } }",
+    ] {
+        let caller = format!(
+            r#"import .storage.Counter
+import std.collections.{{List, Map}}
+fn bad(mut maps: List[Map[int, int]], i: int, j: int) {{
+    if let mut v = maps[i].entry(3) {{
+        {conflict}
+        v += 1
+    }}
+}}
+fn main() {{}}
+"#
+        );
+        reject(
+            &package(COUNTER, &caller),
+            "V1004",
+            "conflicts with a live loan",
+            line(&caller, conflict),
+        );
+    }
+    let caller = r#"import .storage.Counter
+fn bad(mut records: Array[Counter, 2]) -> Span[Counter] from records {
+    defer { with mut n = records[0].value() { n += 1 } }
+    records.span()
+}
+fn main() {}
+"#;
+    reject(
+        &package(COUNTER, caller),
+        "V1004",
+        "conflicts with a live loan",
+        line(caller, "defer"),
+    );
+}
+
+#[test]
 fn guaranteed_projection_preserves_transfers_and_publishes_its_contract() {
     let caller = r#"import .storage.Counter
 fn get(c: Counter) -> int { with v = c.read_value() { return v } }

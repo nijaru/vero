@@ -60,7 +60,7 @@ impl Body<'_, '_> {
         }
     }
 
-    pub(super) fn parse_integer(
+    pub(super) fn parse_number(
         &mut self,
         target: Type,
         radix: bool,
@@ -70,26 +70,29 @@ impl Body<'_, '_> {
         if args.len() != if radix { 2 } else { 1 } {
             return Err(invalid(
                 span,
-                "incorrect number of integer parsing arguments",
+                "incorrect number of numeric parsing arguments",
             ));
         }
         let value = self.argument(args[0], 0, ParamIntent::Read, Some(&Type::Str))?;
-        let radix = if radix {
-            self.argument(args[1], 1, ParamIntent::Read, Some(&Type::Int))?
+        let b = self.program().builtins;
+        let (error, arguments) = if matches!(target, Type::F32 | Type::F64) {
+            (b.parse_float_error(), vec![value])
         } else {
-            CheckedArgument {
-                parameter: 1,
-                acquisition: Acquisition::Read,
-                value: self.node(span, Type::Int, C::Literal(Constant::Integer(10))),
-            }
+            let base = if radix {
+                self.argument(args[1], 1, ParamIntent::Read, Some(&Type::Int))?
+            } else {
+                CheckedArgument {
+                    parameter: 1,
+                    acquisition: Acquisition::Read,
+                    value: self.node(span, Type::Int, C::Literal(Constant::Integer(10))),
+                }
+            };
+            (b.parse_int_error, vec![value, base])
         };
-        let ty = Type::result(
-            target,
-            Type::Enum(self.program().builtins.parse_int_error, vec![]),
-        );
+        // The scalar parse operation is specialized by its checked success type.
         Ok((
-            ty,
-            C::Call(CallTarget::Builtin(BuiltinOp::ParseInt), vec![value, radix]),
+            Type::result(target, Type::Enum(error, vec![])),
+            C::Call(CallTarget::Builtin(BuiltinOp::ParseInt), arguments),
         ))
     }
 

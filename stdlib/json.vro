@@ -57,9 +57,18 @@ pub enum FieldsError {
     @from Json(JsonError),
 }
 
+# Bucket chains use N as the end marker. Keep the original indices for
+# diagnostics and for tracking names independently of their tags.
+@derive(Copy)
+pub view struct Schema[K: Copy, const N: int] {
+    entries: Array[(Str, K), N],
+    heads: Array[int, N],
+    next: Array[int, N],
+}
+
 pub view struct Fields[K: Copy, const N: int] {
     members: Members,
-    schema: Array[(Str, K), N],
+    schema: Schema[K, N],
     seen: Array[bool, N],
 }
 
@@ -494,34 +503,68 @@ impl EachStream[(Value, Value)] for Members {
     }
 }
 
-fn lookup_field[K: Copy, const N: int] (schema: Array[(Str, K), N], name: Str, offset: int) -> int ! FieldsError {
-    for i in 0..N {
-        if schema[i].0 == name {
-            return i
-        }
+# FNV-1a selects a chain; only exact name equality selects an entry.
+fn bucket(name: Str, count: int) -> int {
+    var hash: u64 = 14695981039346656037
+    for byte in name.bytes() {
+        hash = (hash ^ u64.from(byte)).wrapping_mul(1099511628211)
     }
-    fail .Unknown(offset)
+    int.from(hash % u64.from(count))
 }
 
-fn field_index[K: Copy, const N: int] (schema: Array[(Str, K), N], key: Value) -> int ! FieldsError {
-    if let Some(name) = key.string_view() {
-        return lookup_field(schema, name, key.offset())?
+impl[K: Copy, const N: int] Schema[K, N] {
+    pub fn new(take entries: Array[(Str, K), N]) -> Schema[K, N] ! FieldsError from entries {
+        var index = Schema { entries: take entries, heads: [N; N], next: [N; N] }
+        for i in 0..N {
+            let slot = bucket(index.entries[i].0, N)
+            if index.find(slot, index.entries[i].0) != N {
+                fail .Schema(i)
+            }
+            index.next[i] = index.heads[slot]
+            index.heads[slot] = i
+        }
+        index
     }
-    let name = key.decoded()?
-    lookup_field(schema, name, key.offset())?
+    fn find(self, slot: int, name: Str) -> int {
+        var i = self.heads[slot]
+        while i != N {
+            if self.entries[i].0 == name {
+                return i
+            }
+            i = self.next[i]
+        }
+        N
+    }
+    fn lookup(self, name: Str, offset: int) -> int ! FieldsError {
+        if N == 0 {
+            fail .Unknown(offset)
+        }
+        let i = self.find(bucket(name, N), name)
+        if i == N {
+            fail .Unknown(offset)
+        }
+        i
+    }
+    fn field_index(self, key: Value) -> int ! FieldsError {
+        if let Some(name) = key.string_view() {
+            return self.lookup(name, key.offset())?
+        }
+        let name = key.decoded()?
+        self.lookup(name, key.offset())?
+    }
 }
 
 impl[K: Copy, const N: int] EachStream[(K, Value), FieldsError] for Fields[K, N] {
     fn each_stream(mut self, visit) {
         while self.members.pos < self.members.nodes.len() {
             let key = value_at(self.members.source, self.members.nodes, self.members.pos)
-            let i = field_index(self.schema, key)?
+            let i = self.schema.field_index(key)?
             if self.seen[i] {
                 fail .Duplicate(key.offset())
             }
             self.seen[i] = true
             let pos = self.members.advance()
-            let tag = self.schema[i].1
+            let tag = self.schema.entries[i].1
             let pair = (tag, value_at(self.members.source, self.members.nodes, pos))
             if let .Stop = visit(pair) {
                 return
@@ -533,14 +576,12 @@ impl[K: Copy, const N: int] EachStream[(K, Value), FieldsError] for Fields[K, N]
 impl Value {
     pub fn fields[K: Copy, const N: int] (self, take schema: Array[(Str, K), N]) -> Fields[K, N] ! FieldsError from (self, schema) {
         let members = self.members() ?? fail .NotObject(self.offset())
-        for i in 0..N {
-            for j in 0..i {
-                if schema[i].0 == schema[j].0 {
-                    fail .Schema(i)
-                }
-            }
-        }
-        Fields { members: members, schema: take schema, seen: [false; N] }
+        let index = Schema.new(take schema)?
+        Fields { members: members, schema: index, seen: [false; N] }
+    }
+    pub fn fields_with[K: Copy, const N: int] (self, index: Schema[K, N]) -> Fields[K, N] ! FieldsError from (self, value index) {
+        let members = self.members() ?? fail .NotObject(self.offset())
+        Fields { members: members, schema: index, seen: [false; N] }
     }
     pub fn kind(self) -> Kind {
         self.nodes[0].kind

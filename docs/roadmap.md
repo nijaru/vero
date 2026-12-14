@@ -1,8 +1,8 @@
 # Vero roadmap
 
-Vero is unreleased. The [specification](spec/README.md) defines the language
-and the [standard library](stdlib.md) defines API behavior and cost. The
-compiler implements a growing subset. Start with the [runnable examples](../examples/README.md)
+Vero v0.0.1 is experimental and unreleased. The [specification](spec/README.md)
+defines the language and the [standard library](stdlib.md) defines API
+behavior and cost. The compiler implements a growing subset. Start with the [runnable examples](../examples/README.md)
 for small programs or the [specimens](specimens/README.md) for complete applications.
 
 ## Current priorities
@@ -84,26 +84,35 @@ for small programs or the [specimens](specimens/README.md) for complete applicat
 ## Implementation and qualification
 
 The compiler resolves a program once and lowers the [checked program](spec/09-representation-and-tooling.md#one-authoritative-checked-program)
-through MLIR and LLVM. Native CPU tests run on macOS arm64 and Linux x86-64
-with LLVM 23. The table links to focused checks, not a claim that every
-combination of features or targets works.
+through MLIR and LLVM. [Install from source](../README.md#install-and-run)
+with Rust and Cargo. Native execution requires `rustc` and the LLVM 23
+`mlir-opt`, `mlir-translate`, `llvm-link`, `opt`, `clang` and `llvm-ar` tools.
+
+| v0.0.1 target | Evidence |
+| --- | --- |
+| CPU on macOS arm64 and Linux x86-64 | Qualified native hosts with LLVM 23. |
+| Metal on Apple Silicon | Tested on hardware. |
+| Vulkan on Linux | Tested on Lavapipe (software), including [transpose](specimens/gpu-transpose/README.md). |
+| CUDA and hardware Vulkan | Experimental. Software tests and code generation do not establish hardware support. |
+
+The following tests cover specific workloads, not every combination of
+features or targets.
 
 | Area | What the tests exercise |
 | --- | --- |
-| Ownership and cleanup | [Backing and writeback dependencies](../tests/checker.rs), [independent callback results](../tests/closures.rs), [partial moves and destruction](../tests/drop.rs), [span reborrows](../tests/span_reborrow.rs) and [conditional and guaranteed accessor bodies](../tests/accessors.rs). |
-| Generic code | [Bounds and inference](../tests/generics.rs), [closure captures and call signatures](../tests/closures.rs), [erased dispatch](../tests/erasure.rs) and [opaque results](../tests/opaque.rs). |
-| Collections and layout | [List and arena storage](../tests/arena_list.rs), [list sizing, span copies and allocation refusal](../tests/stdlib_modules.rs), [stable text and byte line cursors](../tests/text_set_env.rs), [map entries](../tests/map_gate2.rs), [pool identity](../tests/pool.rs) and [table columns](../tests/table.rs). |
+| Ownership and cleanup | [Backing and writeback dependencies](../tests/checker.rs), [independent callback results](../tests/closures.rs), [partial moves and destruction](../tests/drop.rs), [span reborrows](../tests/span_reborrow.rs) and [conditional, guaranteed, indexed and `defer` accessor bodies](../tests/accessors.rs). |
+| Generic code | [Bounds and inference](../tests/generics.rs), [variadic packs](../tests/variadic_packs.rs), [scoped and owned callable parameters and captures](../tests/closures.rs), [erased dispatch](../tests/erasure.rs) and [opaque results](../tests/opaque.rs). |
+| Collections and layout | [List and arena storage](../tests/arena_list.rs), [list sizing, span copies and allocation refusal](../tests/stdlib_modules.rs), [streaming formatting adapters and float parsing](../tests/fmt_parse.rs), [stable text and byte line cursors](../tests/text_set_env.rs), [map entries, churn compaction and capacity](../tests/map_gate2.rs), [pool identity](../tests/pool.rs) and [table columns](../tests/table.rs). |
 | Applications | [JSON codecs](../tests/json_codec.rs), [a directory inventory](../tests/fixtures/inventory/README.md), [buffered output and failure recovery](../tests/fixtures/buffered_writer.vro), [journal recovery](../tests/append_journal.rs) and [a multi-package server](../tests/kv_server.rs). |
 | Hosted tasks | [Admission, cancellation and drain](../tests/scope_gate3.rs), [channels](../tests/mutex_channel.rs) and [socket readiness and blocked-I/O cancellation](../tests/net_io.rs) (UDP receive, close/reopen descriptor reuse, early scope exit, and mixed load) with kqueue on macOS and epoll on Linux. |
 | Compute | [Packed SIMD storage, vectorized SSA operations and direct lane stores for stable in-place replacements](../tests/compute_foundation/simd.rs), [portable wrapping arithmetic and population counts](../tests/fixtures/integer_bits.vro), [compile-time subranges and checked index conversions](../tests/compute_foundation.rs), [portable operations](../tests/compute.rs), [kernel specialization](../tests/gpu_compute.rs) and [device completion](../tests/gpu_gate4.rs). |
 | Native interfaces | [C layout, callbacks, linking and owner-backed spans](../tests/ffi.rs). Raw loads and stores of potentially view-bearing values are not supported. |
-| Tools | [Formatting](../tests/fmt.rs), [incremental checking and LSP](../tests/incremental_lsp.rs), and [end-to-end applications](../tests/e2e_apps.rs). References cover loaded analyses. Rename supports plain `let` and `var` locals when every matching identifier in the enclosing function or test resolves to that binding and the new name is unused there. |
+| Tools | [Formatting](../tests/fmt.rs), [CLI tooling and block-local imports](../tests/cli_tooling.rs), [target-scoped checks and inspection](../tests/incremental_cache.rs), [dependency edits, completion, workspace symbols, cross-file rename and LSP](../tests/incremental_lsp.rs), and [end-to-end applications](../tests/e2e_apps.rs). References cover loaded analyses. Rename supports plain `let` and `var` locals as well as unambiguously resolved package declarations and struct fields across participating files. |
 
-Metal tests have run on Apple Silicon. Linux Vulkan tests have run on
-Lavapipe, a software implementation, including the [transpose program](specimens/gpu-transpose/README.md).
-The presence of a code generator is not evidence of a successful hardware run.
-The [editor guide](../editors/README.md) distinguishes grammar and language
-server checks from testing in an editor.
+Start a package with `vero init` or use [Ledger](../examples/ledger/README.md)
+to try `vero check --all`, `vero test --list`, `vero test` and `vero build --opt 0`
+across modules. Editors launch `vero lsp` over stdio. The [editor guide](../editors/README.md)
+distinguishes grammar and language server checks from testing in an editor.
 
 For a compiler change, start with a complete caller and an edit that should
 fail. Check the diagnostic at the intended operation. Run valid programs
@@ -146,6 +155,16 @@ and destruction order when optimizing. Indirect calls and other calling
 conventions need separate evidence.
 
 ## Editing a dependency
+
+The [CLI regression](../tests/incremental_cache.rs) checks a target that
+imports 12 of 32 sibling modules. It records cold, warm and unrelated-edit
+check times and compares diagnostics after a reachable edit with `--no-cache`.
+Package discovery still visits the source tree. A [cache hit](spec/09-representation-and-tooling.md#local-caches)
+skips parsing and type checking, not directory discovery.
+
+```sh
+cargo test --locked --release --test incremental_cache large_package -- --nocapture
+```
 
 The [editor regression](../tests/incremental_lsp/edit_latency.rs) opens three
 packages and changes an unsaved helper so that a call from `Drop` can suspend.

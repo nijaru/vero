@@ -2,10 +2,18 @@ use super::io::{io_function, params, trait_ref};
 use super::*;
 use ParamIntent::{Mut, Read, Take};
 
+impl Builtins {
+    // The parse errors form a contiguous pair, checked at registration.
+    pub(in crate::checked) fn parse_float_error(self) -> EnumId {
+        EnumId(self.parse_int_error.0 + 1)
+    }
+}
+
 pub(super) fn text_declaration(name: &str, b: Builtins) -> Option<Declaration> {
     Some(match name {
         "Utf8Error" => Declaration::Enum(b.utf8_error),
         "ParseIntError" => Declaration::Enum(b.parse_int_error),
+        "ParseFloatError" => Declaration::Enum(b.parse_float_error()),
         "Str" => Declaration::Text(TextType::Str),
         "Bytes" => Declaration::Text(TextType::Bytes),
         "Text" => Declaration::Text(TextType::Text),
@@ -199,6 +207,8 @@ impl Checker<'_> {
         self.checked.builtins.utf8_error = utf8;
         self.checked.builtins.parse_int_error =
             self.text_error("ParseIntError", &["Empty", "InvalidDigit", "Overflow"]);
+        let float_error = self.text_error("ParseFloatError", &["Empty", "Invalid"]);
+        assert_eq!(float_error, self.checked.builtins.parse_float_error());
         let b = self.checked.builtins;
         let utf8 = Type::Enum(utf8, vec![]);
         let alloc = Type::Enum(b.allocation_error_enum, vec![]);

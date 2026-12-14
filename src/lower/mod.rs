@@ -93,6 +93,9 @@ pub(crate) fn specialize_for_artifact(
             unsafe_blocks: Default::default(),
             pending_const_bodies: Default::default(),
             parameter_defaults: Default::default(),
+            parameter_binders: Default::default(),
+            pack_uses: Default::default(),
+            pack_visits: Default::default(),
             functions: Vec::new(),
             opaques: Vec::new(),
             tests: Vec::new(),
@@ -123,6 +126,10 @@ pub(crate) fn specialize_for_artifact(
         functions: Vec::new(),
         worklist: Vec::new(),
         active_shapes: BTreeMap::new(),
+        pack_elements: Vec::new(),
+        local_map: BTreeMap::new(),
+        source_locals: &[],
+        extra_locals: Vec::new(),
         active_compute_callbacks: BTreeMap::new(),
         depth: 0,
         call_site: None,
@@ -240,6 +247,12 @@ struct Specializer<'a> {
     functions: Vec<Option<CheckedFunction>>,
     worklist: Vec<FnJob>,
     active_shapes: BTreeMap<LocalId, Type>,
+    // A pack is a sequence of ordinary read parameters. Visits map their
+    // symbolic binding directly to a parameter, never to a copied value.
+    pack_elements: Vec<(LocalId, Type)>,
+    local_map: BTreeMap<LocalId, LocalId>,
+    source_locals: &'a [CheckedLocal],
+    extra_locals: Vec<CheckedLocal>,
     active_compute_callbacks: BTreeMap<LocalId, FnId>,
     depth: usize,
     // The checked call currently being resolved, also used by its derived helpers.
@@ -255,15 +268,28 @@ struct Specializer<'a> {
 }
 
 impl Specializer<'_> {
+    fn local(&self, id: LocalId) -> LocalId {
+        self.local_map.get(&id).copied().unwrap_or(id)
+    }
+
     /// Keep LocalIds stable for cleanup plans, but don't instantiate types
     /// used only in a discarded compile-time branch.
     fn lower_locals(&mut self, locals: &[CheckedLocal], subst: &[Type]) -> Vec<CheckedLocal> {
+        self.lower_local_range(locals, 0, subst)
+    }
+
+    fn lower_local_range(
+        &mut self,
+        locals: &[CheckedLocal],
+        start: usize,
+        subst: &[Type],
+    ) -> Vec<CheckedLocal> {
         locals
             .iter()
             .enumerate()
             .map(|(index, local)| {
-                let id = LocalId(index);
-                let ty = if self.used_locals.contains(&id) {
+                let id = LocalId(start + index);
+                let ty = if self.used_locals.contains(&self.local(id)) {
                     let concrete = self
                         .active_shapes
                         .get(&id)
@@ -605,7 +631,8 @@ impl Specializer<'_> {
             requested_at,
         } = job;
         let orig = key.function;
-        let src_subst = &key.type_args;
+        let mut type_args = key.type_args;
+        let src_subst = &type_args;
         let f = &self.src.functions[orig.0];
         if self.src.gpu.device_functions.contains(&orig) {
             self.out.gpu.device_functions.insert(mono_id);
@@ -643,26 +670,45 @@ impl Specializer<'_> {
             }
             self.out.gpu.kernels.insert(mono_id, kernel);
         }
-        let params: Vec<CheckedParam> = f
-            .params
-            .iter()
-            .map(|p| {
+        self.source_locals = &f.locals;
+        self.pack_elements.clear();
+        let mut params = Vec::new();
+        let mut from_sources = f.from_sources.clone();
+        let mut pack = None;
+        for (index, p) in f.params.iter().enumerate() {
+            if let Some(crate::checked::ParameterBinder::Pack { slot, witness_end }) =
+                self.src.parameter_binder(p.span)
+            {
+                let Type::Tuple(elements) = &src_subst[slot] else {
+                    unreachable!("checked pack instance")
+                };
+                pack = Some((index, witness_end));
+                for element in elements {
+                    let local = LocalId(f.locals.len() + self.extra_locals.len());
+                    let ty = self.mono_type(element);
+                    self.pack_elements.push((local, element.clone()));
+                    self.extra_locals.push(CheckedLocal {
+                        ty: ty.clone(),
+                        ..f.locals[p.local.0].clone()
+                    });
+                    params.push(CheckedParam {
+                        local,
+                        ty,
+                        ..p.clone()
+                    });
+                }
+            } else {
                 let c = key
                     .shapes
                     .get(&p.local)
                     .cloned()
                     .unwrap_or_else(|| self.concrete(&p.ty, src_subst));
-                CheckedParam {
-                    local: p.local,
-                    name: p.name.clone(),
-                    intent: p.intent,
-                    regions: p.regions.clone(),
-                    writeback_from: p.writeback_from.clone(),
+                params.push(CheckedParam {
                     ty: self.mono_type(&c),
-                    span: p.span,
-                }
-            })
-            .collect();
+                    ..p.clone()
+                });
+            }
+        }
         let ret_c = self.concrete(&f.return_ty, src_subst);
         let return_ty = self.mono_type(&ret_c);
         let result_header_err = f.result_header_err.as_ref().map(|e| {
@@ -683,12 +729,29 @@ impl Specializer<'_> {
         self.used_locals.clear();
         self.used_locals
             .extend(params.iter().map(|param| param.local));
+        // Body-only witnesses have no caller-supplied representation. Each
+        // visit fills its own slot while lowering its checked block.
+        if let Some((index, witness_end)) = pack {
+            type_args.resize(type_args.len().max(witness_end), Type::Void);
+            // Dependencies on named tail parameters follow the same ABI
+            // shift as arguments. The pack itself cannot be a source.
+            for source in from_sources
+                .iter_mut()
+                .chain(params.iter_mut().flat_map(|p| &mut p.writeback_from))
+            {
+                if source.param > index {
+                    source.param = source.param - 1 + self.pack_elements.len();
+                }
+            }
+        }
+        let src_subst = &type_args;
         let body = self.lower_block(&f.body, src_subst);
         if let Some(error) = self.comptime_error.take() {
             return Err(error);
         }
         self.finish_drop_paths(DropBody::Function(mono_id));
-        let locals = self.lower_locals(&f.locals, src_subst);
+        let mut locals = self.lower_locals(&f.locals, src_subst);
+        locals.append(&mut self.extra_locals);
         self.functions[mono_id.0] = Some(CheckedFunction {
             accessor,
             name: f.name.clone(),
@@ -701,7 +764,7 @@ impl Specializer<'_> {
             params,
             return_ty,
             result_header_err,
-            from_sources: f.from_sources.clone(),
+            from_sources,
             locals,
             body,
             boundary: f.boundary,

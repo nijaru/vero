@@ -1,0 +1,34 @@
+@derive(Debug)
+pub enum LedgerError {
+    MissingAmount,
+    EmptyLabel,
+    @from Amount(ParseIntError),
+    ZeroAmount,
+    BalanceOverflow,
+}
+
+pub struct Entry {
+    label: Text,
+    cents: i64,
+}
+
+impl Entry {
+    pub fn parse(input: Str) -> Entry ! LedgerError {
+        let (name, amount) = input.split_once(":") ?? fail .MissingAmount
+        let label = name.trim()
+        if label.is_empty() {
+            fail .EmptyLabel
+        }
+        let cents = i64.parse(amount.trim())?
+        if cents == 0 {
+            fail .ZeroAmount
+        }
+        Entry { label: Text.from(label), cents: cents }
+    }
+    pub fn label(self) -> Str from self {
+        self.label.str()
+    }
+    pub fn cents(self) -> i64 {
+        self.cents
+    }
+}

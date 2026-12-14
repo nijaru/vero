@@ -1066,7 +1066,14 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         let signature = &checker.checked.functions[pending.id.0];
         let in_unsafe = signature.boundary == FunctionBoundary::Unsafe;
         let generics = signature.generics.clone();
-        let params = signature.params.clone();
+        let mut params = signature.params.clone();
+        for param in &mut params {
+            if let Some(ParameterBinder::Owned { opaque, .. }) =
+                checker.checked.parameter_binder(param.span)
+            {
+                param.ty = Type::Opaque(opaque, generics.arguments());
+            }
+        }
         let from = signature.from_sources.clone();
         let ret = signature.return_ty.clone();
         let err = signature.result_header_err.clone();
@@ -1090,7 +1097,20 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             in_unsafe,
             source,
         )?;
-        if checker.checked.functions[pending.id.0].boundary == FunctionBoundary::Safe {
+        let checked = &checker.checked.functions[pending.id.0];
+        if let Type::Opaque(id, _) = &checked.return_ty
+            && let Some((index, _)) = checker.checked.pack(&params)
+            && let Some(ParameterBinder::Pack { witness_end, .. }) =
+                checker.checked.parameter_binder(params[index].span)
+            && let Some(hidden) = &checker.checked.opaques[id.0].hidden
+            && (checked.generics.params.len()..witness_end).any(|slot| hidden.contains_param(slot))
+        {
+            return Err(invalid(
+                checked.span,
+                "an opaque result cannot depend on a pack visit's element type",
+            ));
+        }
+        if checked.boundary == FunctionBoundary::Safe {
             checker.checked.source_index.runtime_bodies.push(body.span);
         }
         checker.checked.functions[pending.id.0].locals = locals;

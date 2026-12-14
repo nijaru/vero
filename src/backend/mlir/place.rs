@@ -172,8 +172,10 @@ impl<'p> Function<'_, 'p> {
         let Expr::Place(receiver) = &args[0].value.kind else {
             unreachable!("checked accessor receiver must be a direct place");
         };
-        let receiver = self.place(receiver)?;
+        // An index expression can prepare owners too. Keep those in the
+        // activation's argument range until the accessor has resumed.
         let arg_depth = self.frame.temporaries.len();
+        let receiver = self.place(receiver)?;
         let (arguments, owners) = self.prepare_arguments(&function.params, &args[1..])?;
         for owner in owners {
             self.relinquish(owner);

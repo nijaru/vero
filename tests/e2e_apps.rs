@@ -71,6 +71,92 @@ fn published_examples_are_formatted_and_run_as_documented() {
     assert!(outputs.is_empty(), "missing examples: {outputs:?}");
 }
 
+#[test]
+fn ledger_package_checks_tests_builds_and_runs_as_documented() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    let ledger = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/ledger");
+    fs::copy(ledger.join("vero.toml"), root.join("vero.toml")).unwrap();
+    let mut dirs = vec![PathBuf::from("src")];
+    while let Some(dir) = dirs.pop() {
+        fs::create_dir(root.join(&dir)).unwrap();
+        for entry in fs::read_dir(ledger.join(&dir)).unwrap() {
+            let entry = entry.unwrap();
+            let path = dir.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                dirs.push(path);
+            } else {
+                fs::copy(entry.path(), root.join(path)).unwrap();
+            }
+        }
+    }
+    for args in [["check", "--all"], ["fmt", "--check"]] {
+        assert_eq!(success(vero(root, &args)), "");
+    }
+    let manifest = root.join("vero.toml").canonicalize().unwrap();
+    let ids = [
+        ("main", "invalid amounts keep their parse error"),
+        ("main", "signed postings use integer cents"),
+        ("store", "overflow leaves the ledger unchanged"),
+    ]
+    .map(|(module, case)| json!([manifest, module, case]).to_string());
+    assert_eq!(
+        success(vero(root, &["test", "--list"])),
+        ids.join("\n") + "\n"
+    );
+    let results = success(vero(root, &["test"]));
+    // Only durations vary. Require one pass per ID and the exact summary.
+    let mut lines: Vec<_> = results
+        .lines()
+        .map(|line| {
+            let (text, ms) = line
+                .strip_suffix(" ms)")
+                .unwrap()
+                .rsplit_once(" (")
+                .unwrap();
+            ms.parse::<u128>().unwrap();
+            text
+        })
+        .collect();
+    assert_eq!(lines.pop(), Some("3 passed, 0 failed, 0 trapped"));
+    lines.sort_unstable();
+    assert_eq!(lines, ids.map(|id| format!("pass {id}")));
+    let api: Value =
+        serde_json::from_str(&success(vero(root, &["inspect", "src", "--api"]))).unwrap();
+    assert!(
+        api["declarations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["name"] == "Ledger.entries")
+    );
+    assert_eq!(success(vero(root, &["build"])), "");
+    let args = ["deposit:1250", "lunch:-475"];
+    let expected = "deposit: 1250 cents\nlunch: -475 cents\nbalance: 775 cents\n";
+    assert_eq!(
+        success(
+            Command::new(root.join("build/bin/ledger"))
+                .args(args)
+                .output()
+                .unwrap()
+        ),
+        expected
+    );
+    assert_eq!(
+        success(vero(root, &["run", "--", args[0], args[1]])),
+        expected
+    );
+    for (input, error) in [
+        ("lunch:4.75", "Posting(Amount(InvalidDigit))\n"),
+        ("credit:9223372036854775807", "Posting(BalanceOverflow)\n"),
+    ] {
+        let out = vero(root, &["run", "--", "deposit:1250", input]);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(out.stdout.is_empty());
+        assert_eq!(out.stderr, error.as_bytes());
+    }
+}
+
 fn rejection(root: &Path, target: &str) -> Value {
     let out = vero(root, &["check", target, "--message-format", "json"]);
     assert!(!out.status.success(), "unexpectedly accepted {target}");

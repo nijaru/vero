@@ -18,6 +18,8 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_env_init(i32, !llvm
   llvm.func @__vero_format_radix(i64, i64, i32) -> !llvm.ptr
   llvm.func @__vero_utf8(!llvm.ptr, i64) -> i32
   llvm.func @__vero_parse_int(!llvm.ptr, i64, i64, i64, i32, !llvm.ptr) -> i32
+  llvm.func @__vero_parse_f32(!llvm.ptr, i64, !llvm.ptr) -> i32
+  llvm.func @__vero_parse_f64(!llvm.ptr, i64, !llvm.ptr) -> i32
   llvm.func @__vero_env_len() -> i64
   llvm.func @__vero_env_get(i64, i32, i32, !llvm.ptr) -> i32
   llvm.func @__vero_trim(!llvm.ptr, i64, i32, !llvm.ptr)
@@ -257,7 +259,7 @@ impl<'p> Function<'_, 'p> {
         )
     }
 
-    pub(super) fn parse_int(
+    pub(super) fn parse_number(
         &mut self,
         args: &'p [CheckedArgument],
         ty: &Type,
@@ -268,6 +270,16 @@ impl<'p> Function<'_, 'p> {
         };
         let input = self.expr(&args[0].value)?;
         let (ptr, len) = self.view_parts(&input);
+        if matches!(**ok, Type::F32 | Type::F64) {
+            let ir = self.ty(ok);
+            let slot = self.slot(&ir);
+            let status = self.call(
+                &format!("__vero_parse_{ir}"),
+                &[ptr, len, slot.clone()],
+                "i32",
+            );
+            return self.text_result(ty, &status, |this| Some(this.load(&slot, &ir)));
+        }
         let radix = self.expr(&args[1].value)?;
         let low = self.int("i64", 2);
         let high = self.int("i64", 36);

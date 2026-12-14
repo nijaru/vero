@@ -5,6 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use usage::{Args, Cli, Subcommands};
+use vero::checked::inspect::{self, Format as InspectFormat, Selection};
 use vero::diag::{DiagClass, Diagnostic, Result, SourceMap, Span};
 use vero::pkg::{self, Mode, Target};
 use vero::util::TempDir;
@@ -178,6 +179,8 @@ impl Commands {
                 format!("cannot read working directory: {error}"),
             )
         })?;
+        let position;
+        let mut inspection = None;
         let (compile, mode) = match self {
             Self::Init(init) => return init.execute(&cwd),
             Self::Check(check) => (&check.compile, Mode::Compile),
@@ -186,7 +189,8 @@ impl Commands {
             Self::Test(test) => (&test.compile, Mode::Test),
             Self::Fmt(format) => return format.execute(&cwd, sources),
             Self::Inspect(inspect) => {
-                inspect.validate(&cwd)?;
+                position = inspect.position(&cwd)?;
+                inspection = Some(inspect.query(position.as_ref()));
                 (&inspect.compile, Mode::Compile)
             }
             Self::Lsp => unreachable!("language server owns its stdio protocol"),
@@ -209,10 +213,16 @@ impl Commands {
         let package = graph.root_package();
         let selected = &graph.selected;
         let cache = match self {
-            Self::Inspect(_) => None,
+            Self::Check(_) | Self::Inspect(_) => cache::Cache::open_check(&graph, target),
             _ => cache::Cache::open(&graph, target),
         };
         if matches!(self, Self::Check(_)) && cache.as_ref().is_some_and(cache::Cache::checked) {
+            return Ok(0);
+        }
+        if let Some((selection, format)) = inspection
+            && let Some(output) = cache.as_ref().and_then(|c| c.inspect(selection, format))
+        {
+            println!("{output}");
             return Ok(0);
         }
         let compiler = std::cell::LazyCell::new(|| {
@@ -293,11 +303,24 @@ impl Commands {
             return Err(Diagnostic::invalid("V0602", format!("configured package.entry {} has no main function", selected[0].display()))
                 .hint("Define `fn main() { ... }` in the entry module, change package.entry, or remove it for a library-only package."));
         }
+        if let Some((selection, format)) = inspection {
+            let output = inspect::render(&checked, &selected[0], sources, selection, format)?;
+            if let Some(cache) = &cache {
+                cache.store_check(
+                    &program,
+                    &checked,
+                    sources,
+                    Some((selection, format, &output)),
+                );
+            }
+            println!("{output}");
+            return Ok(0);
+        }
         // A test graph includes test-only sources and is not a compile-mode check.
         if let Some(cache) = &cache
             && mode == Mode::Compile
         {
-            cache.store_check(&program, &checked, sources);
+            cache.store_check(&program, &checked, sources, None);
         }
         let libraries = std::iter::once(package)
             .chain(graph.packages.values().filter(|dependency| {
@@ -350,45 +373,9 @@ impl Commands {
                 compile.options.message_format == "json",
                 cache.as_ref().map(|cache| (cache, &program)),
             ),
-            Self::Inspect(inspect) => {
-                use checked::inspect::{Format, Selection};
-                let mode = if inspect.api {
-                    Format::Api
-                } else if inspect.json {
-                    Format::Json
-                } else {
-                    Format::Human
-                };
-                let file = inspect
-                    .at
-                    .as_ref()
-                    .map(|_| {
-                        let file = inspect.compile.target.as_ref().unwrap();
-                        cwd.join(file)
-                            .canonicalize()
-                            .map_err(|error| input_error(file, error))
-                    })
-                    .transpose()?;
-                let selection =
-                    if let Some((position, file)) = inspect.at.as_ref().zip(file.as_deref()) {
-                        let (line, col) = position.split_once(':').unwrap();
-                        Selection::Position {
-                            file,
-                            line: line.parse().unwrap(),
-                            col: col.parse().unwrap(),
-                        }
-                    } else if let Some(name) = &inspect.decl {
-                        Selection::Declaration(name)
-                    } else {
-                        Selection::Module
-                    };
-                println!(
-                    "{}",
-                    checked::inspect::render(&checked, &selected[0], sources, selection, mode)?
-                );
-                Ok(0)
+            Self::Init(_) | Self::Fmt(_) | Self::Inspect(_) | Self::Lsp => {
+                unreachable!("handled above")
             }
-            Self::Init(_) | Self::Fmt(_) | Self::Lsp => unreachable!("handled before checking"),
         }
     }
 }
@@ -493,27 +480,58 @@ impl Init {
 }
 
 impl Inspect {
-    fn validate(&self, cwd: &Path) -> Result<()> {
-        if let Some(at) = &self.at {
-            let valid = at.split_once(':').is_some_and(|(line, col)| {
-                [line, col]
-                    .into_iter()
-                    .all(|n| n.parse::<usize>().is_ok_and(|n| n > 0))
-            });
-            if !valid
-                || !self
-                    .compile
-                    .target
-                    .as_ref()
-                    .is_some_and(|path| cwd.join(path).is_file())
-            {
-                return Err(Diagnostic::invalid(
-                    "V0603",
-                    "--at requires a file target and one-based LINE:COL",
-                ));
+    fn position(&self, cwd: &Path) -> Result<Option<(PathBuf, usize, usize)>> {
+        let Some(at) = &self.at else { return Ok(None) };
+        let invalid = || {
+            Diagnostic::invalid(
+                "V0603",
+                "--at requires a file target and one-based LINE:COL",
+            )
+        };
+        let (line, col) = at.split_once(':').ok_or_else(invalid)?;
+        let positive = |s: &str| {
+            s.parse::<usize>()
+                .ok()
+                .filter(|&n| n > 0)
+                .ok_or_else(invalid)
+        };
+        let (line, col) = (positive(line)?, positive(col)?);
+        let file = self
+            .compile
+            .target
+            .as_ref()
+            .filter(|p| cwd.join(p).is_file())
+            .ok_or_else(invalid)?;
+        let path = cwd
+            .join(file)
+            .canonicalize()
+            .map_err(|e| input_error(file, e))?;
+        Ok(Some((path, line, col)))
+    }
+
+    fn query<'a>(
+        &'a self,
+        position: Option<&'a (PathBuf, usize, usize)>,
+    ) -> (Selection<'a>, InspectFormat) {
+        let format = if self.api {
+            InspectFormat::Api
+        } else if self.json {
+            InspectFormat::Json
+        } else {
+            InspectFormat::Human
+        };
+        let selection = if let Some((file, line, col)) = position {
+            Selection::Position {
+                file,
+                line: *line,
+                col: *col,
             }
-        }
-        Ok(())
+        } else if let Some(name) = &self.decl {
+            Selection::Declaration(name)
+        } else {
+            Selection::Module
+        };
+        (selection, format)
     }
 }
 

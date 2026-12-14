@@ -87,16 +87,28 @@ def check_links(root, paths):
     return errors, count
 
 
-def main():
-    root = Path(__file__).resolve().parents[1]
-    paths = sorted(
+def maintained_paths(root):
+    guides = (
+        "AGENTS.md",
+        "README.md",
+        "examples/README.md",
+        "examples/ledger/README.md",
+        "editors/README.md",
+        "tests/README.md",
+    )
+    return sorted(
         {
             path
             for base in ("docs", "comparisons", ".agents")
             for path in (root / base).rglob("*.md")
         }
-        | {root / "AGENTS.md"}
+        | {root / name for name in guides}
     )
+
+
+def main():
+    root = Path(__file__).resolve().parents[1]
+    paths = maintained_paths(root)
     errors, count = check_links(root, paths)
     if errors:
         print("\n".join(errors))

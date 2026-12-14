@@ -839,10 +839,14 @@ impl Builder<'_> {
                         self.current = Some(iterate);
                         self.fork(enter, end);
                         self.current = Some(enter);
-                        // The immutable int binding is freshly initialized in
-                        // each visit with the induction value in the checked range.
                         let source = Slot::Expr(range.id);
-                        self.set(source, vec![]);
+                        if self.program.pack_uses.contains(&range.id) {
+                            // A visit lends an input, including its backing, not
+                            // a fresh owner to be dropped on the loop back edge.
+                            self.acquire(range, Acquisition::MatchRead, true);
+                        } else {
+                            self.set(source, vec![]);
+                        }
                         self.bind(pattern, source, vec![]);
                     }
                     CheckedLoopHead::Expanded(_) => unreachable!("expansion follows checking"),

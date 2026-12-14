@@ -1,9 +1,10 @@
 //! Successful checks and native outputs. Neither cache supplies semantics to
 //! lowering: on a native miss the complete current CheckedProgram is required.
-use crate::checked::{CheckedProgram, inspect};
+use crate::checked::CheckedProgram;
+use crate::checked::inspect::{self, Format, Selection};
 use crate::diag::SourceMap;
 use crate::hir::{self, Overlay};
-use crate::pkg::{PackageGraph, Target, standard_library};
+use crate::pkg::{Package, PackageGraph, Target, standard_library};
 use crate::util::{TempDir, sha256_hex};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::BTreeMap;
@@ -14,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 // Bump when checked facts, cache keys, or native output semantics change.
-const COMPILER_SCHEMA_VERSION: u32 = 1;
+const COMPILER_SCHEMA_VERSION: u32 = 2;
 const NATIVE_ARTIFACT_LIMIT: usize = 8;
 static DISABLED: AtomicBool = AtomicBool::new(false);
 
@@ -31,12 +32,33 @@ struct Record<T> {
 #[derive(Serialize, Deserialize)]
 struct Check {
     key: String,
-    root_source_hash: String,
-    root_public_summary: PublicSummary,
+    root_context: String,
+    root_modules: BTreeMap<PathBuf, Hashes>,
+    inspection: Option<Inspection>,
     dependency_sources: Hashes,
     dependency_modules: Vec<PathBuf>,
     guard: Option<String>,
     routes: Routes,
+}
+
+// Keep one rendered answer per selection, not an unbounded history of cursor positions.
+#[derive(Serialize, Deserialize)]
+struct Inspection {
+    query: String,
+    output: String,
+}
+
+fn query(selection: Selection<'_>, format: Format) -> String {
+    let format = match format {
+        Format::Api => "api",
+        Format::Json => "json",
+        Format::Human => "human",
+    };
+    match selection {
+        Selection::Module => digest(&(format, "module")),
+        Selection::Declaration(name) => digest(&(format, "decl", name)),
+        Selection::Position { file, line, col } => digest(&(format, "at", file, line, col)),
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -81,11 +103,20 @@ pub struct Cache<'a> {
     artifacts: PathBuf,
     overlay: Overlay,
     files: Hashes,
-    sources: Hashes,
+    dependency_sources: Hashes,
+    native_root: Option<String>,
 }
 
 impl<'a> Cache<'a> {
     pub fn open(graph: &'a PackageGraph, target: Target<'a>) -> Option<Self> {
+        Self::snapshot(graph, target, true)
+    }
+
+    pub fn open_check(graph: &'a PackageGraph, target: Target<'a>) -> Option<Self> {
+        Self::snapshot(graph, target, false)
+    }
+
+    fn snapshot(graph: &'a PackageGraph, target: Target<'a>, native: bool) -> Option<Self> {
         if !enabled() {
             return None;
         }
@@ -97,23 +128,30 @@ impl<'a> Cache<'a> {
             directory: version,
             overlay: Overlay::new(),
             files: Hashes::new(),
-            sources: Hashes::new(),
+            dependency_sources: Hashes::new(),
+            native_root: None,
         };
         cache.directory = cache.directory.join(cache.selection_key());
-        // Hash and parse one source snapshot. An unreadable unselected source
-        // disables reuse, but must not make the normal compiler reject it.
-        for file in graph
-            .packages
-            .values()
-            .flat_map(|p| p.modules.values().flatten())
-        {
-            let text = fs::read_to_string(file).ok()?;
-            cache
-                .files
-                .insert(file.clone(), sha256_hex(text.as_bytes()));
-            cache.overlay.insert(file.clone(), text);
+        // Native artifacts still cover the entire graph. For check/inspect, HIR
+        // reads the root on demand; store_check hashes those exact source bytes.
+        for package in graph.packages.values() {
+            if !native && package.id == graph.root {
+                continue;
+            }
+            for file in package.modules.values().flatten() {
+                let text = fs::read_to_string(file).ok()?;
+                cache
+                    .files
+                    .insert(file.clone(), sha256_hex(text.as_bytes()));
+                cache.overlay.insert(file.clone(), text);
+            }
+            let hash = cache.package_hash(package, &Hashes::new());
+            if package.id == graph.root {
+                cache.native_root = Some(hash);
+            } else {
+                cache.dependency_sources.insert(package.id.clone(), hash);
+            }
         }
-        cache.sources = cache.package_hashes(&Hashes::new());
         Some(cache)
     }
 
@@ -135,56 +173,61 @@ impl<'a> Cache<'a> {
         self.key(&("selection", &self.graph.root, &self.graph.selected))
     }
 
-    fn package_hashes(&self, replacements: &Hashes) -> Hashes {
-        self.graph
-            .packages
+    fn package_hash(&self, package: &Package, replacements: &Hashes) -> String {
+        let modules: Vec<_> = package
+            .modules
             .iter()
-            .map(|(id, package)| {
-                let modules: Vec<_> = package
-                    .modules
+            .map(|(path, files)| {
+                let files: Vec<_> = files
                     .iter()
-                    .map(|(path, files)| {
-                        let files: Vec<_> = files
-                            .iter()
-                            .map(|file| (file, replacements.get(file).unwrap_or(&self.files[file])))
-                            .collect();
-                        (path, files)
-                    })
+                    .map(|file| (file, replacements.get(file).unwrap_or(&self.files[file])))
                     .collect();
-                (
-                    id.clone(),
-                    digest(&(&package.manifest_hash, &package.dependencies, modules)),
-                )
+                (path, files)
             })
-            .collect()
+            .collect();
+        digest(&(
+            &package.manifest_hash,
+            &package.root,
+            &package.entry,
+            &package.dependencies,
+            modules,
+        ))
     }
 
-    fn dependency_hashes(&self, mut hashes: Hashes) -> Hashes {
-        hashes.remove(&self.graph.root);
-        hashes
+    fn root_context(&self) -> String {
+        let root = self.graph.root_package();
+        // Import lookup also consults module participation, including empty
+        // parents and failed probes. Keep the directory topology in the key.
+        digest(&(
+            self.selection_key(),
+            &root.manifest_hash,
+            &root.root,
+            &root.entry,
+            &root.dependencies,
+            root.modules.keys().collect::<Vec<_>>(),
+        ))
     }
 
-    fn summaries(
+    fn dependency_summaries(
         &self,
         program: &CheckedProgram,
         sources: &SourceMap,
     ) -> BTreeMap<PathBuf, PublicSummary> {
         let mut packages: BTreeMap<_, Hashes> = self
-            .graph
-            .packages
+            .dependency_sources
             .keys()
             .map(|id| (id.clone(), Hashes::new()))
             .collect();
         for module in &program.modules {
-            if module.package_id == standard_library().id {
+            if module.package_id == self.graph.root || module.package_id == standard_library().id {
                 continue;
             }
             let api = inspect::render(
                 program,
                 &module.path,
                 sources,
-                inspect::Selection::Module,
-                inspect::Format::Api,
+                Selection::Module,
+                Format::Api,
             )
             .expect("rendering a checked module's interface requires no further checking");
             packages
@@ -215,6 +258,9 @@ impl<'a> Cache<'a> {
         if program.body_sensitive_checks {
             return None;
         }
+        if self.dependency_sources.is_empty() {
+            return Some(digest(&self.dependency_sources));
+        }
         let mut ranges = BTreeMap::<_, Vec<_>>::new();
         for span in &program.source_index.runtime_bodies {
             ranges
@@ -225,12 +271,11 @@ impl<'a> Cache<'a> {
         let mut replacements = Hashes::new();
         for (file, mut ranges) in ranges {
             let source = sources.get(file);
-            // Bundled bodies are immutable for this compiler fingerprint.
-            if source.bundled {
-                continue;
-            }
+            // Only sources in the snapshot participate in package_hash.
             let path = &source.path;
-            let text = self.overlay.get(path)?;
+            let Some(text) = self.overlay.get(path) else {
+                continue;
+            };
             ranges.sort_unstable_by_key(|&(start, end)| (start, std::cmp::Reverse(end)));
             let mut chunks = Vec::new();
             let mut last = 0;
@@ -244,9 +289,17 @@ impl<'a> Cache<'a> {
             chunks.push(text.get(last..)?);
             replacements.insert(path.clone(), digest(&chunks));
         }
-        Some(digest(
-            &self.dependency_hashes(self.package_hashes(&replacements)),
-        ))
+        let hashes: Hashes = self
+            .dependency_sources
+            .keys()
+            .map(|id| {
+                (
+                    id.clone(),
+                    self.package_hash(self.graph.package(id), &replacements),
+                )
+            })
+            .collect();
+        Some(digest(&hashes))
     }
 
     fn check_key(&self, dependencies: &Dependencies) -> String {
@@ -255,29 +308,54 @@ impl<'a> Cache<'a> {
             .iter()
             .map(|(id, summary)| (id, &summary.hash))
             .collect();
-        self.key(&("check", &self.sources[&self.graph.root], interfaces))
+        self.key(&("check", self.selection_key(), interfaces))
+    }
+
+    fn matching_check(&self) -> Option<Check> {
+        let record: Check = self.read("check.json")?;
+        if record.root_context != self.root_context() || !routes_match(&record.routes) {
+            return None;
+        }
+        let root = self.graph.root_package();
+        for (module, expected) in &record.root_modules {
+            let files = root.modules.get(module)?;
+            if files.len() != expected.len() {
+                return None;
+            }
+            for file in files {
+                if *expected.get(file)? != sha256_hex(&fs::read(file).ok()?) {
+                    return None;
+                }
+            }
+        }
+        Some(record)
+    }
+
+    pub fn inspect(&self, selection: Selection<'_>, format: Format) -> Option<String> {
+        let record = self.matching_check()?;
+        // A dependency body edit can shift inspected locations even when the
+        // public summary still permits reusing a successful check.
+        if record.dependency_sources != self.dependency_sources {
+            return None;
+        }
+        let answer = record.inspection?;
+        (answer.query == query(selection, format)).then_some(answer.output)
     }
 
     pub fn checked(&self) -> bool {
-        let Some(record): Option<Check> = self.read("check.json") else {
+        let Some(record) = self.matching_check() else {
             return false;
         };
-        if record.root_source_hash != self.sources[&self.graph.root]
-            || !routes_match(&record.routes)
-        {
-            return false;
-        }
-        let dep_sources = self.dependency_hashes(self.sources.clone());
+        let dep_sources = &self.dependency_sources;
         let deps = self
             .read::<Dependencies>("dependencies.json")
             .filter(|deps| {
-                deps.sources == dep_sources && deps.selection == record.dependency_modules
+                &deps.sources == dep_sources && deps.selection == record.dependency_modules
             });
         let deps = match deps {
             Some(deps) => deps,
-            None if dep_sources != record.dependency_sources => {
-                let Some(deps) = self.check_dependencies(&record.dependency_modules, dep_sources)
-                else {
+            None if *dep_sources != record.dependency_sources => {
+                let Some(deps) = self.check_dependencies(&record.dependency_modules) else {
                     return false;
                 };
                 self.write("dependencies.json", &deps);
@@ -290,7 +368,7 @@ impl<'a> Cache<'a> {
                 || (record.guard.is_some() && record.guard == deps.guard))
     }
 
-    fn check_dependencies(&self, selection: &[PathBuf], hashes: Hashes) -> Option<Dependencies> {
+    fn check_dependencies(&self, selection: &[PathBuf]) -> Option<Dependencies> {
         // A removed module (or a newly introduced cycle back into the root)
         // needs the full route so normal compiler diagnostics are preserved.
         if selection.iter().any(|path| {
@@ -308,21 +386,63 @@ impl<'a> Cache<'a> {
             return None;
         }
         let checked = crate::checked::check_package(&hir, self.graph).ok()?;
-        let mut summaries = self.summaries(&checked, &sources);
-        summaries.remove(&self.graph.root);
         Some(Dependencies {
-            sources: hashes,
+            sources: self.dependency_sources.clone(),
             selection: selection.to_vec(),
-            public_summaries: summaries,
+            public_summaries: self.dependency_summaries(&checked, &sources),
             guard: self.guard(&checked, &sources),
         })
     }
 
-    pub fn store_check(&self, hir: &hir::Program, checked: &CheckedProgram, sources: &SourceMap) {
-        let mut summaries = self.summaries(checked, sources);
-        let root_public_summary = summaries.remove(&self.graph.root).unwrap();
+    pub fn store_check(
+        &self,
+        hir: &hir::Program,
+        checked: &CheckedProgram,
+        sources: &SourceMap,
+        rendered: Option<(Selection<'_>, Format, &str)>,
+    ) {
+        let root_modules = hir
+            .modules
+            .iter()
+            .filter(|(_, module)| module.package == self.graph.root)
+            .map(|(path, module)| {
+                let files = module
+                    .files
+                    .iter()
+                    .map(|&id| {
+                        let source = sources.get(id);
+                        let hash = self
+                            .files
+                            .get(&source.path)
+                            .cloned()
+                            .unwrap_or_else(|| sha256_hex(source.text.as_bytes()));
+                        (source.path.clone(), hash)
+                    })
+                    .collect();
+                (path.clone(), files)
+            })
+            .collect();
+        let inspection = match rendered {
+            Some((selection, format, output)) => Some(Inspection {
+                query: query(selection, format),
+                output: output.to_owned(),
+            }),
+            None if self.graph.selected.len() == 1 => inspect::render(
+                checked,
+                &self.graph.selected[0],
+                sources,
+                Selection::Module,
+                Format::Api,
+            )
+            .ok()
+            .map(|output| Inspection {
+                query: query(Selection::Module, Format::Api),
+                output,
+            }),
+            None => None,
+        };
         let deps = Dependencies {
-            sources: self.dependency_hashes(self.sources.clone()),
+            sources: self.dependency_sources.clone(),
             selection: checked
                 .modules
                 .iter()
@@ -331,7 +451,7 @@ impl<'a> Cache<'a> {
                 })
                 .map(|m| m.path.clone())
                 .collect(),
-            public_summaries: summaries,
+            public_summaries: self.dependency_summaries(checked, sources),
             guard: self.guard(checked, sources),
         };
         self.write("dependencies.json", &deps);
@@ -339,8 +459,9 @@ impl<'a> Cache<'a> {
             "check.json",
             &Check {
                 key: self.check_key(&deps),
-                root_source_hash: self.sources[&self.graph.root].clone(),
-                root_public_summary,
+                root_context: self.root_context(),
+                root_modules,
+                inspection,
                 dependency_sources: deps.sources,
                 dependency_modules: deps.selection,
                 guard: deps.guard,
@@ -360,7 +481,8 @@ impl<'a> Cache<'a> {
             key: self.key(&(
                 "native",
                 self.selection_key(),
-                &self.sources,
+                self.native_root.as_ref()?,
+                &self.dependency_sources,
                 links,
                 crate::backend::native_cache_inputs(compiler)?,
             )),

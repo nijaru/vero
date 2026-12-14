@@ -1,7 +1,7 @@
 import ..entries.{Entry, MAX_ROWS, check_name, normalize}
 import ..error.Failure
 import std.fs
-import std.json.{Value, parse, write_string}
+import std.json.{Schema, Value, parse, write_string}
 
 # A manifest is a JSON array of {"name": string, "size": integer} records.
 # Input order is immaterial. Field and entry names are compared after decoding,
@@ -22,8 +22,8 @@ fn read_size(value: Value) -> int ! Failure {
     int.parse(raw)?
 }
 
-fn read_entry(value: Value) -> Entry ! Failure {
-    var fields = value.fields([("name", true), ("size", false)])?
+fn read_entry(value: Value, index: Schema[bool, 2]) -> Entry ! Failure {
+    var fields = value.fields_with(index)?
     var name: Text? = None
     var size: int? = None
     for pair in mut fields {
@@ -44,12 +44,13 @@ fn decode(input: Str) -> List[Entry] ! Failure {
     let doc = parse(input, max_depth: 2, max_nodes: 2048)?
     let root = doc.root()
     var items = root.items() ?? fail .ArrayRequired(root.offset())
+    let index = Schema.new([("name", true), ("size", false)])?
     var rows = List[Entry].new()
     for item in mut items {
         if rows.len() == MAX_ROWS {
             fail .TooManyRows
         }
-        let row = read_entry(item)?
+        let row = read_entry(item, index)?
         rows.try_push(take row) catch (err, _) => fail .Allocation(err)
     }
     normalize(mut rows)?

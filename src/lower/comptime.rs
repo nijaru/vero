@@ -57,6 +57,54 @@ impl Specializer<'_> {
         cleanup: &[CleanupStep],
         subst: &[Type],
     ) -> Result<CheckedExprKind> {
+        if let Some(locals) = self.src.pack_visits.get(&range.id) {
+            let Type::Param(slot) = pattern.ty else {
+                unreachable!("checked pack witness")
+            };
+            let count = self.pack_elements.len();
+            self.reserve_iterations(Some(count), range.span)?;
+            let mut iterations = Vec::with_capacity(count);
+            let mut visit = subst.to_vec();
+            for index in 0..count {
+                let (element, ty) = self.pack_elements[index].clone();
+                visit[slot] = ty;
+                if let CheckedPatternKind::Bind(binding) = pattern.kind {
+                    self.local_map.insert(binding, element);
+                }
+                // Locals declared in a visit may depend on its witness. Keep
+                // the outer frame stable, including every pending cleanup.
+                let start = self.source_locals.len() + self.extra_locals.len();
+                for (offset, local) in locals.clone().enumerate() {
+                    self.local_map
+                        .insert(LocalId(local), LocalId(start + offset));
+                }
+                let base = self.extra_locals.len();
+                self.extra_locals
+                    .extend_from_slice(&self.source_locals[locals.clone()]);
+                iterations.push(self.lower_block(body, &visit));
+                let slots = self.lower_local_range(
+                    &self.source_locals[locals.clone()],
+                    locals.start,
+                    &visit,
+                );
+                self.extra_locals[base..base + slots.len()].clone_from_slice(&slots);
+                for local in locals.clone() {
+                    self.local_map.remove(&LocalId(local));
+                }
+                if let CheckedPatternKind::Bind(binding) = pattern.kind {
+                    self.local_map.remove(&binding);
+                }
+                if self.comptime_error.is_some() {
+                    break;
+                }
+            }
+            return Ok(CheckedExprKind::Loop(
+                id,
+                Box::new(CheckedLoopHead::Expanded(iterations)),
+                empty_block(body.span),
+                self.lower_cleanup(cleanup),
+            ));
+        }
         let CheckedExprKind::Range {
             start: Some(start),
             end: Some(bound),
@@ -76,13 +124,8 @@ impl Specializer<'_> {
         };
         let start = endpoint(start)?;
         let end = endpoint(bound)?;
-        let count = usize::try_from((end - start).max(0)).ok().filter(|count| *count <= self.expansion_left)
-            .ok_or_else(|| Diagnostic::new(
-                "V0610",
-                DiagClass::ImplementationLimit,
-                format!("comptime for exceeds the program's {MAX_EXPANDED_ITERATIONS}-iteration expansion limit"),
-            ).at(bound.span))?;
-        self.expansion_left -= count;
+        let count =
+            self.reserve_iterations(usize::try_from((end - start).max(0)).ok(), bound.span)?;
         let binding = match pattern.kind {
             CheckedPatternKind::Bind(local) => Some(local),
             CheckedPatternKind::Wildcard => None,
@@ -124,8 +167,19 @@ impl Specializer<'_> {
             id,
             Box::new(CheckedLoopHead::Expanded(iterations)),
             empty_block(body.span),
-            cleanup.to_vec(),
+            self.lower_cleanup(cleanup),
         ))
+    }
+
+    fn reserve_iterations(&mut self, count: Option<usize>, span: Span) -> Result<usize> {
+        let count = count.filter(|count| *count <= self.expansion_left)
+            .ok_or_else(|| Diagnostic::new(
+                "V0610",
+                DiagClass::ImplementationLimit,
+                format!("comptime for exceeds the program's {MAX_EXPANDED_ITERATIONS}-iteration expansion limit"),
+            ).at(span))?;
+        self.expansion_left -= count;
+        Ok(count)
     }
 }
 

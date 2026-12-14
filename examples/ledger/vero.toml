@@ -1,0 +1,4 @@
+[package]
+name = "ledger"
+root = "src"
+entry = "src/main"

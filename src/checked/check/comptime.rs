@@ -31,9 +31,14 @@ impl Body<'_, '_> {
                 let then = if let ComptimePredicate::Capability(ty, witness) = &predicate {
                     // This evidence is local to the true arm. In particular, it
                     // must not become a constraint on calls of the generic.
-                    let outer = self.env.generics.clone();
+                    let mut outer = self.env.generics.clone();
                     self.env.generics.assume_trait(ty, witness);
                     let checked = self.block(body, then_hint, true);
+                    // Visit witnesses are lexical types needed by ownership
+                    // even after the branch's temporary evidence is gone.
+                    outer
+                        .params
+                        .extend_from_slice(&self.env.generics.params[outer.params.len()..]);
                     self.env.generics = outer;
                     checked?
                 } else {
@@ -108,22 +113,55 @@ impl Body<'_, '_> {
         body: &ast::Block,
     ) -> Result<(Type, CheckedExprKind)> {
         let range = self.expr(range, None)?;
-        let C::Range {
+        let parameter = range.place().map(|p| self.locals[p.root.0].span);
+        let pack = parameter.is_some_and(|span| {
+            matches!(
+                self.program().parameter_binder(span),
+                Some(ParameterBinder::Pack { .. })
+            )
+        });
+        let element = if pack {
+            self.record_pack_use(&range)?;
+            let span = parameter.unwrap();
+            let Some(ParameterBinder::Pack { slot, witness_end }) = self
+                .checker
+                .checked
+                .parameter_binders
+                .get_mut(&(span.file, span.start))
+            else {
+                unreachable!()
+            };
+            // Separate visits have independent element types, including when
+            // nested. Reusing the pack binder would falsely equate x and y.
+            let index = self.env.generics.params.len();
+            self.env
+                .generics
+                .params
+                .push(self.env.generics.params[*slot].clone());
+            *witness_end = index + 1;
+            Type::Param(index)
+        } else if let C::Range {
             inclusive: false,
             start: Some(start),
             end: Some(end),
         } = &range.kind
-        else {
+        {
+            self.require_comptime_scalar(start)?;
+            self.require_comptime_scalar(end)?;
+            Type::Int
+        } else {
             return Err(invalid(
                 range.span,
-                "comptime for requires a half-open range L..N",
+                "comptime for requires a half-open range L..N or a pack parameter",
             ));
         };
-        self.require_comptime_scalar(start)?;
-        self.require_comptime_scalar(end)?;
         self.scopes.push(BTreeMap::new());
-        let pattern = self.pattern(pattern, &Type::Int, false)?;
+        let pattern = self.pattern(pattern, &element, false)?;
         let induction = match pattern.kind {
+            Pat::Bind(local) if pack => {
+                self.locals[local.0].borrowed = true;
+                None
+            }
             Pat::Bind(local) => Some(local),
             Pat::Wildcard => None,
             _ => {
@@ -144,7 +182,14 @@ impl Body<'_, '_> {
             index_bounds: BTreeMap::new(),
         });
         self.record_range_bound(&pattern, &range);
+        let first_local = self.locals.len();
         let checked = self.block(body, Some(&Type::Void), true)?;
+        if pack {
+            self.checker
+                .checked
+                .pack_visits
+                .insert(range.id, first_local..self.locals.len());
+        }
         self.loops.pop();
         self.scopes.pop();
         self.expect(span, &checked.ty, Some(&Type::Void))?;

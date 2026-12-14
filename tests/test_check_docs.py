@@ -2,7 +2,10 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from check_docs import check_links, heading_anchors
+if __package__:
+    from .check_docs import check_links, heading_anchors, maintained_paths
+else:
+    from check_docs import check_links, heading_anchors, maintained_paths
 
 
 class DocumentationLinks(unittest.TestCase):
@@ -14,6 +17,27 @@ class DocumentationLinks(unittest.TestCase):
             for name, contents in targets:
                 (root / name).write_text(contents, encoding="utf-8")
             return check_links(root, [source])
+
+    def test_readmes_are_link_sources_not_just_destinations(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "AGENTS.md").touch()
+            guides = [
+                "README.md",
+                "examples/README.md",
+                "examples/ledger/README.md",
+                "editors/README.md",
+                "tests/README.md",
+            ]
+            for name in guides:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("[stale](#missing)", encoding="utf-8")
+            errors, count = check_links(root, maintained_paths(root))
+            self.assertEqual(count, len(guides))
+            self.assertCountEqual(
+                errors, [f"{name}: #missing: missing anchor" for name in guides]
+            )
 
     def test_local_paths_fragments_and_definitions(self):
         errors, count = self.check_document(

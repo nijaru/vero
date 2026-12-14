@@ -219,6 +219,30 @@ unsafe extern "C" fn __vero_utf8(data: *const u8, len: usize) -> i32 {
     i32::from(std::str::from_utf8(unsafe { bytes(data, len) }).is_err())
 }
 
+// Parse directly at the requested precision: going through f64 can double
+// round a decimal just to one side of an f32 midpoint. Str is valid UTF-8.
+macro_rules! parse_float {
+    ($name:ident, $ty:ty) => {
+        #[unsafe(no_mangle)]
+        unsafe extern "C" fn $name(data: *const u8, len: usize, out: *mut $ty) -> i32 {
+            if len == 0 {
+                return 1;
+            }
+            let input = unsafe { std::str::from_utf8_unchecked(bytes(data, len)) };
+            match input.parse::<$ty>() {
+                Ok(value) if value.is_finite() => {
+                    unsafe { out.write(value) };
+                    0
+                }
+                _ => 2,
+            }
+        }
+    };
+}
+
+parse_float!(__vero_parse_f32, f32);
+parse_float!(__vero_parse_f64, f64);
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_parse_int(
     data: *const u8,

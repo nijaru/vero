@@ -111,7 +111,6 @@ impl Checker<'_> {
                 self.checked.impls[impl_id.0].assoc_bindings.clone(),
             ));
         }
-        let impl_base = env.generics.params.len();
         // If the binders are omitted, introduce their declaration names before resolving any
         // explicit where predicates or parameter types in this implementation.
         if f.generics.is_empty()
@@ -152,8 +151,103 @@ impl Checker<'_> {
                 env.generics.params.push(inherited);
             }
         }
-        let mut method_own =
-            self.append_generics(&mut env, &f.generics, &f.predicates, pending.decl.span)?;
+        self.finish_header(pending, f, env)
+    }
+
+    fn function_generics(
+        &mut self,
+        pending: &PendingFn<'_>,
+        f: &ast::Function,
+        env: &mut TypeEnv,
+    ) -> Result<GenericParams> {
+        let span = pending.decl.span;
+        let Some(index) = f.generics.iter().position(|g| g.pack) else {
+            return self.append_generics(env, &f.generics, &f.predicates, span);
+        };
+        if index + 1 != f.generics.len() {
+            return Err(invalid(span, "a generic pack binder must be trailing"));
+        }
+        if pending.impl_trait.is_some()
+            || !matches!(
+                f.flavor,
+                ast::FunctionFlavor::Normal | ast::FunctionFlavor::Unsafe
+            )
+        {
+            return Err(unsupported(
+                span,
+                "packs outside ordinary functions and inherent methods",
+            ));
+        }
+        let pack = &f.generics[index];
+        if pack.default.is_some() || pack.bounds.is_empty() {
+            return Err(invalid(
+                span,
+                "a pack binder requires an element bound and no default",
+            ));
+        }
+        let own = self.append_generics(env, &f.generics[..index], &f.predicates, span)?;
+        if env.generics.params.iter().any(|g| g.name == pack.name) {
+            return Err(invalid(span, "duplicate generic pack name"));
+        }
+        // The element witness isn't a scalar type name. Only a visit can
+        // introduce an element, and it sees exactly these bounds.
+        let bounds = pack
+            .bounds
+            .iter()
+            .map(|b| self.resolve_trait_ref(b, env))
+            .collect::<Result<_>>()?;
+        let slot = env.generics.params.len();
+        env.generics.params.push(GenericParam {
+            name: format!("...{}", pack.name),
+            bounds,
+            implicit: false,
+            const_ty: None,
+            default: None,
+        });
+        let mut packs = f
+            .parameters
+            .iter()
+            .filter_map(|p| match &p.ty.as_ref()?.kind {
+                TypeKind::Pack(elem) => Some((p, elem)),
+                _ => None,
+            });
+        let Some((p, elem)) = packs.next() else {
+            return Err(invalid(span, "pack binder requires a pack parameter"));
+        };
+        if let Some((extra, _)) = packs.next() {
+            return Err(invalid(extra.span, "only one pack parameter is allowed"));
+        }
+        if !matches!(&elem.kind, TypeKind::Path(parts) if matches!(parts.as_slice(), [part] if part.name == pack.name && part.arguments.is_empty()))
+        {
+            return Err(invalid(
+                elem.span,
+                "pack parameter must name the pack binder",
+            ));
+        }
+        if p.default.is_some() || p.name == "self" {
+            return Err(invalid(
+                p.span,
+                "a pack cannot have a default or be a receiver",
+            ));
+        }
+        self.checked.parameter_binders.insert(
+            (p.span.file, p.span.start),
+            ParameterBinder::Pack {
+                slot,
+                witness_end: slot + 1,
+            },
+        );
+        Ok(own)
+    }
+
+    fn finish_header(
+        &mut self,
+        pending: &PendingFn<'_>,
+        f: &ast::Function,
+        mut env: TypeEnv,
+    ) -> Result<()> {
+        let impl_base = pending.impl_generics.params.len();
+        let mut method_own = self.function_generics(pending, f, &mut env)?;
         if f.generics.is_empty() {
             method_own.params = env.generics.params[impl_base..].to_vec();
             method_own
@@ -335,7 +429,7 @@ impl Checker<'_> {
             &mut env,
             pending.self_ty.clone(),
             expected_trait_sig.as_ref(),
-            !is_accessor,
+            !matches!(f.flavor, ast::FunctionFlavor::Accessor { .. }),
             public_contract,
         )?;
 
@@ -652,7 +746,23 @@ impl Checker<'_> {
             };
             let mut intent = intent;
             let ty = if let Some(ty) = &p.ty {
-                if matches!(
+                if matches!(ty.kind, TypeKind::Pack(_)) {
+                    let Some(ParameterBinder::Pack { slot, .. }) =
+                        self.checked.parameter_binder(p.span)
+                    else {
+                        return Err(invalid(
+                            p.span,
+                            "pack parameter requires a trailing pack binder",
+                        ));
+                    };
+                    if intent != ParamIntent::Read {
+                        return Err(invalid(
+                            p.span,
+                            "pack parameters are read-only; mut and take are not allowed",
+                        ));
+                    }
+                    Type::Param(slot)
+                } else if matches!(
                     ty.kind,
                     TypeKind::Callable {
                         mode: None | Some("mut" | "once" | "own" | "own mut" | "own once"),
@@ -666,10 +776,32 @@ impl Checker<'_> {
                         ));
                     }
                     let signature = self.callable_signature(ty, env)?;
-                    if signature.owned {
-                        return Err(unsupported(ty.span, "owned callable parameter interfaces"));
+                    if signature.owned && allow_opaque_result && expected_trait.is_none() {
+                        // Give each environment its own abstract identity. This lets
+                        // ordinary moves, local storage and opaque results preserve
+                        // its representation without exposing captures to the body.
+                        let slot = env.generics.params.len();
+                        env.generics.params.push(GenericParam {
+                            name: format!("own {}", p.name),
+                            bounds: vec![],
+                            implicit: true,
+                            const_ty: None,
+                            default: None,
+                        });
+                        let opaque = OpaqueId(self.checked.opaques.len());
+                        self.checked.opaques.push(CheckedOpaque {
+                            bounds: vec![],
+                            callable: Some(signature.clone()),
+                            dependent: false,
+                            hidden: Some(Type::Param(slot)),
+                            span: ty.span,
+                        });
+                        self.checked.parameter_binders.insert(
+                            (p.span.file, p.span.start),
+                            ParameterBinder::Owned { slot, opaque },
+                        );
                     }
-                    if signature.mode == CallableMode::Once {
+                    if signature.owned || signature.mode == CallableMode::Once {
                         intent = ParamIntent::Take;
                     }
                     Type::Callable(Box::new(signature))
@@ -802,6 +934,17 @@ impl Checker<'_> {
                     ),
                 ));
             }
+        }
+        if let Some((index, _)) = self.checked.pack(&params)
+            && from
+                .iter()
+                .chain(params.iter().flat_map(|p| &p.writeback_from))
+                .any(|s| s.param == index)
+        {
+            return Err(invalid(
+                params[index].span,
+                "a pack cannot be a backing dependency source",
+            ));
         }
         Ok((params, ret, err, from))
     }

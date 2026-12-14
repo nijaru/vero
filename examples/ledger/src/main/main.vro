@@ -1,0 +1,31 @@
+import ".." as ledger
+import ledger.{Entry, Ledger, LedgerError}
+import std.buffer.Writer
+import std.env.args
+import std.io.{IoError, Output, stdout}
+
+@derive(Debug)
+enum CliError {
+    Usage,
+    @from Argument(Utf8Error),
+    @from Posting(LedgerError),
+    @from Output(IoError),
+}
+
+fn main() -> ! CliError {
+    let argv = args()
+    if argv.is_empty() {
+        fail .Usage
+    }
+    var book = Ledger.new()
+    for i in 0..argv.len() {
+        let input = argv.get(i)? ?? fail .Usage
+        book.post(Entry.parse(input)?)?
+    }
+    var out = Writer.with_capacity(stdout(), 4096)
+    for entry in book.entries() {
+        print_to(mut out, f"{entry.label()}: {entry.cents()} cents")?
+    }
+    print_to(mut out, f"balance: {book.balance()} cents")?
+    out.flush()?
+}

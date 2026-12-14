@@ -1,0 +1,13 @@
+import ..model.{Entry, LedgerError}
+
+test "overflow leaves the ledger unchanged" -> ! LedgerError {
+    var book = Ledger.new()
+    book.post(Entry.parse("opening:9223372036854775807")?)?
+    let Err(.BalanceOverflow) = book.post(Entry.parse("credit:1")?) else {
+        assert(false)
+        return
+    }
+    assert(book.balance() == i64.max)
+    let entries = book.entries()
+    assert(entries.len() == 1 and entries[0].label() == "opening")
+}

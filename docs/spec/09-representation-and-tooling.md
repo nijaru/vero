@@ -241,6 +241,24 @@ prefix of the source stem truncated to at most 64 UTF-8 bytes at a scalar
 boundary followed by `-<hash>` (with the source file's canonical real path
 as the module path in the hash) plus the target platform suffix.
 
+## Local caches
+
+A successful `check` records the files in every root-package module loaded
+for the selection, including transitive imports. Editing an unrelated
+module’s contents does not invalidate that result. Changing a loaded file,
+adding or removing one in a loaded module, or changing the root manifest,
+module topology or import resolution requires a fresh check. Dependency
+edits require revalidation; an unchanged public interface alone is not
+sufficient to reuse a caller's check. `inspect` can reuse a rendered answer
+for the same query and source snapshot. Neither result supplies checked
+bodies for native lowering.
+
+`--no-cache` or `VERO_NO_CACHE=1` bypasses compiler and native caches.
+Native cache keys include manifest link lists, **not the contents of
+external native libraries**. If you replace one in place, use `--no-cache`
+for each affected build, run or test, or remove the package’s `.vero-cache`
+before resuming cached builds. A bypass does not refresh an old artifact.
+
 ## Diagnostics
 
 Diagnostics identify the primary use and the causal spans, such as

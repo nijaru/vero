@@ -1,0 +1,16 @@
+import ".." as ledger
+
+test "signed postings use integer cents" -> ! ledger.LedgerError {
+    var book = ledger.Ledger.new()
+    book.post(ledger.Entry.parse(" deposit : 1250")?)?
+    book.post(ledger.Entry.parse("lunch:-475")?)?
+    assert(book.entries()[0].label() == "deposit")
+    assert(book.balance() == 775)
+}
+
+test "invalid amounts keep their parse error" {
+    let Err(.Amount(.InvalidDigit)) = ledger.Entry.parse("tea:2.50") else {
+        assert(false)
+        return
+    }
+}

@@ -698,6 +698,95 @@ fn main() {
 }
 
 #[test]
+fn owned_parameter_interfaces_store_forward_and_destroy_concrete_environments() {
+    let dir = temp();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'owned'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src/actions")).unwrap();
+    fs::write(
+        root.join("src/actions/lib.vro"),
+        r#"pub fn twice(f: own (int) -> int) -> int {
+    let saved = f
+    saved(1) + saved(2)
+}
+pub fn advance(f: own mut () -> int) -> int { f() + f() }
+pub fn finish(f: own once () -> int) -> int { f() }
+pub fn forward(f: own () -> int) -> int { finish(f) }
+pub fn keep(f: own () -> int) -> opaque own () -> int { f }
+pub fn discard(f: own once () -> int) {}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"import .actions.{twice, advance, finish, forward, keep, discard}
+struct Token { n: int }
+impl Drop for Token { fn drop(mut self) { print("drop", self.n) } }
+fn use_token(take t: Token) -> int { t.n }
+fn read_token(t: Token) -> int { t.n }
+fn bump(mut t: Token) -> int { t.n += 1; t.n }
+fn inc(n: int) -> int { n + 1 }
+fn main() {
+    assert(twice(inc) == 5)
+    let offset = 4
+    assert(twice(own |n| n + offset) == 11)
+    let a = Token { n: 5 }
+    assert(advance(own mut || bump(mut a)) == 13)
+    let b = Token { n: 8 }
+    assert(finish(own once || use_token(take b)) == 8)
+    let c = Token { n: 9 }
+    assert(forward(own || read_token(c)) == 9)
+    let d = Token { n: 10 }
+    discard(own once || use_token(take d))
+    let e = Token { n: 11 }
+    let saved = keep(own || read_token(e))
+    assert(saved() == 11)
+    print("done")
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["check"]));
+    assert_eq!(
+        success(vero(root, &["run"])),
+        "drop 7\ndrop 8\ndrop 9\ndrop 10\ndone\ndrop 11\n"
+    );
+}
+
+#[test]
+fn owned_parameters_reject_scoped_captures_wrong_modes_and_reuse() {
+    reject(
+        "fn save(f: own () -> int) {}\nfn main() { let x = 1; save(|| x) }",
+        "V1005",
+        "requires an owned closure",
+    );
+    reject(
+        "fn save(f: own () -> int) {}\nfn pass(g: () -> int) { save(g) }\nfn main() {}",
+        "V1005",
+        "requires an owned closure",
+    );
+    reject(
+        "fn run(f: own once () -> void) { f(); f() }\nfn main() {}",
+        "V1001",
+        "use of moved",
+    );
+    reject(
+        "fn save(f: own () -> int) {}\nfn main() { let f = own || 1; save(f); let _ = f() }",
+        "V1001",
+        "use of moved",
+    );
+    reject(
+        "fn save(f: own () -> int) {}\nfn main() { let x = 1; save(own mut || { x += 1; x }) }",
+        "V1010",
+        "expected",
+    );
+}
+
+#[test]
 fn owned_and_once_environments_and_native_function_values() {
     let dir = temp();
     fs::write(

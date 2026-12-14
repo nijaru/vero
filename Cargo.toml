@@ -5,6 +5,10 @@ edition = "2024"
 rust-version = "1.99"
 license = "Apache-2.0"
 description = "Vero language compiler and toolchain"
+repository = "https://github.com/nijaru/vero"
+readme = "README.md"
+keywords = ["vero", "compiler", "language", "mlir", "llvm"]
+categories = ["compilers", "development-tools"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

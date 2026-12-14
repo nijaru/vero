@@ -4,7 +4,9 @@ Vero is an experimental systems and general-purpose programming language.
 It combines **mutable value semantics** with **dependent views**: functions can
 work directly with a caller’s data without taking ownership of it.
 
-Vero is unreleased. The language, standard library, and tools can change.
+Vero v0.0.1 is unreleased. The language, standard
+library, and tools can change. [Install from source](#install-and-run) or
+explore [Ledger](examples/ledger/README.md), a multi-module CLI with tests.
 
 A function reads its arguments by default. `mut` grants exclusive access
 to change a value in place, and `take` transfers ownership. The compiler
@@ -50,10 +52,14 @@ hosted tasks and channels, and C interop.
 
 ## Install and run
 
-Install the Vero compiler from the repository root with the Rust
-toolchain selected by the checkout. Checking and formatting need no LLVM
-tools. Building and running native programs require LLVM 23 with `mlir-opt`,
-`mlir-translate`, and `clang`.
+Install Rust stable (1.99 or newer) with Cargo and put Cargo’s bin directory
+on `PATH`. Checking, formatting, inspection, and test discovery don’t
+require LLVM.
+
+For `vero build`, `vero run`, and test execution, keep `rustc` on `PATH`
+(or set `RUSTC`) and install all six **LLVM 23** tools: `mlir-opt`,
+`mlir-translate`, `llvm-link`, `opt`, `clang`, and `llvm-ar`. Set
+`LLVM_BIN_DIR` to their bin directory or put them on `PATH`.
 
 On macOS with Homebrew:
 
@@ -62,8 +68,7 @@ brew install llvm@23
 export LLVM_BIN_DIR="$(brew --prefix llvm@23)/bin"
 ```
 
-On other hosts, put the LLVM tool directory on `PATH` or set `LLVM_BIN_DIR`.
-Ensure Cargo’s bin directory is on `PATH`.
+From this checkout:
 
 ```sh
 cargo install --locked --path .
@@ -71,6 +76,42 @@ vero check examples/hello.vro
 vero run examples/hello.vro
 ```
 
-The program above prints `Vero`. Try the [runnable examples](examples/README.md)
-for more on parsing, ownership, and views. For syntax highlighting, see the
-[Tree-sitter grammar and Zed setup](editors/README.md).
+The program prints `Vero`. Try the [single-file examples](examples/README.md)
+for more on parsing, ownership, and views.
+
+## Work on a package
+
+`vero init demo` creates a new executable package with a test. For an
+existing multi-module package, try [Ledger](examples/ledger/README.md):
+
+```sh
+cd examples/ledger
+vero check src/store
+vero check --all
+vero test --list
+vero test
+vero fmt --check
+vero inspect --api src
+vero build --opt 0
+vero run -- deposit:1250 lunch:-475
+```
+
+A target selects a module and its imports. An edit outside that graph can
+still give `vero check src/store` a [cache hit](docs/spec/09-representation-and-tooling.md#local-caches).
+`--all` also checks unimported modules. `vero test` includes test files;
+`--list` only discovers test IDs.
+Use `--opt 0` for quicker native builds or omit it for the default `--opt 2`.
+Configure your editor to launch `vero lsp` over standard input and output.
+See the [Tree-sitter grammar and Zed setup](editors/README.md).
+
+## Platform status for v0.0.1
+
+| Target | Qualification |
+| --- | --- |
+| Native CPU: macOS arm64, Linux x86-64 | Qualified with LLVM 23. |
+| Metal on Apple Silicon | Tested on hardware. |
+| Vulkan on Linux | Tested with Lavapipe (software). |
+| CUDA and hardware Vulkan | Experimental; not qualified on hardware. |
+
+The [roadmap](docs/roadmap.md#implementation-and-qualification) links to
+specific workloads and limits. Other hosts are unverified.

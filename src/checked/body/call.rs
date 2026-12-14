@@ -248,9 +248,16 @@ impl Body<'_, '_> {
                             }
                         } else if matches!(name.as_str(), "parse" | "parse_radix")
                             && let Some(target) = self.scalar_head(base)?
-                            && target.integer_bounds().is_some()
+                            && (target.integer_bounds().is_some()
+                                || (name == "parse" && matches!(target, Type::F32 | Type::F64)))
                         {
-                            self.parse_integer(target, name == "parse_radix", &positional()?, span)?
+                            if written.is_some() {
+                                return Err(invalid(
+                                    span,
+                                    "numeric parsers take no type arguments",
+                                ));
+                            }
+                            self.parse_number(target, name == "parse_radix", &positional()?, span)?
                         } else if matches!(
                             name.as_str(),
                             "from"
@@ -456,7 +463,7 @@ impl Body<'_, '_> {
                         if binding.is_none()
                             && matches!(name.as_str(), "print" | "try_print" | "print_to") =>
                     {
-                        self.print_arguments(name, args, span)?
+                        self.print_pack(name, args, span)?
                     }
                     E::Name(name)
                         if (binding.is_none() && self.find_local(name).is_none()
@@ -493,6 +500,55 @@ impl Body<'_, '_> {
         }
         self.note_callee(inner_callee, &kind);
         self.finish_expr(span, ty, kind, expected)
+    }
+
+    fn print_pack(&mut self, name: &str, args: &[ast::Argument], span: Span) -> Result<(Type, C)> {
+        if !args.iter().any(|a| matches!(a.value.kind, E::Spread(_))) {
+            return self.print_arguments(name, args, span);
+        }
+        // Check the symbolic element using the same writer, Display and
+        // option contracts as a scalar print argument.
+        let mut operands = args.to_vec();
+        for (i, arg) in operands.iter_mut().enumerate() {
+            if let E::Spread(inner) = &arg.value.kind {
+                if arg.name.is_some() || (i == 0 && name == "print_to") {
+                    return Err(invalid(arg.value.span, "spread requires a pack parameter"));
+                }
+                arg.value = *inner.clone();
+            }
+        }
+        let result = self.print_arguments(name, &operands, span)?;
+        let C::Call(_, checked) = &result.1 else {
+            unreachable!()
+        };
+        for (written, arg) in args.iter().zip(checked) {
+            if matches!(written.value.kind, E::Spread(_)) {
+                self.record_pack_use(&arg.value)?;
+            }
+        }
+        Ok(result)
+    }
+
+    pub(super) fn record_pack_use(&mut self, expr: &CheckedExpr) -> Result<()> {
+        expr.require_storage()?;
+        let Some(place) = expr.place().filter(|place| {
+            place.projections.is_empty()
+                && matches!(
+                    self.program()
+                        .parameter_binder(self.locals[place.root.0].span),
+                    Some(ParameterBinder::Pack { .. })
+                )
+        }) else {
+            return Err(invalid(expr.span, "expected a pack parameter"));
+        };
+        if self.outer_count.is_some_and(|n| place.root.0 < n) {
+            return Err(unsupported(
+                expr.span,
+                "capturing a whole pack; capture a visited element instead",
+            ));
+        }
+        self.checker.checked.pack_uses.insert(expr.id);
+        Ok(())
     }
 
     fn note_callee(&self, callee: &ast::Expr, kind: &C) {
@@ -615,6 +671,7 @@ impl Body<'_, '_> {
         expected: Option<&Type>,
         span: Span,
     ) -> Result<(Type, Vec<Type>, Vec<CheckedArgument>)> {
+        let pack = self.program().pack(&f.params);
         let total_generics = f.generics.params.len();
         let mut solved: Vec<Option<Type>> = vec![None; total_generics];
         for (i, b) in impl_bindings.into_iter().enumerate() {
@@ -624,7 +681,9 @@ impl Body<'_, '_> {
         }
         if let Some(explicit) = explicit_type_args {
             let own_explicit_indices: Vec<usize> = (f.impl_generic_count..total_generics)
-                .filter(|&i| !f.generics.params[i].implicit)
+                .filter(|&i| {
+                    !f.generics.params[i].implicit && pack.is_none_or(|(_, slot)| slot != i)
+                })
                 .collect();
             if explicit.len() > own_explicit_indices.len() {
                 return Err(invalid(
@@ -679,7 +738,7 @@ impl Body<'_, '_> {
         }
         let offset = checked.len();
         let atomic = super::super::sync::atomic_method(&f);
-        if f.params.len() < args.len() + offset {
+        if pack.is_none() && f.params.len() < args.len() + offset {
             return Err(with_related(
                 invalid(span, "incorrect number of arguments"),
                 f.span,
@@ -697,8 +756,27 @@ impl Body<'_, '_> {
         for (arg, index) in args.iter().zip(indices) {
             self.complete_traversal_bounds(&f.generics, &mut solved, &mut pending);
             let p = &f.params[index];
+            if pack.is_some_and(|(param, _)| index == param) {
+                let spread = match &arg.value.kind {
+                    E::Spread(inner) => Some(inner.as_ref()),
+                    _ => None,
+                };
+                let value =
+                    self.argument(spread.unwrap_or(&arg.value), index, ParamIntent::Read, None)?;
+                if spread.is_some() {
+                    self.record_pack_use(&value.value)?;
+                }
+                checked.push(value);
+                continue;
+            }
             if matches!(p.ty, Type::Callable(_)) {
-                checked.push(self.trait_argument(p, &arg.value, &fixed, &mut solved)?);
+                let callback = self.trait_argument(p, &arg.value, &fixed, &mut solved)?;
+                if let Some(ParameterBinder::Owned { slot, .. }) =
+                    self.program().parameter_binder(p.span)
+                {
+                    solved[slot] = Some(callback.value.ty.clone());
+                }
+                checked.push(callback);
                 continue;
             }
             let mut hint = self.argument_hint(p, &solved, arg.value.span)?;
@@ -759,6 +837,17 @@ impl Body<'_, '_> {
             return Err(invalid(span, "missing required atomic argument"));
         }
         self.complete_traversal_bounds(&f.generics, &mut solved, &mut pending);
+        if let Some((param, slot)) = pack {
+            // A compile-time list only. A forwarded group still occupies one
+            // symbolic position until the enclosing instance is specialized.
+            solved[slot] = Some(Type::Tuple(
+                checked
+                    .iter()
+                    .filter(|a| a.parameter == param)
+                    .map(|a| a.value.ty.clone())
+                    .collect(),
+            ));
+        }
         let mut type_args = Vec::with_capacity(total_generics);
         for (gp, inferred) in f.generics.params.iter().zip(solved) {
             let raw = inferred
@@ -807,7 +896,17 @@ impl Body<'_, '_> {
             {
                 let default = defaults.get(i).and_then(Option::as_ref).ok_or_else(|| {
                     with_related(
-                        invalid(span, format!("missing required argument {}", param.name)),
+                        invalid(
+                            span,
+                            if pack.is_some_and(|(index, _)| i > index) {
+                                format!(
+                                    "missing required named-only argument {} after pack",
+                                    param.name
+                                )
+                            } else {
+                                format!("missing required argument {}", param.name)
+                            },
+                        ),
                         param.span,
                         format!("parameter '{}' is declared here", param.name),
                     )
@@ -835,9 +934,12 @@ impl Body<'_, '_> {
             }
         }
 
-        self.check_function_bounds(&f, &type_args, span)?;
+        self.check_call_bounds(&f, &type_args, pack, &checked, span)?;
         // Re-verify all arguments against substituted & normalized param types.
         for checked_arg in checked.iter().skip(offset) {
+            if pack.is_some_and(|(param, _)| param == checked_arg.parameter) {
+                continue;
+            }
             self.program().validate_const_type(
                 &f.params[checked_arg.parameter].ty.substitute(&type_args),
                 span,
@@ -869,7 +971,53 @@ impl Body<'_, '_> {
         type_args: &[Type],
         span: Span,
     ) -> Result<()> {
+        if self.program().pack(&f.params).is_some() {
+            return Err(invalid(span, "a variadic function requires a direct call"));
+        }
+        self.check_call_bounds(f, type_args, None, &[], span)
+    }
+
+    fn check_call_bounds(
+        &self,
+        f: &CheckedFunction,
+        type_args: &[Type],
+        pack: Option<(usize, usize)>,
+        args: &[CheckedArgument],
+        span: Span,
+    ) -> Result<()> {
         for (i, gp) in f.generics.params.iter().enumerate() {
+            if let Some((param, slot)) = pack
+                && i == slot
+            {
+                for arg in args.iter().filter(|a| a.parameter == param) {
+                    for bound in &gp.bounds {
+                        let bound = bound.substitute_and_normalize(
+                            self.program(),
+                            &self.env.generics,
+                            type_args,
+                        );
+                        if !arg.value.ty.implements_trait(
+                            self.program(),
+                            &self.env.generics,
+                            &bound,
+                        ) {
+                            return Err(with_related(
+                                invalid(
+                                    arg.value.span,
+                                    format!(
+                                        "pack element {} does not implement {}",
+                                        arg.value.ty.display_in(self.program(), &self.env.generics),
+                                        bound.display_in(self.program(), &self.env.generics)
+                                    ),
+                                ),
+                                f.params[param].span,
+                                "required by this pack parameter".into(),
+                            ));
+                        }
+                    }
+                }
+                continue;
+            }
             for bound in &gp.bounds {
                 let sub_b =
                     bound.substitute_and_normalize(self.program(), &self.env.generics, type_args);
@@ -994,7 +1142,8 @@ impl Body<'_, '_> {
         solved: &mut [Option<Type>],
         callee: Option<(Span, &str)>,
     ) -> Result<(Vec<usize>, BTreeSet<usize>)> {
-        let mut used: BTreeSet<_> = (0..offset).collect();
+        let pack = self.program().pack(params).map(|(index, _)| index);
+        let mut used: BTreeSet<_> = (0..offset).chain(pack).collect();
         let mut first_supplied: BTreeMap<usize, Span> = BTreeMap::new();
         // Resolve labels and collect fixed types before checking expressions.
         // Never add these deductions to `fixed`: they cannot request a span.
@@ -1013,8 +1162,18 @@ impl Body<'_, '_> {
                     }
                     error
                 })?,
-                None => position + offset,
+                None => pack.map_or(position + offset, |p| p.min(position + offset)),
             };
+            if pack == Some(index) {
+                if arg.name.is_some() {
+                    return Err(invalid(arg.value.span, "pack arguments must be positional"));
+                }
+                indices.push(index);
+                continue;
+            }
+            if matches!(arg.value.kind, E::Spread(_)) {
+                return Err(invalid(arg.value.span, "spread requires a pack parameter"));
+            }
             if !used.insert(index) {
                 let mut error = invalid(arg.value.span, "parameter supplied twice");
                 if let Some(&first_span) = first_supplied.get(&index) {
@@ -1152,6 +1311,55 @@ impl Body<'_, '_> {
     }
 
     pub(super) fn trait_argument(
+        &mut self,
+        param: &CheckedParam,
+        source: &ast::Expr,
+        fixed: &[Option<Type>],
+        solved: &mut [Option<Type>],
+    ) -> Result<CheckedArgument> {
+        if let Type::Callable(sig) = &param.ty
+            && sig.owned
+        {
+            // A plain function has an empty environment. Check the invocation
+            // contract first, then establish ownership without adapting any
+            // borrowing closure or weakening its effects.
+            let mut invocation = param.clone();
+            let Type::Callable(hint) = &mut invocation.ty else {
+                unreachable!()
+            };
+            hint.owned = false;
+            let mut arg = self.check_trait_argument(&invocation, source, fixed, solved)?;
+            let mut operand = argument_intent(source).0;
+            while let E::Group(inner) = &operand.kind {
+                operand = inner;
+            }
+            match &mut arg.value.ty {
+                Type::FnPointer(actual) => actual.owned = true,
+                Type::Closure(shape)
+                    if matches!(arg.value.kind, C::Closure(_))
+                        && shape.fields.is_empty()
+                        && matches!(
+                            operand.kind,
+                            E::Name(_) | E::Field(..) | E::Index(..) | E::Specialize(..)
+                        ) =>
+                {
+                    shape.signature.owned = true
+                }
+                _ => (),
+            }
+            if !self
+                .callable_signature(&arg.value.ty)
+                .is_some_and(|sig| sig.owned)
+                || matches!(&arg.value.ty, Type::Opaque(id, _) if self.program().opaques[id.0].dependent)
+            {
+                return Err(Diagnostic::invalid("V1005", "owned callable parameter requires an owned closure or plain function; a scoped callable cannot escape").at(source.span));
+            }
+            return Ok(arg);
+        }
+        self.check_trait_argument(param, source, fixed, solved)
+    }
+
+    fn check_trait_argument(
         &mut self,
         param: &CheckedParam,
         source: &ast::Expr,

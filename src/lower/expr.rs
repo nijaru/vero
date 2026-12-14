@@ -21,9 +21,25 @@ impl Specializer<'_> {
             statements,
             tail,
             ty: self.mono_type(&ty_c),
-            cleanup: block.cleanup.clone(),
+            cleanup: self.lower_cleanup(&block.cleanup),
             exit: block.exit,
         }
+    }
+
+    pub(super) fn lower_cleanup(
+        &self,
+        steps: &[crate::checked::CleanupStep],
+    ) -> Vec<crate::checked::CleanupStep> {
+        use crate::checked::CleanupStep::*;
+        steps
+            .iter()
+            .map(|step| match step {
+                DropInitialized(id) => DropInitialized(self.local(*id)),
+                ResumeAccessor(id) => ResumeAccessor(self.local(*id)),
+                DrainScope(id) => DrainScope(self.local(*id)),
+                _ => step.clone(),
+            })
+            .collect()
     }
 
     fn lower_stmt(&mut self, stmt: &CheckedStmt, src_subst: &[Type]) -> CheckedStmt {
@@ -82,7 +98,7 @@ impl Specializer<'_> {
                 .collect::<Option<Vec<_>>>()
         {
             self.pending_drop_paths
-                .entry(place.root)
+                .entry(self.local(place.root))
                 .or_default()
                 .insert(path);
         }
@@ -96,7 +112,8 @@ impl Specializer<'_> {
     }
 
     fn lower_place(&mut self, place: &CheckedPlace, src_subst: &[Type]) -> CheckedPlace {
-        self.used_locals.insert(place.root);
+        let root = self.local(place.root);
+        self.used_locals.insert(root);
         let ty_c = if place.projections.is_empty()
             && let Some(shape) = self.active_shapes.get(&place.root)
         {
@@ -105,7 +122,7 @@ impl Specializer<'_> {
             self.concrete(&place.ty, src_subst)
         };
         CheckedPlace {
-            root: place.root,
+            root,
             projections: place
                 .projections
                 .iter()
@@ -143,8 +160,9 @@ impl Specializer<'_> {
         let kind = match &pattern.kind {
             CheckedPatternKind::Wildcard => CheckedPatternKind::Wildcard,
             CheckedPatternKind::Bind(id) => {
-                self.used_locals.insert(*id);
-                CheckedPatternKind::Bind(*id)
+                let id = self.local(*id);
+                self.used_locals.insert(id);
+                CheckedPatternKind::Bind(id)
             }
             CheckedPatternKind::Literal(c) => CheckedPatternKind::Literal(c.clone()),
             CheckedPatternKind::IntegerRange(lo, hi) => CheckedPatternKind::IntegerRange(*lo, *hi),
@@ -210,7 +228,7 @@ impl Specializer<'_> {
             pattern: self.lower_pattern(&arm.pattern, src_subst),
             guard: arm.guard.as_ref().map(|g| self.lower_expr(g, src_subst)),
             body: self.lower_expr(&arm.body, src_subst),
-            cleanup: arm.cleanup.clone(),
+            cleanup: self.lower_cleanup(&arm.cleanup),
         }
     }
 
@@ -241,6 +259,38 @@ impl Specializer<'_> {
             }
         }
         self.request_shaped_fn(function, type_args, shapes, callbacks)
+    }
+
+    fn expand_spreads<'a>(
+        &mut self,
+        args: &'a [CheckedArgument],
+    ) -> std::borrow::Cow<'a, [CheckedArgument]> {
+        if !args
+            .iter()
+            .any(|a| self.src.pack_uses.contains(&a.value.id))
+        {
+            return std::borrow::Cow::Borrowed(args);
+        }
+        let mut expanded = Vec::new();
+        for arg in args {
+            if !self.src.pack_uses.contains(&arg.value.id) {
+                expanded.push(arg.clone());
+                continue;
+            }
+            for i in 0..self.pack_elements.len() {
+                let (root, ty) = self.pack_elements[i].clone();
+                let mut element = arg.clone();
+                element.value.id = self.fresh_expr_id();
+                element.value.ty = ty.clone();
+                let CheckedExprKind::Place(place) = &mut element.value.kind else {
+                    unreachable!()
+                };
+                place.root = root;
+                place.ty = ty;
+                expanded.push(element);
+            }
+        }
+        std::borrow::Cow::Owned(expanded)
     }
 
     fn lower_arguments(
@@ -342,9 +392,10 @@ impl Specializer<'_> {
                 deadline,
                 body,
             } => {
-                self.used_locals.extend(*registrar);
+                let registrar = registrar.map(|id| self.local(id));
+                self.used_locals.extend(registrar);
                 CheckedExprKind::Scope {
-                    registrar: *registrar,
+                    registrar,
                     deadline: deadline
                         .as_ref()
                         .map(|e| Box::new(self.lower_expr(e, src_subst))),
@@ -420,14 +471,37 @@ impl Specializer<'_> {
                 self.lower_projection(proj, src_subst),
             ),
             CheckedExprKind::Call(target, args) => {
-                let lowered_args = self.lower_arguments(args, src_subst);
+                let expanded = self.expand_spreads(args);
+                let args = expanded.as_ref();
+                let mut lowered_args = self.lower_arguments(args, src_subst);
                 let prev = self.call_site.replace(expr.span);
                 let mono_target = match target {
                     CallTarget::Function(fn_id, call_args) => {
-                        let concrete_args: Vec<Type> = call_args
+                        let mut concrete_args: Vec<Type> = call_args
                             .iter()
                             .map(|t| self.concrete(t, src_subst))
                             .collect();
+                        if let Some((param, slot)) =
+                            self.src.pack(&self.src.functions[fn_id.0].params)
+                        {
+                            let elements: Vec<_> = args
+                                .iter()
+                                .filter(|a| a.parameter == param)
+                                .map(|a| self.expression_type(&a.value, src_subst))
+                                .collect();
+                            // Preserve evaluation order. Shift only the ABI slots
+                            // for the named tail and number repeated pack inputs.
+                            let mut next = param;
+                            for a in &mut lowered_args {
+                                if a.parameter == param {
+                                    a.parameter = next;
+                                    next += 1;
+                                } else if a.parameter > param {
+                                    a.parameter = a.parameter - 1 + elements.len();
+                                }
+                            }
+                            concrete_args[slot] = Type::Tuple(elements);
+                        }
                         let mono_fn =
                             self.request_call_instance(*fn_id, concrete_args, args, src_subst);
                         CallTarget::Function(mono_fn, Vec::new())
@@ -733,7 +807,7 @@ impl Specializer<'_> {
             } => CheckedExprKind::Propagate {
                 value: Box::new(self.lower_expr(value, src_subst)),
                 failure: *failure,
-                cleanup: cleanup.clone(),
+                cleanup: self.lower_cleanup(cleanup),
             },
             CheckedExprKind::Catch(val, arm) => CheckedExprKind::Catch(
                 Box::new(self.lower_expr(val, src_subst)),
@@ -765,7 +839,7 @@ impl Specializer<'_> {
                         otherwise
                             .as_ref()
                             .map(|e| Box::new(self.lower_expr(e, src_subst))),
-                        cleanup.clone(),
+                        self.lower_cleanup(cleanup),
                     )
                 }
             }
@@ -777,7 +851,8 @@ impl Specializer<'_> {
                 body,
                 otherwise,
             } => {
-                self.used_locals.insert(*binding);
+                let binding = self.local(*binding);
+                self.used_locals.insert(binding);
                 let lowered_args = self.lower_arguments(args, src_subst);
                 let prev = self.call_site.replace(expr.span);
                 let type_args = type_args
@@ -790,7 +865,7 @@ impl Specializer<'_> {
                     accessor,
                     type_args: Vec::new(),
                     args: lowered_args,
-                    binding: *binding,
+                    binding,
                     body: self.lower_block(body, src_subst),
                     otherwise: otherwise
                         .as_ref()
@@ -833,7 +908,7 @@ impl Specializer<'_> {
                     *id,
                     Box::new(lowered_head),
                     self.lower_block(body, src_subst),
-                    cleanup.clone(),
+                    self.lower_cleanup(cleanup),
                 )
             }
             CheckedExprKind::Transfer {
@@ -845,14 +920,14 @@ impl Specializer<'_> {
                 value: value
                     .as_ref()
                     .map(|e| Box::new(self.lower_expr(e, src_subst))),
-                cleanup: cleanup.clone(),
+                cleanup: self.lower_cleanup(cleanup),
             },
         };
         let loans = expr
             .loans
             .iter()
             .map(|loan| crate::checked::CheckedLoan {
-                root: loan.root,
+                root: self.local(loan.root),
                 path: loan
                     .path
                     .iter()

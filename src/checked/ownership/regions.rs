@@ -387,6 +387,24 @@ pub(super) fn check_grants(
     params: &[CheckedParam],
     graph: &[Instruction],
 ) -> Result<()> {
+    if let Some((index, _)) = program.pack(params) {
+        for instruction in graph {
+            if let Event::Access {
+                out: Slot::Expr(id),
+                access,
+                ..
+            } = &instruction.event
+                && access.place.root == params[index].local
+                && !program.pack_uses.contains(id)
+            {
+                return Err(Diagnostic::invalid(
+                    "V1010",
+                    "a pack can only be spread or visited by comptime for",
+                )
+                .at(access.span));
+            }
+        }
+    }
     let Some(receiver) = params.iter().find(|param| !param.regions.is_empty()) else {
         return Ok(());
     };

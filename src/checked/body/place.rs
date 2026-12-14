@@ -190,9 +190,6 @@ impl Body<'_, '_> {
                 },
             ));
         }
-        if self.in_defer {
-            return Err(unsupported(span, "accessor projections in defer"));
-        }
         let receiver = &args[0].value;
         receiver.require_storage()?;
         let Some(place) = receiver.place() else {
@@ -205,11 +202,11 @@ impl Body<'_, '_> {
             || place
                 .projections
                 .iter()
-                .any(|p| !matches!(p, Projection::Field(_)))
+                .any(|p| !matches!(p, Projection::Field(_) | Projection::Index(_)))
         {
             return Err(unsupported(
                 receiver.span,
-                "accessor receivers through aliases or indices",
+                "accessor receivers through aliases, box payloads or columns",
             ));
         }
         let forwards_receiver = self.accessor.is_some() && place.root == LocalId(0);

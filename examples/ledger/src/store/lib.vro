@@ -1,0 +1,30 @@
+import ..model.{Entry, LedgerError}
+
+pub struct Ledger {
+    entries: List[Entry],
+    balance: i64,
+}
+
+fn next_balance(balance: i64, delta: i64) -> i64 ! LedgerError {
+    if delta > 0 and balance > i64.max - delta or delta < 0 and balance < i64.min - delta {
+        fail .BalanceOverflow
+    }
+    balance + delta
+}
+
+impl Ledger {
+    pub fn new() -> Ledger {
+        Ledger { entries: List[Entry].new(), balance: 0 }
+    }
+    pub fn post(mut self, take entry: Entry) -> ! LedgerError {
+        let balance = next_balance(self.balance, entry.cents())?
+        self.entries.push(take entry)
+        self.balance = balance
+    }
+    pub fn entries(self) -> Span[Entry] from self {
+        self.entries.span()
+    }
+    pub fn balance(self) -> i64 {
+        self.balance
+    }
+}

@@ -1,7 +1,13 @@
 # Vero examples
 
-Each file is a complete program. After [installing Vero](../README.md#install-and-run),
-run these commands from the repository root:
+For a complete package, start with [Ledger](ledger/README.md). Its CLI,
+public facade, model, and store live in separate modules. Follow a posting
+from argument parsing to buffered output, then run the package tests.
+
+## Single-file programs
+
+After [installing Vero](../README.md#install-and-run), run these commands
+from the repository root:
 
 ```sh
 vero check examples/hello.vro

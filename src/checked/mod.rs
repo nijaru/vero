@@ -172,6 +172,32 @@ pub(crate) struct ComputeBuiltins {
     histogram: FnId,
 }
 
+/// A parameter whose representation is supplied by each call. The generic
+/// slot is inference-only; only the declared interface is visible in the body.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ParameterBinder {
+    Pack { slot: usize, witness_end: usize },
+    Owned { slot: usize, opaque: OpaqueId },
+}
+
+impl CheckedProgram {
+    pub(crate) fn parameter_binder(&self, span: Span) -> Option<ParameterBinder> {
+        self.parameter_binders
+            .get(&(span.file, span.start))
+            .copied()
+    }
+
+    pub(crate) fn pack(&self, params: &[CheckedParam]) -> Option<(usize, usize)> {
+        params
+            .iter()
+            .enumerate()
+            .find_map(|(index, p)| match self.parameter_binder(p.span) {
+                Some(ParameterBinder::Pack { slot, .. }) => Some((index, slot)),
+                _ => None,
+            })
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct CheckedProgram {
     pub modules: Vec<CheckedModule>,
@@ -187,6 +213,11 @@ pub struct CheckedProgram {
     pub(crate) unsafe_blocks: std::collections::BTreeSet<ExprId>,
     pub(crate) pending_const_bodies: std::collections::BTreeSet<FnId>,
     pub parameter_defaults: std::collections::BTreeMap<FnId, Vec<Option<ConstExpr>>>,
+    pub(crate) parameter_binders: std::collections::BTreeMap<(FileId, u32), ParameterBinder>,
+    /// Only spread operands and comptime iteration can read a pack as a whole.
+    pub(crate) pack_uses: std::collections::BTreeSet<ExprId>,
+    /// Lexical slots introduced inside each visit; their layouts can differ.
+    pub(crate) pack_visits: std::collections::BTreeMap<ExprId, std::ops::Range<usize>>,
     pub opaques: Vec<CheckedOpaque>,
     pub tests: Vec<CheckedTest>,
     pub entry: Option<FnId>,
