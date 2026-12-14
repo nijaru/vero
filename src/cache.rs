@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 // Bump when checked facts, cache keys, or native output semantics change.
-const COMPILER_SCHEMA_VERSION: u32 = 2;
+const COMPILER_SCHEMA_VERSION: u32 = 3;
 const NATIVE_ARTIFACT_LIMIT: usize = 8;
 static DISABLED: AtomicBool = AtomicBool::new(false);
 
@@ -67,6 +67,9 @@ struct Dependencies {
     selection: Vec<PathBuf>,
     public_summaries: BTreeMap<PathBuf, PublicSummary>,
     guard: Option<String>,
+    // The root check keeps its original routes. A body-only recheck may
+    // reach the same modules through different filesystem paths.
+    rechecked_routes: Routes,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -350,7 +353,9 @@ impl<'a> Cache<'a> {
         let deps = self
             .read::<Dependencies>("dependencies.json")
             .filter(|deps| {
-                &deps.sources == dep_sources && deps.selection == record.dependency_modules
+                &deps.sources == dep_sources
+                    && deps.selection == record.dependency_modules
+                    && routes_match(&deps.rechecked_routes)
             });
         let deps = match deps {
             Some(deps) => deps,
@@ -391,6 +396,7 @@ impl<'a> Cache<'a> {
             selection: selection.to_vec(),
             public_summaries: self.dependency_summaries(&checked, &sources),
             guard: self.guard(&checked, &sources),
+            rechecked_routes: hir.import_routes,
         })
     }
 
@@ -453,6 +459,7 @@ impl<'a> Cache<'a> {
                 .collect(),
             public_summaries: self.dependency_summaries(checked, sources),
             guard: self.guard(checked, sources),
+            rechecked_routes: Routes::new(),
         };
         self.write("dependencies.json", &deps);
         self.write(

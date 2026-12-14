@@ -67,6 +67,90 @@ fn reject(dir: &TempDir, source: &str, line: u64, needle: &str) -> Value {
 }
 
 #[test]
+fn public_alias_precedes_a_physical_child_in_either_file_order() {
+    let dir = package();
+    let root = dir.path();
+    put(
+        root,
+        "src/app/real/lib.vro",
+        "pub fn value() -> int { 1 }\n",
+    );
+    put(root, "src/app/x/lib.vro", "pub fn value() -> int { 2 }\n");
+    put(
+        root,
+        "src/app/main.vro",
+        "import .x.value\nfn main() { print(value()) }\n",
+    );
+    for export in [
+        "pub import .real as x",
+        "pub import .{real as x}",
+        "pub import actual as x\nimport .real as actual",
+    ] {
+        for file in ["src/app/a.vro", "src/app/z.vro"] {
+            put(root, file, export);
+            assert_eq!(invoke(&dir, &["run"], 0).stdout, b"1\n", "{file}: {export}");
+            fs::remove_file(root.join(file)).unwrap();
+        }
+    }
+    // A re-export of the child itself must still have a concrete base case.
+    put(root, "src/app/z.vro", "pub import .x\n");
+    assert_eq!(invoke(&dir, &["run"], 0).stdout, b"2\n");
+}
+
+#[test]
+fn unordered_file_imports_shadow_exports_and_explicit_paths_beat_wildcards() {
+    let dir = package();
+    let root = dir.path();
+    put(root, "src/app/facade/lib.vro", "pub fn sub() {}\n");
+    for (export, imports) in [
+        (
+            "pub import ..other as x",
+            "import x.answer\nimport .sub as x",
+        ),
+        ("pub import .facade.*", "import .sub.answer"),
+    ] {
+        put(
+            root,
+            "src/app/main.vro",
+            &format!("{imports}\nfn main() {{ print(answer()) }}\n"),
+        );
+        for file in ["src/app/a.vro", "src/app/z.vro"] {
+            put(root, file, export);
+            assert_eq!(
+                invoke(&dir, &["run"], 0).stdout,
+                b"42\n",
+                "{file}: {export}"
+            );
+            fs::remove_file(root.join(file)).unwrap();
+        }
+    }
+}
+
+#[test]
+fn inactive_tests_do_not_add_import_edges_to_compile_graphs() {
+    let dir = package();
+    put(
+        dir.path(),
+        "src/app/main.vro",
+        "fn main() {}\ntest \"support\" { import .helper.ok; ok() }\n",
+    );
+    put(
+        dir.path(),
+        "src/app/helper/lib_test.vro",
+        "pub fn ok() { assert(true) }\n",
+    );
+    for args in [
+        &["check"][..],
+        &["check", "--all"],
+        &["build"],
+        &["inspect", "--api"],
+        &["test", "--filter", "support"],
+    ] {
+        invoke(&dir, args, 0);
+    }
+}
+
+#[test]
 fn local_graph_edges_types_traits_and_shadowing_execute_natively() {
     let dir = package();
     put(

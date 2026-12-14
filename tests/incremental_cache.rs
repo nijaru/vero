@@ -178,6 +178,50 @@ fn retargeting_an_import_invalidates_unchanged_source_files() {
     same_error(root, &["inspect", "--api"], &bad);
 }
 
+#[cfg(unix)]
+#[test]
+fn dependency_body_revalidation_tracks_the_new_import_route() {
+    use std::os::unix::fs::symlink;
+
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'app'\n[dependencies.lib]\npath = 'lib'\n",
+    );
+    write(
+        root,
+        "src/main.vro",
+        "import lib.result\nfn main() { print(result()) }\n",
+    );
+    write(root, "lib/vero.toml", "[package]\nname = 'lib'\n");
+    let body = "pub fn result() -> int { import .x.value; value() }\n";
+    let dep = write(root, "lib/src/lib.vro", body);
+    write(root, "lib/src/x/lib.vro", "pub fn value() -> int { 1 }\n");
+    write(root, "lib/src/y/lib.vro", "pub fn other() -> int { 2 }\n");
+    let live = root.join("lib/src/live");
+    symlink("x", &live).unwrap();
+    success(root, &["check"]);
+    let record = check_record(root);
+    age(&record);
+    fs::write(dep, body.replace(".x.value", ".live.value")).unwrap();
+    success(root, &["check"]);
+    assert!(reused(&record), "expected a dependency-only recheck");
+    success(root, &["check"]);
+    fs::remove_file(&live).unwrap();
+    symlink("y", live).unwrap();
+    let cached = vero(root, &["check", "--message-format", "json"]);
+    let fresh = vero(root, &["check", "--message-format", "json", "--no-cache"]);
+    assert_eq!(fresh.status.code(), Some(1));
+    assert_eq!(cached.status.code(), Some(1));
+    assert_eq!(cached.stderr, fresh.stderr);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&cached.stderr).unwrap()["code"],
+        "V0402"
+    );
+}
+
 #[test]
 fn inspection_reuses_only_the_exact_query_and_current_sources() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();

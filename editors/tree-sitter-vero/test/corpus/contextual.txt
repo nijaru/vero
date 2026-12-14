@@ -1,0 +1,178 @@
+==================
+View enum, contextual read and test
+==================
+
+pub view enum Slice { Empty, Part(Span[u8]) }
+fn test(x: int) -> int { x }
+fn read() -> int { 1 }
+fn echo(read: int) -> int {
+    let test = 1
+    read + test
+}
+fn nested() { let read = test(1); echo(read) }
+impl Buffer { fn size(read(region) self) -> int { self.read() } }
+test "name" { test(read()) }
+
+---
+
+(source_file
+  (enum_declaration
+    (identifier)
+    (enum_body
+      (enum_variant
+        (identifier))
+      (enum_variant
+        (identifier)
+        (tuple_payload
+          (named_type
+            (type_identifier)
+            (type_arguments
+              (primitive_type)))))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (primitive_type)))
+    (primitive_type)
+    (block
+      (identifier)))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (primitive_type)
+    (block
+      (integer_literal)))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (primitive_type)))
+    (primitive_type)
+    (block
+      (binding
+        (binding_pattern
+          (identifier))
+        (integer_literal))
+      (binary_expression
+        (identifier)
+        (identifier))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (binding
+        (binding_pattern
+          (identifier))
+        (call_expression
+          (identifier)
+          (arguments
+            (integer_literal))))
+      (call_expression
+        (identifier)
+        (arguments
+          (identifier)))))
+  (impl_declaration
+    (named_type
+      (type_identifier))
+    (impl_body
+      (function_declaration
+        (identifier)
+        (parameters
+          (parameter
+            (parameter_access
+              (intent)
+              (identifier))))
+        (primitive_type)
+        (block
+          (call_expression
+            (field_expression
+              (identifier))
+            (arguments))))))
+  (test_declaration
+    (string_literal
+      (string_content))
+    (block
+      (call_expression
+        (identifier)
+        (arguments
+          (call_expression
+            (identifier)
+            (arguments)))))))
+
+==================
+File and block imports with and without aliases
+==================
+
+import std.io
+import .model.value
+import .model.read as get
+pub import .lib.{test, read as fetch}
+import .helpers.*
+fn main() {
+    import lib as dep
+    import dep.read
+    let value = dep.read()
+    print(value.amount)
+}
+
+---
+
+(source_file
+  (import_declaration
+    (import_path
+      (identifier)
+      (identifier)))
+  (import_declaration
+    (import_path
+      (relative_prefix)
+      (identifier)
+      (identifier)))
+  (import_declaration
+    (import_path
+      (relative_prefix)
+      (identifier)
+      (identifier))
+    (identifier))
+  (import_declaration
+    (import_path
+      (relative_prefix)
+      (identifier))
+    (import_group
+      (import_item
+        (identifier))
+      (import_item
+        (identifier)
+        (identifier))))
+  (import_declaration
+    (import_path
+      (relative_prefix)
+      (identifier))
+    (wildcard_import))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (import_declaration
+        (import_path
+          (identifier))
+        (identifier))
+      (import_declaration
+        (import_path
+          (identifier)
+          (identifier)))
+      (binding
+        (binding_pattern
+          (identifier))
+        (call_expression
+          (field_expression
+            (identifier)
+            (identifier))
+          (arguments)))
+      (call_expression
+        (identifier)
+        (arguments
+          (field_expression
+            (identifier)
+            (identifier)))))))

@@ -147,7 +147,7 @@ struct Inspect {
     #[usage(long, value_name = "NAME", conflicts("--at"))]
     decl: Option<String>,
     /// Inspect an operation at a one-based line and Unicode-scalar column.
-    #[usage(long, value_name = "LINE:COL")]
+    #[usage(long, value_name = "LINE:COL", conflicts("--api"))]
     at: Option<String>,
     /// Emit structured JSON.
     #[usage(long, conflicts("--api"))]
@@ -538,6 +538,7 @@ impl Inspect {
 impl Format {
     fn execute(&self, cwd: &Path, sources: &mut SourceMap) -> Result<u8> {
         let mut files = BTreeMap::new();
+        let mut graphs = BTreeMap::new();
         let target = Target::host();
         let manifest = self.options.manifest.as_deref();
         let paths: Vec<_> = if self.paths.is_empty() {
@@ -557,34 +558,23 @@ impl Format {
             // never inherits an unrelated manifest from the working directory.
             let file_manifest = manifest
                 .map(|path| cwd.join(path))
-                .or_else(|| real.as_deref().and_then(pkg::enclosing_manifest));
+                .or_else(|| real.as_deref().and_then(pkg::enclosing_manifest))
+                .map(|path| path.canonicalize().map_err(|e| input_error(&path, e)))
+                .transpose()?;
+            let is_file = real.as_ref().is_some_and(|path| path.is_file());
             if let Some(real) = &real {
-                if real.is_file() {
+                if is_file {
                     if real.extension().is_none_or(|ext| ext != "vro") {
                         return Err(Diagnostic::invalid(
                             "V0604",
                             format!("{} is not a .vro file", real.display()),
                         ));
                     }
-                    let name = file_manifest
-                        .as_ref()
-                        .map(|manifest| {
-                            pkg::load_with_sources(
-                                cwd,
-                                None,
-                                Some(manifest),
-                                target,
-                                Mode::Format,
-                                sources,
-                            )
-                            .map(|graph| graph.root_package().name.clone())
-                        })
-                        .transpose()?
-                        .flatten();
-                    files.insert(real.clone(), name);
-                    continue;
-                }
-                if !real.is_dir() || file_manifest.is_none() {
+                    if file_manifest.is_none() {
+                        files.insert(real.clone(), None);
+                        continue;
+                    }
+                } else if !real.is_dir() || file_manifest.is_none() {
                     return Err(Diagnostic::invalid(
                         "V0604",
                         format!(
@@ -594,16 +584,28 @@ impl Format {
                     ));
                 }
             }
-            let graph = pkg::load_with_sources(
-                cwd,
-                None,
-                file_manifest.as_deref(),
-                target,
-                Mode::Format,
-                sources,
-            )?;
+            // Discovery walks the entire package tree, even for one file.
+            use std::collections::btree_map::Entry;
+            let graph = match graphs.entry(file_manifest) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => {
+                    let graph = pkg::load_with_sources(
+                        cwd,
+                        None,
+                        entry.key().as_deref(),
+                        target,
+                        Mode::Format,
+                        sources,
+                    )?;
+                    entry.insert(graph)
+                }
+            };
             let package = graph.root_package();
             if let Some(dir) = &real {
+                if is_file {
+                    files.insert(dir.clone(), package.name.clone());
+                    continue;
+                }
                 // A package directory (or another ancestor of its source root)
                 // selects the whole source tree, not just a single module.
                 let above_root =
@@ -667,10 +669,43 @@ impl Format {
             }
         }
         for (file, formatted) in changes {
-            fs::write(&file, formatted).map_err(|e| input_error(&file, e))?;
+            replace_source(&file, formatted.as_bytes()).map_err(|e| input_error(&file, e))?;
         }
         Ok(u8::from(failed))
     }
+}
+
+fn replace_source(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    // Open without truncating: directory write access alone must not let fmt
+    // overwrite a read-only source. Stage beside the canonical destination.
+    let permissions = fs::File::options()
+        .write(true)
+        .open(path)?
+        .metadata()?
+        .permissions();
+    let mut options = fs::File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    for attempt in 0..128 {
+        let temp = path.with_file_name(format!(".vero-fmt-{}-{attempt}.tmp", std::process::id()));
+        let mut file = match options.open(&temp) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            result => result?,
+        };
+        let result = (|| {
+            file.write_all(bytes)?;
+            file.set_permissions(permissions)?;
+            file.sync_all()?;
+            drop(file);
+            fs::rename(&temp, path)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(temp);
+        }
+        return result;
+    }
+    Err(std::io::ErrorKind::AlreadyExists.into())
 }
 
 fn input_error(path: &Path, error: std::io::Error) -> Diagnostic {

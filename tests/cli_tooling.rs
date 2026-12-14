@@ -81,6 +81,12 @@ fn strict_usage_and_run_argument_boundary() {
     expect(&mut vero(root, &["check", "--all", "src"]), 2);
     expect(&mut vero(root, &["build", "--opt", "4"]), 2);
     put(root, "app.vro", "fn main() -> i64 { 17 }\n");
+    let conflict = expect(
+        &mut vero(root, &["inspect", "app.vro", "--at", "1:1", "--api"]),
+        2,
+    );
+    let usage = String::from_utf8_lossy(&conflict.stderr);
+    assert!(usage.contains("--at") && usage.contains("--api"), "{usage}");
     for level in ["0", "1", "2", "3"] {
         expect(
             &mut vero(

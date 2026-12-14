@@ -59,6 +59,7 @@ pub struct HirFile {
 #[derive(Debug)]
 pub(crate) struct BlockImport {
     pub start: u32,
+    visible_from: u32,
     parent: Option<u32>,
     block: Span,
     pub bindings: BTreeMap<String, Binding>,
@@ -71,6 +72,14 @@ impl HirFile {
             .range(..=at)
             .next_back()
             .and_then(|(_, &id)| id)
+    }
+
+    pub(crate) fn block_imports(
+        &self,
+    ) -> impl Iterator<Item = (std::ops::Range<u32>, &BlockImport)> {
+        self.block_imports
+            .values()
+            .map(|import| (import.visible_from..import.block.end, import))
     }
 
     pub(crate) fn local_imports(&self, at: u32) -> impl Iterator<Item = &BlockImport> {
@@ -88,6 +97,9 @@ pub struct Program {
     /// Filesystem resolutions made while following imports, including absent children.
     pub import_routes: BTreeMap<PathBuf, Option<PathBuf>>,
     pub import_references: Vec<(Span, String, Binding)>,
+    /// Bare names used as record field values, including shorthand. The
+    /// editor can distinguish an explicit label by the preceding colon.
+    pub(crate) record_names: BTreeSet<(FileId, u32)>,
 }
 
 impl Program {
@@ -227,10 +239,24 @@ pub(crate) fn build_selected(
     sources: &mut SourceMap,
     overlay: &Overlay,
 ) -> Result<Program> {
+    build_tracking(graph, selection, sources, overlay, &mut |_| {})
+}
+
+/// Report attempted modules and filesystem probes even when construction fails.
+pub(crate) fn build_tracking(
+    graph: &PackageGraph,
+    selection: &[PathBuf],
+    sources: &mut SourceMap,
+    overlay: &Overlay,
+    observe: &mut dyn FnMut(&Path),
+) -> Result<Program> {
     let mut builder = Builder {
         graph,
         sources,
         overlay,
+        observe,
+        exports: BTreeMap::new(),
+        imports: BTreeMap::new(),
         program: Program::default(),
         pending: Vec::new(),
         local: VecDeque::new(),
@@ -342,24 +368,34 @@ struct Pending {
 }
 
 impl Pending {
+    fn names(&self) -> impl Iterator<Item = &String> {
+        let import = &self.import;
+        let single = import
+            .alias
+            .as_ref()
+            .or(import.path.last())
+            .filter(|_| import.items.is_empty());
+        single
+            .into_iter()
+            .chain(import.items.iter().filter_map(|item| match item {
+                ImportItem::Named { name, alias } => Some(alias.as_ref().unwrap_or(name)),
+                ImportItem::Wildcard => None,
+            }))
+    }
+
     fn provides(&self, name: &str) -> bool {
-        if self.import.items.is_empty() {
-            return self
-                .import
-                .alias
-                .as_ref()
-                .or(self.import.path.last())
-                .is_some_and(|alias| alias == name);
-        }
-        self.import.items.iter().any(|item| matches!(item, ImportItem::Named {name: member, alias} if alias.as_ref().unwrap_or(member) == name))
+        self.names().any(|alias| alias == name)
     }
 }
 
 // Traverse the parsed tree once for graph edges, without interpreting calls,
 // types or control flow. Even an import in a nested closure can load a module.
-struct LocalImports<'a>(&'a mut VecDeque<Pending>);
+struct BodySites<'a> {
+    imports: &'a mut VecDeque<Pending>,
+    record_names: &'a mut BTreeSet<(FileId, u32)>,
+}
 
-impl LocalImports<'_> {
+impl BodySites<'_> {
     fn declaration(&mut self, decl: &Decl) {
         match &decl.kind {
             DeclKind::Function(f) => {
@@ -390,7 +426,7 @@ impl LocalImports<'_> {
         use ast::StmtKind::*;
         for stmt in &block.statements {
             match &stmt.kind {
-                Import(import) => self.0.push_back(Pending {
+                Import(import) => self.imports.push_back(Pending {
                     file: stmt.span.file,
                     public: false,
                     import: import.clone(),
@@ -460,11 +496,22 @@ impl LocalImports<'_> {
                     }
                 }
             }
-            Call(base, args)
-            | Record {
-                constructor: base,
-                fields: args,
+            Record {
+                constructor,
+                fields,
             } => {
+                self.expr(constructor);
+                for field in fields {
+                    if let Name(name) = &field.value.kind
+                        && field.name.as_ref() == Some(name)
+                    {
+                        let span = field.value.span;
+                        self.record_names.insert((span.file, span.start));
+                    }
+                    self.expr(&field.value);
+                }
+            }
+            Call(base, args) => {
                 self.expr(base);
                 for arg in args {
                     self.expr(&arg.value);
@@ -569,6 +616,11 @@ struct Builder<'a> {
     sources: &'a mut SourceMap,
     overlay: &'a Overlay,
     program: Program,
+    observe: &'a mut dyn FnMut(&Path),
+    // Reserve explicit names when loading a module, before resolving any
+    // file's imports. Only a provider itself can reach past its own binding.
+    exports: BTreeMap<PathBuf, BTreeMap<String, Span>>,
+    imports: BTreeMap<FileId, BTreeMap<String, Span>>,
     pending: Vec<Pending>,
     local: VecDeque<Pending>,
     owners: BTreeMap<PathBuf, PathBuf>,
@@ -576,7 +628,16 @@ struct Builder<'a> {
 
 impl Builder<'_> {
     fn import_route(&mut self, path: PathBuf) -> std::io::Result<PathBuf> {
+        if let Some(Some(real)) = self.program.import_routes.get(&path) {
+            return Ok(real.clone());
+        }
+        (self.observe)(&path);
         let resolved = path.canonicalize();
+        if let Ok(real) = &resolved
+            && real != &path
+        {
+            (self.observe)(real);
+        }
         self.program
             .import_routes
             .insert(path, resolved.as_ref().ok().cloned());
@@ -587,7 +648,9 @@ impl Builder<'_> {
         if self.program.modules.contains_key(path) {
             return Ok(());
         }
+        (self.observe)(path);
         let package = self.graph.package(&self.owners[path]);
+        let mut exports = BTreeMap::new();
         let mut module = Module {
             package: package.id.clone(),
             ..Module::default()
@@ -608,21 +671,45 @@ impl Builder<'_> {
             };
             let text = &self.sources.get(file).text;
             let mut ast = syntax::parse(text, file).map_err(|e| syntax_error(text, e))?;
-            if package.id != self.graph.root {
+            if !package.include_tests {
                 ast.declarations
                     .retain(|decl| !matches!(decl.kind, DeclKind::Test { .. }));
             }
+            let mut imports = BTreeMap::new();
             for (index, decl) in ast.declarations.iter().enumerate() {
                 let id = DeclId { file, index };
-                LocalImports(&mut self.local).declaration(decl);
+                BodySites {
+                    imports: &mut self.local,
+                    record_names: &mut self.program.record_names,
+                }
+                .declaration(decl);
                 match &decl.kind {
-                    DeclKind::Import(import) => self.pending.push(Pending {
-                        file,
-                        public: decl.public,
-                        import: import.clone(),
-                        span: decl.span,
-                        block: None,
-                    }),
+                    DeclKind::Import(import) => {
+                        let mut pending = Pending {
+                            file,
+                            public: decl.public,
+                            import: import.clone(),
+                            span: decl.span,
+                            block: None,
+                        };
+                        // Quoted imports default to the canonical directory name.
+                        if let ImportOrigin::Quoted(dir) = &import.origin
+                            && import.alias.is_none()
+                            && package.name.is_some()
+                        {
+                            pending.import.alias = self
+                                .import_route(path.join(dir))
+                                .ok()
+                                .and_then(|real| real.file_name()?.to_str().map(str::to_owned));
+                        }
+                        let scope = if decl.public {
+                            &mut exports
+                        } else {
+                            &mut imports
+                        };
+                        scope.extend(pending.names().map(|name| (name.clone(), decl.span)));
+                        self.pending.push(pending);
+                    }
                     DeclKind::Test { name, .. } => {
                         if let Some(prior) = module.tests.insert(name.clone(), id) {
                             return Err(self.duplicate(
@@ -652,6 +739,7 @@ impl Builder<'_> {
                     }
                 }
             }
+            self.imports.insert(file, imports);
             module.files.push(file);
             self.program.files.insert(
                 file,
@@ -662,6 +750,7 @@ impl Builder<'_> {
                 },
             );
         }
+        self.exports.insert(path.to_owned(), exports);
         self.program.modules.insert(path.to_owned(), module);
         Ok(())
     }
@@ -715,6 +804,15 @@ impl Builder<'_> {
                 } else if let Some(dependency) = current.dependencies.get(name) {
                     Binding::Module(self.graph.package(dependency).root.clone())
                 } else {
+                    // An unresolved file-local alias still shadows the module's
+                    // export, just as an explicit export shadows a wildcard.
+                    if !self.program.files[file].imports.contains_key(name)
+                        && (self.imports[file].get(name).is_some_and(|s| s != span)
+                            || (!self.program.modules[&module].exports.contains_key(name)
+                                && self.exports[&module].get(name).is_some_and(|s| s != span)))
+                    {
+                        return Err(ImportFailure::Root(name.clone()));
+                    }
                     self.program
                         .lookup(*file, name, *span)?
                         .ok_or_else(|| ImportFailure::Root(name.clone()))?
@@ -875,6 +973,7 @@ impl Builder<'_> {
                 span.start,
                 BlockImport {
                     start: span.start,
+                    visible_from: span.end,
                     parent,
                     block,
                     bindings: bindings.into_iter().collect(),
@@ -928,8 +1027,14 @@ impl Builder<'_> {
             Binding::Module(path) => {
                 self.load_module(&path)?;
                 let module = &self.program.modules[&path];
-                if let Some(binding) = self.program.public_member(&path, name, span)? {
-                    return Ok(binding);
+                if let Some(binding) = module.exports.get(name) {
+                    return Ok(binding.clone());
+                }
+                if self.exports[&path]
+                    .get(name)
+                    .is_some_and(|provider| *provider != span)
+                {
+                    return Err(ImportFailure::Member(path, name.to_owned()));
                 }
                 if module.declarations.contains_key(name) {
                     return Err(invalid(
@@ -941,6 +1046,8 @@ impl Builder<'_> {
                     )
                     .into());
                 }
+                // A concrete child is an explicit path, not a wildcard. Never
+                // let a partially loaded wildcard decide which child is used.
                 if module.package == caller {
                     let child = path.join(name);
                     if let Ok(child) = self.import_route(child)
@@ -949,7 +1056,9 @@ impl Builder<'_> {
                         return Ok(Binding::Module(child));
                     }
                 }
-                Err(ImportFailure::Member(path, name.to_owned()))
+                self.program
+                    .public_member(&path, name, span)?
+                    .ok_or_else(|| ImportFailure::Member(path, name.to_owned()))
             }
             Binding::Declaration(_) => Err(invalid(
                 span,

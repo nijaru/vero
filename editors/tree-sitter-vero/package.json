@@ -6,6 +6,6 @@
   "license": "Apache-2.0",
   "scripts": {
     "generate": "tree-sitter generate",
-    "test": "tree-sitter test"
+    "test": "tree-sitter test && node test/queries.js"
   }
 }

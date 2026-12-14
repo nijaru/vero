@@ -289,12 +289,27 @@ fn invalid_views_mutability_and_fallibility() {
         2,
         None,
     );
-    for source in [
+    reject(
+        "non-Debug error",
         "enum Error { Bad }\nfn main() -> ! Error { fail .Bad }\n",
+        "V1010",
+        "Debug",
+        2,
+        None,
+    );
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let _ = put(
+        tmp.path(),
+        "main.vro",
         "enum Error { Bad }\ntest \"t\" -> void ! Error { fail .Bad }\n",
-    ] {
-        reject("non-Debug error", source, "V1010", "Debug", 2, None);
-    }
+    );
+    let test_err = vero(tmp.path(), "test", &["main.vro"]);
+    assert!(!test_err.status.success(), "non-Debug test error");
+    let stderr = String::from_utf8(test_err.stderr).unwrap();
+    assert!(
+        stderr.contains("V1010") && stderr.contains("Debug"),
+        "non-Debug test error: {stderr}"
+    );
 }
 
 #[test]
@@ -362,7 +377,7 @@ fn main() -> i64 ! Error {
 test "é" -> ! Error {}
 "#,
     );
-    let graph = pkg::load(tmp.path(), Some(&path), None, Target::host(), Mode::Compile).unwrap();
+    let graph = pkg::load(tmp.path(), Some(&path), None, Target::host(), Mode::Test).unwrap();
     let hir = vero::hir::build(&graph, &mut SourceMap::default()).unwrap();
     let checked = checked::check_package(&hir, &graph).unwrap();
     let f = &checked.functions[checked.entry.unwrap().0];

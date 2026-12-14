@@ -49,10 +49,21 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<u8> 
                     server.state = State::Running;
                     server.watch = params["capabilities"]["workspace"]["didChangeWatchedFiles"]["dynamicRegistration"]
                         == true;
-                    server.root = params["rootUri"]
-                        .as_str()
-                        .and_then(file_path)
-                        .or_else(|| std::env::current_dir().ok());
+                    server.roots.extend(
+                        params["workspaceFolders"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|folder| file_path(folder["uri"].as_str()?)),
+                    );
+                    if server.roots.is_empty() {
+                        server.roots.extend(
+                            params["rootUri"]
+                                .as_str()
+                                .and_then(file_path)
+                                .or_else(|| std::env::current_dir().ok()),
+                        );
+                    }
                     Ok(json!({"capabilities": {
                         "positionEncoding": "utf-16",
                         "textDocumentSync": {"openClose": true, "change": 2, "save": {"includeText": true}},
@@ -158,6 +169,7 @@ struct Analysis {
     checked: Result<CheckedProgram>,
     inputs: Inputs,
     scope: completion::Scope,
+    record_names: BTreeSet<(FileId, u32)>,
     // Never consulted for diagnostics, navigation, or edits.
     previous: Option<completion::Snapshot>,
 }
@@ -167,6 +179,7 @@ impl Analysis {
         let mut sources = SourceMap::default();
         let mut inputs = Inputs::default();
         let mut scope = completion::Scope::default();
+        let mut record_names = BTreeSet::new();
         let checked = graph.and_then(|graph| {
             // Package loading validates every manifest in the dependency
             // graph, even though HIR only loads the modules reached by imports.
@@ -177,23 +190,46 @@ impl Analysis {
                     .filter(|p| p.ends_with("vero.toml"))
                     .cloned(),
             );
-            inputs.modules.extend(graph.selected.iter().cloned());
-            let hir =
-                hir::build_with_overlay(&graph, &mut sources, overlays).inspect_err(|error| {
-                    inputs.partial(&sources, &graph, error);
-                })?;
-            inputs
-                .modules
-                .extend(hir.modules.keys().filter(|p| p.is_absolute()).cloned());
-            inputs.modules.extend(hir.import_routes.keys().cloned());
+            // Keep the actual probes, including block imports and paths with
+            // no source yet, even when HIR construction stops at an error.
+            let hir = hir::build_tracking(
+                &graph,
+                &graph.selected,
+                &mut sources,
+                overlays,
+                &mut |path| {
+                    if path.is_absolute() {
+                        inputs.modules.insert(path.to_owned());
+                    }
+                },
+            )
+            .inspect_err(|_| {
+                // A missing prefix can become a participating module when
+                // the first source is created in a descendant directory.
+                inputs.missing.extend(
+                    inputs
+                        .modules
+                        .iter()
+                        .filter(|path| {
+                            !graph
+                                .packages
+                                .values()
+                                .any(|p| p.modules.contains_key(*path))
+                        })
+                        .cloned(),
+                );
+            })?;
             scope = completion::Scope::new(&hir, &graph.selected);
-            crate::checked::check_package(&hir, &graph)
+            let checked = crate::checked::check_package(&hir, &graph)?;
+            record_names = hir.record_names;
+            Ok(checked)
         });
         Self {
             sources,
             checked,
             inputs,
             scope,
+            record_names,
             previous: None,
         }
     }
@@ -202,77 +238,11 @@ impl Analysis {
 #[derive(Default)]
 struct Inputs {
     modules: BTreeSet<PathBuf>,
+    missing: BTreeSet<PathBuf>,
     manifests: BTreeSet<PathBuf>,
 }
 
 impl Inputs {
-    // HIR construction is fail-fast. The source map still identifies modules
-    // reached before the failure, but a missing import has no file yet.
-    fn partial(&mut self, sources: &SourceMap, graph: &PackageGraph, error: &Diagnostic) {
-        use syntax::ast::{DeclKind, ImportOrigin};
-        if graph.root_package().name.is_none() {
-            return;
-        }
-        let mut id = FileId(0);
-        while let Some(source) = sources.try_get(id) {
-            if !source.bundled
-                && let Some(parent) = source.path.parent()
-            {
-                self.modules.insert(parent.to_owned());
-            }
-            id.0 += 1;
-        }
-        if !matches!(error.code.as_str(), "V0402" | "V0403") {
-            return;
-        }
-        let Some(span) = error.primary else { return };
-        let Some(source) = sources.try_get(span.file) else {
-            return;
-        };
-        let Ok(ast) = syntax::parse(&source.text, span.file) else {
-            return;
-        };
-        let Some(DeclKind::Import(import)) = ast
-            .declarations
-            .into_iter()
-            .find(|d| d.span == span)
-            .map(|d| d.kind)
-        else {
-            return;
-        };
-        let Some(parent) = source.path.parent() else {
-            return;
-        };
-        let mut parts = import.path.iter();
-        let mut base = match import.origin {
-            ImportOrigin::Relative(up) => {
-                let Some(dir) = parent.ancestors().nth(up) else {
-                    return;
-                };
-                dir.to_owned()
-            }
-            ImportOrigin::Quoted(path) => parent.join(path),
-            ImportOrigin::Named => {
-                let Some(dep) = parts.next().and_then(|name| {
-                    graph
-                        .packages
-                        .values()
-                        .find(|p| parent.starts_with(&p.root))?
-                        .dependencies
-                        .get(name)
-                }) else {
-                    return;
-                };
-                graph.packages[dep].root.clone()
-            }
-        };
-        self.modules.insert(base.clone());
-        for part in parts {
-            base.push(part);
-            self.modules.insert(base.clone());
-        }
-    }
-
     fn affected(&self, key: &AnalysisKey, path: &Path) -> bool {
         let Some(parent) = path.parent() else {
             return false;
@@ -287,7 +257,9 @@ impl Inputs {
                 || self.modules.iter().any(|module| module.starts_with(parent))
         } else {
             // A standalone module is identified by the file itself.
-            self.modules.contains(parent) || self.modules.contains(path)
+            self.modules.contains(parent)
+                || self.modules.contains(path)
+                || self.missing.iter().any(|prefix| parent.starts_with(prefix))
         }
     }
 }
@@ -312,7 +284,7 @@ enum AnalysisKey {
 #[derive(Default)]
 struct Server {
     state: State,
-    root: Option<PathBuf>,
+    roots: BTreeSet<PathBuf>,
     watch: bool,
     documents: BTreeMap<PathBuf, Document>,
     overlays: Overlay,
@@ -708,11 +680,9 @@ impl Server {
             let Some(new) = replacement else {
                 return Ok(span_range(source, *selection));
             };
-            let edits: Vec<_> = spans
-                .into_iter()
-                .map(|span| json!({"range": span_range(source, span), "newText": new}))
-                .collect();
-            return Ok(json!({"changes": {(self.uri(source)): edits}}));
+            return Ok(self
+                .rename_local(analysis, source, decl, &spans, &name, new)
+                .unwrap_or(Value::Null));
         }
         if method == "textDocument/definition" {
             let location = target.and_then(|target| {
@@ -863,6 +833,19 @@ fn local_rename_spans(
                 }
             }
             Kind::Ident(id) if id == name => {
+                if !sites.contains_key(&token.span.start) {
+                    // A projection or explicit field label isn't a local use.
+                    let i = tokens.partition_point(|t| t.span.start < token.span.start);
+                    if tokens.get(i).is_some_and(|t| t.span == token.span)
+                        && (i > 0 && tokens[i - 1].kind == Kind::Symbol(".")
+                            || tokens
+                                .get(i + 1)
+                                .is_some_and(|t| t.kind == Kind::Symbol(":")))
+                    {
+                        continue;
+                    }
+                    return None;
+                }
                 if sites.remove(&token.span.start)? != token.span {
                     return None;
                 }

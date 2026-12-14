@@ -2686,6 +2686,15 @@
                 "name": "identifier"
               },
               {
+                "type": "ALIAS",
+                "content": {
+                  "type": "STRING",
+                  "value": "read"
+                },
+                "named": true,
+                "value": "identifier"
+              },
+              {
                 "type": "STRING",
                 "value": "self"
               },
@@ -2815,8 +2824,22 @@
                   "type": "SEQ",
                   "members": [
                     {
-                      "type": "SYMBOL",
-                      "name": "identifier"
+                      "type": "CHOICE",
+                      "members": [
+                        {
+                          "type": "SYMBOL",
+                          "name": "identifier"
+                        },
+                        {
+                          "type": "ALIAS",
+                          "content": {
+                            "type": "STRING",
+                            "value": "region"
+                          },
+                          "named": true,
+                          "value": "identifier"
+                        }
+                      ]
                     },
                     {
                       "type": "REPEAT",
@@ -2828,8 +2851,22 @@
                             "value": ","
                           },
                           {
-                            "type": "SYMBOL",
-                            "name": "identifier"
+                            "type": "CHOICE",
+                            "members": [
+                              {
+                                "type": "SYMBOL",
+                                "name": "identifier"
+                              },
+                              {
+                                "type": "ALIAS",
+                                "content": {
+                                  "type": "STRING",
+                                  "value": "region"
+                                },
+                                "named": true,
+                                "value": "identifier"
+                              }
+                            ]
                           }
                         ]
                       }
@@ -3579,6 +3616,18 @@
             {
               "type": "SYMBOL",
               "name": "_visibility"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "view"
             },
             {
               "type": "BLANK"
@@ -5487,8 +5536,22 @@
           "type": "FIELD",
           "name": "name",
           "content": {
-            "type": "SYMBOL",
-            "name": "identifier"
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "identifier"
+              },
+              {
+                "type": "ALIAS",
+                "content": {
+                  "type": "STRING",
+                  "value": "read"
+                },
+                "named": true,
+                "value": "identifier"
+              }
+            ]
           }
         },
         {
@@ -6268,6 +6331,15 @@
           "type": "ALIAS",
           "content": {
             "type": "STRING",
+            "value": "read"
+          },
+          "named": true,
+          "value": "identifier"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "STRING",
             "value": "view"
           },
           "named": true,
@@ -6925,10 +6997,6 @@
                 {
                   "type": "SYMBOL",
                   "name": "tuple_index"
-                },
-                {
-                  "type": "STRING",
-                  "value": "read"
                 },
                 {
                   "type": "STRING",
@@ -8139,10 +8207,6 @@
                 {
                   "type": "SYMBOL",
                   "name": "tuple_index"
-                },
-                {
-                  "type": "STRING",
-                  "value": "read"
                 },
                 {
                   "type": "STRING",
@@ -9877,6 +9941,15 @@
                             "name": "identifier"
                           },
                           {
+                            "type": "ALIAS",
+                            "content": {
+                              "type": "STRING",
+                              "value": "read"
+                            },
+                            "named": true,
+                            "value": "identifier"
+                          },
+                          {
                             "type": "STRING",
                             "value": "self"
                           }
@@ -9918,6 +9991,15 @@
                                 {
                                   "type": "SYMBOL",
                                   "name": "identifier"
+                                },
+                                {
+                                  "type": "ALIAS",
+                                  "content": {
+                                    "type": "STRING",
+                                    "value": "read"
+                                  },
+                                  "named": true,
+                                  "value": "identifier"
                                 },
                                 {
                                   "type": "STRING",
@@ -9975,8 +10057,22 @@
           "type": "FIELD",
           "name": "name",
           "content": {
-            "type": "SYMBOL",
-            "name": "identifier"
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "SYMBOL",
+                "name": "identifier"
+              },
+              {
+                "type": "ALIAS",
+                "content": {
+                  "type": "STRING",
+                  "value": "read"
+                },
+                "named": true,
+                "value": "identifier"
+              }
+            ]
           }
         },
         {
@@ -10942,6 +11038,10 @@
       "callable_mode"
     ],
     [
+      "intent",
+      "binding_pattern"
+    ],
+    [
       "callable_mode",
       "closure_expression"
     ],
@@ -11151,10 +11251,6 @@
       },
       {
         "type": "STRING",
-        "value": "read"
-      },
-      {
-        "type": "STRING",
         "value": "region"
       },
       {
@@ -11184,10 +11280,6 @@
       {
         "type": "STRING",
         "value": "take"
-      },
-      {
-        "type": "STRING",
-        "value": "test"
       },
       {
         "type": "STRING",

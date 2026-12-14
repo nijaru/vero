@@ -43,7 +43,7 @@ function expressionRules(context) {
     [context ? '_head_expression' : '_expression', $ => expression(context, $)],
     exprRule('call_expression', ($, e) => prec.left(PREC.postfix, seq(field('function', e), field('arguments', $.arguments)))),
     exprRule('field_expression', ($, e) => prec.left(PREC.postfix, seq(
-      field('object', e), '.', field('member', choice($.identifier, $.tuple_index, 'read', 'view')),
+      field('object', e), '.', field('member', choice($.identifier, $.tuple_index, 'view')),
     ))),
     exprRule('bracket_expression', ($, e) => prec.left(PREC.postfix, seq(field('value', e), field('arguments', $.bracket_arguments)))),
     exprRule('propagation_expression', ($, e) => prec.left(PREC.postfix, seq(field('value', e), '?'))),
@@ -114,12 +114,12 @@ module.exports = grammar({
   extras: $ => [/[ \t\r\n]+/, $.comment],
   externals: $ => [$._line_break, $._else_line, $._signature_line, $._field_comma_line, $._head_operand_end],
   reserved: {
-    // `accessor`, `yield`, `from`, and `requires` are intentionally contextual.
+    // `read`, `test`, `accessor`, `yield`, `from`, and `requires` are contextual.
     global: _ => [
       'and', 'as', 'break', 'catch', 'comptime', 'const', 'continue', 'defer', 'dyn', 'else',
       'enum', 'extern', 'fail', 'false', 'fn', 'for', 'if', 'impl', 'implements', 'import', 'in',
       'kernel', 'let', 'loop', 'match', 'mut', 'not', 'once', 'opaque', 'or', 'own', 'portable',
-      'pub', 'read', 'region', 'return', 'scope', 'self', 'Self', 'some', 'struct', 'take', 'test',
+      'pub', 'region', 'return', 'scope', 'self', 'Self', 'some', 'struct', 'take',
       'trait', 'true', 'type', 'unsafe', 'var', 'view', 'where', 'while', 'bool', 'void', 'never',
       'int', 'uint', 'i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64', 'f32', 'f64',
     ],
@@ -129,6 +129,7 @@ module.exports = grammar({
     [$.import_path],
     // `mut fn(...)` is a callable mode; `mut T` an intent type.
     [$.intent, $.callable_mode],
+    [$.intent, $.binding_pattern],
     // A `fn` opening a type argument is a callable mode; only a body
     // makes it a closure expression.
     [$.callable_mode, $.closure_expression],
@@ -185,11 +186,11 @@ module.exports = grammar({
     _trait_method: $ => functionDeclaration($, false),
     parameters: $ => seq('(', commaList($.parameter), ')'),
     parameter: $ => seq(
-      repeat($.parameter_access), field('name', choice($.identifier, 'self', 'view')), optional(seq(':', field('type', choice($.intent_type, $._type)))),
+      repeat($.parameter_access), field('name', choice($.identifier, alias('read', $.identifier), 'self', 'view')), optional(seq(':', field('type', choice($.intent_type, $._type)))),
       optional($.writeback_clause), optional(seq('=', field('default', $._expression))),
     ),
     intent: _ => choice('read', 'mut', 'take', 'ref', 'var'),
-    parameter_access: $ => seq($.intent, optional(seq('(', commaList1($.identifier), ')'))),
+    parameter_access: $ => seq($.intent, optional(seq('(', commaList1(choice($.identifier, alias('region', $.identifier))), ')'))),
     // A parameter named `value` is still a bare source when no name follows.
     _origin: $ => choice(
       field('origin', choice($.identifier, 'self', alias('value', $.identifier))),
@@ -216,7 +217,7 @@ module.exports = grammar({
     field_declaration: $ => seq(optional($._visibility), field('name', $.identifier), ':', field('type', $._type)),
     region_declaration: $ => seq(optional($._visibility), 'region', field('name', $.identifier), '{', commaList($.identifier), '}'),
     enum_declaration: $ => seq(
-      repeat($.attribute), optional($._visibility), 'enum', field('name', $.identifier),
+      repeat($.attribute), optional($._visibility), optional('view'), 'enum', field('name', $.identifier),
       optional(field('generics', $.generic_parameters)), optional($.where_clause), field('body', $.enum_body),
     ),
     enum_body: $ => seq('{', separated($.enum_variant, choice($._separator, ',')), '}'),
@@ -277,7 +278,7 @@ module.exports = grammar({
       ),
     )),
     named_callable_parameters: $ => seq('(', commaList1($.callable_parameter), ')'),
-    callable_parameter: $ => seq(optional($.intent), field('name', $.identifier), ':', field('type', $._type), optional($.writeback_clause)),
+    callable_parameter: $ => seq(optional($.intent), field('name', choice($.identifier, alias('read', $.identifier))), ':', field('type', $._type), optional($.writeback_clause)),
     callable_parameters: $ => seq('(', commaList(choice($.intent_type, $._type)), ')'),
     intent_type: $ => seq($.intent, field('type', $._type)),
     callable_mode: $ => choice($._closure_mode, 'fn', 'fnptr', seq('unsafe', 'fn'), seq('mut', 'fn'), seq('own', 'fn'), seq('once', 'fn'), seq('extern', $.string_literal, 'fn')),
@@ -302,7 +303,7 @@ module.exports = grammar({
     _range_pattern: $ => choice($._pattern_atom, $.range_pattern),
     _pattern_atom: $ => choice($.binding_pattern, $.wildcard_pattern, $.rest_pattern, $.tuple_pattern, $.negative_pattern, $._literal,
       $.variant_pattern, $.constructor_pattern, $.record_pattern, $.access_pattern),
-    binding_pattern: $ => choice($.identifier, alias('view', $.identifier)),
+    binding_pattern: $ => choice($.identifier, alias('read', $.identifier), alias('view', $.identifier)),
     wildcard_pattern: _ => '_',
     rest_pattern: _ => '..',
     tuple_pattern: $ => seq('(', commaList($._pattern), ')'),
@@ -336,8 +337,8 @@ module.exports = grammar({
     record_field: $ => seq(field('name', $.identifier), optional(seq(':', field('value', $._expression)))),
     closure_parameters: $ => choice('||', seq('|', commaList($.closure_parameter), '|')),
     fn_closure_parameters: $ => seq('(', commaList($.closure_parameter), ')'),
-    closure_captures: $ => seq('[', commaList(seq(optional($.intent), field('name', choice($.identifier, 'self')))), ']'),
-    closure_parameter: $ => seq(optional($.intent), field('name', $.identifier), optional(seq(':', field('type', choice($.intent_type, $._type))))),
+    closure_captures: $ => seq('[', commaList(seq(optional($.intent), field('name', choice($.identifier, alias('read', $.identifier), 'self')))), ']'),
+    closure_parameter: $ => seq(optional($.intent), field('name', choice($.identifier, alias('read', $.identifier))), optional(seq(':', field('type', choice($.intent_type, $._type))))),
     let_condition: $ => seq('let', field('pattern', $._pattern), '=', optional('ref'), field('value', $._head_expression)),
     _condition: $ => choice($.let_condition, $._head_expression),
     with_expression: $ => seq('with', optional('mut'), field('pattern', $.binding_pattern), '=', field('value', $._head_expression), field('body', $.block)),

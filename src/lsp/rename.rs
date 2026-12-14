@@ -7,6 +7,65 @@ use inspect::SourceTarget;
 type Sites = BTreeMap<PathBuf, BTreeMap<u32, Span>>;
 
 impl Server {
+    pub(super) fn rename_local(
+        &self,
+        analysis: &Analysis,
+        source: &Source,
+        decl: Span,
+        spans: &[Span],
+        name: &str,
+        new: &str,
+    ) -> Option<Value> {
+        if new == name {
+            return None;
+        }
+        let tokens = identifiers(&source.text, decl.file);
+        let mut edits = Vec::new();
+        let mut text = String::new();
+        let mut expected = BTreeSet::new();
+        let mut last = 0;
+        for &span in spans {
+            text.push_str(source.text.get(last..span.start as usize)?);
+            let mut replacement = String::new();
+            if analysis.record_names.contains(&(span.file, span.start)) {
+                let i = tokens.partition_point(|t| t.span.start < span.start);
+                if tokens.get(i.checked_sub(1)?)?.kind != Kind::Symbol(":") {
+                    replacement = format!("{name}: ");
+                }
+            }
+            if span != decl {
+                expected.insert(u32::try_from(text.len() + replacement.len()).ok()?);
+            }
+            replacement.push_str(new);
+            text.push_str(&replacement);
+            last = span.end as usize;
+            edits.push(json!({"range":span_range(source,span), "newText":replacement}));
+        }
+        text.push_str(&source.text[last..]);
+        let mut overlay = self.overlays.clone();
+        overlay.insert(source.path.clone(), text);
+        let verified = Analysis::run(load(&source.path, &overlay), &overlay);
+        let program = verified.checked.ok()?;
+        let file = verified.sources.find(&source.path)?;
+        let actual: BTreeSet<_> = program
+            .source_index
+            .references
+            .iter()
+            .filter_map(|r| {
+                if let SourceTarget::Local(site, spelling) = &r.target
+                    && site.file == file
+                    && site.start == decl.start
+                    && spelling == new
+                {
+                    Some(r.span.start)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        (expected == actual).then(|| json!({"changes": {(self.uri(source)): edits}}))
+    }
+
     pub(super) fn rename(
         &self,
         path: &Path,
@@ -66,6 +125,23 @@ impl Server {
         if replacement.is_some_and(|new| new == key.name) {
             return None;
         }
+        // Edits are package-local. Decline rather than leaving an open
+        // downstream package with broken imports or silently rebound uses.
+        let mut dependents = BTreeSet::new();
+        for path in self.documents.keys() {
+            let Some(other @ AnalysisKey::Module { package, module }) = self.targets.get(path)
+            else {
+                continue;
+            };
+            let consumer = &self.analyses[other];
+            if *package != graph.root
+                && consumer.inputs.manifests.contains(&graph.root)
+                && dependents.insert(module)
+                && has_external_use(consumer, &key, &graph.root_package().root)?
+            {
+                return None;
+            }
+        }
         // The defining module alone cannot see reverse dependencies. Use the
         // package's test selection, including unopened callers and overlays.
         graph.selected = graph.root_package().modules.keys().cloned().collect();
@@ -122,8 +198,27 @@ impl Server {
         {
             return None;
         }
+        // A previously unused export can also introduce a collision or
+        // capture an existing name through a consumer's wildcard import.
+        for module in dependents {
+            let consumer = Analysis::run(load(module, &overlays), &overlays);
+            if has_external_use(&consumer, &renamed, &graph.root_package().root)? {
+                return None;
+            }
+        }
         Some(json!({"changes":changes}))
     }
+}
+
+fn has_external_use(analysis: &Analysis, key: &TargetKey, root: &Path) -> Option<bool> {
+    let program = analysis.checked.as_ref().ok()?;
+    Some(program.source_index.references.iter().any(|reference| {
+        analysis
+            .sources
+            .try_get(reference.span.file)
+            .is_some_and(|source| !source.path.starts_with(root))
+            && target_identity(&analysis.sources, program, &reference.target).as_ref() == Some(key)
+    }))
 }
 
 fn occurrences(

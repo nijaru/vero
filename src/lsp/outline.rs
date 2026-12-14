@@ -159,11 +159,31 @@ impl Server {
         let mut manifests = BTreeSet::new();
         // Discover once per package, not once per file or per keystroke in a
         // document. A workspace search doesn't add new diagnostic producers.
-        for path in self.targets.keys().chain(self.root.iter()) {
+        for path in self.targets.keys().chain(&self.roots) {
             if let Some(manifest) = pkg::enclosing_manifest(path) {
                 manifests.insert(manifest);
             } else if path.extension().is_some_and(|ext| ext == "vro") {
                 files.insert(path.clone());
+            }
+        }
+        // A workspace can contain several sibling or nested packages. Never
+        // follow directory symlinks or descend into generated/cache trees.
+        let mut pending: Vec<_> = self.roots.iter().cloned().collect();
+        while let Some(dir) = pending.pop() {
+            let Ok(entries) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if name == "vero.toml" {
+                    manifests.insert(entry.path());
+                } else if !name.as_encoded_bytes().starts_with(b".")
+                    && name != "target"
+                    && name != "node_modules"
+                    && entry.file_type().is_ok_and(|kind| kind.is_dir())
+                {
+                    pending.push(entry.path());
+                }
             }
         }
         for manifest in manifests {
@@ -175,7 +195,9 @@ impl Server {
                 Mode::Test,
                 &self.overlays,
             ) {
-                files.extend(graph.root_package().modules.values().flatten().cloned());
+                for package in graph.packages.values() {
+                    files.extend(package.modules.values().flatten().cloned());
+                }
             }
         }
         let query = query.to_lowercase();

@@ -50,12 +50,12 @@ const STANDARD: &[(&str, u8, &str)] = &[
     (
         "ops",
         INTERFACE,
-        "Equal Hash Order PartialOrder Clone Add Sub Mul Div Rem Neg BitAnd BitOr BitXor BitNot Shl Shr",
+        "Equal Hash Order PartialOrder Clone TryClone Add Sub Mul Div Rem Neg BitAnd BitOr BitXor BitNot Shl Shr",
     ),
     ("ops", ENUM, "Ordering"),
     ("text", STRUCT, "Str Text TextBuilder"),
     ("text", TYPE, "Bytes"),
-    ("text", ENUM, "ParseIntError Utf8Error"),
+    ("text", ENUM, "ParseIntError ParseFloatError Utf8Error"),
     ("text", INTERFACE, "Display TextSink"),
     ("io", INTERFACE, "Write Output ProgressWrite"),
     ("io", ENUM, "IoError ProgressError"),
@@ -73,7 +73,7 @@ const STANDARD: &[(&str, u8, &str)] = &[
     ),
     ("env", STRUCT, "Args"),
     ("env", FUNCTION, "args get_var current_dir temp_dir"),
-    ("process", STRUCT, "Command ProcessOutput ProcessStream"),
+    ("process", STRUCT, "Command ProcessOutput"),
     ("process", ENUM, "OutputChannel"),
     ("process", FUNCTION, "exit"),
     ("net", STRUCT, "SocketAddr TcpListener TcpStream UdpSocket"),
@@ -120,14 +120,15 @@ const STANDARD: &[(&str, u8, &str)] = &[
     (
         "prelude",
         INTERFACE,
-        "Copy Clone Equal Hash Order Debug Drop Send Share Storable Transfer Zeroable",
+        "Copy Clone TryClone Equal Hash Order PartialOrder Debug Drop Send Share Storable Transfer Zeroable",
     ),
     (
         "prelude",
         STRUCT,
-        "Index Arena ArenaVal Span MutSpan List Map Set Box Table",
+        "Index Arena ArenaVal Span MutSpan List Map Set Box Table Shared Weak Arc Mutex Atomic",
     ),
-    ("prelude", ENUM, "Control Ordering"),
+    ("prelude", ENUM, "Control Ordering ParseFloatError"),
+    ("prelude", FUNCTION, "replace swap"),
 ];
 
 fn intrinsic_members(module: &str) -> impl Iterator<Item = (&'static str, u8)> {
@@ -169,6 +170,7 @@ type Names = BTreeMap<String, Name>;
 pub(super) struct Scope {
     module: Names,
     imports: BTreeMap<FileId, Names>,
+    blocks: BTreeMap<FileId, Vec<(std::ops::Range<u32>, Names)>>,
     exports: BTreeMap<PathBuf, Names>,
 }
 
@@ -241,6 +243,26 @@ impl Scope {
                         }
                     }
                     scope.imports.insert(file, imports);
+                    for (range, local) in source.block_imports() {
+                        let mut names: Names = local
+                            .bindings
+                            .iter()
+                            .map(|(n, b)| (n.clone(), binding(b)))
+                            .collect();
+                        if local.wildcard.is_some() {
+                            let at = Span {
+                                file,
+                                start: range.start,
+                                end: range.start,
+                            };
+                            for &name in wildcard_names.iter() {
+                                if let Ok(Some(b)) = hir.lookup(file, name, at) {
+                                    names.insert(name.clone(), binding(&b));
+                                }
+                            }
+                        }
+                        scope.blocks.entry(file).or_default().push((range, names));
+                    }
                 }
             }
             scope.exports.insert(path.clone(), public);
@@ -248,10 +270,15 @@ impl Scope {
         scope
     }
 
-    fn names(&self, file: FileId) -> Names {
+    fn names(&self, file: FileId, offset: u32) -> Names {
         let mut names = self.module.clone();
         if let Some(imports) = self.imports.get(&file) {
             names.extend(imports.clone());
+        }
+        for (range, bindings) in self.blocks.get(&file).into_iter().flatten() {
+            if range.contains(&offset) {
+                names.extend(bindings.clone());
+            }
         }
         names
     }
@@ -470,8 +497,10 @@ impl Server {
             // Its exports are already resolved by this revision's HIR.
             if repaired.checked.is_err()
                 && let Some(file) = repaired.sources.find(path)
-                && let Some(items) =
-                    cursor.module_members(&repaired.scope, &repaired.scope.names(file))
+                && let Some(items) = cursor.module_members(
+                    &repaired.scope,
+                    &repaired.scope.names(file, cursor.start as u32),
+                )
             {
                 return items;
             }
@@ -486,7 +515,7 @@ impl Server {
                 let Some(file) = repaired.sources.find(path) else {
                     return Candidates::new();
                 };
-                let names = repaired.scope.names(file);
+                let names = repaired.scope.names(file, cursor.start as u32);
                 return if cursor.dot {
                     Candidates::new()
                 } else {
@@ -494,7 +523,7 @@ impl Server {
                 };
             }
         };
-        let names = scope.names(file);
+        let names = scope.names(file, cursor.start as u32);
         let contains = |span: Span| {
             span.file == file
                 && span.start <= cursor.start as u32

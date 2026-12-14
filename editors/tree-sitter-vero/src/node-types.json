@@ -1817,10 +1817,6 @@
             "named": true
           },
           {
-            "type": "read",
-            "named": false
-          },
-          {
             "type": "tuple_index",
             "named": true
           },

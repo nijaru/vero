@@ -123,6 +123,93 @@ fn canonical_layout_and_check_mode() {
     assert_eq!(fs::metadata(one).unwrap().modified().unwrap(), mtime);
 }
 
+#[cfg(unix)]
+#[test]
+fn formatting_publishes_a_complete_replacement_or_leaves_the_original() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = fixture();
+    let root = temp.path();
+    let original = format!("fn main(){{}}\n# {}\n", "x".repeat(4096));
+    write(root, "app.vro", &original);
+    let path = root.join("app.vro");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o750)).unwrap();
+    fs::hard_link(&path, root.join("original")).unwrap();
+    // Force a short write and then EFBIG, rather than killing the formatter.
+    let failed = Command::new("/bin/sh")
+        .current_dir(root)
+        .args([
+            "-c",
+            "trap '' XFSZ; ulimit -f 1 || exit; exec \"$@\"",
+            "fmt",
+            env!("CARGO_BIN_EXE_vero"),
+            "fmt",
+            "app.vro",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(failed.status.code(), Some(1), "{failed:?}");
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("V0604"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    assert_eq!(fs::read_dir(root).unwrap().count(), 2);
+    success(invoke(root, "fmt", &["app.vro"]));
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format(&original, FileId(0)).unwrap()
+    );
+    assert_eq!(
+        fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o750
+    );
+    assert_eq!(fs::read_to_string(root.join("original")).unwrap(), original);
+    assert_eq!(fs::read_dir(root).unwrap().count(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn explicit_files_share_one_package_graph() {
+    let temp = fixture();
+    let root = temp.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'app'\n[dependencies.lib]\npath = 'lib'\n",
+    );
+    write(root, "lib/src/lib.vro", "fn f() {}\n");
+    for i in 0..100 {
+        write(root, &format!("src/m{i}/lib.vro"), "fn f() {}\n");
+    }
+    // Supply a valid manifest exactly once. A second graph load would see
+    // the invalid replacement, independent of machine speed or clock skew.
+    success(
+        Command::new("/bin/sh")
+            .current_dir(root)
+            .args([
+                "-c",
+                r#"
+        mkfifo lib/vero.toml || exit 1
+        (
+            rm lib/vero.toml && echo invalid > lib/vero.toml
+            printf "[package]\\nname = 'lib'\\n"
+        ) > lib/vero.toml &
+        writer=$!
+        "$1" fmt --check src/*/lib.vro
+        status=$?
+        kill "$writer" 2>/dev/null || :
+        wait "$writer" 2>/dev/null || :
+        exit "$status"
+    "#,
+                "fmt",
+                env!("CARGO_BIN_EXE_vero"),
+            ])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("lib/vero.toml")).unwrap(),
+        "invalid\n"
+    );
+}
+
 #[test]
 fn comments_stay_at_their_tokens_and_literal_text_is_opaque() {
     let source = r##" # file header: Zürich

@@ -1,0 +1,11 @@
+import std.io
+import .model.value
+import .model.read as get
+pub import .lib.{test, read as fetch}
+import .helpers.*
+fn main() {
+    import lib as dep
+    import dep.read
+    let row = dep.read()
+    print(row.amount)
+}

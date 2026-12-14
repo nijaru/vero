@@ -108,6 +108,46 @@ fn a_new_dependency_sibling_refreshes_only_its_importers_in_a_large_package() {
 }
 
 #[test]
+fn watched_file_creation_repairs_a_missing_block_import() {
+    let temp = project();
+    let main = "fn main() { if true { import .helper.ok; ok() } }\n";
+    let file = uri(&write(temp.path(), "src/main.vro", main));
+    let mut client = Client::launch(temp.path());
+    client.open(&file, main);
+    assert_eq!(client.diagnostics(&file)["diagnostics"][0]["code"], "V0402");
+    let helper = uri(&write(
+        temp.path(),
+        "src/helper/lib.vro",
+        "pub fn ok() {}\n",
+    ));
+    client.notify(
+        "workspace/didChangeWatchedFiles",
+        json!({"changes":[{"uri":helper,"type":1}]}),
+    );
+    assert_eq!(reports(&mut client, &file)[&file], json!([]));
+    assert_eq!(
+        client.request(
+            "textDocument/definition",
+            at(&file, 0, column(main, "ok()"))
+        )["uri"],
+        helper
+    );
+    client.change(&file, 2, &main.replace(".helper.ok", ".new.helper.ok"));
+    assert_eq!(client.diagnostics(&file)["diagnostics"][0]["code"], "V0402");
+    let nested = uri(&write(
+        temp.path(),
+        "src/new/helper/lib.vro",
+        "pub fn ok() {}\n",
+    ));
+    client.notify(
+        "workspace/didChangeWatchedFiles",
+        json!({"changes":[{"uri":nested,"type":1}]}),
+    );
+    assert_eq!(reports(&mut client, &file)[&file], json!([]));
+    client.finish();
+}
+
+#[test]
 fn watched_changes_are_batched_scoped_and_clear_deleted_reports() {
     let temp = project();
     let root = temp.path();
@@ -174,6 +214,38 @@ fn watched_changes_are_batched_scoped_and_clear_deleted_reports() {
     fs::write(&manifest, MANIFEST).unwrap();
     assert_eq!(watch(&mut client, &uri(&manifest), 2)[&caller], json!([]));
     client.finish();
+}
+
+#[test]
+fn workspace_search_discovers_unopened_packages_and_external_dependencies() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let (lib, app) = pair(
+        temp.path(),
+        "pub fn needle_lib() {}\n",
+        "import lib.needle_lib\nfn needle_app() { needle_lib() }\n",
+    );
+    let sibling = uri(&write(
+        temp.path(),
+        "other/src/lib.vro",
+        "pub fn needle_sibling() {}\n",
+    ));
+    write(
+        temp.path(),
+        "other/vero.toml",
+        "[package]\nname = 'other'\n",
+    );
+    for (root, count) in [(temp.path(), 3), (app.as_path(), 2)] {
+        let mut client = Client::launch(root);
+        let result = client.request("workspace/symbol", json!({"query":"needle_"}));
+        let symbols = result.as_array().unwrap();
+        assert_eq!(symbols.len(), count, "{result}");
+        assert!(symbols.iter().any(|s| s["location"]["uri"] == uri(&lib)));
+        assert_eq!(
+            symbols.iter().any(|s| s["location"]["uri"] == sibling),
+            count == 3
+        );
+        client.finish();
+    }
 }
 
 #[test]
@@ -350,6 +422,76 @@ fn completion_uses_scope_receiver_visibility_and_context_even_on_first_open() {
 }
 
 #[test]
+fn completion_observes_block_import_order_and_scope() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let (_, app) = pair(temp.path(), MODEL, "fn main() {}\n");
+    let file = uri(&app.join("src/main.vro"));
+    let mut client = Client::launch(&app);
+    for (i, (body, member, kind)) in [
+        ("import lib as dep; dep.|", "make", Some(3)),
+        ("import lib as dep; dep.|make();", "Item", Some(22)),
+        ("import lib.{make as create}; |", "create", Some(3)),
+        ("import lib.*; |", "Item", Some(22)),
+        ("|; import lib as dep", "dep", None),
+        ("if true { import lib as dep }; |", "dep", None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let text = format!("fn main() {{ {body} }}\n");
+        let source = text.replace('|', "");
+        if i == 0 {
+            client.open(&file, &source);
+        } else {
+            client.change(&file, i as u64 + 1, &source);
+        }
+        let items = complete(&mut client, &file, &text);
+        assert_eq!(items.get(member).copied(), kind, "{body}: {items:?}");
+    }
+    client.finish();
+}
+
+#[test]
+fn standard_completions_match_the_public_inventory() {
+    let temp = project();
+    let file = uri(&write(temp.path(), "src/main.vro", "fn main() {}\n"));
+    let mut client = Client::launch(temp.path());
+    client.open(&file, "fn main() {}\n");
+    for (version, module) in ["text", "ops", "prelude", "process"]
+        .into_iter()
+        .enumerate()
+    {
+        let text = format!("fn main() {{ std.{module}.| }}\n");
+        client.change(&file, version as u64 + 2, &text.replace('|', ""));
+        let items = complete(&mut client, &file, &text);
+        let expected: &[(&str, u64)] = match module {
+            "text" => &[("ParseFloatError", 13)],
+            "ops" => &[("PartialOrder", 8), ("TryClone", 8)],
+            "prelude" => &[
+                ("ParseFloatError", 13),
+                ("TryClone", 8),
+                ("PartialOrder", 8),
+                ("Shared", 22),
+                ("Weak", 22),
+                ("Arc", 22),
+                ("Mutex", 22),
+                ("Atomic", 22),
+                ("replace", 3),
+                ("swap", 3),
+            ],
+            _ => {
+                assert!(!items.contains_key("ProcessStream"));
+                &[("Command", 22)]
+            }
+        };
+        for &(name, kind) in expected {
+            assert_eq!(items.get(name), Some(&kind), "{module}.{name}: {items:?}");
+        }
+    }
+    client.finish();
+}
+
+#[test]
 fn last_good_assists_completion_but_not_diagnostics_or_rename() {
     let temp = project();
     let root = temp.path();
@@ -474,6 +616,77 @@ fn field_rename_selects_labels_not_locals_or_unrelated_fields_and_rejects_captur
     let mut capture = at(&caller, 6, column(app.lines().nth(6).unwrap(), "BASE"));
     capture["newName"] = json!("shadow");
     assert!(client.request("textDocument/rename", capture).is_null());
+    client.finish();
+}
+
+#[test]
+fn local_rename_preserves_shorthand_labels_and_verifies_the_overlay() {
+    let temp = project();
+    let text = "struct Reading { amount: int }\nfn read() -> Reading {\n    let amount = 1\n    Reading { amount }\n}\n";
+    let file = uri(&write(temp.path(), "src/main.vro", text));
+    let mut client = Client::launch(temp.path());
+    client.open(&file, text);
+    assert_eq!(client.diagnostics(&file)["diagnostics"], json!([]));
+    let mut pos = at(&file, 2, 9);
+    pos["newName"] = json!("price");
+    let edits = client.request("textDocument/rename", pos.clone());
+    assert_eq!(
+        edits["changes"][&file],
+        json!([
+            {"range":range(2,8,14),"newText":"price"},
+            {"range":range(3,14,20),"newText":"amount: price"}
+        ])
+    );
+    let explicit = text.replace("Reading { amount }", "Reading { amount: amount }");
+    client.change(&file, 2, &explicit);
+    assert_eq!(client.diagnostics(&file)["diagnostics"], json!([]));
+    let edits = client.request("textDocument/rename", pos);
+    assert_eq!(
+        edits["changes"][&file][1],
+        json!({"range":range(3,22,28),"newText":"price"})
+    );
+    // A disk edit not yet reported by the watcher invalidates verification.
+    write(temp.path(), "src/broken.vro", "fn broken() { missing() }\n");
+    let mut pos = at(&file, 2, 9);
+    pos["newName"] = json!("cost");
+    assert!(client.request("textDocument/rename", pos).is_null());
+    client.finish();
+}
+
+#[test]
+fn decline_definition_rename_that_would_break_an_open_consumer() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let lib = "pub fn work() {}\npub fn unused() {}\n";
+    let (path, app) = pair(temp.path(), lib, "fn main() {}\n");
+    let decl = uri(&path);
+    let caller = uri(&app.join("src/main.vro"));
+    let mut client = Client::launch(temp.path());
+    client.open(&decl, lib);
+    client.open(
+        &caller,
+        "import lib.work as execute\nfn main() { execute() }\n",
+    );
+    assert_eq!(reports(&mut client, &decl)[&caller], json!([]));
+    let mut pos = at(&decl, 0, 8);
+    assert!(
+        client
+            .request("textDocument/prepareRename", pos.clone())
+            .is_null()
+    );
+    pos["newName"] = json!("replacement");
+    assert!(client.request("textDocument/rename", pos).is_null());
+    let mut pos = at(&decl, 1, 8);
+    pos["newName"] = json!("free");
+    assert!(client.request("textDocument/rename", pos.clone())["changes"][&decl].is_array());
+    write(&app, "src/local/lib.vro", "pub fn replacement() {}\n");
+    client.change(
+        &caller,
+        2,
+        "import lib.*\nimport .local.*\nfn main() { replacement() }\n",
+    );
+    assert_eq!(client.diagnostics(&caller)["diagnostics"], json!([]));
+    pos["newName"] = json!("replacement");
+    assert!(client.request("textDocument/rename", pos).is_null());
     client.finish();
 }
 
