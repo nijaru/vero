@@ -30,7 +30,6 @@ fn run_flow() -> void ! FlowError {
                 rep_tx.send(take reply) catch _ => break
             }
         }) catch _ => fail .Admission
-
         let val = "Zürich"
         let checksum = crc32(val.bytes())
         cmd_tx.send(.Put {
@@ -47,24 +46,18 @@ fn run_flow() -> void ! FlowError {
         cmd_tx.send(.Get { key: Text.from("city") }) catch e => fail .Send(take e)
         cmd_tx.send(.Get { key: Text.from("missing") }) catch e => fail .Send(take e)
         cmd_tx.close()
-
-        let Some(.Stored(count)) = rep_rx.recv() catch e => fail .Receive(e)
-        else {
+        let Some(.Stored(count)) = rep_rx.recv() catch e => fail .Receive(e) else {
             fail .UnexpectedReply
         }
-        let Some(.Failed(.InvalidFrame)) = rep_rx.recv() catch e => fail .Receive(e)
-        else {
+        let Some(.Failed(.InvalidFrame)) = rep_rx.recv() catch e => fail .Receive(e) else {
             fail .UnexpectedReply
         }
-        let Some(.Value(Some(value))) = rep_rx.recv() catch e => fail .Receive(e)
-        else {
+        let Some(.Value(Some(value))) = rep_rx.recv() catch e => fail .Receive(e) else {
             fail .UnexpectedReply
         }
-        let Some(.Value(None)) = rep_rx.recv() catch e => fail .Receive(e)
-        else {
+        let Some(.Value(None)) = rep_rx.recv() catch e => fail .Receive(e) else {
             fail .UnexpectedReply
         }
-
         worker.join()
         assert(count == 1 and value.str() == val)
     }
@@ -81,7 +74,6 @@ test "server_put_get_flow" -> void ! FlowError {
 test "deadline_cancels_blocked_send" -> void ! FlowError {
     var (tx, rx) = Channel[Command].bounded(1) catch _ => fail .Channel
     tx.send(.Stop) catch e => fail .Send(take e)
-
     let cmd: Command = .Put {
         key: Text.from("city"),
         val: Text.from("Zürich"),
@@ -96,9 +88,7 @@ test "deadline_cancels_blocked_send" -> void ! FlowError {
         }
         assert(key.str() == "city" and val.str() == "Zürich" and checksum == 42)
     }
-
-    let Some(.Stop) = rx.recv() catch e => fail .Receive(e)
-    else {
+    let Some(.Stop) = rx.recv() catch e => fail .Receive(e) else {
         fail .ExpectedQueuedStop
     }
 }

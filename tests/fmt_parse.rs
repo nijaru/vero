@@ -98,6 +98,8 @@ fn main() {
     print(fmt.radix(7u16, 7), fmt.radix(12u32, 12), fmt.align_left(0u64, 0))
     let s = f"[{fmt.align_right(fmt.fixed(-0.125, 2), 7)}]"
     print(s)
+    print(fmt.align_right_with(fmt.fixed(9.999, 2), 7, b'_'), fmt.align_left_with(fmt.fixed(-0.0, 3), 8, b'.'))
+    print(fmt.align_right(fmt.align_left_with(fmt.fixed(1.375, 2), 5, b'_'), 7))
 }
 "#;
     assert_eq!(
@@ -109,6 +111,8 @@ fn main() {
             " -128 -32768 -80000000 ffffffffffffffff\n",
             "10 10 0\n",
             "[  -0.12]\n",
+            "__10.00 -0.000..\n",
+            "  1.38_\n",
         )
     );
 }
@@ -122,7 +126,11 @@ fn main() {
     print(fmt.fixed(1.25f32, 1), fmt.fixed(1.375f32, 2), fmt.fixed(0.1f32, 10), fmt.fixed(2.675, 2))
     print(fmt.fixed(f64.from_bits(0xfff8000000000001u64), 5), fmt.fixed(f32.from_bits(0x7f800000u32), 3), fmt.fixed(f64.from_bits(0xfff0000000000000u64), 0))
     for bits in [1u64, 0x000fffffffffffffu64, 0x0010000000000000u64, 0x3fefffffffffffffu64, 0x7fefffffffffffffu64] {
-        for precision in [0, 17, 325, 1080] { print(fmt.fixed(f64.from_bits(bits), precision)) }
+        for precision in [0, 17, 325, 1080] {
+            let field = fmt.fixed(f64.from_bits(bits), precision)
+            print(field)
+            print(fmt.align_right(field, 27))
+        }
     }
 }
 "#;
@@ -136,7 +144,8 @@ fn main() {
         0x7fefffffffffffff,
     ] {
         for precision in [0, 17, 325, 1080] {
-            expected.push_str(&format!("{:.precision$}\n", f64::from_bits(bits)));
+            let field = format!("{:.precision$}", f64::from_bits(bits));
+            expected.push_str(&format!("{field}\n{field:>27}\n"));
         }
     }
     assert_eq!(run(source), expected);
@@ -172,6 +181,10 @@ fn main() {
     stopped(fmt.align_left_with("ok", int.max, b'_'), 1, 32)
     stopped(fmt.fixed(1.0, int.max), 0, 2)
     stopped(fmt.fixed(1.0, int.max), 2, 32)
+    stopped(fmt.align_right(fmt.fixed(1.0, 2), int.max), 0, 32)
+    stopped(fmt.align_right(fmt.fixed(1.0, int.max), int.max), 0, 2)
+    stopped(fmt.align_left(fmt.fixed(1.0, int.max), int.max), 1, 32)
+    stopped(fmt.align_left(fmt.fixed(1.0, 2), 7), 2, 3)
     stopped(fmt.hex(255), 0, 2)
 }
 "#;

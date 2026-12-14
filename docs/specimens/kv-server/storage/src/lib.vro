@@ -1,5 +1,9 @@
 @derive(Debug)
-pub enum StoreError { TooLarge, InvalidFrame, KeyMissing }
+pub enum StoreError {
+    TooLarge,
+    InvalidFrame,
+    KeyMissing
+}
 
 pub trait Store {
     type Error
@@ -16,29 +20,20 @@ impl MemoryStore {
     pub fn new() -> MemoryStore {
         MemoryStore { entries: Map[Text, Text].new() }
     }
-
-    pub accessor entry_mut(mut self, key: Str) -> mut Text {
-        if let mut value = self.entries.entry(Text.from(key)) {
-            yield mut value
-        }
-    }
 }
 
 impl Store for MemoryStore {
     type Error = StoreError
-
     fn get(self, key: Str) -> Text? ! StoreError {
         if let value = self.entries.inspect(Text.from(key)) {
             return Some(value.share())
         }
         None
     }
-
     fn put(mut self, take key: Text, take val: Text) -> void ! StoreError {
         check_record(key, val)?
         self.entries.insert(take key, take val)
     }
-
     fn len(self) -> int {
         self.entries.len()
     }
@@ -47,16 +42,29 @@ impl Store for MemoryStore {
 test "memory_store_roundtrip" -> void ! StoreError {
     var store = MemoryStore.new()
     store.put(Text.from("city"), Text.from("Oslo"))?
+    store.put(Text.from("city"), Text.from("Lima"))?
     assert(store.len() == 1)
-
-    if let mut value = store.entry_mut("city") {
-        value = Text.from("Lima")
-    }
-
     let Some(value) = store.get("city")? else {
         fail .KeyMissing
     }
     let frame = encode_record("city", value)?
     let (key, decoded) = decode_record(frame)?
     assert(key == "city" and decoded == "Lima")
+}
+
+test "oversized_replacement_preserves_record" -> ! StoreError {
+    var store = MemoryStore.new()
+    let bytes = Bytes.filled(max_field_size + 1, b'x')
+    let Ok(text) = Str.try_from_bytes(bytes) else {
+        fail .InvalidFrame
+    }
+    let limit = text.slice(1..)
+    store.put(Text.from("key"), Text.from(limit))?
+    let Err(.TooLarge) = store.put(Text.from("key"), Text.from(text)) else {
+        fail .InvalidFrame
+    }
+    let value = store.get("key")? ?? fail .KeyMissing
+    let frame = encode_record("key", value)?
+    let (_, decoded) = decode_record(frame)?
+    assert(store.len() == 1 and decoded == limit)
 }

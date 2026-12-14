@@ -173,6 +173,35 @@ fn main() {
 }
 
 #[test]
+fn surrogate_errors_agree_on_the_offending_escape_byte() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    fs::write(
+        dir.path().join("main.vro"),
+        r#"
+import std.json.{validate, parse}
+fn reject(input: Str, offset: int) {
+    let Err(.Syntax(a)) = validate(input) else { assert(false); return }
+    let Err(.Syntax(b)) = parse(input) else { assert(false); return }
+    assert(a == offset and b == offset)
+}
+fn main() {
+    reject("\"\\uD800\\n\"", 7)
+    reject("\"\\uD800\\t\"", 7)
+    reject("\"\\uD800\\\\\"", 7)
+    reject("\"\\uD800\\u0041\"", 7)
+    reject("\"\\uDC00\"", 1)
+    # Malformed escapes still point to the bad byte or EOF.
+    reject("\"\\uD800\\z\"", 8)
+    reject("\"\\uD800\\uDC0Z\"", 12)
+    reject("\"\\uD800\\", 8)
+}
+"#,
+    )
+    .unwrap();
+    success(vero(dir.path(), &["run", "main.vro"]));
+}
+
+#[test]
 fn bounded_json_validation_precedes_snapshot_publication() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();

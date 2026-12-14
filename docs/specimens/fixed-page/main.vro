@@ -1,11 +1,11 @@
 const header_size: int = 3
+
 const page_size: int = 8
 
-enum PageError { WrongSize, BadTag, ShortPayload }
-
-view struct Page {
-    payload: Span[u8],
-    padding: int,
+enum PageError {
+    WrongSize,
+    BadTag,
+    ShortPayload
 }
 
 fn decode(input: Span[u8]) -> Page ! PageError from input {
@@ -26,6 +26,11 @@ fn decode(input: Span[u8]) -> Page ! PageError from input {
     }
 }
 
+view struct Page {
+    payload: Span[u8],
+    padding: int,
+}
+
 fn inspect(input: Span[u8]) -> u8 ! PageError {
     let page = decode(input)?
     assert(page.padding == 3)
@@ -37,7 +42,6 @@ fn main() {
     var bytes: Array[u8, page_size] = [b'P', 0, 2, b'A', b'B', 0, 0, 0]
     let first = inspect(bytes) catch _ => 0
     assert(first == b'A')
-
     bytes[2] = 6
     let fallback = inspect(bytes) catch err => {
         let .ShortPayload = err else {

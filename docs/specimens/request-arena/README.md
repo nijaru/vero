@@ -10,9 +10,10 @@ The request tree totals ten units of work. All three allocations are
 live together. Each releases its arena loan at its last use, so the
 caller can reset the arena after computing the total.
 The graph has edges from A to B and C, B to A and D, and C to D and B.
-Breadth-first discovery visits A, B, C, D in that order. Marking nodes
-when enqueued keeps both cycles and the second path to D from adding
-duplicates. Removing D makes its ID fail lookup even after another insertion.
+Breadth-first traversal from A visits A, B, C, D. Starting again from C
+visits C, D, B, A. Each walk records IDs in its own set on enqueue. This
+prevents duplicate visits through cycles or the second path to D. Removing
+D makes its ID fail lookup even after another insertion.
 
 ## Allocation, refusal, and cleanup
 
@@ -71,8 +72,9 @@ point. The existing reset after the last field read is accepted.
 
 The three request records have trivial destruction. Each 32-bit ID is a
 value. Redemption validates pool identity, slot and generation. Pool
-entries update in place. BFS inspects each discovered node and outgoing
-edge once with a growable, contiguous queue. The program uses
+entries update in place when linking nodes. BFS borrows the graph for
+reading and inspects each discovered node and outgoing edge once. The
+queue and visited set each store one ID per discovered node. The program uses
 `Arena.new(capacity)` and field access on the result of `try_alloc`.
 It uses `Pool.new()`, `try_insert`, `get`, `entry` and `remove` for the
 pool protocol. [Arena and pool contracts](../../spec/03-data-and-containers.md#scoped-arena)

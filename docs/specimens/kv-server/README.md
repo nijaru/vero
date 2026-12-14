@@ -22,11 +22,12 @@ Cross-package access enters through a dependency root's `pub` declarations
 and `pub import` re-exports. Both libraries expose their APIs directly with
 `pub`. [Module and import rules](../../spec/01-syntax-and-modules.md#modules-imports-and-visibility)
 
-`put` applies the codec's admission limits before changing the map. A
-record has a tag byte, two big-endian 16-bit byte lengths, and the key and
-value in UTF-8. Decoding lends both strings from the caller's frame.
-`entry_mut` lends a stored value for the caller's update body. `get`
-explicitly retains an independent `Text` owner for a hit.
+A record has a tag byte, two big-endian 16-bit byte lengths, and the key
+and value in UTF-8. Decoding lends both strings from the caller's frame.
+All inserts and replacements go through `put`. It rejects empty keys and
+fields longer than 65,535 bytes before changing the map, so a refused
+replacement leaves the old record intact. On a hit, `get` retains an
+independent `Text` owner rather than lending a mutable slot.
 
 The worker owns the erased `Box[dyn Store[Error = StoreError] + Send]`
 and lends mutable dispatch access to the handler for each request. A Get
@@ -54,9 +55,9 @@ copying, allocating, or retaining the pointer.
   a 1 ms deadline. The receiver stays open and leaves the slot filled
   until the timed scope exits. The second send returns its original
   command in `Err(.Cancelled(cmd))`, and the first command stays queued.
-- `vero test` in `storage` checks a projected update, a UTF-8 frame
-  roundtrip, and rejection of a truncated frame. In `checksum` it checks
-  the empty CRC and a known vector. In `server` it runs both cases above.
+- `vero test` in `storage` checks replacement at and above the size limit,
+  a UTF-8 frame roundtrip, and rejection of a truncated frame. In `checksum`
+  it checks the empty CRC and a known vector. In `server` it runs both cases above.
   Fallible tests propagate typed errors, which the runner renders via `Debug`.
 
 The [integration suite](../../../tests/kv_server.rs) checks the packages,
@@ -65,6 +66,10 @@ runs the server, and exercises the rejection cases below.
 ## Rejection witnesses
 
 - In `server`, `import storage.encode_record` rejects because the helper in `storage/src/codec.vro` is private to the dependency root.
-- In `Command`, replacing Get with `Get { key: Str }` and sending a runtime-backed key rejects because the channel queue requires storage-eligible owned `Send` items.
+- In `server`, `store.entry_mut("city")` on a `MemoryStore` rejects: callers
+  cannot replace a stored value without going through `put`.
+- Replacing `Get { key: Text }` with `Get { key: Str }` rejects at the
+  `Command` declaration (`V1006`). An ordinary enum cannot store a dependent
+  view such as `Str`, even before any channel is created.
 - In `checksum`, calling `crc32_z(0, data.as_ptr(), CSize.from(data.len()))`
   with `data: Span[u8]` outside an `unsafe` block rejects.

@@ -8,12 +8,12 @@ doubles the velocity samples and returns them to the host.
 
 The position step produces positions `1.0` and `3.0`. The fixed-tree
 reduction returns `10.0`, and the completed mapping is `[4.0, 8.0]`.
-The CPU always runs. The program repeats the same checks on each
-available GPU or TPU target returned by discovery. An admission or
-execution failure propagates to the entry point.
+The CPU always runs. If `compute.accelerators()` discovers a GPU, the
+program repeats the same checks there. An admission or execution failure
+propagates to the entry point.
 
-To run the same fixture on the CPU and at most one accelerator, replace
-the accelerator loop with a single optional target check.
+Discovery currently returns at most one GPU. To select just one target
+even if discovery later returns several, replace the accelerator loop with:
 
 ```vero
 var targets = compute.accelerators()

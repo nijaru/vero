@@ -75,7 +75,8 @@ fn kv_server_all_packages_check_test_run_and_build() {
     assert!(
         storage_tests.contains("codec_frame_roundtrip")
             && storage_tests.contains("memory_store_roundtrip")
-            && storage_tests.contains("2 passed, 0 failed"),
+            && storage_tests.contains("oversized_replacement_preserves_record")
+            && storage_tests.contains("3 passed, 0 failed"),
         "{storage_tests}"
     );
 
@@ -222,7 +223,29 @@ fn kv_server_and_log_aggregator_readme_rejection_witnesses() {
         "{stderr}"
     );
 
-    // 2. Non-storage-eligible view inside Channel[Command] rejects.
+    // A client cannot bypass put's length checks by replacing a stored slot.
+    let bypass = root.join("bypass");
+    copy_dir(&specimens.join("kv-server"), &bypass);
+    fs::write(
+        bypass.join("server/src/bypass.vro"),
+        r#"import storage.MemoryStore
+fn bypass(mut store: MemoryStore, take replacement: Text) {
+    if let mut value = store.entry_mut("city") { value = take replacement }
+}
+"#,
+    )
+    .unwrap();
+    let out = vero(
+        &bypass.join("server"),
+        &["check", "--message-format", "json"],
+    );
+    assert!(!out.status.success());
+    let diag: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(diag["code"], "V1010", "{diag}");
+    assert_eq!(diag["message"], "unknown method entry_mut for MemoryStore");
+    assert_eq!(diag["primary"]["line"], 3, "{diag}");
+
+    // 2. The ordinary enum itself rejects a dependent view, before any send.
     let view_case = root.join("channel-view");
     copy_dir(&specimens.join("kv-server"), &view_case);
     let handler_path = view_case.join("server/src/handler.vro");
@@ -231,22 +254,18 @@ fn kv_server_and_log_aggregator_readme_rejection_witnesses() {
     assert_ne!(mutated_handler, handler_src);
     fs::write(&handler_path, mutated_handler).unwrap();
     let out = vero(
-        root,
-        &[
-            "check",
-            "--manifest",
-            view_case.join("server/vero.toml").to_str().unwrap(),
-        ],
+        &view_case.join("server"),
+        &["check", "--message-format", "json"],
     );
-    assert!(
-        !out.status.success(),
-        "view-bearing Command in Channel must reject"
+    assert!(!out.status.success());
+    let diag: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(diag["code"], "V1006", "{diag}");
+    assert_eq!(diag["message"], "an enum cannot store a dependent view");
+    assert_eq!(
+        diag["primary"]["file"],
+        handler_path.canonicalize().unwrap().to_str().unwrap()
     );
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("view") || stderr.contains("storage") || stderr.contains("Command"),
-        "{stderr}"
-    );
+    assert_eq!(diag["primary"]["line"], 4, "{diag}");
 
     // 3. Calling extern "C" crc32_z outside unsafe rejects.
     let unsafe_case = root.join("missing-unsafe");

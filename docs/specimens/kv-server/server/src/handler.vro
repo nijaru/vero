@@ -8,7 +8,11 @@ pub enum Command {
     Stop,
 }
 
-pub enum Reply { Stored(int), Value(Text?), Failed(StoreError) }
+pub enum Reply {
+    Stored(int),
+    Value(Text?),
+    Failed(StoreError)
+}
 
 struct Lookup {
     key: Text,

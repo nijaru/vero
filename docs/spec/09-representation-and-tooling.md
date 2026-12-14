@@ -205,7 +205,8 @@ all modules in the package.
 | `vero run [TARGET] [--opt LEVEL] [-- ARGS...]` | Builds and runs the selected executable. Forwards arguments after `--` in order and returns the program's exit status. A library target is an error. |
 | `vero test [TARGET] [--filter TEXT] [--list] [--opt LEVEL]` | Discovers private `test` blocks, including in `*_test.vro`, and runs tests in isolated processes. |
 | `vero fmt [PATH...] [--check]` | Applies canonical, idempotent formatting or checks for drift. |
-| `vero inspect [TARGET] [--decl NAME \| --at LINE:COL] [--json \| --api]` | Inspects the checked module, a named declaration, or an operation at a one-based line and Unicode-scalar column in a file target. |
+| `vero inspect [TARGET] [--decl NAME] [--json \| --api]` | Inspects the checked module or a named declaration. `--api` selects the public interface. |
+| `vero inspect FILE --at LINE:COL [--json]` | Inspects the operation at a one-based line and Unicode-scalar column. |
 
 `vero init` defaults to the current directory and uses the directory name
 as the [package name](01-syntax-and-modules.md#packages-and-source-files)
@@ -378,7 +379,7 @@ reports formatting drift with a nonzero exit status and writes no files.
 
 By default, formatting covers all participating files, including test
 files and files listed for any target in `[build]`, `[build.os.*]`,
-or `[build.arch.*]`.
+`[build.arch.*]`, or `[build.target.*.*]`.
 `vero fmt PATH...` formats named `.vro` files directly even if excluded
 from the current build. Directory paths select participating subtrees.
 Without `--manifest`, each explicit path uses its own nearest enclosing

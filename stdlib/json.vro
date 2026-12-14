@@ -175,26 +175,11 @@ fn hex4(input: Span[u8], mut pos: int) -> int ! JsonError {
     code
 }
 
-fn escape(input: Span[u8], mut pos: int) -> int ! JsonError {
-    let start = pos - 1 # The caller consumed the backslash.
+fn escape_unit(input: Span[u8], mut pos: int) -> int ! JsonError {
     let byte = peek(input, pos)
     if byte == b'u' {
         pos += 1
-        let code = hex4(input, mut pos)?
-        if code >= 0xdc00 and code <= 0xdfff {
-            fail .Syntax(start)
-        }
-        if code >= 0xd800 and code <= 0xdbff {
-            let second = pos
-            expect(input, mut pos, b'\\')?
-            expect(input, mut pos, b'u')?
-            let low = hex4(input, mut pos)?
-            if low < 0xdc00 or low > 0xdfff {
-                fail .Syntax(second)
-            }
-            return 0x10000 + (code - 0xd800) * 1024 + (low - 0xdc00)
-        }
-        return code
+        return hex4(input, mut pos)?
     }
     let code = match byte {
         b'"' => 34,
@@ -209,6 +194,24 @@ fn escape(input: Span[u8], mut pos: int) -> int ! JsonError {
     }
     pos += 1
     code
+}
+
+fn escape(input: Span[u8], mut pos: int) -> int ! JsonError {
+    let start = pos - 1 # The caller consumed the backslash.
+    let code = escape_unit(input, mut pos)?
+    if code >= 0xdc00 and code <= 0xdfff {
+        fail .Syntax(start)
+    }
+    if code < 0xd800 or code > 0xdbff {
+        return code
+    }
+    let second = pos
+    expect(input, mut pos, b'\\')?
+    let low = escape_unit(input, mut pos)?
+    if low < 0xdc00 or low > 0xdfff {
+        fail .Syntax(second)
+    }
+    0x10000 + (code - 0xd800) * 1024 + (low - 0xdc00)
 }
 
 fn string(input: Span[u8], mut pos: int) -> bool ! JsonError {

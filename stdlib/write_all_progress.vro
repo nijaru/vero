@@ -12,7 +12,9 @@ fn body() {
         match take outcome {
             Err(err) => fail (.Write(err), accepted),
             Ok(()) => {
-                if count == 0 { fail (.NoProgress, accepted) }
+                if count == 0 {
+                    fail (.NoProgress, accepted)
+                }
             },
         }
     }

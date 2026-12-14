@@ -4,7 +4,9 @@
 # this file is only the `EachStream` visit loop, checked once.
 fn body() {
     loop {
-        let Some(line) = self.next_line()? else { return }
+        let Some(line) = self.next_line()? else {
+            return
+        }
         match visit(line) {
             .Stop => return,
             .More => (),

@@ -33,9 +33,10 @@ for what it represents and a method for what it does. Prefer `File.read_into`
 and `List.push` to names that repeat the receiver. Use `snake_case` for
 functions and methods and `UpperCamelCase` for types.
 
-Use `get` for optional lookup, `get_mut` for exclusive lookup, and
-`take` or `into_*` when the operation acquires ownership. Use `as_*` for
-views, `to_*` for owned conversions, and `try_*` when offering recoverable
+Use `get` for an optional value or view. For scoped access to a stored
+place, use `inspect` to yield a read loan and `entry` to yield an exclusive
+loan. Use `take` or `into_*` to acquire ownership. Use `as_*` for views,
+`to_*` for owned conversions, and `try_*` when offering recoverable
 failure alongside a plain convenience. Operations that are naturally
 fallible, such as opening a file, may use a plain name and a typed error.
 Document units, allocation, effect order, refusal state, and completion
@@ -214,12 +215,20 @@ exclusive place. When `index < 0` or `index >= len()`, `get` returns
 returning `Span[T] from self` and `try_slice` returning
 `Span[T] ! SliceError from self`. `MutSpan[T]` provides the same methods
 with `mut self` and `MutSpan[T]` results. Both follow the
-[range checks below](#slicing). `List[T]` and `MutSpan[T]` provide
-`split_at(mut self, mid: int) -> (MutSpan[T], MutSpan[T]) from self`.
-It traps unless `0 <= mid <= len()`. It returns disjoint views of
-`0..mid` and `mid..len()` in constant time, allowing an empty half
-at either endpoint. Both views keep the source dependency. The proof
-survives wrappers that expose the same checked split.
+[range checks below](#slicing).
+
+```vero
+# Array[T, N] and Span[T]
+fn split_at(self, mid: int) -> (Span[T], Span[T]) from self
+# List[T] and MutSpan[T]
+fn split_at(mut self, mid: int) -> (MutSpan[T], MutSpan[T]) from self
+```
+
+Both forms return disjoint views of `0..mid` and `mid..len()` in constant
+time and trap unless `0 <= mid <= len()`. Either half can be empty. To
+split a list for reading, use `list.span().split_at(mid)`. Both views keep
+the source dependency. The disjointness proof survives wrappers that
+expose the same checked split.
 
 ### Collection capacity
 
@@ -639,17 +648,20 @@ fn MutPtr.is_null(self) -> bool
 fn Ptr.cast[U](self) -> Ptr[U]
 fn MutPtr.cast[U](self) -> MutPtr[U]
 fn MutPtr.as_ptr(self) -> Ptr[T]
-fn Ptr.read_volatile(self) -> T
-fn MutPtr.read_volatile(self) -> T
-fn MutPtr.write_volatile(self, v: T) -> void
 ```
 
-These operations are safe and do not access pointee storage. Casts and
-`as_ptr` preserve address and provenance, including null. Dereferencing
-still requires `unsafe` and the [raw access preconditions](spec/09-representation-and-tooling.md#unsafe-operations).
+These address operations are safe and do not access pointee storage.
+Casts and `as_ptr` preserve address and provenance, including null.
 
-`read_volatile` and `write_volatile` require `unsafe` and `T: Copy`. They
-perform one volatile access of a `T` at its natural width and alignment
+```vero
+unsafe fn Ptr.read_volatile(self) -> T
+unsafe fn MutPtr.read_volatile(self) -> T
+unsafe fn MutPtr.write_volatile(self, v: T) -> void
+```
+
+Volatile reads and writes dereference the pointer. They require `T: Copy`,
+an `unsafe` block and the [raw access preconditions](spec/09-representation-and-tooling.md#unsafe-operations).
+Each performs one volatile access of a `T` at its natural width and alignment
 without changing initialization state, for device-register style MMIO.
 Volatile accesses are not elided, merged, or reordered relative to other
 volatile accesses; they provide no thread synchronization or device
@@ -739,8 +751,12 @@ pool and return the unaccepted item.
 `Str` is a `Copy` view. `bytes() -> Span[u8] from self` is constant-time
 on `Str` and `Text`. `Text` and `TextBuilder` also lend a `Str`
 [automatically in read contexts](spec/02-ownership-and-borrowing.md#read-text-views). `Str.try_from_bytes(bytes) -> Str ! Utf8Error from bytes`
-validates without copying. `Str.len() -> int` counts UTF-8 bytes and
-`Str.is_empty() -> bool` tests for zero bytes. Both are constant-time.
+validates without copying.
+
+On both `Str` and `Text`, `len() -> int` counts UTF-8 bytes and
+`is_empty() -> bool` tests for zero bytes. `Str.get(i) -> u8?` returns
+the byte at index `i`, even inside a multibyte scalar, or `None` if
+`i < 0` or `i >= len()`. All three operations take constant time.
 
 `Text` and `Str` follow the [core trait contracts](#core-traits).
 
@@ -991,16 +1007,16 @@ use the same contract. Formatting has no implicit flush.
 ```vero
 fn print[...T: Display](values: ...T, sep: Str = " ", end: Str = "\n") -> void
 fn try_print[...T: Display](values: ...T, sep: Str = " ", end: Str = "\n") -> void ! IoError
-fn print_to[W: Write, ...T: Display](mut w: W, values: ...T) -> void ! W.Error
+fn print_to[W: Write, ...T: Display](mut w: W, values: ...T, sep: Str = " ", end: Str = "\n") -> void ! W.Error
 ```
 
 `print` and `try_print` write to stdout, and `print_to` streams through
-`w.write_all`. The separator and terminator default to a space and LF.
-`print` and `try_print` expose these as named parameters. An empty pack
-writes just the terminator. Arguments are prepared in written order and
-rendered left to right through `Display`. The first sink failure ends
-rendering and preserves earlier accepted output. `try_print` returns the
-error; `print` traps on it, terminating immediately without unwinding.
+`w.write_all`. All three accept named arguments `sep:` and `end:` for
+the separator and terminator, which default to a space and LF. An empty
+pack writes just the terminator. Arguments are prepared in written order
+and rendered left to right through `Display`. The first sink failure ends
+rendering and preserves earlier accepted output. `print_to` and `try_print`
+return the error; `print` traps on it, terminating without unwinding.
 Hosted Vero executables ignore `SIGPIPE` so writes to a closed pipe
 can report `IoError.Write` rather than terminating by signal.
 
@@ -1039,6 +1055,8 @@ alignment. `Aligned` copies the item, retaining its backing dependencies.
 For owned text pass `text.str()`. A custom `Width` implementation must
 report the byte length of the complete display without emitting it, capped
 at `int.max`. Alignment measures the item before calling `display` once.
+For a directly aligned `Fixed`, measurement and output share one conversion
+of the rounded digits. Trailing zeros and padding need no growing buffer.
 
 ```vero
 pub trait Integer { fn sign_magnitude(self) -> (bool, u64) }
@@ -1149,7 +1167,7 @@ decode the pieces that must outlive them.
 ### Reading a closed set of object fields
 
 ```vero
-pub enum FieldsError { NotObject(int), Schema(int), Unknown(int), Duplicate(int), @from Json(JsonError) }
+pub enum FieldsError { NotObject(int), Unknown(int), Duplicate(int), Schema(int), @from Json(JsonError) }
 fn Value.fields[K: Copy, const N: int](self, take schema: Array[(Str, K), N]) -> Fields[K, N] ! FieldsError from (self, schema)
 # Schema[K: Copy, const N: int]
 fn Schema.new(take entries: Array[(Str, K), N]) -> Schema[K, N] ! FieldsError from entries
@@ -1283,11 +1301,8 @@ including any bytes accepted in the failed offer, even if that offer
 was fully accepted. Zero progress on a nonempty successful offer fails
 with `(.NoProgress, accepted_prefix)`.
 No flush or rollback occurs. When retry is supported, resume with
-the unaccepted suffix and the writer's actual state. Implementation:
-the loop is ordinary checked Vero (`stdlib/write_all_progress.vro`,
-inked once by the compiler's io registration against the
-`ProgressWrite` bound); its cost is the retry loop itself — one
-`write_some` call per round, no copying, no allocation.
+the unaccepted suffix and the writer's actual state. The [retry loop](../stdlib/write_all_progress.vro)
+calls `write_some` once per round without copying or allocating.
 
 ### Standard streams
 
@@ -1489,10 +1504,10 @@ fn sync_dir(path: Str) -> void ! IoError
 fn file_size(path: Str) -> int ! IoError
 ```
 
-Both create or truncate a file. `write` writes the UTF-8 bytes of `text`
-unchanged; `write_bytes` writes the supplied bytes. These calls are neither
-atomic nor necessarily durable. An error after opening can leave a truncated
-or partially written file.
+`write` and `write_bytes` create or truncate a file. `write` writes the UTF-8
+bytes of `text` unchanged; `write_bytes` writes the supplied bytes. Neither
+call is atomic or necessarily durable. An error after opening can leave a
+truncated or partially written file.
 
 Use `write_atomic` or `write_bytes_atomic` to publish a complete replacement.
 The operation opens the parent directory once, writes to a new file in that
@@ -1531,9 +1546,9 @@ unavailable, including for invalid paths or dangling symlinks. `file_size`
 returns the size of a regular file in bytes, follows symlinks, and reports
 `IoError.TooLarge` if the size does not fit in `int`.
 
-Both `entries` and `read_dir` yield names, not paths, in OS iteration
-order, without `.` or `..`. Use `std.path.join` to join a name to the
-query directory.
+`entries`, `entries_bytes` and `read_dir` yield names, not paths, in OS
+iteration order, without `.` or `..`. Use `std.path.join` to join a UTF-8
+name to the query directory.
 
 `entries` opens an affine `DirEntries` cursor implementing
 `EachStream[Str, IoError]`. Traversal is synchronous and advances one
@@ -1548,8 +1563,19 @@ entry, so a later traversal can try the remaining entries. An OS iteration
 error returns `IoError.Read`; resumption after that error is not guaranteed.
 Dropping the cursor closes the directory.
 
-`read_dir` collects owned names. The limit counts entries, not bytes.
-A negative limit returns `IoError.Argument` before opening the directory.
+`entries_bytes` opens an affine `RawDirEntries` cursor implementing
+`EachStream[Span[u8], IoError]`. Each visit lends the name's raw OS bytes
+without UTF-8 validation, even for names that `entries` rejects. Copy the
+bytes with `List.from(name)` to keep them. Stop, resume and drop behavior
+otherwise match `entries`.
+
+`read_dir` collects owned UTF-8 names in a `List[Text]`. Only `read_dir`
+takes `max_entries`, which counts names, not bytes. A negative limit
+returns `IoError.Argument` before opening the directory. Exactly the
+limit is allowed, so zero succeeds only for an empty directory. One more
+entry returns `IoError.TooLarge`. A non-UTF-8 name within the limit returns
+`IoError.InvalidUtf8`. On failure, the directory is closed and collected
+names are discarded.
 
 `sync_dir` opens the directory and makes a blocking POSIX `fsync` request
 for the directory itself, asking the host to persist directory entries
@@ -1561,17 +1587,6 @@ directory returns `IoError.Read`; a host refusal to sync returns
 `IoError.Sync`. On macOS this requests `fsync`, not `F_FULLFSYNC`. The
 filesystem and device determine what survives power loss; this is not a
 crash-durability guarantee by itself.
-
-`entries_bytes` opens an affine `RawDirEntries` cursor implementing
-`EachStream[Span[u8], IoError]`. Each visit lends the name's raw OS bytes
-without UTF-8 validation, so non-UTF-8 names that `entries` rejects with
-`IoError.InvalidUtf8` still visit. Each name is valid only during its
-visit; copy it (for example with `List.from(name)`) to keep it. Iteration
-order, stop/resume, and drop behavior otherwise match `entries`.
-Exactly `max_entries` entries are allowed, so zero succeeds only for an
-empty directory. One more entry returns `IoError.TooLarge`. A non-UTF-8
-name within the limit returns `IoError.InvalidUtf8`. On failure, the
-directory is closed and collected names are discarded.
 
 Fallible operations reject empty paths and embedded NUL as
 `IoError.InvalidPath`. Filesystem failures are categorized by operation:
@@ -2131,16 +2146,22 @@ The operations allocate no storage and carry no span loan beyond the call.
 
 ### Storage and views
 
-`Tensor` owns shaped storage with a declared element type, layout, and
-space. `Tile` is a bounded dependent view into shaped storage.
+`compute.Tensor[T]` currently owns a one-dimensional host sequence.
+`compute.Tensor.from_span` copies the input elements in order. The tensor
+retains no loan on the input, and construction performs no GPU upload.
+General tensor slicing and tiling are design targets. A GPU block's
+`tabulate` returns a `Tile` that lends read-only access to workgroup
+scratch, not a slice of a `Tensor`.
+
 `Index[N]` is a checked integer in `0..N`.
 `Index[N].from(i: int) -> Index[N]` traps unless `0 <= i < N`.
 For example, `v.extract(Index.from(i))` checks `i` against the lane count.
 `Index[N].try_from(i: int) -> Index[N] ! NumericError` succeeds exactly
 when `0 <= i < N`. It fails when `N <= 0`, `i < 0`, or `i >= N`.
 Both conversions take constant time and allocate no storage.
-An index widens losslessly to `int` in integer arithmetic. An `R`-by-`C` tile uses `Index[R]` for
-its row and `Index[C]` for its column.
+An index widens losslessly to `int` in integer arithmetic. An `R`-by-`C`
+tile uses `Index[R]` for its row and `Index[C]` for its column.
+
 `std.compute` exports `DeviceSpan[T]` and `DeviceMutSpan[T]` for
 shared and exclusive contiguous device regions, respectively. Both
 expose `len(self) -> int` on the host for describing launch or
@@ -2149,8 +2170,8 @@ their elements. `DeviceMutSpan[T].as_span(self) -> DeviceSpan[T] from self`
 lends the same range for shared access in constant time, excluding
 overlapping writes while the resulting view is live.
 
-`portable fn` supplies the common scalar and tensor ceiling. GPU kernels
-add grid and workgroup operations. See
+`portable fn` supplies the common CPU and GPU ceiling. GPU kernels add
+grid and workgroup operations. See
 [memory spaces and transfer](spec/08-concurrency-and-compute.md#memory-spaces-and-transfer).
 
 In `std.gpu`, device kernels can use the following operations for
@@ -2172,7 +2193,7 @@ enum Target { Cpu, Gpu(GpuTarget), Tensor(TensorTarget) }
 enum ReducePolicy { FixedTree, WrappingSum }
 
 fn accelerators() -> List[Target]
-fn from_span[T: Transfer + Copy](input: Span[T]) -> Tensor[T] ! Error
+fn Tensor.from_span[T: Transfer + Copy](input: Span[T]) -> Tensor[T] ! Error
 fn map_reduce[T: Transfer, U: Transfer](
     target: Target, input: Tensor[T], map: (T) -> U,
     reduce: (U, U) -> U, take seed: U, policy: ReducePolicy,
@@ -2182,18 +2203,22 @@ fn map_to_host[T: Transfer, U: Transfer](
 ) -> List[U] ! Error
 ```
 
-`GpuTarget` and `TensorTarget` are opaque discovered device selectors.
-`accelerators` returns the available GPU and TPU targets. Discovery
-does not guarantee admission for a later operation. `compute.Error`
-reports storage allocation, admission, or execution failure.
-`Tensor.from_span` copies elements in order into an owned
-one-dimensional host tensor. The mapping and reduction callables must
-satisfy the portable ceiling and the selected placement's capture and
-transfer rules. An eligible owned portable closure, as well as a
-portable function, can supply a mapper. Captures for accelerator work
-are transferred as individual values.
+Choose `.Cpu` explicitly. `compute.accelerators()` currently returns an
+empty list or one `.Gpu` with an opaque `GpuTarget` selector. Discovery
+does not guarantee admission for a later operation. `.Tensor` and its
+opaque `TensorTarget` selector are reserved for future placement; there
+is no TPU discovery or execution yet.
 
-`map_reduce` avoids a materialized intermediate tensor.
+`map_to_host` and `map_reduce` borrow the host tensor and complete before
+returning. GPU placement includes the transfers and does not silently fall
+back to the CPU. `compute.Error` distinguishes `Allocation`, `Unavailable`
+and `Execution`. Mapping and reduction callables must satisfy the portable
+ceiling and the selected placement's capture and transfer rules. A portable
+function or an eligible owned closure can supply a mapper. GPU captures
+transfer as individual values.
+
+`map_reduce` does not materialize the full mapped tensor. GPU reduction
+uses scratch buffers for partial results and waits between passes.
 `.FixedTree` preserves logical order within a fixed tree whose grouping
 is independent of worker count. `.WrappingSum` requires fixed-width
 integer addition modulo the accumulator width and permits regrouping of
@@ -2203,11 +2228,14 @@ required transfers, returning a completed host owner in logical order.
 
 ### Byte histogram
 
-`histogram_u8` counts every input byte in one of 256 `u64` bins.
-Empty input yields zeroed bins. The logical input length must fit the
-supported index range and the output counters. CPU and accelerator paths
-return the same counts. A device implementation may use private or
-workgroup bins followed by a dependent merge pass.
+```vero
+fn compute.histogram_u8(target: Target, input: Span[u8]) -> Array[u64, 256] ! Error
+```
+
+`compute.histogram_u8` borrows host bytes directly, without requiring a
+`Tensor`. It returns completed counts on the host: bin `i` counts bytes
+with value `i`. Empty input yields zeroed bins. CPU and GPU paths return
+the same counts.
 
 ### GPU geometry and transfer
 
@@ -2246,9 +2274,10 @@ Admission checks counts, extent arithmetic, shape, device limits,
 the kernel's published requirements, and the conditions for its checked
 access proof before enqueueing.
 
-The device submits a checked kernel and its arguments using the
-following interface. In this signature, kernel parameters and their
-intents determine the corresponding forwarded arguments.
+A direct GPU kernel accepts at most 30 arguments after its `Grid`
+parameter. Each is a `Transfer` value, a shared `DeviceSpan` or a
+`mut DeviceMutSpan`. The kernel's parameter intents determine how to
+forward those arguments to `submit`.
 
 ```text
 Device.submit(self, kernel: kernel[gpu] (Grid[R, C], Args...) -> void,
@@ -2258,47 +2287,56 @@ Device.download_async[T: Transfer + Copy](self, src: DeviceSpan[T],
 Completion[R].wait(take self) -> R ! gpu.Error
 ```
 
-`download_async` checks device association and matching lengths before
-admission. It copies initialized elements and protects both spans until
-completion or proven quiescence. Consuming `wait` establishes that
-boundary even on failure. A failed admitted job can leave completed
-writes in place, and typed destinations remain initialized and valid.
+`submit` and `download_async` borrow storage. A refusal releases the
+prepared loans. After admission, the loans protect the spans until
+completion or proven quiescence. `download_async` checks device association
+and matching lengths before admission and copies initialized elements.
+
+Consume the handle with `wait()` to observe the result and release those
+loans, even on failure. An admitted job can leave completed writes in place;
+typed destinations remain initialized and valid. Discarding the handle
+does not release the loans early. The enclosing scope still drains the work.
+The [transpose specimen](specimens/gpu-transpose/main.vro) explicitly waits
+after each kernel before reusing its buffers and again before reading the
+host result.
 
 ### GPU tiled transpose
 
 ```vero
+# Grid[R, C]
+fn groups(self) -> (int, int)
 fn block(self) -> Block[R, C]
+
+# Block[R, C]
 fn index(self) -> (int, int)
 fn lane(self) -> (Index[C], Index[R])
 fn tabulate[T: Transfer](self, cell: (Index[R], Index[C]) -> T) -> Tile[T, R, C] from self
 fn sync(self) -> void
 ```
 
-`block` belongs to `Grid[R, C]`. The remaining queries and collectives
-belong to `Block[R, C]`. The workgroup and lane coordinate pairs are
-ordered `(x, y)`. Coordinates widen directly in expressions such as
-`by * side + r`. `tabulate` passes `(row, column)` to its callback
+`grid.groups()` returns the workgroup counts `(gx, gy)`. A kernel's
+`requires` predicate can use `grid.groups().0` and `grid.groups().1` to
+check coverage before launch. `grid.block()` identifies the executing
+workgroup. Its `index()` and `lane()` coordinates are ordered `(x, y)`.
+Coordinates widen directly in expressions such as `by * side + r`.
+`tabulate` passes `(row, column)` to its callback
 and publishes a read-only tile after initializing every cell. The
 callback supplies padding or a mask with a defined fallback for tail
 cells. Both `tabulate` and `sync` require workgroup-uniform
-participation. `grid.partition(mut xs)` provides an exclusive,
-exhaustive partition with exactly one lane per element. See
+participation. `grid.partition(mut xs)` assigns each element to exactly
+one lane. A lane can receive an empty slice or multiple elements. See
 [direct GPU kernels](spec/08-concurrency-and-compute.md#direct-gpu-kernels).
 
 ### Owned submission and dependent passes
 
-Asynchronous submission yields a completion handle on admission.
-Pre-admission refusal returns submitted owners unchanged. Admitted
-work owns its inputs and outputs or holds protected loans until
-completion. `wait` returns the completed state, including any
-failure and the storage that can now be used. A cancellation request
-or discarded handle does not release protected storage early.
+**Design target, not a current API.** Owned submission would return the
+original owners unchanged on refusal and transfer them to the work on
+admission. Completion would return the storage and outcome after the last
+hardware access, including on failure.
 
-A dependent pass consumes or borrows predecessor results through an
-explicit dependency. The runtime orders the passes and extends storage
-protection through the last hardware access, without a host copy or
-wait between passes. If a successor refuses admission, the caller
-keeps the predecessor handle and its completion obligation. If an
-admitted predecessor fails, dependent work that needs its result
-does not run. Completion still drains every admitted operation that
-can reach the storage before releasing it.
+An explicit dependency would let a successor use a predecessor's results
+without a host copy or wait between passes. Refusing the successor would
+leave the predecessor handle and completion obligation with the caller.
+If the predecessor failed, work requiring its result would not run. All
+admitted operations that could still access the storage would drain before
+release. For current borrowed submissions, use the explicit waits above.

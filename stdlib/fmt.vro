@@ -56,15 +56,28 @@ fn pad[S: TextSink] (mut sink: S, fill: u8, count: int) -> ! S.Error {
     }
 }
 
-impl[T: Copy + Width + Display] Display for Aligned[T] {
-    fn display[S: TextSink] (self, mut sink: S) -> ! S.Error {
-        let padding = self.width - self.value.display_width()
+impl[T: Copy] Aligned[T] {
+    fn write_field[U: Width + Display, S: TextSink] (self, item: U, mut sink: S) -> ! S.Error {
+        let padding = self.width - item.display_width()
         if self.right {
             pad(mut sink, self.fill, padding)?
         }
-        self.value.display(mut sink)?
+        item.display(mut sink)?
         if not self.right {
             pad(mut sink, self.fill, padding)?
+        }
+    }
+}
+
+impl[T: Copy + Width + Display] Display for Aligned[T] {
+    fn display[S: TextSink] (self, mut sink: S) -> ! S.Error {
+        # Measure and emit the same rounded digits. Padding and trailing
+        # zeros stream separately, so neither width nor precision sizes the buffer.
+        comptime if T implements PrepareDecimal {
+            var digits: Array[u8, SCRATCH] = [b'0'; SCRATCH]
+            self.write_field(self.value.prepare(mut digits), mut sink)?
+        } else {
+            self.write_field(self.value, mut sink)?
         }
     }
 }
@@ -410,18 +423,27 @@ fn round_up(digits: Span[u8], end: int) -> bool {
 # At most 1074 fractional digits, a units digit, carry, point and sign.
 const SCRATCH: int = 1078
 
-impl Fixed {
-    fn parts(self, mut digits: MutSpan[u8]) -> (Str, int) from digits {
+view struct Decimal {
+    text: Str,
+    zeros: int,
+}
+
+trait PrepareDecimal {
+    fn prepare(self, mut digits: MutSpan[u8]) -> Decimal from digits
+}
+
+impl PrepareDecimal for Fixed {
+    fn prepare(self, mut digits: MutSpan[u8]) -> Decimal from digits {
         let bits = self.value.to_bits()
         let negative = bits >> 63 != 0
         if (bits >> 52) % 2048 == 2047 {
             if self.value != self.value {
-                return ("NaN", 0)
+                return Decimal { text: "NaN", zeros: 0 }
             }
             if negative {
-                return ("-inf", 0)
+                return Decimal { text: "-inf", zeros: 0 }
             }
-            return ("inf", 0)
+            return Decimal { text: "inf", zeros: 0 }
         }
         let (first, scale) = coefficient(bits, mut digits)
         var start = first
@@ -456,29 +478,39 @@ impl Fixed {
         }
         let Ok(text) = Str.try_from_bytes(digits.as_span().slice(start..end)) else {
             assert(false);
-            return ("", 0)
+            return Decimal { text: "", zeros: 0 }
         }
-        (text, self.decimals - kept)
+        Decimal { text, zeros: self.decimals - kept }
+    }
+}
+
+impl Display for Decimal {
+    fn display[S: TextSink] (self, mut sink: S) -> ! S.Error {
+        sink.write_str(self.text)?
+        repeat(mut sink, "00000000000000000000000000000000", self.zeros)?
+    }
+}
+
+impl Width for Decimal {
+    fn display_width(self) -> int {
+        if self.zeros > int.max - self.text.len() {
+            int.max
+        } else {
+            self.text.len() + self.zeros
+        }
     }
 }
 
 impl Display for Fixed {
     fn display[S: TextSink] (self, mut sink: S) -> ! S.Error {
         var digits: Array[u8, SCRATCH] = [b'0'; SCRATCH]
-        let (text, zeros) = self.parts(mut digits)
-        sink.write_str(text)?
-        repeat(mut sink, "00000000000000000000000000000000", zeros)?
+        self.prepare(mut digits).display(mut sink)?
     }
 }
 
 impl Width for Fixed {
     fn display_width(self) -> int {
         var digits: Array[u8, SCRATCH] = [b'0'; SCRATCH]
-        let (text, zeros) = self.parts(mut digits)
-        if zeros > int.max - text.len() {
-            int.max
-        } else {
-            text.len() + zeros
-        }
+        self.prepare(mut digits).display_width()
     }
 }

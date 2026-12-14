@@ -18,14 +18,13 @@ fn main() -> ! CliError {
         fail .Usage
     }
     var book = Ledger.new()
-    for i in 0..argv.len() {
-        let input = argv.get(i)? ?? fail .Usage
+    for input in argv {
         book.post(Entry.parse(input)?)?
-    }
+    }?
     var out = Writer.with_capacity(stdout(), 4096)
     for entry in book.entries() {
-        print_to(mut out, f"{entry.label()}: {entry.cents()} cents")?
+        print_to(mut out, entry.label(), ": ", entry.cents(), " cents", sep: "")?
     }
-    print_to(mut out, f"balance: {book.balance()} cents")?
+    print_to(mut out, "balance: ", book.balance(), " cents", sep: "")?
     out.flush()?
 }

@@ -5,11 +5,14 @@ struct Request {
 
 struct Node {
     edges: Array[Id[Node]?, 2],
-    seen: bool,
 }
 
 @derive(Debug)
-enum RequestError { ArenaFull, PoolFull, MissingNode }
+enum RequestError {
+    ArenaFull,
+    PoolFull,
+    MissingNode
+}
 
 fn request_work() -> int ! RequestError {
     var arena = Arena.new(1024)
@@ -25,7 +28,7 @@ fn request_work() -> int ! RequestError {
 }
 
 fn node(mut graph: Pool[Node]) -> Id[Node] ! RequestError {
-    graph.try_insert(Node { edges: [None, None], seen: false }) catch _ => fail .PoolFull
+    graph.try_insert(Node { edges: [None, None] }) catch _ => fail .PoolFull
 }
 
 fn link(mut graph: Pool[Node], parent: Id[Node], first: Id[Node], second: Id[Node]) -> ! RequestError {
@@ -36,27 +39,19 @@ fn link(mut graph: Pool[Node], parent: Id[Node], first: Id[Node], second: Id[Nod
     }
 }
 
-fn enqueue(mut graph: Pool[Node], mut queue: List[Id[Node]], id: Id[Node]) {
-    if let mut n = graph.entry(id) {
-        if not n.seen {
-            n.seen = true
-            queue.push(id)
-        }
-    }
-}
-
-fn breadth_first(mut graph: Pool[Node], start: Id[Node]) -> List[Id[Node]] ! RequestError {
-    var queue = List[Id[Node]].new()
-    enqueue(mut graph, mut queue, start)
+fn breadth_first(graph: Pool[Node], start: Id[Node]) -> List[Id[Node]] ! RequestError {
+    var seen = Set.of(start)
+    var queue = List.of(start)
     var head = 0
     while head < queue.len() {
         let id = queue[head]
         head += 1
         let n = graph.get(id) ?? fail .MissingNode
-        let edges = n.edges
-        for edge in edges {
+        for edge in n.edges {
             let next = edge ?? continue
-            enqueue(mut graph, mut queue, next)
+            if seen.insert(next) {
+                queue.push(next)
+            }
         }
     }
     queue
@@ -72,17 +67,23 @@ fn main() -> ! RequestError {
     link(mut graph, a, b, c)?
     link(mut graph, b, a, d)?
     link(mut graph, c, d, b)?
-    let order = breadth_first(mut graph, a)?
+    let order = breadth_first(graph, a)?
     assert(order.len() == 4)
     assert(order[0] == a and order[1] == b and order[2] == c and order[3] == d)
-
+    let again = breadth_first(graph, c)?
+    assert(again.len() == 4)
+    assert(again[0] == c and again[1] == d and again[2] == b and again[3] == a)
     match graph.remove(d) {
         Some(_) => {},
-        None => { fail .MissingNode },
+        None => {
+            fail .MissingNode
+        },
     }
     let _ = node(mut graph)?
     match graph.get(d) {
         None => {},
-        Some(_) => { assert(false) },
+        Some(_) => {
+            assert(false)
+        },
     }
 }

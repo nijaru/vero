@@ -2,6 +2,7 @@
 pub enum LedgerError {
     MissingAmount,
     EmptyLabel,
+    MultilineLabel,
     @from Amount(ParseIntError),
     ZeroAmount,
     BalanceOverflow,
@@ -18,6 +19,9 @@ impl Entry {
         let label = name.trim()
         if label.is_empty() {
             fail .EmptyLabel
+        }
+        if label.contains("\n") or label.contains("\r") {
+            fail .MultilineLabel
         }
         let cents = i64.parse(amount.trim())?
         if cents == 0 {

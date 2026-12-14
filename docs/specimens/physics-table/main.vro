@@ -24,7 +24,7 @@ fn gain(factor: f32) -> opaque VelocityTransform + Copy + Transfer {
     Gain { factor }
 }
 
-portable fn energy[const Steps: int](velocity: f32) -> f32 {
+portable fn energy[const Steps: int] (velocity: f32) -> f32 {
     var squared = velocity * velocity
     comptime if Steps == 0 {
         return squared
@@ -45,12 +45,19 @@ fn check_mapping(samples: Span[f32]) {
     assert(samples[0] == 4.0 and samples[1] == 8.0)
 }
 
-fn verify[T: VelocityTransform + Copy + Transfer](
-    target: compute.Target, velocities: Span[f32], transform: T,
+fn verify[T: VelocityTransform + Copy + Transfer] (
+    target: compute.Target,
+    velocities: Span[f32],
+    transform: T,
 ) -> ! compute.Error {
     let input = compute.Tensor.from_span(velocities)?
     let total = compute.map_reduce(
-        target, input, energy[1], add, seed: 0.0, policy: .FixedTree,
+        target,
+        input,
+        energy[1],
+        add,
+        seed: 0.0,
+        policy: .FixedTree,
     )?
     let mapped = compute.map_to_host(target, input, own |v| transform.apply(v))?
     assert(total == 10.0)
@@ -66,15 +73,13 @@ fn main() -> ! compute.Error {
         rows.x[i] += rows.vx[i] * 0.5
     }
     assert(rows.x[0] == 1.0 and rows.x[1] == 3.0)
-
     let rows = particles.span()
     let velocities = rows.vx
     let twice = gain(2.0)
-    verify(.Cpu, velocities, twice) catch e => fail e
+    verify(.Cpu, velocities, twice)?
     for target in compute.accelerators() {
         verify(target, velocities, twice)?
     }
-
     let v = rows.x[0]
     particles.push(Particle { x: 0.0, vx: 0.0 })
     assert(v == 1.0)

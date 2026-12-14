@@ -1,5 +1,3 @@
-import std.text.Text
-
 enum Job {
     Run { name: Text },
     Stop,
@@ -10,6 +8,7 @@ fn main() {
         Job.Run { name: Text.from("build") },
         .Run { name: Text.from("test") },
         .Stop,
+        .Run { name: Text.from("deploy") },
     )
     for job in take jobs {
         match take job {

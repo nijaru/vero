@@ -148,6 +148,8 @@ fn ledger_package_checks_tests_builds_and_runs_as_documented() {
     );
     for (input, error) in [
         ("lunch:4.75", "Posting(Amount(InvalidDigit))\n"),
+        ("lunch\nbalance:1", "Posting(MultilineLabel)\n"),
+        ("lunch\rbalance:1", "Posting(MultilineLabel)\n"),
         ("credit:9223372036854775807", "Posting(BalanceOverflow)\n"),
     ] {
         let out = vero(root, &["run", "--", "deposit:1250", input]);

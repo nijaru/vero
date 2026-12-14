@@ -36,8 +36,9 @@ prints no entries and exits with status 1.
   expose the three types the CLI needs. Target `src` in `vero inspect --api`
   to see that facade rather than the entry module.
 - [model](src/model/lib.vro) splits the input, trims the label and amount,
-  and rejects empty labels and zero amounts. `@from` keeps the integer
-  parser's error inside `LedgerError`. Each `Entry` owns its label.
+  and rejects empty labels, embedded CR or LF, and zero amounts.
+  `@from` keeps the integer parser's error inside `LedgerError`. Each
+  `Entry` owns its label.
 - [store](src/store/lib.vro) checks for balance overflow before appending
   the entry to a `List`. `entries()` returns a `Span[Entry] from self`:
   the caller can read the list without copying it but cannot post another

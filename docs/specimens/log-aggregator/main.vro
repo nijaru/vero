@@ -1,10 +1,15 @@
 import .tally.{LogError, Tally, checked_total, scan}
 
 @derive(Debug)
-enum RunError { Spawn, @from Log(LogError) }
+enum RunError {
+    Spawn,
+    @from Log(LogError)
+}
 
 fn check_limit(count: int) -> ! LogError {
-    if count > 2 { fail .InvalidCount }
+    if count > 2 {
+        fail .InvalidCount
+    }
 }
 
 fn write_then_check(mut counts: Tally, level: u8) -> ! LogError {
@@ -21,7 +26,6 @@ fn check_projection_cleanup() {
         assert(false)
         return
     }
-
     counts.insert(b'I', 2)
     assert(counts.release_count() == 1)
     let Some(original) = counts.get(b'E') else {
@@ -29,12 +33,10 @@ fn check_projection_cleanup() {
         return
     }
     assert(original == -1)
-
     let Err(.InvalidCount) = write_then_check(mut counts, b'I') else {
         assert(false)
         return
     }
-
     counts.insert(b'D', 1)
     assert(counts.release_count() == 2)
     let Some(written) = counts.get(b'I') else {
@@ -51,7 +53,6 @@ fn main() -> ! RunError {
         let south_task = jobs.spawn(|| scan("south.log")) catch _ => fail .Spawn
         let north = north_task.join()?
         let south = south_task.join()?
-
         let info = checked_total(north.0, south.0)?
         let errors = checked_total(north.1, south.1)?
         print("I", info)

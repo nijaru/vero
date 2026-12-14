@@ -2,7 +2,9 @@ import std.gpu
 import std.compute.{DeviceSpan, DeviceMutSpan}
 
 pub const width: int = 5
+
 pub const height: int = 3
+
 pub const side: int = 2
 
 pub kernel[gpu] fn square(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[f32]) {
@@ -13,7 +15,7 @@ pub kernel[gpu] fn square(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[f32]) {
 
 pub kernel[gpu] fn transpose(grid: gpu.Grid[2, 2], src: DeviceSpan[f32], mut dst: DeviceMutSpan[f32])
     requires grid.groups().0 * side >= width and grid.groups().1 * side >= height and
-        src.len() >= width * height and dst.len() >= width * height
+    src.len() >= width * height and dst.len() >= width * height
 {
     let block = grid.block()
     let (bx, by) = block.index()
@@ -36,7 +38,6 @@ pub kernel[gpu] fn transpose(grid: gpu.Grid[2, 2], src: DeviceSpan[f32], mut dst
     # Every lane finishes reading the tile before the global-store phase.
     let value = tile[lx][ly]
     block.sync()
-
     let row = bx * side + ly
     let col = by * side + lx
     let index = row * height + col

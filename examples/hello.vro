@@ -7,7 +7,6 @@ fn heading(bytes: Span[u8]) -> Str? ! Utf8Error from bytes {
 }
 
 fn main() {
-    let bytes = List[u8].of(86, 101, 114, 111)
-    let title = heading(bytes) catch _ => None
+    let title = heading(b"Vero") catch _ => None
     print(title ?? "Untitled")
 }
