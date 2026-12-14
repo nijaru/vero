@@ -136,8 +136,16 @@ unsafe extern "C" fn __vero_fs_read(p: *const u8, n: usize, max: i64, text: bool
         let path = path(unsafe { bytes(p, n) })?;
         let max = u64::try_from(max).map_err(|_| Error::Argument)?;
         let file = retry(|| fs::File::open(path)).map_err(|e| os_error(&e).unwrap_or(Error::Open))?;
-        // Probe at most one byte past the bound, including for pipes.
+        // A regular file's length is only a capacity hint: it can change,
+        // and virtual files can report zero. Cap speculation at the default
+        // read limit even when the caller allows a much larger input.
         let mut data = Vec::new();
+        if let Ok(meta) = file.metadata()
+            && meta.is_file() && meta.len() <= max.min(64 << 20)
+        {
+            let _ = data.try_reserve_exact(meta.len() as usize);
+        }
+        // Probe at most one byte past the bound, including for pipes.
         file.take(max + 1).read_to_end(&mut data).map_err(|e| os_error(&e).unwrap_or(Error::Read))?;
         if data.len() as u64 > max { return Err(Error::TooLarge); }
         // Lowering selects the output slot layout with the same text flag.
