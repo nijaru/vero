@@ -333,6 +333,10 @@ impl Body<'_, '_> {
                             &binding,
                             Some(Binding::Standard(path))
                                 if self.checker.resolve_standard(path).is_none()
+                        ) && matches!(
+                            self.lookup(base)?,
+                            Some(Binding::Standard(base_path))
+                                if self.checker.resolve_standard(&base_path).is_none()
                         ) {
                             return Err(invalid(callee.span, "unresolved callable"));
                         } else {

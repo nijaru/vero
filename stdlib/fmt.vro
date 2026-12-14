@@ -1,0 +1,484 @@
+# Minimum widths count UTF-8 bytes. Measuring a field never calls Display.
+pub trait Width {
+    fn display_width(self) -> int
+}
+
+@derive(Copy)
+pub view struct Aligned[T: Copy] {
+    value: T,
+    width: int,
+    fill: u8,
+    right: bool,
+}
+
+pub fn align_right[T: Copy + Width + Display] (item: T, width: int) -> Aligned[T] from value item {
+    align_right_with(item, width, b' ')
+}
+
+pub fn align_left[T: Copy + Width + Display] (item: T, width: int) -> Aligned[T] from value item {
+    align_left_with(item, width, b' ')
+}
+
+pub fn align_right_with[T: Copy + Width + Display] (item: T, width: int, fill: u8) -> Aligned[T] from value item {
+    assert(width >= 0 and fill < 128)
+    Aligned { value: item, width: width, fill: fill, right: true }
+}
+
+pub fn align_left_with[T: Copy + Width + Display] (item: T, width: int, fill: u8) -> Aligned[T] from value item {
+    assert(width >= 0 and fill < 128)
+    Aligned { value: item, width: width, fill: fill, right: false }
+}
+
+fn repeat[S: TextSink] (mut sink: S, block: Str, count: int) -> ! S.Error {
+    var left = count
+    while left >= block.len() {
+        sink.write_str(block)?
+        left -= block.len()
+    }
+    if left > 0 {
+        sink.write_str(block.slice(0..left))?
+    }
+}
+
+fn pad[S: TextSink] (mut sink: S, fill: u8, count: int) -> ! S.Error {
+    if count <= 0 {
+        return
+    }
+    if fill == b' ' {
+        repeat(mut sink, "                                ", count)?
+    } else {
+        let bytes: Array[u8, 32] = [fill; 32]
+        let Ok(block) = Str.try_from_bytes(bytes) else {
+            assert(false);
+            return
+        }
+        repeat(mut sink, block, count)?
+    }
+}
+
+impl[T: Copy + Width + Display] Display for Aligned[T] {
+    fn display[S: TextSink] (self, mut sink: S) -> ! S.Error {
+        let padding = self.width - self.value.display_width()
+        if self.right {
+            pad(mut sink, self.fill, padding)?
+        }
+        self.value.display(mut sink)?
+        if not self.right {
+            pad(mut sink, self.fill, padding)?
+        }
+    }
+}
+
+impl[T: Copy + Width] Width for Aligned[T] {
+    fn display_width(self) -> int {
+        let n = self.value.display_width()
+        if n > self.width {
+            n
+        } else {
+            self.width
+        }
+    }
+}
+
+impl Width for Str {
+    fn display_width(self) -> int {
+        self.len()
+    }
+}
+
+pub trait Integer {
+    fn sign_magnitude(self) -> (bool, u64)
+}
+
+fn signed(n: i64) -> (bool, u64) {
+    if n < 0 {
+        (true, u64.from(-(n + 1)) + 1)
+    } else {
+        (false, u64.from(n))
+    }
+}
+
+impl Integer for int {
+    fn sign_magnitude(self) -> (bool, u64) {
+        signed(i64.from(self))
+    }
+}
+
+impl Integer for i8 {
+    fn sign_magnitude(self) -> (bool, u64) {
+        signed(i64.from(self))
+    }
+}
+
+impl Integer for i16 {
+    fn sign_magnitude(self) -> (bool, u64) {
+        signed(i64.from(self))
+    }
+}
+
+impl Integer for i32 {
+    fn sign_magnitude(self) -> (bool, u64) {
+        signed(i64.from(self))
+    }
+}
+
+impl Integer for i64 {
+    fn sign_magnitude(self) -> (bool, u64) {
+        signed(self)
+    }
+}
+
+impl Integer for uint {
+    fn sign_magnitude(self) -> (bool, u64) {
+        (false, u64.from(self))
+    }
+}
+
+impl Integer for u8 {
+    fn sign_magnitude(self) -> (bool, u64) {
+        (false, u64.from(self))
+    }
+}
+
+impl Integer for u16 {
+    fn sign_magnitude(self) -> (bool, u64) {
+        (false, u64.from(self))
+    }
+}
+
+impl Integer for u32 {
+    fn sign_magnitude(self) -> (bool, u64) {
+        (false, u64.from(self))
+    }
+}
+
+impl Integer for u64 {
+    fn sign_magnitude(self) -> (bool, u64) {
+        (false, self)
+    }
+}
+
+impl Width for int {
+    fn display_width(self) -> int {
+        radix(self, 10).display_width()
+    }
+}
+
+impl Width for i8 {
+    fn display_width(self) -> int {
+        radix(self, 10).display_width()
+    }
+}
+
+impl Width for i16 {
+    fn display_width(self) -> int {
+        radix(self, 10).display_width()
+    }
+}
+
+impl Width for i32 {
+    fn display_width(self) -> int {
+        radix(self, 10).display_width()
+    }
+}
+
+impl Width for i64 {
+    fn display_width(self) -> int {
+        radix(self, 10).display_width()
+    }
+}
+
+impl Width for uint {
+    fn display_width(self) -> int {
+        radix(self, 10).display_width()
+    }
+}
+
+impl Width for u8 {
+    fn display_width(self) -> int {
+        radix(self, 10).display_width()
+    }
+}
+
+impl Width for u16 {
+    fn display_width(self) -> int {
+        radix(self, 10).display_width()
+    }
+}
+
+impl Width for u32 {
+    fn display_width(self) -> int {
+        radix(self, 10).display_width()
+    }
+}
+
+impl Width for u64 {
+    fn display_width(self) -> int {
+        radix(self, 10).display_width()
+    }
+}
+
+@derive(Copy)
+pub struct Radix {
+    negative: bool,
+    magnitude: u64,
+    base: u64,
+}
+
+pub fn radix[T: Integer] (value: T, base: int) -> Radix {
+    assert(base >= 2 and base <= 36)
+    let (negative, magnitude) = value.sign_magnitude()
+    Radix { negative: negative, magnitude: magnitude, base: u64.from(base) }
+}
+
+pub fn hex[T: Integer] (value: T) -> Radix {
+    radix(value, 16)
+}
+
+pub fn oct[T: Integer] (value: T) -> Radix {
+    radix(value, 8)
+}
+
+pub fn bin[T: Integer] (value: T) -> Radix {
+    radix(value, 2)
+}
+
+impl Width for Radix {
+    fn display_width(self) -> int {
+        var n = self.magnitude
+        var width = if self.negative {
+            2
+        } else {
+            1
+        }
+        while n >= self.base {
+            n /= self.base
+            width += 1
+        }
+        width
+    }
+}
+
+impl Display for Radix {
+    fn display[S: TextSink] (self, mut sink: S) -> ! S.Error {
+        let alphabet = b"0123456789abcdefghijklmnopqrstuvwxyz"
+        var digits: Array[u8, 65] = [0; 65]
+        var start = digits.len()
+        var n = self.magnitude
+        loop {
+            start -= 1
+            digits[start] = alphabet[int.from(n % self.base)]
+            n /= self.base
+            if n == 0 {
+                break
+            }
+        }
+        if self.negative {
+            start -= 1
+            digits[start] = b'-'
+        }
+        let Ok(text) = Str.try_from_bytes(digits.span().slice(start..)) else {
+            assert(false);
+            return
+        }
+        sink.write_str(text)?
+    }
+}
+
+pub trait Float {
+    fn as_f64(self) -> f64
+}
+
+impl Float for f32 {
+    fn as_f64(self) -> f64 {
+        f64.round_from(self)
+    }
+}
+
+impl Float for f64 {
+    fn as_f64(self) -> f64 {
+        self
+    }
+}
+
+@derive(Copy)
+pub struct Fixed {
+    value: f64,
+    decimals: int,
+}
+
+pub fn fixed[T: Float] (value: T, decimals: int) -> Fixed {
+    assert(decimals >= 0)
+    Fixed { value: value.as_f64(), decimals: decimals }
+}
+
+# Convert a finite binary64 to an exact integer times 10^-scale. Negative
+# binary exponents contribute factors of five instead of divisions. The
+# largest coefficient fits in 86 base-billion limbs (2^53 * 5^1074).
+fn coefficient(bits: u64, mut digits: MutSpan[u8]) -> (int, int) {
+    let hidden = 1u64 << 52
+    var mantissa = bits % hidden
+    var exponent = int.from((bits / hidden) % 2048) - 1075
+    if exponent == -1075 {
+        exponent += 1
+    } else {
+        mantissa += hidden
+    }
+    if mantissa == 0 {
+        return (digits.len() - 1, 0)
+    }
+    while exponent < 0 and mantissa % 2 == 0 {
+        mantissa /= 2
+        exponent += 1
+    }
+    let scale = if exponent < 0 {
+        -exponent
+    } else {
+        0
+    }
+    let factor = if exponent < 0 {
+        5u64
+    } else {
+        2u64
+    }
+    var powers = if exponent < 0 {
+        scale
+    } else {
+        exponent
+    }
+    let base = 1000000000u64
+    var limbs: Array[u64, 86] = [0; 86]
+    var used = 0
+    while mantissa != 0 {
+        limbs[used] = mantissa % base
+        mantissa /= base
+        used += 1
+    }
+    while powers > 0 {
+        # Batch factors without overflowing a limb product plus carry.
+        var multiplier = 1u64
+        while powers > 0 and multiplier <= base / factor {
+            multiplier *= factor
+            powers -= 1
+        }
+        var carry = 0u64
+        for i in 0..used {
+            let product = limbs[i] * multiplier + carry
+            limbs[i] = product % base
+            carry = product / base
+        }
+        if carry > 0 {
+            limbs[used] = carry
+            used += 1
+        }
+    }
+    var start = digits.len()
+    for i in 0..used {
+        var limb = limbs[i]
+        for _ in 0..9 {
+            start -= 1
+            digits[start] = b'0' + u8.from(limb % 10)
+            limb /= 10
+            if i == used - 1 and limb == 0 {
+                break
+            }
+        }
+    }
+    let units = digits.len() - scale - 1
+    (if start > units {
+        units
+    } else {
+        start
+    }, scale)
+}
+
+fn round_up(digits: Span[u8], end: int) -> bool {
+    if end == digits.len() {
+        return false
+    }
+    if digits[end] != b'5' {
+        return digits[end] > b'5'
+    }
+    for i in end + 1..digits.len() {
+        if digits[i] != b'0' {
+            return true
+        }
+    }
+    digits[end - 1] % 2 == 1
+}
+
+# At most 1074 fractional digits, a units digit, carry, point and sign.
+const SCRATCH: int = 1078
+
+impl Fixed {
+    fn parts(self, mut digits: MutSpan[u8]) -> (Str, int) from digits {
+        let bits = self.value.to_bits()
+        let negative = bits >> 63 != 0
+        if (bits >> 52) % 2048 == 2047 {
+            if self.value != self.value {
+                return ("NaN", 0)
+            }
+            if negative {
+                return ("-inf", 0)
+            }
+            return ("inf", 0)
+        }
+        let (first, scale) = coefficient(bits, mut digits)
+        var start = first
+        let point = digits.len() - scale
+        let kept = if self.decimals < scale {
+            self.decimals
+        } else {
+            scale
+        }
+        let end = point + kept
+        if round_up(digits, end) {
+            var i = end - 1
+            while digits[i] == b'9' {
+                digits[i] = b'0'
+                i -= 1
+            }
+            digits[i] += 1
+            if i < start {
+                start = i
+            }
+        }
+        if self.decimals > 0 {
+            for i in start..point {
+                digits[i - 1] = digits[i]
+            }
+            digits[point - 1] = b'.'
+            start -= 1
+        }
+        if negative {
+            start -= 1
+            digits[start] = b'-'
+        }
+        let Ok(text) = Str.try_from_bytes(digits.as_span().slice(start..end)) else {
+            assert(false);
+            return ("", 0)
+        }
+        (text, self.decimals - kept)
+    }
+}
+
+impl Display for Fixed {
+    fn display[S: TextSink] (self, mut sink: S) -> ! S.Error {
+        var digits: Array[u8, SCRATCH] = [b'0'; SCRATCH]
+        let (text, zeros) = self.parts(mut digits)
+        sink.write_str(text)?
+        repeat(mut sink, "00000000000000000000000000000000", zeros)?
+    }
+}
+
+impl Width for Fixed {
+    fn display_width(self) -> int {
+        var digits: Array[u8, SCRATCH] = [b'0'; SCRATCH]
+        let (text, zeros) = self.parts(mut digits)
+        if zeros > int.max - text.len() {
+            int.max
+        } else {
+            text.len() + zeros
+        }
+    }
+}

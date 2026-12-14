@@ -1,0 +1,238 @@
+use std::fs;
+use std::process::Command;
+use vero::util::TempDir;
+
+fn project(library: &str, main: &str) -> TempDir {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'packs'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src/log")).unwrap();
+    fs::write(root.join("src/log/lib.vro"), library).unwrap();
+    fs::write(root.join("src/main.vro"), main).unwrap();
+    dir
+}
+
+fn run(dir: &TempDir) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(dir.path())
+        .arg("run")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn reject(source: &str, message: &str) {
+    let dir = project("", source);
+    let out = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(dir.path())
+        .args(["check", "--message-format", "json"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{source}");
+    let diag: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert!(
+        diag["message"].as_str().unwrap().contains(message),
+        "{source}: {diag}"
+    );
+    assert_eq!(diag["class"], "invalid_source", "{diag}");
+}
+
+#[test]
+fn separate_module_visits_and_forwards_in_place() {
+    let library = r#"import std.io.Write
+fn line[W: Write, ...U: Display](mut out: W, items: ...U, separator: Str) -> void ! W.Error {
+    print_to(mut out, ...items, sep: separator, end: "!")?
+}
+pub fn log[W: Write, ...T: Display](mut out: W, values: ...T, sep: Str) -> void ! W.Error {
+    line(mut out, "[", ...values, "]", separator: sep)?
+    comptime for v in values {
+        let item = f"{v}"
+        print_to(mut out, item, end: ";")?
+    }
+    print(...values, sep: sep)
+}
+"#;
+    let main = r#"import .log.log
+import std.io.Write
+import std.text.TextBuilder
+enum Error { Full }
+struct Buffer { text: TextBuilder }
+impl Write for Buffer {
+    type Error = Error
+    fn write_all(mut self, bytes: Span[u8]) -> void ! Error {
+        let Ok(text) = Str.try_from_bytes(bytes) else { fail .Full }
+        self.text.push_str(text)
+    }
+}
+fn main() {
+    var out = Buffer { text: TextBuilder.new() }
+    log(mut out, sep: "/") catch _ => { assert(false) }
+    log(mut out, 7, sep: " ") catch _ => { assert(false) }
+    log(mut out, "hi", true, 42, sep: ",") catch _ => { assert(false) }
+    assert(out.text.str() == "[/]![ 7 ]!7;[,hi,true,42,]!hi;true;42;")
+}
+"#;
+    let dir = project(library, main);
+    assert_eq!(run(&dir), "\n7\nhi,true,42\n");
+    let api = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(dir.path())
+        .args(["inspect", "src/log", "--api"])
+        .output()
+        .unwrap();
+    assert!(api.status.success(), "{api:?}");
+    let text = String::from_utf8(api.stdout).unwrap();
+    assert!(
+        text.contains("...T: Display") && text.contains("values: ...T"),
+        "{text}"
+    );
+    fs::write(
+        dir.path().join("src/log/lib.vro"),
+        library.replace("print(...values", "print(0, ...values"),
+    )
+    .unwrap();
+    assert_eq!(run(&dir), "0\n0 7\n0,hi,true,42\n");
+}
+
+#[test]
+fn user_trait_dispatch_and_named_tail_use_written_acquisition_order() {
+    let source = r#"trait Weight { fn weight(self) -> int }
+struct A { n: int }
+struct B { n: int }
+impl Weight for A { fn weight(self) -> int { self.n } }
+impl Weight for B { fn weight(self) -> int { self.n * 10 } }
+fn arg(i: int) -> int { print(i); i }
+fn sum[P: Display, ...T: Weight](prefix: P, values: ...T, first: int, second: int) {
+    var total = 0
+    comptime for v in values { total += v.weight() }
+    print(prefix, total, first, second)
+}
+fn main() {
+    sum[int](arg(1), A { n: arg(2) }, B { n: arg(3) }, second: arg(4), first: arg(5))
+}
+"#;
+    assert_eq!(run(&project("", source)), "1\n2\n3\n4\n5\n1 32 5 4\n");
+}
+
+#[test]
+fn nested_visits_have_independent_types_and_borrow_affine_inputs() {
+    let source = r#"fn copies[...T: Copy + Display](xs: ...T) {
+    comptime for x in xs {
+        let item = x
+        defer print(item, end: "!")
+    }
+}
+fn pairs[...T: Display](values: ...T, end: Str = ";") {
+    comptime for left in values {
+        comptime for right in values {
+            print(left, right, sep: ":", end: end)
+        }
+    }
+}
+fn main() {
+    let owner = Text.from("msg")
+    pairs(1, owner)
+    assert(owner.str() == "msg")
+    copies(17, "copy", false)
+}
+"#;
+    assert_eq!(
+        run(&project("", source)),
+        "1:1;1:msg;msg:1;msg:msg;17!copy!false!"
+    );
+}
+
+#[test]
+fn preparation_and_visits_have_ordinary_exit_cleanup() {
+    let source = r#"struct Token { id: int }
+impl Drop for Token { fn drop(mut self) { print("drop", self.id) } }
+fn token(n: int) -> Token { print("make", n); Token { id: n } }
+fn stop() -> int ! int { print("stop"); fail 9 }
+fn emit[...T: Display](take t: Token, xs: ...T, tail: int) { print(t.id, ...xs, tail) }
+fn number(n: int) -> int { print(n); n }
+fn prepare() -> void ! int {
+    defer print("outer")
+    emit(token(1), number(2), token(3).id, stop()?, tail: number(4))
+}
+fn visit[...T: Display](mode: int, xs: ...T) -> void ! int {
+    defer print("done")
+    var n = 0
+    comptime for v in xs {
+        defer print("after", v)
+        n += 1
+        if n == 1 { continue }
+        if mode == 1 { break }
+        if mode == 2 { return }
+        if mode == 3 { let _ = stop()? }
+        print(v)
+    }
+    print("end")
+}
+fn main() {
+    let Err(9) = prepare() else { assert(false); return }
+    for i in 0..4 { visit(i, 1, "two", true) catch _ => { assert(i == 3) } }
+}
+"#;
+    assert_eq!(
+        run(&project("", source)),
+        concat!(
+            "make 1\n2\nmake 3\nstop\ndrop 3\ndrop 1\nouter\n",
+            "after 1\ntwo\nafter two\ntrue\nafter true\nend\ndone\n",
+            "after 1\nafter two\nend\ndone\n",
+            "after 1\nafter two\ndone\n",
+            "after 1\nstop\nafter two\ndone\n"
+        )
+    );
+}
+
+#[test]
+fn checks_bounds_even_for_zero_visits_and_never_treats_a_pack_as_a_value() {
+    for (source, message) in [
+        ("fn f[...T: Display](mut xs: ...T) {}", "read-only"),
+        ("fn f[...T: Display](take xs: ...T) {}", "read-only"),
+        ("fn f[...T: Display, U](xs: ...T, u: U) {}", "trailing"),
+        ("fn f[...T](xs: ...T) {}", "element bound"),
+        (
+            "fn f[...T: Display](xs: ...T, mut dst: Text) {}\nfn g(mut s: Text) { f(s, dst: mut s) }",
+            "conflicts with a live loan",
+        ),
+        (
+            "fn same[T](x: T, y: T) {}\nfn f[...T: Display](xs: ...T) { comptime for x in xs { comptime for y in xs { same(x, y) } } }",
+            "expected",
+        ),
+        (
+            "fn f[...T: Display](xs: ...T) { comptime for x in xs { drop(take x) } }",
+            "cannot move",
+        ),
+        (
+            "fn f[...T: Copy](xs: ...T) { comptime for x in xs { print(x) } }",
+            "requires Display",
+        ),
+        (
+            "fn f[...T: Display](xs: ...T) { print(xs) }",
+            "only be spread",
+        ),
+        (
+            "fn f[...T: Display](xs: ...T, n: int) {}\nfn g() { f(1, 2) }",
+            "named-only",
+        ),
+        (
+            "struct S {}\nfn f[...T: Display](xs: ...T) {}\nfn g() { f(1, S {}) }",
+            "does not implement Display",
+        ),
+        (
+            "fn f[...T: Display](xs: ...T) {}\nfn g[...U: Copy](xs: ...U) { f(...xs) }",
+            "does not implement Display",
+        ),
+        (
+            "fn f[...T: Display](xs: ...T) {}\nfn g() { f(...1) }",
+            "expected a pack",
+        ),
+    ] {
+        reject(&format!("{source}\nfn main() {{}}\n"), message);
+    }
+}
