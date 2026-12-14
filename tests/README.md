@@ -5,6 +5,49 @@ The Rust frontend uses Rust's test harness. Language programs belong in readable
 accept/reject tables and generated boundary cases can remain beside their assertions.
 The [specimens](../docs/specimens/README.md) describe whole programs. Tests verify specific behavior.
 
+## Verify a checkout
+
+Run these from the repository root:
+
+```sh
+python3 scripts/verify.py --quick                 # No LLVM or native Vero tests
+python3 scripts/verify.py                         # Host, including macOS arm64
+python3 scripts/verify.py --linux --arch amd64    # Linux x86-64 (default)
+python3 scripts/verify.py --linux --suite net_io  # Just the Linux socket tests
+```
+
+`--quick` runs Rust formatting and Clippy, both documentation checks, the
+`frontend` suite and `vero fmt --check` on examples, the standard library
+and specimens. A full run replaces the frontend-only test command with
+`cargo test --locked`. Use `--suite NAME` on either host or Linux to run
+just `tests/NAME.rs`.
+
+**Host.** Use stable Rust with rustfmt and Clippy and the [native build tools](../README.md).
+Set `LLVM_BIN_DIR` to the directory containing all six LLVM 23 tools or put
+them on `PATH`. The script also checks `/opt/homebrew/opt/{llvm@23,llvm}/bin`,
+`/usr/lib/llvm/23/bin` and `/usr/lib/llvm-23/bin`.
+
+On macOS, run `brew install llvm@23`. To avoid installing LLVM when its
+Homebrew dependencies are already installed, cache the bottle with
+`brew fetch llvm@23`, then run `python3 scripts/verify.py --extract-homebrew-llvm`.
+The script removes the temporary extraction after the run. Full macOS arm64
+tests require Metal. CI uses `--cpu-only` on Macs without a Metal device,
+omitting `gpu_gate4` and `gpu_compute` there.
+
+**Linux container.** Only Python 3 and a running Docker or Podman are needed
+on the host. The script builds [the test image](linux/Dockerfile) using cached
+layers, mounts the checkout read-only and keeps Cargo output in the disposable
+container. It retains `vero-linux-test:amd64` for reuse. On Apple Silicon,
+use an engine with x86-64 emulation or select `--arch arm64` for a native
+Linux arm64 run; the latter does not verify x86-64. The image selects Mesa
+Lavapipe and enables `VERO_TEST_VULKAN` and `VERO_TEST_VULKAN_F64`. These
+exercise software Vulkan, not a hardware GPU.
+
+**Editors.** Full runs check the [grammar and queries](../editors/README.md)
+when Node and Tree-sitter CLI 0.27.2 are available and build the Zed adapter
+when the Rust `wasm32-wasip2` target is installed. CI uses
+`python3 scripts/verify.py --editors` to require both checks.
+
 ## Suites
 
 Each top-level Rust file is a Cargo test target. The main suites are:

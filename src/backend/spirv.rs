@@ -2601,18 +2601,21 @@ mod tests {
         let dir = TempDir::new(&std::env::temp_dir()).unwrap();
         let path = dir.path().join(format!("{name}.spv"));
         fs::write(&path, bytes(words.to_vec())).unwrap();
-        match Command::new("spirv-val")
-            .args(["--target-env", "vulkan1.1"])
-            .arg(&path)
-            .output()
-        {
-            Ok(out) => assert!(
+        if let Some(spirv_val) = std::env::var_os("PATH").and_then(|paths| {
+            std::env::split_paths(&paths)
+                .map(|dir| dir.join("spirv-val"))
+                .find(|candidate| candidate.is_file())
+        }) {
+            let out = Command::new(spirv_val)
+                .args(["--target-env", "vulkan1.1"])
+                .arg(&path)
+                .output()
+                .expect("spirv-val");
+            assert!(
                 out.status.success(),
                 "{name}: {}",
                 String::from_utf8_lossy(&out.stderr)
-            ),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => panic!("spirv-val: {e}"),
+            );
         }
         instructions
     }

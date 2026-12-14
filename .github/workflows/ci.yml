@@ -1,0 +1,56 @@
+name: Verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux x86-64 / LLVM 23 + Lavapipe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check formatting, Clippy, docs and all tests
+        run: python3 scripts/verify.py --linux --arch amd64
+
+  macos:
+    name: macOS arm64 / LLVM 23
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install host tools
+        run: |
+          test "$(uname -m)" = arm64
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          brew install llvm@23
+          echo "LLVM_BIN_DIR=$(brew --prefix llvm@23)/bin" >> "$GITHUB_ENV"
+      - name: Verify host (Metal requires an exposed device)
+        run: |
+          metal=$(swift -e 'import Metal; print(MTLCreateSystemDefaultDevice() != nil)')
+          if [[ "$metal" == true ]]; then
+            python3 scripts/verify.py
+          else
+            echo '::notice::No Metal device; gpu_compute and gpu_gate4 run on Linux with Lavapipe.'
+            python3 scripts/verify.py --cpu-only
+          fi
+
+  editors:
+    name: Tree-sitter grammar and Zed Wasm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Install editor tools
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-wasip2
+          npm install --global tree-sitter-cli@0.27.2
+      - run: python3 scripts/verify.py --editors

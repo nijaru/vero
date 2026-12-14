@@ -13,6 +13,7 @@ unreleased. Keep private plans and session records out of this repository.
 - For accepted behavior, use [compiler-implementation](.agents/skills/compiler-implementation/SKILL.md).
   Lower [one authoritative checked program](docs/spec/09-representation-and-tooling.md#one-authoritative-checked-program).
   Never rescan source for semantics or recheck specialized bodies.
-- Follow the [test guide](tests/README.md) for the affected routes. Run
-  `python3 tests/check_docs.py` after documentation changes. Distinguish
-  specified behavior, tested support and unverified targets.
+- Follow the [test guide](tests/README.md). Run `python3 scripts/verify.py`
+  on macOS arm64 and `python3 scripts/verify.py --linux --arch amd64` for
+  Linux x86-64. Run `python3 tests/check_docs.py` after documentation changes.
+  Distinguish specified behavior, tested support and unverified targets.

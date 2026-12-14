@@ -230,9 +230,13 @@ pub extern "C" fn __vero_pool_release_id(lease: u32) {
     }
 }
 
+// Leave headroom for allocator headers and page rounding so impossible
+// isize::MAX requests refuse cleanly without overflowing libc mmap sizes.
+const MAX_ALLOC_BYTES: usize = (isize::MAX as usize) - 65_536;
+
 #[unsafe(no_mangle)]
 pub extern "C" fn __vero_alloc(size: usize, align: usize) -> *mut u8 {
-    if size == 0 {
+    if size == 0 || size > MAX_ALLOC_BYTES {
         return std::ptr::null_mut();
     }
     Layout::from_size_align(size, align).map_or(std::ptr::null_mut(), |layout| {
@@ -243,7 +247,7 @@ pub extern "C" fn __vero_alloc(size: usize, align: usize) -> *mut u8 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn __vero_alloc_zeroed(size: usize, align: usize) -> *mut u8 {
-    if size == 0 {
+    if size == 0 || size > MAX_ALLOC_BYTES {
         return std::ptr::null_mut();
     }
     Layout::from_size_align(size, align).map_or(std::ptr::null_mut(), |layout| {
