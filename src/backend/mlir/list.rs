@@ -41,7 +41,20 @@ impl<'p> Function<'_, 'p> {
             return self.new_list(&n, elem, ty, span, init);
         }
         let receiver = self.address(&args[0].value)?;
-        let elem = args[0].value.ty.element().unwrap();
+        let owner = &args[0].value.ty;
+        if op == Clear && !matches!(owner, Type::List(_)) {
+            match owner {
+                Type::Table(_, row) => self.clear_table(&receiver, owner, row),
+                Type::Pool(_, item) => self.clear_pool(&receiver, item),
+                Type::Map { .. } => self.clear_map(&receiver, owner),
+                Type::Struct(..) => {
+                    self.clear_map(&receiver, layout::field(self.module.program, owner, 0))
+                }
+                _ => unreachable!("checked collection clear"),
+            }
+            return Some(self.unit());
+        }
+        let elem = owner.element().unwrap();
         let elem_ir = self.ty(elem);
         let list = self.load(&receiver, layout::LIST);
         let (base, len) = self.view_parts(&list);

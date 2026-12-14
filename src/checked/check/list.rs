@@ -1,3 +1,4 @@
+use super::io::{io_function, params, trait_ref};
 use super::*;
 
 impl Checker<'_> {
@@ -114,6 +115,195 @@ impl Checker<'_> {
         }
     }
 
+    pub(super) fn collection_body(
+        &mut self,
+        mut f: CheckedFunction,
+        generics: GenericParams,
+        source: &str,
+    ) {
+        f.inherent_on = Some(f.params[0].ty.clone());
+        f.impl_generic_count = generics.params.len();
+        f.generics = generics;
+        self.check_io_body(&mut f, source);
+        self.push_io_function(f);
+    }
+
+    fn register_sequence_methods(&mut self, owner: &Type) {
+        use ParamIntent::{Mut, Read, Take};
+        let b = self.checked.builtins;
+        let elem = Type::Param(0);
+        let list = matches!(owner, Type::List(_));
+        let bounds = |required: Option<TraitId>| GenericParams {
+            params: vec![GenericParam {
+                name: "T".into(),
+                bounds: if list {
+                    vec![trait_ref(b.storable_trait)]
+                } else {
+                    vec![]
+                },
+                implicit: false,
+                const_ty: None,
+                default: None,
+            }],
+            predicates: required
+                .into_iter()
+                .map(|id| (elem.clone(), vec![trait_ref(id)]))
+                .collect(),
+        };
+        let read = ("self", Read, owner.clone());
+        let write = ("self", Mut, owner.clone());
+        let copy = || bounds(Some(b.copy_trait));
+        for (name, source) in [
+            ("first", "fn body() { self.get(0) }"),
+            ("last", "fn body() { self.get(self.len() - 1) }"),
+        ] {
+            let mut f = io_function(
+                name,
+                params(std::slice::from_ref(&read)),
+                Type::Option(Box::new(elem.clone())),
+                None,
+            );
+            if !list {
+                // As for get, a copied view inherits the element's backing,
+                // not a new loan of the span descriptor.
+                f.from_sources.push(DependencySource::inherited(
+                    0,
+                    vec![LoanProjection::Index(None)],
+                ));
+            }
+            self.collection_body(f, copy(), source);
+        }
+        self.collection_body(
+            io_function(
+                "binary_search",
+                params(&[read.clone(), ("target", Read, elem.clone())]),
+                Type::Int,
+                Some(Type::Int),
+            ),
+            bounds(Some(b.order_trait)),
+            r#"fn body() {
+                var lo = 0
+                var hi = self.len()
+                while lo < hi {
+                    let mid = lo + (hi - lo) / 2
+                    let order = self[mid].cmp(target)
+                    if order == .Equal { return mid }
+                    if order == .Less { lo = mid + 1 } else { hi = mid }
+                }
+                fail lo
+            }"#,
+        );
+        let predicate = search::callback(vec![(Read, elem.clone())], Type::Bool);
+        if list {
+            self.collection_body(
+                io_function(
+                    "insert",
+                    params(&[
+                        write.clone(),
+                        ("index", Read, Type::Int),
+                        ("value", Take, elem.clone()),
+                    ]),
+                    Type::Void,
+                    None,
+                ),
+                bounds(None),
+                r#"fn body() {
+                    var i = self.len()
+                    assert(index >= 0 and index <= i)
+                    self.push(take value)
+                    while i > index {
+                        self.swap(i, i - 1)
+                        i -= 1
+                    }
+                }"#,
+            );
+            self.collection_body(
+                io_function(
+                    "remove",
+                    params(&[write.clone(), ("index", Read, Type::Int)]),
+                    elem.clone(),
+                    None,
+                ),
+                bounds(None),
+                r#"fn body() {
+                    let last = self.len() - 1
+                    assert(index >= 0 and index <= last)
+                    for i in index..last { self.swap(i, i + 1) }
+                    self.swap_remove(last)
+                }"#,
+            );
+            // Move survivors to the prefix. All rejected owners remain in the
+            // initialized suffix, so truncate performs exactly their cleanup.
+            self.collection_body(
+                io_function(
+                    "retain",
+                    params(&[write, ("keep", Read, predicate)]),
+                    Type::Void,
+                    None,
+                ),
+                bounds(None),
+                r#"fn body() {
+                    var kept = 0
+                    for i in 0..self.len() {
+                        if keep(self[i]) {
+                            if kept != i { self.swap(kept, i) }
+                            kept += 1
+                        }
+                    }
+                    self.truncate(kept)
+                }"#,
+            );
+        } else {
+            self.collection_body(
+                io_function(
+                    "position",
+                    params(&[read, ("pred", Read, predicate)]),
+                    Type::Option(Box::new(Type::Int)),
+                    None,
+                ),
+                bounds(None),
+                r#"fn body() {
+                    for i in 0..self.len() { if pred(self[i]) { return Some(i) } }
+                    None
+                }"#,
+            );
+        }
+        if matches!(owner, Type::MutSpan(_)) {
+            for (name, input, selector, source) in [
+                (
+                    "fill",
+                    ("value", Read, elem.clone()),
+                    vec![],
+                    "fn body() { for i in 0..self.len() { self[i] = value } }",
+                ),
+                (
+                    "copy_from",
+                    ("src", Read, Type::Span(Box::new(elem.clone()))),
+                    vec![LoanProjection::Index(None)],
+                    "fn body() { assert(self.len() == src.len()); for i in 0..self.len() { self[i] = src[i] } }",
+                ),
+            ] {
+                let mut f = io_function(
+                    name,
+                    params(&[("self", Mut, owner.clone()), input]),
+                    Type::Void,
+                    None,
+                );
+                // Storable copies never carry a writeback loan, including when
+                // the source is a temporary array. Views inherit their backing.
+                let mut independent = copy();
+                independent.params[0]
+                    .bounds
+                    .push(trait_ref(b.storable_trait));
+                self.collection_body(f.clone(), independent, source);
+                f.params[0]
+                    .writeback_from
+                    .push(DependencySource::inherited(1, selector));
+                self.collection_body(f, copy(), source);
+            }
+        }
+    }
+
     pub(super) fn register_sequence_traits(&mut self) {
         let b = self.checked.builtins;
         let count = GenericParam {
@@ -179,6 +369,7 @@ impl Checker<'_> {
             }"#,
             );
             if !matches!(owner, Type::Array { .. }) {
+                self.register_sequence_methods(&owner);
                 self.collection_method(
                     owner.clone(),
                     generics(b.hash_trait),

@@ -1,6 +1,16 @@
 use super::call::partial_subst;
 use super::*;
 
+// A specialized inherent pattern (e.g. Map[Text, V]) can fix an argument
+// of the generic receiver. Match both so the checked call still carries the
+// full substitution, including the key, for effects and specialization.
+fn receiver_pattern<'a>(f: &'a CheckedFunction, owner: &Type) -> Option<&'a Type> {
+    f.params
+        .first()
+        .filter(|p| p.name == "self" && p.ty != *owner)
+        .map(|p| &p.ty)
+}
+
 impl Body<'_, '_> {
     pub(super) fn inherent_method_generics(
         &mut self,
@@ -84,6 +94,12 @@ impl Body<'_, '_> {
             if !matches_owner {
                 continue;
             }
+            // Without an explicit owner an associated call must infer the
+            // general key from self, not assume a specialized probe pattern.
+            let receiver = receiver_pattern(f, owner);
+            if explicit_type_args.is_none() && receiver.is_some() {
+                continue;
+            }
             let mut bindings = vec![None; f.impl_generic_count];
             if let Some(args) = explicit_type_args.or(match decl {
                 Declaration::Text(TextType::Bytes) => Some(&[][..]),
@@ -146,7 +162,9 @@ impl Body<'_, '_> {
                     }
                     _ => unreachable!(),
                 };
-                if !unify_pattern(owner, &target, &mut bindings) {
+                if !unify_pattern(owner, &target, &mut bindings)
+                    || receiver.is_some_and(|ty| !unify_pattern(ty, &target, &mut bindings))
+                {
                     continue;
                 }
             }
@@ -175,7 +193,10 @@ impl Body<'_, '_> {
                 continue;
             }
             let mut bindings = vec![None; f.impl_generic_count];
-            if !unify_pattern(owner, ty, &mut bindings) {
+            if !unify_pattern(owner, ty, &mut bindings)
+                || receiver_pattern(f, owner)
+                    .is_some_and(|pattern| !unify_pattern(pattern, ty, &mut bindings))
+            {
                 continue;
             }
             // Check impl-level bounds if already solved.
@@ -332,7 +353,7 @@ impl Body<'_, '_> {
         } else {
             // Concrete receiver: collect in-scope traits (plus supertraits of implemented ones).
             let mut queue = self.checker.traits_in_scope(span.file);
-            if matches!(name, "find" | "find_map") {
+            if matches!(name, "find" | "find_map" | "fold" | "try_fold") {
                 let b = self.program().builtins;
                 queue.extend([b.each_trait, b.each_stream_trait]);
             }

@@ -28,6 +28,15 @@ impl Checker<'_> {
             Type::Int,
             false,
         );
+        if !matches!(owner, Type::List(_) | Type::Deque(_)) {
+            register(
+                "clear",
+                ListOp::Clear,
+                vec![("self", Mut, owner.clone())],
+                Type::Void,
+                false,
+            );
+        }
         if matches!(owner, Type::List(_)) {
             return; // List already registers the mutating and constructor forms.
         }
@@ -53,11 +62,28 @@ impl Checker<'_> {
                 fallible,
             );
         }
+        if !matches!(owner, Type::Deque(_)) {
+            let mut stored = generics.clone();
+            for p in &mut stored.params {
+                p.bounds
+                    .push(io::trait_ref(self.checked.builtins.storable_trait));
+            }
+            self.collection_body(
+                io_function(
+                    "is_empty",
+                    params(&[("self", Read, owner.clone())]),
+                    Type::Bool,
+                    None,
+                ),
+                stored,
+                "fn body() { self.len() == 0 }",
+            );
+        }
     }
 
-    pub(super) fn register_set_and_map_traversals(&mut self) {
+    pub(super) fn hash_generics(&self, map: bool) -> GenericParams {
         let b = self.checked.builtins;
-        let generics = |map: bool| GenericParams {
+        GenericParams {
             params: [
                 (
                     if map { "K" } else { "T" },
@@ -76,7 +102,11 @@ impl Checker<'_> {
             })
             .collect(),
             predicates: vec![],
-        };
+        }
+    }
+
+    pub(super) fn register_set_and_map_traversals(&mut self) {
+        let b = self.checked.builtins;
         let key = Type::Param(0);
         let value = Type::Param(1);
         let map = Type::map(key.clone(), value.clone());
@@ -86,12 +116,34 @@ impl Checker<'_> {
             "Set",
             true,
             false,
-            generics(false),
+            self.hash_generics(false),
             Type::map(key.clone(), Type::Void),
         );
         self.checked.builtins.set_struct = set_id;
         let set = Type::Struct(set_id, vec![key.clone()]);
-        let set_gen = generics(false);
+        let set_gen = self.hash_generics(false);
+        let text_set = Type::Struct(set_id, vec![Type::Text]);
+        for (name, op, intent, ret) in [
+            ("contains", SetOp::Contains, Read, Type::Bool),
+            (
+                "remove",
+                SetOp::Remove,
+                Mut,
+                Type::Option(Box::new(Type::Text)),
+            ),
+        ] {
+            self.register_intrinsic(
+                name,
+                Some(text_set.clone()),
+                1,
+                set_gen.clone(),
+                vec![("self", intent, set.clone()), ("item", Read, Type::Str)],
+                ret,
+                None,
+                vec![],
+                BuiltinOp::Set(op, None),
+            );
+        }
         for (name, op, intent, ret, error) in [
             ("new", SetOp::New, None, set.clone(), None),
             ("len", SetOp::Len, Some(Read), Type::Int, None),
@@ -147,7 +199,7 @@ impl Checker<'_> {
             }
         }
         self.checked.structs[set_id.0].is_debug = true;
-        let map_gen = generics(true);
+        let map_gen = self.hash_generics(true);
         self.register_capacity_methods(&map, &map_gen);
         self.register_capacity_methods(&set, &set_gen);
         let mut unbounded = set_gen.clone();
@@ -161,7 +213,7 @@ impl Checker<'_> {
             self.register_capacity_methods(&owner, &unbounded);
         }
         for (owner, item, visit, generics) in [
-            (set, key.clone(), EntryVisit::Set, set_gen),
+            (set.clone(), key.clone(), EntryVisit::Set, set_gen.clone()),
             (map.clone(), pair.clone(), EntryVisit::Pair, map_gen.clone()),
         ] {
             for (trait_id, name, intent) in [
@@ -195,6 +247,45 @@ impl Checker<'_> {
                 );
                 self.collection_impl(owner.clone(), witness, id);
             }
+        }
+        let mut storable = set_gen;
+        storable.params[0]
+            .bounds
+            .push(io::trait_ref(b.storable_trait));
+        let operands = params(&[("self", Read, set.clone()), ("other", Read, set.clone())]);
+        self.collection_body(
+            io_function("is_subset", operands.clone(), Type::Bool, None),
+            storable.clone(),
+            r#"fn body() {
+                if self.len() > other.len() { return false }
+                for item in self { if not other.contains(item) { return false } }
+                true
+            }"#,
+        );
+        // Producing another owner from shared inputs must not implicitly
+        // clone affine keys. Only Copy sets offer the materializing forms.
+        storable
+            .predicates
+            .push((key.clone(), vec![io::trait_ref(b.copy_trait)]));
+        for (name, body) in [
+            (
+                "union",
+                "for x in self { let _ = out.insert(x) }; for x in other { let _ = out.insert(x) }",
+            ),
+            (
+                "intersection",
+                "for x in self { if other.contains(x) { let _ = out.insert(x) } }",
+            ),
+            (
+                "difference",
+                "for x in self { if not other.contains(x) { let _ = out.insert(x) } }",
+            ),
+        ] {
+            self.collection_body(
+                io_function(name, operands.clone(), set.clone(), None),
+                storable.clone(),
+                &format!("fn body() {{ var out = Set[T].new(); {body}; take out }}"),
+            );
         }
         for (name, item, visit, trait_id, receiver, intent) in [
             (

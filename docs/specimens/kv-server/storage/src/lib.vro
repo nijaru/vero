@@ -25,7 +25,7 @@ impl MemoryStore {
 impl Store for MemoryStore {
     type Error = StoreError
     fn get(self, key: Str) -> Text? ! StoreError {
-        if let value = self.entries.inspect(Text.from(key)) {
+        if let value = self.entries.inspect(key) {
             return Some(value.share())
         }
         None

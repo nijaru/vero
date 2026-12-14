@@ -148,9 +148,6 @@ impl<'p> Function<'_, 'p> {
             };
             &signature.result
         };
-        let Type::Enum(control, _) = ret else {
-            unreachable!()
-        };
         let ret_ir = self.ty(ret);
         let table = self.map_table(&ptr);
         let slots = self.map_slots(key, value);
@@ -184,7 +181,7 @@ impl<'p> Function<'_, 'p> {
                 Value | ValueMut => argument(VALUE, value, intent),
                 EntryMut => {
                     argument(KEY, key, ParamIntent::Read);
-                    argument(VALUE, value, ParamIntent::Mut);
+                    argument(VALUE, value, intent);
                 }
             }
             if intent == ParamIntent::Take {
@@ -195,9 +192,24 @@ impl<'p> Function<'_, 'p> {
             } else {
                 this.emit_call(&callback.name, "!llvm.ptr, ", &operands, &ret_ir)
             };
-            let stopped = this.tag_is(&result, VariantId::Enum(*control, 1));
             let advance = this.label();
-            this.conditional(&stopped, end, advance);
+            match ret {
+                Type::Enum(control, _) => {
+                    let stopped = this.tag_is(&result, VariantId::Enum(*control, 1));
+                    this.conditional(&stopped, end, advance);
+                }
+                // retain borrows both fields for the predicate. Only after
+                // that call may the exclusive traversal retire the slot.
+                Type::Bool => {
+                    let remove = this.label();
+                    this.conditional(&result, advance, remove);
+                    this.begin(remove);
+                    this.map_retire(&ptr, &table, &slots, &slot);
+                    this.map_drop_entry(&slot, &slots, key, value);
+                    this.jump(advance);
+                }
+                _ => unreachable!("checked hash traversal result"),
+            }
             this.begin(advance);
         });
         if intent == ParamIntent::Take {

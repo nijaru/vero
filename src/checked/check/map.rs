@@ -116,187 +116,181 @@ impl Checker<'_> {
         use MapOp::*;
         use ParamIntent::{Mut, Read, Take};
 
-        let span = builtin_span();
         let b = self.checked.builtins;
         let key = Type::Param(0);
         let value = Type::Param(1);
-        let receiver = Type::map(key.clone(), value.clone());
+        let map = Type::map(key.clone(), value.clone());
+        let generics = self.hash_generics(true);
         let option = Type::Option(Box::new(value.clone()));
-        let make =
-            |name: &str, op, access: Option<ParamIntent>, ret, error: Option<Type>, project| {
-                let takes_entry = matches!(op, Insert | TryInsert | EntryOrInsert);
-                let params = access
-                    .map(|intent| param(0, "self", intent, receiver.clone()))
-                    .into_iter()
-                    .chain((!matches!(op, New | Len)).then(|| {
-                        param(1, "key", if takes_entry { Take } else { Read }, key.clone())
-                    }))
-                    .chain(takes_entry.then(|| {
-                        let name = if op == EntryOrInsert {
-                            "default"
-                        } else {
-                            "value"
-                        };
-                        param(2, name, Take, value.clone())
-                    }))
-                    .collect::<Vec<_>>();
-                let call_ty = if project {
-                    Type::CaptureAddress
-                } else if let Some(err) = &error {
-                    Type::result(Type::Void, err.clone())
-                } else {
-                    ret
-                };
-                (name.to_owned(), op, access, params, call_ty, error, project)
-            };
-        for (name, op, access, params, call_ty, error, project) in [
-            make("new", New, None, receiver.clone(), None, false),
-            make("len", Len, Some(Read), Type::Int, None, false),
-            make("contains", Contains, Some(Read), Type::Bool, None, false),
-            make("get", Get, Some(Read), option.clone(), None, false),
-            make("inspect", Project, Some(Read), Type::Void, None, true),
-            make("entry", Project, Some(Mut), Type::Void, None, true),
-            make(
-                "entry_or_insert",
-                EntryOrInsert,
-                Some(Mut),
-                Type::Void,
-                None,
-                true,
-            ),
-            make("insert", Insert, Some(Mut), Type::Void, None, false),
-            make(
-                "try_insert",
-                TryInsert,
-                Some(Mut),
-                Type::Void,
-                Some(Type::Tuple(vec![
-                    Type::Enum(b.allocation_error_enum, vec![]),
-                    key.clone(),
-                    value.clone(),
-                ])),
-                false,
-            ),
-            make("remove", Remove, Some(Mut), option, None, false),
+        // Only probes can use the specialized Text receiver. Register it
+        // first: the ordinary read conversion also accepts a Text owner.
+        for (owner, probe) in [
+            (Type::map(Type::Text, value.clone()), Type::Str),
+            (map.clone(), key.clone()),
         ] {
-            let mut expr = |ty, acquisition, kind| {
-                let id = ExprId(self.next_expr);
-                self.next_expr += 1;
-                CheckedExpr {
-                    id,
-                    span,
-                    ty,
-                    origins: OriginSet::new(),
-                    loans: vec![],
-                    acquisition,
-                    kind,
+            for (name, op, intent, result) in [
+                ("contains", Contains, Read, Type::Bool),
+                ("get", Get, Read, option.clone()),
+                ("inspect", Project, Read, Type::CaptureAddress),
+                ("entry", Project, Mut, Type::CaptureAddress),
+                ("remove", Remove, Mut, option.clone()),
+            ] {
+                let id = self.register_intrinsic(
+                    name,
+                    Some(owner.clone()),
+                    2,
+                    generics.clone(),
+                    vec![("self", intent, map.clone()), ("key", Read, probe.clone())],
+                    result,
+                    None,
+                    vec![],
+                    BuiltinOp::Map(op, None),
+                );
+                if op == Get {
+                    self.checked.functions[id.0]
+                        .generics
+                        .predicates
+                        .push((value.clone(), vec![bound(b.copy_trait)]));
+                } else if op == Project {
+                    self.map_accessor(id);
                 }
-            };
-            let args = params
-                .iter()
-                .map(|p| {
-                    let acquisition = match p.intent {
-                        Read => Acquisition::Read,
-                        Mut => Acquisition::Mut,
-                        Take => Acquisition::Move,
-                    };
-                    CheckedArgument {
-                        parameter: p.local.0,
-                        acquisition,
-                        value: expr(
-                            p.ty.clone(),
-                            Some(acquisition),
-                            CheckedExprKind::Place(CheckedPlace {
-                                root: p.local,
-                                projections: vec![],
-                                ty: p.ty.clone(),
-                                span,
-                            }),
-                        ),
-                    }
-                })
-                .collect();
-            let tail = expr(
-                call_ty.clone(),
-                None,
-                CheckedExprKind::Call(CallTarget::Builtin(BuiltinOp::Map(op, None)), args),
-            );
-            let (statements, tail, body_ty) = if project {
-                (vec![CheckedStmt::YieldIfPresent(tail)], None, Type::Void)
-            } else {
-                (vec![], Some(Box::new(tail)), call_ty.clone())
-            };
-            self.checked.functions.push(CheckedFunction {
-                name,
-                inherent_on: Some(receiver.clone()),
-                impl_trait: None,
-                impl_generic_count: 2,
-                is_pub: true,
-                is_builtin: true,
-                generics: GenericParams {
-                    params: vec![
-                        GenericParam {
-                            name: "K".into(),
-                            bounds: vec![bound(b.equal_trait), bound(b.hash_trait)],
-                            implicit: false,
-                            const_ty: None,
-                            default: None,
-                        },
-                        GenericParam {
-                            name: "V".into(),
-                            bounds: vec![],
-                            implicit: false,
-                            const_ty: None,
-                            default: None,
-                        },
-                    ],
-                    predicates: if matches!(op, Get) {
-                        vec![(value.clone(), vec![bound(b.copy_trait)])]
-                    } else {
-                        vec![]
-                    },
-                },
-                locals: params
-                    .iter()
-                    .map(|p| CheckedLocal {
-                        name: p.name.clone(),
-                        ty: p.ty.clone(),
-                        mutable: p.intent == Mut,
-                        borrowed: false,
-                        span,
-                    })
-                    .collect(),
-                params,
-                accessor: project.then(|| CheckedAccessor {
-                    always: op == EntryOrInsert,
-                    intent: if access == Some(Mut) {
-                        ProjectionIntent::Mut
-                    } else {
-                        ProjectionIntent::Read
-                    },
-                    ty: value.clone(),
-                }),
-                return_ty: if project || error.is_some() {
-                    Type::Void
-                } else {
-                    call_ty.clone()
-                },
-                result_header_err: error,
-                from_sources: vec![],
-                body: CheckedBlock {
-                    span,
-                    statements,
-                    tail,
-                    ty: body_ty,
-                    cleanup: vec![],
-                    exit: Some(Exit::Return),
-                },
-                boundary: FunctionBoundary::Safe,
-                may_suspend: false,
-                once_captures: vec![],
-                span,
-            });
+            }
         }
+        let refusal = Type::Tuple(vec![
+            Type::Enum(b.allocation_error_enum, vec![]),
+            key.clone(),
+            value.clone(),
+        ]);
+        let write = ("self", Mut, map.clone());
+        let take_key = ("key", Take, key.clone());
+        let insert = vec![
+            write.clone(),
+            take_key.clone(),
+            ("value", Take, value.clone()),
+        ];
+        for (name, op, inputs, ret, error) in [
+            ("new", New, vec![], map.clone(), None),
+            (
+                "len",
+                Len,
+                vec![("self", Read, map.clone())],
+                Type::Int,
+                None,
+            ),
+            ("insert", Insert, insert.clone(), Type::Void, None),
+            ("try_insert", TryInsert, insert, Type::Void, Some(refusal)),
+        ] {
+            self.register_intrinsic(
+                name,
+                Some(map.clone()),
+                2,
+                generics.clone(),
+                inputs,
+                ret,
+                error,
+                vec![],
+                BuiltinOp::Map(op, None),
+            );
+        }
+        for (name, default) in [
+            ("entry_or_insert", ("default", Take, value.clone())),
+            (
+                "entry_or_insert_with",
+                ("make", Read, search::callback(vec![], value.clone())),
+            ),
+        ] {
+            let id = self.register_intrinsic(
+                name,
+                Some(map.clone()),
+                2,
+                generics.clone(),
+                vec![write.clone(), take_key.clone(), default],
+                Type::CaptureAddress,
+                None,
+                vec![],
+                BuiltinOp::Map(EntryOrInsert, None),
+            );
+            self.map_accessor(id);
+        }
+        let keep = search::callback(vec![(Read, key), (Read, value)], Type::Bool);
+        self.register_intrinsic(
+            "retain",
+            Some(map),
+            2,
+            generics,
+            vec![write, ("keep", Read, keep)],
+            Type::Void,
+            None,
+            vec![],
+            BuiltinOp::HashTraverse {
+                item: EntryVisit::EntryMut,
+                intent: Read,
+                visit: None,
+            },
+        );
+    }
+
+    fn map_accessor(&mut self, id: FnId) {
+        let f = &mut self.checked.functions[id.0];
+        let mut address = *f.body.tail.take().unwrap();
+        let CheckedExprKind::Call(CallTarget::Builtin(BuiltinOp::Map(op, _)), args) =
+            &mut address.kind
+        else {
+            unreachable!()
+        };
+        let always = *op == MapOp::EntryOrInsert;
+        if let Some(make) = args.get_mut(2)
+            && let Type::Callable(signature) = &make.value.ty
+        {
+            // Specialize a real callable invocation. EntryOrInsert evaluates
+            // it only on a miss; argument preparation still forms the closure
+            // in written order. This is a compound accessor, not a primitive
+            // whose only effects are the key's Hash and Equal witnesses.
+            let target = CallTarget::Callable {
+                callee: Box::new(make.value.clone()),
+                acquisition: Acquisition::Mut,
+                signature: *signature.clone(),
+                direct: None,
+            };
+            make.acquisition = Acquisition::Move;
+            make.value = CheckedExpr {
+                id: ExprId(self.next_expr),
+                span: f.span,
+                ty: Type::Param(1),
+                acquisition: Some(Acquisition::Move),
+                origins: OriginSet::new(),
+                loans: vec![],
+                kind: CheckedExprKind::Call(target, vec![]),
+            };
+            self.next_expr += 1;
+            let block = CheckedBlock {
+                ty: Type::CaptureAddress,
+                tail: Some(Box::new(address)),
+                ..empty_block(f.span)
+            };
+            address = CheckedExpr {
+                id: ExprId(self.next_expr),
+                span: f.span,
+                ty: Type::CaptureAddress,
+                acquisition: None,
+                origins: OriginSet::new(),
+                loans: vec![],
+                kind: CheckedExprKind::Block(block),
+            };
+            self.next_expr += 1;
+        }
+        f.accessor = Some(CheckedAccessor {
+            always,
+            intent: if f.params[0].intent == ParamIntent::Mut {
+                ProjectionIntent::Mut
+            } else {
+                ProjectionIntent::Read
+            },
+            ty: Type::Param(1),
+        });
+        f.return_ty = Type::Void;
+        f.body.ty = Type::Void;
+        f.body.statements.push(CheckedStmt::YieldIfPresent(address));
     }
 
     pub(in crate::checked) fn check_map_arguments(

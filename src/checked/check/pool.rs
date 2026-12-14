@@ -84,6 +84,7 @@ impl Checker<'_> {
         ]);
         for (name, op, receiver, return_ty) in [
             ("new", New, None, owner.clone()),
+            ("len", Get, Some(Read), Type::Int),
             ("try_insert", TryInsert, Some(Mut), id_ty.clone()),
             ("get", Get, Some(Read), Type::Option(Box::new(view))),
             ("inspect", Project, Some(Read), Type::Void),
@@ -106,6 +107,7 @@ impl Checker<'_> {
                 .into_iter()
                 .chain(match op {
                     New => None,
+                    Get if return_ty == Type::Int => None,
                     TryInsert => Some(("item", Take, item.clone())),
                     _ => Some(("id", Read, id_ty.clone())),
                 })
@@ -206,7 +208,7 @@ impl Checker<'_> {
                 }),
                 return_ty,
                 result_header_err,
-                from_sources: if op == Get {
+                from_sources: if name == "get" {
                     vec![DependencySource::broad(0)]
                 } else {
                     vec![]

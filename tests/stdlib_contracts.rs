@@ -1,0 +1,477 @@
+//! Executable collection contracts: check the public call, then exercise the
+//! native implementation. Invalid programs only go through the checker.
+use std::fs;
+use std::process::{Command, Output};
+use vero::util::TempDir;
+
+fn project(source: &str) -> TempDir {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    fs::write(dir.path().join("main.vro"), source).unwrap();
+    dir
+}
+
+fn vero(dir: &TempDir, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(dir.path())
+        .args(args)
+        .arg("main.vro")
+        .output()
+        .unwrap()
+}
+
+fn exercise(source: &str) {
+    let dir = project(source);
+    for action in ["check", "run"] {
+        let out = vero(&dir, &[action]);
+        assert!(out.status.success(), "{action}: {out:?}");
+        assert!(out.stderr.is_empty(), "{out:?}");
+    }
+}
+
+#[test]
+fn text_probes_borrow_utf8_bytes_and_never_replace_the_resident_key() {
+    exercise(
+        r#"
+fn lookup[V: Copy](m: Map[Text, V], key: Str) -> V? { m.get(key) }
+fn main() {
+    var m = Map[Text, int].new()
+    var s = Set[Text].new()
+    let backing = Text.from("!héllo?")
+    let key = backing.str().slice(1..7)
+    m.insert(Text.from("héllo"), 41)
+    assert(s.insert(Text.from(key)))
+    assert(m.contains(key) and s.contains(key))
+    assert(not m.contains("hello") and not s.contains("hello"))
+    assert(lookup(m, key) == Some(41) and m.get("missing") == None)
+    if let mut n = m.entry(key) { n += 1 } else { assert(false) }
+    if let n = m.inspect(key) { assert(n == 42) } else { assert(false) }
+    if let mut n = m.entry("absent") { assert(false) }
+    if let n = m.inspect("absent") { assert(false) }
+    let owned = Text.from(key)
+    assert(m.get(owned) == Some(42) and s.contains(owned))
+    assert(m.remove(key) == Some(42) and m.remove(key) == None)
+    let Some(old) = s.remove(key) else { assert(false); return }
+    assert(old.str() == key and s.is_empty() and m.is_empty())
+    if let Some(_) = s.remove(key) { assert(false) }
+    m.insert(Text.from(""), 7)
+    assert(m.get("") == Some(7))
+    var words = Map.of((Text.from(key), Text.from("value")))
+    if let v = words.inspect(key) { assert(v.str() == "value") } else { assert(false) }
+    let Some(v) = words.remove(key) else { assert(false); return }
+    assert(v.str() == "value" and words.is_empty())
+}
+"#,
+    );
+}
+
+#[test]
+fn specialized_probes_and_folds_have_no_heap_copy_or_virtual_call() {
+    // Empty owners keep the program free of allocation even during setup.
+    // Inspect the unoptimized lowering, before dead branches can disappear.
+    let dir = project(
+        r#"
+import std.collections.Each
+fn sum(xs: some Each[int]) -> int { xs.fold(0, |a, x| a + x) }
+fn probe(mut m: Map[Text, int], mut s: Set[Text], k: Str) {
+    assert(not m.contains(k) and m.get(k) == None)
+    if let v = m.inspect(k) { assert(false) }
+    if let mut v = m.entry(k) { assert(false) }
+    assert(m.remove(k) == None and not s.contains(k))
+    if let Some(_) = s.remove(k) { assert(false) }
+}
+fn main() {
+    var m = Map[Text, int].new()
+    var s = Set[Text].new()
+    probe(mut m, mut s, "needle")
+    assert(sum(0..4) == 6)
+    let Ok(3) = (1..3).try_fold(0, |a, n| -> int ! int { a + n }) else { assert(false); return }
+}
+"#,
+    );
+    let graph = vero::pkg::load(
+        dir.path(),
+        Some(&dir.path().join("main.vro")),
+        None,
+        vero::pkg::Target::host(),
+        vero::pkg::Mode::Compile,
+    )
+    .unwrap();
+    let mut sources = vero::diag::SourceMap::default();
+    let hir = vero::hir::build(&graph, &mut sources).unwrap();
+    let checked = vero::checked::check_package(&hir, &graph).unwrap();
+    let mlir = vero::backend::emit_mlir(&checked, &sources).unwrap();
+    assert!(mlir.contains("llvm.call @__vero_hash_write"));
+    assert!(mlir.contains("llvm.call @__vero_compare_bytes"));
+    for call in [
+        "llvm.call %",
+        "llvm.call @__vero_alloc",
+        "llvm.call @__vero_builder_push",
+        "llvm.call @__vero_text_retain",
+    ] {
+        assert!(!mlir.contains(call), "unexpected {call}");
+    }
+}
+
+#[test]
+fn ordered_list_edits_and_span_searches() {
+    exercise(
+        r#"
+fn search[T: Order](xs: Span[T], x: T) -> int ! int { xs.binary_search(x)? }
+fn main() {
+    var xs = List[int].new()
+    assert(xs.first() == None and xs.last() == None)
+    let Err(0) = xs.binary_search(3) else { assert(false); return }
+    assert(xs.span().position(|x| true) == None)
+    xs.insert(0, 3)
+    xs.insert(0, 1)
+    xs.insert(2, 7)
+    xs.insert(2, 5)
+    xs.insert(4, 9)
+    assert(xs == List.of(1, 3, 5, 7, 9))
+    assert(xs.remove(2) == 5 and xs.remove(3) == 9 and xs.remove(0) == 1)
+    xs.reverse()
+    assert(xs.first() == Some(7) and xs.last() == Some(3))
+    xs.reverse()
+    let Ok(1) = xs.binary_search(7) else { assert(false); return }
+    let Err(0) = search(xs, 1) else { assert(false); return }
+    let Err(1) = search(xs, 5) else { assert(false); return }
+    let Err(2) = search(xs, 8) else { assert(false); return }
+    let shared = xs.span()
+    assert(shared.first() == Some(3) and shared.last() == Some(7))
+    var calls = 0
+    assert(shared.position(|n| { calls += 1; n > 1 }) == Some(0) and calls == 1)
+    var span = xs.span_mut()
+    span.fill(8)
+    assert(span.first() == Some(8) and span.last() == Some(8))
+    span.copy_from([2, 6])
+    assert(span.position(|x| x == 6) == Some(1))
+    let Ok(0) = span.binary_search(2) else { assert(false); return }
+    var (left, right) = xs.split_at(1)
+    left.copy_from(right.as_span())
+    assert(xs == List.of(6, 6))
+    let words = List.of(Text.from("cat"), Text.from("dog"))
+    let Ok(1) = search(words, Text.from("dog")) else { assert(false); return }
+    assert(words.span().position(|s| s.str() == "owl") == None)
+    var empty = List[int].new()
+    var slice = empty.span_mut()
+    assert(slice.first() == None and slice.last() == None)
+    slice.fill(1)
+    slice.copy_from(xs.span().slice(0..0))
+}
+"#,
+    );
+}
+
+#[test]
+fn span_copies_preserve_element_dependencies() {
+    exercise(
+        r#"
+fn fill(mut xs: MutSpan[Str] <= value label, label: Str) { xs.fill(label) }
+fn copy(mut xs: MutSpan[Str] <= value labels[*], labels: Span[Str]) { xs.copy_from(labels) }
+fn main() {
+    let word = Text.from("word")
+    var dst = ["", ""]
+    var span = dst.span_mut()
+    fill(mut span, word.str())
+    assert(span.first() == Some("word"))
+    let src = ["first", "last"]
+    copy(mut span, src)
+    assert(span.last() == Some("last"))
+}
+"#,
+    );
+}
+
+#[test]
+fn affine_list_edits_destroy_only_the_rejected_owners() {
+    exercise(
+        r#"
+struct Item { id: int, drops: Arc[Atomic[int]] }
+impl Drop for Item { fn drop(mut self) { with d = self.drops.inspect() { d.fetch_add(1); } } }
+fn main() {
+    let drops = Arc.new(Atomic.new(0))
+    var xs = List[Item].with_capacity(8)
+    for i in 0..8 { xs.insert(i, Item { id: i, drops: drops.share() }) }
+    let cap = xs.capacity()
+    let removed = xs.remove(2)
+    assert(removed.id == 2 and xs[2].id == 3)
+    with d = drops.inspect() { assert(d.load() == 0) }
+    var visits = 0
+    xs.retain(|item| { visits += 1; item.id % 2 == 1 })
+    assert(visits == 7 and xs.len() == 4)
+    for i in 0..4 { assert(xs[i].id == 2 * i + 1) }
+    with d = drops.inspect() { assert(d.load() == 3) }
+    xs.truncate(10)
+    xs.truncate(2)
+    with d = drops.inspect() { assert(d.load() == 5) }
+    xs.clear()
+    xs.clear()
+    assert(xs.is_empty() and xs.capacity() == cap)
+    with d = drops.inspect() { assert(d.load() == 7) }
+    drop(take removed)
+    drop(take xs)
+    with d = drops.inspect() { assert(d.load() == 8) }
+}
+"#,
+    );
+}
+
+#[test]
+fn lazy_entries_and_retention_with_collisions_and_affine_keys() {
+    exercise(
+        r#"
+import std.collections.Hasher
+struct Key { id: int, drops: Arc[Atomic[int]] }
+impl Equal for Key { fn eq(self, other: Self) -> bool { self.id == other.id } }
+impl Hash for Key { fn hash[H: Hasher](self, mut h: H) { h.write(b"collision") } }
+impl Drop for Key { fn drop(mut self) { with d = self.drops.inspect() { d.fetch_add(1); } } }
+fn make(id: int, drops: Arc[Atomic[int]]) -> Key { Key { id: id, drops: drops.share() } }
+fn main() {
+    let keys = Arc.new(Atomic.new(0))
+    let vals = Arc.new(Atomic.new(0))
+    var m = Map[Key, Key].with_capacity(16)
+    let cap = m.capacity()
+    var calls = 0
+    for i in 0..32 {
+        with mut v = m.entry_or_insert_with(make(i % 16, keys), || { calls += 1; make(i, vals) }) {
+            assert(v.id == i)
+            v.id += 16
+        }
+    }
+    assert(calls == 16 and m.len() == 16)
+    with d = keys.inspect() { assert(d.load() == 16) }
+    with d = vals.inspect() { assert(d.load() == 0) }
+    var seen = 0
+    m.retain(|k, v| { seen += 1; assert(v.id == k.id + 32); k.id % 4 == 0 })
+    assert(m.len() == 4 and seen == 16)
+    with d = keys.inspect() { assert(d.load() == 28) }
+    with d = vals.inspect() { assert(d.load() == 12) }
+    for i in 0..16 {
+        let probe = make(i, keys)
+        assert(m.contains(probe) == (i % 4 == 0))
+    }
+    assert(m.capacity() < cap)
+    m.clear()
+    assert(m.is_empty() and m.capacity() == cap)
+    m.insert(make(91, keys), make(9, vals))
+    m.retain(|k, v| false)
+    m.clear()
+    drop(take m)
+    with d = keys.inspect() { assert(d.load() == 49) }
+    with d = vals.inspect() { assert(d.load() == 17) }
+    var s = Set.of(make(1, keys), make(2, keys))
+    assert(s.is_subset(s))
+    s.clear()
+    assert(s.is_empty())
+    with d = keys.inspect() { assert(d.load() == 51) }
+}
+"#,
+    );
+}
+
+#[test]
+fn clear_reuses_storage_without_reviving_ids_or_redropping_fields() {
+    exercise(
+        r#"
+struct Token { drops: Arc[Atomic[int]] }
+impl Drop for Token { fn drop(mut self) { with d = self.drops.inspect() { d.fetch_add(1); } } }
+struct Row { a: Token, b: Token }
+fn main() {
+    let d = Arc.new(Atomic.new(0))
+    var t = Table[Row].new()
+    var p = Pool[Token].new()
+    assert(t.is_empty() and p.is_empty())
+    for i in 0..4 { t.push(Row { a: Token { drops: d.share() }, b: Token { drops: d.share() } }) }
+    let cap = t.capacity()
+    t.clear()
+    assert(t.is_empty() and t.capacity() == cap)
+    with n = d.inspect() { assert(n.load() == 8) }
+    t.push(Row { a: Token { drops: d.share() }, b: Token { drops: d.share() } })
+    drop(take t)
+    let Ok(a) = p.try_insert(Token { drops: d.share() }) else { assert(false); return }
+    let Ok(b) = p.try_insert(Token { drops: d.share() }) else { assert(false); return }
+    let Some(old) = p.remove(a) else { assert(false); return }
+    assert(p.len() == 1)
+    let room = p.capacity()
+    p.clear()
+    p.clear()
+    assert(p.is_empty() and p.capacity() == room)
+    with n = d.inspect() { assert(n.load() == 11) }
+    for i in 0..2 {
+        let Ok(new) = p.try_insert(Token { drops: d.share() }) else { assert(false); return }
+        assert(new != a and new != b)
+    }
+    if let item = p.inspect(b) { assert(false) }
+    if let Some(item) = p.remove(a) { assert(false) }
+    assert(p.len() == 2)
+    drop(take p)
+    drop(take old)
+    with n = d.inspect() { assert(n.load() == 14) }
+    var ids = Pool[int].new()
+    for i in 0..300 {
+        let Ok(id) = ids.try_insert(i) else { assert(false); return }
+        assert(ids.len() == 1)
+        ids.clear()
+        assert(ids.len() == 0 and ids.remove(id) == None)
+    }
+    let x = Set.of(1, 2)
+    let y = Set.of(2, 3)
+    assert(not x.is_subset(y) and Set[int].new().is_subset(x))
+    assert(x.union(y) == Set.of(1, 2, 3))
+    assert(x.intersection(y) == Set.of(2) and x.difference(y) == Set.of(1))
+}
+"#,
+    );
+}
+
+#[test]
+fn folds_specialize_through_each_and_preserve_failure_source() {
+    exercise(
+        r#"
+import std.collections.Each
+fn total(xs: some Each[int]) -> int { xs.fold(0, |a, n| a + n) }
+fn checked(xs: some Each[int]) -> int ! int { xs.try_fold(0, add)? }
+fn count[T](xs: some Each[T]) -> int { xs.fold(0, |a, x| a + 1) }
+fn add(take a: int, n: int) -> int ! int { if n == 3 { fail n }; a + n }
+struct Broken { n: int }
+impl Each[int, int] for Broken {
+    fn each(self, visit) { if let .Stop = visit(self.n) { return }; fail 42 }
+}
+fn main() {
+    let xs = List.of(1, 2, 3, 4)
+    assert(total(xs) == 10 and total(xs.span()) == 10 and total(1..5) == 10)
+    assert(count(List.of(Text.from("x"))) == 1)
+    assert((0..0).fold(7, |a, n| a + n) == 7)
+    let built = xs.fold(List[int].new(), |take a, n| { a.push(n); take a })
+    assert(built == xs)
+    let Err(3) = checked(xs.span()) else { assert(false); return }
+    let Err(3) = xs.try_fold(0, add) else { assert(false); return }
+    let Ok(3) = (1..3).try_fold(0, add) else { assert(false); return }
+    var calls = 0
+    let Err(3) = (0..).try_fold(List[int].new(), |take a, n| -> List[int] ! int {
+        calls += 1
+        if n == 3 { fail a.len() }
+        a.push(n)
+        take a
+    }) else { assert(false); return }
+    assert(calls == 4)
+    let source = Broken { n: 3 }
+    let Err(42) = source.fold(0, |a, n| a + n) else { assert(false); return }
+    let Ok(Err(3)) = source.try_fold(0, add) else { assert(false); return }
+    let other = Broken { n: 1 }
+    let Err(42) = other.try_fold(0, add) else { assert(false); return }
+}
+"#,
+    );
+}
+
+#[test]
+fn invalid_edits_trap_before_access() {
+    let dir = project(
+        r#"
+test "negative insertion" { var x = List.of(1); x.insert(-1, 2) }
+test "past end insertion" { var x = List.of(1); x.insert(2, 2) }
+test "negative removal" { var x = List.of(1); let _ = x.remove(-1) }
+test "end removal" { var x = List.of(1); let _ = x.remove(1) }
+test "unequal lengths" { var x = [0, 0]; var s = x.span_mut(); s.copy_from([1]) }
+"#,
+    );
+    let out = vero(&dir, &["test"]);
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(1), "{report}");
+    assert_eq!(report.matches("assertion failed").count(), 5, "{report}");
+}
+
+#[test]
+fn rejects_conflicting_loans_and_missing_bounds_at_the_operation() {
+    for (prefix, operation, suffix, message) in [
+        (
+            "fn bad(mut m: Map[Text, int]) { if let mut v = m.entry(\"k\") {",
+            "m.clear()",
+            "v += 1 } }",
+            "live loan",
+        ),
+        (
+            "fn bad(mut m: Map[int, int]) { with mut v = m.entry_or_insert_with(1, || 0) {",
+            "let _ = m.get(1)",
+            "v += 1 } }",
+            "live loan",
+        ),
+        (
+            "fn bad(mut xs: List[int]) {",
+            "xs.retain(|x| { xs.clear(); true })",
+            "}",
+            "conflict",
+        ),
+        (
+            "fn bad(xs: List[Text]) -> Str {",
+            "xs.fold(\"\", |acc, x| x.str())",
+            "}",
+            "returned view",
+        ),
+        (
+            "fn bad(mut m: Map[int, int]) {",
+            "m.retain(|k, v| { m.clear(); true })",
+            "}",
+            "conflict",
+        ),
+        (
+            "fn bad(xs: List[f64]) {",
+            "let _ = xs.binary_search(1.0)",
+            "}",
+            "Order",
+        ),
+        (
+            "fn bad[T](xs: Span[T], x: T) {",
+            "let _ = xs.binary_search(x)",
+            "}",
+            "Order",
+        ),
+        (
+            "fn bad(xs: List[Text]) {",
+            "let _ = xs.first()",
+            "}",
+            "Copy",
+        ),
+        (
+            "fn bad(mut xs: MutSpan[Text], x: Text) {",
+            "xs.fill(x)",
+            "}",
+            "Copy",
+        ),
+        (
+            "fn bad(mut m: Map[Text, int], k: Str) {",
+            "m.insert(k, 1)",
+            "}",
+            "Text",
+        ),
+        (
+            "fn bad(mut xs: MutSpan[Str], labels: Span[Str]) {",
+            "xs.copy_from(labels)",
+            "}",
+            "writeback",
+        ),
+        (
+            "fn bad(mut xs: MutSpan[Str], label: Str) {",
+            "xs.fill(label)",
+            "}",
+            "writeback",
+        ),
+    ] {
+        let source = format!("{prefix}\n    {operation}\n{suffix}\n");
+        let dir = project(&source);
+        let out = vero(&dir, &["check", "--message-format", "json"]);
+        assert!(!out.status.success(), "accepted {source}");
+        let d: serde_json::Value =
+            serde_json::from_slice(&out.stderr).unwrap_or_else(|_| panic!("{out:?}"));
+        assert_eq!(d["primary"]["line"], 2, "{source}: {d}");
+        assert!(
+            d["message"].as_str().unwrap().contains(message),
+            "{source}: {d}"
+        );
+    }
+}

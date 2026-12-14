@@ -1,5 +1,26 @@
 use super::*;
 
+fn generic(name: &str, bounds: Vec<TraitRef>) -> GenericParam {
+    GenericParam {
+        name: name.into(),
+        bounds,
+        implicit: false,
+        const_ty: None,
+        default: None,
+    }
+}
+
+pub(super) fn callback(params: Vec<(ParamIntent, Type)>, result: Type) -> Type {
+    Type::Callable(Box::new(CallableSignature {
+        effects: CallableEffects::default(),
+        abi: CallableAbi::Native,
+        owned: false,
+        mode: CallableMode::Serial,
+        params,
+        result,
+    }))
+}
+
 impl Checker<'_> {
     fn search_traits(&self) -> [(TraitId, ParamIntent); 2] {
         let b = self.checked.builtins;
@@ -10,63 +31,69 @@ impl Checker<'_> {
     }
 
     pub(super) fn register_search_defaults(&mut self) {
+        use ParamIntent::{Read, Take};
+        let span = builtin_span();
+        let item = (Read, Type::Param(1));
+        let acc = Type::Param(3);
+        let option = Type::Option(Box::new(acc.clone()));
+        // The producer error is always the outer error header (erased for
+        // never). A step error stays distinguishable inside it.
+        let fallible = Type::result(acc.clone(), Type::Param(4));
+        let step = |result| callback(vec![(Take, acc.clone()), item.clone()], result);
         for (trait_id, intent) in self.search_traits() {
-            for project in [false, true] {
-                let span = builtin_span();
-                let generic = |name: &str, bounds| GenericParam {
-                    name: name.into(),
-                    bounds,
-                    implicit: false,
-                    const_ty: None,
-                    default: None,
-                };
+            for (name, types, inputs, result) in [
+                (
+                    "find",
+                    vec![],
+                    vec![
+                        ("pred", Read, callback(vec![item.clone()], Type::Bool)),
+                        (
+                            "visit_match",
+                            Read,
+                            callback(vec![item.clone()], Type::Void),
+                        ),
+                    ],
+                    Type::Bool,
+                ),
+                (
+                    "find_map",
+                    vec!["U"],
+                    vec![(
+                        "project",
+                        Read,
+                        callback(vec![item.clone()], option.clone()),
+                    )],
+                    option.clone(),
+                ),
+                (
+                    "fold",
+                    vec!["Acc"],
+                    vec![
+                        ("init", Take, acc.clone()),
+                        ("step", Read, step(acc.clone())),
+                    ],
+                    acc.clone(),
+                ),
+                (
+                    "try_fold",
+                    vec!["Acc", "F"],
+                    vec![
+                        ("init", Take, acc.clone()),
+                        ("step", Read, step(fallible.clone())),
+                    ],
+                    fallible.clone(),
+                ),
+            ] {
                 let method_generics = GenericParams {
-                    params: if project {
-                        vec![generic("U", vec![])]
-                    } else {
-                        vec![]
-                    },
+                    params: types
+                        .into_iter()
+                        .map(|name| generic(name, vec![]))
+                        .collect(),
                     predicates: vec![],
                 };
-                let result = if project {
-                    Type::Option(Box::new(Type::Param(3)))
-                } else {
-                    Type::Bool
-                };
-                let name = if project { "find_map" } else { "find" };
-                let mut params = vec![CheckedParam {
-                    local: LocalId(0),
-                    name: "self".into(),
-                    intent,
-                    regions: Vec::new(),
-                    writeback_from: Vec::new(),
-                    ty: Type::Param(0),
-                    span,
-                }];
-                let mut callback = |name: &str, result: Type| {
-                    params.push(CheckedParam {
-                        local: LocalId(params.len()),
-                        name: name.into(),
-                        intent: ParamIntent::Read,
-                        regions: Vec::new(),
-                        writeback_from: Vec::new(),
-                        span,
-                        ty: Type::Callable(Box::new(CallableSignature {
-                            effects: CallableEffects::default(),
-                            abi: CallableAbi::Native,
-                            owned: false,
-                            mode: CallableMode::Serial,
-                            params: vec![(ParamIntent::Read, Type::Param(1))],
-                            result,
-                        })),
-                    });
-                };
-                if project {
-                    callback("project", result.clone());
-                } else {
-                    callback("pred", Type::Bool);
-                    callback("visit_match", Type::Void);
-                }
+                let mut inputs = inputs;
+                inputs.insert(0, ("self", intent, Type::Param(0)));
+                let params = io::params(&inputs);
                 let mut generics = GenericParams {
                     params: vec![
                         generic(
@@ -84,27 +111,18 @@ impl Checker<'_> {
                 generics
                     .params
                     .extend(method_generics.params.iter().cloned());
-                let id = FnId(self.checked.functions.len());
-                self.checked.functions.push(CheckedFunction {
-                    name: name.into(),
-                    inherent_on: None,
-                    impl_trait: None,
-                    impl_generic_count: 3,
-                    is_pub: false,
-                    is_builtin: true,
-                    generics,
-                    params: params.clone(),
-                    accessor: None,
-                    return_ty: result.clone(),
-                    result_header_err: Some(Type::Param(2)),
-                    from_sources: vec![],
-                    locals: vec![],
-                    body: empty_block(span),
-                    boundary: FunctionBoundary::Safe,
-                    may_suspend: false,
-                    once_captures: vec![],
-                    span,
-                });
+                let from_sources = if matches!(name, "fold" | "try_fold") {
+                    vec![DependencySource::inherited(1, vec![])]
+                } else {
+                    vec![]
+                };
+                let mut f =
+                    io::io_function(name, params.clone(), result.clone(), Some(Type::Param(2)));
+                f.is_pub = false;
+                f.impl_generic_count = 3;
+                f.generics = generics;
+                f.from_sources = from_sources.clone();
+                let id = self.push_io_function(f);
                 self.checked.traits[trait_id.0]
                     .methods
                     .push(CheckedTraitMethod {
@@ -114,7 +132,7 @@ impl Checker<'_> {
                         params,
                         return_ty: result,
                         result_header_err: Some(Type::Param(2)),
-                        from_sources: vec![],
+                        from_sources,
                         default_body: Some(id),
                         span,
                     });
@@ -133,8 +151,8 @@ impl Checker<'_> {
             };
             let methods = self.checked.traits[trait_id.0].methods[1..].to_vec();
             for method in methods {
-                let source = if method.name == "find" {
-                    format!(
+                let source = match method.name.as_str() {
+                    "find" => format!(
                         "fn body() {{
                         var found = false
                         for item in {receiver} {{
@@ -146,9 +164,8 @@ impl Checker<'_> {
                         }}?
                         found
                     }}"
-                    )
-                } else {
-                    format!(
+                    ),
+                    "find_map" => format!(
                         "fn body() {{
                         var found: U? = .None
                         for item in {receiver} {{
@@ -159,7 +176,34 @@ impl Checker<'_> {
                         }}?
                         found
                     }}"
-                    )
+                    ),
+                    "fold" | "try_fold" => {
+                        // Replace the captured slot before transferring its owner.
+                        // Every continuing visit reinstalls exactly one accumulator.
+                        let (step, finish) = if method.name == "try_fold" {
+                            (
+                                "match step(take acc, item) {
+                                Ok(next) => { state = Some(take next) },
+                                Err(err) => return Err(take err),
+                            }",
+                                "Ok(take result)",
+                            )
+                        } else {
+                            ("state = Some(step(take acc, item))", "take result")
+                        };
+                        format!(
+                            "fn body() {{
+                            var state: Acc? = Some(take init)
+                            for item in {receiver} {{
+                                let Some(acc) = replace(mut state, None) else {{ loop {{}} }}
+                                {step}
+                            }}?
+                            let Some(result) = take state else {{ loop {{}} }}
+                            {finish}
+                        }}"
+                        )
+                    }
+                    _ => unreachable!(),
                 };
                 let parsed = crate::syntax::parse(&source, builtin_span().file)
                     .expect("standard search syntax");
@@ -174,7 +218,7 @@ impl Checker<'_> {
                     Some(Type::Param(0)),
                     None,
                     &method.params,
-                    &[],
+                    &method.from_sources,
                     method.return_ty,
                     method.result_header_err,
                     None,

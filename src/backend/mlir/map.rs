@@ -1,6 +1,6 @@
 //! Open addressing over monomorphic slots. Only occupied slots own a key and value.
 use super::{Function, Span, Type, UNIT, Value, VariantId, layout};
-use crate::checked::{CheckedArgument, FnId, MapDispatch, MapOp};
+use crate::checked::{CallTarget, CheckedArgument, CheckedExprKind, FnId, MapDispatch, MapOp};
 
 const PTR: &str = "!llvm.ptr";
 const EMPTY: u8 = 0;
@@ -71,9 +71,16 @@ impl<'p> Function<'_, 'p> {
             // flags before storing or returning them (no cleanup on a trap).
             let k = self.expr(&args[1].value)?;
             let v = if set {
-                self.unit()
+                Some(self.unit())
+            } else if op == EntryOrInsert
+                && matches!(
+                    args[2].value.kind,
+                    CheckedExprKind::Call(CallTarget::Callable { .. }, _)
+                )
+            {
+                None // Lazy factory invocation belongs to the miss path only.
             } else {
-                self.expr(&args[2].value)?
+                Some(self.expr(&args[2].value)?)
             };
             (self.spill(&k), Some((k, v)))
         } else {
@@ -85,8 +92,12 @@ impl<'p> Function<'_, 'p> {
         // Carry the borrowed view through the probe instead of rebuilding it
         // on every matching hash. Other keys retain their checked dispatch.
         let text = if **key == Type::Text {
-            let owner = self.load(&lookup, PTR);
-            let view = self.text_view(&owner);
+            let view = if args[1].value.ty == Type::Str {
+                self.load(&lookup, layout::VIEW)
+            } else {
+                let owner = self.load(&lookup, PTR);
+                self.text_view(&owner)
+            };
             let (data, len) = self.view_parts(&view);
             self.call("__vero_hash_write", &[accumulator.clone(), data, len], UNIT);
             Some(view)
@@ -119,14 +130,7 @@ impl<'p> Function<'_, 'p> {
                     if op == Remove {
                         // Retire the owner before calling its destructor. The value
                         // has moved to the outgoing Some; only the key is destroyed.
-                        this.map_set_state(&probe.hit, &slots, TOMBSTONE);
-                        let one = this.int("i64", 1);
-                        let remaining = this.op("sub", &len, &one);
-                        this.store(&len_ptr, &remaining);
-                        let deleted = this.map_deleted(&table, &slots);
-                        let count = this.load(&deleted, "i64");
-                        let count = this.op("add", &count, &one);
-                        this.store(&deleted, &count);
+                        this.map_retire(&map, &table, &slots, &probe.hit);
                         if !set {
                             let old_key = this.map_slot_field(&probe.hit, &slots, KEY);
                             this.drop_ptr(&old_key, key);
@@ -148,7 +152,9 @@ impl<'p> Function<'_, 'p> {
                     &hit,
                     PTR,
                     |this| {
-                        this.drop_value(&v, value);
+                        if let Some(v) = &v {
+                            this.drop_value(v, value);
+                        }
                         this.drop_ptr(&lookup, key);
                         Some(this.map_slot_field(&probe.hit, &slots, VALUE))
                     },
@@ -157,6 +163,10 @@ impl<'p> Function<'_, 'p> {
                             this.map_vacant(&map, &table, &slots, &hash, &len, &probe.vacant);
                         let allocated = this.icmp("ne", &slot, &null);
                         this.require(&allocated, span, "Map allocation refused");
+                        let v = match &v {
+                            Some(v) => v.clone(),
+                            None => this.expr(&args[2].value)?,
+                        };
                         let field = this.map_write_entry(&slot, &slots, &hash, &k, &v);
                         let one = this.int("i64", 1);
                         let new_len = this.op("add", &len, &one);
@@ -167,6 +177,7 @@ impl<'p> Function<'_, 'p> {
             }
             Insert | TryInsert => {
                 let (k, v) = incoming.unwrap();
+                let v = v.unwrap();
                 let slot = self.choose(
                     &hit,
                     PTR,
@@ -568,7 +579,69 @@ impl<'p> Function<'_, 'p> {
         self.call("__vero_dealloc", &[table.data.clone(), size, align], UNIT);
     }
 
-    fn map_drop_entry(&mut self, slot: &Value, slots: &layout::Layout, key: &Type, value: &Type) {
+    pub(super) fn map_retire(
+        &mut self,
+        map: &Value,
+        table: &Table,
+        slots: &layout::Layout,
+        slot: &Value,
+    ) {
+        self.map_set_state(slot, slots, TOMBSTONE);
+        let one = self.int("i64", 1);
+        let len_ptr = self.gep(map, layout::MAP, "0, 1", "");
+        let len = self.load(&len_ptr, "i64");
+        let remaining = self.op("sub", &len, &one);
+        self.store(&len_ptr, &remaining);
+        let deleted = self.map_deleted(table, slots);
+        let count = self.load(&deleted, "i64");
+        let count = self.op("add", &count, &one);
+        self.store(&deleted, &count);
+    }
+
+    pub(super) fn clear_map(&mut self, map: &Value, owner: &Type) {
+        let Type::Map { key, value } = owner else {
+            unreachable!()
+        };
+        let table = self.map_table(map);
+        let slots = self.map_slots(key, value);
+        let zero = self.int("i64", 0);
+        let len = self.gep(map, layout::MAP, "0, 1", "");
+        self.store(&len, &zero);
+        // Empty slots terminate a probe: reset tombstones too, even if the
+        // table already has zero live entries. An unallocated map has no counter.
+        let allocated = self.icmp("ne", &table.cap, &zero);
+        let reset = self.label();
+        let done = self.label();
+        self.conditional(&allocated, reset, done);
+        self.begin(reset);
+        let deleted = self.map_deleted(&table, &slots);
+        self.store(&deleted, &zero);
+        self.counted(&table.cap, |this, i| {
+            let slot = this.element_ptr(&table.data, &slots.ir, &i);
+            let tag = this.map_slot_field(&slot, &slots, STATE);
+            let state = this.load(&tag, "i8");
+            this.map_set_state(&slot, &slots, EMPTY);
+            let occupied = this.int("i8", OCCUPIED);
+            let live = this.icmp("eq", &state, &occupied);
+            let drop = this.label();
+            let next = this.label();
+            this.conditional(&live, drop, next);
+            this.begin(drop);
+            this.map_drop_entry(&slot, &slots, key, value);
+            this.jump(next);
+            this.begin(next);
+        });
+        self.jump(done);
+        self.begin(done);
+    }
+
+    pub(super) fn map_drop_entry(
+        &mut self,
+        slot: &Value,
+        slots: &layout::Layout,
+        key: &Type,
+        value: &Type,
+    ) {
         let vp = self.map_slot_field(slot, slots, VALUE);
         let kp = self.map_slot_field(slot, slots, KEY);
         self.drop_ptr(&vp, value);

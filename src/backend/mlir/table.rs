@@ -338,10 +338,24 @@ impl<'p> Function<'_, 'p> {
         }
     }
 
+    pub(super) fn clear_table(&mut self, table: &Value, ty: &Type, row: &Type) {
+        self.destroy_table(table, ty, row, false);
+    }
+
     pub(super) fn drop_table(&mut self, table: &Value, ty: &Type, row: &Type) {
+        self.destroy_table(table, ty, row, true);
+    }
+
+    fn destroy_table(&mut self, table: &Value, ty: &Type, row: &Type, release: bool) {
         let ir = self.ty(ty);
         let fields = layout::row_fields(self.module.program, row);
         let columns = self.table_columns(table, &ir, TableKind::Owned, fields);
+        let len_slot = self.gep(table, &ir, "0, 0", "");
+        let len = self.load(&len_slot, "i64");
+        if !release {
+            let zero = self.int("i64", 0);
+            self.store(&len_slot, &zero);
+        }
         let destructors: Vec<_> = columns
             .iter()
             .zip(fields)
@@ -349,8 +363,6 @@ impl<'p> Function<'_, 'p> {
             .filter(|(_, field)| self.module.drop_id(&field.ty).is_some())
             .collect();
         if !destructors.is_empty() {
-            let len_slot = self.gep(table, &ir, "0, 0", "");
-            let len = self.load(&len_slot, "i64");
             let one = self.int("i64", 1);
             let last = self.op("sub", &len, &one);
             self.counted(&len, |this, index| {
@@ -360,6 +372,9 @@ impl<'p> Function<'_, 'p> {
                     this.drop_ptr(&ptr, &field.ty);
                 }
             });
+        }
+        if !release {
+            return;
         }
         let cap_slot = self.gep(table, &ir, "0, 1", "");
         let cap = self.load(&cap_slot, "i64");

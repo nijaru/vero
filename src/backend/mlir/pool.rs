@@ -49,6 +49,16 @@ impl<'p> Function<'_, 'p> {
         let Type::Pool(PoolKind::Pool, item) = &args[0].value.ty else {
             unreachable!();
         };
+        if op == PoolOp::Get && args.len() == 1 {
+            // With no token the query returns the number of live slots.
+            let used = self.pool_member(&pool, USED);
+            let (used, retired) = self.pool_pair(&used);
+            let free = self.pool_member(&pool, FREE);
+            let (_, free) = self.pool_pair(&free);
+            let occupied = self.op("sub", &used, &retired);
+            let live = self.op("sub", &occupied, &free);
+            return Some(self.cast("zext", &live, "i64"));
+        }
         let slots = self.pool_slots(item);
         if op == PoolOp::TryInsert {
             // The take parameter moves into either the slot or the error.
@@ -69,7 +79,8 @@ impl<'p> Function<'_, 'p> {
                 }
                 let value = if op == PoolOp::Remove {
                     let value = this.load(&payload, &this.ty(item));
-                    this.pool_invalidate(&pool, &slots, &slot, &token);
+                    let index = this.pool_index(&token);
+                    this.pool_invalidate(&pool, &slots, &slot, &index);
                     value
                 } else {
                     payload
@@ -262,7 +273,7 @@ impl<'p> Function<'_, 'p> {
         pool: &Value,
         slots: &layout::Layout,
         slot: &Value,
-        token: &Value,
+        index: &Value,
     ) {
         let gen_ptr = self.pool_field(slot, slots, GEN);
         let generation = self.load(&gen_ptr, "i8");
@@ -292,9 +303,8 @@ impl<'p> Function<'_, 'p> {
         let (old_head, free) = self.pool_pair(&free_ptr);
         let next_ptr = self.pool_field(slot, slots, NEXT);
         self.store(&next_ptr, &old_head);
-        let index = self.pool_index(token);
         let one = self.int("i32", 1);
-        let head = self.op("add", &index, &one);
+        let head = self.op("add", index, &one);
         let free = self.op("add", &free, &one);
         self.store_pool_pair(&free_ptr, &head, &free);
         self.jump(done);
@@ -461,10 +471,18 @@ impl<'p> Function<'_, 'p> {
     }
 
     pub(super) fn drop_pool(&mut self, pool: &Value, item: &Type) {
+        self.destroy_pool(pool, item, true);
+    }
+
+    pub(super) fn clear_pool(&mut self, pool: &Value, item: &Type) {
+        self.destroy_pool(pool, item, false);
+    }
+
+    fn destroy_pool(&mut self, pool: &Value, item: &Type, release: bool) {
         let slots = self.pool_slots(item);
         let data_ptr = self.pool_member(pool, DATA);
         let data = self.load(&data_ptr, PTR);
-        if self.module.drop_id(item).is_some() {
+        if !release || self.module.drop_id(item).is_some() {
             let used_ptr = self.pool_member(pool, USED);
             let (used, _) = self.pool_pair(&used_ptr);
             let count = self.cast("zext", &used, "i64");
@@ -478,11 +496,19 @@ impl<'p> Function<'_, 'p> {
                 let next = this.label();
                 this.conditional(&live, yes, next);
                 this.begin(yes);
+                if !release {
+                    // Preserve the generation history, including retired slots.
+                    let index = this.cast("trunc", &i, "i32");
+                    this.pool_invalidate(pool, &slots, &slot, &index);
+                }
                 let payload = this.pool_field(&slot, &slots, PAYLOAD);
                 this.drop_ptr(&payload, item);
                 this.jump(next);
                 this.begin(next);
             });
+        }
+        if !release {
+            return;
         }
         let cap_ptr = self.pool_member(pool, CAPACITY);
         let cap = self.load(&cap_ptr, "i32");
