@@ -908,8 +908,16 @@ mod hosted {
         signalled.arg("kill -TERM $$")
         let signal = signalled.output()?
         assert(signal.status == 143 and not signal.success())
-        var absent = Command.new("/no-such-executable-for-vero")
+        # Use a controlled lookup miss. Under Rosetta an absent absolute
+        # path can start the emulator, which itself exits with status 127.
+        var absent = Command.new("no-such-executable-for-vero")
+        absent.env("PATH", ".")
         let Err(.Open) = absent.output() else { assert(false); return }
+        var started = Command.new("/bin/sh")
+        started.arg("-c")
+        started.arg("exit 127")
+        let result = started.output()?
+        assert(result.status == 127 and not result.success())
         var invalid = Command.new("/bin/sh\0")
         let Err(.InvalidPath) = invalid.output() else { assert(false); return }
         var bad_arg = Command.new("/bin/sh")
