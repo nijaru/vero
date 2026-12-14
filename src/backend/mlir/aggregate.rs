@@ -54,7 +54,7 @@ impl<'p> Function<'_, 'p> {
         let zero = self.zero(&ir);
         let tag = self.int("i32", layout::tag(variant));
         let tagged = self.insert(&zero, 0, &tag);
-        if values.is_empty() {
+        if values.iter().all(|(_, value)| value.ir == UNIT) {
             return tagged;
         }
         let slot = self.spill(&tagged);
@@ -100,6 +100,9 @@ impl<'p> Function<'_, 'p> {
     }
 
     pub(super) fn payload(&mut self, value: &Value, ty: &Type, variant: VariantId) -> Value {
+        if self.ty(layout::fields(self.module.program, ty, variant)[0]) == UNIT {
+            return self.unit();
+        }
         let slot = self.spill(value);
         self.payload_field(&slot, ty, variant, 0)
     }

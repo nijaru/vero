@@ -284,12 +284,18 @@ fn main() {
         n
     }
     assert(normal == 11)
-    let looping = loop {
-        var n = 6
-        defer { n = 99; log = 1 }
-        break n
+    for i in 0..3 {
+        let looping = loop {
+            var n = 6
+            defer { n = 99; log = 1 }
+            if i == 0 { break Text.from("first") }
+            break match i {
+                1 => Text.from("second"),
+                _ => n.to_text(),
+            }
+        }
+        assert(looping.str() == ["first", "second", "6"][i] and log == 1)
     }
-    assert(looping == 6 and log == 1)
     for i in 0..3 {
         defer { log += 1 }
         if i < 2 { continue }
@@ -299,7 +305,12 @@ fn main() {
 }
 "#,
     );
-    silent_success(output(&mut vero(root, &["run", "cleanup.vro"])));
+    for opt in ["0", "2"] {
+        silent_success(output(&mut vero(
+            root,
+            &["run", "--opt", opt, "cleanup.vro"],
+        )));
+    }
 }
 
 #[test]

@@ -290,11 +290,9 @@ struct Value {
     ir: String,
 }
 
-#[derive(Clone)]
 struct LoopTarget {
     next: usize,
     end: usize,
-    result: Option<Value>,
     temporary_depth: usize,
 }
 
@@ -761,23 +759,21 @@ impl<'m, 'p> Function<'m, 'p> {
     }
 
     fn slot_with_alignment(&mut self, ir: &str, alignment: Option<u64>) -> Value {
-        let count = self.name();
+        if self.prologue.is_empty() {
+            self.prologue
+                .push_str("    %one = llvm.mlir.constant(1 : i64) : i64\n");
+        }
         let ptr = self.name();
-        writeln!(
-            self.prologue,
-            "    {count} = llvm.mlir.constant(1 : i64) : i64"
-        )
-        .unwrap();
         if let Some(alignment) = alignment {
             writeln!(
                 self.prologue,
-                "    {ptr} = llvm.alloca {count} x {ir} {{alignment = {alignment} : i64}} : (i64) -> !llvm.ptr"
+                "    {ptr} = llvm.alloca %one x {ir} {{alignment = {alignment} : i64}} : (i64) -> !llvm.ptr"
             )
             .unwrap();
         } else {
             writeln!(
                 self.prologue,
-                "    {ptr} = llvm.alloca {count} x {ir} : (i64) -> !llvm.ptr"
+                "    {ptr} = llvm.alloca %one x {ir} : (i64) -> !llvm.ptr"
             )
             .unwrap();
         }
@@ -905,16 +901,49 @@ impl<'m, 'p> Function<'m, 'p> {
     }
 
     fn begin(&mut self, label: usize) -> bool {
+        self.begin_block(label, None)
+    }
+
+    fn begin_block(&mut self, label: usize, argument: Option<&Value>) -> bool {
         assert!(!self.live);
         self.live = self.incoming.contains(&label);
         if self.live {
-            writeln!(self.code, "  ^bb{label}:").unwrap();
+            write!(self.code, "  ^bb{label}").unwrap();
+            if let Some(arg) = argument {
+                write!(self.code, "({}: {})", arg.name, arg.ir).unwrap();
+            }
+            self.code.push_str(":\n");
         }
         self.live
     }
 
+    // Branch results travel on the incoming edge. Unit carries no data.
+    fn joined(&mut self, label: usize, ir: &str) -> Option<Value> {
+        let arg = abi_type(ir).map(|ir| Value {
+            name: self.name(),
+            ir: ir.into(),
+        });
+        self.begin_block(label, arg.as_ref())
+            .then(|| arg.unwrap_or_else(|| self.unit()))
+    }
+
     fn jump(&mut self, label: usize) {
-        self.emit(format_args!("llvm.br ^bb{label}"));
+        self.branch(label, None);
+    }
+
+    fn jump_with(&mut self, label: usize, value: &Value) {
+        self.branch(label, abi_type(&value.ir).map(|_| value));
+    }
+
+    fn branch(&mut self, label: usize, argument: Option<&Value>) {
+        if let Some(arg) = argument {
+            self.emit(format_args!(
+                "llvm.br ^bb{label}({} : {})",
+                arg.name, arg.ir
+            ));
+        } else {
+            self.emit(format_args!("llvm.br ^bb{label}"));
+        }
         self.incoming.insert(label);
         self.live = false;
     }

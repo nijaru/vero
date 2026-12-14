@@ -263,13 +263,7 @@ impl<'p> Function<'_, 'p> {
                 let result = self.sum(&self.ret.clone(), variant, &payload);
                 self.ret(&result);
             }
-            Exit::Break(id) => {
-                let destination = self.frame.loops[&id].clone();
-                if let Some(result) = &destination.result {
-                    self.store(result, &value);
-                }
-                self.jump(destination.end);
-            }
+            Exit::Break(id) => self.jump_with(self.frame.loops[&id].end, &value),
             Exit::Continue(id) => self.jump(self.frame.loops[&id].next),
         }
     }
@@ -296,20 +290,17 @@ impl<'p> Function<'_, 'p> {
         right: impl FnOnce(&mut Self) -> Option<Value>,
     ) -> Option<Value> {
         let end = self.label();
-        let dest = self.slot(ir);
         if self.begin(yes)
             && let Some(value) = left(self)
         {
-            self.store(&dest, &value);
-            self.jump(end);
+            self.jump_with(end, &value);
         }
         if self.begin(no)
             && let Some(value) = right(self)
         {
-            self.store(&dest, &value);
-            self.jump(end);
+            self.jump_with(end, &value);
         }
-        self.begin(end).then(|| self.load(&dest, ir))
+        self.joined(end, ir)
     }
 
     pub(super) fn counted(&mut self, count: &Value, body: impl FnOnce(&mut Self, Value)) {
@@ -362,11 +353,6 @@ impl<'p> Function<'_, 'p> {
         } else {
             start
         };
-        let result = self.slot(ir);
-        let unit = self.unit();
-        if ir == UNIT {
-            self.store(&result, &unit);
-        }
         let range = if let CheckedLoopHead::For(_, expr) = head {
             let value = self.full_expression(|this| this.expr(expr))?;
             let first = self.extract(&value, 0, "i64");
@@ -383,7 +369,6 @@ impl<'p> Function<'_, 'p> {
             LoopTarget {
                 next: advance,
                 end,
-                result: (ir != UNIT).then(|| result.clone()),
                 temporary_depth: self.frame.temporaries.len(),
             },
         );
@@ -416,7 +401,7 @@ impl<'p> Function<'_, 'p> {
             self.advance_range(&range, &cursor, span, start, end);
         }
         self.frame.loops.remove(&id);
-        self.begin(end).then(|| self.load(&result, ir))
+        self.joined(end, ir)
     }
 
     // Direct loops and Each visitors must agree even when the range has no

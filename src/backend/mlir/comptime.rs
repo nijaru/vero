@@ -27,7 +27,6 @@ impl<'p> Function<'_, 'p> {
                 LoopTarget {
                     next,
                     end,
-                    result: None,
                     temporary_depth: self.frame.temporaries.len(),
                 },
             );

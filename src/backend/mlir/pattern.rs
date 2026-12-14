@@ -81,6 +81,10 @@ impl<'p> Function<'_, 'p> {
             }
             Pattern::Variant(variant, fields) => {
                 let matches = self.tag_is(value, *variant);
+                if fields.is_empty() {
+                    self.conditional(&matches, yes, no);
+                    return;
+                }
                 let active = self.label();
                 self.conditional(&matches, active, no);
                 self.begin(active);
@@ -145,7 +149,6 @@ impl<'p> Function<'_, 'p> {
         ir: &str,
     ) -> Option<Value> {
         let end = self.label();
-        let dest = self.slot(ir);
         for arm in arms {
             let yes = self.label();
             let no = self.label();
@@ -167,8 +170,7 @@ impl<'p> Function<'_, 'p> {
                     if let Some(result) = self.full_expression(|this| this.expr(&arm.body))
                         && self.cleanup(&arm.cleanup).is_some()
                     {
-                        self.store(&dest, &result);
-                        self.jump(end);
+                        self.jump_with(end, &result);
                     }
                 }
             }
@@ -179,7 +181,7 @@ impl<'p> Function<'_, 'p> {
         if self.live {
             self.unreachable();
         }
-        self.begin(end).then(|| self.load(&dest, ir))
+        self.joined(end, ir)
     }
 
     pub(super) fn make_pattern_input(
