@@ -18,6 +18,21 @@ impl Body<'_, '_> {
         let mut block = empty_block(source.span);
         for stmt in &source.statements {
             let checked = match &stmt.kind {
+                // HIR resolved this graph edge. It has no runtime operation or cleanup.
+                StmtKind::Import(import) => {
+                    if matches!(import.origin, ast::ImportOrigin::Named)
+                        && let Some(root) = import.path.first()
+                        && self.find_local(root).is_some()
+                    {
+                        return Err(invalid(
+                            stmt.span,
+                            format!("import root {root:?} is a local value, not a module"),
+                        )
+                        .hint("Rename the local or use a different module alias."));
+                    }
+                    self.scopes.import(stmt.span);
+                    continue;
+                }
                 StmtKind::Binding {
                     mutable,
                     pattern,
@@ -163,7 +178,6 @@ impl Body<'_, '_> {
                     self.next_defer += 1;
                     CheckedStmt::Defer(id, expr)
                 }
-                _ => return Err(unsupported(stmt.span, "statement")),
             };
             block.statements.push(checked);
         }

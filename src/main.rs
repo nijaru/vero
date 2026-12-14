@@ -1,6 +1,7 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use usage::{Args, Cli, Subcommands};
@@ -11,7 +12,7 @@ use vero::{backend, cache, checked, hir, lsp, syntax};
 
 /// Vero compiler and toolchain.
 #[derive(Cli)]
-#[usage(bin = "vero", version)]
+#[usage(bin = "vero", version, unknown_flags = "error")]
 struct Vero {
     #[usage(subcommand)]
     command: Commands,
@@ -19,8 +20,10 @@ struct Vero {
 
 #[derive(Subcommands)]
 enum Commands {
-    /// Check a module.
-    Check(Compile),
+    /// Create a package without overwriting existing files.
+    Init(Init),
+    /// Check a module or the entire package.
+    Check(Check),
     /// Build an executable or native library.
     Build(Build),
     /// Build and run an executable.
@@ -58,9 +61,41 @@ struct Compile {
 }
 
 #[derive(Args)]
+struct Init {
+    /// Package directory (defaults to the current directory).
+    dir: Option<PathBuf>,
+    /// Package name (defaults to the directory name).
+    #[usage(long)]
+    name: Option<String>,
+    /// Create a library instead of an executable.
+    #[usage(long)]
+    lib: bool,
+    #[usage(long, choices("human", "json"), default = "human")]
+    message_format: String,
+}
+
+#[derive(Args)]
+struct Check {
+    #[usage(flatten)]
+    compile: Compile,
+    /// Check every participating module, including unimported modules.
+    #[usage(long, conflicts("target"))]
+    all: bool,
+}
+
+#[derive(Args)]
+struct Native {
+    /// Native optimization level (0 for faster builds).
+    #[usage(long, choices("0", "1", "2", "3"), default = "2")]
+    opt: u8,
+}
+
+#[derive(Args)]
 struct Build {
     #[usage(flatten)]
     compile: Compile,
+    #[usage(flatten)]
+    native: Native,
     /// Set the exact output path.
     #[usage(short = 'o', value_name = "PATH")]
     output: Option<PathBuf>,
@@ -70,6 +105,8 @@ struct Build {
 struct Run {
     #[usage(flatten)]
     compile: Compile,
+    #[usage(flatten)]
+    native: Native,
     /// Forward arguments after -- to the executable.
     #[usage(double_dash = "required", value_name = "ARGS")]
     arguments: Vec<OsString>,
@@ -79,6 +116,11 @@ struct Run {
 struct Test {
     #[usage(flatten)]
     compile: Compile,
+    #[usage(flatten)]
+    native: Native,
+    /// List selected test IDs without compiling or running tests.
+    #[usage(long)]
+    list: bool,
     /// Select tests whose ID or name contains this case-sensitive substring.
     #[usage(long)]
     filter: Option<String>,
@@ -115,14 +157,15 @@ struct Inspect {
 }
 
 impl Commands {
-    fn options(&self) -> &Options {
+    fn message_format(&self) -> &str {
         match self {
-            Self::Check(compile) => &compile.options,
-            Self::Build(build) => &build.compile.options,
-            Self::Run(run) => &run.compile.options,
-            Self::Test(test) => &test.compile.options,
-            Self::Fmt(format) => &format.options,
-            Self::Inspect(inspect) => &inspect.compile.options,
+            Self::Init(init) => &init.message_format,
+            Self::Check(check) => &check.compile.options.message_format,
+            Self::Build(build) => &build.compile.options.message_format,
+            Self::Run(run) => &run.compile.options.message_format,
+            Self::Test(test) => &test.compile.options.message_format,
+            Self::Fmt(format) => &format.options.message_format,
+            Self::Inspect(inspect) => &inspect.compile.options.message_format,
             Self::Lsp => unreachable!("language server owns its stdio protocol"),
         }
     }
@@ -136,7 +179,8 @@ impl Commands {
             )
         })?;
         let (compile, mode) = match self {
-            Self::Check(compile) => (compile, Mode::Compile),
+            Self::Init(init) => return init.execute(&cwd),
+            Self::Check(check) => (&check.compile, Mode::Compile),
             Self::Build(build) => (&build.compile, Mode::Compile),
             Self::Run(run) => (&run.compile, Mode::Compile),
             Self::Test(test) => (&test.compile, Mode::Test),
@@ -148,13 +192,20 @@ impl Commands {
             Self::Lsp => unreachable!("language server owns its stdio protocol"),
         };
         let target = Target::host();
-        let graph = pkg::load(
+        if compile.options.no_cache {
+            cache::disable_for_process();
+        }
+        let mut graph = pkg::load_with_sources(
             &cwd,
             compile.target.as_deref(),
             compile.options.manifest.as_deref(),
             target,
             mode,
+            sources,
         )?;
+        if matches!(self, Self::Check(check) if check.all) {
+            graph.selected = graph.root_package().modules.keys().cloned().collect();
+        }
         let package = graph.root_package();
         let selected = &graph.selected;
         let cache = match self {
@@ -164,7 +215,19 @@ impl Commands {
         if matches!(self, Self::Check(_)) && cache.as_ref().is_some_and(cache::Cache::checked) {
             return Ok(0);
         }
-        let compiler = std::cell::LazyCell::new(backend::Rustc::probe);
+        let compiler = std::cell::LazyCell::new(|| {
+            let opt = match self {
+                Self::Build(build) => build.native.opt,
+                Self::Run(run) => run.native.opt,
+                Self::Test(test) => test.native.opt,
+                _ => unreachable!("only native commands use the compiler"),
+            };
+            backend::Rustc::probe().with_program_opt(opt)
+        });
+        let configured_entry = package
+            .entry
+            .as_ref()
+            .is_some_and(|entry| selected.contains(entry));
         let native = if matches!(self, Self::Build(_) | Self::Run(_)) {
             cache.as_ref().and_then(|cache| cache.native(&compiler))
         } else {
@@ -179,10 +242,10 @@ impl Commands {
         if let Some(native) = &native {
             match self {
                 Self::Build(build) => {
-                    if [true, false]
-                        .into_iter()
-                        .any(|kind| native.restore(kind, &build_output(build, kind)))
-                    {
+                    if [true, false].into_iter().any(|kind| {
+                        (kind || !configured_entry)
+                            && native.restore(kind, &build_output(build, kind))
+                    }) {
                         return Ok(0);
                     }
                 }
@@ -203,7 +266,33 @@ impl Commands {
             Some(cache) => hir::build_with_overlay(&graph, sources, cache.overlay())?,
             None => hir::build(&graph, sources)?,
         };
+        let test_ids = if let Self::Test(test) = self {
+            let ids = test.select(&graph, &program)?;
+            if test.list {
+                for id in ids {
+                    if self.message_format() == "json" {
+                        println!(
+                            "{}",
+                            serde_json::json!({"schema_version": 1, "event": "test_list", "id": id})
+                        );
+                    } else {
+                        println!("{id}");
+                    }
+                }
+                return Ok(0);
+            }
+            ids
+        } else {
+            BTreeSet::new()
+        };
         let checked = checked::check_package(&program, &graph)?;
+        if configured_entry
+            && checked.entry.is_none()
+            && matches!(self, Self::Build(_) | Self::Run(_))
+        {
+            return Err(Diagnostic::invalid("V0602", format!("configured package.entry {} has no main function", selected[0].display()))
+                .hint("Define `fn main() { ... }` in the entry module, change package.entry, or remove it for a library-only package."));
+        }
         // A test graph includes test-only sources and is not a compile-mode check.
         if let Some(cache) = &cache
             && mode == Mode::Compile
@@ -252,12 +341,12 @@ impl Commands {
                     }
                 },
             ),
-            Self::Test(test) => backend::test(
+            Self::Test(_) => backend::test(
                 &checked,
                 sources,
                 &libraries,
-                selected,
-                test.filter.as_deref(),
+                &test_ids,
+                &compiler,
                 compile.options.message_format == "json",
                 cache.as_ref().map(|cache| (cache, &program)),
             ),
@@ -299,8 +388,107 @@ impl Commands {
                 );
                 Ok(0)
             }
-            Self::Fmt(_) | Self::Lsp => unreachable!("handled before checking"),
+            Self::Init(_) | Self::Fmt(_) | Self::Lsp => unreachable!("handled before checking"),
         }
+    }
+}
+
+impl Test {
+    fn select(
+        &self,
+        graph: &pkg::PackageGraph,
+        program: &hir::Program,
+    ) -> Result<BTreeSet<String>> {
+        let mut ids = BTreeSet::new();
+        for path in &graph.selected {
+            for name in program.modules[path].tests.keys() {
+                let id = graph.root_package().test_id(path, name);
+                if self
+                    .filter
+                    .as_ref()
+                    .is_none_or(|needle| id.contains(needle) || name.contains(needle))
+                {
+                    ids.insert(id);
+                }
+            }
+        }
+        if ids.is_empty()
+            && let Some(filter) = &self.filter
+        {
+            return Err(Diagnostic::invalid(
+                "V0612",
+                format!("no tests matched --filter {filter:?}"),
+            )
+            .hint(
+                "Run `vero test --list` to see test IDs. Filters are case-sensitive substrings.",
+            ));
+        }
+        Ok(ids)
+    }
+}
+
+impl Init {
+    fn execute(&self, cwd: &Path) -> Result<u8> {
+        let dir = self
+            .dir
+            .as_ref()
+            .map_or_else(|| cwd.to_owned(), |dir| cwd.join(dir));
+        let name = self
+            .name
+            .as_deref()
+            .or_else(|| dir.file_name()?.to_str())
+            .unwrap_or_default();
+        if !pkg::valid_package_name(name) {
+            return Err(
+                Diagnostic::invalid("V0608", format!("invalid package name {name:?}"))
+                    .hint("Pass --name NAME matching [a-z][a-z0-9_-]* (at most 200 bytes)."),
+            );
+        }
+        let mut manifest = format!("[package]\nname = \"{name}\"\n");
+        let (stem, body, test) = if self.lib {
+            (
+                "lib",
+                "pub fn add(a: int, b: int) -> int {\n    a + b\n}\n",
+                "test \"addition\" {\n    assert(add(2, 3) == 5)\n}\n",
+            )
+        } else {
+            manifest.push_str("entry = \"src\"\n");
+            (
+                "main",
+                "fn greeting() -> Str {\n    \"Hello, Vero!\"\n}\n\nfn main() {\n    print(greeting())\n}\n",
+                "test \"greeting\" {\n    assert(greeting() == \"Hello, Vero!\")\n}\n",
+            )
+        };
+        let src = dir.join("src");
+        let files = [
+            (dir.join("vero.toml"), manifest.as_str()),
+            (src.join(format!("{stem}.vro")), body),
+            (src.join(format!("{stem}_test.vro")), test),
+        ];
+        for (path, _) in &files {
+            if path.symlink_metadata().is_ok() {
+                return Err(Diagnostic::invalid(
+                    "V0608",
+                    format!("refusing to overwrite {}", path.display()),
+                )
+                .hint("Choose another directory or move the existing file first."));
+            }
+        }
+        fs::create_dir_all(&src).map_err(|e| input_error(&src, e))?;
+        for (i, (path, text)) in files.iter().enumerate() {
+            let mut created = i;
+            let result = fs::File::create_new(path).and_then(|mut file| {
+                created += 1;
+                file.write_all(text.as_bytes())
+            });
+            if let Err(error) = result {
+                for (path, _) in &files[..created] {
+                    let _ = fs::remove_file(path);
+                }
+                return Err(input_error(path, error));
+            }
+        }
+        Ok(0)
     }
 }
 
@@ -363,8 +551,15 @@ impl Format {
                     let name = file_manifest
                         .as_ref()
                         .map(|manifest| {
-                            pkg::load(cwd, None, Some(manifest), target, Mode::Format)
-                                .map(|graph| graph.root_package().name.clone())
+                            pkg::load_with_sources(
+                                cwd,
+                                None,
+                                Some(manifest),
+                                target,
+                                Mode::Format,
+                                sources,
+                            )
+                            .map(|graph| graph.root_package().name.clone())
                         })
                         .transpose()?
                         .flatten();
@@ -381,7 +576,14 @@ impl Format {
                     ));
                 }
             }
-            let graph = pkg::load(cwd, None, file_manifest.as_deref(), target, Mode::Format)?;
+            let graph = pkg::load_with_sources(
+                cwd,
+                None,
+                file_manifest.as_deref(),
+                target,
+                Mode::Format,
+                sources,
+            )?;
             let package = graph.root_package();
             if let Some(dir) = &real {
                 // A package directory (or another ancestor of its source root)
@@ -440,7 +642,7 @@ impl Format {
             match result {
                 Ok(change) => changes.extend(change),
                 Err(error) if self.check => {
-                    emit(&error, sources, &self.options);
+                    emit(&error, sources, &self.options.message_format);
                     failed = true;
                 }
                 Err(error) => return Err(error),
@@ -457,8 +659,8 @@ fn input_error(path: &Path, error: std::io::Error) -> Diagnostic {
     Diagnostic::invalid("V0604", format!("{}: {error}", path.display()))
 }
 
-fn emit(error: &Diagnostic, sources: &SourceMap, options: &Options) {
-    let rendered = if options.message_format == "json" {
+fn emit(error: &Diagnostic, sources: &SourceMap, message_format: &str) {
+    let rendered = if message_format == "json" {
         error.render_json_line(sources)
     } else {
         error.render_human(sources)
@@ -477,14 +679,11 @@ fn main() -> ExitCode {
             }
         };
     }
-    if cli.command.options().no_cache {
-        cache::disable_for_process();
-    }
     let mut sources = SourceMap::default();
     match cli.command.execute(&mut sources) {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
-            emit(&error, &sources, cli.command.options());
+            emit(&error, &sources, cli.command.message_format());
             ExitCode::FAILURE
         }
     }

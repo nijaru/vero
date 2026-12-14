@@ -201,6 +201,11 @@ impl Diagnostic {
         Self::new(code, DiagClass::InvalidSource, message)
     }
 
+    pub fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+
     pub fn at(mut self, span: Span) -> Self {
         self.primary = Some(span);
         self

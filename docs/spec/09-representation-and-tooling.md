@@ -192,16 +192,32 @@ An explicitly targeted file excluded from the current build, such as a
 With no target, `check`, `build`, `run`, and `inspect` select `package.entry`
 if present, otherwise `package.root`. An explicit target overrides that
 selection. In a manifest package, only `package.entry` supplies an
-executable, via its `main`. `test` defaults to all modules in the package.
+executable, via its `main`. Building the configured entry without `main`
+is an `invalid_source` error, whether selected by default, directory or
+file. Omit `package.entry` for a library-only package. `test` defaults to
+all modules in the package.
 
 | Command | Behavior |
 |---|---|
-| `vero check [TARGET]` | Checks types, ownership, and operational ceilings without native lowering. |
-| `vero build [TARGET] [-o PATH]` | Checks and emits a native executable for the entry or a native library for another module. `-o` sets the exact output path. |
-| `vero run [TARGET] [-- ARGS...]` | Builds and runs the selected executable. Forwards arguments after `--` in order and returns the program's exit status. A library target is an error. |
-| `vero test [TARGET]` | Discovers private `test` blocks, including in `*_test.vro`, and runs tests in isolated processes. |
+| `vero init [DIR] [--name NAME] [--lib]` | Creates `vero.toml`, a source file and a matching `_test.vro` file without overwriting existing files. |
+| `vero check [TARGET \| --all]` | Checks types, ownership, and operational ceilings without native lowering. `--all` selects every participating module in the package, including unimported modules, but not test-only files. |
+| `vero build [TARGET] [-o PATH] [--opt LEVEL]` | Checks and emits a native executable for the entry or a native library for another module. `-o` sets the exact output path. |
+| `vero run [TARGET] [--opt LEVEL] [-- ARGS...]` | Builds and runs the selected executable. Forwards arguments after `--` in order and returns the program's exit status. A library target is an error. |
+| `vero test [TARGET] [--filter TEXT] [--list] [--opt LEVEL]` | Discovers private `test` blocks, including in `*_test.vro`, and runs tests in isolated processes. |
 | `vero fmt [PATH...] [--check]` | Applies canonical, idempotent formatting or checks for drift. |
 | `vero inspect [TARGET] [--decl NAME \| --at LINE:COL] [--json \| --api]` | Inspects the checked module, a named declaration, or an operation at a one-based line and Unicode-scalar column in a file target. |
+
+`vero init` defaults to the current directory and uses the directory name
+as the [package name](01-syntax-and-modules.md#packages-and-source-files)
+unless `--name` supplies one. An executable starts with `entry = "src"`,
+`src/main.vro` and `src/main_test.vro`. `--lib` omits the entry and creates
+`src/lib.vro` and `src/lib_test.vro` instead.
+
+`build`, `run` and `test` accept `--opt 0`, `1`, `2` or `3` for native
+program code and C adapters. The default is `2` (LLVM `-O2`). Use `--opt 0`
+for a faster edit loop. The shared runtime stays optimized at level 2.
+Changing levels does not disable language checks. Unknown flags are usage
+errors (exit status 2); `run` passes arguments after `--` through unchanged.
 
 A native library emits the selected module's concrete public functions,
 including re-exported functions and public inherent methods of exported
@@ -291,6 +307,17 @@ by module-qualified ID, one process per test. Modules in the tested
 package can import test-only files from within that package, even when
 the imported modules' tests were not selected to run. Dependency
 packages compile without their test files or test declarations.
+
+`--filter TEXT` selects a case-sensitive substring of the decoded name
+or the complete ID. An explicit filter that matches no tests fails with a
+diagnostic, including with `--list`. Without a filter an empty selection
+is valid.
+
+`vero test --list` discovers tests and prints one ID per line on stdout
+without type-checking bodies, compiling a harness or executing tests.
+With `--message-format json`, each line is a JSON object with
+`schema_version: 1`, `event: "test_list"` and the string `id`. Listing
+emits neither test results nor a summary.
 
 The runner may reuse a compiled harness for the same ordered selection of
 tests. It never reuses test results: every invocation runs each selected

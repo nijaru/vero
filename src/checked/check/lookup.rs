@@ -1,6 +1,39 @@
 use super::*;
 
 impl Checker<'_> {
+    // Bundled Vero modules are ordinary Binding::Module values. Only the
+    // compiler-provided namespaces and their declarations remain symbolic.
+    pub(super) fn standard_binding_exists(&self, path: &[String]) -> bool {
+        match path {
+            [] => true,
+            [name]
+                if matches!(
+                    name.as_str(),
+                    "collections"
+                        | "compute"
+                        | "env"
+                        | "ffi"
+                        | "fs"
+                        | "gpu"
+                        | "io"
+                        | "math"
+                        | "mem"
+                        | "net"
+                        | "ops"
+                        | "prelude"
+                        | "process"
+                        | "simd"
+                        | "sync"
+                        | "text"
+                        | "time"
+                ) =>
+            {
+                true
+            }
+            _ => self.resolve_standard(path).is_some(),
+        }
+    }
+
     pub(in crate::checked) fn resolve_standard(&self, path: &[String]) -> Option<Declaration> {
         let b = self.checked.builtins;
         let parts: Vec<&str> = path.iter().map(String::as_str).collect();
@@ -181,7 +214,11 @@ impl Checker<'_> {
         let Some(first) = path.next() else {
             return Ok(None);
         };
-        let mut binding = self.hir.lookup(span.file, first, span)?;
+        let mut binding = self
+            .hir
+            .lookup_with_standard(span.file, first, span, |path| {
+                self.standard_binding_exists(path)
+            })?;
         if let Some(binding) = &binding {
             self.note_binding(span, first, binding);
         }
@@ -194,7 +231,7 @@ impl Checker<'_> {
                             return Err(invalid(
                                 span,
                                 format!("{name} is private or absent in this module"),
-                            ));
+                            ).hint("Check the spelling and use a public declaration or re-export from the selected module."));
                         }
                     }
                 }
@@ -314,14 +351,26 @@ impl Checker<'_> {
         }
         let hir_file = &self.hir.files[&file];
         let module = &self.hir.modules[&hir_file.module];
-        // Declarations in current module
-        for &decl_id in module.declarations.values() {
-            if let Some(Declaration::Trait(id)) = self.declarations.get(&decl_id) {
-                push(*id);
-            }
+        let site = self
+            .import_site
+            .get()
+            .filter(|s| s.file == file)
+            .map_or(0, |s| s.end);
+        let mut shadowed = BTreeSet::new();
+        let mut pending: Vec<&Binding> =
+            hir_file.wildcards.iter().chain(&module.wildcards).collect();
+        for scope in hir_file.local_imports(site) {
+            pending.extend(scope.wildcard.as_ref());
         }
-        // Explicit imports in file and exports in module (NOT module aliases!)
-        for binding in hir_file.imports.values().chain(module.exports.values()) {
+        for (name, binding) in hir_file
+            .local_imports(site)
+            .flat_map(|scope| &scope.bindings)
+            .chain(&hir_file.imports)
+            .chain(&module.exports)
+        {
+            if !shadowed.insert(name) {
+                continue;
+            }
             match binding {
                 Binding::Declaration(id) => {
                     if let Some(Declaration::Trait(tid)) = self.declarations.get(id) {
@@ -336,15 +385,23 @@ impl Checker<'_> {
                 Binding::Module(_) => {}
             }
         }
+        for (name, decl_id) in &module.declarations {
+            if let Some(Declaration::Trait(id)) = self.declarations.get(decl_id)
+                && !shadowed.contains(name)
+            {
+                push(*id);
+            }
+        }
         // Wildcard imports (transitively through wildcard-imported modules)
-        let mut pending: Vec<&Binding> =
-            hir_file.wildcards.iter().chain(&module.wildcards).collect();
         let mut visited = BTreeSet::new();
         while let Some(binding) = pending.pop() {
             match binding {
                 Binding::Module(path) if visited.insert(path) => {
                     let target = &self.hir.modules[path];
-                    for exp in target.exports.values() {
+                    for (name, exp) in &target.exports {
+                        if shadowed.contains(name) || module.declarations.contains_key(name) {
+                            continue;
+                        }
                         match exp {
                             Binding::Declaration(id) => {
                                 if let Some(Declaration::Trait(tid)) = self.declarations.get(id) {

@@ -113,6 +113,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         compute_callbacks: Vec::new(),
         pending_c_signatures: Some(Vec::new()),
         references: Default::default(),
+        import_site: &std::cell::Cell::new(None),
         hosted: BTreeMap::new(),
     };
     checker.register_builtins();
@@ -122,6 +123,18 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     checker.register_net();
     checker.register_hosted();
     checker.register_set_and_map_traversals();
+    for (span, _, binding) in &hir.import_references {
+        if let Binding::Standard(path) = binding
+            && !checker.standard_binding_exists(path)
+        {
+            return Err(Diagnostic::invalid(
+                "V0402",
+                format!("unresolved standard import std.{}", path.join(".")),
+            )
+            .at(*span)
+            .hint("Check the module and item spelling in the standard library reference."));
+        }
+    }
 
     let mut tests = Vec::new();
     let mut functions: Vec<PendingFn<'_>> = Vec::new();
@@ -965,6 +978,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         }
     }
 
+    let selected: BTreeSet<_> = graph.selected.iter().collect();
     for (path, module) in &hir.modules {
         let package = graph.package(&module.package);
         let mut exports = Vec::new();
@@ -994,7 +1008,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
             exports,
             module_exports,
         });
-        if graph.selected.contains(path)
+        if selected.contains(path)
             && (package.name.is_none() || package.entry.as_ref() == Some(path))
             && let Some(&Declaration::Function(id)) = module
                 .declarations
@@ -1161,7 +1175,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     }
     checker.checked.source_index.declarations = checker.declarations.values().copied().collect();
     checker.checked.source_index.references = checker.references.into_inner();
-    checker.checked.library_roots = native_library_roots(&checker.checked, &graph.selected);
+    checker.checked.library_roots = native_library_roots(&checker.checked, &selected);
     Ok(checker.checked)
 }
 
@@ -1170,7 +1184,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
 // part of the native library's public surface.
 fn native_library_roots(
     program: &CheckedProgram,
-    selected: &[std::path::PathBuf],
+    selected: &BTreeSet<&std::path::PathBuf>,
 ) -> BTreeSet<FnId> {
     let by_identity: BTreeMap<_, _> = program
         .modules
@@ -1284,7 +1298,21 @@ fn empty_block(span: Span) -> CheckedBlock {
 }
 
 pub(super) fn invalid(span: Span, message: impl Into<String>) -> Diagnostic {
-    Diagnostic::invalid("V1010", message).at(span)
+    let error = Diagnostic::invalid("V1010", message).at(span);
+    if error.message.contains("is private") {
+        error.hint("Use a public member or make the member `pub` in its defining module.")
+    } else if error.message.starts_with("unknown method") {
+        error.hint("Check the receiver type and import the trait that declares this method, not just its module.")
+    } else if error.message.starts_with("unknown type")
+        || error.message.starts_with("unknown trait")
+        || error.message.starts_with("unresolved ")
+    {
+        error.hint(
+            "Check the spelling and import the declaration in this file or an enclosing block.",
+        )
+    } else {
+        error
+    }
 }
 
 fn unsupported(span: Span, feature: &str) -> Diagnostic {
@@ -1393,6 +1421,9 @@ pub(super) struct Checker<'a> {
     compute_callbacks: Vec<compute::Callback>,
     hosted: BTreeMap<&'static str, BTreeMap<String, Declaration>>,
     references: std::cell::RefCell<Vec<inspect::SourceReference>>,
+    // Receiver lookup takes a file ID; the body scope stack supplies the
+    // innermost active import, even while branch inference suspends a scope.
+    import_site: &'a std::cell::Cell<Option<Span>>,
 }
 pub(super) fn payload_types(payload: &VariantPayload) -> Vec<&Type> {
     match payload {

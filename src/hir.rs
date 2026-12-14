@@ -3,8 +3,8 @@ use crate::pkg::{self, PackageGraph};
 use crate::syntax::ast::{
     Decl, DeclKind, Expr, ExprKind, FunctionFlavor, Import, ImportItem, ImportOrigin,
 };
-use crate::syntax::{self, lexer::Literal};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::syntax::{self, ast, lexer::Literal};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -49,6 +49,34 @@ pub struct HirFile {
     pub declarations: Vec<Decl>,
     pub imports: BTreeMap<String, Binding>,
     pub wildcards: Vec<Binding>,
+    // Each import opens a new lexical environment through the end of its block.
+    // The prior environment resumes at the closing brace, including for tails
+    // that the checker visits out of order during branch inference.
+    environments: BTreeMap<u32, Option<u32>>,
+    block_imports: BTreeMap<u32, BlockImport>,
+}
+
+#[derive(Debug)]
+pub(crate) struct BlockImport {
+    pub start: u32,
+    parent: Option<u32>,
+    block: Span,
+    pub bindings: BTreeMap<String, Binding>,
+    pub wildcard: Option<Binding>,
+}
+
+impl HirFile {
+    fn environment(&self, at: u32) -> Option<u32> {
+        self.environments
+            .range(..=at)
+            .next_back()
+            .and_then(|(_, &id)| id)
+    }
+
+    pub(crate) fn local_imports(&self, at: u32) -> impl Iterator<Item = &BlockImport> {
+        std::iter::successors(self.environment(at), |id| self.block_imports[id].parent)
+            .map(|id| &self.block_imports[&id])
+    }
 }
 
 #[derive(Debug, Default)]
@@ -77,10 +105,27 @@ impl Program {
             })
     }
 
-    /// Look up a module-scope name from a file. The checker owns lexical locals and prelude fallback.
+    /// Resolve imports and module declarations. The checker owns value locals,
+    /// compiler-provided standard declarations and prelude fallback.
     pub fn lookup(&self, file: FileId, name: &str, site: Span) -> Result<Option<Binding>> {
+        self.lookup_with_standard(file, name, site, |_| false)
+    }
+
+    pub(crate) fn lookup_with_standard(
+        &self,
+        file: FileId,
+        name: &str,
+        site: Span,
+        standard: impl Fn(&[String]) -> bool,
+    ) -> Result<Option<Binding>> {
         let file = &self.files[&file];
         let module = &self.modules[&file.module];
+        if let Some(binding) = file
+            .local_imports(site.start)
+            .find_map(|scope| scope.bindings.get(name))
+        {
+            return Ok(Some(binding.clone()));
+        }
         if let Some(binding) = file.imports.get(name) {
             return Ok(Some(binding.clone()));
         }
@@ -90,7 +135,15 @@ impl Program {
         if let Some(binding) = module.exports.get(name) {
             return Ok(Some(binding.clone()));
         }
-        self.wildcard_member(file.wildcards.iter().chain(&module.wildcards), name, site)
+        self.wildcard_member(
+            file.local_imports(site.start)
+                .filter_map(|scope| scope.wildcard.as_ref())
+                .chain(&file.wildcards)
+                .chain(&module.wildcards),
+            name,
+            site,
+            standard,
+        )
     }
 
     pub(crate) fn public_member(
@@ -106,7 +159,7 @@ impl Program {
         if module.declarations.contains_key(name) {
             return Ok(None);
         }
-        self.wildcard_member(&module.wildcards, name, site)
+        self.wildcard_member(&module.wildcards, name, site, |_| false)
     }
 
     fn wildcard_member<'a>(
@@ -114,32 +167,43 @@ impl Program {
         roots: impl IntoIterator<Item = &'a Binding>,
         name: &str,
         site: Span,
+        standard: impl Fn(&[String]) -> bool,
     ) -> Result<Option<Binding>> {
         let mut pending: Vec<_> = roots.into_iter().collect();
         let mut visited = BTreeSet::new();
         let mut candidate = None;
         while let Some(binding) = pending.pop() {
-            let Binding::Module(path) = binding else {
-                continue;
-            };
-            if !visited.insert(path) {
-                continue;
-            }
-            let module = &self.modules[path];
-            if let Some(binding) = module.exports.get(name) {
-                if candidate.is_some_and(|prior| prior != binding) {
-                    return Err(Diagnostic::invalid(
-                        "V0404",
-                        format!("ambiguous wildcard import of {name}"),
-                    )
-                    .at(site));
+            let found = match binding {
+                Binding::Standard(prefix) => {
+                    let item = Binding::standard_member(prefix.clone(), name);
+                    if matches!(&item, Binding::Standard(path) if !standard(path)) {
+                        continue;
+                    }
+                    item
                 }
-                candidate = Some(binding);
-            } else if !module.declarations.contains_key(name) {
-                pending.extend(&module.wildcards);
+                Binding::Module(path) if visited.insert(path) => {
+                    let module = &self.modules[path];
+                    let Some(item) = module.exports.get(name) else {
+                        if !module.declarations.contains_key(name) {
+                            pending.extend(&module.wildcards);
+                        }
+                        continue;
+                    };
+                    item.clone()
+                }
+                _ => continue,
+            };
+            if candidate.as_ref().is_some_and(|prior| prior != &found) {
+                return Err(Diagnostic::invalid(
+                    "V0404",
+                    format!("ambiguous wildcard import of {name}"),
+                )
+                .at(site)
+                .hint("Import the intended item explicitly or qualify it with a module alias."));
             }
+            candidate = Some(found);
         }
-        Ok(candidate.cloned())
+        Ok(candidate)
     }
 }
 
@@ -169,6 +233,7 @@ pub(crate) fn build_selected(
         overlay,
         program: Program::default(),
         pending: Vec::new(),
+        local: VecDeque::new(),
         owners: BTreeMap::new(),
     };
     for package in graph.packages.values().chain([pkg::standard_library()]) {
@@ -182,19 +247,59 @@ pub(crate) fn build_selected(
 
     // Imports may use aliases introduced later in the same file or through cycles
     // between modules. Resolve bindings only once their route reaches a declaration.
-    while !builder.pending.is_empty() {
+    while !builder.pending.is_empty() || !builder.local.is_empty() {
+        // File imports are unordered. Block imports instead see only preceding
+        // statements; finish any newly loaded module's exports before advancing.
+        if builder.pending.is_empty() {
+            let local = builder.local.pop_front().unwrap();
+            match builder.resolve(&local) {
+                Ok(()) => continue,
+                Err(ImportFailure::Invalid(e)) => return Err(e),
+                Err(failure) if builder.pending.is_empty() => {
+                    return Err(failure.diagnostic(local.span));
+                }
+                Err(_) => builder.local.push_front(local),
+            }
+        }
         let mut deferred = Vec::new();
         let mut progress = false;
         for pending in std::mem::take(&mut builder.pending) {
             match builder.resolve(&pending) {
                 Ok(()) => progress = true,
-                Err(error) if error.code == "V0402" => deferred.push((pending, error)),
-                Err(error) => return Err(error),
+                Err(ImportFailure::Invalid(e)) => return Err(e),
+                Err(failure) => deferred.push((pending, failure)),
             }
         }
         progress |= !builder.pending.is_empty();
         if !progress {
-            return Err(deferred.remove(0).1);
+            // An unresolved edge is a cycle only if every missing name has a
+            // pending provider. Otherwise report the missing leaf, not its users.
+            for (pending, failure) in &deferred {
+                if !deferred.iter().any(|(provider, _)| {
+                    let module = &builder.program.files[&provider.file].module;
+                    match failure {
+                        ImportFailure::Root(name) => {
+                            provider.span != pending.span
+                                && (provider.file == pending.file
+                                    || (provider.public
+                                        && module == &builder.program.files[&pending.file].module))
+                                && provider.provides(name)
+                        }
+                        ImportFailure::Member(path, name) => {
+                            provider.public && module == path && provider.provides(name)
+                        }
+                        ImportFailure::Invalid(_) => unreachable!(),
+                    }
+                }) {
+                    return Err(failure.diagnostic(pending.span));
+                }
+            }
+            return Err(Diagnostic::invalid(
+                "V0406",
+                "import alias cycle without a canonical declaration",
+            )
+            .at(deferred[0].0.span)
+            .hint("Point one alias at a declared item or a concrete module path."));
         }
         builder
             .pending
@@ -204,11 +309,259 @@ pub(crate) fn build_selected(
     Ok(builder.program)
 }
 
+enum ImportFailure {
+    Root(String),
+    Member(PathBuf, String),
+    Invalid(Diagnostic),
+}
+
+impl From<Diagnostic> for ImportFailure {
+    fn from(error: Diagnostic) -> Self {
+        Self::Invalid(error)
+    }
+}
+
+impl ImportFailure {
+    fn diagnostic(&self, span: Span) -> Diagnostic {
+        match self {
+            Self::Root(name) => unresolved(span, format!("unresolved import root {name:?}"))
+                .hint("Declare the alias in [dependencies], import a module alias, or use a leading dot for a local module."),
+            Self::Member(path, name) => unresolved(span, format!("{} has no public member {name:?}", path.display()))
+                .hint("Check the spelling and module path. A dependency must expose the item through its public facade."),
+            Self::Invalid(error) => error.clone(),
+        }
+    }
+}
+
 struct Pending {
     file: FileId,
     public: bool,
     import: Import,
     span: Span,
+    block: Option<Span>,
+}
+
+impl Pending {
+    fn provides(&self, name: &str) -> bool {
+        if self.import.items.is_empty() {
+            return self
+                .import
+                .alias
+                .as_ref()
+                .or(self.import.path.last())
+                .is_some_and(|alias| alias == name);
+        }
+        self.import.items.iter().any(|item| matches!(item, ImportItem::Named {name: member, alias} if alias.as_ref().unwrap_or(member) == name))
+    }
+}
+
+// Traverse the parsed tree once for graph edges, without interpreting calls,
+// types or control flow. Even an import in a nested closure can load a module.
+struct LocalImports<'a>(&'a mut VecDeque<Pending>);
+
+impl LocalImports<'_> {
+    fn declaration(&mut self, decl: &Decl) {
+        match &decl.kind {
+            DeclKind::Function(f) => {
+                for p in &f.parameters {
+                    if let Some(value) = &p.default {
+                        self.expr(value);
+                    }
+                }
+                if let Some(expr) = &f.requires {
+                    self.expr(expr);
+                }
+                if let Some(block) = &f.body {
+                    self.block(block);
+                }
+            }
+            DeclKind::Impl { members, .. } | DeclKind::Trait { members, .. } => {
+                for member in members {
+                    self.declaration(member);
+                }
+            }
+            DeclKind::Test { body, .. } => self.block(body),
+            DeclKind::Const { value, .. } => self.expr(value),
+            _ => {}
+        }
+    }
+
+    fn block(&mut self, block: &ast::Block) {
+        use ast::StmtKind::*;
+        for stmt in &block.statements {
+            match &stmt.kind {
+                Import(import) => self.0.push_back(Pending {
+                    file: stmt.span.file,
+                    public: false,
+                    import: import.clone(),
+                    span: stmt.span,
+                    block: Some(block.span),
+                }),
+                Binding {
+                    value, otherwise, ..
+                } => {
+                    self.expr(value);
+                    if let Some(other) = otherwise {
+                        self.block(other);
+                    }
+                }
+                Assign { place, value, .. } => {
+                    self.expr(place);
+                    self.expr(value);
+                }
+                Expression(e) | Defer(e) | Yield(e) => self.expr(e),
+            }
+        }
+        if let Some(tail) = &block.tail {
+            self.expr(tail);
+        }
+    }
+
+    fn arm(&mut self, arm: &ast::Arm) {
+        if let Some(guard) = &arm.guard {
+            self.expr(guard);
+        }
+        self.expr(&arm.body);
+    }
+
+    fn condition(&mut self, condition: &ast::Condition) {
+        let (ast::Condition::Value(expr) | ast::Condition::Let(_, expr)) = condition;
+        self.expr(expr);
+    }
+
+    fn expr(&mut self, expr: &Expr) {
+        use ExprKind::*;
+        match &expr.kind {
+            Name(_) | Case(_) | Literal(_) => {}
+            Block(body) | Unsafe(body) => self.block(body),
+            Group(e)
+            | Spread(e)
+            | Field(e, _)
+            | Propagate(e)
+            | Unary(_, e)
+            | Comptime(e)
+            | Closure { body: e, .. } => self.expr(e),
+            Array(items) | Tuple(items) => {
+                for item in items {
+                    self.expr(item);
+                }
+            }
+            Index(base, items) => {
+                self.expr(base);
+                for item in items {
+                    self.expr(item);
+                }
+            }
+            Specialize(base, args) => {
+                self.expr(base);
+                for arg in args {
+                    if let ast::TypeArgument::Constant(e) = arg {
+                        self.expr(e);
+                    }
+                }
+            }
+            Call(base, args)
+            | Record {
+                constructor: base,
+                fields: args,
+            } => {
+                self.expr(base);
+                for arg in args {
+                    self.expr(&arg.value);
+                }
+            }
+            Binary(_, a, b) | Repeat(a, b) => {
+                self.expr(a);
+                self.expr(b);
+            }
+            Range { start, end, .. } => {
+                for e in start.iter().chain(end) {
+                    self.expr(e);
+                }
+            }
+            Transfer { value, .. } => {
+                if let Some(value) = value {
+                    self.expr(value);
+                }
+            }
+            Interpolated(parts) => {
+                for part in parts {
+                    if let ast::Interpolation::Expression(e) = part {
+                        self.expr(e);
+                    }
+                }
+            }
+            If {
+                condition,
+                body,
+                otherwise,
+            } => {
+                self.condition(condition);
+                self.block(body);
+                if let Some(other) = otherwise {
+                    self.expr(other);
+                }
+            }
+            Loop { head, body, .. } => {
+                match &**head {
+                    ast::LoopHead::Loop => {}
+                    ast::LoopHead::While(c) => self.condition(c),
+                    ast::LoopHead::For(_, e) => self.expr(e),
+                }
+                self.block(body);
+            }
+            Match { scrutinee, arms } => {
+                self.expr(scrutinee);
+                for arm in arms {
+                    self.arm(arm);
+                }
+            }
+            Catch { value, handler } => {
+                self.expr(value);
+                self.arm(handler);
+            }
+            With { source, body, .. } => {
+                self.expr(source);
+                self.block(body);
+            }
+            Scope { options, body, .. } => {
+                for arg in options {
+                    self.expr(&arg.value);
+                }
+                self.block(body);
+            }
+        }
+    }
+}
+
+fn syntax_error(text: &str, mut error: Diagnostic) -> Diagnostic {
+    // The parser rejects visibility before a block statement at the `pub`
+    // token. Give that token a targeted repair, without reparsing the file.
+    if let Some(span) = error.primary
+        && error.code == "V0301"
+    {
+        if error.message.starts_with("unknown attribute")
+            || error.message.contains("attribute is misplaced")
+        {
+            return error.hint("Use @derive on structs or enums, @repr(C) on ordinary structs, or @must_use on structs, enums or functions.");
+        }
+        match &text[span.start as usize..span.end as usize] {
+            "pub" if error.message == "expected an identifier" => {
+                error.message =
+                    "misplaced `pub`: `pub import` is only allowed at module scope".into();
+                return error.hint("Use `import` for a block-local binding, or move the re-export to module scope.");
+            }
+            "import" => {
+                return error
+                    .hint("Place `import` at module scope or at the start of a block statement.");
+            }
+            _ if error.message == "expected a declaration" => {
+                return error.hint("Move statements into a function or test body.");
+            }
+            _ => {}
+        }
+    }
+    error
 }
 
 struct Builder<'a> {
@@ -217,6 +570,7 @@ struct Builder<'a> {
     overlay: &'a Overlay,
     program: Program,
     pending: Vec<Pending>,
+    local: VecDeque<Pending>,
     owners: BTreeMap<PathBuf, PathBuf>,
 }
 
@@ -252,19 +606,22 @@ impl Builder<'_> {
                 self.sources
                     .add(source.clone(), package.name.clone(), text)?
             };
-            let mut ast = syntax::parse(&self.sources.get(file).text, file)?;
+            let text = &self.sources.get(file).text;
+            let mut ast = syntax::parse(text, file).map_err(|e| syntax_error(text, e))?;
             if package.id != self.graph.root {
                 ast.declarations
                     .retain(|decl| !matches!(decl.kind, DeclKind::Test { .. }));
             }
             for (index, decl) in ast.declarations.iter().enumerate() {
                 let id = DeclId { file, index };
+                LocalImports(&mut self.local).declaration(decl);
                 match &decl.kind {
                     DeclKind::Import(import) => self.pending.push(Pending {
                         file,
                         public: decl.public,
                         import: import.clone(),
                         span: decl.span,
+                        block: None,
                     }),
                     DeclKind::Test { name, .. } => {
                         if let Some(prior) = module.tests.insert(name.clone(), id) {
@@ -329,12 +686,13 @@ impl Builder<'_> {
         error
     }
 
-    fn resolve(&mut self, pending: &Pending) -> Result<()> {
+    fn resolve(&mut self, pending: &Pending) -> std::result::Result<(), ImportFailure> {
         let Pending {
             file,
             public,
             import,
             span,
+            block,
         } = pending;
         let module = self.program.files[file].module.clone();
         let package = self.program.modules[&module].package.clone();
@@ -345,26 +703,29 @@ impl Builder<'_> {
                     .next()
                     .ok_or_else(|| invalid(*span, "import requires a module path"))?;
                 let current = self.graph.package(&package);
-                let binding = if name == "std" {
+                let local = block.and_then(|_| {
+                    self.program.files[file]
+                        .local_imports(span.start)
+                        .find_map(|scope| scope.bindings.get(name))
+                });
+                let binding = if let Some(local) = local {
+                    local.clone()
+                } else if name == "std" {
                     Binding::Standard(Vec::new())
                 } else if let Some(dependency) = current.dependencies.get(name) {
                     Binding::Module(self.graph.package(dependency).root.clone())
                 } else {
-                    self.program.lookup(*file, name, *span)?.ok_or_else(|| {
-                        unresolved(
-                            *span,
-                            format!("unresolved import root {name:?} (or an alias cycle)"),
-                        )
-                    })?
+                    self.program
+                        .lookup(*file, name, *span)?
+                        .ok_or_else(|| ImportFailure::Root(name.clone()))?
                 };
                 (binding, Some(name.clone()))
             }
             ImportOrigin::Quoted(path) => {
                 if self.graph.package(&package).name.is_none() {
-                    return Err(invalid(
-                        *span,
-                        "standalone source cannot import relative modules",
-                    ));
+                    return Err(
+                        invalid(*span, "standalone source cannot import relative modules").into(),
+                    );
                 }
                 let real = self.import_route(module.join(path)).map_err(|e| {
                     invalid(
@@ -381,18 +742,16 @@ impl Builder<'_> {
             }
             ImportOrigin::Relative(up) => {
                 if self.graph.package(&package).name.is_none() {
-                    return Err(invalid(
-                        *span,
-                        "standalone source cannot import relative modules",
-                    ));
+                    return Err(
+                        invalid(*span, "standalone source cannot import relative modules").into(),
+                    );
                 }
                 let mut base = module.clone();
                 for _ in 0..*up {
                     if !base.pop() {
-                        return Err(invalid(
-                            *span,
-                            "relative import escapes the filesystem root",
-                        ));
+                        return Err(
+                            invalid(*span, "relative import escapes the filesystem root").into(),
+                        );
                     }
                 }
                 // Relative components may reach a dependency facade, but never enter it
@@ -402,7 +761,8 @@ impl Builder<'_> {
                         return Err(invalid(
                             *span,
                             "relative import does not select a participating module",
-                        ));
+                        )
+                        .into());
                     };
                     base.push(name);
                     base = self.import_route(base.clone()).map_err(|e| {
@@ -455,10 +815,10 @@ impl Builder<'_> {
                     }
                     ImportItem::Wildcard => {
                         if !matches!(binding, Binding::Module(_) | Binding::Standard(_)) {
-                            return Err(invalid(*span, "wildcard import requires a module"));
+                            return Err(invalid(*span, "wildcard import requires a module").into());
                         }
                         if wildcard {
-                            return Err(invalid(*span, "duplicate wildcard import"));
+                            return Err(invalid(*span, "duplicate wildcard import").into());
                         }
                         wildcard = true;
                     }
@@ -468,9 +828,9 @@ impl Builder<'_> {
         if let Binding::Module(path) = &binding {
             self.load_module(path)?;
         } else if matches!(&binding, Binding::Standard(parts) if parts.is_empty())
-            && import.items.is_empty()
+            && (import.items.is_empty() || wildcard)
         {
-            // A bare std alias can later qualify any bundled module.
+            // A bare std alias or wildcard can later qualify any bundled module.
             for path in pkg::standard_modules() {
                 self.load_module(&path)?;
             }
@@ -484,18 +844,21 @@ impl Builder<'_> {
         let module = self.program.modules.get_mut(&module).unwrap();
         let mut names = BTreeSet::new();
         for (alias, _) in &bindings {
-            if !names.insert(alias)
-                || module.declarations.contains_key(alias)
-                || if *public {
-                    module.exports.contains_key(alias)
-                } else {
-                    file.imports.contains_key(alias)
-                }
-            {
-                return Err(invalid(
-                    *span,
-                    format!("duplicate import binding {alias:?}"),
-                ));
+            let occupied = match block {
+                Some(block) => file
+                    .local_imports(span.start)
+                    .take_while(|scope| scope.block == *block)
+                    .any(|scope| scope.bindings.contains_key(alias)),
+                None if module.declarations.contains_key(alias) => true,
+                None if *public => module.exports.contains_key(alias),
+                None => file.imports.contains_key(alias),
+            };
+            if occupied || !names.insert(alias) {
+                return Err(
+                    invalid(*span, format!("duplicate import binding {alias:?}"))
+                        .hint("Use `as` to give one import a different local name.")
+                        .into(),
+                );
             }
         }
         self.program.import_references.extend(references);
@@ -504,6 +867,22 @@ impl Builder<'_> {
                 .iter()
                 .map(|(name, binding)| (*span, name.clone(), binding.clone())),
         );
+        if let Some(block) = *block {
+            let parent = file.environment(span.start);
+            file.environments.entry(block.end).or_insert(parent);
+            file.environments.insert(span.end, Some(span.start));
+            file.block_imports.insert(
+                span.start,
+                BlockImport {
+                    start: span.start,
+                    parent,
+                    block,
+                    bindings: bindings.into_iter().collect(),
+                    wildcard: wildcard.then_some(binding),
+                },
+            );
+            return Ok(());
+        }
         let (scope, wildcards) = if *public {
             (&mut module.exports, &mut module.wildcards)
         } else {
@@ -522,6 +901,7 @@ impl Builder<'_> {
                 span,
                 format!("{} is not a participating module", module.display()),
             )
+            .hint("Import a directory with participating .vro files under the package root.")
         })?;
         if owner != caller {
             let caller = self.graph.package(caller);
@@ -530,7 +910,7 @@ impl Builder<'_> {
                 return Err(invalid(
                     span,
                     "cross-package imports must enter through a declared dependency's root facade",
-                ));
+                ).hint("Declare the package in [dependencies] and import a public item or re-export from its root."));
             }
         }
         Ok(())
@@ -542,7 +922,7 @@ impl Builder<'_> {
         binding: Binding,
         name: &str,
         span: Span,
-    ) -> Result<Binding> {
+    ) -> std::result::Result<Binding, ImportFailure> {
         match binding {
             Binding::Standard(path) => Ok(Binding::standard_member(path, name)),
             Binding::Module(path) => {
@@ -555,7 +935,11 @@ impl Builder<'_> {
                     return Err(invalid(
                         span,
                         format!("{name:?} is private in {}", path.display()),
-                    ));
+                    )
+                    .hint(
+                        "Use a public member or mark the declaration `pub` in its defining module.",
+                    )
+                    .into());
                 }
                 if module.package == caller {
                     let child = path.join(name);
@@ -565,18 +949,14 @@ impl Builder<'_> {
                         return Ok(Binding::Module(child));
                     }
                 }
-                Err(unresolved(
-                    span,
-                    format!(
-                        "{} has no public member {name:?} (or its alias is cyclic)",
-                        path.display()
-                    ),
-                ))
+                Err(ImportFailure::Member(path, name.to_owned()))
             }
             Binding::Declaration(_) => Err(invalid(
                 span,
                 "an import path cannot traverse a declaration",
-            )),
+            )
+            .hint("Qualify the item with a module alias instead.")
+            .into()),
         }
     }
 
@@ -601,7 +981,12 @@ impl Builder<'_> {
 }
 
 fn invalid(span: Span, message: impl Into<String>) -> Diagnostic {
-    Diagnostic::invalid("V0403", message).at(span)
+    let error = Diagnostic::invalid("V0403", message).at(span);
+    if error.message.contains("relative import") || error.message.contains("relative modules") {
+        error.hint("Check the module directory relative to the importing file and its package root in vero.toml.")
+    } else {
+        error
+    }
 }
 
 fn unresolved(span: Span, message: impl Into<String>) -> Diagnostic {

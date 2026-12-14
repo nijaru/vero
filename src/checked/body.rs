@@ -74,6 +74,7 @@ pub(super) fn check(
     source: &ast::Block,
 ) -> Result<(Vec<CheckedLocal>, CheckedBlock)> {
     let mut body = Body {
+        scopes: Scopes::new(checker.import_site),
         checker,
         env: TypeEnv {
             generics,
@@ -89,7 +90,6 @@ pub(super) fn check(
         },
         err,
         locals: Vec::new(),
-        scopes: vec![BTreeMap::new()],
         registrars: Vec::new(),
         loops: Vec::new(),
         next_loop: 0,
@@ -160,13 +160,13 @@ pub(super) fn const_expression(
 
 fn expression_body<'a, 'h>(checker: &'a mut Checker<'h>, env: TypeEnv) -> Body<'a, 'h> {
     Body {
+        scopes: Scopes::new(checker.import_site),
         checker,
         env,
         ret: Type::Void,
         defining_opaque: None,
         err: None,
         locals: Vec::new(),
-        scopes: vec![BTreeMap::new()],
         registrars: Vec::new(),
         loops: Vec::new(),
         next_loop: 0,
@@ -224,6 +224,87 @@ struct ProjectionUse<'a> {
     otherwise: Option<&'a ast::Expr>,
 }
 
+type Locals = BTreeMap<String, LocalId>;
+
+#[derive(Clone, Default)]
+struct Scope {
+    locals: Locals,
+    import: Option<Span>,
+}
+
+// Block tails can be checked after siblings. Suspend imports together with
+// locals, and expose the active HIR environment to the shared trait resolver.
+struct Scopes<'h> {
+    frames: Vec<Scope>,
+    active: &'h std::cell::Cell<Option<Span>>,
+    outer: Option<Span>,
+}
+
+impl Clone for Scopes<'_> {
+    fn clone(&self) -> Self {
+        Self {
+            frames: self.frames.clone(),
+            active: self.active,
+            outer: self.active.get(),
+        }
+    }
+}
+
+impl Drop for Scopes<'_> {
+    fn drop(&mut self) {
+        self.active.set(self.outer);
+    }
+}
+
+impl<'h> Scopes<'h> {
+    fn new(active: &'h std::cell::Cell<Option<Span>>) -> Self {
+        Self {
+            frames: vec![Scope::default()],
+            active,
+            outer: active.take(),
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.frames.len()
+    }
+    fn last(&self) -> Option<&Locals> {
+        self.frames.last().map(|frame| &frame.locals)
+    }
+    fn last_mut(&mut self) -> Option<&mut Locals> {
+        self.frames.last_mut().map(|frame| &mut frame.locals)
+    }
+
+    fn import(&mut self, span: Span) {
+        self.frames.last_mut().unwrap().import = Some(span);
+        self.active.set(Some(span));
+    }
+
+    fn push(&mut self, locals: Locals) {
+        self.frames.push(Scope {
+            locals,
+            import: self.active.get(),
+        });
+    }
+
+    fn pop(&mut self) -> Option<Locals> {
+        let frame = self.frames.pop()?;
+        self.active.set(self.frames.last().and_then(|f| f.import));
+        Some(frame.locals)
+    }
+
+    fn split_off(&mut self, outer: usize) -> Vec<Scope> {
+        let inner = self.frames.split_off(outer);
+        self.active.set(self.frames.last().and_then(|f| f.import));
+        inner
+    }
+
+    fn extend(&mut self, inner: Vec<Scope>) {
+        self.frames.extend(inner);
+        self.active.set(self.frames.last().and_then(|f| f.import));
+    }
+}
+
 struct Body<'a, 'h> {
     checker: &'a mut Checker<'h>,
     env: TypeEnv,
@@ -231,7 +312,7 @@ struct Body<'a, 'h> {
     defining_opaque: Option<OpaqueId>,
     err: Option<Type>,
     locals: Vec<CheckedLocal>,
-    scopes: Vec<BTreeMap<String, LocalId>>,
+    scopes: Scopes<'h>,
     // Lexical registrar and number of loops enclosing its declaration.
     registrars: Vec<(LocalId, usize)>,
     loops: Vec<LoopContext>,
@@ -369,10 +450,25 @@ impl Body<'_, '_> {
     }
 
     fn find_local(&self, name: &str) -> Option<LocalId> {
-        self.scopes
+        let id = self
+            .scopes
+            .frames
             .iter()
             .rev()
-            .find_map(|scope| scope.get(name).copied())
+            .find_map(|scope| scope.locals.get(name).copied())?;
+        // An explicit import may hide a parameter or local, but never removes
+        // the original storage or changes its cleanup order.
+        let local = self.locals[id.0].span;
+        if let Some(site) = self.checker.import_site.get()
+            && site.file == local.file
+            && let Some(file) = self.checker.hir.files.get(&site.file)
+            && file
+                .local_imports(site.end)
+                .any(|scope| scope.start > local.start && scope.bindings.contains_key(name))
+        {
+            return None;
+        }
+        Some(id)
     }
 
     fn lookup(&self, expr: &ast::Expr) -> Result<Option<Binding>> {

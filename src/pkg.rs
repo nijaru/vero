@@ -1,8 +1,9 @@
-use crate::diag::{Diagnostic, Result};
+use crate::diag::{Diagnostic, Result, SourceMap, Span};
 use crate::syntax::lexer::is_identifier;
 use crate::util::sha256_hex16;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use toml_edit::{Document, Item, TableLike};
@@ -204,6 +205,25 @@ pub fn load(
     )
 }
 
+pub fn load_with_sources(
+    cwd: &Path,
+    target_path: Option<&Path>,
+    manifest: Option<&Path>,
+    target: Target<'_>,
+    mode: Mode,
+    sources: &mut SourceMap,
+) -> Result<PackageGraph> {
+    load_graph(
+        cwd,
+        target_path,
+        manifest,
+        target,
+        mode,
+        &crate::hir::Overlay::new(),
+        Some(sources),
+    )
+}
+
 pub(crate) fn load_with_overlay(
     cwd: &Path,
     target_path: Option<&Path>,
@@ -211,6 +231,18 @@ pub(crate) fn load_with_overlay(
     target: Target<'_>,
     mode: Mode,
     overlay: &crate::hir::Overlay,
+) -> Result<PackageGraph> {
+    load_graph(cwd, target_path, manifest, target, mode, overlay, None)
+}
+
+fn load_graph(
+    cwd: &Path,
+    target_path: Option<&Path>,
+    manifest: Option<&Path>,
+    target: Target<'_>,
+    mode: Mode,
+    overlay: &crate::hir::Overlay,
+    mut sources: Option<&mut SourceMap>,
 ) -> Result<PackageGraph> {
     let is_file = |path: &Path| overlay.contains_key(path) || path.is_file();
     let target_path = target_path
@@ -224,7 +256,10 @@ pub(crate) fn load_with_overlay(
         })
         .transpose()?;
     let manifest = match manifest {
-        Some(path) => Some(canonical(&cwd.join(path))?),
+        Some(path) => Some(
+            canonical(&cwd.join(path))
+                .map_err(|e| e.hint("Point --manifest at an existing vero.toml file."))?,
+        ),
         None => target_path
             .as_deref()
             .and_then(enclosing_manifest)
@@ -251,9 +286,10 @@ pub(crate) fn load_with_overlay(
                 packages: BTreeMap::from([(path, package)]),
             });
         }
-        return Err(error(
-            "no enclosing vero.toml; specify a manifest or a standalone .vro file",
-        ));
+        return Err(
+            error("no enclosing vero.toml; specify a manifest or a standalone .vro file")
+                .hint("Run `vero init` to create a package, or pass --manifest PATH."),
+        );
     };
 
     let mut packages = BTreeMap::<PathBuf, Package>::new();
@@ -263,7 +299,7 @@ pub(crate) fn load_with_overlay(
             continue;
         }
         let package_mode = if id == root { mode } else { Mode::Compile };
-        let package = read_manifest(&id, target, package_mode, overlay)?;
+        let package = read_manifest(&id, target, package_mode, overlay, sources.as_deref_mut())?;
         for prior in packages.values() {
             if prior.root.starts_with(&package.root) || package.root.starts_with(&prior.root) {
                 return Err(error(format!(
@@ -346,65 +382,123 @@ pub fn enclosing_manifest(path: &Path) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
+pub fn valid_package_name(name: &str) -> bool {
+    name.len() <= 200
+        && name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
+}
+
+// Keep TOML byte ranges local to parsing. Only a failed manifest needs a
+// source-map entry, and callers without a source map still get its path.
+struct ManifestError(Box<Diagnostic>, Option<Range<usize>>);
+type ManifestResult<T> = std::result::Result<T, ManifestError>;
+
+impl From<Diagnostic> for ManifestError {
+    fn from(error: Diagnostic) -> Self {
+        Self(Box::new(error), None)
+    }
+}
+
+fn at_range(error: Diagnostic, span: Option<Range<usize>>) -> ManifestError {
+    ManifestError(Box::new(error), span)
+}
+
+fn at_item(error: Diagnostic, item: Option<&Item>) -> ManifestError {
+    at_range(error, item.and_then(Item::span))
+}
+
 fn read_manifest(
     id: &Path,
     target: Target<'_>,
     mode: Mode,
     overlay: &crate::hir::Overlay,
+    sources: Option<&mut SourceMap>,
 ) -> Result<Package> {
     let dir = id.parent().unwrap();
     let source = fs::read_to_string(id).map_err(|e| error(format!("{}: {e}", id.display())))?;
-    let parse = || -> Result<Package> {
-        let doc = Document::parse(source.as_str()).map_err(|e| error(e.to_string()))?;
+    let parse = || -> ManifestResult<Package> {
+        let doc = Document::parse(source.as_str()).map_err(|e| {
+            let message = if sources.is_some() {
+                e.message().to_owned()
+            } else {
+                e.to_string()
+            };
+            at_range(error(message), e.span())
+        })?;
         keys(doc.as_table(), &["package", "dependencies", "ffi", "build"])?;
         let package = table(doc.get("package"), "package")?;
         keys(package, &["name", "root", "entry"])?;
-        let name = string(package.get("name"), "package.name")?;
-        if name.len() > 200
-            || !name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-            || !name
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
-        {
-            return Err(error(
-                "invalid package.name; expected [a-z][a-z0-9_-]* (at most 200 bytes)",
+        let name = package.get("name").and_then(Item::as_str).ok_or_else(|| {
+            at_item(
+                error("package.name must be a string")
+                    .hint("Set name under [package], for example name = \"app\"."),
+                package.get("name").or_else(|| doc.get("package")),
+            )
+        })?;
+        if !valid_package_name(name) {
+            return Err(at_item(
+                error("invalid package.name; expected [a-z][a-z0-9_-]* (at most 200 bytes)"),
+                package.get("name"),
             ));
         }
         let root = match package.get("root") {
-            Some(value) => relative(dir, string(Some(value), "package.root")?)?,
-            None => canonical(&dir.join("src"))?,
+            Some(value) => relative(dir, string(Some(value), "package.root")?)
+                .map_err(|e| at_item(e, Some(value)))?,
+            None => canonical(&dir.join("src")).map_err(|e| e.hint("Create the src directory or set package.root to the source directory in vero.toml."))?,
         };
         if !root.is_dir() || !root.starts_with(dir) || !owned(&root, dir, id) {
-            return Err(error(
-                "package.root must be a directory inside the manifest's package",
+            return Err(at_item(
+                error("package.root must be a directory inside the manifest's package"),
+                package.get("root"),
             ));
         }
         let entry = package
             .get("entry")
-            .map(|value| relative(dir, string(Some(value), "package.entry")?))
+            .map(|value| {
+                relative(dir, string(Some(value), "package.entry")?)
+                    .map_err(|e| at_item(e.hint("Set package.entry to a module directory relative to vero.toml, not a .vro file."), Some(value)))
+            })
             .transpose()?;
         if let Some(path) = &entry
             && (!path.is_dir() || !path.starts_with(&root) || !owned(path, &root, id))
         {
-            return Err(error(
-                "package.entry must be a module directory inside package.root",
+            return Err(at_item(
+                error("package.entry must be a module directory inside package.root"),
+                package.get("entry"),
             ));
         }
         let mut dependencies = BTreeMap::new();
         if let Some(value) = doc.get("dependencies") {
-            for (alias, dep) in table(Some(value), "dependencies")?.iter() {
+            let deps = table(Some(value), "dependencies")?;
+            for (alias, dep) in deps.iter() {
                 if alias == "std" || !is_identifier(alias) {
-                    return Err(error(format!("invalid dependency alias {alias:?}")));
+                    return Err(at_range(
+                        error(format!("invalid dependency alias {alias:?}")),
+                        deps.key(alias).and_then(|key| key.span()),
+                    ));
                 }
                 let dep = table(Some(dep), alias)?;
                 keys(dep, &["path"])?;
-                let path = relative(dir, string(dep.get("path"), "dependency path")?)?;
+                let site = dep.get("path");
+                let path = relative(dir, string(site, "dependency path")?)
+                    .map_err(|e| at_item(e, site))?;
                 if !path.is_dir() {
-                    return Err(error(format!(
-                        "dependency {alias} must name a package directory"
-                    )));
+                    return Err(at_item(
+                        error(format!("dependency {alias} must name a package directory")),
+                        site,
+                    ));
                 }
-                dependencies.insert(alias.to_owned(), canonical(&path.join("vero.toml"))?);
+                dependencies.insert(
+                    alias.to_owned(),
+                    canonical(&path.join("vero.toml")).map_err(|e| {
+                        at_item(
+                            e.hint("Set the dependency path to a directory containing vero.toml."),
+                            site,
+                        )
+                    })?,
+                );
             }
         }
         let links = if let Some(value) = doc.get("ffi") {
@@ -412,7 +506,7 @@ fn read_manifest(
             keys(ffi, &["links"])?;
             strings(ffi.get("links"), "ffi.links")?
                 .into_iter()
-                .map(str::to_owned)
+                .map(|(name, _)| name.to_owned())
                 .collect()
         } else {
             Vec::new()
@@ -444,12 +538,15 @@ fn read_manifest(
                 }
             }
             for (item, active) in lists {
-                for spelling in strings(item, "build files")? {
-                    let path = relative(dir, spelling)?;
+                for (spelling, value) in strings(item, "build files")? {
+                    let path = relative(dir, spelling).map_err(|e| at_range(e, value.span()))?;
                     if !path.starts_with(&root) || !path.is_file() || !is_source(&path) {
-                        return Err(error(format!(
-                            "build file {spelling:?} must resolve to a .vro file inside package.root"
-                        )));
+                        return Err(at_range(
+                            error(format!(
+                                "build file {spelling:?} must resolve to a .vro file inside package.root"
+                            )),
+                            value.span(),
+                        ));
                     }
                     if (active || mode == Mode::Format)
                         && owned(&dir.join(spelling), &root, id)
@@ -486,10 +583,23 @@ fn read_manifest(
             manifest_hash: Some(crate::util::sha256_hex(source.as_bytes())),
         })
     };
-    parse().map_err(|mut diagnostic| {
-        diagnostic.message = format!("{}: {}", id.display(), diagnostic.message);
-        diagnostic
-    })
+    match parse() {
+        Ok(package) => Ok(package),
+        Err(ManifestError(error, range)) => {
+            let mut diagnostic = *error;
+            if let (Some(sources), Some(range)) = (sources, range) {
+                let file = sources.add(id.to_owned(), None, source)?;
+                diagnostic = diagnostic.at(Span {
+                    file,
+                    start: range.start as u32,
+                    end: range.end as u32,
+                });
+            } else {
+                diagnostic.message = format!("{}: {}", id.display(), diagnostic.message);
+            }
+            Err(diagnostic)
+        }
+    }
 }
 
 fn discover(
@@ -622,39 +732,49 @@ fn error(message: impl Into<String>) -> Diagnostic {
     Diagnostic::invalid("V0101", message)
 }
 
-fn table<'a>(item: Option<&'a Item>, name: &str) -> Result<&'a dyn TableLike> {
+fn table<'a>(item: Option<&'a Item>, name: &str) -> ManifestResult<&'a dyn TableLike> {
     item.and_then(Item::as_table_like)
-        .ok_or_else(|| error(format!("{name} must be a table")))
+        .ok_or_else(|| at_item(error(format!("{name} must be a table")), item))
 }
 
-fn keys(table: &dyn TableLike, allowed: &[&str]) -> Result<()> {
+fn keys(table: &dyn TableLike, allowed: &[&str]) -> ManifestResult<()> {
     if let Some((key, _)) = table.iter().find(|(key, _)| !allowed.contains(key)) {
-        return Err(error(format!("unknown manifest key {key:?}")));
+        return Err(at_range(
+            error(format!("unknown manifest key {key:?}"))
+                .hint(format!("Expected one of: {}.", allowed.join(", "))),
+            table.key(key).and_then(|key| key.span()),
+        ));
     }
     Ok(())
 }
 
-fn string<'a>(item: Option<&'a Item>, name: &str) -> Result<&'a str> {
+fn string<'a>(item: Option<&'a Item>, name: &str) -> ManifestResult<&'a str> {
     item.and_then(Item::as_str)
-        .ok_or_else(|| error(format!("{name} must be a string")))
+        .ok_or_else(|| at_item(error(format!("{name} must be a string")), item))
 }
 
-fn strings<'a>(item: Option<&'a Item>, name: &str) -> Result<Vec<&'a str>> {
+fn strings<'a>(
+    item: Option<&'a Item>,
+    name: &str,
+) -> ManifestResult<Vec<(&'a str, &'a toml_edit::Value)>> {
     let Some(item) = item else {
         return Ok(Vec::new());
     };
     item.as_array()
-        .ok_or_else(|| error(format!("{name} must be an array")))?
+        .ok_or_else(|| at_item(error(format!("{name} must be an array")), Some(item)))?
         .iter()
         .map(|value| {
-            value
-                .as_str()
-                .ok_or_else(|| error(format!("{name} entries must be strings")))
+            value.as_str().map(|text| (text, value)).ok_or_else(|| {
+                at_range(
+                    error(format!("{name} entries must be strings")),
+                    value.span(),
+                )
+            })
         })
         .collect()
 }
 
-fn files_table(item: &Item) -> Result<Option<&Item>> {
+fn files_table(item: &Item) -> ManifestResult<Option<&Item>> {
     let sub = table(Some(item), "build selector")?;
     keys(sub, &["files"])?;
     Ok(sub.get("files"))

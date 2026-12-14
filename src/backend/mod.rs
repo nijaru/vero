@@ -153,6 +153,8 @@ pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
 pub struct Rustc {
     bin: OsString,
     version: Option<Vec<u8>>,
+    // The runtime stays optimized and reusable across program profiles.
+    program_opt: u8,
 }
 
 impl Rustc {
@@ -164,7 +166,16 @@ impl Rustc {
             .ok()
             .filter(|o| o.status.success())
             .map(|o| o.stdout);
-        Self { bin, version }
+        Self {
+            bin,
+            version,
+            program_opt: 2,
+        }
+    }
+
+    pub fn with_program_opt(mut self, level: u8) -> Self {
+        self.program_opt = level;
+        self
     }
 }
 
@@ -205,7 +216,9 @@ fn prepare_runtime_for_target(
             include_str!("runtime_net/socket.rs"),
         ),
     ];
-    let rustc_version = compiler.version.as_deref().unwrap_or_default();
+    let rustc_version = compiler.version.as_deref().ok_or_else(|| {
+        toolchain_error(format!("cannot run rustc ({:?} --version)", compiler.bin))
+    })?;
     // Length-prefix each input so source boundaries are part of the key.
     let mut hash_input = vec![u8::from(gpu)];
     for input in std::iter::once(rustc_version).chain(
@@ -333,7 +346,7 @@ fn compile_mlir(
     directory: &Path,
     library: bool,
 ) -> Result<PathBuf, String> {
-    compile_with_ffi(runtime, mlir, "", libraries, directory, library)
+    compile_with_ffi(runtime, mlir, "", libraries, directory, library, 2)
 }
 
 /// Build in the caller's private staging directory; installation is its owner.
@@ -344,13 +357,14 @@ fn compile_with_ffi(
     libraries: &[String],
     directory: &Path,
     library: bool,
+    program_opt: u8,
 ) -> Result<PathBuf, String> {
+    let opt = format!("-O{program_opt}");
     let tools = &runtime.tools;
     let runtime_archive = runtime.directory.path().join("libvero_runtime.a");
     let source = directory.join("program.mlir");
     let lowered = directory.join("program.lowered.mlir");
     let translated = directory.join("program.ll");
-    let optimized = directory.join("program.opt.bc");
     let executable = directory.join("program");
     write(&source, mlir)?;
     execute(
@@ -386,7 +400,7 @@ fn compile_with_ffi(
                 .command("clang")
                 .args([
                     "-std=c11",
-                    "-O2",
+                    &opt,
                     "-fno-builtin",
                     "-fvisibility=hidden",
                     "-c",
@@ -405,7 +419,8 @@ fn compile_with_ffi(
         execute(
             tools
                 .command("clang")
-                .args(["-O2", "-c", "-target"])
+                .arg(&opt)
+                .args(["-c", "-target"])
                 .arg(&runtime.triple)
                 .arg(&translated)
                 .arg("-o")
@@ -427,26 +442,15 @@ fn compile_with_ffi(
         )?;
         return Ok(archive);
     }
-    // Optimize only the program module. The runtime joins at the final
-    // link from its per-function-section archive, so the linker's
-    // garbage collection can drop hosted runtime sections the program
-    // never references (merging runtime IR here would bake them in).
-    execute(
-        tools
-            .command("opt")
-            .arg("-O2")
-            .arg(&translated)
-            .arg("-o")
-            .arg(&optimized),
-        "LLVM optimizer",
-    )?;
+    // Clang runs the LLVM optimization pipeline on the translated program,
+    // just as for libraries. Keep the runtime separate until the final link.
     execute(
         tools
             .command("clang")
-            .arg("-O2")
+            .arg(&opt)
             .arg("-target")
             .arg(&runtime.triple)
-            .arg(&optimized)
+            .arg(&translated)
             .args(adapters)
             .arg(&runtime_archive)
             .args(runtime.native_libraries.split_ascii_whitespace())
@@ -540,8 +544,28 @@ pub struct Tools {
     directory: Option<OsString>,
 }
 
+const LLVM_TOOLS: [&str; 6] = [
+    "mlir-opt",
+    "mlir-translate",
+    "llvm-link",
+    "opt",
+    "clang",
+    "llvm-ar",
+];
+
+fn toolchain_error(reason: String) -> String {
+    format!(
+        "{reason}. Native builds require rustc and LLVM 23 ({}). Set LLVM_BIN_DIR=/path/to/llvm-23/bin and put rustc on PATH or set RUSTC.",
+        LLVM_TOOLS.join(", ")
+    )
+}
+
 impl Tools {
     pub fn discover() -> Result<Self, String> {
+        Self::find_installation().map_err(toolchain_error)
+    }
+
+    fn find_installation() -> Result<Self, String> {
         if let Some(directory) = std::env::var_os("LLVM_BIN_DIR") {
             return Self {
                 directory: Some(directory),
@@ -563,15 +587,17 @@ impl Tools {
     fn validated(self) -> Result<Self, String> {
         // Matching tools avoid dialect/bitcode readers from different installs.
         // LLVM 23 is the qualified toolchain, not a language-version boundary.
-        for name in ["mlir-opt", "mlir-translate", "llvm-link", "opt", "clang"] {
+        for name in LLVM_TOOLS {
             let output = execute(self.command(name).arg("--version"), name)?;
             let version = String::from_utf8_lossy(&output.stdout);
-            if !version.lines().any(|line| {
+            let found = version.lines().find_map(|line| {
                 line.split_once("version ")
-                    .is_some_and(|(_, value)| value.starts_with("23."))
-            }) {
+                    .and_then(|(_, value)| value.split_whitespace().next())
+            });
+            if !found.is_some_and(|value| value.starts_with("23.")) {
                 return Err(format!(
-                    "{name} requires LLVM 23; select its tool directory with LLVM_BIN_DIR"
+                    "{name} requires LLVM 23; found {}",
+                    found.unwrap_or_else(|| version.trim())
                 ));
             }
         }
@@ -613,27 +639,20 @@ pub(crate) fn native_cache_inputs(compiler: &Rustc) -> Option<impl Serialize> {
         compiler.version.as_ref()?,
     );
     let directory = std::env::var_os("LLVM_BIN_DIR");
-    let tools: Vec<_> = [
-        "mlir-opt",
-        "mlir-translate",
-        "llvm-link",
-        "opt",
-        "clang",
-        "llvm-ar",
-    ]
-    .into_iter()
-    .map(|name| {
-        let primary = directory
-            .as_ref()
-            .map_or_else(|| PathBuf::from(name), |dir| Path::new(dir).join(name));
-        let fallback = (cfg!(target_os = "macos") && directory.is_none())
-            .then(|| {
-                resolve(&Path::new("/opt/homebrew/opt/llvm@23/bin").join(name)).and_then(stamp)
-            })
-            .flatten();
-        (resolve(&primary).and_then(stamp), fallback)
-    })
-    .collect();
+    let tools: Vec<_> = LLVM_TOOLS
+        .into_iter()
+        .map(|name| {
+            let primary = directory
+                .as_ref()
+                .map_or_else(|| PathBuf::from(name), |dir| Path::new(dir).join(name));
+            let fallback = (cfg!(target_os = "macos") && directory.is_none())
+                .then(|| {
+                    resolve(&Path::new("/opt/homebrew/opt/llvm@23/bin").join(name)).and_then(stamp)
+                })
+                .flatten();
+            (resolve(&primary).and_then(stamp), fallback)
+        })
+        .collect();
     let env = [
         "PATH",
         "LLVM_BIN_DIR",
@@ -647,7 +666,7 @@ pub(crate) fn native_cache_inputs(compiler: &Rustc) -> Option<impl Serialize> {
         "C_INCLUDE_PATH",
     ]
     .map(|name| std::env::var_os(name).map(|value| value.as_encoded_bytes().to_vec()));
-    Some((rustc, tools, env))
+    Some((rustc, tools, env, compiler.program_opt))
 }
 
 fn native_error(message: impl Into<String>) -> Diagnostic {
@@ -697,6 +716,7 @@ fn native(
         libraries,
         directory,
         library,
+        compiler.program_opt,
     )
     .map_err(native_error)
 }
@@ -779,7 +799,9 @@ pub fn run_with_artifact(
     on_artifact: impl FnOnce(&Path),
 ) -> DiagnosticResult<u8> {
     let entry = program.entry.ok_or_else(|| {
-        Diagnostic::invalid("V0602", "run requires an executable entry module with main")
+        Diagnostic::invalid("V0602", "run requires an executable entry module with main").hint(
+            "Select the module named by package.entry or a standalone file defining `fn main()`.",
+        )
     })?;
     let directory = staging(&std::env::temp_dir())?;
     let executable = native(
@@ -873,8 +895,8 @@ pub fn test(
     program: &CheckedProgram,
     sources: &SourceMap,
     libraries: &[String],
-    selected: &[PathBuf],
-    filter: Option<&str>,
+    selected: &std::collections::BTreeSet<String>,
+    compiler: &Rustc,
     json: bool,
     cache: Option<(&crate::cache::Cache<'_>, &crate::hir::Program)>,
 ) -> DiagnosticResult<u8> {
@@ -882,22 +904,12 @@ pub fn test(
         .tests
         .iter()
         .enumerate()
-        .filter_map(|(index, case)| {
-            let in_module = program.modules.iter().any(|module| {
-                selected.contains(&module.path) && module.files.contains(&case.span.file)
-            });
-            (in_module
-                && filter.is_none_or(|needle| {
-                    case.id_json.contains(needle) || case.name.contains(needle)
-                }))
-            .then_some(index)
-        })
+        .filter_map(|(index, case)| selected.contains(&case.id_json).then_some(index))
         .collect::<Vec<_>>();
     let directory = staging(&std::env::temp_dir())?;
-    let compiler = Rustc::probe();
     let artifact = cache.and_then(|(cache, hir)| {
         cache
-            .test_harness(program, &tests, &compiler)
+            .test_harness(program, &tests, compiler)
             .map(|native| (native, hir))
     });
     let staged = directory.path().join("program");
@@ -913,7 +925,7 @@ pub fn test(
             libraries,
             mlir::Entry::Tests(&tests),
             directory.path(),
-            &compiler,
+            compiler,
         )?;
         if let Some((native, hir)) = artifact {
             native.store(true, &harness, hir);

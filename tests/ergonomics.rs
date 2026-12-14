@@ -923,6 +923,14 @@ fn whole_file_operations_have_one_canonical_fs_spelling() {
             root,
             &format!("import std.fs.{name}\nfn main() {{ let _ = {name}({args}) }}"),
         );
+        failure(
+            vero(root, &["check", "main.vro"]),
+            "unresolved standard import",
+        );
+        source(
+            root,
+            &format!("import std.fs\nfn main() {{ let _ = fs.{name}({args}) }}"),
+        );
         failure(vero(root, &["check", "main.vro"]), "unresolved callable");
     }
 }
