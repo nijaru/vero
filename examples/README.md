@@ -8,8 +8,6 @@ one of these packages from input to output:
 - [Logscope](logscope/README.md) is a multi-module CLI. Query log files
   concurrently, aggregate borrowed records by service, and stream an aligned
   table or JSON report. Sample logs are included.
-- [Shelf](shelf/README.md) serves a book catalog over loopback TCP. It
-  handles overlapping requests and streams up to five matches as JSON.
 
 ## Single-file programs
 
