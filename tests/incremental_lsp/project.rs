@@ -1,0 +1,499 @@
+use super::*;
+use std::collections::BTreeMap;
+
+const MANIFEST: &str = "[package]\nname = 'editor'\nentry = 'src'\n";
+
+fn project() -> TempDir {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    write(temp.path(), "vero.toml", MANIFEST);
+    temp
+}
+
+fn reports(client: &mut Client, file: &str) -> BTreeMap<String, Value> {
+    let mut reports = BTreeMap::new();
+    client.request_observing(
+        "textDocument/documentSymbol",
+        json!({"textDocument":{"uri":file}}),
+        |msg| {
+            if msg["method"] == "textDocument/publishDiagnostics" {
+                let p = &msg["params"];
+                reports.insert(
+                    p["uri"].as_str().unwrap().to_owned(),
+                    p["diagnostics"].clone(),
+                );
+            }
+        },
+    );
+    reports
+}
+
+fn symbols(client: &mut Client, file: &str) -> Value {
+    client.request(
+        "textDocument/documentSymbol",
+        json!({"textDocument":{"uri":file}}),
+    )
+}
+
+#[test]
+fn opening_a_new_sibling_repairs_the_unedited_caller_immediately() {
+    let temp = project();
+    let main = "fn main() { assert(FRESH == 7) }\n";
+    let caller = uri(&write(temp.path(), "src/main.vro", main));
+    let sibling = caller.replace("main.vro", "fresh.vro");
+    let mut client = Client::launch(temp.path());
+    client.open(&caller, main);
+    let error = &client.diagnostics(&caller)["diagnostics"][0];
+    assert!(
+        error["message"].as_str().unwrap().contains("FRESH"),
+        "{error}"
+    );
+    client.open(&sibling, "const FRESH: i64 = 7\n");
+    let report = reports(&mut client, &caller);
+    assert_eq!(report[&caller], json!([]));
+    assert_eq!(report[&sibling], json!([]));
+    assert_eq!(symbols(&mut client, &sibling)[0]["name"], "FRESH");
+    assert_eq!(
+        client.request("textDocument/definition", at(&caller, 0, 19))["uri"],
+        sibling
+    );
+    client.close(&sibling);
+    assert!(
+        !reports(&mut client, &caller)[&caller]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    client.finish();
+}
+
+#[test]
+fn a_new_dependency_sibling_refreshes_only_its_importers_in_a_large_package() {
+    let temp = project();
+    let root = temp.path();
+    let main = "import .model.value\nfn main() { assert(value() == 1) }\n";
+    let caller = uri(&write(root, "src/main.vro", main));
+    let model = "pub fn value() -> int { FRESH }\n";
+    let dep = uri(&write(root, "src/model/lib.vro", model));
+    let mut client = Client::launch(root);
+    for i in 0..100 {
+        let source = format!("pub fn independent_{i}() {{}}\n");
+        let file = write(root, &format!("src/module_{i}/lib.vro"), &source);
+        if i % 20 == 0 {
+            client.open(&uri(&file), &source);
+        }
+    }
+    client.open(&caller, main);
+    client.open(&dep, model);
+    assert_eq!(
+        reports(&mut client, &dep)[&dep].as_array().unwrap().len(),
+        1
+    );
+    let sibling = dep.replace("lib.vro", "fresh.vro");
+    client.open(&sibling, "const FRESH: int = 1\n");
+    assert_eq!(
+        reports(&mut client, &caller),
+        BTreeMap::from([
+            (caller.clone(), json!([])),
+            (dep.clone(), json!([])),
+            (sibling.clone(), json!([]))
+        ])
+    );
+    let symbols = client.request("workspace/symbol", json!({"query":"INDEPENDENT_"}));
+    assert_eq!(symbols.as_array().unwrap().len(), 100);
+    client.close(&sibling);
+    let after = reports(&mut client, &caller);
+    assert_eq!(after[&dep].as_array().unwrap().len(), 1);
+    assert!(after.contains_key(&caller));
+    client.finish();
+}
+
+#[test]
+fn watched_changes_are_batched_scoped_and_clear_deleted_reports() {
+    let temp = project();
+    let root = temp.path();
+    let main = "import .helper.answer\nfn main() { assert(answer() == 7) }\n";
+    let caller = uri(&write(root, "src/main.vro", main));
+    let other = "pub fn unrelated() {}\n";
+    let unrelated = uri(&write(root, "src/other/lib.vro", other));
+    let mut client = Client::launch(root);
+    client.open(&unrelated, other);
+    client.open(&caller, main);
+    assert!(
+        !reports(&mut client, &caller)[&caller]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let watch = |client: &mut Client, file: &str, kind: u8| {
+        client.notify(
+            "workspace/didChangeWatchedFiles",
+            json!({"changes":[{"uri":file,"type":kind}]}),
+        );
+        reports(client, &caller)
+    };
+    let good = "pub fn answer() -> int { 7 }\n";
+    let helper = write(root, "src/helper/lib.vro", good);
+    let dep = uri(&helper);
+    assert_eq!(
+        watch(&mut client, &dep, 1),
+        BTreeMap::from([(caller.clone(), json!([]))])
+    );
+    client.change(&unrelated, 2, "pub fn another() {}\n");
+    assert_eq!(
+        reports(&mut client, &caller),
+        BTreeMap::from([(unrelated.clone(), json!([]))])
+    );
+    fs::write(&helper, "pub fn answer() -> int { false }\n").unwrap();
+    let changed = watch(&mut client, &dep, 2);
+    assert_eq!(changed[&dep][0]["code"], "V1010");
+    assert!(!changed.contains_key(&unrelated));
+    fs::remove_file(&helper).unwrap();
+    let deleted = watch(&mut client, &dep, 3);
+    assert_eq!(deleted[&dep], json!([]));
+    assert!(!deleted[&caller].as_array().unwrap().is_empty());
+    fs::write(&helper, good).unwrap();
+    assert_eq!(watch(&mut client, &dep, 1)[&caller], json!([]));
+    let renamed = root.join("src/helper/renamed.vro");
+    fs::rename(&helper, &renamed).unwrap();
+    client.notify(
+        "workspace/didChangeWatchedFiles",
+        json!({"changes":[{"uri":dep,"type":3},{"uri":uri(&renamed),"type":1}]}),
+    );
+    assert_eq!(reports(&mut client, &caller).len(), 1);
+    assert_eq!(
+        client.request("textDocument/definition", at(&caller, 1, 20))["uri"],
+        uri(&renamed)
+    );
+    let manifest = write(root, "vero.toml", "invalid = [");
+    assert!(
+        !watch(&mut client, &uri(&manifest), 2)[&caller]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    fs::write(&manifest, MANIFEST).unwrap();
+    assert_eq!(watch(&mut client, &uri(&manifest), 2)[&caller], json!([]));
+    client.finish();
+}
+
+#[test]
+fn current_outlines_survive_parse_and_dependency_errors_and_search_unopened_modules() {
+    let temp = project();
+    let root = temp.path();
+    let main = "import .bad.broken\nfn caller() { broken() }\n";
+    let caller = uri(&write(root, "src/main.vro", main));
+    write(root, "src/bad/lib.vro", "pub fn broken() { unknown() }\n");
+    let hidden = uri(&write(
+        root,
+        "src/unused/lib.vro",
+        "pub struct Needle { n: int }\n",
+    ));
+    let mut client = Client::launch(root);
+    client.open(&caller, main);
+    assert_eq!(symbols(&mut client, &caller)[0]["name"], "caller");
+    let invalid = "const START = 1\ntype Count = int\nstruct Item { n: int }\nimpl Item { accessor always value(self) -> read int { yield self.n } }\ntrait Show { fn show(self) }\nenum Choice { One }\ntest \"sample\" {}\nfn newNeedle() { let x = }\n";
+    client.change(&caller, 2, invalid);
+    assert!(
+        !client.diagnostics(&caller)["diagnostics"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let outline = symbols(&mut client, &caller);
+    let names: Vec<_> = outline
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "START",
+            "Count",
+            "Item",
+            "impl Item",
+            "value",
+            "Show",
+            "show",
+            "Choice",
+            "sample",
+            "newNeedle"
+        ]
+    );
+    let results = client.request("workspace/symbol", json!({"query":"eEdLe"}));
+    assert_eq!(results.as_array().unwrap().len(), 2, "{results}");
+    assert_eq!(
+        results[0]["location"],
+        json!({"uri":caller,"range":range(7,3,12)})
+    );
+    assert_eq!(results[0]["kind"], 12);
+    assert_eq!(
+        results[1]["location"],
+        json!({"uri":hidden,"range":range(0,11,17)})
+    );
+    assert_eq!(results[1]["kind"], 23);
+    client.finish();
+}
+
+fn complete(client: &mut Client, file: &str, text: &str) -> BTreeMap<String, u64> {
+    let before = text.split_once('|').unwrap().0;
+    let line = before.bytes().filter(|b| *b == b'\n').count();
+    let pos = at(
+        file,
+        line,
+        before.rsplit('\n').next().unwrap().encode_utf16().count(),
+    );
+    let result = client.request("textDocument/completion", pos);
+    let mut items = BTreeMap::new();
+    for item in result.as_array().unwrap() {
+        assert!(
+            items
+                .insert(
+                    item["label"].as_str().unwrap().to_owned(),
+                    item["kind"].as_u64().unwrap()
+                )
+                .is_none(),
+            "{result}"
+        );
+    }
+    items
+}
+
+const MODEL: &str = "pub struct Item { pub count: int }\nimpl Item { pub fn get(self) -> int { self.count }; fn hidden(self) {} }\npub trait Read { fn read(self) -> int }\nimpl Read for Item { fn read(self) -> int { self.count } }\npub fn make() -> Item { Item { count: 1 } }\npub enum State { Ready, Pending(int) }\nfn secret() {}\n";
+
+#[test]
+fn completion_uses_scope_receiver_visibility_and_context_even_on_first_open() {
+    let temp = project();
+    let root = temp.path();
+    write(root, "src/model/lib.vro", MODEL);
+    write(root, "src/other.vro", "const BASE: int = 5\n");
+    let file = uri(&write(root, "src/main.vro", "fn main() {}\n"));
+    let prefix = "import .model as m\nimport .model.{Item, State, Read, make as create}\n";
+    let check = |prefix: &str, body: &str| {
+        let text = format!("{prefix}{body}\n");
+        let mut client = Client::launch(root);
+        client.open(&file, &text.replace('|', ""));
+        let items = complete(&mut client, &file, &text);
+        client.finish();
+        items
+    };
+    let names = check(
+        prefix,
+        "fn run(arg: Item) { if true { let gone = 1 }; let local = create(); |; let later = 2 }",
+    );
+    for (name, kind) in [
+        ("arg", 6),
+        ("local", 6),
+        ("m", 9),
+        ("create", 3),
+        ("BASE", 21),
+        ("Item", 22),
+        ("Read", 8),
+        ("State", 13),
+        ("run", 3),
+    ] {
+        assert_eq!(names.get(name), Some(&kind), "{name}: {names:?}");
+    }
+    for name in ["gone", "later", "make", "secret"] {
+        assert!(!names.contains_key(name), "{names:?}");
+    }
+    for body in [
+        "fn run(arg: Item) { arg.| }",
+        "fn run() { let x = create(); x.| }",
+        "fn run() -> int { create().| }",
+        "fn run(arg: Item) { arg.ge|",
+        "struct Holder { item: Item }\nfn run(h: Holder) { h.item.| }",
+        "fn run(arg: Item) { let n: int = arg.| }",
+    ] {
+        let items = check(prefix, body);
+        for (name, kind) in [("count", 5), ("get", 2), ("read", 2)] {
+            assert_eq!(items.get(name), Some(&kind), "{body}: {items:?}");
+        }
+        assert!(!items.contains_key("hidden"));
+    }
+    let arm = check(
+        prefix,
+        "fn run(s: State) -> int { match s { .Ready => 0, .Pending(n) => { let local = 2; |n + local } } }",
+    );
+    assert_eq!(arm.get("n"), Some(&6));
+    assert_eq!(arm.get("local"), Some(&6));
+    let after = check(
+        prefix,
+        "fn run(s: State) { if let .Pending(n) = s { assert(n == 1) }; | }",
+    );
+    assert!(after.contains_key("s") && !after.contains_key("n"));
+    let no_trait = check("import .model.Item\n", "fn run(arg: Item) { arg.| }");
+    assert_eq!(no_trait.get("count"), Some(&5));
+    assert!(!no_trait.contains_key("read"));
+    let module = check(prefix, "fn run() { m.| }");
+    assert_eq!(module.get("make"), Some(&3));
+    assert!(!module.contains_key("secret"));
+    let fs = check("import std.fs as files\n", "fn run() { files.| }");
+    assert_eq!(fs.get("read"), Some(&3));
+    assert_eq!(fs.get("File"), Some(&22));
+    let std = check("", "import std.|");
+    for name in ["io", "net", "json", "path", "collections"] {
+        assert_eq!(std.get(name), Some(&9));
+    }
+    for body in [
+        "fn run() -> State { .| }",
+        "fn run(s: State) -> int { match s { .| => 0 } }",
+        "fn run() { let s: State = .| }",
+        "fn run() { let _: State = .| }",
+        "fn pick(s: State) {}\nfn run() { pick(.|) }",
+    ] {
+        let variants = check(prefix, body);
+        assert_eq!(variants.get("Ready"), Some(&20), "{body}: {variants:?}");
+        assert_eq!(variants.get("Pending"), Some(&20));
+    }
+}
+
+#[test]
+fn last_good_assists_completion_but_not_diagnostics_or_rename() {
+    let temp = project();
+    let root = temp.path();
+    let dep = uri(&write(root, "src/model/lib.vro", MODEL));
+    let text = "import .model.Item\nfn run(arg: Item) -> int { arg.|count }\n";
+    let file = uri(&write(root, "src/main.vro", &text.replace('|', "")));
+    let mut client = Client::launch(root);
+    client.open(&file, &text.replace('|', ""));
+    assert_eq!(client.diagnostics(&file)["diagnostics"], json!([]));
+    client.open(&dep, "pub struct Broken { ");
+    assert!(
+        !reports(&mut client, &file)[&dep]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let incomplete = text.replace("count", "");
+    client.change(&file, 2, &incomplete.replace('|', ""));
+    assert!(
+        !reports(&mut client, &file)[&file]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        complete(&mut client, &file, &incomplete).get("count"),
+        Some(&5)
+    );
+    assert_eq!(symbols(&mut client, &file)[0]["name"], "run");
+    assert!(
+        client
+            .request("textDocument/prepareRename", at(&file, 1, 4))
+            .is_null()
+    );
+    client.finish();
+}
+
+#[test]
+fn rename_checks_all_participating_callers_and_preserves_aliases() {
+    let temp = project();
+    let root = temp.path();
+    let model = format!("{MODEL}pub const LIMIT: int = 10\npub type Size = int\n");
+    let decl = uri(&write(root, "src/model/lib.vro", &model));
+    let main = "import .model.{Item, make, State, Read, LIMIT, Size}\nfn run(x: Item, state: State) -> Size { let item = make(); item.count + x.count + LIMIT }\n";
+    let caller = uri(&write(root, "src/main.vro", main));
+    let other =
+        "import ..model.{make as create, Item}\nfn use_it() -> int { let x = create(); x.count }\n";
+    let other_uri = uri(&write(root, "src/other/lib.vro", other));
+    let mut client = Client::launch(root);
+    client.open(&decl, &model);
+    assert_eq!(client.diagnostics(&decl)["diagnostics"], json!([]));
+    let rename = |client: &mut Client, mut pos: Value, new: &str| {
+        pos["newName"] = json!(new);
+        client.request("textDocument/rename", pos)
+    };
+    for (line, token, new, count) in [
+        (0, "Item", "Product", 2),
+        (0, "count", "total", 2),
+        (2, "Read", "Inspect", 1),
+        (4, "make", "build", 2),
+        (5, "State", "Status", 2),
+        (7, "LIMIT", "CAP", 2),
+        (8, "Size", "Length", 2),
+    ] {
+        let col = column(model.lines().nth(line).unwrap(), token);
+        let pos = at(&decl, line, col);
+        assert_eq!(
+            client.request("textDocument/prepareRename", pos.clone()),
+            range(line, col, col + token.len()),
+            "{token}"
+        );
+        let edits = rename(&mut client, pos, new);
+        assert_eq!(
+            edits["changes"][&caller].as_array().map(Vec::len),
+            Some(count),
+            "{token}: {edits}"
+        );
+        if token == "make" || token == "count" {
+            assert_eq!(
+                edits["changes"][&other_uri].as_array().unwrap().len(),
+                1,
+                "{edits}"
+            );
+        }
+    }
+    client.open(&caller, main);
+    assert_eq!(client.diagnostics(&caller)["diagnostics"], json!([]));
+    let usage = at(&caller, 1, column(main.lines().nth(1).unwrap(), "make()"));
+    for new in ["secret", "run", "fn", "_", "not valid"] {
+        assert!(rename(&mut client, usage.clone(), new).is_null(), "{new}");
+    }
+    assert!(rename(&mut client, usage, "build")["changes"][&decl].is_array());
+    client.finish();
+}
+
+#[test]
+fn field_rename_selects_labels_not_locals_or_unrelated_fields_and_rejects_capture() {
+    let temp = project();
+    let root = temp.path();
+    let model = "pub struct Item { pub count: int, pub other: int, region stats { count } }\npub const BASE: int = 3\n";
+    let def = uri(&write(root, "src/model/lib.vro", model));
+    let app = "import .model.{Item, BASE}\nstruct Elsewhere { count: int }\nfn run(count: int, unrelated: Elsewhere) -> int {\n    let item = Item { count: count, other: 0 }\n    let Item { count: copy, other: _ } = item\n    let shadow = 4\n    item.count + copy + unrelated.count + BASE + shadow\n}\n";
+    let caller = uri(&write(root, "src/main.vro", app));
+    let mut client = Client::launch(root);
+    client.open(&caller, app);
+    assert_eq!(client.diagnostics(&caller)["diagnostics"], json!([]));
+    let mut pos = at(&caller, 6, 10);
+    pos["newName"] = json!("total");
+    let change = client.request("textDocument/rename", pos.clone());
+    assert_eq!(
+        change["changes"][&caller],
+        json!([
+            {"range":range(3,22,27),"newText":"total"},
+            {"range":range(4,15,20),"newText":"total"},
+            {"range":range(6,9,14),"newText":"total"}
+        ]),
+        "{change}"
+    );
+    assert_eq!(change["changes"][&def].as_array().unwrap().len(), 2);
+    pos["newName"] = json!("other");
+    assert!(client.request("textDocument/rename", pos).is_null());
+    let mut capture = at(&caller, 6, column(app.lines().nth(6).unwrap(), "BASE"));
+    capture["newName"] = json!("shadow");
+    assert!(client.request("textDocument/rename", capture).is_null());
+    client.finish();
+}
+
+#[test]
+fn no_rename_edits_to_external_packages_or_standard_library() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let main = "import lib.work\nimport std.path.stem\nfn main() { work() }\n";
+    let (_, root) = pair(temp.path(), "pub fn work() {}\n", main);
+    let file = uri(&root.join("src/main.vro"));
+    let mut client = Client::launch(&root);
+    client.open(&file, main);
+    assert_eq!(client.diagnostics(&file)["diagnostics"], json!([]));
+    for mut pos in [at(&file, 0, 11), at(&file, 1, 16), at(&file, 2, 13)] {
+        assert!(
+            client
+                .request("textDocument/prepareRename", pos.clone())
+                .is_null()
+        );
+        pos["newName"] = json!("replacement");
+        assert!(client.request("textDocument/rename", pos).is_null());
+    }
+    client.finish();
+}

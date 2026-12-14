@@ -700,6 +700,9 @@ fn produce(mut c: Cursor, visit: (int) -> Control) {
     success(vero(&app, &["check"]));
 }
 
+#[path = "incremental_lsp/project.rs"]
+mod project;
+
 #[path = "incremental_lsp/edit_latency.rs"]
 mod edit_latency;
 
@@ -742,8 +745,13 @@ fn rename_edits_only_exact_local_identifiers_in_the_open_revision() {
             "{name}"
         );
     }
+    // The module function itself is now renameable; its parameter is not.
+    assert_eq!(
+        client.request("textDocument/prepareRename", at(&uri, 0, 4)),
+        range(0, 3, 8)
+    );
     for pos in [
-        at(&uri, 0, 4),
+        at(&uri, 0, 1),
         at(&uri, 0, 10),
         at(&uri, 1, column(line, "value\"")),
     ] {

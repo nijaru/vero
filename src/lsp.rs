@@ -1,4 +1,4 @@
-//! Full-sync Language Server Protocol over stdio. An editor revision is checked
+//! Incremental Language Server Protocol over stdio. An editor revision is checked
 //! through the same package, HIR, and checking path as a compiler invocation.
 use crate::checked::{CheckedProgram, Declaration, FnId, TraitId, inspect};
 use crate::diag::{Diagnostic, FileId, Result, Source, SourceMap, Span};
@@ -14,6 +14,11 @@ use std::fs;
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 
+mod completion;
+mod locals;
+mod outline;
+mod rename;
+
 const FRAME_LIMIT: usize = 32 * 1024 * 1024;
 const HEADER_LIMIT: u64 = 8192;
 
@@ -26,6 +31,9 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<u8> 
         };
         let id = message.get("id");
         let method = message.get("method").and_then(Value::as_str);
+        if id.and_then(Value::as_str) == Some("vero.watch") && method.is_none() {
+            continue; // Response to our dynamic watcher registration.
+        }
         if message["jsonrpc"] != "2.0"
             || method.is_none()
             || id.is_some_and(|id| !id.is_string() && !id.is_i64() && !id.is_u64() && !id.is_null())
@@ -39,11 +47,19 @@ pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<u8> 
             let result = match (server.state, method) {
                 (State::Starting, "initialize") => {
                     server.state = State::Running;
+                    server.watch = params["capabilities"]["workspace"]["didChangeWatchedFiles"]["dynamicRegistration"]
+                        == true;
+                    server.root = params["rootUri"]
+                        .as_str()
+                        .and_then(file_path)
+                        .or_else(|| std::env::current_dir().ok());
                     Ok(json!({"capabilities": {
                         "positionEncoding": "utf-16",
                         "textDocumentSync": {"openClose": true, "change": 2, "save": {"includeText": true}},
                         "hoverProvider": true, "definitionProvider": true,
                         "referencesProvider": true, "renameProvider": {"prepareProvider": true},
+                        "completionProvider": {"triggerCharacters": ["."]},
+                        "workspaceSymbolProvider": true,
                         "documentSymbolProvider": true, "documentFormattingProvider": true
                     }, "serverInfo": {"name": "vero", "version": env!("CARGO_PKG_VERSION")}}))
                 }
@@ -140,35 +156,151 @@ struct Document {
 struct Analysis {
     sources: SourceMap,
     checked: Result<CheckedProgram>,
-    /// Module files whose content fed this analysis: the selected module,
-    /// its package siblings, and every module of every package in the
-    /// graph. An edit to any of these files invalidates the analysis;
-    /// files outside the set (e.g. an unrelated package) cannot affect it.
-    files: BTreeSet<PathBuf>,
+    inputs: Inputs,
+    scope: completion::Scope,
+    // Never consulted for diagnostics, navigation, or edits.
+    previous: Option<completion::Snapshot>,
 }
 
 impl Analysis {
     fn run(graph: Result<PackageGraph>, overlays: &Overlay) -> Self {
         let mut sources = SourceMap::default();
-        let mut files = BTreeSet::new();
-        if let Ok(graph) = &graph {
-            for package in graph.packages.values() {
-                for modules in package.modules.values() {
-                    files.extend(modules.iter().cloned());
-                }
-            }
-            files.extend(graph.selected.iter().cloned());
-        }
+        let mut inputs = Inputs::default();
+        let mut scope = completion::Scope::default();
         let checked = graph.and_then(|graph| {
-            let hir = hir::build_with_overlay(&graph, &mut sources, overlays)?;
+            // Package loading validates every manifest in the dependency
+            // graph, even though HIR only loads the modules reached by imports.
+            inputs.manifests.extend(
+                graph
+                    .packages
+                    .keys()
+                    .filter(|p| p.ends_with("vero.toml"))
+                    .cloned(),
+            );
+            inputs.modules.extend(graph.selected.iter().cloned());
+            let hir =
+                hir::build_with_overlay(&graph, &mut sources, overlays).inspect_err(|error| {
+                    inputs.partial(&sources, &graph, error);
+                })?;
+            inputs
+                .modules
+                .extend(hir.modules.keys().filter(|p| p.is_absolute()).cloned());
+            inputs.modules.extend(hir.import_routes.keys().cloned());
+            scope = completion::Scope::new(&hir, &graph.selected);
             crate::checked::check_package(&hir, &graph)
         });
         Self {
             sources,
             checked,
-            files,
+            inputs,
+            scope,
+            previous: None,
         }
     }
+}
+
+#[derive(Default)]
+struct Inputs {
+    modules: BTreeSet<PathBuf>,
+    manifests: BTreeSet<PathBuf>,
+}
+
+impl Inputs {
+    // HIR construction is fail-fast. The source map still identifies modules
+    // reached before the failure, but a missing import has no file yet.
+    fn partial(&mut self, sources: &SourceMap, graph: &PackageGraph, error: &Diagnostic) {
+        use syntax::ast::{DeclKind, ImportOrigin};
+        if graph.root_package().name.is_none() {
+            return;
+        }
+        let mut id = FileId(0);
+        while let Some(source) = sources.try_get(id) {
+            if !source.bundled
+                && let Some(parent) = source.path.parent()
+            {
+                self.modules.insert(parent.to_owned());
+            }
+            id.0 += 1;
+        }
+        if !matches!(error.code.as_str(), "V0402" | "V0403") {
+            return;
+        }
+        let Some(span) = error.primary else { return };
+        let Some(source) = sources.try_get(span.file) else {
+            return;
+        };
+        let Ok(ast) = syntax::parse(&source.text, span.file) else {
+            return;
+        };
+        let Some(DeclKind::Import(import)) = ast
+            .declarations
+            .into_iter()
+            .find(|d| d.span == span)
+            .map(|d| d.kind)
+        else {
+            return;
+        };
+        let Some(parent) = source.path.parent() else {
+            return;
+        };
+        let mut parts = import.path.iter();
+        let mut base = match import.origin {
+            ImportOrigin::Relative(up) => {
+                let Some(dir) = parent.ancestors().nth(up) else {
+                    return;
+                };
+                dir.to_owned()
+            }
+            ImportOrigin::Quoted(path) => parent.join(path),
+            ImportOrigin::Named => {
+                let Some(dep) = parts.next().and_then(|name| {
+                    graph
+                        .packages
+                        .values()
+                        .find(|p| parent.starts_with(&p.root))?
+                        .dependencies
+                        .get(name)
+                }) else {
+                    return;
+                };
+                graph.packages[dep].root.clone()
+            }
+        };
+        self.modules.insert(base.clone());
+        for part in parts {
+            base.push(part);
+            self.modules.insert(base.clone());
+        }
+    }
+
+    fn affected(&self, key: &AnalysisKey, path: &Path) -> bool {
+        let Some(parent) = path.parent() else {
+            return false;
+        };
+        let manifest = path.ends_with("vero.toml");
+        if let AnalysisKey::InvalidTarget(target) = key {
+            // No graph exists to tell us which malformed dependency failed.
+            return manifest || target == path || target.parent() == Some(parent);
+        }
+        if manifest {
+            self.manifests.contains(path)
+                || self.modules.iter().any(|module| module.starts_with(parent))
+        } else {
+            // A standalone module is identified by the file itself.
+            self.modules.contains(parent) || self.modules.contains(path)
+        }
+    }
+}
+
+fn load(path: &Path, overlays: &Overlay) -> Result<PackageGraph> {
+    pkg::load_with_overlay(
+        path.parent().unwrap_or(path),
+        Some(path),
+        None,
+        Target::host(),
+        Mode::Test,
+        overlays,
+    )
 }
 
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
@@ -180,6 +312,8 @@ enum AnalysisKey {
 #[derive(Default)]
 struct Server {
     state: State,
+    root: Option<PathBuf>,
+    watch: bool,
     documents: BTreeMap<PathBuf, Document>,
     overlays: Overlay,
     analyses: BTreeMap<AnalysisKey, Analysis>,
@@ -190,29 +324,32 @@ struct Server {
 
 impl Server {
     fn analyze(&mut self, path: &Path) {
-        self.targets.entry(path.to_owned()).or_insert_with(|| {
-            // Test mode includes test files for the selected package without
-            // changing the participation rules for its dependencies.
-            let graph = pkg::load_with_overlay(
-                path.parent().unwrap_or(path),
-                Some(path),
-                None,
-                Target::host(),
-                Mode::Test,
-                &self.overlays,
-            );
-            let key = match &graph {
-                Ok(graph) => AnalysisKey::Module {
+        if self.targets.contains_key(path) {
+            return;
+        }
+        let graph = load(path, &self.overlays);
+        let key = match &graph {
+            Ok(graph) => {
+                let module = &graph.selected[0];
+                let key = AnalysisKey::Module {
                     package: graph.root.clone(),
-                    module: graph.selected[0].clone(),
-                },
-                Err(_) => AnalysisKey::InvalidTarget(path.to_owned()),
-            };
-            self.analyses
-                .entry(key.clone())
-                .or_insert_with(|| Analysis::run(graph, &self.overlays));
-            key
-        });
+                    module: module.clone(),
+                };
+                // Package discovery walks the whole tree. Share it as well as
+                // the check across all open files in this module.
+                for sibling in &graph.root_package().modules[module] {
+                    if self.documents.contains_key(sibling) {
+                        self.targets.insert(sibling.clone(), key.clone());
+                    }
+                }
+                key
+            }
+            Err(_) => AnalysisKey::InvalidTarget(path.to_owned()),
+        };
+        self.targets.insert(path.to_owned(), key.clone());
+        self.analyses
+            .entry(key)
+            .or_insert_with(|| Analysis::run(graph, &self.overlays));
     }
 
     fn analysis(&self, path: &Path) -> &Analysis {
@@ -220,6 +357,27 @@ impl Server {
     }
 
     fn notify(&mut self, method: &str, params: &Value, output: &mut impl Write) -> io::Result<()> {
+        if method == "initialized" && self.watch {
+            return send(
+                output,
+                json!({"jsonrpc":"2.0", "id":"vero.watch", "method":"client/registerCapability",
+                "params":{"registrations":[{"id":"vero.watch", "method":"workspace/didChangeWatchedFiles",
+                "registerOptions":{"watchers":[{"globPattern":"**/*.vro"},{"globPattern":"**/vero.toml"}]}}]}}),
+            );
+        }
+        if method == "workspace/didChangeWatchedFiles" {
+            let changes: Vec<_> = params["changes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|change| matches!(change["type"].as_u64(), Some(1..=3)))
+                .filter_map(|change| file_path(change["uri"].as_str()?))
+                .filter(|path| {
+                    path.ends_with("vero.toml") || path.extension().is_some_and(|ext| ext == "vro")
+                })
+                .collect();
+            return self.refresh(&changes, output);
+        }
         if !matches!(
             method,
             "textDocument/didOpen"
@@ -331,38 +489,32 @@ impl Server {
             }
             _ => unreachable!(),
         }
-        self.refresh(&path, output)
+        self.refresh(&[path], output)
     }
 
-    fn refresh(&mut self, changed: &Path, output: &mut impl Write) -> io::Result<()> {
-        // Invalidate only analyses whose dependency set contains the
-        // changed file (or whose target is the file itself). Callers of a
-        // changed dependency module are invalidated with it, so inferred
-        // facts such as `may_suspend` stay current; unrelated targets
-        // keep their cached analysis and are not republished.
-        let stale: BTreeSet<AnalysisKey> = self
+    fn refresh(&mut self, changed: &[PathBuf], output: &mut impl Write) -> io::Result<()> {
+        let mut stale: BTreeMap<_, _> = self
             .analyses
-            .iter()
-            .filter(|(key, analysis)| {
-                analysis.files.contains(changed)
-                    || match key {
-                        AnalysisKey::Module { module, .. } => module == changed,
-                        AnalysisKey::InvalidTarget(path) => path == changed,
-                    }
+            .extract_if(.., |key, analysis| {
+                changed
+                    .iter()
+                    .any(|path| analysis.inputs.affected(key, path))
             })
-            .map(|(key, _)| key.clone())
             .collect();
-        for key in &stale {
-            self.analyses.remove(key);
-        }
-        self.targets.retain(|_, key| !stale.contains(key));
+        self.targets.retain(|_, key| !stale.contains_key(key));
         let paths: Vec<_> = self.documents.keys().cloned().collect();
-        let mut recomputed = BTreeSet::new();
-        for path in &paths {
-            if !self.targets.contains_key(path) {
-                recomputed.insert(path.clone());
-            }
+        let recomputed: Vec<_> = paths
+            .iter()
+            .filter(|path| !self.targets.contains_key(*path))
+            .collect();
+        for &path in &recomputed {
             self.analyze(path);
+            let key = &self.targets[path];
+            if let Some(old) = stale.remove(key)
+                && self.analyses[key].checked.is_err()
+            {
+                self.analyses.get_mut(key).unwrap().previous = completion::Snapshot::last(old);
+            }
         }
         let mut reports = BTreeMap::<_, Vec<Value>>::new();
         // Reuse all still-live analyses when grouping reports. A stale
@@ -386,8 +538,8 @@ impl Server {
             .chain(self.published.keys())
             .filter(|uri| previous.get(*uri) != self.published.get(*uri))
             .collect();
-        pending.extend(recomputed.iter().map(|path| &self.documents[path].uri));
-        if let Some(doc) = self.documents.get(changed)
+        pending.extend(recomputed.into_iter().map(|path| &self.documents[path].uri));
+        if let Some(doc) = changed.first().and_then(|path| self.documents.get(path))
             && pending.remove(&doc.uri)
         {
             send(
@@ -457,9 +609,13 @@ impl Server {
         method: &str,
         params: &Value,
     ) -> std::result::Result<Value, (i32, &'static str)> {
+        if method == "workspace/symbol" {
+            return Ok(self.workspace_symbols(params["query"].as_str().unwrap_or_default()));
+        }
         if !matches!(
             method,
-            "textDocument/hover"
+            "textDocument/completion"
+                | "textDocument/hover"
                 | "textDocument/definition"
                 | "textDocument/references"
                 | "textDocument/prepareRename"
@@ -501,8 +657,14 @@ impl Server {
         };
         self.analyze(&path);
         let analysis = self.analysis(&path);
+        if method == "textDocument/completion" {
+            return Ok(self.complete(&path, analysis, cursor.unwrap()));
+        }
         let (Ok(program), Some(file)) = (&analysis.checked, analysis.sources.find(&path)) else {
-            return Ok(if cursor.is_none() || method == "textDocument/references" {
+            if cursor.is_none() {
+                return Ok(self.outline(&path));
+            }
+            return Ok(if method == "textDocument/references" {
                 json!([])
             } else {
                 Value::Null
@@ -523,9 +685,6 @@ impl Server {
         let expression = inspect::expression_at(program, file, offset);
         let (target, span) = target_at(program, file, offset, &tokens, expression);
         if matches!(method, "textDocument/prepareRename" | "textDocument/rename") {
-            let Some(inspect::SourceTarget::Local(decl, name)) = target else {
-                return Ok(Value::Null);
-            };
             let replacement = if method == "textDocument/rename" {
                 let new = params["newName"].as_str().ok_or(bad_params)?;
                 if !lexer::is_identifier(new) || new == "_" || !crate::checked::binds_local(new) {
@@ -534,6 +693,11 @@ impl Server {
                 Some(new)
             } else {
                 None
+            };
+            let Some(inspect::SourceTarget::Local(decl, name)) = target else {
+                return Ok(self
+                    .rename(&path, analysis, target.as_ref(), offset, replacement)
+                    .unwrap_or(Value::Null));
             };
             let Some(spans) = local_rename_spans(program, &tokens, decl, &name, replacement) else {
                 return Ok(Value::Null);
@@ -996,6 +1160,10 @@ fn format_document(path: PathBuf, text: String) -> Option<Value> {
 }
 
 fn uri_to_path(uri: &str) -> Option<PathBuf> {
+    file_path(uri).filter(|path| path.extension().is_some_and(|ext| ext == "vro"))
+}
+
+fn file_path(uri: &str) -> Option<PathBuf> {
     let mut uri = uri.strip_prefix("file://")?;
     if !uri.starts_with('/') {
         uri = uri.strip_prefix("localhost")?;
@@ -1019,15 +1187,18 @@ fn uri_to_path(uri: &str) -> Option<PathBuf> {
     #[cfg(windows)]
     let path = path.strip_prefix('/').unwrap_or(&path);
     let path = Path::new(&path);
-    if !path.is_absolute()
-        || path.extension()? != "vro"
-        || path.as_os_str().as_encoded_bytes().contains(&0)
-    {
+    if !path.is_absolute() || path.as_os_str().as_encoded_bytes().contains(&0) {
         return None;
     }
-    path.canonicalize()
-        .ok()
-        .or_else(|| Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?)))
+    // A delete/rename notification may arrive after the directory vanished.
+    path.ancestors().find_map(|base| {
+        let real = base.canonicalize().ok()?;
+        if base == path {
+            Some(real)
+        } else {
+            Some(real.join(path.strip_prefix(base).ok()?))
+        }
+    })
 }
 
 fn path_to_uri(path: &Path) -> String {
