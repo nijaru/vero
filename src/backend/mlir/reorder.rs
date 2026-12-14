@@ -168,35 +168,41 @@ impl<'p> Function<'_, 'p> {
         let end = self.run_end(&mid, &width, len);
         self.store(&left_slot, &start);
         self.store(&right_slot, &mid);
-        let count = self.op("sub", &end, &start);
-        self.counted(&count, |this, offset| {
-            let i = this.load(&left_slot, "i64");
-            let j = this.load(&right_slot, "i64");
-            let has_left = this.icmp("ult", &i, &mid);
-            let has_right = this.icmp("ult", &j, &end);
-            let both = this.op("and", &has_left, &has_right);
-            let take_right = this
-                .choose(
-                    &both,
-                    "i1",
-                    |this| {
-                        let a = this.element_ptr(&from, &elem.ir, &i);
-                        let b = this.element_ptr(&from, &elem.ir, &j);
-                        Some(this.compare_slots(compare, param, &a, &b))
-                    },
-                    |this| Some(this.invert(&has_left)),
-                )
-                .unwrap();
-            let index = this.select(&take_right, &j, &i);
-            let input = this.element_ptr(&from, &elem.ir, &index);
-            let pos = this.op("add", &start, &offset);
-            let output = this.element_ptr(&to, &elem.ir, &pos);
-            let value = this.load(&input, &elem.ir);
-            this.store(&output, &value);
-            let cursor = this.select(&take_right, &right_slot, &left_slot);
-            let next = this.op("add", &index, &one);
-            this.store(&cursor, &next);
-        });
+        let heads = self.label();
+        let step = self.label();
+        let tail = self.label();
+        self.jump(heads);
+        self.begin(heads);
+        let i = self.load(&left_slot, "i64");
+        let j = self.load(&right_slot, "i64");
+        let has_left = self.icmp("ult", &i, &mid);
+        let has_right = self.icmp("ult", &j, &end);
+        let both = self.op("and", &has_left, &has_right);
+        let consumed_right = self.op("sub", &j, &mid);
+        let pos = self.op("add", &i, &consumed_right);
+        let output = self.element_ptr(&to, &elem.ir, &pos);
+        self.conditional(&both, step, tail);
+        self.begin(step);
+        let a = self.element_ptr(&from, &elem.ir, &i);
+        let b = self.element_ptr(&from, &elem.ir, &j);
+        let take_right = self.compare_slots(compare, param, &a, &b);
+        let input = self.select(&take_right, &b, &a);
+        let value = self.load(&input, &elem.ir);
+        self.store(&output, &value);
+        // Each run advances independently of the selected input address.
+        let next_i = self.op("add", &i, &one);
+        let next_j = self.op("add", &j, &one);
+        let left = self.select(&take_right, &i, &next_i);
+        let right = self.select(&take_right, &next_j, &j);
+        self.store(&left_slot, &left);
+        self.store(&right_slot, &right);
+        self.jump(heads);
+        self.begin(tail);
+        // One run is empty. Transfer the remaining contiguous owners at once.
+        let index = self.select(&has_left, &i, &j);
+        let input = self.element_ptr(&from, &elem.ir, &index);
+        let count = self.op("sub", &end, &pos);
+        self.copy_elements(&output, &input, &count, elem.size);
         self.store(&start_slot, &end);
         self.jump(run);
         self.begin(advance);
@@ -212,12 +218,7 @@ impl<'p> Function<'_, 'p> {
         let free = self.label();
         self.conditional(&in_scratch, restore, free);
         self.begin(restore);
-        self.counted(len, |this, i| {
-            let input = this.element_ptr(scratch, &elem.ir, &i);
-            let value = this.load(&input, &elem.ir);
-            let output = this.element_ptr(base, &elem.ir, &i);
-            this.store(&output, &value);
-        });
+        self.copy_elements(base, scratch, len, elem.size);
         self.jump(free);
         self.begin(free);
     }

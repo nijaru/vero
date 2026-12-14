@@ -506,6 +506,8 @@ fn main() {
         items.push(Item { key: (2047 - i) % 16, ordinal: i })
         numbers.push(2047 - i)
     }
+    # Leave a single owner in the unpaired run until the final merge.
+    items.push(Item { key: 16, ordinal: 2048 })
     var rows = items.span_mut()
     rows.sort_by(|a, b| { print("compare"); Order.cmp(a.key, b.key) })
     print("sorted")
@@ -516,6 +518,7 @@ fn main() {
         assert(rows[i].ordinal == (15 - i / 128) + (i % 128) * 16)
         assert(ints[i] == i)
     }
+    assert(rows[2048].ordinal == 2048)
     drop(take items)
 }
 "#,
@@ -523,11 +526,10 @@ fn main() {
     let output = f.run();
     let (comparisons, drops) = output.split_once("sorted\n").unwrap();
     assert!(comparisons.lines().all(|line| line == "compare"));
-    assert!((1..=2048 * 11).contains(&comparisons.lines().count()));
+    assert!((1..=2049 * 12).contains(&comparisons.lines().count()));
     let drops: Vec<i32> = drops.lines().map(|line| line.parse().unwrap()).collect();
-    let expected: Vec<_> = (0..2048)
-        .rev()
-        .map(|i| (15 - i / 128) + (i % 128) * 16)
+    let expected: Vec<_> = std::iter::once(2048)
+        .chain((0..2048).rev().map(|i| (15 - i / 128) + (i % 128) * 16))
         .collect();
     assert_eq!(drops, expected);
 }
