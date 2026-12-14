@@ -350,6 +350,19 @@ impl<'p> Function<'_, 'p> {
             }
             Args => self.unit(),
             ArgsByteTraversal => self.zero(&self.ty(ty)),
+            Split if args.len() == 3 => {
+                // A fixed-width split retains the view, width and stride mode.
+                let items = self.expr(arg(0))?;
+                let size = self.expr(arg(1))?;
+                let sliding = self.expr(arg(2))?;
+                let zero = self.int("i64", 0);
+                let positive = self.icmp("sgt", &size, &zero);
+                self.require(&positive, span, "span group size must be positive");
+                let cursor = self.zero(&self.ty(ty));
+                let cursor = self.insert(&cursor, 0, &items);
+                let cursor = self.insert(&cursor, 1, &size);
+                self.insert(&cursor, 2, &sliding)
+            }
             Lines | Split | SplitWhitespace => {
                 let item = self.expr(arg(0))?;
                 let sep_ir = if arg(0).ty == Type::Str {

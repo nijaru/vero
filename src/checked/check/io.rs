@@ -1,10 +1,30 @@
 use super::*;
 use ParamIntent::{Mut, Read};
 
+// Related declarations occupy adjacent slots, asserted at registration.
+impl Builtins {
+    pub(super) fn read_trait(self) -> TraitId {
+        TraitId(self.output_trait.0 + 1)
+    }
+    fn seek_from(self) -> EnumId {
+        EnumId(self.progress_error_enum.0 + 1)
+    }
+    fn read_exact_error(self) -> EnumId {
+        EnumId(self.progress_error_enum.0 + 2)
+    }
+    fn read_exact(self) -> FnId {
+        FnId(self.write_all_progress.0 + 1)
+    }
+}
+
 pub(super) fn io_declaration(name: &str, b: Builtins) -> Option<Declaration> {
     Some(match name {
         "File" => Declaration::File,
         "IoError" => Declaration::Enum(b.io_error_enum),
+        "Read" => Declaration::Trait(b.read_trait()),
+        "SeekFrom" => Declaration::Enum(b.seek_from()),
+        "ReadExactError" => Declaration::Enum(b.read_exact_error()),
+        "read_exact" => Declaration::Function(b.read_exact()),
         "Write" => Declaration::Trait(b.write_trait),
         "Output" => Declaration::Trait(b.output_trait),
         "ProgressWrite" => Declaration::Trait(b.progress_write_trait),
@@ -50,7 +70,7 @@ pub(super) fn params(spec: &[(&str, ParamIntent, Type)]) -> Vec<CheckedParam> {
         .collect()
 }
 
-fn binder(name: &str, bounds: Vec<TraitRef>) -> GenericParams {
+pub(super) fn binder(name: &str, bounds: Vec<TraitRef>) -> GenericParams {
     GenericParams {
         params: vec![GenericParam {
             name: name.into(),
@@ -60,6 +80,38 @@ fn binder(name: &str, bounds: Vec<TraitRef>) -> GenericParams {
             default: None,
         }],
         predicates: vec![],
+    }
+}
+
+fn progress_error(name: &str, stopped: &str, cause: &str) -> CheckedEnum {
+    let span = builtin_span();
+    CheckedEnum {
+        is_view: false,
+        name: name.into(),
+        is_pub: true,
+        is_builtin: true,
+        is_hash: false,
+        is_copy: false,
+        is_clone: false,
+        is_equal: false,
+        is_order: false,
+        is_debug: true,
+        generics: binder("E", vec![]),
+        variants: vec![
+            CheckedVariant {
+                from: false,
+                name: stopped.into(),
+                payload: VariantPayload::Unit,
+                span,
+            },
+            CheckedVariant {
+                from: false,
+                name: cause.into(),
+                payload: VariantPayload::Tuple(vec![Type::Param(0)]),
+                span,
+            },
+        ],
+        span,
     }
 }
 
@@ -104,6 +156,27 @@ impl Checker<'_> {
                         span: builtin_span(),
                     }
                 })
+                // Additional unit tags follow the stable operation errors.
+                // Their order is shared with runtime_hosted::Error.
+                .chain(
+                    [
+                        "NotFound",
+                        "PermissionDenied",
+                        "AlreadyExists",
+                        "BrokenPipe",
+                        "TimedOut",
+                        "InvalidInput",
+                        "UnexpectedEof",
+                        "Allocation",
+                        "Flush",
+                    ]
+                    .map(|name| CheckedVariant {
+                        from: false,
+                        name: name.into(),
+                        payload: VariantPayload::Unit,
+                        span: builtin_span(),
+                    }),
+                )
                 .collect(),
             span: builtin_span(),
         });
@@ -120,7 +193,13 @@ impl Checker<'_> {
     ) -> Result<()> {
         let b = self.checked.builtins;
         if name == "Error"
-            && [b.write_trait, b.progress_write_trait, b.text_sink_trait].contains(&id)
+            && [
+                b.read_trait(),
+                b.write_trait,
+                b.progress_write_trait,
+                b.text_sink_trait,
+            ]
+            .contains(&id)
             && !ty.is_storable(&self.checked, &env.generics)
         {
             return Err(invalid(
@@ -164,37 +243,89 @@ impl Checker<'_> {
             span,
         });
         self.checked.builtins.output_trait = output_trait;
-
-        let progress_error_enum = EnumId(self.checked.enums.len());
-        self.checked.enums.push(CheckedEnum {
-            is_view: false,
-            name: "ProgressError".into(),
+        let read = self.checked.builtins.read_trait();
+        assert_eq!(read.0, self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "Read".into(),
             is_pub: true,
             is_builtin: true,
-            is_hash: false,
-            is_copy: false,
-            is_clone: false,
-            is_equal: false,
-            is_order: false,
-            is_debug: true,
-            generics: binder("E", vec![]),
-            variants: vec![
-                CheckedVariant {
-                    from: false,
-                    name: "NoProgress".into(),
-                    payload: VariantPayload::Unit,
-                    span,
-                },
-                CheckedVariant {
-                    from: false,
-                    name: "Write".into(),
-                    payload: VariantPayload::Tuple(vec![Type::Param(0)]),
-                    span,
-                },
-            ],
+            generics: GenericParams::default(),
+            defaults: vec![],
+            supertraits: vec![],
+            assoc_types: vec![CheckedAssocType {
+                name: "Error".into(),
+                bounds: vec![trait_ref(b.storable_trait)],
+                span,
+            }],
+            methods: vec![CheckedTraitMethod {
+                name: "read".into(),
+                portable: false,
+                generics: GenericParams::default(),
+                params: params(&[
+                    ("self", Mut, Type::Param(0)),
+                    ("buf", Mut, mut_bytes.clone()),
+                ]),
+                return_ty: Type::Int,
+                result_header_err: Some(error_projection(read)),
+                from_sources: vec![],
+                default_body: None,
+                span,
+            }],
             span,
         });
+
+        let progress_error_enum = EnumId(self.checked.enums.len());
+        self.checked
+            .enums
+            .push(progress_error("ProgressError", "NoProgress", "Write"));
         self.checked.builtins.progress_error_enum = progress_error_enum;
+        let b = self.checked.builtins;
+        let seek = b.seek_from();
+        assert_eq!(seek.0, self.checked.enums.len());
+        self.checked.enums.push(CheckedEnum {
+            name: "SeekFrom".into(),
+            variants: ["Start", "Current", "End"]
+                .map(|name| CheckedVariant {
+                    from: false,
+                    name: name.into(),
+                    payload: VariantPayload::Tuple(vec![Type::Int]),
+                    span,
+                })
+                .into(),
+            ..self.checked.enums[b.io_error_enum.0].clone()
+        });
+        assert_eq!(b.read_exact_error().0, self.checked.enums.len());
+        self.checked
+            .enums
+            .push(progress_error("ReadExactError", "UnexpectedEof", "Read"));
+        self.hosted
+            .entry("fs")
+            .or_default()
+            .insert("SeekFrom".into(), Declaration::Enum(seek));
+        self.io_primitive(
+            "seek",
+            IoOp::Read,
+            Some(File),
+            &[("self", Mut, File), ("pos", Read, Type::Enum(seek, vec![]))],
+            Type::Int,
+            Some(io_error.clone()),
+            false,
+        );
+        for (name, mode) in [
+            ("open_detailed", FileOpenMode::Read),
+            ("create_new", FileOpenMode::Truncate),
+        ] {
+            let id = self.io_primitive(
+                name,
+                IoOp::Open(mode),
+                Some(File),
+                &[("path", Read, Type::Str)],
+                File,
+                Some(io_error.clone()),
+                false,
+            );
+            self.primitive_flag(id, mode == FileOpenMode::Truncate);
+        }
 
         let stream = TraitRef {
             trait_id: b.each_stream_trait,
@@ -245,6 +376,7 @@ impl Checker<'_> {
             Some(io_error.clone()),
             false,
         );
+        self.register_reader(File, BuiltinOp::Io(IoOp::Read));
         self.register_lines(File, IoOp::Lines, opaque_lines.clone());
         let next = self.io_primitive(
             "next_line",
@@ -335,6 +467,65 @@ impl Checker<'_> {
             include_str!("../../../stdlib/write_all_progress.vro"),
         );
         self.checked.builtins.write_all_progress = self.push_io_function(all);
+        let mut exact = io_function(
+            "read_exact",
+            params(&[
+                ("reader", Mut, Type::Param(0)),
+                ("buf", Mut, Type::MutSpan(Box::new(Type::U8))),
+            ]),
+            Type::Void,
+            Some(Type::Enum(
+                b.read_exact_error(),
+                vec![error_projection(read)],
+            )),
+        );
+        exact.generics = binder("R", vec![trait_ref(read)]);
+        let id =
+            self.register_read_exact(exact, "reader.read(mut rest) catch e => fail .Read(take e)");
+        assert_eq!(id, self.checked.builtins.read_exact());
+    }
+
+    pub(super) fn register_reader(&mut self, owner: Type, op: BuiltinOp) {
+        let b = self.checked.builtins;
+        let error = Type::Enum(b.io_error_enum, vec![]);
+        let ps = params(&[
+            ("self", Mut, owner.clone()),
+            ("buf", Mut, Type::MutSpan(Box::new(Type::U8))),
+        ]);
+        let read = self.primitive(
+            op,
+            Some(owner.clone()),
+            io_function("read", ps.clone(), Type::Int, Some(error.clone())),
+            None,
+        );
+        self.io_impl(
+            owner.clone(),
+            trait_ref(b.read_trait()),
+            vec![("Error".into(), error.clone())],
+            read,
+        );
+        let mut exact = io_function("read_exact", ps, Type::Void, Some(error));
+        exact.inherent_on = Some(owner);
+        self.register_read_exact(exact, "self.read(mut rest)?");
+    }
+
+    fn register_read_exact(&mut self, mut f: CheckedFunction, read: &str) -> FnId {
+        self.check_io_body(
+            &mut f,
+            &format!(
+                r#"fn body() {{
+            var pos = 0
+            while pos < buf.len() {{
+                var rest = buf.slice(pos..)
+                let n = {read}
+                if n == 0 {{ fail .UnexpectedEof }}
+                assert(n > 0 and n <= buf.len() - pos)
+                pos += n
+            }}
+        }}"#
+            ),
+        );
+        self.push_io_function(f)
     }
 
     fn register_standard_streams(&mut self, lines: Type, error: &Type, bytes: &Type) {
@@ -397,6 +588,7 @@ impl Checker<'_> {
                     Some(error.clone()),
                     false,
                 );
+                self.register_reader(stream.clone(), BuiltinOp::Io(IoOp::StdinRead));
                 self.register_lines(stream, IoOp::StdinLines, lines.clone());
             } else {
                 let write = self.io_primitive(

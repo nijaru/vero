@@ -207,6 +207,7 @@ impl Checker<'_> {
             fallible.clone(),
         );
         self.checked.functions[format.0].is_pub = false;
+        self.register_reader(stream.clone(), BuiltinOp::Net(ReadInto));
 
         let error_binding = vec![("Error".into(), error.clone())];
         let write_all = self.primitive(

@@ -447,6 +447,148 @@ pub fn quote(input: Str) -> Text ! AllocationError {
     sink.finish()
 }
 
+@derive(Debug)
+pub enum WriteError[E] {
+    State,
+    Depth,
+    NonFinite,
+    Sink(E),
+}
+
+pub struct Writer[S] {
+    sink: S,
+    objects: Array[bool, 64],
+    depth: int,
+    has_value: bool,
+    after_key: bool,
+    failed: bool,
+}
+
+impl[S: TextSink] Writer[S] {
+    pub fn new(take sink: S) -> Self {
+        Self { sink: take sink, objects: [false; 64], depth: 0,
+            has_value: false, after_key: false, failed: false }
+    }
+    pub fn finish(take self) -> S ! WriteError[S.Error] {
+        if self.failed or self.depth != 0 or not self.has_value {
+            fail .State
+        }
+        take self.sink
+    }
+    pub fn into_inner(take self) -> S {
+        take self.sink
+    }
+    fn in_object(self) -> bool {
+        self.depth > 0 and self.objects[self.depth - 1]
+    }
+    # A sink refusal can leave an arbitrary prefix. Do not let a later
+    # write or finish mistake it for a complete token.
+    fn emit(mut self, text: Str) -> ! WriteError[S.Error] {
+        self.failed = true
+        self.sink.write_str(text) catch e => fail .Sink(take e)
+        self.failed = false
+    }
+    fn quoted(mut self, text: Str) -> ! WriteError[S.Error] {
+        self.failed = true
+        write_string(mut self.sink, text) catch e => fail .Sink(take e)
+        self.failed = false
+    }
+    fn value(mut self) -> ! WriteError[S.Error] {
+        if self.failed or (self.depth == 0 and self.has_value) {
+            fail .State
+        }
+        if self.in_object() {
+            if not self.after_key {
+                fail .State
+            }
+            self.after_key = false
+        } else if self.has_value {
+            self.emit(",")?
+        }
+        self.has_value = true
+    }
+    pub fn null(mut self) -> ! WriteError[S.Error] {
+        self.value()?
+        self.emit("null")?
+    }
+    pub fn boolean(mut self, v: bool) -> ! WriteError[S.Error] {
+        self.value()?
+        self.emit(if v {
+            "true"
+        } else {
+            "false"
+        })?
+    }
+    pub fn integer(mut self, v: int) -> ! WriteError[S.Error] {
+        self.value()?
+        self.failed = true
+        v.display(mut self.sink) catch e => fail .Sink(take e)
+        self.failed = false
+    }
+    pub fn float(mut self, v: f64) -> ! WriteError[S.Error] {
+        if not v.is_finite() {
+            fail .NonFinite
+        }
+        self.value()?
+        self.failed = true
+        v.display(mut self.sink) catch e => fail .Sink(take e)
+        self.failed = false
+    }
+    pub fn str(mut self, v: Str) -> ! WriteError[S.Error] {
+        self.value()?
+        self.quoted(v)?
+    }
+    pub fn key(mut self, name: Str) -> ! WriteError[S.Error] {
+        if self.failed or not self.in_object() or self.after_key {
+            fail .State
+        }
+        if self.has_value {
+            self.emit(",")?
+        }
+        self.quoted(name)?
+        self.emit(":")?
+        self.after_key = true
+    }
+    fn begin(mut self, object: bool) -> ! WriteError[S.Error] {
+        if self.depth == 64 {
+            fail .Depth
+        }
+        self.value()?
+        self.emit(if object {
+            "{"
+        } else {
+            "["
+        })?
+        self.objects[self.depth] = object
+        self.depth += 1
+        self.has_value = false
+    }
+    fn end(mut self, object: bool) -> ! WriteError[S.Error] {
+        if self.failed or self.depth == 0 or self.after_key or self.in_object() != object {
+            fail .State
+        }
+        self.emit(if object {
+            "}"
+        } else {
+            "]"
+        })?
+        self.depth -= 1
+        self.has_value = true
+    }
+    pub fn begin_array(mut self) -> ! WriteError[S.Error] {
+        self.begin(false)?
+    }
+    pub fn end_array(mut self) -> ! WriteError[S.Error] {
+        self.end(false)?
+    }
+    pub fn begin_object(mut self) -> ! WriteError[S.Error] {
+        self.begin(true)?
+    }
+    pub fn end_object(mut self) -> ! WriteError[S.Error] {
+        self.end(true)?
+    }
+}
+
 impl Document {
     pub fn root(self) -> Value from self {
         Value { source: self.source, nodes: self.nodes.span() }

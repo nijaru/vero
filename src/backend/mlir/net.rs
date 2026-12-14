@@ -219,7 +219,14 @@ impl<'p> Function<'_, 'p> {
                 &[],
             );
             let fallback = this.sum(err, VariantId::Enum(id, fallback as usize), &[]);
-            this.select(&cancelled, &cancel, &fallback)
+            let generic = this.select(&cancelled, &cancel, &fallback);
+            // Status 1 is the operation fallback, 2 is cancellation. More
+            // specific OS errors use the hosted tag-plus-one ABI.
+            let detailed = this.icmp("ugt", status, &cancel_status);
+            let one = this.int("i32", 1);
+            let tag = this.op("sub", status, &one);
+            let cause = this.insert(&fallback, 0, &tag);
+            this.select(&detailed, &cause, &generic)
         })
     }
 }

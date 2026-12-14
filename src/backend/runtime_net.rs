@@ -166,7 +166,7 @@ fn nonblocking<T>(
         match poll::retry(&mut operation) {
             Ok(value) => return Ok(value),
             Err(err) if err.kind() == io::ErrorKind::WouldBlock => wait_ready(fd, interest)?,
-            Err(_) => return Err(FAILED),
+            Err(err) => return Err(super::runtime_hosted::os_status(&err).unwrap_or(FAILED)),
         }
     }
 }

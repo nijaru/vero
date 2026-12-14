@@ -171,7 +171,7 @@ fn report_aligns_decimal_byte_counts_and_streams_to_stdout() {
     rejected(app.run(&["report"]), "Usage\n");
     let dangling = app.root().join("dir/zzz");
     symlink("missing", &dangling).unwrap();
-    rejected(app.run(&["report", "dir"]), "Metadata(\"zzz\", Read)\n");
+    rejected(app.run(&["report", "dir"]), "Metadata(\"zzz\", NotFound)\n");
     fs::remove_file(dangling).unwrap();
 
     let read_only = fs::File::open(app.root().join("dir/Z")).unwrap();
@@ -209,7 +209,10 @@ fn scan_follows_links_and_refuses_unavailable_or_nonregular_metadata() {
     }
     let dangling = app.root().join("dir/dangling");
     symlink("../missing", &dangling).unwrap();
-    rejected(app.run(&["scan", "dir"]), "Metadata(\"dangling\", Read)\n");
+    rejected(
+        app.run(&["scan", "dir"]),
+        "Metadata(\"dangling\", NotFound)\n",
+    );
     fs::remove_file(dangling).unwrap();
     // sockaddr_un has a short path limit independent of the project's TMPDIR.
     let socket_dir = TempDir::new(Path::new("/tmp")).unwrap();
@@ -226,7 +229,7 @@ fn scan_follows_links_and_refuses_unavailable_or_nonregular_metadata() {
     );
     rejected(
         app.run(&["diff", "missing", "external"]),
-        "ManifestFile(Read)\n",
+        "ManifestFile(NotFound)\n",
     );
 
     #[cfg(target_os = "linux")]

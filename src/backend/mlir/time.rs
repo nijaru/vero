@@ -1,7 +1,7 @@
 use super::{Function, Type, Value, VariantId};
 use crate::checked::{CheckedArgument, TimeOp};
 
-pub(super) const RUNTIME: &str = "  llvm.func @__vero_instant_now_ns() -> i64\n  llvm.func @__vero_sleep_ns(i64) -> i1\n  llvm.func @__vero_sleep_until_ns(i64) -> i1\n";
+pub(super) const RUNTIME: &str = "  llvm.func @__vero_system_now_ns() -> i64\n  llvm.func @__vero_instant_now_ns() -> i64\n  llvm.func @__vero_sleep_ns(i64) -> i1\n  llvm.func @__vero_sleep_until_ns(i64) -> i1\n";
 
 impl<'p> Function<'_, 'p> {
     pub(super) fn time_operation(
@@ -35,7 +35,11 @@ impl<'p> Function<'_, 'p> {
                 let unit = self.int("i64", 1_000_000);
                 return Some(self.op("udiv", &nanos, &unit));
             }
-            Now => self.instant_now(),
+            Now if args.is_empty() => self.instant_now(),
+            Now => {
+                self.module.time_runtime = true;
+                self.call("__vero_system_now_ns", &[], "i64")
+            }
             After => {
                 let now = ns(self, 0)?;
                 let duration = ns(self, 1)?;

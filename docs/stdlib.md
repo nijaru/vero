@@ -10,9 +10,9 @@
 | [`std.ops`](#core-traits) | Core comparison, hashing, and cloning traits and comparison `Ordering` | `Hasher` is in `std.collections`. |
 | [`std.text`](#stdtext) | UTF-8 and byte text types, text sinks, parsing, presentation, and formatting | `Bytes` is `List[u8]`; `print_to` writes through `std.io.Write`. |
 | [`std.fmt`](#stdfmt) | Streaming alignment, radix and fixed-point adapters | Implements `std.text.Display` for use with any `TextSink`. |
-| [`std.json`](#stdjson) | Bounded validation, indexed views, and JSON string escaping | Borrows UTF-8 `Str`; file I/O and typed interpretation are separate. |
-| [`std.io`](#stdio) | `IoError`, writer traits, progress helpers, and process standard streams | Re-exports `File` and provides legacy whole-file read aliases. |
-| [`std.buffer`](#stdbuffer) | Bounded output buffering | `Writer[W]` implements `Write` and forwards `Output.flush` when available. |
+| [`std.json`](#stdjson) | Bounded validation, indexed views, and streaming JSON output | Borrows UTF-8 `Str`; file I/O and typed interpretation are separate. |
+| [`std.io`](#stdio) | `IoError`, reader and writer traits, progress helpers, and process standard streams | Re-exports `File` and provides legacy whole-file read aliases. |
+| [`std.buffer`](#stdbuffer) | Bounded input and output buffering | `Reader[R]` implements `Read`; `Writer[W]` implements `Write` and `TextSink`. |
 | [`std.fs`](#stdfs) | Files, directory operations, and filesystem metadata | Uses `std.io.IoError`, `Write`, and `Output`. |
 | [`std.path`](#stdpath) | Lexical path operations | Does not access the filesystem. |
 | [`std.env`](#stdenv) | Process arguments, environment variables, and directory discovery | Does not mutate the process environment. |
@@ -20,7 +20,7 @@
 | [`std.net`](#stdnet) | Numeric socket addresses and TCP/UDP sockets | Uses `std.io.IoError` and writer traits. |
 | [`std.math`](#stdmath) | Scalar math and mathematical constants | Uses the built-in numeric types. |
 | [`std.sync`](#stdsync) | Shared ownership, atomics, mutexes, task scopes, and channels | Its atomic `Ordering` is distinct from `std.ops.Ordering`. |
-| [`std.time`](#stdtime) | Monotonic time, durations, and sleeps | Supplies deadlines for `std.sync` scopes. |
+| [`std.time`](#stdtime) | Wall and monotonic clocks, durations, and sleeps | Supplies deadlines for `std.sync` scopes. |
 | [`std.simd`](#stdsimd) | SIMD vectors, masks, and lane operations | Operates on built-in scalar lanes. |
 | [`std.compute`](#stdcompute-and-stdgpu) | Host-side compute placement, storage, and transfers | Works with kernels from `std.gpu`. |
 | [`std.gpu`](#stdcompute-and-stdgpu) | Explicit device kernels and device operations | Shares device storage and views with `std.compute`. |
@@ -103,7 +103,7 @@ When the mathematical result falls outside the range of `T`, `try_`
 returns a `NumericError` and `saturating_` clamps to the nearest endpoint.
 For example, `0u8.saturating_sub(1)` returns `0u8`.
 
-The same types provide wrapping arithmetic and a population count:
+The same types provide wrapping arithmetic and bit operations:
 
 ```vero
 fn wrapping_add(self, other: T) -> T
@@ -112,6 +112,12 @@ fn wrapping_mul(self, other: T) -> T
 fn wrapping_shl(self, count: T) -> T
 fn wrapping_shr(self, count: T) -> T
 fn count_ones(self) -> T
+fn popcount(self) -> T
+fn leading_zeros(self) -> T
+fn trailing_zeros(self) -> T
+fn rotate_left(self, count: T) -> T
+fn rotate_right(self, count: T) -> T
+fn swap_bytes(self) -> T
 ```
 
 Wrapping addition, subtraction and multiplication keep the low `W` bits, where
@@ -123,8 +129,13 @@ is `-1`. The ordinary [checked operators](spec/07-numerics-and-text.md#defined-n
 still trap on invalid counts.
 
 `count_ones` counts set bits in the `W`-bit representation, including the
-sign bit: `(-1i16).count_ones()` is `16i16`. The five wrapping methods and `count_ones` are total,
-allocate nothing and are available in portable functions.
+sign bit: `(-1i16).count_ones()` is `16i16`. `popcount` is equivalent.
+`leading_zeros` and `trailing_zeros` count consecutive zero bits from the
+most and least significant end, respectively. Both return `W` for zero.
+Rotations wrap bits around the opposite end, masking the count like the
+wrapping shifts. `swap_bytes` reverses byte order, leaving 8-bit values
+unchanged. These scalar operations are total, allocate nothing and are
+available in portable functions.
 
 ## Core traits
 
@@ -285,6 +296,22 @@ time and trap unless `0 <= mid <= len()`. Either half can be empty. To
 split a list for reading, use `list.span().split_at(mid)`. Both views keep
 the source dependency. The disjointness proof survives wrappers that
 expose the same checked split.
+
+### Span groups
+
+```vero
+# Span[T]
+fn chunks(self, size: int) -> opaque Each[Span[T]] from self
+fn windows(self, size: int) -> opaque Each[Span[T]] from self
+```
+
+`chunks` visits consecutive nonoverlapping groups, including a shorter
+final group if needed. `windows` visits only full groups, advancing one
+element at a time. On five elements, size two gives three chunks or four
+windows. Empty input gives no visits. Both trap at construction for
+`size <= 0`. Construction and each step take constant time and space:
+no allocation, element copy or `Copy` bound. The traversal keeps the
+source loan and each visit lends a shared span for the visit only.
 
 ### Collection capacity
 
@@ -951,6 +978,7 @@ a scoped visit. These methods are on the views, not their owners:
 
 ```vero
 # Str
+fn next_char(mut self) -> u32?
 fn next_line(mut self) -> Str? from value self
 # Span[u8]
 fn next_line(mut self) -> Span[u8]? from value self
@@ -964,6 +992,17 @@ depend on the original backing storage, not the cursor, so advancing
 `rest` keeps earlier lines valid but mutating their backing is forbidden
 until their last use. Each call takes time linear in the bytes consumed
 plus constant overhead and uses constant space without copying bytes.
+
+`rest.next_char()` consumes one Unicode scalar (one to four UTF-8 bytes)
+and returns its code point as an independent `u32`. It returns `None` on
+empty input. It takes constant time without allocating; it does not group
+combining characters into grapheme clusters.
+
+`text.join(parts: Span[Str], sep: Str) -> Text` copies the parts into one
+owned result, inserting `sep` between adjacent parts, even empty ones. An
+empty span gives empty text. It measures the byte count first and reserves
+the output once. Work is linear in the part count plus output bytes.
+Size overflow and allocation refusal trap.
 
 ### Integer parsing
 
@@ -1020,6 +1059,11 @@ reject bytes outside ASCII. Whitespace uses the same set as `trim_ascii`.
 `to_ascii_lowercase` and `to_ascii_uppercase` return `u8`, changing only
 ASCII letters in the opposite case. All six operations take constant time
 and allocate nothing.
+
+All built-in integers and both floats provide `to_text(self) -> Text`.
+This returns the same spelling as `Display`, including base-ten integers,
+in owned storage. It can allocate and traps on allocation refusal. To stream
+without creating an owner, call `value.display(mut sink)` instead.
 
 Every built-in integer type provides `to_text_radix(self, radix: int) -> Text`.
 It formats exactly, including `i64.min` and `u64.max`. It uses lowercase
@@ -1383,10 +1427,68 @@ written. Use it to write a key or value into a larger document. `quote`
 writes to a new builder and returns the finished text or an allocation
 error, never a partial result.
 
+### Streaming JSON output
+
+```vero
+pub enum WriteError[E] { State, Depth, NonFinite, Sink(E) }
+
+# json.Writer[S] for S: TextSink + Storable
+fn new(take sink: S) -> Self
+fn null(mut self) -> ! WriteError[S.Error]
+fn boolean(mut self, v: bool) -> ! WriteError[S.Error]
+fn integer(mut self, v: int) -> ! WriteError[S.Error]
+fn float(mut self, v: f64) -> ! WriteError[S.Error]
+fn str(mut self, v: Str) -> ! WriteError[S.Error]
+fn begin_array(mut self) -> ! WriteError[S.Error]
+fn end_array(mut self) -> ! WriteError[S.Error]
+fn begin_object(mut self) -> ! WriteError[S.Error]
+fn key(mut self, name: Str) -> ! WriteError[S.Error]
+fn end_object(mut self) -> ! WriteError[S.Error]
+fn finish(take self) -> S ! WriteError[S.Error]
+fn into_inner(take self) -> S
+```
+
+```vero
+var out = json.Writer.new(TextBuilder.new())
+out.begin_object()?
+out.key("name")?
+out.str(name)?
+out.end_object()?
+let text = out.finish()?.finish()
+```
+
+The writer owns the sink and emits one compact JSON text. It inserts
+commas and colons, escapes keys and strings as `write_string` does, and
+streams numbers through `Display`. Use `boolean` and `integer` because
+`bool` and `int` are reserved type names. The writer keeps an inline stack
+of up to 64 containers. It neither builds a tree nor allocates a growing
+buffer. The sink may allocate or buffer output.
+
+Supply a key before each object value. A misplaced token, mismatched close
+or second root returns `State`; excess nesting returns `Depth` and a NaN
+or infinity returns `NonFinite`. These mistakes emit nothing for that call
+and can be corrected. A sink failure returns `Sink(e)` and may leave a
+partial token. No further output is accepted. `finish` returns the sink
+only for a complete document; otherwise it drops the sink and returns
+`State`. Use `into_inner` instead to recover the sink without checking
+completion, including after failure. Neither operation flushes the sink.
+
 ## `std.io`
 
 ```vero
-pub enum IoError { Argument, Open, Read, TooLarge, Write, Cancelled, InvalidPath, Close, InvalidUtf8, Timeout, Sync }
+pub enum IoError {
+    Argument, Open, Read, TooLarge, Write, Cancelled, InvalidPath, Close,
+    InvalidUtf8, Timeout, Sync, NotFound, PermissionDenied, AlreadyExists,
+    BrokenPipe, TimedOut, InvalidInput, UnexpectedEof, Allocation, Flush
+}
+
+pub trait Read {
+    type Error: Storable
+    fn read(mut self, mut buf: MutSpan[u8]) -> int ! Self.Error
+}
+
+pub enum ReadExactError[E] { UnexpectedEof, Read(E) }
+fn read_exact[R: Read](mut reader: R, mut buf: MutSpan[u8]) -> ! ReadExactError[R.Error]
 
 pub trait Write {
     type Error: Storable
@@ -1403,6 +1505,29 @@ pub trait ProgressWrite {
     fn write_progress(mut self, bytes: Span[u8]) -> int ! Self.Error
 }
 ```
+
+`Read` fills an initialized byte buffer and reports a count in
+`0..=buf.len()`. A short read is not an error. Zero on a nonempty offer
+means EOF. The suffix beyond the count stays untouched. `File`, `Stdin`
+and `TcpStream` implement `Read` with `Error = IoError`; their `read`
+methods perform the same operation as `read_into`. Implement `Read` on
+other sources to use `read_exact` and [`buffer.Reader`](#stdbuffer).
+
+`read_exact` retries positive short reads on the unfilled suffix. It
+skips empty requests, traps on invalid counts and returns `UnexpectedEof`
+if zero arrives too soon. Other failures return `Read(e)` with the original
+reader error. The three standard readers also provide
+`read_exact(mut self, mut buf: MutSpan[u8]) -> ! IoError`, propagating I/O
+errors directly and reporting `IoError.UnexpectedEof` on early EOF. Neither
+form allocates a temporary buffer or rolls back earlier reads.
+
+Detailed OS failures are available on `File.open_detailed`, `File.create_new`,
+`File.seek`, `fs.file_size`, `fs.rename`, nonblocking socket transfers and
+child stdin writes. Unclassified errors retain the operation category.
+`TimedOut` denotes an OS timeout, distinct from the command deadline
+`Timeout`. `Allocation` reports recoverable allocation refusal, for example
+when growing a child output capture. `Flush` is available to buffered
+implementations; unbuffered standard outputs retain their `Write` errors.
 
 `Write.Error` and `ProgressWrite.Error` are independent storage-eligible
 types (carrying no scoped view dependency on the writer), so a `Write`
@@ -1473,8 +1598,37 @@ buffer; it does not imply delivery or durability. Use [`std.buffer.Writer`](#std
 
 ## `std.buffer`
 
+### Reader
+
+```vero
+# Reader[R] for R: Read + Storable
+fn with_capacity(take inner: R, capacity: int) -> Self
+fn try_with_capacity(take inner: R, capacity: int) -> Self ! (AllocationError, R)
+fn read(mut self, mut buf: MutSpan[u8]) -> int ! R.Error
+fn read_line(mut self, mut buf: MutSpan[u8]) -> int ! R.Error
+fn into_inner(take self) -> R
+```
+
+`Reader` owns its input and an initialized byte buffer. It implements
+`Read` with the inner error type. Construction traps on negative capacity;
+allocation refusal traps or returns the error and original reader in the
+`try_` form. The wrapper never allocates after construction. `read` serves
+buffered bytes first. When empty it can read directly into an offer at
+least as large as the buffer. A zero capacity disables read-ahead.
+
+`read_line` copies raw bytes through LF inclusive, up to EOF or until the
+caller buffer fills, whichever comes first. It does not decode UTF-8 or
+strip CR. Continue a long line with another call. Both operations return
+zero for an empty offer without reading. With nonempty storage zero means
+EOF. A failed refill propagates the inner error; bytes already consumed
+and copied stay consumed and copied. `into_inner` discards any unread
+buffered bytes, leaving the input at its read-ahead position.
+
+### Writer
+
 [Writer](../stdlib/buffer.vro) owns a storage-eligible `W: Write` and a
-fixed-capacity byte buffer. It implements `Write` with `Error = W.Error`.
+fixed-capacity byte buffer. It implements `Write` and `TextSink` with
+`Error = W.Error`; `write_str` forwards UTF-8 bytes to `write_all`.
 When `W: Output`, it also implements `Output`.
 
 ```vero
@@ -1520,7 +1674,11 @@ when recovery depends on the prefix length.
 ### Files
 
 ```vero
+pub enum SeekFrom { Start(int), Current(int), End(int) }
+fn seek(mut self, pos: SeekFrom) -> int ! IoError
 fn open(path: Str) -> File ! IoError
+fn open_detailed(path: Str) -> File ! IoError
+fn create_new(path: Str) -> File ! IoError
 fn create(path: Str) -> File ! IoError
 fn open_append(path: Str) -> File ! IoError
 fn sync_all(mut self) -> void ! IoError
@@ -1543,6 +1701,17 @@ slots. It fills a prefix of an initialized buffer and leaves the
 remainder untouched. A zero count on a nonempty offer means EOF.
 An empty offer performs no I/O.
 
+`File.open_detailed` opens for reading like `open`, but distinguishes OS
+errors such as `NotFound` and `PermissionDenied`. `File.create_new` opens
+for writing only if it can create the file exclusively. An existing path
+returns `AlreadyExists` without truncation.
+
+`SeekFrom` is available from `std.io` and `std.fs`. `seek` changes the byte
+position relative to the beginning, current position or end and returns the
+new absolute position. A negative `Start`, a negative resulting position or
+a closed handle gives `InvalidInput`. Seeking past EOF does not extend a
+file by itself. Seeking does not disable OS append mode.
+
 `File.create` opens a write-mode file, creating it if absent and truncating
 it if present. `File.open_append` also opens for writing and creates the
 file if absent, but never truncates it. On a regular file it requests OS
@@ -1553,7 +1722,8 @@ prefix. This is not an atomic record or a crash-durability guarantee.
 Use `File.open` separately to read back the file.
 
 Empty paths and paths containing NUL return `IoError.InvalidPath`;
-other open failures return `IoError.Open`. Reads and writes that require
+`open`, `create` and `open_append` retain `IoError.Open` for other open
+failures. Reads and writes that require
 a different mode report `IoError.Read` and `IoError.Write`, respectively.
 `File` has no Vero write buffer. Its `flush` on a writable file
 reaches the same OS acceptance boundary as a successful `write_all`.
@@ -1731,7 +1901,8 @@ filesystem and device determine what survives power loss; this is not a
 crash-durability guarantee by itself.
 
 Fallible operations reject empty paths and embedded NUL as
-`IoError.InvalidPath`. Filesystem failures are categorized by operation:
+`IoError.InvalidPath`. Unless a [specific error](#stdio) applies, filesystem
+failures are categorized by operation:
 opening as `Open`, metadata and directory iteration as `Read`, writing
 and directory changes as `Write`, and an explicit close failure as `Close`.
 
@@ -1747,15 +1918,31 @@ fn file_name(p: Str) -> Option[Str] from p
 fn extension(p: Str) -> Option[Str] from p
 fn stem(p: Str) -> Option[Str] from p
 fn is_absolute(p: Str) -> bool
+fn clean(path: Str) -> Text
+fn with_extension(path: Str, ext: Str) -> Text
 ```
 
 These helpers treat only `/` as a separator. They do not consult the OS,
-resolve symlinks, normalize `.` and `..`, or validate filesystem names.
+resolve symlinks or validate filesystem names. Only `clean` normalizes
+`.` and `..`.
 `is_absolute` tests for a leading `/`. `join` copies into owned text,
 ignoring `base` when `part` is absolute. Otherwise it inserts `/` only
 when both arguments are nonempty and `base` does not end in `/`. An
 empty argument contributes no bytes. Other separators are left intact.
 `join` does not guarantee that the result stays under `base`.
+
+`clean` collapses repeated separators, drops `.` and cancels `..` against
+preceding ordinary components. It keeps unmatched parents on relative paths
+and never climbs above `/`. Empty relative results become `.`. For example,
+`clean("a//b/../../..")` returns `..`. It takes linear time, allocates an
+owned result and uses a stack of component offsets proportional to the
+maximum unresolved depth.
+
+`with_extension` replaces the final extension, adding a dot before a
+nonempty `ext`. Pass `""` to remove the extension. It preserves trailing
+slashes and leaves paths without a name, or ending in `.` or `..` components,
+unchanged. It returns owned text and copies the supplied extension literally.
+Both operations trap on allocation refusal.
 
 The four component functions scan the path and return zero-copy views.
 They ignore trailing `/` characters. The empty path and an all-slash path
@@ -1835,7 +2022,7 @@ handle on either outcome and succeeds on an already closed handle.
 Dropping a live socket closes it best-effort without waiting. Ordinary
 OS failures (including connection refusal) in `bind`, `connect`, or
 `accept` give `IoError.Open` and return no new socket. Address queries and
-receives report `IoError.Read`, writes and flush report `IoError.Write`,
+receives default to `IoError.Read`, writes and flush default to `IoError.Write`,
 and an OS close error reports `IoError.Close`. Existing sockets are not
 implicitly closed on other failures.
 
@@ -1908,6 +2095,10 @@ permissions. These operations allocate for owned results.
 # Command methods
 fn new(program: Str) -> Command
 fn arg(mut self, arg: Str) -> void
+fn env(mut self, key: Str, val: Str) -> void
+fn cwd(mut self, dir: Str) -> void
+fn stdin_bytes(mut self, input: Span[u8]) -> void
+fn status(self, timeout_ms: int = 30000) -> int ! ProcessError
 fn output(mut self, max_bytes: int = 67108864, timeout_ms: int = 30000) -> ProcessOutput ! IoError
 fn stream(mut self, visit: (OutputChannel, Span[u8]) -> Control ! IoError, timeout_ms: int = 30000) -> Option[i32] ! IoError
 
@@ -1919,11 +2110,20 @@ fn exit(code: i32) -> never
 ```
 
 `Command` owns the program and copies each argument as written. It does
-not split arguments or parse a shell command line. The child inherits
-the current environment and directory. For a program without a slash,
-the OS command lookup uses `PATH`. Both `output` and `stream` use the null
-device for stdin and poll both output pipes. Subprocess I/O blocks the
-calling worker without fiber parking or cancellation.
+not split arguments or parse a shell command line. `env` overrides one
+inherited variable and `cwd` sets the child's working directory. Neither
+changes the parent. For a program without a slash, lookup uses `PATH`.
+`stdin_bytes` copies arbitrary bytes for replay on each run. These setters
+can allocate and the last setting wins, per key for `env`.
+
+`status` inherits stdout and stderr and returns the exit status without
+capturing output. `ProcessError` is an alias of `IoError`. By default
+`status` also inherits stdin; `output` and `stream` use the null device.
+With configured input all three write to a pipe and close it after the last
+byte, immediately for empty input. Input writes share the deadline and are
+polled alongside captured output so a full pipe cannot prevent draining
+another. Early pipe closure can return `BrokenPipe`. Subprocess I/O blocks
+the calling worker without fiber parking or cancellation.
 
 `output` collects arbitrary bytes into two owned buffers. `max_bytes` limits
 their combined length: exactly the limit is allowed; one more byte returns
@@ -1943,8 +2143,8 @@ such as `|channel, chunk| Ok(visit(channel, chunk))`. Use `stream` to inspect
 or filter bytes as they arrive; direct file redirection alone does not let
 the caller inspect each chunk.
 
-Both operations use one monotonic deadline starting before spawn and
-covering pipe drain and the direct child's exit. `stream` checks that same
+All three operations use one monotonic deadline starting before spawn and
+covering pipe I/O and the direct child's exit. `stream` checks that same
 deadline before offering another visit. A visitor that stops or fails is
 handled before checking the deadline again. Negative limits or timeouts return
 `IoError.Argument` before spawning; a zero timeout returns `IoError.Timeout`
@@ -1954,7 +2154,7 @@ cleanup may delay the return past the deadline.
 
 After both EOFs and reaping the direct child, `stream` returns `Some(status)`.
 On `.Stop`, a visitor error, an I/O error, or timeout, the runtime closes
-both pipes, kills the direct child if still running, and reaps it. If reaping
+the configured pipes, kills the direct child if still running, and reaps it. If reaping
 cannot be established, the result is `IoError.Close`; otherwise `.Stop`
 returns `None` and errors propagate unchanged. The runtime neither waits
 for nor kills a process group. Failure returns no partial capture and does
@@ -1962,9 +2162,12 @@ not undo chunks already delivered or any other completed effects.
 
 A nonzero child status is not an I/O error. The status is the exit code, or
 `128 + signal` after termination by a signal. An invalid program path
-returns `IoError.InvalidPath`. A NUL in an argument invalidates the builder;
-subsequent runs return `IoError.Argument`. Spawn errors report `IoError.Open`;
-other pipe or wait failures report `IoError.Read`. A valid builder remains
+or working directory (empty or containing NUL) returns `IoError.InvalidPath`.
+A NUL in an argument, key or environment value, or an empty key or one
+containing `=`, invalidates the builder; subsequent runs return
+`IoError.Argument`. Spawn errors report `IoError.Open`; unclassified input
+write failures return `IoError.Write`, and other pipe or wait failures
+default to `IoError.Read`. A valid builder remains
 reusable after completion, stop, or failure. Dropping it releases its
 configuration.
 `exit` terminates the entire process with the given status, without
@@ -2162,6 +2365,12 @@ fn Duration.ms(n: u64) -> Duration
 fn Duration.secs(n: u64) -> Duration
 fn Duration.as_ns(self) -> u64
 fn Duration.as_ms(self) -> u64
+fn Duration.as_us(self) -> int
+fn Duration.as_secs(self) -> int
+
+fn SystemTime.now() -> SystemTime
+fn SystemTime.unix_secs(self) -> i64
+fn SystemTime.unix_nanos(self) -> i64
 
 fn Instant.now() -> Instant
 fn Instant.after(self, duration: Duration) -> Instant
@@ -2174,12 +2383,18 @@ fn sleep_until(deadline: Instant) -> void ! Cancelled
 
 `Duration` represents a nonnegative whole number of nanoseconds up to
 `u64.max`. Constructors convert their named units and saturate on
-overflow. `as_ms` truncates to whole milliseconds. `Duration` and
+overflow. `as_us`, `as_ms` and `as_secs` truncate to whole microseconds,
+milliseconds and seconds, respectively. `Duration` and
 `Instant` implement `Equal` and `Order` by magnitude and by monotonic
 clock reading, respectively. `Instant.now` reads the hosted monotonic
 clock. `after` saturates at the greatest instant. `duration_since`
 saturates at zero for a later `earlier` argument and at the greatest
 duration on overflow. `elapsed` is `Instant.now().duration_since(self)`.
+
+`SystemTime.now()` samples the hosted wall clock. `unix_nanos` returns
+signed nanoseconds relative to 1970-01-01 00:00:00 UTC, saturated to the
+`i64` range. `unix_secs` rounds this reading down to whole seconds. The
+wall clock may jump backwards; use `Instant` for deadlines and elapsed time.
 
 `sleep` waits until `Instant.now().after(d)` using one initial clock
 reading. `sleep_until` waits for an absolute monotonic deadline. Both

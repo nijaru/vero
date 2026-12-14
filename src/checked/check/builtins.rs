@@ -492,7 +492,8 @@ impl Checker<'_> {
             Type::U64,
         ] {
             let name = ty.display_name(&self.checked);
-            let signed = ty.integer_bounds().unwrap().0 < 0;
+            let (signed, bits) = ty.integer_layout().unwrap();
+            self.register_integer_bits(&ty, bits);
             let ps = io::params(&[("self", Read, ty.clone()), ("rhs", Read, ty.clone())]);
             for (suffix, op) in [
                 ("add", WrappingAdd),
@@ -544,6 +545,67 @@ impl Checker<'_> {
                 self.checked.portable_functions.insert(sat);
             }
         }
+    }
+
+    fn register_integer_bits(&mut self, ty: &Type, bits: u32) {
+        use ParamIntent::Read;
+        let scalar = ty.display_name(&self.checked);
+        let mut method = |name: &str, count: bool, body: &str| {
+            let mut ps = vec![("self", Read, ty.clone())];
+            if count {
+                ps.push(("count", Read, ty.clone()));
+            }
+            let mut f = io::io_function(name, io::params(&ps), ty.clone(), None);
+            f.inherent_on = Some(ty.clone());
+            self.check_io_body(&mut f, &format!("fn body() {{ {body} }}"));
+            let id = self.push_io_function(f);
+            self.checked.portable_functions.insert(id);
+        };
+        method("popcount", false, "self.count_ones()");
+        method(
+            "trailing_zeros",
+            false,
+            "(~self & self.wrapping_sub(1)).count_ones()",
+        );
+        // Smear the highest set bit downwards. Sign extension changes no
+        // bits above that bit, even for a negative input.
+        let mut leading = String::from("var x = self; ");
+        for shift in (0..bits.ilog2()).map(|n| 1 << n) {
+            leading.push_str(&format!("x = x | x.wrapping_shr({shift}); "));
+        }
+        leading.push_str("(~x).count_ones()");
+        method("leading_zeros", false, &leading);
+        let swap = if bits == 8 {
+            "self".into()
+        } else {
+            (0..bits)
+                .step_by(8)
+                .map(|shift| {
+                    format!(
+                        "(self.wrapping_shr({shift}) & 255).wrapping_shl({})",
+                        bits - 8 - shift
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" | ")
+        };
+        method("swap_bytes", false, &swap);
+        // Clear the sign extension from the right-shifted half. Both
+        // wrapping shifts mask their counts, including zero and T.min.
+        method(
+            "rotate_left",
+            true,
+            &format!(
+                "let zero: {scalar} = 0
+            let right = zero.wrapping_sub(count)
+            self.wrapping_shl(count) | (self.wrapping_shr(right) & ~(~zero).wrapping_shl(count))"
+            ),
+        );
+        method(
+            "rotate_right",
+            true,
+            &format!("let zero: {scalar} = 0; self.rotate_left(zero.wrapping_sub(count))"),
+        );
     }
 
     // Check the generic bodies once. Ordinary match, call and cleanup lowering

@@ -1,4 +1,88 @@
-import std.io.{Output, Write}
+import std.io.{Output, Read, Write}
+
+pub struct Reader[R] {
+    inner: R,
+    bytes: Bytes,
+    start: int,
+    end: int,
+}
+
+impl[R: Read] Reader[R] {
+    pub fn with_capacity(take inner: R, capacity: int) -> Self {
+        Self { inner: take inner, bytes: Bytes.filled(capacity, 0), start: 0, end: 0 }
+    }
+    pub fn try_with_capacity(take inner: R, capacity: int) -> Self ! (AllocationError, R) {
+        let bytes = Bytes.try_filled(capacity, 0) catch e => fail (e, take inner)
+        Self { inner: take inner, bytes: take bytes, start: 0, end: 0 }
+    }
+    pub fn into_inner(take self) -> R {
+        take self.inner
+    }
+    fn refill(mut self) -> ! R.Error {
+        if self.start == self.end {
+            let n = self.inner.read(mut self.bytes)?
+            assert(n >= 0 and n <= self.bytes.len())
+            self.start = 0
+            self.end = n
+        }
+    }
+    fn copy_prefix(mut self, mut buf: MutSpan[u8], n: int) {
+        var dst = buf.slice(0..n)
+        dst.copy_from(self.bytes.span().slice(self.start..self.start + n))
+        self.start += n
+    }
+    # Return a bounded fragment including LF when reached. If the caller's
+    # storage fills first, the next call continues the same line.
+    pub fn read_line(mut self, mut buf: MutSpan[u8]) -> int ! R.Error {
+        var used = 0
+        while used < buf.len() {
+            if self.bytes.is_empty() {
+                var byte = buf.slice(used..used + 1)
+                let n = self.inner.read(mut byte)?
+                if n == 0 {
+                    break
+                }
+                assert(n == 1)
+                used += 1
+            } else {
+                self.refill()?
+                if self.start == self.end {
+                    break
+                }
+                let limit = min(buf.len() - used, self.end - self.start)
+                var n = 1
+                while n < limit and self.bytes[self.start + n - 1] != b'\n' {
+                    n += 1
+                }
+                var rest = buf.slice(used..)
+                self.copy_prefix(mut rest, n)
+                used += n
+            }
+            if buf[used - 1] == b'\n' {
+                break
+            }
+        }
+        used
+    }
+}
+
+impl[R: Read] Read for Reader[R] {
+    type Error = R.Error
+    fn read(mut self, mut buf: MutSpan[u8]) -> int ! R.Error {
+        if buf.is_empty() {
+            return 0
+        }
+        if self.start == self.end and buf.len() >= self.bytes.len() {
+            let n = self.inner.read(mut buf)?
+            assert(n >= 0 and n <= buf.len())
+            return n
+        }
+        self.refill()?
+        let n = min(buf.len(), self.end - self.start)
+        self.copy_prefix(mut buf, n)
+        n
+    }
+}
 
 pub struct Writer[W] {
     inner: W,
@@ -46,6 +130,13 @@ impl[W: Write] Write for Writer[W] {
         } else {
             self.bytes.extend(input)
         }
+    }
+}
+
+impl[W: Write] TextSink for Writer[W] {
+    type Error = W.Error
+    fn write_str(mut self, text: Str) -> ! W.Error {
+        self.write_all(text.bytes())?
     }
 }
 

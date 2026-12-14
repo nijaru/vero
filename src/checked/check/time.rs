@@ -6,7 +6,7 @@ impl Checker<'_> {
         use ParamIntent::Read;
         use TimeOp::*;
 
-        let mut scalar = |name: &str| {
+        let mut scalar = |name: &str, repr: Type| {
             let id = StructId(self.checked.structs.len());
             let span = builtin_span();
             self.checked.structs.push(CheckedStruct {
@@ -24,7 +24,7 @@ impl Checker<'_> {
                 fields: vec![CheckedField {
                     name: "ns".into(),
                     is_pub: false,
-                    ty: Type::U64,
+                    ty: repr,
                     span,
                 }],
                 regions: Vec::new(),
@@ -32,8 +32,14 @@ impl Checker<'_> {
             });
             id
         };
-        let duration = scalar("Duration");
-        let instant = scalar("Instant");
+        let duration = scalar("Duration", Type::U64);
+        let instant = scalar("Instant", Type::U64);
+        let system = scalar("SystemTime", Type::I64);
+        self.hosted
+            .entry("time")
+            .or_default()
+            .insert("SystemTime".into(), Declaration::Struct(system));
+        let wall = Type::Struct(system, vec![]);
         let cancelled = self.register_sync_enum("Cancelled", &["Cancelled"]);
         self.checked.builtins.duration_struct = duration;
         self.checked.builtins.instant_struct = instant;
@@ -74,7 +80,8 @@ impl Checker<'_> {
                 Some(("earlier", i.clone())),
                 d.clone(),
             ),
-            ("elapsed", Elapsed, i.clone(), None, d),
+            ("elapsed", Elapsed, i.clone(), None, d.clone()),
+            ("unix_nanos", AsNs, wall.clone(), None, Type::I64),
             ("now", Now, i.clone(), None, i.clone()),
         ] {
             let mut inputs = vec![];
@@ -94,6 +101,45 @@ impl Checker<'_> {
                 vec![],
                 BuiltinOp::Time(op),
             );
+        }
+        // Preserve the clock domain in the checked call; nominal struct IDs
+        // are reassigned when only the reachable program is lowered.
+        let now = self.primitive(
+            BuiltinOp::Time(Now),
+            Some(wall.clone()),
+            io::io_function("now", vec![], wall.clone(), None),
+            None,
+        );
+        self.primitive_flag(now, true);
+        for (owner, name, ret, body) in [
+            (
+                d.clone(),
+                "as_us",
+                Type::Int,
+                "int.from(self.as_ns() / 1000)",
+            ),
+            (
+                d,
+                "as_secs",
+                Type::Int,
+                "int.from(self.as_ns() / 1000000000)",
+            ),
+            (
+                wall,
+                "unix_secs",
+                Type::I64,
+                "let n = self.unix_nanos(); let s = n / 1000000000; if n % 1000000000 < 0 { s - 1 } else { s }",
+            ),
+        ] {
+            let mut f = io::io_function(
+                name,
+                io::params(&[("self", Read, owner.clone())]),
+                ret,
+                None,
+            );
+            f.inherent_on = Some(owner);
+            self.check_io_body(&mut f, &format!("fn body() {{ {body} }}"));
+            self.push_io_function(f);
         }
         for (name, param, ty, op) in [
             ("sleep", "d", Type::Struct(duration, vec![]), Sleep),
@@ -126,7 +172,7 @@ impl Checker<'_> {
             "Cancelled" => Declaration::Enum(b.cancelled_enum),
             "sleep" => Declaration::Function(b.sleep_fn),
             "sleep_until" => Declaration::Function(b.sleep_until_fn),
-            _ => return None,
+            _ => return self.hosted.get("time")?.get(name).copied(),
         })
     }
 }

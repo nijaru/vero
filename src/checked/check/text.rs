@@ -3,6 +3,10 @@ use super::*;
 use ParamIntent::{Mut, Read, Take};
 
 impl Builtins {
+    fn text_join(self) -> FnId {
+        FnId(self.env_args.0 + 1)
+    }
+
     // The parse errors form a contiguous pair, checked at registration.
     pub(in crate::checked) fn parse_float_error(self) -> EnumId {
         EnumId(self.parse_int_error.0 + 1)
@@ -20,6 +24,7 @@ pub(super) fn text_declaration(name: &str, b: Builtins) -> Option<Declaration> {
         "TextBuilder" => Declaration::Text(TextType::Builder),
         "TextSink" => Declaration::Trait(b.text_sink_trait),
         "Display" => Declaration::Trait(b.display_trait),
+        "join" => Declaration::Function(b.text_join()),
         _ => return None,
     })
 }
@@ -188,7 +193,10 @@ impl Checker<'_> {
             );
             f.generics = bound("S", sink);
             let id = self.primitive(BuiltinOp::DisplayScalar(None), None, f, None);
-            self.io_impl(ty, trait_ref(display), vec![], id);
+            self.io_impl(ty.clone(), trait_ref(display), vec![], id);
+            if ty.integer_layout().is_some() || matches!(ty, Type::F32 | Type::F64) {
+                self.text_body("to_text", ty, Type::Text, r#"fn body() { f"{self}" }"#);
+            }
         }
     }
 
@@ -267,7 +275,6 @@ impl Checker<'_> {
             Some(Type::Enum(b.io_error_enum, vec![])),
             None,
         );
-        let env_args = make("args", Args, None, &[], args.clone(), None, None);
         make(
             "try_from_bytes",
             Validate,
@@ -547,6 +554,7 @@ impl Checker<'_> {
                 None,
             );
         }
+        let env_args = make("args", Args, None, &[], args.clone(), None, None);
         self.checked.builtins.read_bytes = read_bytes;
         self.checked.builtins.read_text = read_text_file;
         self.checked.builtins.text_view = text_view;
@@ -560,6 +568,7 @@ impl Checker<'_> {
                 .insert(id, vec![None, Some((*limit).clone())]);
         }
         self.checked.builtins.env_args = env_args;
+        self.register_join();
         self.io_impl(text.clone(), trait_ref(b.clone_trait), vec![], clone);
         self.io_impl(text.clone(), trait_ref(b.drop_trait), vec![], text_drop);
         self.io_impl(
@@ -658,6 +667,125 @@ impl Checker<'_> {
         self.register_arg_each(raw, span_bytes.clone(), None, "self.0.get_bytes(i)");
         self.register_split(str.clone(), str);
         self.register_split(span_bytes, Type::U8);
+        self.register_span_groups();
+    }
+
+    fn register_join(&mut self) {
+        let mut join = io_function(
+            "join",
+            params(&[
+                ("parts", Read, Type::Span(Box::new(Type::Str))),
+                ("sep", Read, Type::Str),
+            ]),
+            Type::Text,
+            None,
+        );
+        self.check_io_body(
+            &mut join,
+            r#"fn body() {
+            var n = 0
+            if parts.len() > 1 { n = (parts.len() - 1) * sep.len() }
+            var i = 0
+            while i < parts.len() {
+                n += parts[i].len()
+                i += 1
+            }
+            var out = TextBuilder.with_capacity(n)
+            i = 0
+            while i < parts.len() {
+                if i != 0 { out.push_str(sep) }
+                out.push_str(parts[i])
+                i += 1
+            }
+            out.finish()
+        }"#,
+        );
+        let id = self.push_io_function(join);
+        assert_eq!(id, self.checked.builtins.text_join());
+    }
+
+    fn register_span_groups(&mut self) {
+        let generics = io::binder("T", vec![]);
+        let view = Type::Span(Box::new(Type::Param(0)));
+        // A private nominal cursor keeps the Each implementation off user
+        // tuples with the same representation. Both widths share one body.
+        let wrapper = StructId(self.checked.structs.len());
+        self.checked.structs.push(CheckedStruct {
+            name: "$span_groups".into(),
+            is_pub: false,
+            is_view: true,
+            repr_c: false,
+            is_hash: false,
+            is_copy: false,
+            is_clone: false,
+            is_equal: false,
+            is_order: false,
+            is_debug: false,
+            generics: generics.clone(),
+            regions: vec![],
+            span: builtin_span(),
+            fields: [
+                ("items", view.clone()),
+                ("size", Type::Int),
+                ("sliding", Type::Bool),
+            ]
+            .map(|(name, ty)| CheckedField {
+                name: name.into(),
+                ty,
+                is_pub: false,
+                span: builtin_span(),
+            })
+            .into(),
+        });
+        let cursor = Type::Struct(wrapper, vec![Type::Param(0)]);
+        let Type::Opaque(opaque, _) = self.text_opaque(&cursor, &view, true) else {
+            unreachable!()
+        };
+        for (name, sliding) in [("chunks", false), ("windows", true)] {
+            let mut f = io_function(
+                name,
+                params(&[("self", Read, view.clone()), ("size", Read, Type::Int)]),
+                Type::Opaque(opaque, vec![Type::Param(0)]),
+                None,
+            );
+            f.generics = generics.clone();
+            f.impl_generic_count = 1;
+            let id = self.primitive(
+                BuiltinOp::Text(TextOp::Split),
+                Some(view.clone()),
+                f,
+                Some(0),
+            );
+            self.primitive_flag(id, sliding);
+        }
+        let witness = self.checked.opaques[opaque.0].bounds[0].clone();
+        let visit = self.checked.traits[witness.trait_id.0].methods[0].params[1]
+            .ty
+            .substitute(&[cursor.clone(), view, Type::Never]);
+        let mut f = io_function(
+            "each",
+            params(&[("self", Read, cursor.clone()), ("visit", Read, visit)]),
+            Type::Void,
+            None,
+        );
+        f.impl_generic_count = 1;
+        f.generics = generics.clone();
+        self.check_io_body(
+            &mut f,
+            r#"fn body() {
+            var i = 0
+            while i < self.items.len() {
+                let left = self.items.len() - i
+                if self.sliding and left < self.size { return }
+                let end = i + min(left, self.size)
+                if visit(self.items.slice(i..end)) == .Stop { return }
+                i = if self.sliding { i + 1 } else { end }
+            }
+        }"#,
+        );
+        let id = self.push_io_function(f);
+        self.io_impl(cursor, witness, vec![], id);
+        self.checked.impls.last_mut().unwrap().generics = generics;
     }
 
     fn register_string_methods(&mut self) {
@@ -678,6 +806,37 @@ impl Checker<'_> {
             }",
         );
         self.push_io_function(boundary);
+
+        // Str is already valid UTF-8. Peel one complete scalar, retaining the
+        // original backing for the suffix but not for the returned number.
+        let mut next = io_function(
+            "next_char",
+            params(&[("self", Mut, Type::Str)]),
+            Type::Option(Box::new(Type::U32)),
+            None,
+        );
+        next.inherent_on = Some(Type::Str);
+        self.check_io_body(
+            &mut next,
+            r#"fn body() {
+            let bytes = self.bytes()
+            if bytes.is_empty() { return None }
+            let head = bytes[0]
+            var code = u32.from(head)
+            var n = 1
+            if head >= 128 {
+                let mask: u8 = if head < 224 { 31 } else if head < 240 { 15 } else { 7 }
+                code = u32.from(head & mask)
+                while n < bytes.len() and (bytes[n] & 192) == 128 {
+                    code = (code << 6) | u32.from(bytes[n] & 63)
+                    n += 1
+                }
+            }
+            self = self.slice(n..)
+            Some(code)
+        }"#,
+        );
+        self.push_io_function(next);
 
         // Direction is an operand of the checked primitive, not a lookup of
         // the original method spelling during specialization or lowering.
@@ -722,7 +881,7 @@ impl Checker<'_> {
         }
     }
 
-    fn primitive_flag(&mut self, id: FnId, flag: bool) {
+    pub(super) fn primitive_flag(&mut self, id: FnId, flag: bool) {
         let call = self.checked.functions[id.0].body.tail.as_mut().unwrap();
         let CheckedExprKind::Call(_, args) = &mut call.kind else {
             unreachable!()

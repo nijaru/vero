@@ -27,7 +27,10 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_fs_write(!llvm.ptr,
   llvm.func @__vero_env_current_dir(!llvm.ptr) -> i32
   llvm.func @__vero_env_temp_dir() -> !llvm.ptr
   llvm.func @__vero_command_new(!llvm.ptr, i64) -> !llvm.ptr
-  llvm.func @__vero_command_arg(!llvm.ptr, !llvm.ptr, i64)
+  llvm.func @__vero_command_arg(!llvm.ptr, !llvm.ptr, i64, i1)
+  llvm.func @__vero_command_env(!llvm.ptr, !llvm.ptr, i64, !llvm.ptr, i64)
+  llvm.func @__vero_command_stdin(!llvm.ptr, !llvm.ptr, i64)
+  llvm.func @__vero_command_status(!llvm.ptr, i64, !llvm.ptr) -> i32
   llvm.func @__vero_command_output(!llvm.ptr, i64, i64, !llvm.ptr) -> i32
   llvm.func @__vero_command_stream_start(!llvm.ptr, i64, !llvm.ptr) -> i32
   llvm.func @__vero_command_stream_next(!llvm.ptr, !llvm.ptr, !llvm.ptr) -> i32
@@ -102,9 +105,13 @@ impl<'p> Function<'_, 'p> {
                     CommandOutput => {
                         let command = self.expr(&args[0].value)?;
                         let handle = self.extract(&command, 0, PTR);
-                        let max_bytes = self.expr(&args[1].value)?;
-                        let timeout_ms = self.expr(&args[2].value)?;
-                        ("__vero_command_output", vec![handle, max_bytes, timeout_ms])
+                        let limit = self.expr(&args[1].value)?;
+                        if args.len() == 2 {
+                            ("__vero_command_status", vec![handle, limit])
+                        } else {
+                            let timeout_ms = self.expr(&args[2].value)?;
+                            ("__vero_command_output", vec![handle, limit, timeout_ms])
+                        }
                     }
                     CommandStreamStart | CommandStreamFinish => {
                         let owner = self.expr(&args[0].value)?;
@@ -201,7 +208,17 @@ impl<'p> Function<'_, 'p> {
                 match op {
                     CommandArg => {
                         let [p, n] = self.host_view_arg(args, 1)?;
-                        Some(self.call("__vero_command_arg", &[handle, p, n], UNIT))
+                        match args.get(2) {
+                            None => Some(self.call("__vero_command_stdin", &[handle, p, n], UNIT)),
+                            Some(arg) if arg.value.ty == Type::Bool => {
+                                let cwd = self.expr(&arg.value)?;
+                                Some(self.call("__vero_command_arg", &[handle, p, n, cwd], UNIT))
+                            }
+                            Some(_) => {
+                                let [q, m] = self.host_view_arg(args, 2)?;
+                                Some(self.call("__vero_command_env", &[handle, p, n, q, m], UNIT))
+                            }
+                        }
                     }
                     CommandDrop => Some(self.call("__vero_command_drop", &[handle], UNIT)),
                     CommandStreamDrop => {
@@ -274,7 +291,7 @@ impl<'p> Function<'_, 'p> {
         Some([ptr, len])
     }
 
-    fn host_outcome(
+    pub(super) fn host_outcome(
         &mut self,
         ty: &Type,
         status: &Value,

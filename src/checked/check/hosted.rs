@@ -136,6 +136,10 @@ impl Checker<'_> {
             false,
             &[("handle", Type::RawPtr(true, Box::new(Type::CVoid)))],
         );
+        self.hosted.entry("process").or_default().insert(
+            "ProcessError".into(),
+            Declaration::Enum(self.checked.builtins.io_error_enum),
+        );
         let byte_list = Type::List(Box::new(Type::U8));
         let output = self.host_struct(
             Some("process"),
@@ -163,6 +167,44 @@ impl Checker<'_> {
                 None,
             ),
             (
+                "env",
+                CommandArg,
+                params(&[
+                    ("self", Mut, command.clone()),
+                    ("key", Read, Type::Str),
+                    ("val", Read, Type::Str),
+                ]),
+                Type::Void,
+                None,
+            ),
+            (
+                "cwd",
+                CommandArg,
+                params(&[("self", Mut, command.clone()), ("dir", Read, Type::Str)]),
+                Type::Void,
+                None,
+            ),
+            (
+                "stdin_bytes",
+                CommandArg,
+                params(&[
+                    ("self", Mut, command.clone()),
+                    ("input", Read, Type::Span(Box::new(Type::U8))),
+                ]),
+                Type::Void,
+                None,
+            ),
+            (
+                "status",
+                CommandOutput,
+                params(&[
+                    ("self", Read, command.clone()),
+                    ("timeout_ms", Read, Type::Int),
+                ]),
+                Type::Int,
+                fallible.clone(),
+            ),
+            (
                 "output",
                 CommandOutput,
                 params(&[
@@ -180,8 +222,11 @@ impl Checker<'_> {
                 io_function(name, ps, ret, err),
                 None,
             );
-            if matches!(op, CommandOutput) {
-                self.host_int_defaults(id, &[None, Some(67_108_864), Some(30_000)]);
+            match name {
+                "output" => self.host_int_defaults(id, &[None, Some(67_108_864), Some(30_000)]),
+                "status" => self.host_int_defaults(id, &[None, Some(30_000)]),
+                "cwd" | "arg" => self.primitive_flag(id, name == "cwd"),
+                _ => {}
             }
         }
         let drop = self.primitive(

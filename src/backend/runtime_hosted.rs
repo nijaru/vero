@@ -6,14 +6,17 @@ mod dir_entries;
 use super::file_io::{close_fd, retry};
 use super::runtime_text::{__vero_text_release, Buffer, NativeList, View, bytes, new_buffer};
 use std::alloc::{Layout, handle_alloc_error};
-use std::ffi::OsStr;
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::{self, Read, Write};
-use std::os::fd::{AsRawFd, IntoRawFd, RawFd};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::mem::ManuallyDrop;
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::ExitStatusExt;
-use std::process::{Child, ChildStderr, ChildStdout, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::ptr;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 // The lowering decodes nonzero statuses as IoErrorTag + 1.
@@ -30,6 +33,43 @@ enum Error {
     InvalidUtf8 = 9,
     Timeout = 10,
     Sync = 11,
+    NotFound = 12,
+    PermissionDenied = 13,
+    AlreadyExists = 14,
+    BrokenPipe = 15,
+    TimedOut = 16,
+    InvalidInput = 17,
+    UnexpectedEof = 18,
+    Allocation = 19,
+}
+
+fn os_error(error: &io::Error) -> Option<Error> {
+    use io::ErrorKind;
+    Some(match error.kind() {
+        ErrorKind::NotFound => Error::NotFound,
+        ErrorKind::PermissionDenied => Error::PermissionDenied,
+        ErrorKind::AlreadyExists => Error::AlreadyExists,
+        ErrorKind::BrokenPipe => Error::BrokenPipe,
+        ErrorKind::TimedOut => Error::TimedOut,
+        ErrorKind::InvalidInput => Error::InvalidInput,
+        ErrorKind::UnexpectedEof => Error::UnexpectedEof,
+        ErrorKind::OutOfMemory => Error::Allocation,
+        _ => return None,
+    })
+}
+
+pub(super) fn os_status(error: &io::Error) -> Option<i32> {
+    os_error(error).map(|e| e as i32)
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn __vero_system_now_ns() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let nanos = match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(d) => d.as_nanos() as i128,
+        Err(e) => -(e.duration().as_nanos() as i128),
+    };
+    nanos.clamp(i64::MIN as i128, i64::MAX as i128) as i64
 }
 
 fn status(result: Result<(), Error>) -> i32 {
@@ -41,6 +81,51 @@ fn path(bytes: &[u8]) -> Result<&OsStr, Error> {
         return Err(Error::InvalidPath);
     }
     Ok(OsStr::from_bytes(bytes))
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_file_open_detailed(
+    p: *const u8,
+    n: usize,
+    exclusive: bool,
+    out: &mut i64,
+) -> i32 {
+    status((|| {
+        let path = path(unsafe { bytes(p, n) })?;
+        let file = retry(|| {
+            if exclusive {
+                fs::File::create_new(path)
+            } else {
+                fs::File::open(path)
+            }
+        })
+        .map_err(|e| os_error(&e).unwrap_or(Error::Open))?;
+        // Match the signed fd + 1 representation owned by file_io.
+        let handle = i64::from(file.into_raw_fd()) + 1;
+        *out = if exclusive { -handle } else { handle };
+        Ok(())
+    })())
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_file_seek(handle: i64, origin: i32, offset: i64, out: &mut i64) -> i32 {
+    status((|| {
+        if handle == 0 {
+            return Err(Error::InvalidInput);
+        }
+        let pos = match origin {
+            0 => SeekFrom::Start(u64::try_from(offset).map_err(|_| Error::InvalidInput)?),
+            1 => SeekFrom::Current(offset),
+            2 => SeekFrom::End(offset),
+            _ => return Err(Error::InvalidInput),
+        };
+        // The exclusive File receiver owns this descriptor across the call.
+        let fd = (handle.abs() - 1) as RawFd;
+        let mut file = ManuallyDrop::new(unsafe { fs::File::from_raw_fd(fd) });
+        let next = retry(|| file.seek(pos)).map_err(|e| os_error(&e).unwrap_or(Error::Read))?;
+        *out = i64::try_from(next).map_err(|_| Error::TooLarge)?;
+        Ok(())
+    })())
 }
 
 #[unsafe(no_mangle)]
@@ -62,7 +147,7 @@ fn write_payload(mut file: fs::File, data: &[u8]) -> Result<(), Error> {
 
 fn metadata(bytes: &[u8]) -> Result<fs::Metadata, Error> {
     let p = path(bytes)?;
-    retry(|| fs::metadata(p)).map_err(|_| Error::Read)
+    retry(|| fs::metadata(p)).map_err(|e| os_error(&e).unwrap_or(Error::Read))
 }
 
 #[unsafe(no_mangle)]
@@ -101,7 +186,7 @@ unsafe extern "C" fn __vero_fs_rename(p: *const u8, n: usize, q: *const u8, m: u
     status((|| {
         let old = path(unsafe { bytes(p, n) })?;
         let new = path(unsafe { bytes(q, m) })?;
-        retry(|| fs::rename(old, new)).map_err(|_| Error::Write)
+        retry(|| fs::rename(old, new)).map_err(|e| os_error(&e).unwrap_or(Error::Write))
     })())
 }
 
@@ -120,7 +205,7 @@ fn utf8_buffer(bytes: Vec<u8>) -> Result<*mut Buffer, Error> {
     std::str::from_utf8(&bytes).map_err(|_| Error::InvalidUtf8)?;
     let text = new_buffer(bytes);
     if text.is_null() {
-        Err(Error::Read)
+        Err(Error::Allocation)
     } else {
         Ok(text)
     }
@@ -147,7 +232,7 @@ unsafe extern "C" fn __vero_fs_read_dir(
             if names.len() as u64 == max_entries {
                 return Err(Error::TooLarge);
             }
-            names.try_reserve(1).map_err(|_| Error::Read)?;
+            names.try_reserve(1).map_err(|_| Error::Allocation)?;
             let name = utf8_buffer(entry.file_name().into_encoded_bytes())?;
             names.push(OwnedText(name));
         }
@@ -229,29 +314,76 @@ struct ProcessOutput {
 }
 
 // Retain validation failure until the command is run.
-struct CommandBuilder(Result<Command, Error>);
+struct CommandBuilder(Result<CommandSpec, Error>);
+
+struct CommandSpec {
+    program: OsString,
+    args: Vec<OsString>,
+    env: BTreeMap<OsString, OsString>,
+    cwd: Option<OsString>,
+    input: Option<Arc<[u8]>>,
+}
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_command_new(p: *const u8, n: usize) -> *mut CommandBuilder {
-    let cmd = path(unsafe { bytes(p, n) }).map(|program| {
-        let mut cmd = Command::new(program);
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        cmd
+    let cmd = path(unsafe { bytes(p, n) }).map(|program| CommandSpec {
+        program: program.to_owned(),
+        args: vec![],
+        env: BTreeMap::new(),
+        cwd: None,
+        input: None,
     });
     Box::into_raw(Box::new(CommandBuilder(cmd)))
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_command_arg(cmd: &mut CommandBuilder, p: *const u8, n: usize) {
+unsafe extern "C" fn __vero_command_arg(
+    cmd: &mut CommandBuilder,
+    p: *const u8,
+    n: usize,
+    cwd: bool,
+) {
     if let Ok(builder) = &mut cmd.0 {
         let value = unsafe { bytes(p, n) };
-        if value.contains(&0) {
+        if cwd {
+            match path(value) {
+                Ok(dir) => builder.cwd = Some(dir.to_owned()),
+                Err(e) => cmd.0 = Err(e),
+            }
+        } else if value.contains(&0) {
             cmd.0 = Err(Error::Argument);
         } else {
-            builder.arg(OsStr::from_bytes(value));
+            builder.args.push(OsStr::from_bytes(value).to_owned());
         }
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_command_env(
+    cmd: &mut CommandBuilder,
+    key: *const u8,
+    n: usize,
+    val: *const u8,
+    m: usize,
+) {
+    if let Ok(builder) = &mut cmd.0 {
+        let key = unsafe { bytes(key, n) };
+        let val = unsafe { bytes(val, m) };
+        if key.is_empty() || key.contains(&b'=') || key.contains(&0) || val.contains(&0) {
+            cmd.0 = Err(Error::Argument);
+        } else {
+            builder.env.insert(
+                OsStr::from_bytes(key).to_owned(),
+                OsStr::from_bytes(val).to_owned(),
+            );
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_command_stdin(cmd: &mut CommandBuilder, p: *const u8, n: usize) {
+    if let Ok(builder) = &mut cmd.0 {
+        builder.input = Some(Arc::from(unsafe { bytes(p, n) }));
     }
 }
 
@@ -287,27 +419,91 @@ impl Deadline {
 
 const PROCESS_CHUNK: usize = 8192;
 
-struct OutputPipes {
-    stdout: ChildStdout,
-    stderr: ChildStderr,
-    fds: [PollFd; 2],
+struct ChildPipes {
+    stdout: Option<ChildStdout>,
+    stderr: Option<ChildStderr>,
+    stdin: Option<InputPipe>,
+    fds: [PollFd; 3],
 }
 
-impl OutputPipes {
-    fn take(child: &mut Child) -> Self {
+struct InputPipe {
+    pipe: ChildStdin,
+    bytes: Arc<[u8]>,
+    written: usize,
+}
+
+impl InputPipe {
+    // A single nonblocking write per readiness round gives the output pipes
+    // and deadline checks a turn even when the child is constantly reading.
+    fn pump(&mut self) -> Result<bool, Error> {
+        match self.pipe.write(&self.bytes[self.written..]) {
+            Ok(0) => return Err(Error::Write),
+            Ok(n) => self.written += n,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) => {}
+            Err(e) => return Err(os_error(&e).unwrap_or(Error::Write)),
+        }
+        Ok(self.written == self.bytes.len())
+    }
+}
+
+fn nonblocking(fd: RawFd) -> io::Result<()> {
+    unsafe extern "C" {
+        fn fcntl(fd: RawFd, cmd: i32, ...) -> i32;
+    }
+    #[cfg(target_os = "macos")]
+    const NONBLOCK: i32 = 4;
+    #[cfg(target_os = "linux")]
+    const NONBLOCK: i32 = 0o4000;
+    let check = |n| {
+        if n < 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(n)
+        }
+    };
+    // F_GETFL, F_SETFL. A large write can block even after POLLOUT.
+    let flags = retry(|| check(unsafe { fcntl(fd, 3) }))?;
+    retry(|| check(unsafe { fcntl(fd, 4, flags | NONBLOCK) })).map(drop)
+}
+
+impl ChildPipes {
+    fn take(child: &mut Child, input: Option<Arc<[u8]>>) -> Result<Self, Error> {
         const POLLIN: i16 = 1;
-        let stdout = child.stdout.take().expect("configured stdout pipe");
-        let stderr = child.stderr.take().expect("configured stderr pipe");
-        let fds = [stdout.as_raw_fd(), stderr.as_raw_fd()].map(|fd| PollFd {
+        const POLLOUT: i16 = 4;
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        // Closing an explicitly empty pipe here delivers EOF immediately.
+        let stdin = match child.stdin.take().zip(input) {
+            Some((pipe, bytes)) if !bytes.is_empty() => {
+                nonblocking(pipe.as_raw_fd()).map_err(|_| Error::Write)?;
+                Some(InputPipe {
+                    pipe,
+                    bytes,
+                    written: 0,
+                })
+            }
+            _ => None,
+        };
+        let poll = |fd, events| PollFd {
             fd,
-            events: POLLIN,
+            events,
             revents: 0,
-        });
-        Self {
+        };
+        let fds = [
+            poll(stdout.as_ref().map_or(-1, AsRawFd::as_raw_fd), POLLIN),
+            poll(stderr.as_ref().map_or(-1, AsRawFd::as_raw_fd), POLLIN),
+            poll(stdin.as_ref().map_or(-1, |s| s.pipe.as_raw_fd()), POLLOUT),
+        ];
+        Ok(Self {
             stdout,
             stderr,
+            stdin,
             fds,
-        }
+        })
     }
 
     fn next(
@@ -320,16 +516,23 @@ impl OutputPipes {
         }
         while self.fds.iter().any(|fd| fd.fd >= 0) {
             let remaining = deadline.remaining()?;
-            // Consume both readiness events before polling again, so a busy
-            // stdout cannot starve a ready stderr across visits.
+            // Consume every readiness event before polling again, so a busy
+            // stdout cannot starve stderr or stdin across visits.
             if let Some(i) = self.fds.iter().position(|fd| fd.revents != 0) {
                 let fd = &mut self.fds[i];
                 fd.revents = 0;
+                if i == 2 {
+                    if self.stdin.as_mut().expect("active stdin").pump()? {
+                        fd.fd = -1;
+                        self.stdin = None;
+                    }
+                    continue;
+                }
                 // No other reader: readiness (including HUP) permits one read.
                 let read = if i == 0 {
-                    self.stdout.read(chunk)
+                    self.stdout.as_mut().unwrap().read(chunk)
                 } else {
-                    self.stderr.read(chunk)
+                    self.stderr.as_mut().unwrap().read(chunk)
                 };
                 match read {
                     Ok(0) => fd.fd = -1,
@@ -341,7 +544,13 @@ impl OutputPipes {
             }
             let timeout_ms = remaining.as_nanos().div_ceil(1_000_000);
             let timeout_ms = timeout_ms.min(i32::MAX as u128) as i32;
-            match unsafe { poll(self.fds.as_mut_ptr(), 2, timeout_ms) } {
+            match unsafe {
+                poll(
+                    self.fds.as_mut_ptr(),
+                    self.fds.len() as PollCount,
+                    timeout_ms,
+                )
+            } {
                 -1 if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => {
                     for fd in &mut self.fds {
                         fd.revents = 0;
@@ -356,7 +565,7 @@ impl OutputPipes {
 }
 
 fn capture(
-    mut pipes: OutputPipes,
+    mut pipes: ChildPipes,
     mut remaining_bytes: u64,
     deadline: &Deadline,
 ) -> Result<[Vec<u8>; 2], Error> {
@@ -370,7 +579,7 @@ fn capture(
         remaining_bytes = remaining_bytes
             .checked_sub(n as u64)
             .ok_or(Error::TooLarge)?;
-        buffers[i].try_reserve(n).map_err(|_| Error::Read)?;
+        buffers[i].try_reserve(n).map_err(|_| Error::Allocation)?;
         buffers[i].extend_from_slice(&chunk[..n]);
     }
 }
@@ -458,10 +667,7 @@ fn linux_wait_ready(child: &Child, timeout: Duration) -> bool {
         target_arch = "riscv64"
     ))]
     {
-        let timeout_ms = timeout
-            .as_nanos()
-            .div_ceil(1_000_000)
-            .min(i32::MAX as u128) as i32;
+        let timeout_ms = timeout.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as i32;
         let mut pfd = PollFd {
             fd,
             events: 1, // POLLIN: a pidfd is readable once the process exits.
@@ -558,9 +764,27 @@ fn wait_until(child: &mut Child, deadline: &Deadline) -> Result<ExitStatus, Erro
     }
 }
 
-fn spawn(cmd: &mut CommandBuilder, timeout_ms: i64) -> Result<(Child, Deadline), Error> {
+fn spawn(
+    cmd: &CommandBuilder,
+    timeout_ms: i64,
+    inherit: bool,
+) -> Result<(Child, ChildPipes, Deadline), Error> {
     let timeout_ms = u64::try_from(timeout_ms).map_err(|_| Error::Argument)?;
-    let builder = cmd.0.as_mut().map_err(|error| *error)?;
+    let spec = cmd.0.as_ref().map_err(|error| *error)?;
+    let mut builder = Command::new(&spec.program);
+    builder.args(&spec.args).envs(&spec.env);
+    if let Some(dir) = &spec.cwd {
+        builder.current_dir(dir);
+    }
+    if !inherit {
+        builder
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .stdin(Stdio::null());
+    }
+    if spec.input.is_some() {
+        builder.stdin(Stdio::piped());
+    }
     let deadline = Deadline {
         start: Instant::now(),
         budget: Duration::from_millis(timeout_ms),
@@ -568,7 +792,13 @@ fn spawn(cmd: &mut CommandBuilder, timeout_ms: i64) -> Result<(Child, Deadline),
     loop {
         deadline.remaining()?;
         match builder.spawn() {
-            Ok(child) => return Ok((child, deadline)),
+            Ok(mut child) => match ChildPipes::take(&mut child, spec.input.clone()) {
+                Ok(pipes) => return Ok((child, pipes, deadline)),
+                Err(e) => {
+                    stop_child(&mut child)?;
+                    return Err(e);
+                }
+            },
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
             Err(_) => {
                 deadline.remaining()?;
@@ -584,6 +814,26 @@ fn exit_code(exit: ExitStatus) -> i32 {
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn __vero_command_status(cmd: &CommandBuilder, timeout_ms: i64, out: &mut i64) -> i32 {
+    status((|| {
+        let (mut child, mut pipes, deadline) = spawn(cmd, timeout_ms, true)?;
+        // Output is inherited, so this only pumps a configured stdin.
+        let result = pipes.next(&mut [], &deadline);
+        drop(pipes);
+        match result.and_then(|_| wait_until(&mut child, &deadline)) {
+            Ok(exit) => {
+                *out = i64::from(exit_code(exit));
+                Ok(())
+            }
+            Err(e) => {
+                stop_child(&mut child)?;
+                Err(e)
+            }
+        }
+    })())
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_command_output(
     cmd: &mut CommandBuilder,
     max_bytes: i64,
@@ -592,13 +842,13 @@ unsafe extern "C" fn __vero_command_output(
 ) -> i32 {
     status((|| {
         let max_bytes = u64::try_from(max_bytes).map_err(|_| Error::Argument)?;
-        let (mut child, deadline) = spawn(cmd, timeout_ms)?;
-        let result = capture(OutputPipes::take(&mut child), max_bytes, &deadline)
+        let (mut child, pipes, deadline) = spawn(cmd, timeout_ms, false)?;
+        let result = capture(pipes, max_bytes, &deadline)
             .and_then(|streams| Ok((streams, wait_until(&mut child, &deadline)?)));
         let ([stdout, stderr], exit) = match result {
             Ok(output) => output,
             Err(error) => {
-                // Capture has already closed both pipes.
+                // Capture has already closed all configured pipes.
                 stop_child(&mut child)?;
                 return Err(error);
             }
@@ -617,7 +867,7 @@ unsafe extern "C" fn __vero_command_output(
 // Only the private checked stream wrapper can use this owner. `next` lends
 // its scratch buffer from an exclusive receiver until the end of a visit.
 struct ProcessStream {
-    pipes: Option<OutputPipes>,
+    pipes: Option<ChildPipes>,
     child: Option<Child>,
     deadline: Deadline,
     chunk: [u8; PROCESS_CHUNK],
@@ -649,14 +899,16 @@ unsafe extern "C" fn __vero_command_stream_start(
     status((|| {
         // Set aside the fixed chunk buffer before starting an external child.
         let storage = Box::<ProcessStream>::new_uninit();
-        let (mut child, deadline) = spawn(cmd, timeout_ms)?;
-        let pipes = OutputPipes::take(&mut child);
-        let stream = Box::write(storage, ProcessStream {
-            pipes: Some(pipes),
-            child: Some(child),
-            deadline,
-            chunk: [0; PROCESS_CHUNK],
-        });
+        let (child, pipes, deadline) = spawn(cmd, timeout_ms, false)?;
+        let stream = Box::write(
+            storage,
+            ProcessStream {
+                pipes: Some(pipes),
+                child: Some(child),
+                deadline,
+                chunk: [0; PROCESS_CHUNK],
+            },
+        );
         unsafe { out.write(Box::into_raw(stream)) };
         Ok(())
     })())

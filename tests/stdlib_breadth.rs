@@ -1,0 +1,462 @@
+use std::fmt::Write;
+use std::fs;
+use std::process::{Command, Output};
+use vero::util::TempDir;
+
+fn project(source: &str) -> TempDir {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    fs::write(dir.path().join("main.vro"), source).unwrap();
+    dir
+}
+
+fn vero(dir: &TempDir, action: &str) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(dir.path())
+        .args([action, "main.vro"])
+        .output()
+        .unwrap()
+}
+
+fn run(dir: &TempDir) -> Vec<u8> {
+    let out = vero(dir, "run");
+    assert!(out.status.success(), "{out:?}");
+    out.stdout
+}
+
+#[test]
+fn custom_readers_short_reads_refusal_and_bounded_lines() {
+    let dir = project(
+        r#"
+import std.io.{Read, read_exact}
+import std.buffer.Reader
+import .input.{Source, Fault}
+
+fn main() -> ! Fault {
+    var src = Source { at: 0, stop: 4 }
+    var empty: Array[u8, 0] = []
+    assert(read_exact(mut src, mut empty).is_ok() and src.at == 0)
+    var buf: Array[u8, 5] = [99; 5]
+    let Err(.Read(.Stop)) = read_exact(mut src, mut buf) else { assert(false); return }
+    assert(src.at == 4 and buf.span() == b"abc\nc")
+    src.stop = -1
+    let Err(.UnexpectedEof) = read_exact(mut src, mut buf) else { assert(false); return }
+    assert(buf.span().slice(0..3) == b"d\ne")
+    for cap in [0, 1, 3, 8] {
+        var r = Reader.with_capacity(Source { at: 0, stop: -1 }, cap)
+        assert(r.read_line(mut empty)? == 0 and r.read(mut empty)? == 0)
+        var pair: Array[u8, 2] = [0; 2]
+        assert(r.read_line(mut pair)? == 2 and pair.span() == b"ab")
+        assert(r.read_line(mut buf)? == 2 and buf.span().slice(0..2) == b"c\n")
+        assert(read_exact(mut r, mut pair).is_ok() and pair.span() == b"d\n")
+        assert(r.read_line(mut buf)? == 1 and buf[0] == b'e')
+        assert(r.read_line(mut buf)? == 0 and r.read(mut buf)? == 0)
+        let inner = r.into_inner()
+        assert(inner.at == 7)
+    }
+    let Err((_, back)) = Reader.try_with_capacity(Source { at: 2, stop: -1 }, int.max) else { assert(false); return }
+    assert(back.at == 2)
+}
+"#,
+    );
+    fs::create_dir_all(dir.path().join("app/input")).unwrap();
+    fs::rename(dir.path().join("main.vro"), dir.path().join("app/main.vro")).unwrap();
+    fs::write(
+        dir.path().join("vero.toml"),
+        "[package]\nname = 'source-test'\nroot = '.'\nentry = 'app'\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("app/input/lib.vro"),
+        r#"
+import std.io.Read
+@derive(Debug)
+pub enum Fault { Stop }
+pub struct Source { pub at: int, pub stop: int }
+impl Read for Source {
+    type Error = Fault
+    fn read(mut self, mut buf: MutSpan[u8]) -> int ! Fault {
+        if self.at == self.stop { fail .Stop }
+        let data = b"abc\nd\ne"
+        let n = min(2, min(data.len() - self.at, buf.len()))
+        for i in 0..n { buf[i] = data[self.at + i] }
+        self.at += n
+        n
+    }
+}
+"#,
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(dir.path())
+        .arg("run")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
+fn stdin_and_tcp_are_generic_readers_and_report_eof() {
+    let dir = project(
+        r#"
+import std.io.{IoError, Read, Write, stdin, read_exact}
+import std.net.{SocketAddr, TcpListener, TcpStream}
+fn receive[R: Read](mut input: R, mut dst: MutSpan[u8]) -> int ! R.Error {
+    input.read(mut dst)?
+}
+fn main() -> ! IoError {
+    var input = stdin()
+    var pair: Array[u8, 2] = [0; 2]
+    assert(read_exact(mut input, mut pair).is_ok() and pair.span() == b"hi")
+    assert(receive(mut input, mut pair)? == 0)
+    let server = TcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0))?
+    var client = TcpStream.connect(server.local_addr()?)?
+    let (peer, _) = server.accept()?
+    var stream = take peer
+    client.write_all(b"xyz")?
+    client.close()?
+    assert(read_exact(mut stream, mut pair).is_ok() and pair.span() == b"xy")
+    assert(receive(mut stream, mut pair)? == 1 and pair[0] == b'z')
+    let Err(.UnexpectedEof) = stream.read_exact(mut pair) else { assert(false); return }
+}
+"#,
+    );
+    let input = dir.path().join("in");
+    fs::write(&input, b"hi").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(dir.path())
+        .args(["run", "main.vro"])
+        .stdin(fs::File::open(input).unwrap())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
+fn invalid_reader_progress_traps_before_advancing_the_buffer() {
+    for count in [-1, 3] {
+        let source = format!(
+            r#"
+import std.io.{{Read, read_exact}}
+struct Bad {{}}
+impl Read for Bad {{
+    type Error = int
+    fn read(mut self, mut buf: MutSpan[u8]) -> int ! int {{ {count} }}
+}}
+fn main() {{
+    var bad = Bad {{}}
+    var buf: Array[u8, 2] = [0; 2]
+    let _ = read_exact(mut bad, mut buf)
+}}
+"#
+        );
+        let out = vero(&project(&source), "run");
+        assert!(
+            !out.status.success()
+                && String::from_utf8_lossy(&out.stderr).contains("assertion failed"),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
+fn files_seek_and_report_specific_errors_without_clobbering() {
+    let dir = project(
+        r#"
+import std.fs.{File, SeekFrom, file_size}
+import std.io.{IoError, Read, Write, read_exact}
+import std.buffer.Reader
+fn main() -> ! IoError {
+    let Err(.NotFound) = File.open_detailed("data") else { assert(false); return }
+    let Err(.NotFound) = file_size("data") else { assert(false); return }
+    var out = File.create_new("data")?
+    out.write_all(b"abc\ndef")?
+    assert(out.seek(.Start(1))? == 1)
+    out.write_all(b"B")?
+    out.close()?
+    let Err(.InvalidInput) = out.seek(.Current(0)) else { assert(false); return }
+    let Err(.AlreadyExists) = File.create_new("data") else { assert(false); return }
+    var f = File.open_detailed("data")?
+    let Err(.InvalidInput) = f.seek(.Start(-1)) else { assert(false); return }
+    var pair: Array[u8, 2] = [0; 2]
+    assert(read_exact(mut f, mut pair).is_ok() and pair.span() == b"aB")
+    assert(f.seek(SeekFrom.Current(-1))? == 1)
+    f.read_exact(mut pair)?
+    assert(pair.span() == b"Bc")
+    assert(f.seek(.End(-1))? == 6)
+    let Err(.UnexpectedEof) = f.read_exact(mut pair) else { assert(false); return }
+    assert(pair[0] == b'f' and f.seek(.Start(0))? == 0)
+    var buffered = Reader.with_capacity(take f, 16)
+    var line: Array[u8, 8] = [0; 8]
+    assert(buffered.read_line(mut line)? == 4 and line.span().slice(0..4) == b"aBc\n")
+    assert(buffered.read(mut pair)? == 2 and pair.span() == b"de")
+    var inner = buffered.into_inner()
+    assert(inner.seek(.Current(0))? == 7)
+}
+"#,
+    );
+    run(&dir);
+    assert_eq!(fs::read(dir.path().join("data")).unwrap(), b"aBc\ndef");
+}
+
+#[test]
+fn process_configuration_survives_full_duplex_capture_stream_and_status() {
+    let dir = project(
+        r#"
+import std.process.{Command, ProcessError}
+fn main() -> ! ProcessError {
+    var cmd = Command.new("/bin/sh")
+    cmd.cwd("child")
+    cmd.env("BREADTH", "old")
+    cmd.env("BREADTH", "a b")
+    cmd.arg("-c")
+    cmd.arg("test -f marker && printf '%s:' \"$BREADTH\"; cat; exit 17")
+    var input: Array[u8, 3] = [65, 0, 255]
+    cmd.stdin_bytes(input)
+    input[0] = 0
+    let out = cmd.output()?
+    assert(out.status == 17 and out.stdout.span() == b"a b:A\0\xff")
+    assert(cmd.status()? == 17)
+    cmd.stdin_bytes(b"")
+    let empty = cmd.output()?
+    assert(empty.stdout.span() == b"a b:")
+    var big = Command.new("/bin/sh")
+    big.arg("-c")
+    big.arg("dd if=/dev/zero bs=4096 count=64 2>/dev/null; cat")
+    let bytes = Bytes.filled(262144, 123)
+    big.stdin_bytes(bytes.span())
+    let captured = big.output()?
+    assert(captured.stdout.len() == 524288 and captured.stdout.span().slice(262144..) == bytes.span())
+    var count = 0
+    let code = big.stream(|channel, chunk| { count += chunk.len(); Ok(.More) })?
+    assert(code == Some(0) and count == 524288)
+    var closed = Command.new("/bin/sh")
+    closed.arg("-c")
+    closed.arg("exec 0<&-; exit 0")
+    closed.stdin_bytes(bytes.span())
+    let Err(.BrokenPipe) = closed.output() else { assert(false); return }
+    var blocked = Command.new("/bin/sleep")
+    blocked.arg("5")
+    blocked.stdin_bytes(bytes.span())
+    let Err(.Timeout) = blocked.status(timeout_ms: 100) else { assert(false); return }
+    var bad = Command.new("/bin/true")
+    bad.env("A=B", "x")
+    let Err(.Argument) = bad.status() else { assert(false); return }
+    let Err(.Argument) = bad.output() else { assert(false); return }
+    var invalid = Command.new("/bin/true")
+    invalid.cwd("a\0b")
+    let Err(.InvalidPath) = invalid.status() else { assert(false); return }
+}
+"#,
+    );
+    fs::create_dir(dir.path().join("child")).unwrap();
+    fs::write(dir.path().join("child/marker"), b"").unwrap();
+    assert_eq!(run(&dir), b"a b:A\0\xff");
+}
+
+#[test]
+fn wall_clock_paths_and_unicode_text() {
+    let dir = project(
+        r#"
+import std.time.{SystemTime, Duration}
+import std.path
+import std.text
+fn main() {
+    let clock = SystemTime.now()
+    assert(clock.unix_secs() == clock.unix_nanos() / 1000000000)
+    print(clock.unix_secs())
+    let d = Duration.ns(2999999999)
+    assert(d.as_secs() == 2 and d.as_us() == 2999999 and d.as_ms() == 2999)
+    assert(Duration.ns(u64.max).as_us() == 18446744073709551)
+    assert(path.is_absolute("/a") and not path.is_absolute("") and not path.is_absolute("a"))
+    for p in [("", "."), ("/..//a/./../", "/"), ("x/..", "."), ("../../a/b/../..", "../.."), ("é//.//../猫/foo/", "猫/foo"), ("a/../../b", "../b")] {
+        let normalized = path.clean(p.0)
+        assert(normalized.str() == p.1 and path.clean(normalized).str() == p.1)
+    }
+    assert(path.with_extension("a/.profile", "txt").str() == "a/.profile.txt")
+    assert(path.with_extension("é/foo.tar.gz/", "z").str() == "é/foo.tar.z/")
+    assert(path.with_extension("a.b", "").str() == "a" and path.with_extension("..", "c").str() == "..")
+    var rest = "Aé猫🌍\0"
+    for code in [65u32, 233, 29483, 127757, 0] { assert(rest.next_char() == Some(code)) }
+    assert(rest.is_empty() and rest.next_char() == None)
+    let sep = Text.from("·")
+    let joined = text.join(["a", "", "é"], sep.str())
+    assert(joined.str() == "a··é")
+    let none: Array[Str, 0] = []
+    assert(text.join(none, "x").is_empty())
+    assert(i64.min.to_text().str() == "-9223372036854775808")
+    assert(u64.max.to_text().str() == "18446744073709551615")
+    assert(1.25f32.to_text().str() == "1.25" and (-2.5f64).to_text().str() == "-2.5")
+}
+"#,
+    );
+    let before = std::time::SystemTime::now();
+    let output = run(&dir);
+    let secs: u64 = std::str::from_utf8(&output)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let epoch = std::time::UNIX_EPOCH;
+    assert!(
+        (before.duration_since(epoch).unwrap().as_secs()..=epoch.elapsed().unwrap().as_secs())
+            .contains(&secs),
+        "{secs}, before={before:?}, now={:?}",
+        std::time::SystemTime::now()
+    );
+}
+
+#[test]
+fn streaming_json_is_valid_on_both_sinks_and_rejects_bad_state() {
+    let dir = project(
+        r#"
+import std.json
+import std.buffer
+import std.fs.File
+fn emit[S: TextSink + Storable](take sink: S) -> S ! json.WriteError[S.Error] {
+    var w = json.Writer.new(take sink)
+    w.begin_object()?
+    let Err(.State) = w.null() else { assert(false); fail .State }
+    w.key("a\"\n")?
+    let Err(.State) = w.end_object() else { assert(false); fail .State }
+    w.begin_array()?
+    w.null()?
+    w.boolean(false)?
+    w.integer(-42)?
+    let Err(.NonFinite) = w.float(f64.from_bits(0x7ff0000000000000)) else { assert(false); fail .State }
+    w.float(1.25)?
+    w.str("é\0\t\\")?
+    w.begin_object()?
+    w.end_object()?
+    w.end_array()?
+    w.key("b")?
+    w.begin_array()?
+    w.end_array()?
+    w.end_object()?
+    let Err(.State) = w.null() else { assert(false); fail .State }
+    w.finish()?
+}
+struct Limited { n: int }
+impl TextSink for Limited {
+    type Error = int
+    fn write_str(mut self, text: Str) -> ! int {
+        if self.n > 0 { fail self.n }
+        self.n += text.len()
+    }
+}
+fn main() {
+    let Ok(builder) = emit(TextBuilder.new()) else { assert(false); return }
+    let text = builder.finish()
+    print(text)
+    let Ok(doc) = json.parse(text) else { assert(false); return }
+    let Some(m) = doc.root().members() else { assert(false); return }
+    var members = take m
+    let Some((key, array)) = members.next() else { assert(false); return }
+    let Ok(Some(name)) = key.decode_string() else { assert(false); return }
+    assert(name.str() == "a\"\n" and array.kind() == .Array)
+    let Ok(file) = File.create("out.json") else { assert(false); return }
+    let Ok(out) = emit(buffer.Writer.with_capacity(take file, 3)) else { assert(false); return }
+    assert(out.into_inner().is_ok())
+    var w = json.Writer.new(Limited { n: 0 })
+    let Err(.Sink(1)) = w.str("hello") else { assert(false); return }
+    let Err(.State) = w.null() else { assert(false); return }
+    assert(w.into_inner().n == 1)
+    var deep = json.Writer.new(TextBuilder.new())
+    for _ in 0..64 { assert(deep.begin_array().is_ok()) }
+    let Err(.Depth) = deep.begin_array() else { assert(false); return }
+    let Err(.State) = deep.finish() else { assert(false); return }
+}
+"#,
+    );
+    let output = run(&dir);
+    let bytes = fs::read(dir.path().join("out.json")).unwrap();
+    assert_eq!(output.strip_suffix(b"\n").unwrap(), bytes);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+        serde_json::json!({"a\"\n": [null, false, -42, 1.25, "é\0\t\\", {}], "b": []})
+    );
+}
+
+#[test]
+fn integer_bit_methods_cover_native_and_fixed_widths() {
+    let mut src = String::from(
+        "portable fn rot(x: i8) -> i8 { x.rotate_right(-1) }\nfn main() {\nassert(rot(-128) == 1)\n",
+    );
+    for ty in [
+        "int", "uint", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64",
+    ] {
+        let bits = ty[1..].parse::<u32>().unwrap_or(usize::BITS);
+        let swapped = 5u64 << (bits - 8);
+        writeln!(
+            src,
+            r#"
+    let x = {ty}.from(5)
+    let zero = {ty}.from(0)
+    assert(x.count_ones() == 2 and x.popcount() == 2)
+    assert(x.leading_zeros() == {bits} - 3 and x.trailing_zeros() == 0)
+    assert(zero.leading_zeros() == {bits} and zero.trailing_zeros() == {bits})
+    assert(x.rotate_left({bits}) == x and x.rotate_right(0) == x)
+    assert(x.rotate_right(3).rotate_left(3) == x and x.rotate_left(1) == 10)
+    assert(x.swap_bytes() == {swapped} and x.swap_bytes().swap_bytes() == x)
+    assert(x.to_text().str() == "5")"#
+        )
+        .unwrap();
+        if ty.starts_with('i') {
+            writeln!(src, "assert({ty}.min.rotate_left(1) == 1 and {ty}.min.leading_zeros() == 0 and {ty}.min.trailing_zeros() == {bits} - 1)").unwrap();
+        }
+    }
+    src.push_str("}\n");
+    run(&project(&src));
+}
+
+#[test]
+fn span_groups_borrow_affine_items_stop_early_and_keep_the_owner_live() {
+    let dir = project(
+        r#"
+fn count[T](xs: Span[T]) -> int {
+    var n = 0
+    for part in xs.chunks(2) { n += part.len() }
+    n
+}
+fn main() {
+    let data = [1, 2, 3, 4, 5]
+    let xs = data.span()
+    let pairs = xs.windows(2)
+    var i = 0
+    for pair in pairs {
+        assert(pair.len() == 2 and pair[0] == i + 1 and pair[1] == i + 2)
+        i += 1
+    }
+    assert(i == 4)
+    assert(pairs.fold(0, |n, pair| n + pair[0]) == 10)
+    assert(xs.chunks(2).fold(0, |n, part| n * 10 + part.len()) == 221)
+    assert(xs.chunks(int.max).fold(0, |n, part| n + part.len()) == 5)
+    for _ in xs.windows(int.max) { assert(false) }
+    for _ in xs.slice(0..0).chunks(1) { assert(false) }
+    let words = List.of(Text.from("one"), Text.from("two"), Text.from("three"))
+    assert(count(words.span()) == 3)
+    for group in words.span().windows(2) { assert(group[0].str() == "one"); break }
+}
+"#,
+    );
+    run(&dir);
+    for method in ["chunks", "windows"] {
+        let src = format!(
+            "fn main() {{\n var xs = List.of(1, 2)\n let groups = xs.span().{method}(1)\n xs.clear()\n for x in groups {{ print(x[0]) }}\n}}"
+        );
+        let rejection = vero(&project(&src), "check");
+        assert!(!rejection.status.success());
+        let reason = String::from_utf8_lossy(&rejection.stderr);
+        assert!(
+            reason.contains("live loan") && reason.contains("xs.clear()"),
+            "{reason}"
+        );
+        let src = format!("fn main() {{ let x = [1]; let _ = x.span().{method}(0) }}");
+        let trap = vero(&project(&src), "run");
+        assert!(
+            !trap.status.success()
+                && String::from_utf8_lossy(&trap.stderr)
+                    .contains("span group size must be positive"),
+            "{trap:?}"
+        );
+    }
+}

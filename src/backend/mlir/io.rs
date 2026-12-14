@@ -2,6 +2,8 @@ use super::{Function, Type, UNIT, Value, VariantId};
 use crate::checked::{CheckedArgument, IoErrorTag, IoOp};
 
 pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_file_open(!llvm.ptr, i64, i32, !llvm.ptr) -> i32
+  llvm.func @__vero_file_open_detailed(!llvm.ptr, i64, i1, !llvm.ptr) -> i32
+  llvm.func @__vero_file_seek(i64, i32, i64, !llvm.ptr) -> i32
   llvm.func @__vero_file_read(i64, !llvm.ptr, i64, !llvm.ptr) -> i32
   llvm.func @__vero_file_write(i64, !llvm.ptr, i64) -> i32
   llvm.func @__vero_file_flush(i64) -> i32
@@ -52,12 +54,36 @@ impl<'p> Function<'_, 'p> {
             IoOp::Open(mode) => {
                 let path = self.expr(receiver())?;
                 let (ptr, len) = self.view_parts(&path);
-                let mode = self.int("i32", mode as i32);
                 let out = self.io_slot("i64");
+                if let Some(create) = args.get(1) {
+                    let exclusive = self.expr(&create.value)?;
+                    let status = self.call(
+                        "__vero_file_open_detailed",
+                        &[ptr, len, exclusive, out.clone()],
+                        "i32",
+                    );
+                    return self.host_outcome(ty, &status, |this| Some(this.load(&out, "i64")));
+                }
+                let mode = self.int("i32", mode as i32);
                 let status = self.call("__vero_file_open", &[ptr, len, mode, out.clone()], "i32");
                 self.io_result(ty, &status, IoErrorTag::Open, |this| {
                     Some(this.load(&out, "i64"))
                 })
+            }
+            IoOp::Read if let Type::Enum(id, _) = args[1].value.ty => {
+                // Position reads use SeekFrom; all three cases carry an int.
+                let handle = self.expr(receiver())?;
+                let pos = &args[1].value;
+                let value = self.expr(pos)?;
+                let origin = self.extract(&value, 0, "i32");
+                let offset = self.payload(&value, &pos.ty, VariantId::Enum(id, 0));
+                let out = self.io_slot("i64");
+                let status = self.call(
+                    "__vero_file_seek",
+                    &[handle, origin, offset, out.clone()],
+                    "i32",
+                );
+                self.host_outcome(ty, &status, |this| Some(this.load(&out, "i64")))
             }
             IoOp::Read => {
                 let handle = self.expr(receiver())?;
