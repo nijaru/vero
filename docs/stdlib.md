@@ -62,10 +62,48 @@ Standard library error types implement `Debug`.
 Payload-bearing errors such as `SendError[T]` require their payload
 types to implement `Debug`.
 
+### Option and Result
+
+```vero
+# Option[T]
+fn is_some(self) -> bool
+fn is_none(self) -> bool
+fn map[U](take self, f: (take T) -> U) -> Option[U]
+fn and_then[U](take self, f: (take T) -> Option[U]) -> Option[U]
+fn ok_or[E](take self, take err: E) -> Result[T, E]
+
+# Result[T, E]
+fn is_ok(self) -> bool
+fn is_err(self) -> bool
+fn map[U](take self, f: (take T) -> U) -> Result[U, E]
+fn map_err[F](take self, f: (take E) -> F) -> Result[T, F]
+fn and_then[U](take self, f: (take T) -> Result[U, E]) -> Result[U, E]
+```
+
+The predicates borrow the receiver. `map` and `and_then` consume it and
+pass the `Some` or `Ok` payload to `f`, leaving `None` or `Err` unchanged.
+`map` wraps the new value; `and_then` returns the callback's result directly.
+`map_err` transforms only `Err`. `ok_or` turns `Some(x)` into `Ok(x)` and
+`None` into `Err(err)`. It takes `err` even on success.
+
 ### Integer methods
 
-For each integer type `T`, including `int` and `uint`, these methods
-take and return values of the same type:
+For `T` in `int`, `uint`, `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`:
+
+```vero
+fn try_add(self, rhs: T) -> T ! NumericError
+fn try_sub(self, rhs: T) -> T ! NumericError
+fn try_mul(self, rhs: T) -> T ! NumericError
+fn saturating_add(self, rhs: T) -> T
+fn saturating_sub(self, rhs: T) -> T
+fn saturating_mul(self, rhs: T) -> T
+```
+
+When the mathematical result falls outside the range of `T`, `try_`
+returns a `NumericError` and `saturating_` clamps to the nearest endpoint.
+For example, `0u8.saturating_sub(1)` returns `0u8`.
+
+The same types provide wrapping arithmetic and a population count:
 
 ```vero
 fn wrapping_add(self, other: T) -> T
@@ -76,7 +114,7 @@ fn wrapping_shr(self, count: T) -> T
 fn count_ones(self) -> T
 ```
 
-Addition, subtraction and multiplication keep the low `W` bits, where
+Wrapping addition, subtraction and multiplication keep the low `W` bits, where
 `W` is the bit width of `T`. Both shifts use `count & (W - 1)`, even
 for negative counts. The left shift discards bits shifted out. The right
 shift copies the sign bit for signed integers and shifts in zeros otherwise.
@@ -85,7 +123,7 @@ is `-1`. The ordinary [checked operators](spec/07-numerics-and-text.md#defined-n
 still trap on invalid counts.
 
 `count_ones` counts set bits in the `W`-bit representation, including the
-sign bit: `(-1i16).count_ones()` is `16i16`. All six methods are total,
+sign bit: `(-1i16).count_ones()` is `16i16`. The five wrapping methods and `count_ones` are total,
 allocate nothing and are available in portable functions.
 
 ## Core traits
@@ -211,6 +249,24 @@ provides `accessor entry(mut self, index: int) -> mut T`, yielding an
 exclusive place. When `index < 0` or `index >= len()`, `get` returns
 `None` and the accessors skip their body.
 
+`List[T]`, `Span[T]`, and `MutSpan[T]` share these queries:
+
+```vero
+fn first(self) -> T?                        # T: Copy
+fn last(self) -> T?                         # T: Copy
+fn binary_search(self, target: T) -> int ! int    # T: Order
+```
+
+`first` and `last` copy the corresponding element or return `None` for
+an empty sequence. On input sorted in ascending order, `binary_search`
+returns `Ok(index)` for a match or `Err(insertion_index)` on a miss.
+
+Both spans provide `position(self, pred: (T) -> bool) -> int?`, which
+returns the first matching index or `None`. For `T: Copy`, `MutSpan[T]`
+also provides `fill(mut self, value: T) -> void` to overwrite every element
+and `copy_from(mut self, src: Span[T]) -> void` to copy elements in order.
+`copy_from` traps if the lengths differ.
+
 `Span[T]` has `slice(self, range: Range[int])`
 returning `Span[T] from self` and `try_slice` returning
 `Span[T] ! SliceError from self`. `MutSpan[T]` provides the same methods
@@ -233,7 +289,9 @@ expose the same checked split.
 ### Collection capacity
 
 `List`, `Deque`, `Map`, `Set`, `Table`, and `Pool` share the same sizing
-operations. `capacity()` reports the total number of live items the
+operations. `is_empty(self) -> bool` tests whether `len()` is zero.
+`clear(mut self) -> void` removes all items from a `List`, `Map`, `Set`,
+`Table`, or `Pool`. `capacity()` reports the total number of live items the
 collection can hold without allocating more storage. It counts entries
 for maps, rows for tables, and usable slots for pools. The query takes
 constant time. `with_capacity(n)` creates an empty collection with room for at
@@ -262,6 +320,9 @@ fn try_reserve(mut self, additional: int) -> void ! AllocationError
 fn push(mut self, take item: T) -> void
 fn try_push(mut self, take item: T) -> void ! (AllocationError, T)
 fn pop(mut self) -> Option[T]
+fn insert(mut self, index: int, take value: T) -> void
+fn remove(mut self, index: int) -> T
+fn retain(mut self, keep: (T) -> bool) -> void
 fn clear(mut self) -> void
 fn truncate(mut self, new_len: int) -> void
 fn swap_remove(mut self, index: int) -> T
@@ -300,6 +361,11 @@ linear time in the number of copies plus relocation if the list grows.
 It allocates at most once and never within capacity. On capacity overflow
 or allocation refusal, `extend` traps and `try_extend` returns
 `AllocationError.Refused` without changing the list.
+
+`insert` shifts the suffix right and accepts indices from zero through
+`len()` inclusive. `remove` returns the element at an existing index and
+shifts the suffix left. Both trap on invalid indices. `retain` keeps only
+elements for which `keep` returns `true`, preserving their order.
 
 `clear` and `truncate` destroy removed elements in reverse index order
 and retain capacity. `truncate` traps for a negative length and does
@@ -489,6 +555,19 @@ On `EachStream` a match stops with the cursor immediately past that
 item and unread buffered input intact for a subsequent search.
 Traversal failure propagates unchanged.
 
+The same receiver rules apply to folds. For infallible traversals:
+
+```vero
+fn fold[Acc](self, take init: Acc, step: (take Acc, Item) -> Acc) -> Acc
+fn try_fold[Acc, F](self, take init: Acc, step: (take Acc, Item) -> Acc ! F) -> Acc ! F
+```
+
+Each step takes the previous accumulator and borrows the next item. An
+empty traversal returns `init`. `try_fold` stops at the first step error.
+For fallible traversals, the traversal error `E` stays outermost: `fold`
+returns `Acc ! E` and `try_fold` returns `Result[Acc, F] ! E`. A step
+failure is `Ok(Err(f))`, distinct from a traversal failure `Err(e)`.
+
 ### Map entries
 
 For `Map[K, V]`, keys implement `Equal` and `Hash`. The operations
@@ -509,12 +588,18 @@ fn insert(mut self, take key: K, take value: V) -> void
 fn try_insert(mut self, take key: K, take value: V) -> void ! (AllocationError, K, V)
 accessor entry(mut self, key: K) -> mut V
 accessor always entry_or_insert(mut self, take key: K, take default: V) -> mut V
+accessor always entry_or_insert_with(mut self, take key: K, make: () -> V) -> mut V
 fn remove(mut self, key: K) -> Option[V]
+fn retain(mut self, keep: (K, V) -> bool) -> void
 fn keys(self) -> opaque Each[K] from self
 fn values(self) -> opaque Each[V] from self
 fn values_mut(mut self) -> opaque EachMut[V] from self
 fn each_entry_mut(mut self, visit: (K, mut V) -> Control) -> void
 ```
+
+`Map[Text, V]` also accepts borrowed `Str` keys for `get`, `contains`,
+`inspect`, `entry`, and `remove` without copying the key. `retain` keeps
+only entries for which `keep` returns `true`.
 
 `len` counts entries. `get` copies an existing `Copy` value or returns
 `None`. On a hit, `inspect` yields a read place and holds a shared loan
@@ -532,6 +617,9 @@ with mut count = counts.entry_or_insert(key, 0) {
     count += 1
 }
 ```
+
+`entry_or_insert_with` lends the same exclusive place but calls `make()`
+only on a miss, avoiding construction of an unused default.
 
 Insertion replaces an equal entry and destroys the displaced key and
 value. If growth or compaction fails, `insert` traps and `try_insert`
@@ -565,7 +653,17 @@ fn contains(self, item: T) -> bool
 fn insert(mut self, take item: T) -> bool
 fn try_insert(mut self, take item: T) -> bool ! (AllocationError, T)
 fn remove(mut self, item: T) -> Option[T]
+fn is_subset(self, other: Set[T]) -> bool
+# T: Copy
+fn union(self, other: Set[T]) -> Set[T]
+fn intersection(self, other: Set[T]) -> Set[T]
+fn difference(self, other: Set[T]) -> Set[T]
 ```
+
+`Set[Text]` accepts borrowed `Str` arguments for `contains` and `remove`
+without copying the key. `is_subset` tests whether every element of `self`
+is in `other`. `union`, `intersection`, and `difference` return new sets
+containing elements in either set, in both, or in `self` only, respectively.
 
 `len` counts elements. `contains` tests for an equal element.
 Insertion returns `true` for a new element. On an equal hit it replaces
@@ -715,6 +813,9 @@ returns the original unaccepted owner on refusal. `alloc` traps on refusal.
 
 ```vero
 fn new() -> Pool[T]
+fn len(self) -> int
+fn is_empty(self) -> bool
+fn clear(mut self) -> void
 fn capacity(self) -> int
 fn with_capacity(n: int) -> Pool[T]
 fn try_with_capacity(n: int) -> Pool[T] ! AllocationError
@@ -741,7 +842,10 @@ and `remove` check the token's pool, slot, and generation. For a stale or
 wrong-pool token, the accessors skip the body and the methods return `None`.
 `Id[T]` is a 32-bit token with `Copy`, `Equal`, and `Hash` independent
 of those traits on `T`. Removal returns the owner and invalidates the
-token. Reuse must never revive an old token. `PoolError` distinguishes
+token. `len` counts live items. `clear` destroys them and invalidates
+all their tokens. Dropping a pool releases its identity for reuse only
+when a fresh generation is available. Recycling never revives a stale
+`Id[T]` and does not widen the 32-bit token. `PoolError` distinguishes
 allocation refusal from exhausted safe tokens. Both errors preserve the
 pool and return the unaccepted item.
 
@@ -780,6 +884,11 @@ source backing dependency and never copy UTF-8 bytes.
 
 ```vero
 fn trim(self) -> Str from self
+fn trim_start(self) -> Str from self
+fn trim_end(self) -> Str from self
+fn find(self, needle: Str) -> int?
+fn rfind(self, needle: Str) -> int?
+fn is_char_boundary(self, index: int) -> bool
 fn trim_ascii(self) -> Str from self
 fn starts_with(self, prefix: Str) -> bool
 fn ends_with(self, suffix: Str) -> bool
@@ -787,12 +896,22 @@ fn contains(self, needle: Str) -> bool
 fn strip_prefix(self, prefix: Str) -> Option[Str] from self
 fn strip_suffix(self, suffix: Str) -> Option[Str] from self
 fn split_once(self, sep: Str) -> Option[(Str, Str)] from self
+fn rsplit_once(self, sep: Str) -> (Str, Str)? from self
 fn lines(self) -> opaque Each[Str] from self
 fn split(self, sep: Str) -> opaque Each[Str] from self, sep
 fn split_whitespace(self) -> opaque Each[Str] from self
 ```
 
-`trim` strips leading and trailing Unicode `White_Space` scalars;
+`find` and `rfind` return the byte offset of the first or last match,
+respectively, or `None`. An empty needle matches at `0` and `len()`,
+respectively. `rsplit_once` splits around the last match, returning `None`
+if absent and `Some((self, ""))` for an empty separator. `is_char_boundary`
+tests whether an index is a valid UTF-8 scalar boundary, including `0`
+and `len()`. Out-of-range indices return `false`.
+
+`trim` strips leading and trailing Unicode `White_Space` scalars.
+`trim_start` strips only the leading run and `trim_end` only the trailing run.
+
 `trim_ascii` strips leading and trailing ASCII whitespace (`' '`, `'\t'`,
 `'\n'`, `'\r'`, `'\x0c'`). `strip_prefix` and `strip_suffix` return the
 remaining slice on a match and `None` otherwise. `split_once` returns the
@@ -958,11 +1077,30 @@ only if needed. `try_into_bytes()` acquires the text, reusing uniquely
 owned compatible storage when possible. If copying is required and
 allocation is refused, it returns the original `Text` with the error.
 
+Both `Str` and `Text` provide these operations returning owned text:
+
+```vero
+fn to_ascii_lowercase(self) -> Text
+fn to_ascii_uppercase(self) -> Text
+fn replace(self, from: Str, to: Str) -> Text
+```
+
+Case conversion changes only ASCII letters. `replace` substitutes `to`
+for non-overlapping matches of `from` from left to right. An empty `from`
+inserts `to` at every UTF-8 scalar boundary, including both ends.
+
 `TextBuilder` owns a growable UTF-8 buffer.
 
 ```vero
 fn new() -> TextBuilder
 fn with_capacity(n: int) -> TextBuilder
+fn try_with_capacity(n: int) -> TextBuilder ! AllocationError
+fn len(self) -> int
+fn is_empty(self) -> bool
+fn capacity(self) -> int
+fn reserve(mut self, additional: int) -> void
+fn try_reserve(mut self, additional: int) -> void ! AllocationError
+fn clear(mut self) -> void
 fn push_str(mut self, s: Str) -> void
 fn try_push_str(mut self, s: Str) -> void ! AllocationError
 fn str(self) -> Str from self
@@ -974,9 +1112,13 @@ impl TextSink for TextBuilder {
 }
 ```
 
-`new` starts empty without allocating. `with_capacity` reserves space
-for at least `n` bytes and traps on a negative capacity or allocation
-refusal. `push_str` traps on refusal. `try_push_str` and `write_str`
+`new` starts empty without allocating. `len` and `capacity` count bytes.
+`clear` resets the length to zero without releasing capacity. `with_capacity`
+makes room for at least `n` bytes; `reserve` makes room for `additional`
+bytes beyond the current length. Negative counts always trap. On overflow
+or allocation refusal, the plain operations trap and `try_with_capacity`
+and `try_reserve` return `AllocationError.Refused` without changing an
+existing builder. `push_str` traps on refusal. `try_push_str` and `write_str`
 leave the builder unchanged when the offered fragment cannot be appended.
 A fallible formatting operation can leave earlier fragments in place.
 `str` borrows the current contents. `finish` transfers the buffer in
@@ -2100,7 +2242,20 @@ are non-suspending.
 `Copy`, `Transfer`, and `Zeroable`. `Mask[N]` is a `Copy` value
 with one boolean per lane.
 
-Integer vectors also provide the [integer methods](#integer-methods)
+`Mask[N]` supports lane-wise `&`, `|`, `^`, and `~` and these queries:
+
+```vero
+fn any(self) -> bool
+fn all(self) -> bool
+fn to_bits(self) -> u64
+fn extract(self, index: Index[N]) -> bool
+```
+
+`any` tests whether at least one lane is true; `all` requires every lane.
+`extract` reads one lane. `to_bits` sets bit `i` for each true lane `i`,
+with lane zero in the least significant bit.
+
+Integer vectors provide [wrapping arithmetic and `count_ones`](#integer-methods)
 lane by lane. Each operand and result has type `Simd[T, N]`, including
 shift counts and population counts. Use `splat` for a shared shift count.
 These operations take O(N) work and allocate no storage on the heap.
