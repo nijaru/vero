@@ -1,8 +1,0 @@
-module body Bytes is
-    function wide(byte: Nat8): Index is
-        case toIndex(byte) of
-            when Some(value: Index) do return value;
-            when None do abort("byte conversion");
-        end case;
-    end;
-end module body.

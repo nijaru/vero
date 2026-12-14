@@ -18,12 +18,16 @@ class DocumentationLinks(unittest.TestCase):
                 (root / name).write_text(contents, encoding="utf-8")
             return check_links(root, [source])
 
-    def test_readmes_are_link_sources_not_just_destinations(self):
+    def test_maintained_docs_are_link_sources_not_just_destinations(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "AGENTS.md").touch()
             guides = [
                 "README.md",
+                "docs/comparisons.md",
+                "docs/guide/README.md",
+                "docs/guide/01-tour.md",
+                ".agents/skills/example/SKILL.md",
                 "examples/README.md",
                 "examples/ledger/README.md",
                 "editors/README.md",

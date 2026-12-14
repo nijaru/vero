@@ -59,8 +59,10 @@ Run the example from the repository root:
 vero run examples/hello.vro
 ```
 
-This prints `Vero`. The other [single-file examples](examples/README.md)
-show how to split text, recover from a bad reading and consume a job queue.
+This prints `Vero`. Continue with [Learn Vero](docs/guide/README.md), six
+short chapters from parsing a reading to testing a package and sending
+batches between tasks. For standalone programs, browse the
+[single-file examples](examples/README.md).
 
 ## Work on a package
 
@@ -91,6 +93,9 @@ posting if the caller still needs that view.
 - `vero fmt` rewrites source files. `vero fmt --check` reports drift without writing.
 - `inspect --api src` shows the package’s public interface. `build --opt 0`
   skips most native optimizations; the default is `--opt 2`.
+
+For a larger CLI, [Logscope](examples/logscope/README.md) parses log files
+concurrently, aggregates requests by service and writes a table or JSON.
 
 For completion, navigation and rename, launch `vero lsp` over standard
 input and output. Use the [Zed extension](editors/zed-vero/README.md) or,

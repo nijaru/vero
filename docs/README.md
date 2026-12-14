@@ -1,8 +1,10 @@
 # Vero documentation
 
-[Install Vero](../README.md#install-and-run), try a [single-file example](../examples/README.md)
-or follow a posting through [Ledger](../examples/ledger/README.md). Vero is
-unreleased. The specification defines what programs mean; the
+[Install Vero](../README.md#install-and-run) and start with
+[Learn Vero](guide/README.md). For working code, browse the
+[single-file examples](../examples/README.md) or follow a posting through
+[Ledger](../examples/ledger/README.md). Vero is unreleased.
+The specification defines what programs mean; the
 [roadmap](roadmap.md#implementation-and-qualification) records which features
 and targets have been tested.
 
@@ -17,7 +19,7 @@ and targets have been tested.
 | What work remains? | [Current priorities](roadmap.md#current-priorities) |
 | How do I check, run, test or inspect a package? | [CLI commands](spec/09-representation-and-tooling.md#project-and-target-selection) |
 | How do I get syntax highlighting and editor support? | [Editor setup](../editors/README.md) |
-| Which claims have cross-language evidence? | [Comparison guide](../comparisons/README.md) and [contract analysis](../comparisons/contracts.md) |
+| How do other languages handle the same workloads? | [Cross-language design comparisons](comparisons.md) |
 
 ## Complete programs
 

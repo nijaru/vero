@@ -1,6 +1,0 @@
-name = "comparison"
-version = "0.0.0"
-target = "erlang"
-
-[dependencies]
-gleam_stdlib = "1.0.3"

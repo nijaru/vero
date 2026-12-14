@@ -13,7 +13,7 @@ defines semantics, not the current compiler's acceptance or a roadmap entry.
    that could invalidate the design: extract a module, retain a result,
    replace storage, introduce a callback or recover from refusal. Write the
    caller before choosing a mechanism. Show which edit must still fail and why.
-2. Compare idiomatic solutions using the [reference map](../../../comparisons/README.md#select-reference-models).
+2. Compare idiomatic solutions using the [reference map](../../../docs/comparisons.md#select-reference-models).
    For a broad review, start from the strengths of each model rather than
    translating Vero syntax. Check consequential claims against pinned primary
    sources or executable controls. Separate unsupported syntax, static
@@ -27,9 +27,12 @@ defines semantics, not the current compiler's acceptance or a roadmap entry.
    order, retained backing and writes, the actual owner after refusal, retry
    state and exactly-once cleanup. Check indirect calls when relevant. Require
    an interface-level reason for each right granted to another module.
-5. Update the owning contract, examples and expected outcomes together. State
-   the trade-off and remaining qualification gap. For unresolved alternatives
-   record the discriminating case, not a second specification.
+5. Update the owning contract, examples and expected outcomes together.
+   Run `python3 tests/check_docs.py` for links and `python3 tests/check_doctests.py`
+   for [executable examples](../../../tests/README.md#executable-documentation).
+   Mark intentional rejections with `vero,reject`. State the trade-off and
+   remaining qualification gap. For unresolved alternatives record the
+   discriminating case, not a second specification.
 
 For independent review, give reviewers the same pinned program and contracts,
 including uncommitted changes. Verify findings against the actual survivor

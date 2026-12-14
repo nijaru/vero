@@ -1,5 +1,0 @@
-import v.builtins.print.*;
-exported func main() int {
-  print(&"x");
-  return 0;
-}

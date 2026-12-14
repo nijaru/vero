@@ -23,11 +23,15 @@ description: Use when implementing or qualifying accepted Vero behavior in the c
    and [affected suites](../../../tests/README.md). Use a separate module when
    the caller relies on an interface. Run intended rejections through the
    checker only; verify the rule and causal span. Never execute unsafe probes.
-   Test defined traps separately from invalid source.
+   Test defined traps separately from invalid source. Start with
+   `python3 scripts/verify.py --quick`. For changes to lowering or formatting,
+   run `--suite differential_prop` to compare native profiles before and after
+   formatting. For ownership, runtime or FFI changes, run `--sanitizers` and
+   `--linux --sanitizers` to include Linux leak detection.
 5. For performance work, verify the output and timed region before comparing
    optimized builds. Record workload, target, variability and safety settings.
    Inspect optimized code or measure phases before attributing a gap to lowering.
    Measure check/build latency when the change affects the edit loop.
-6. Reconcile affected [roadmap](../../../docs/roadmap.md) and [comparison](../../../comparisons/README.md#compare-by-workload)
+6. Reconcile affected [roadmap](../../../docs/roadmap.md) and [comparison](../../../docs/comparisons.md#compare-by-workload)
    claims with the routes actually run. Distinguish compiler support from
    hardware qualification. Report unrun targets explicitly.

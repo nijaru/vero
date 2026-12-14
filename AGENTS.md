@@ -1,7 +1,6 @@
 # Working in Vero
 
-Work on `main` and preserve concurrent changes. Vero is experimental and
-unreleased. Keep private plans and session records out of this repository.
+Vero is experimental and unreleased. Work on `main` and preserve concurrent changes.
 
 - Judge changes in a complete application and a realistic edit across modules.
   Readers and coding agents should be able to predict ownership, failure and
@@ -13,7 +12,10 @@ unreleased. Keep private plans and session records out of this repository.
 - For accepted behavior, use [compiler-implementation](.agents/skills/compiler-implementation/SKILL.md).
   Lower [one authoritative checked program](docs/spec/09-representation-and-tooling.md#one-authoritative-checked-program).
   Never rescan source for semantics or recheck specialized bodies.
-- Follow the [test guide](tests/README.md). Run `python3 scripts/verify.py`
-  on macOS arm64 and `python3 scripts/verify.py --linux --arch amd64` for
-  Linux x86-64. Run `python3 tests/check_docs.py` after documentation changes.
-  Distinguish specified behavior, tested support and unverified targets.
+- Follow the [test guide](tests/README.md). Start with `python3 scripts/verify.py --quick`
+  (no LLVM). Run the full script without flags on macOS arm64 and with
+  `--linux --arch amd64` for Linux x86-64. Use `--sanitizers` for ownership,
+  runtime or FFI changes and `--suite differential_prop` for lowering or formatting.
+- After documentation changes run `python3 tests/check_docs.py` for links and
+  `python3 tests/check_doctests.py` for complete Vero examples. Distinguish
+  specified behavior, tested support and unverified targets.

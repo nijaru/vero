@@ -99,7 +99,7 @@ def maintained_paths(root):
     return sorted(
         {
             path
-            for base in ("docs", "comparisons", ".agents")
+            for base in ("docs", ".agents")
             for path in (root / base).rglob("*.md")
         }
         | {root / name for name in guides}

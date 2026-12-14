@@ -1,0 +1,153 @@
+# Cross-language design comparisons
+
+Two parsers can print the same records yet disagree about when the caller
+may reuse the input. Two writers can report the same error yet require
+opposite retry decisions. These differences shaped Vero's public contracts.
+The [specification](spec/README.md) defines the rules; the
+[standard library](stdlib.md) defines individual operations and their costs.
+
+## Select reference models
+
+| Design question | Useful comparison |
+| --- | --- |
+| Who may change a value while part of it is on loan? | [Rust borrowing](https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html), [Hylo subscripts](https://hylo-lang.org/docs/user/language-tour/subscripts/), [Mojo origins](https://mojolang.org/docs/manual/values/lifetimes/) and [Swift spans](https://www.swift.org/blog/swift-6.2-released/). |
+| Where does a generic operation get checked? | [Rust trait bounds](https://doc.rust-lang.org/reference/trait-bounds.html) and [Zig compile-time specialization](https://ziglang.org/documentation/0.16.0/). |
+| What does a failure leave behind? | [Swift typed throws](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0413-typed-throws.md), [Go defer](https://go.dev/ref/spec#Defer_statements), C++ resource owners and Zig error unions. |
+| When has another agent finished with storage? | [Go channels](https://go.dev/ref/spec#Channel_types) and the [CUDA programming guide](https://docs.nvidia.com/cuda/cuda-programming-guide/index.html). |
+
+## Compare by workload
+
+### Retain a row or refill a buffer
+
+A parser over stable input can lend a row. A streaming parser may overwrite
+that row on its next read. The difference becomes visible when extracting a
+search loop into a helper: a match should stop the loop, but a miss should
+release the loan and read again.
+
+In a Rust lending-source experiment, the inline loop compiled on stable
+Rust. A generic filter that returned the accepted loan ran into a possible
+second mutable borrow on the retry path. An experimental Polonius build
+accepted that filter and still rejected a second read with a live frame.
+That result concerns the tested interface, not all Rust iterators.
+
+Vero separates the two storage promises. The [fixed-page parser](specimens/fixed-page/README.md)
+can return a view backed by caller storage. For a refillable source,
+`find` calls the consumer during the visit. `find_map` can return an
+independent projection. Saving a short `Str` can keep an entire document
+borrowed; copying just the selected text can free the caller to replace it.
+Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
+
+### Update one part without rebuilding the owner
+
+Rust's [functional update](https://doc.rust-lang.org/reference/expressions/struct-expr.html#functional-update-syntax)
+can move omitted fields and leave an overridden field in the old value.
+Constructing the new record also requires access to the omitted fields.
+The [route update](../tests/fixtures/json_codec/rehost.vro) changes a public
+host while keeping a privately validated port. Assignment destroys the
+replaced host at the update and preserves fields the caller cannot name.
+To keep the original route as well, the caller must decide which values
+to copy, share or construct anew.
+
+Hylo's yielding subscripts illustrate lending a place for a block. Mojo
+origins carry borrowing information through calls. Vero distinguishes three
+questions: `from` names possible backing for a return, `<=` names sources
+for a write through a parameter, and named regions restrict receiver access.
+The [log aggregator](specimens/log-aggregator/README.md) tests the difference
+between failing before and after a write to a yielded map entry. A completed
+write survives either a later failure or an early return.
+
+### Recover the actual item on refusal
+
+A bounded queue can reject a record with the right bytes but lose the
+caller's file handle or other unique resource. Linear and affine models make
+the transfer visible. In a garbage-collected implementation, returning the
+same handle demonstrates identity but doesn't prove exclusive ownership.
+
+Vero's `try_push` and `Arena.try_alloc` return the unaccepted owner on
+allocation refusal. A pool checks identity separately: reusing a slot must
+never revive a stale ID. See the [request arena](specimens/request-arena/README.md).
+A `send` refusal also returns the item. A `spawn` refusal destroys the
+prepared task environment instead. A caller that needs to retry with a
+specific owner must choose an operation that returns it.
+
+### Distinguish cleanup from completion
+
+Go evaluates a deferred call's arguments at registration. Vero's `defer`
+uses the binding at exit. As with C++ destructors, changing the scope of
+an owner can change the observable order of cleanup. Vero protects the
+outgoing value, then runs defers and destruction in reverse registration
+order. The [recursive scanner](../tests/fixtures/scan_cleanup/main.vro)
+shows why replacing a final call with a jump can change the trace. Use a
+loop when bounded stack use is part of the contract.
+
+For resumable writes, a byte count must cover only the current offer.
+A continuing, lossless buffered writer needs this invariant:
+
+```text
+bytes accepted downstream ++ bytes still pending = accepted prefix of the message
+```
+
+Draining old bytes doesn't accept them a second time. If a writer accepts
+three bytes of `abcdef` and reports an error, the next offer starts at `d`.
+Count bytes even for text: a partial write can split a UTF-8 scalar. A full
+count with an error leaves no bytes to replay. Go's `bufio.Writer` can
+retain a sticky error; retrying `Flush` need not make progress.
+
+Use [exact write progress](stdlib.md#exact-write-progress) when resumption
+matters. Vero's ordinary [buffered writer](stdlib.md#writer) can discard an
+unaccepted suffix on failed drain. Flushing, closing and requesting file
+durability are distinct operations. As with Rust's append mode, opening a
+file for append doesn't make a multi-write journal record atomic. See the
+[journal tests](../tests/append_journal.rs).
+
+### Read a file or walk a directory
+
+Like Mojo, Vero distinguishes text `read` from `read_bytes`. Rust's
+`fs::read` and Go's `os.ReadFile` return bytes. Vero validates UTF-8 on
+the text path and preserves line endings. The distinction matters for
+filenames too: not every OS name is valid UTF-8.
+
+Rust's `ReadDir` yields owned entries. Go's `File.ReadDir(n)` can return
+batches. Vero's `entries` lends a name for one visit; `entries_bytes`
+preserves raw names. Both let a caller stop without allocating a listing.
+The [directory cursor tests](../tests/dir_entries.rs) check resumption.
+
+### Move a helper across a module boundary
+
+Go packages collect ordinary files from a directory. In Rust, the module
+tree can leave an undeclared file outside the build. Vero uses a directory
+as a module, with separate rules for tests and target-qualified files.
+Splitting a file preserves declaration identity when its imports follow it.
+
+Zig can discover missing operations while specializing for a concrete
+argument. Like Rust, Vero checks a generic body against its declared bounds.
+`some Trait` lets the caller choose a type, `opaque Trait` lets the producer
+choose one, and `dyn Trait` lets a caller dispatch at runtime. None cancels
+a view's backing requirement. The [KV server](specimens/kv-server/README.md)
+combines package boundaries, erased storage and scoped tasks.
+
+### Reuse memory after concurrent work
+
+Go channels make backpressure visible, but starting a goroutine doesn't
+establish a lexical join. Vero checks captured loans before admission and
+drains admitted tasks before their outer storage can be reused. Disjoint
+regions can still make progress while a task is active.
+
+CUDA separates submission, ordering and synchronization. Owning a C++ event
+or dropping a ticket does not by itself prove that a device has stopped
+accessing a buffer. Vero checks lane disjointness and barrier convergence
+separately from completion. Compare the [physics table](specimens/physics-table/README.md)
+with [GPU transpose](specimens/gpu-transpose/README.md). Matching a scalar
+answer on one target does not establish safe storage reuse or identical
+rounding under a different reduction order.
+
+## Evidence limits
+
+The original comparison ran 15 ports through 37 fixed and eight generated
+CLI cases each on macOS arm64. They agreed on the recorded observations
+for record lookup, input recovery, framed processing, policy refusal and
+write progress. Those runs did not establish equivalent aliasing guarantees,
+native allocation failure behavior, resource release on every exit or
+relative performance. For current Vero evidence, use the
+[qualification matrix](roadmap.md#implementation-and-qualification) and
+[cross-module tests](roadmap.md#language-design-review).

@@ -1,0 +1,121 @@
+# 3. Errors and cleanup
+
+Suppose a batch must contain only nonnegative readings. Reject the first
+bad field, tell the caller why, and log how far the parser got.
+
+```vero
+enum BatchError {
+    @from Invalid(ParseIntError),
+    @from Overflow(NumericError),
+    Negative,
+}
+
+struct Batch {
+    id: int,
+}
+
+impl Drop for Batch {
+    fn drop(mut self) {
+        print("released", self.id)
+    }
+}
+
+fn total(line: Str) -> int ! BatchError {
+    var count = 0
+    defer print("accepted", count)
+    let batch = Batch { id: 7 }
+    defer print("closing", batch.id)
+    var sum = 0
+    for field in line.split(",") {
+        let n = int.parse(field)?
+        if n < 0 {
+            fail .Negative
+        }
+        sum = sum.try_add(n)?
+        count += 1
+    }
+    sum
+}
+
+fn main() {
+    match total("10,12,broken,20") {
+        Ok(sum) => print("total", sum),
+        Err(.Invalid(_)) => print("invalid number"),
+        Err(.Overflow(_)) => print("total too large"),
+        Err(.Negative) => print("negative reading"),
+    }
+}
+```
+
+```text
+closing 7
+released 7
+accepted 2
+invalid number
+```
+
+`?` propagates the same error type by default. Here it wraps a
+`ParseIntError` in `.Invalid` because that variant declares `@from`.
+`fail` constructs a failure explicitly. Try `-1` in place of `broken`:
+the cleanup trace stays the same, but the last line changes.
+
+## Read the trace backward from the exit
+
+Vero protects the outgoing error first. Then it runs defers and destroys
+initialized locals in reverse registration order. The last `defer` can
+still read `batch.id`. Next `Drop` runs, then the first `defer` reads the
+**final** count. This late use means moving `batch` away before exit would
+leave `defer` without a value to read.
+
+The same ordering applies on success and early `return`. A trap terminates
+without unwinding. That's why the example uses `try_add` rather than
+`sum += n`: overflow takes the typed `.Overflow` path and runs cleanup.
+
+`Drop` cannot fail or suspend. Call operations such as `flush` explicitly
+while you can still handle errors. A `Result` cannot be silently discarded.
+Use `@must_use` on a function or type to require the same attention for
+other values.
+
+## Get an owner back on refusal
+
+A failed call doesn't undo a `take`. If the caller needs the item back,
+put it in the error. This queue enforces a batch limit independently of
+its allocated capacity.
+
+```vero
+@must_use
+struct Receipt {
+    position: int,
+}
+
+fn enqueue(mut queue: List[Text], take item: Text, limit: int) -> Receipt ! Text {
+    if queue.len() >= limit {
+        fail item
+    }
+    queue.push(take item)
+    Receipt { position: queue.len() }
+}
+
+fn main() {
+    var queue = List.of(Text.from("west"))
+    let pending = Text.from("east")
+    let receipt = enqueue(mut queue, take pending, 1) catch returned => {
+        print("retry", returned)
+        let _ = queue.pop()
+        enqueue(mut queue, take returned, 1) catch _ => return
+    }
+    print(receipt.position, queue[0])
+}
+```
+
+```text
+retry east
+1 east
+```
+
+The first call returns the original `Text`. The handler makes room and
+transfers it again. `let _ =` deliberately discards the popped item.
+The policy check only handles a full batch. For allocation refusal too,
+use `List.try_push`, whose error carries both the cause and the item.
+
+[Error and cleanup rules](../spec/04-control-and-errors.md) · Next: [Generic traversal](04-generics-traits-and-iteration.md).
