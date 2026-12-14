@@ -123,7 +123,8 @@ fn consume(x: int) {
 }"#,
 ];
 
-fn program(mut seed: u32, storage: &str, consumer: &str) -> String {
+fn case(mut seed: u32, storage: &str, index: usize) -> (String, String) {
+    let consumer = CONSUMERS[index];
     let mut next = || {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
         seed >> 16
@@ -143,8 +144,23 @@ fn program(mut seed: u32, storage: &str, consumer: &str) -> String {
             };
         }
     }
-    let expected = values.iter().sum::<u32>() + n;
-    format!(
+    let x = i64::from(values.iter().sum::<u32>() + n);
+    // Check the whole trace independently, including cleanup on early exit.
+    let expected = match index {
+        0 => format!("{}\n", 2 * x + 4),
+        1 => format!("leave {x}\n{}\nleave -{x}\n{}\n", 2 * x + 1, -x - 1),
+        2 => format!("{x} 1\n{} 2\n{} 4\n{} 7\n", 2 * x, 4 * x, 7 * x),
+        3 => format!("0\n{}\n", 4 * x + 3),
+        4 => format!("{} 3\n", x + 10),
+        5 => format!(
+            "{x}\ndrop {x}\n{0}\ndrop {0}\ndrop {1}\ndrop {2}\nleaving\n",
+            x + 1,
+            x + 2,
+            x + 3
+        ),
+        _ => unreachable!(),
+    };
+    let source = format!(
         r#"import std.mem.Arena
 struct Row {{ x: int, offset: int }}
 fn value(i:int)->int {{ ({expr}) + 1 }}
@@ -154,9 +170,10 @@ fn collect(n:int)->int {{
     total
 }}
 {consumer}
-fn main(){{ let x=collect({n}); assert(x == {expected}); consume(x) }}
+pub fn run(){{ let x=collect({n}); assert(x == {x}); consume(x) }}
 "#
-    )
+    );
+    (source, expected)
 }
 
 fn vero(root: &Path, args: &[&str], expected: i32) -> Output {
@@ -174,40 +191,66 @@ fn vero(root: &Path, args: &[&str], expected: i32) -> Output {
     output
 }
 
-fn build_and_run(root: &Path, level: &str) -> Output {
-    vero(root, &["build", "main.vro", "--opt", level, "-o", "app"], 0);
-    let result = Command::new(root.join("app"))
-        .current_dir(root)
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success() && !result.stdout.is_empty(),
-        "{result:?}"
-    );
-    result
-}
-
 #[test]
 fn optimization_and_formatting_preserve_behavior() {
-    for (a, storage) in STORAGE.iter().enumerate() {
-        for (b, consumer) in CONSUMERS.iter().enumerate() {
-            let seed = 0x5645_524f + (a * CONSUMERS.len() + b) as u32;
-            let source = program(seed, storage, consumer);
-            eprintln!("seed={seed:#x} storage={a} consumer={b}\n{source}");
-            let dir = TempDir::new(&std::env::temp_dir()).unwrap();
-            let root = dir.path();
-            let path = root.join("main.vro");
-            fs::write(&path, &source).unwrap();
-            vero(root, &["check", "main.vro"], 0);
-            let baseline = build_and_run(root, "0");
-            // Output equality includes the status and both raw byte streams.
-            assert_eq!(baseline, build_and_run(root, "2"));
-            vero(root, &["fmt", "main.vro"], 0);
-            let formatted = fs::read(&path).unwrap();
-            assert_ne!(formatted, source.as_bytes());
-            vero(root, &["fmt", "main.vro"], 0);
-            assert_eq!(formatted, fs::read(&path).unwrap());
-            assert_eq!(baseline, build_and_run(root, "2"));
+    // Share compiler and linker startup, not runtime state. Each case has
+    // private declarations in its own module and runs in a new process.
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'matrix'\nroot = 'src'\nentry = 'src'\n",
+    )
+    .unwrap();
+    let src = root.join("src");
+    let mut main = String::from("import std.env.args\n");
+    let mut dispatch = String::from(
+        "fn main() {\n    let argv = args()\n    let Ok(Some(name)) = argv.get(0) else { assert(false); return }\n",
+    );
+    let mut cases = Vec::new();
+    for storage in STORAGE {
+        for index in 0..CONSUMERS.len() {
+            let seed = 0x5645_524f + cases.len() as u32;
+            let name = format!("case_{seed:x}");
+            let (source, expected) = case(seed, storage, index);
+            let module = src.join(&name);
+            fs::create_dir_all(&module).unwrap();
+            fs::write(module.join("lib.vro"), &source).unwrap();
+            main.push_str(&format!("import .{name}\n"));
+            dispatch.push_str(&format!(
+                "    if name == \"{name}\" {{ {name}.run(); return }}\n"
+            ));
+            cases.push((name, source, expected));
+        }
+    }
+    fs::write(
+        src.join("main.vro"),
+        format!("{main}{dispatch}    assert(false)\n}}\n"),
+    )
+    .unwrap();
+    vero(root, &["check", "--all"], 0);
+    for (level, format) in [("0", false), ("2", false), ("2", true)] {
+        if format {
+            vero(root, &["fmt"], 0);
+            for (name, source, _) in &cases {
+                let path = src.join(name).join("lib.vro");
+                assert_ne!(&fs::read_to_string(path).unwrap(), source, "{name}");
+            }
+            vero(root, &["fmt", "--check"], 0);
+        }
+        vero(root, &["build", "--opt", level, "-o", "app"], 0);
+        for (name, source, expected) in &cases {
+            let result = Command::new(root.join("app"))
+                .current_dir(root)
+                .arg(name)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success()
+                    && result.stdout == expected.as_bytes()
+                    && result.stderr.is_empty(),
+                "{name} opt={level} formatted={format}\n{source}\nexpected {expected:?}, got {result:?}"
+            );
         }
     }
 }

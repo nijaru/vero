@@ -56,11 +56,12 @@ when the Rust `wasm32-wasip2` target is installed. CI uses
 
 ## Native correctness checks
 
-[The differential suite](differential_prop.rs) generates 36 seeded programs.
-It compares stdout, stderr and exit status at `--opt 0` and `--opt 2`, formats
-_twice_ to check idempotence, then builds and runs the formatted source. It
-also checks diagnostic classes, codes and spans for malformed input. Failures
-include the seed and source.
+[The differential suite](differential_prop.rs) generates one package with
+36 seeded modules. Each case runs in a fresh process at `--opt 0`, `--opt 2`
+and again at `--opt 2` after formatting. A Rust oracle checks the computed
+sum and complete output trace, including cleanup order. Each run must exit
+successfully with empty stderr. The suite also checks formatter idempotence
+and diagnostic classes, codes and spans for malformed input.
 
 `--sanitizers` runs the ownership, collection, concurrency, network, FFI and
 standard library suites listed in [verify.py](../scripts/verify.py). It sets
