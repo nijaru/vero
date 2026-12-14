@@ -92,7 +92,12 @@ fn main() {
     let start = Instant.now()
     xs.sort_by(|a, b| Order.cmp(a, b))
     print(Instant.now().duration_since(start).as_ns())
-    print(xs[0] * 31 + xs[xs.len() - 1])
+    var digest: i64 = 0
+    for i in 0..xs.len() {
+        if i > 0 { assert(xs[i - 1] <= xs[i]) }
+        digest = (digest * 31 + xs[i]) % 2147483647
+    }
+    print(digest)
 }
 """,
 }
@@ -153,7 +158,7 @@ fn json() {
     let start = Instant::now();
     let mut ok = 0u64;
     for _ in 0..200000 {
-        if serde_json::from_str::<serde_json::Value>(doc).is_ok() { ok += 1; }
+        if serde_json::from_str::<serde::de::IgnoredAny>(doc).is_ok() { ok += 1; }
     }
     println!("{}", start.elapsed().as_nanos());
     println!("{ok}");
@@ -167,9 +172,10 @@ fn sort() {
         xs.push(x);
     }
     let start = Instant::now();
-    xs.sort_unstable();
+    xs.sort();
     println!("{}", start.elapsed().as_nanos());
-    println!("{}", xs[0] * 31 + xs[xs.len() - 1]);
+    assert!(xs.is_sorted());
+    println!("{}", xs.iter().fold(0i64, |d, x| (d * 31 + x) % 2147483647));
 }
 
 fn main() {
@@ -188,6 +194,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -212,7 +219,7 @@ func haystack() []byte {
 func main() {
 	needle := []byte{222, 173, 190, 239, 1, 2, 3, 4}
 	switch os.Args[1] {
-	case "search", "search_lib":
+	case "search_lib":
 		hay := haystack()
 		start := time.Now()
 		var count uint64
@@ -246,9 +253,12 @@ func main() {
 			xs = append(xs, x)
 		}
 		start := time.Now()
-		slices.Sort(xs)
+		slices.SortStableFunc(xs, cmp.Compare[int64])
 		fmt.Println(time.Since(start).Nanoseconds())
-		fmt.Println(xs[0]*31 + xs[len(xs)-1])
+		if !slices.IsSorted(xs) { panic("not sorted") }
+		var digest int64
+		for _, x := range xs { digest = (digest*31 + x) % 2147483647 }
+		fmt.Println(digest)
 	}
 }
 """
@@ -318,7 +328,7 @@ def main():
         (proj / "src").mkdir(parents=True)
         (proj / "Cargo.toml").write_text(
             '[package]\nname = "kernel"\nversion = "0.1.0"\nedition = "2021"\n\n'
-            '[dependencies]\nmemchr = "2"\nserde_json = "1"\n\n'
+            '[dependencies]\nmemchr = "2"\nserde = "1"\nserde_json = "1"\n\n'
             "[profile.release]\nopt-level = 3\n",
             encoding="utf-8",
         )
@@ -329,26 +339,26 @@ def main():
             "rust", {k: [rust_binary, k] for k in KERNELS}, env, root)
 
         # Go kernels when a binary is available.
-        go_binary = args.go_binary
+        go_binary = args.go_binary.resolve() if args.go_binary else None
         if go_binary is None and _which_go(env):
             godir = root / "go-kernel"
             godir.mkdir()
             (godir / "main.go").write_text(GO_PROGRAM, encoding="utf-8")
-            run(["go", "build", "-o", "kernel", "."], cwd=godir, env=env)
+            run(["go", "build", "-o", "kernel", "main.go"], cwd=godir, env=env)
             go_binary = godir / "kernel"
         if go_binary is not None:
             languages["go"] = bench_language(
-                "go", {k: [go_binary, k] for k in ("search", "json", "sort")}, env, root)
+                "go", {k: [go_binary, k] for k in ("search_lib", "json", "sort")}, env, root)
 
-    # Cross-language checksum agreement per kernel (search_lib is its own row).
-    for kernel in KERNELS:
-        checksums = {lang: res[kernel]["checksum"]
-                     for lang, res in languages.items() if kernel in res}
-        if kernel == "search" and len(set(checksums.values())) > 1:
-            # Go's `search` row uses bytes.Index (library speed); its count
-            # must still agree with the naive counts.
-            raise RuntimeError(f"{kernel} checksum mismatch: {checksums}")
-        if kernel in ("json", "sort") and len(set(checksums.values())) > 1:
+    # Library and manual searches must find the same occurrences.
+    for kernel in ("search", "json", "sort"):
+        checksums = {
+            f"{lang}/{name}": result["checksum"]
+            for lang, results in languages.items()
+            for name, result in results.items()
+            if name.removesuffix("_lib") == kernel
+        }
+        if len(set(checksums.values())) != 1:
             raise RuntimeError(f"{kernel} checksum mismatch: {checksums}")
 
     report = {
@@ -369,8 +379,8 @@ def main():
             res = languages.get(lang, {}).get(kernel)
             return f"{res['median_ms']:12.2f}" if res else "           -"
         print(f"{kernel:<12} {cell('vero'):>12} {cell('rust'):>12} {cell('go'):>12}")
-    print("\nsearch = naive scan (vero/rust) and bytes.Index loop (go); "
-          "search_lib = memchr (rust). json = validate/parse loop; sort = 1M i64.")
+    print("\nsearch = naive scan; search_lib = memchr (rust), bytes.Index (go). "
+          "json = non-DOM scan; sort = stable, 1M i64.")
 
 
 def _which_go(env):
