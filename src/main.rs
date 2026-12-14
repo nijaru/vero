@@ -350,11 +350,7 @@ impl Commands {
                     &libraries,
                     &output,
                     &compiler,
-                    |artifact| {
-                        if let Some(native) = &native {
-                            native.store(executable, artifact);
-                        }
-                    },
+                    native.as_ref(),
                 )
                 .map(|()| 0)
             }
@@ -364,11 +360,7 @@ impl Commands {
                 &libraries,
                 &run.arguments,
                 &compiler,
-                |artifact| {
-                    if let Some(native) = &native {
-                        native.store(true, artifact);
-                    }
-                },
+                native.as_ref(),
             ),
             Self::Test(_) => backend::test(
                 &checked,

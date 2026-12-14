@@ -265,8 +265,11 @@ can shift locations. Neither cache supplies checked bodies for lowering.
 Native builds resolve imports before looking up an artifact. The key
 includes every source file in each loaded module, including private
 bodies and imports inside functions. Editing an unimported module alone
-does not require a rebuild. A cache miss still checks the selected program
-and compiles it as a whole.
+does not require a rebuild. After a change to a loaded file, the compiler
+checks and lowers the selected program again. If the generated MLIR, C
+adapters, runtime and link inputs still match a cached build under the
+same toolchain and options, it can reuse that binary. Otherwise it compiles
+the program as a whole.
 
 `--no-cache` or `VERO_NO_CACHE=1` bypasses compiler and native caches.
 Native cache keys include manifest link lists, **not the contents of

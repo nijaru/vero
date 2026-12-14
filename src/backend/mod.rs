@@ -904,6 +904,7 @@ fn native(
     entry: mlir::Entry<'_>,
     directory: &Path,
     compiler: &Rustc,
+    cache: Option<&crate::cache::Native<'_>>,
 ) -> DiagnosticResult<PathBuf> {
     let library = matches!(entry, mlir::Entry::Library);
     let mono = crate::lower::specialize_for_artifact(program, library)?;
@@ -924,16 +925,30 @@ fn native(
         runtime.triple(),
         runtime.data_layout(),
     )?;
-    compile_with_ffi(
-        &runtime,
-        &text,
-        &foreign_adapters,
+    let compile = || {
+        compile_with_ffi(
+            &runtime,
+            &text,
+            &foreign_adapters,
+            libraries,
+            directory,
+            library,
+            compiler.program_opt,
+        )
+        .map_err(native_error)
+    };
+    let Some(cache) = cache else { return compile() };
+    // Compare the actual optimizer and linker inputs, not the checked API.
+    // MLIR includes the target layout and any observable source locations.
+    let inputs = (
+        gpu,
+        &runtime.native_libraries,
         libraries,
-        directory,
-        library,
-        compiler.program_opt,
-    )
-    .map_err(native_error)
+        crate::util::sha256_hex(text.as_bytes()),
+        crate::util::sha256_hex(foreign_adapters.as_bytes()),
+    );
+    let staged = directory.join(if library { "library.a" } else { "program" });
+    cache.reuse_or_compile(!library, &inputs, staged, compile)
 }
 
 pub fn emit_mlir(program: &CheckedProgram, sources: &SourceMap) -> DiagnosticResult<String> {
@@ -951,7 +966,7 @@ pub fn build(
     libraries: &[String],
     output: &Path,
 ) -> DiagnosticResult<()> {
-    build_with_artifact(program, sources, libraries, output, &Rustc::probe(), |_| {})
+    build_with_artifact(program, sources, libraries, output, &Rustc::probe(), None)
 }
 
 pub fn build_with_artifact(
@@ -960,7 +975,7 @@ pub fn build_with_artifact(
     libraries: &[String],
     output: &Path,
     compiler: &Rustc,
-    on_artifact: impl FnOnce(&Path),
+    cache: Option<&crate::cache::Native<'_>>,
 ) -> DiagnosticResult<()> {
     let parent = output
         .parent()
@@ -979,8 +994,8 @@ pub fn build_with_artifact(
         entry,
         directory.path(),
         compiler,
+        cache,
     )?;
-    on_artifact(&staged);
     fs::rename(staged, output).map_err(|error| {
         native_error(format!(
             "cannot install native output {}: {error}",
@@ -1001,7 +1016,7 @@ pub fn run(
         libraries,
         arguments,
         &Rustc::probe(),
-        |_| {},
+        None,
     )
 }
 
@@ -1011,7 +1026,7 @@ pub fn run_with_artifact(
     libraries: &[String],
     arguments: &[OsString],
     compiler: &Rustc,
-    on_artifact: impl FnOnce(&Path),
+    cache: Option<&crate::cache::Native<'_>>,
 ) -> DiagnosticResult<u8> {
     let entry = program.entry.ok_or_else(|| {
         Diagnostic::invalid("V0602", "run requires an executable entry module with main").hint(
@@ -1026,8 +1041,8 @@ pub fn run_with_artifact(
         mlir::Entry::Executable(entry),
         directory.path(),
         compiler,
+        cache,
     )?;
-    on_artifact(&executable);
     run_artifact(&executable, arguments)
 }
 
@@ -1130,18 +1145,15 @@ pub fn test(
     {
         staged
     } else {
-        let harness = native(
+        native(
             program,
             sources,
             libraries,
             mlir::Entry::Tests(&tests),
             directory.path(),
             compiler,
-        )?;
-        if let Some(native) = artifact {
-            native.store(true, &harness);
-        }
-        harness
+            artifact.as_ref(),
+        )?
     };
     let started = Instant::now();
     let (mut passed, mut failed, mut trapped) = (0, 0, 0);

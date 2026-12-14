@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 // Bump when checked facts, cache keys, or native output semantics change.
-const COMPILER_SCHEMA_VERSION: u32 = 3;
+const COMPILER_SCHEMA_VERSION: u32 = 4;
 const NATIVE_ARTIFACT_LIMIT: usize = 8;
 static DISABLED: AtomicBool = AtomicBool::new(false);
 
@@ -81,6 +81,7 @@ struct PublicSummary {
 #[derive(Serialize, Deserialize)]
 struct Build {
     key: String,
+    source: String,
     output_hash: String,
 }
 
@@ -478,7 +479,8 @@ impl<'a> Cache<'a> {
             .filter(|(_, module)| module.package != standard_library().id)
             .map(|(path, module)| (path, &module.package, self.module_files(module, sources)))
             .collect();
-        // Retain manifests and link lists even for transitive dependencies.
+        // The fast path precedes checking: package links and loaded module
+        // membership together determine the ordered libraries in the final link.
         let packages: Vec<_> = self
             .graph
             .packages
@@ -494,16 +496,16 @@ impl<'a> Cache<'a> {
                 )
             })
             .collect();
+        let context = self.key(&(
+            "native",
+            self.selection_key(),
+            packages,
+            crate::backend::native_cache_inputs(compiler)?,
+        ));
         Some(Native {
             directory: &self.artifacts,
-            key: self.key(&(
-                "native",
-                self.selection_key(),
-                packages,
-                modules,
-                &hir.import_routes,
-                crate::backend::native_cache_inputs(compiler)?,
-            )),
+            context,
+            sources: digest(&(modules, &hir.import_routes)),
         })
     }
 
@@ -557,7 +559,8 @@ fn install(path: &Path, bytes: &[u8], permissions: Option<fs::Permissions>) -> i
 /// linkable package units. This artifact includes all compiled dependencies.
 pub struct Native<'a> {
     directory: &'a Path,
-    key: String,
+    context: String,
+    sources: String,
 }
 
 impl Native<'_> {
@@ -568,17 +571,45 @@ impl Native<'_> {
             .iter()
             .map(|&i| (i, &program.tests[i].id_json))
             .collect();
-        self.key = digest(&("test-harness", &self.key, cases));
+        self.context = digest(&("test-harness", &self.context, cases));
         self
     }
 
-    fn slot(&self, executable: bool) -> (&'static str, String) {
-        let artifact = if executable {
-            "executable"
-        } else {
-            "library.a"
-        };
-        (artifact, digest(&(&self.key, artifact)))
+    fn source_key(&self, executable: bool) -> String {
+        digest(&(&self.context, executable, &self.sources))
+    }
+
+    pub(crate) fn reuse_or_compile<E>(
+        &self,
+        executable: bool,
+        inputs: &impl Serialize,
+        staged: PathBuf,
+        compile: impl FnOnce() -> Result<PathBuf, E>,
+    ) -> Result<PathBuf, E> {
+        let key = digest(&(&self.context, executable, inputs));
+        if self
+            .lookup(executable, &staged, Some(&key))
+            .unwrap_or(false)
+        {
+            return Ok(staged);
+        }
+        let output = compile()?;
+        let _ = self.publish(executable, &output, key);
+        Ok(output)
+    }
+
+    fn entries(&self) -> impl Iterator<Item = fs::DirEntry> {
+        fs::read_dir(self.directory)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| {
+                let name = entry.file_name();
+                let name = name.as_encoded_bytes();
+                name.len() == 64
+                    && name.iter().all(u8::is_ascii_hexdigit)
+                    && entry.file_type().is_ok_and(|kind| kind.is_dir())
+            })
     }
 
     // Serialize publication, recency updates and eviction per manifest. Never
@@ -594,48 +625,68 @@ impl Native<'_> {
     }
 
     pub fn restore(&self, executable: bool, output: &Path) -> bool {
+        self.lookup(executable, output, None).unwrap_or(false)
+    }
+
+    fn lookup(&self, executable: bool, output: &Path, lowered: Option<&str>) -> io::Result<bool> {
         use std::io::Read;
 
-        let restored = (|| -> io::Result<bool> {
-            let (artifact, key) = self.slot(executable);
-            let directory = self.directory.join(&key);
-            if !directory.is_dir() {
+        let _lock = self.lock()?;
+        let source = self.source_key(executable);
+        // One directory per distinct lowered program. Search the bounded set
+        // of records rather than maintaining a separate source-to-output index.
+        let found = if let Some(key) = lowered {
+            let dir = self.directory.join(key);
+            read_record::<Build>(&dir, "build.json")
+                .filter(|b| b.key == key)
+                .map(|b| (dir, b))
+        } else {
+            self.entries().find_map(|entry| {
+                let dir = entry.path();
+                let build: Build = read_record(&dir, "build.json")?;
+                (build.source == source && entry.file_name() == build.key.as_str())
+                    .then_some((dir, build))
+            })
+        };
+        let Some((directory, mut record)) = found else {
+            return Ok(false);
+        };
+        let artifact = if executable {
+            "executable"
+        } else {
+            "library.a"
+        };
+        let mut file = fs::File::open(directory.join(artifact))?;
+        let permissions = file.metadata()?.permissions();
+        #[cfg(unix)]
+        if executable {
+            use std::os::unix::fs::PermissionsExt;
+            if permissions.mode() & 0o777 != 0o755 {
                 return Ok(false);
             }
-            let _lock = self.lock()?;
-            let Some(record): Option<Build> = read_record(&directory, "build.json") else {
-                return Ok(false);
-            };
-            if record.key != key {
-                return Ok(false);
-            }
-            let mut file = fs::File::open(directory.join(artifact))?;
-            let permissions = file.metadata()?.permissions();
-            #[cfg(unix)]
-            if executable {
-                use std::os::unix::fs::PermissionsExt;
-                if permissions.mode() & 0o777 != 0o755 {
-                    return Ok(false);
-                }
-            }
-            let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes)?;
-            if sha256_hex(&bytes) != record.output_hash {
-                return Ok(false);
-            }
-            install(output, &bytes, Some(permissions))?;
-            let _ = fs::File::open(directory).and_then(|dir| dir.set_modified(SystemTime::now()));
-            Ok(true)
-        })();
-        restored.unwrap_or(false)
+        }
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        if sha256_hex(&bytes) != record.output_hash {
+            return Ok(false);
+        }
+        install(output, &bytes, Some(permissions))?;
+        if record.source != source {
+            // Remember just the latest matching edit. Older edits can still
+            // hit after lowering, without duplicating a binary or growing aliases.
+            record.source = source;
+            let _ = write_record(&directory, "build.json", &record);
+        }
+        let _ = fs::File::open(directory).and_then(|dir| dir.set_modified(SystemTime::now()));
+        Ok(true)
     }
 
-    pub fn store(&self, executable: bool, output: &Path) {
-        let _ = self.publish(executable, output);
-    }
-
-    fn publish(&self, executable: bool, output: &Path) -> io::Result<()> {
-        let (artifact, key) = self.slot(executable);
+    fn publish(&self, executable: bool, output: &Path, key: String) -> io::Result<()> {
+        let artifact = if executable {
+            "executable"
+        } else {
+            "library.a"
+        };
         let bytes = fs::read(output)?;
         let permissions = output.metadata()?.permissions();
         #[cfg(unix)]
@@ -655,6 +706,7 @@ impl Native<'_> {
             "build.json",
             &Build {
                 key: key.clone(),
+                source: self.source_key(executable),
                 output_hash: sha256_hex(&bytes),
             },
         )?;
@@ -674,18 +726,9 @@ impl Native<'_> {
     // Called with the cache lock held. Staging directories and other files
     // aren't eviction candidates. Keep the just-published artifact even on a tie.
     fn prune(&self, active: &Path) {
-        let Ok(entries) = fs::read_dir(self.directory) else {
-            return;
-        };
         let mut candidates = Vec::new();
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let name = name.as_encoded_bytes();
-            if name.len() == 64
-                && name.iter().all(u8::is_ascii_hexdigit)
-                && entry.file_type().is_ok_and(|kind| kind.is_dir())
-                && let Ok(modified) = entry.metadata().and_then(|meta| meta.modified())
-            {
+        for entry in self.entries() {
+            if let Ok(modified) = entry.metadata().and_then(|meta| meta.modified()) {
                 let path = entry.path();
                 candidates.push((path == active, modified, path));
             }

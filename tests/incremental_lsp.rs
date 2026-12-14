@@ -286,6 +286,68 @@ fn native_reuse_follows_the_resolved_imports_not_the_package_inventory() {
 }
 
 #[test]
+fn equivalent_lowering_reuses_one_binary_but_checks_every_edit() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let library = "pub fn value() -> i64 { 17 }\nfn unused() -> i64 { 23 }\n";
+    let (lib, app) = pair(
+        temp.path(),
+        library,
+        "import lib.value\nfn main() -> i64 { value() }",
+    );
+    let run = || vero(&app, &["run"]);
+    assert_eq!(run().status.code(), Some(17));
+    let entries = artifacts(&app);
+    let cached = entries[0].join("executable");
+    let check = cache_dir(&app).join("check.json");
+    age(&cached);
+    age(&check);
+
+    fs::write(&lib, library.replace("23", "29")).unwrap();
+    success(vero(&app, &["build", "-o", "out"]));
+    assert_ne!(mtime(&check), OLD, "edited source skipped checking");
+    assert_eq!(artifacts(&app), entries);
+    assert_eq!(mtime(&cached), OLD, "binary was republished");
+    assert_eq!(
+        fs::read(&cached).unwrap(),
+        fs::read(app.join("out")).unwrap()
+    );
+    age(&check);
+    assert_eq!(run().status.code(), Some(17));
+    assert_eq!(mtime(&check), OLD, "repeat build missed the source key");
+
+    fs::write(&lib, library.replace("23", "false")).unwrap();
+    let invalid = run();
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("lib.vro"));
+    assert_eq!(invalid.stderr, vero(&app, &["run", "--no-cache"]).stderr);
+
+    fs::write(&cached, b"incomplete").unwrap();
+    fs::write(&lib, library.replace("23", "31")).unwrap();
+    assert_eq!(run().status.code(), Some(17));
+    assert_eq!(artifacts(&app), entries);
+    assert_ne!(fs::read(&cached).unwrap(), b"incomplete");
+}
+
+#[test]
+fn native_reuse_preserves_trap_locations_after_line_edits() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let body = "pub fn value(n: i64) -> i64 { 10 / n }";
+    let (lib, app) = pair(
+        temp.path(),
+        body,
+        "import lib.value\nfn main() -> i64 { value(0) }",
+    );
+    for line in 1..=2 {
+        fs::write(&lib, format!("{}{body}", "\n".repeat(line - 1))).unwrap();
+        let out = vero(&app, &["run"]);
+        assert!(!out.status.success());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(error.contains("trap: division by zero"), "{error}");
+        assert!(error.contains(&format!("lib.vro:{line}:")), "{error}");
+    }
+}
+
+#[test]
 fn dependency_body_rechecks_only_dependency_and_rebuilds_native_output() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let lib_v1 = "fn hidden() -> i64 { 17 }\npub fn value() -> i64 { hidden() }\n";
@@ -612,6 +674,17 @@ fn native_artifacts_evict_the_least_recently_used_entry() {
         mtime(&entries[0]) > OLD,
         "cache hit did not refresh recency"
     );
+    let archive = entries[0].join("library.a");
+    age(&archive);
+    fs::write(&source, format!("{}# revised documentation\n", program(0))).unwrap();
+    fs::remove_file(root.join("out.a")).unwrap();
+    build();
+    assert_eq!(mtime(&archive), OLD);
+    assert_eq!(
+        fs::read(root.join("out.a")).unwrap(),
+        fs::read(archive).unwrap()
+    );
+
     let rejected = vero(root, &["run", "lib.vro"]);
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("run requires an executable"));
 
