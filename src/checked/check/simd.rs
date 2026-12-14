@@ -27,6 +27,83 @@ impl Checker<'_> {
         };
         self.checked.builtins.simd_lane_trait = register("SimdLane", true, vec![copy, zeroable]);
         self.checked.builtins.simd_width_trait = register("SIMD width 1..=64", false, Vec::new());
+        self.register_mask_operators();
+    }
+
+    // Mask syntax uses the fixed operator traits. Supply actual portable
+    // witnesses so a concrete call has a checked nontrapping implementation.
+    fn register_mask_operators(&mut self) {
+        use CheckedExprKind as C;
+        let width = GenericParam {
+            name: "N".into(),
+            bounds: vec![],
+            implicit: false,
+            const_ty: Some(Type::Int),
+            default: None,
+        };
+        let mask = Type::Mask(Box::new(width.argument(0)));
+        let span = builtin_span();
+        for (_, name, op) in operators::OPERATORS {
+            if !op.mask() {
+                continue;
+            }
+            let id = self.checked.builtins.operator_trait(op).unwrap();
+            let mut ps = self.checked.traits[id.0].methods[0].params.clone();
+            for p in &mut ps {
+                p.ty = mask.clone();
+            }
+            let mut f = io::io_function(name, ps, mask.clone(), None);
+            f.impl_generic_count = 1;
+            f.generics.params.push(width.clone());
+            f.generics.predicates.push((
+                width.argument(0),
+                vec![io::trait_ref(self.checked.builtins.simd_width_trait)],
+            ));
+            let mut node = |kind, acquisition| {
+                let id = ExprId(self.next_expr);
+                self.next_expr += 1;
+                CheckedExpr {
+                    id,
+                    span,
+                    ty: mask.clone(),
+                    origins: OriginSet::new(),
+                    loans: vec![],
+                    acquisition,
+                    kind,
+                }
+            };
+            let mut operand = |p: &CheckedParam| {
+                f.locals.push(CheckedLocal {
+                    name: p.name.clone(),
+                    ty: mask.clone(),
+                    mutable: false,
+                    borrowed: false,
+                    span,
+                });
+                Box::new(node(
+                    C::Place(CheckedPlace {
+                        root: p.local,
+                        projections: vec![],
+                        ty: mask.clone(),
+                        span,
+                    }),
+                    Some(Acquisition::Read),
+                ))
+            };
+            let lhs = operand(&f.params[0]);
+            let kind = match op {
+                Operator::Unary(op) => C::Unary(op, lhs),
+                Operator::Binary(op) => C::Binary(op, lhs, operand(&f.params[1])),
+            };
+            f.body.ty = mask.clone();
+            f.body.tail = Some(Box::new(node(kind, None)));
+            f.body.exit = Some(Exit::Return);
+            let generics = f.generics.clone();
+            let method = self.push_io_function(f);
+            self.io_impl(mask.clone(), io::trait_ref(id), vec![], method);
+            self.checked.impls.last_mut().unwrap().generics = generics;
+            self.checked.portable_functions.insert(method);
+        }
     }
 
     pub(in crate::checked) fn simd_type(

@@ -5,19 +5,14 @@ pub struct Ledger {
     balance: i64,
 }
 
-fn next_balance(balance: i64, delta: i64) -> i64 ! LedgerError {
-    if delta > 0 and balance > i64.max - delta or delta < 0 and balance < i64.min - delta {
-        fail .BalanceOverflow
-    }
-    balance + delta
-}
-
 impl Ledger {
     pub fn new() -> Ledger {
         Ledger { entries: List[Entry].new(), balance: 0 }
     }
     pub fn post(mut self, take entry: Entry) -> ! LedgerError {
-        let balance = next_balance(self.balance, entry.cents())?
+        let Ok(balance) = self.balance.try_add(entry.cents()) else {
+            fail .BalanceOverflow
+        }
         self.entries.push(take entry)
         self.balance = balance
     }

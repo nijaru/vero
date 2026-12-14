@@ -12,7 +12,11 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_env_init(i32, !llvm
   llvm.func @__vero_text_release(!llvm.ptr)
   llvm.func @__vero_text_into_bytes(!llvm.ptr, !llvm.ptr) -> i32
   llvm.func @__vero_text_compact(!llvm.ptr, !llvm.ptr) -> i32
-  llvm.func @__vero_builder_capacity(i64) -> !llvm.ptr
+  llvm.func @__vero_builder_capacity(!llvm.ptr) -> i64
+  llvm.func @__vero_builder_clear(!llvm.ptr)
+  llvm.func @__vero_builder_reserve(!llvm.ptr, i64) -> i32
+  llvm.func @__vero_ascii_case(!llvm.ptr, i64, i32) -> !llvm.ptr
+  llvm.func @__vero_replace(!llvm.ptr, i64, !llvm.ptr, i64, !llvm.ptr, i64) -> !llvm.ptr
   llvm.func @__vero_builder_push(!llvm.ptr, !llvm.ptr, i64) -> i32
   llvm.func @__vero_read_file(!llvm.ptr, i64, i64, !llvm.ptr) -> i32
   llvm.func @__vero_read_text(!llvm.ptr, i64, i64, !llvm.ptr) -> i32
@@ -321,6 +325,13 @@ impl<'p> Function<'_, 'p> {
         })
     }
 
+    fn direction_mode(&mut self, reverse: &'p super::CheckedExpr) -> Option<Value> {
+        let reverse = self.expr(reverse)?;
+        let start = self.int("i32", 2);
+        let end = self.int("i32", 3);
+        Some(self.select(&reverse, &end, &start))
+    }
+
     pub(super) fn text_operation(
         &mut self,
         op: TextOp,
@@ -508,16 +519,54 @@ impl<'p> Function<'_, 'p> {
                 }
             }
             BuilderNew => self.zero(PTR),
+            BuilderCapacity if *ty == Type::Int => {
+                let buffer = self.expr(arg(0))?;
+                self.call("__vero_builder_capacity", &[buffer], "i64")
+            }
+            BuilderCapacity if args.len() == 1 && *ty == Type::Void => {
+                let buffer = self.expr(arg(0))?;
+                self.call("__vero_builder_clear", &[buffer], UNIT)
+            }
             BuilderCapacity => {
-                let n = self.expr(arg(0))?;
+                // Construction reserves into an empty builder. Zero capacity
+                // needs no allocation, including for the buffer header.
+                let construct = args.len() == 1;
+                let slot = if construct {
+                    let empty = self.zero(PTR);
+                    self.spill(&empty)
+                } else {
+                    self.address(arg(0))?
+                };
+                let n = self.expr(arg(args.len() - 1))?;
                 let zero = self.int("i64", 0);
                 let valid = self.icmp("sge", &n, &zero);
                 self.require(&valid, span, "negative text capacity");
-                let buf = self.call("__vero_builder_capacity", &[n], PTR);
+                let status = self.call("__vero_builder_reserve", &[slot.clone(), n], "i32");
+                let result = |this: &mut Self| construct.then(|| this.load(&slot, PTR));
+                if matches!(ty, Type::Result { .. }) {
+                    return self.text_result(ty, &status, result);
+                }
+                self.require_text_success(&status, span);
+                result(self).unwrap_or_else(|| self.unit())
+            }
+            From if args.len() > 1 => {
+                let text = self.expr(arg(0))?;
+                let (ptr, len) = self.view_parts(&text);
+                let buffer = if args.len() == 2 {
+                    let upper = self.expr(arg(1))?;
+                    let upper = self.cast("zext", &upper, "i32");
+                    self.call("__vero_ascii_case", &[ptr, len, upper], PTR)
+                } else {
+                    let from = self.expr(arg(1))?;
+                    let to = self.expr(arg(2))?;
+                    let (from, n) = self.view_parts(&from);
+                    let (to, m) = self.view_parts(&to);
+                    self.call("__vero_replace", &[ptr, len, from, n, to, m], PTR)
+                };
                 let null = self.zero(PTR);
-                let accepted = self.icmp("ne", &buf, &null);
+                let accepted = self.icmp("ne", &buffer, &null);
                 self.require(&accepted, span, "text allocation refused");
-                buf
+                buffer
             }
             BuilderPush | BuilderTryPush | From => {
                 let (slot, str) = if op == From {
@@ -571,9 +620,13 @@ impl<'p> Function<'_, 'p> {
             Trim | TrimAscii => {
                 let text = self.expr(arg(0))?;
                 let (ptr, len) = self.view_parts(&text);
-                let ascii = self.int("i32", i32::from(op == TrimAscii));
+                let mode = if args.len() == 2 {
+                    self.direction_mode(arg(1))?
+                } else {
+                    self.int("i32", i32::from(op == TrimAscii))
+                };
                 let slot = self.slot(layout::VIEW);
-                self.call("__vero_trim", &[ptr, len, ascii, slot.clone()], UNIT);
+                self.call("__vero_trim", &[ptr, len, mode, slot.clone()], UNIT);
                 self.load(&slot, layout::VIEW)
             }
             StartsWith | EndsWith | Contains | StripPrefix | StripSuffix | SplitOnce => {
@@ -585,14 +638,12 @@ impl<'p> Function<'_, 'p> {
                 } else {
                     (self.spill(&sep), self.int("i64", 1))
                 };
-                let mode = self.int(
-                    "i32",
-                    match op {
-                        StartsWith | StripPrefix => 0,
-                        EndsWith | StripSuffix => 1,
-                        _ => 2,
-                    },
-                );
+                let mode = match op {
+                    StartsWith | StripPrefix => self.int("i32", 0),
+                    EndsWith | StripSuffix => self.int("i32", 1),
+                    SplitOnce if args.len() == 3 => self.direction_mode(arg(2))?,
+                    _ => self.int("i32", 2),
+                };
                 let index = self.call(
                     "__vero_text_find",
                     &[ptr.clone(), len.clone(), needle, n.clone(), mode],
@@ -607,7 +658,9 @@ impl<'p> Function<'_, 'p> {
                     &found,
                     &self.ty(ty),
                     |this| {
-                        let payload = if op == StripSuffix {
+                        let payload = if matches!(ty, Type::Option(inner) if **inner == Type::Int) {
+                            index.clone()
+                        } else if op == StripSuffix {
                             this.view(&ptr, &index)
                         } else {
                             let after = this.op("add", &index, &n);

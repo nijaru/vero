@@ -150,6 +150,21 @@ impl<'p> Function<'_, 'p> {
                 self.drop_value(&owner, &receiver.ty);
                 self.unit()
             }
+            Integer(op) if matches!(ty, Type::Result { .. }) => {
+                use crate::checked::IntegerOp::*;
+                let op = match op {
+                    WrappingAdd => BinaryOp::Add,
+                    WrappingSub => BinaryOp::Sub,
+                    WrappingMul => BinaryOp::Mul,
+                    _ => unreachable!("checked recoverable arithmetic"),
+                };
+                let a = self.expr(receiver)?;
+                let b = self.expr(argument())?;
+                let (value, overflow) = self.integer_with_overflow(op, &receiver.ty, &a, &b);
+                let valid = self.invert(&overflow);
+                return self
+                    .checked_builtin(&valid, true, ty, span, "integer overflow", |_, _| value);
+            }
             Integer(op) => {
                 let a = self.expr(receiver)?;
                 let b = if args.len() == 2 {
@@ -204,6 +219,10 @@ impl<'p> Function<'_, 'p> {
                     "integer conversion out of range",
                     |_, _| converted,
                 );
+            }
+            ToBits if let Type::Mask(n) = &receiver.ty => {
+                let mask = self.expr(receiver)?;
+                self.mask_bits(&mask, n.array_length())
             }
             RoundFrom { .. }
             | FloatTryFrom { .. }

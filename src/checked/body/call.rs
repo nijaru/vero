@@ -455,9 +455,7 @@ impl Body<'_, '_> {
                                     &positional()?,
                                     span,
                                 )?
-                            } else if matches!(recv_ty, Type::Simd(..))
-                                && super::simd::has_simd_method(name)
-                            {
+                            } else if super::simd::has_simd_method(&recv_ty, name) {
                                 self.simd_method(
                                     &base,
                                     &recv_ty,

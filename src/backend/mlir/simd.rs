@@ -292,6 +292,19 @@ impl<'p> Function<'_, 'p> {
         })
     }
 
+    pub(super) fn mask_bits(&mut self, mask: &Value, width: u64) -> Value {
+        // Define lane zero as the low bit independently of memory byte order.
+        let mut bits = self.int("i64", 0);
+        for i in 0..width {
+            let lane = self.extract(mask, i as usize, "i1");
+            let flag = self.cast("zext", &lane, "i64");
+            let shift = self.int("i64", i);
+            let shifted = self.op("shl", &flag, &shift);
+            bits = self.op("or", &bits, &shifted);
+        }
+        bits
+    }
+
     pub(super) fn simd_operation(
         &mut self,
         op: SimdOp,
@@ -398,6 +411,20 @@ impl<'p> Function<'_, 'p> {
                         ),
                     );
                     self.unpack_vector(&updated, &a.ir, &lane_ir, n)
+                }
+            }
+            ReduceMin | ReduceMax if let Type::Mask(n) = arg_ty(0) => {
+                let lanes = self.pack_vector(a, "i1", n.array_length());
+                if op == ReduceMin {
+                    self.vector_all_true(&lanes)
+                } else {
+                    self.value(
+                        "i1",
+                        format_args!(
+                            "\"llvm.intr.vector.reduce.or\"({}) : ({}) -> i1",
+                            lanes.name, lanes.ir
+                        ),
+                    )
                 }
             }
             ReduceSum | ReduceMin | ReduceMax => {
@@ -517,9 +544,10 @@ impl<'p> Function<'_, 'p> {
     }
 }
 
-fn shape(ty: &Type) -> (&Type, u64) {
-    let Type::Simd(elem, n) = ty else {
-        unreachable!("checked SIMD shape")
-    };
-    (elem, n.array_length())
+pub(super) fn shape(ty: &Type) -> (&Type, u64) {
+    match ty {
+        Type::Simd(elem, n) => (elem, n.array_length()),
+        Type::Mask(n) => (&Type::Bool, n.array_length()),
+        _ => unreachable!("checked SIMD shape"),
+    }
 }

@@ -368,31 +368,46 @@ pub(super) unsafe extern "C" fn __vero_text_release(buffer: *mut Buffer) {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn __vero_builder_capacity(cap: usize) -> *mut Buffer {
-    let mut contents = Vec::new();
-    if contents.try_reserve_exact(cap).is_err() {
-        return ptr::null_mut();
+unsafe extern "C" fn __vero_builder_capacity(buffer: *const Buffer) -> usize {
+    unsafe { buffer.as_ref() }.map_or(0, |b| b.contents.capacity())
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_builder_clear(buffer: *mut Buffer) {
+    if let Some(b) = unsafe { buffer.as_mut() } {
+        b.contents.clear();
     }
-    new_buffer(contents)
+}
+
+// Only the affine builder calls this; it has never been retained. Publish a
+// new buffer only after both the contents and the header have been allocated.
+fn reserve_contents(slot: &mut *mut Buffer, additional: usize) -> bool {
+    if additional == 0 {
+        return true;
+    }
+    if let Some(b) = unsafe { slot.as_mut() } {
+        return b.contents.try_reserve(additional).is_ok();
+    }
+    let mut contents = Vec::new();
+    if contents.try_reserve_exact(additional).is_err() {
+        return false;
+    }
+    *slot = new_buffer(contents);
+    !slot.is_null()
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_builder_reserve(slot: &mut *mut Buffer, additional: usize) -> i32 {
+    i32::from(!reserve_contents(slot, additional))
 }
 
 fn append_contents(slot: &mut *mut Buffer, data: &[u8]) -> bool {
-    if data.is_empty() {
-        return true;
-    }
-    if slot.is_null() {
-        let p = __vero_builder_capacity(data.len());
-        if p.is_null() {
-            return false;
-        }
-        *slot = p;
-    }
-    // Only the affine builder calls this; it has never been retained.
-    let contents = unsafe { &mut (**slot).contents };
-    if contents.try_reserve(data.len()).is_err() {
+    if !reserve_contents(slot, data.len()) {
         return false;
     }
-    contents.extend_from_slice(data);
+    if !data.is_empty() {
+        unsafe { (**slot).contents.extend_from_slice(data) };
+    }
     true
 }
 
@@ -496,12 +511,13 @@ unsafe extern "C" fn __vero_env_get(
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_trim(ptr: *const u8, len: usize, ascii: i32, out: *mut View) {
+unsafe extern "C" fn __vero_trim(ptr: *const u8, len: usize, mode: i32, out: *mut View) {
     let text = unsafe { std::str::from_utf8_unchecked(bytes(ptr, len)) };
-    let result = if ascii != 0 {
-        text.trim_matches([' ', '\t', '\n', '\r', '\x0c'])
-    } else {
-        text.trim()
+    let result = match mode {
+        1 => text.trim_matches([' ', '\t', '\n', '\r', '\x0c']),
+        2 => text.trim_start(),
+        3 => text.trim_end(),
+        _ => text.trim(),
     };
     unsafe {
         out.write(View::of(result.as_bytes()));
@@ -581,15 +597,20 @@ unsafe extern "C" fn __vero_text_find(
                 -1
             }
         }
-        _ => find_subslice(text, needle).map_or(-1, |i| i as i64),
+        _ => search_subslice(text, needle, mode == 3).map_or(-1, |i| i as i64),
     }
 }
 
 // Crochemore–Perrin Two-Way search. Both Str and arbitrary byte views use
 // the same byte offsets, with linear worst-case work and no scratch allocation.
 fn find_subslice<T: Ord + Copy>(text: &[T], needle: &[T]) -> Option<usize> {
+    search_subslice(text, needle, false)
+}
+
+fn search_subslice<T: Ord + Copy>(text: &[T], needle: &[T], last: bool) -> Option<usize> {
     match needle {
-        [] => return Some(0),
+        [] => return Some(if last { text.len() } else { 0 }),
+        [byte] if last => return text.iter().rposition(|b| b == byte),
         [byte] => return text.iter().position(|b| b == byte),
         _ if needle.len() > text.len() => return None,
         _ => {}
@@ -627,6 +648,7 @@ fn find_subslice<T: Ord + Copy>(text: &[T], needle: &[T]) -> Option<usize> {
     } else {
         (cut.max(n - cut) + 1, 0)
     };
+    let mut found = None;
     let (mut start, mut known) = (0, 0);
     while start <= text.len() - n {
         let mut i = cut.max(known);
@@ -640,13 +662,59 @@ fn find_subslice<T: Ord + Copy>(text: &[T], needle: &[T]) -> Option<usize> {
             // The right half matched. After a period shift the overlapping
             // prefix is already proven equal, even on a left-half mismatch.
             if (known..cut).rev().all(|i| needle[i] == text[start + i]) {
-                return Some(start);
+                if !last {
+                    return Some(start);
+                }
+                // Keep the period proof even after a hit: overlapping matches
+                // must not restart factorization or rescan the entire needle.
+                found = Some(start);
             }
             start += shift;
             known = overlap;
         }
     }
-    None
+    found
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_ascii_case(data: *const u8, len: usize, upper: i32) -> *mut Buffer {
+    let mut out = Vec::new();
+    if out.try_reserve_exact(len).is_err() {
+        return ptr::null_mut();
+    }
+    out.extend_from_slice(unsafe { bytes(data, len) });
+    if upper != 0 {
+        out.make_ascii_uppercase();
+    } else {
+        out.make_ascii_lowercase();
+    }
+    new_buffer(out)
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_replace(
+    data: *const u8, len: usize, from: *const u8, n: usize, to: *const u8, m: usize,
+) -> *mut Buffer {
+    // All inputs are checked Str views. str::match_indices includes exactly
+    // the scalar boundaries for an empty pattern, and otherwise skips overlaps.
+    let text = unsafe { std::str::from_utf8_unchecked(bytes(data, len)) };
+    let pattern = unsafe { std::str::from_utf8_unchecked(bytes(from, n)) };
+    let replacement = unsafe { bytes(to, m) };
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (at, _) in text.match_indices(pattern) {
+        if out.try_reserve(at - start + m).is_err() {
+            return ptr::null_mut();
+        }
+        out.extend_from_slice(&text.as_bytes()[start..at]);
+        out.extend_from_slice(replacement);
+        start = at + n;
+    }
+    if out.try_reserve(len - start).is_err() {
+        return ptr::null_mut();
+    }
+    out.extend_from_slice(&text.as_bytes()[start..]);
+    new_buffer(out)
 }
 
 #[cfg(test)]
@@ -683,6 +751,11 @@ fn repeated_prefix_search_has_linear_comparison_cost() {
         assert!(comparisons.replace(0) <= 4 * (text.len() + needle.len()));
         text.push(Symbol(b'b', &comparisons));
         assert_eq!(find_subslice(&text, &needle), Some(n - n / 4));
+        assert!(comparisons.replace(0) <= 4 * (text.len() + needle.len()));
+        // Every position matches until the final byte. Repeatedly calling
+        // find on overlapping suffixes would be quadratic here.
+        needle.pop();
+        assert_eq!(search_subslice(&text, &needle, true), Some(n - n / 4));
         assert!(comparisons.get() <= 4 * (text.len() + needle.len()));
     }
 }
@@ -698,6 +771,8 @@ fn two_way_matches_exhaustive_binary_search() {
                 .collect();
             let expected = (0..=text.len()).find(|&i| text[i..].starts_with(&needle));
             assert_eq!(find_subslice(&text, &needle), expected, "{text:?} {needle:?}");
+            let last = (0..=text.len()).rfind(|&i| text[i..].starts_with(&needle));
+            assert_eq!(search_subslice(&text, &needle, true), last, "{text:?} {needle:?}");
         }
     }
 }

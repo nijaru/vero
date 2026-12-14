@@ -164,10 +164,28 @@ impl Body<'_, '_> {
                 "a SIMD method takes no explicit type arguments",
             ));
         }
+        let mut values = vec![read_receiver(receiver)];
+        if let Type::Mask(n) = ty {
+            let (result, op) = match (name, args) {
+                ("extract", [index]) => {
+                    values.push(self.argument(
+                        index,
+                        1,
+                        ParamIntent::Read,
+                        Some(&Type::Index(n.clone())),
+                    )?);
+                    (Type::Bool, BuiltinOp::Simd(SimdOp::Extract))
+                }
+                ("any", []) => (Type::Bool, BuiltinOp::Simd(SimdOp::ReduceMax)),
+                ("all", []) => (Type::Bool, BuiltinOp::Simd(SimdOp::ReduceMin)),
+                ("to_bits", []) => (Type::U64, BuiltinOp::ToBits),
+                _ => return Err(invalid(span, "incorrect Mask method arguments")),
+            };
+            return Ok(intrinsic(result, op, values));
+        }
         let Type::Simd(elem, n) = ty else {
             unreachable!("SIMD method receiver")
         };
-        let mut values = vec![read_receiver(receiver)];
         let cmp = match name {
             "eq" => Some(BinaryOp::Eq),
             "ne" => Some(BinaryOp::Ne),
@@ -231,21 +249,25 @@ impl Body<'_, '_> {
     }
 }
 
-pub(super) fn has_simd_method(name: &str) -> bool {
-    matches!(
-        name,
-        "eq" | "ne"
-            | "lt"
-            | "le"
-            | "gt"
-            | "ge"
-            | "extract"
-            | "replace"
-            | "reduce_sum"
-            | "reduce_min"
-            | "reduce_max"
-            | "masked_store"
-    )
+pub(super) fn has_simd_method(ty: &Type, name: &str) -> bool {
+    if matches!(ty, Type::Mask(_)) {
+        return matches!(name, "any" | "all" | "to_bits" | "extract");
+    }
+    matches!(ty, Type::Simd(..))
+        && matches!(
+            name,
+            "eq" | "ne"
+                | "lt"
+                | "le"
+                | "gt"
+                | "ge"
+                | "extract"
+                | "replace"
+                | "reduce_sum"
+                | "reduce_min"
+                | "reduce_max"
+                | "masked_store"
+        )
 }
 
 fn intrinsic(ty: Type, op: BuiltinOp, args: Vec<CheckedArgument>) -> (Type, C) {

@@ -111,24 +111,7 @@ impl Checker<'_> {
         // The display intrinsic specializes TextSink.write_str. A third,
         // constant operand requests structural rendering rather than display.
         let id = self.primitive(BuiltinOp::DisplayScalar(None), None, f, None);
-        let call = self.checked.functions[id.0].body.tail.as_mut().unwrap();
-        let CheckedExprKind::Call(_, args) = &mut call.kind else {
-            unreachable!()
-        };
-        args.push(CheckedArgument {
-            parameter: 2,
-            acquisition: Acquisition::Read,
-            value: CheckedExpr {
-                id: ExprId(self.next_expr),
-                span,
-                ty: Type::Bool,
-                origins: OriginSet::new(),
-                loans: vec![],
-                acquisition: None,
-                kind: CheckedExprKind::Literal(Constant::Bool(true)),
-            },
-        });
-        self.next_expr += 1;
+        self.primitive_flag(id, true);
         self.io_impl(Type::Param(0), trait_ref(b.structural_debug()), vec![], id);
         self.checked.impls.last_mut().unwrap().generics = provider;
         let stdout = self.collection_wrapper(
@@ -367,6 +350,47 @@ impl Checker<'_> {
             None,
         );
         make(
+            "try_with_capacity",
+            BuilderCapacity,
+            Some(builder.clone()),
+            &[("n", Read, Type::Int)],
+            builder.clone(),
+            Some(alloc.clone()),
+            None,
+        );
+        make(
+            "capacity",
+            BuilderCapacity,
+            Some(builder.clone()),
+            &read_builder,
+            Type::Int,
+            None,
+            None,
+        );
+        make(
+            "clear",
+            BuilderCapacity,
+            Some(builder.clone()),
+            &[("self", Mut, builder.clone())],
+            Type::Void,
+            None,
+            None,
+        );
+        for (name, error) in [("reserve", None), ("try_reserve", Some(alloc.clone()))] {
+            make(
+                name,
+                BuilderCapacity,
+                Some(builder.clone()),
+                &[
+                    ("self", Mut, builder.clone()),
+                    ("additional", Read, Type::Int),
+                ],
+                Type::Void,
+                error,
+                None,
+            );
+        }
+        make(
             "push_str",
             BuilderPush,
             Some(builder.clone()),
@@ -458,6 +482,19 @@ impl Checker<'_> {
             );
         }
         make(
+            "replace",
+            From,
+            Some(str.clone()),
+            &[
+                ("self", Read, Type::Str),
+                ("from", Read, Type::Str),
+                ("to", Read, Type::Str),
+            ],
+            Type::Text,
+            None,
+            None,
+        );
+        make(
             "split_once",
             SplitOnce,
             Some(span_bytes.clone()),
@@ -525,7 +562,25 @@ impl Checker<'_> {
         self.checked.builtins.env_args = env_args;
         self.io_impl(text.clone(), trait_ref(b.clone_trait), vec![], clone);
         self.io_impl(text.clone(), trait_ref(b.drop_trait), vec![], text_drop);
-        self.io_impl(builder, trait_ref(b.drop_trait), vec![], builder_drop);
+        self.io_impl(
+            builder.clone(),
+            trait_ref(b.drop_trait),
+            vec![],
+            builder_drop,
+        );
+        self.text_body(
+            "len",
+            builder.clone(),
+            Type::Int,
+            "fn body() { self.str().len() }",
+        );
+        self.text_body(
+            "is_empty",
+            builder,
+            Type::Bool,
+            "fn body() { self.len() == 0 }",
+        );
+        self.register_string_methods();
         let mut copy = io_function(
             "try_from",
             params(&[("s", Read, str.clone())]),
@@ -603,6 +658,89 @@ impl Checker<'_> {
         self.register_arg_each(raw, span_bytes.clone(), None, "self.0.get_bytes(i)");
         self.register_split(str.clone(), str);
         self.register_split(span_bytes, Type::U8);
+    }
+
+    fn register_string_methods(&mut self) {
+        let mut boundary = io_function(
+            "is_char_boundary",
+            params(&[("self", Read, Type::Str), ("index", Read, Type::Int)]),
+            Type::Bool,
+            None,
+        );
+        boundary.inherent_on = Some(Type::Str);
+        self.check_io_body(
+            &mut boundary,
+            "fn body() {
+                match self.get(index) {
+                    Some(byte) => (byte & 0xc0) != 0x80,
+                    None => index == self.len(),
+                }
+            }",
+        );
+        self.push_io_function(boundary);
+
+        // Direction is an operand of the checked primitive, not a lookup of
+        // the original method spelling during specialization or lowering.
+        for (name, op, reverse, ret, from) in [
+            ("trim_start", TextOp::Trim, false, Type::Str, Some(0)),
+            ("trim_end", TextOp::Trim, true, Type::Str, Some(0)),
+            ("to_ascii_lowercase", TextOp::From, false, Type::Text, None),
+            ("to_ascii_uppercase", TextOp::From, true, Type::Text, None),
+            (
+                "find",
+                TextOp::SplitOnce,
+                false,
+                Type::Option(Box::new(Type::Int)),
+                None,
+            ),
+            (
+                "rfind",
+                TextOp::SplitOnce,
+                true,
+                Type::Option(Box::new(Type::Int)),
+                None,
+            ),
+            (
+                "rsplit_once",
+                TextOp::SplitOnce,
+                true,
+                Type::Option(Box::new(Type::Tuple(vec![Type::Str, Type::Str]))),
+                Some(0),
+            ),
+        ] {
+            let mut ps = vec![("self", Read, Type::Str)];
+            if op == TextOp::SplitOnce {
+                ps.push((
+                    if from.is_some() { "sep" } else { "needle" },
+                    Read,
+                    Type::Str,
+                ));
+            }
+            let f = io_function(name, params(&ps), ret, None);
+            let id = self.primitive(BuiltinOp::Text(op), Some(Type::Str), f, from);
+            self.primitive_flag(id, reverse);
+        }
+    }
+
+    fn primitive_flag(&mut self, id: FnId, flag: bool) {
+        let call = self.checked.functions[id.0].body.tail.as_mut().unwrap();
+        let CheckedExprKind::Call(_, args) = &mut call.kind else {
+            unreachable!()
+        };
+        args.push(CheckedArgument {
+            parameter: args.len(),
+            acquisition: Acquisition::Read,
+            value: CheckedExpr {
+                id: ExprId(self.next_expr),
+                span: builtin_span(),
+                ty: Type::Bool,
+                origins: OriginSet::new(),
+                loans: vec![],
+                acquisition: None,
+                kind: CheckedExprKind::Literal(Constant::Bool(flag)),
+            },
+        });
+        self.next_expr += 1;
     }
 
     fn text_opaque(&mut self, hidden: &Type, item: &Type, dependent: bool) -> Type {

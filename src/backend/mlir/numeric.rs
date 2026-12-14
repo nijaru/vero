@@ -131,6 +131,9 @@ impl Function<'_, '_> {
     }
 
     pub(super) fn unary(&mut self, op: UnaryOp, ty: &Type, value: &Value, span: Span) -> Value {
+        if matches!(ty, Type::Mask(_)) {
+            return self.vector_bit_not(ty, value);
+        }
         if let Type::Simd(elem, n) = ty {
             let ir = self.ty(elem);
             if matches!(op, UnaryOp::BitNot) {
@@ -157,6 +160,31 @@ impl Function<'_, '_> {
         }
     }
 
+    pub(super) fn integer_with_overflow(
+        &mut self,
+        op: BinaryOp,
+        ty: &Type,
+        a: &Value,
+        b: &Value,
+    ) -> (Value, Value) {
+        let sign = if signed(ty) { "s" } else { "u" };
+        let name = match op {
+            BinaryOp::Add => "add",
+            BinaryOp::Sub => "sub",
+            BinaryOp::Mul => "mul",
+            _ => unreachable!(),
+        };
+        let ir = layout::aggregate([a.ir.clone(), "i1".into()]);
+        let pair = self.value(
+            &ir,
+            format_args!(
+                "\"llvm.intr.{sign}{name}.with.overflow\"({}, {}) : ({}, {}) -> {ir}",
+                a.name, b.name, a.ir, a.ir,
+            ),
+        );
+        (self.extract(&pair, 0, &a.ir), self.extract(&pair, 1, "i1"))
+    }
+
     pub(super) fn binary(
         &mut self,
         op: BinaryOp,
@@ -166,16 +194,17 @@ impl Function<'_, '_> {
         span: Span,
     ) -> Value {
         use BinaryOp::*;
-        if let Type::Simd(elem, n) = ty {
+        if matches!(ty, Type::Simd(..) | Type::Mask(_)) {
+            let (elem, n) = super::simd::shape(ty);
             let ir = self.ty(elem);
             let instruction = match op {
                 BitAnd => Some("and"),
                 BitOr => Some("or"),
                 BitXor => Some("xor"),
-                Add if matches!(elem.as_ref(), Type::F32 | Type::F64) => Some("fadd"),
-                Sub if matches!(elem.as_ref(), Type::F32 | Type::F64) => Some("fsub"),
-                Mul if matches!(elem.as_ref(), Type::F32 | Type::F64) => Some("fmul"),
-                Div if matches!(elem.as_ref(), Type::F32 | Type::F64) => Some("fdiv"),
+                Add if matches!(elem, Type::F32 | Type::F64) => Some("fadd"),
+                Sub if matches!(elem, Type::F32 | Type::F64) => Some("fsub"),
+                Mul if matches!(elem, Type::F32 | Type::F64) => Some("fmul"),
+                Div if matches!(elem, Type::F32 | Type::F64) => Some("fdiv"),
                 Shl => return self.vector_shift(true, ty, a, b, span),
                 Shr => return self.vector_shift(false, ty, a, b, span),
                 _ => None,
@@ -183,7 +212,7 @@ impl Function<'_, '_> {
             if let Some(instruction) = instruction {
                 return self.vector_binary(instruction, ty, a, b);
             }
-            return self.simd_map(&a.ir, n.array_length(), |this, i| {
+            return self.simd_map(&a.ir, n, |this, i| {
                 let left = this.extract(a, i, &ir);
                 let right = this.extract(b, i, &ir);
                 this.binary(op, elem, &left, &right, span)
@@ -237,25 +266,10 @@ impl Function<'_, '_> {
         }
         match op {
             Add | Sub | Mul => {
-                let sign = if is_signed { "s" } else { "u" };
-                let name = match op {
-                    Add => "add",
-                    Sub => "sub",
-                    Mul => "mul",
-                    _ => unreachable!(),
-                };
-                let ir = layout::aggregate([a.ir.clone(), "i1".into()]);
-                let pair = self.value(
-                    &ir,
-                    format_args!(
-                        "\"llvm.intr.{sign}{name}.with.overflow\"({}, {}) : ({}, {}) -> {ir}",
-                        a.name, b.name, a.ir, a.ir,
-                    ),
-                );
-                let overflow = self.extract(&pair, 1, "i1");
+                let (value, overflow) = self.integer_with_overflow(op, ty, a, b);
                 let valid = self.invert(&overflow);
                 self.require(&valid, span, "integer overflow");
-                self.extract(&pair, 0, &a.ir)
+                value
             }
             Div | Rem => {
                 let zero = self.int(&a.ir, 0);

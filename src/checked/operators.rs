@@ -48,6 +48,13 @@ impl Builtins {
 }
 
 impl Operator {
+    pub(super) fn mask(self) -> bool {
+        matches!(
+            self,
+            Binary(BitAnd | BitOr | BitXor) | Unary(UnaryOp::BitNot)
+        )
+    }
+
     pub(super) fn scalar(self, ty: &Type) -> bool {
         if let Some((min, _)) = ty.integer_bounds() {
             return self != Unary(UnaryOp::Negate) || min < 0;

@@ -472,6 +472,219 @@ impl Checker<'_> {
         self.register_deque();
         self.register_box();
         self.register_search_defaults();
+        self.register_sum_methods();
+        self.register_integer_arithmetic();
+    }
+
+    fn register_integer_arithmetic(&mut self) {
+        use IntegerOp::{WrappingAdd, WrappingMul, WrappingSub};
+        use ParamIntent::Read;
+        for ty in [
+            Type::Int,
+            Type::UInt,
+            Type::I8,
+            Type::I16,
+            Type::I32,
+            Type::I64,
+            Type::U8,
+            Type::U16,
+            Type::U32,
+            Type::U64,
+        ] {
+            let name = ty.display_name(&self.checked);
+            let signed = ty.integer_bounds().unwrap().0 < 0;
+            let ps = io::params(&[("self", Read, ty.clone()), ("rhs", Read, ty.clone())]);
+            for (suffix, op) in [
+                ("add", WrappingAdd),
+                ("sub", WrappingSub),
+                ("mul", WrappingMul),
+            ] {
+                // The Result form of the integer intrinsic retains the overflow
+                // flag alongside the low bits instead of discarding it.
+                let checked = io::io_function(
+                    &format!("try_{suffix}"),
+                    ps.clone(),
+                    ty.clone(),
+                    Some(Type::NumericError),
+                );
+                let checked =
+                    self.primitive(BuiltinOp::Integer(op), Some(ty.clone()), checked, None);
+                self.checked.portable_functions.insert(checked);
+                let limit = if !signed {
+                    if op == WrappingSub {
+                        format!("{name}.min")
+                    } else {
+                        format!("{name}.max")
+                    }
+                } else {
+                    let negative = if op == WrappingMul {
+                        "(self < 0) != (rhs < 0)"
+                    } else {
+                        "self < 0"
+                    };
+                    format!("if {negative} {{ {name}.min }} else {{ {name}.max }}")
+                };
+                let mut sat = io::io_function(
+                    &format!("saturating_{suffix}"),
+                    ps.clone(),
+                    ty.clone(),
+                    None,
+                );
+                sat.inherent_on = Some(ty.clone());
+                let body = format!(
+                    "fn body() {{
+                    match self.try_{suffix}(rhs) {{
+                        Ok(x) => x,
+                        Err(_) => {limit},
+                    }}
+                }}"
+                );
+                self.check_io_body(&mut sat, &body);
+                let sat = self.push_io_function(sat);
+                self.checked.portable_functions.insert(sat);
+            }
+        }
+    }
+
+    // Check the generic bodies once. Ordinary match, call and cleanup lowering
+    // then transfer only the active payload, including through scoped closures.
+    fn register_sum_methods(&mut self) {
+        use ParamIntent::{Read, Take};
+        let t = Type::Param(0);
+        let e = Type::Param(1);
+        let u = Type::Param(2);
+        let option = Type::Option(Box::new(t.clone()));
+        let result = Type::result(t.clone(), e.clone());
+        let mapped = Type::result(u.clone(), e.clone());
+        let mapped_option = Type::Option(Box::new(e.clone()));
+        let inherited = |index| DependencySource::inherited(index, vec![]);
+        let callback = |input: Type, output: Type| {
+            Type::Callable(Box::new(CallableSignature {
+                effects: CallableEffects {
+                    from: vec![inherited(0)],
+                    ..Default::default()
+                },
+                abi: CallableAbi::Native,
+                owned: false,
+                mode: CallableMode::Serial,
+                params: vec![(Take, input)],
+                result: output,
+            }))
+        };
+        let mut method = |owner: &Type, name: &str, arg: Option<Type>, ret, body: &str| {
+            let consumes = arg.is_some();
+            let mut ps = vec![("self", if consumes { Take } else { Read }, owner.clone())];
+            if let Some(arg) = arg {
+                ps.push(if name == "ok_or" {
+                    ("err", Take, arg)
+                } else {
+                    ("f", Read, arg)
+                });
+            }
+            let mut f = io::io_function(name, io::params(&ps), ret, None);
+            f.inherent_on = Some(owner.clone());
+            let owner_params: &[&str] = if matches!(owner, Type::Option(_)) {
+                &["T"]
+            } else {
+                &["T", "E"]
+            };
+            f.impl_generic_count = owner_params.len();
+            let output = match name {
+                "ok_or" => "E",
+                "map_err" => "F",
+                _ => "U",
+            };
+            f.generics.params = owner_params
+                .iter()
+                .copied()
+                .chain(consumes.then_some(output))
+                .map(|name| GenericParam {
+                    name: name.into(),
+                    bounds: vec![],
+                    implicit: false,
+                    const_ty: None,
+                    default: None,
+                })
+                .collect();
+            if consumes {
+                f.from_sources.push(inherited(0));
+                if name == "ok_or" {
+                    f.from_sources.push(inherited(1));
+                }
+            }
+            self.check_io_body(&mut f, &format!("fn body() {{ {body} }}"));
+            self.push_io_function(f);
+        };
+        method(
+            &option,
+            "is_some",
+            None,
+            Type::Bool,
+            "match self { Some(_) => true, None => false }",
+        );
+        method(
+            &option,
+            "is_none",
+            None,
+            Type::Bool,
+            "match self { Some(_) => false, None => true }",
+        );
+        method(
+            &result,
+            "is_ok",
+            None,
+            Type::Bool,
+            "match self { Ok(_) => true, Err(_) => false }",
+        );
+        method(
+            &result,
+            "is_err",
+            None,
+            Type::Bool,
+            "match self { Ok(_) => false, Err(_) => true }",
+        );
+        method(
+            &option,
+            "map",
+            Some(callback(t.clone(), e.clone())),
+            mapped_option.clone(),
+            "match take self { Some(x) => Some(f(take x)), None => None }",
+        );
+        method(
+            &option,
+            "and_then",
+            Some(callback(t.clone(), mapped_option.clone())),
+            mapped_option,
+            "match take self { Some(x) => f(take x), None => None }",
+        );
+        method(
+            &option,
+            "ok_or",
+            Some(e.clone()),
+            result.clone(),
+            "match take self { Some(x) => Ok(take x), None => Err(take err) }",
+        );
+        method(
+            &result,
+            "map",
+            Some(callback(t.clone(), u.clone())),
+            mapped.clone(),
+            "match take self { Ok(x) => Ok(f(take x)), Err(e) => Err(take e) }",
+        );
+        method(
+            &result,
+            "map_err",
+            Some(callback(e, u.clone())),
+            Type::result(t.clone(), u),
+            "match take self { Ok(x) => Ok(take x), Err(e) => Err(f(take e)) }",
+        );
+        method(
+            &result,
+            "and_then",
+            Some(callback(t, mapped.clone())),
+            mapped,
+            "match take self { Ok(x) => f(take x), Err(e) => Err(take e) }",
+        );
     }
 
     fn register_span_accessors(&mut self) {
