@@ -82,7 +82,6 @@ struct PublicSummary {
 struct Build {
     key: String,
     output_hash: String,
-    routes: Routes,
 }
 
 /// CLI opt-out, including the runtime cache, without modifying the child environment.
@@ -107,19 +106,10 @@ pub struct Cache<'a> {
     overlay: Overlay,
     files: Hashes,
     dependency_sources: Hashes,
-    native_root: Option<String>,
 }
 
 impl<'a> Cache<'a> {
     pub fn open(graph: &'a PackageGraph, target: Target<'a>) -> Option<Self> {
-        Self::snapshot(graph, target, true)
-    }
-
-    pub fn open_check(graph: &'a PackageGraph, target: Target<'a>) -> Option<Self> {
-        Self::snapshot(graph, target, false)
-    }
-
-    fn snapshot(graph: &'a PackageGraph, target: Target<'a>, native: bool) -> Option<Self> {
         if !enabled() {
             return None;
         }
@@ -132,13 +122,12 @@ impl<'a> Cache<'a> {
             overlay: Overlay::new(),
             files: Hashes::new(),
             dependency_sources: Hashes::new(),
-            native_root: None,
         };
         cache.directory = cache.directory.join(cache.selection_key());
-        // Native artifacts still cover the entire graph. For check/inspect, HIR
-        // reads the root on demand; store_check hashes those exact source bytes.
+        // Dependency revalidation needs a consistent snapshot. HIR reads
+        // root modules on demand, including for native commands.
         for package in graph.packages.values() {
-            if !native && package.id == graph.root {
+            if package.id == graph.root {
                 continue;
             }
             for file in package.modules.values().flatten() {
@@ -149,11 +138,7 @@ impl<'a> Cache<'a> {
                 cache.overlay.insert(file.clone(), text);
             }
             let hash = cache.package_hash(package, &Hashes::new());
-            if package.id == graph.root {
-                cache.native_root = Some(hash);
-            } else {
-                cache.dependency_sources.insert(package.id.clone(), hash);
-            }
+            cache.dependency_sources.insert(package.id.clone(), hash);
         }
         Some(cache)
     }
@@ -400,6 +385,22 @@ impl<'a> Cache<'a> {
         })
     }
 
+    fn module_files(&self, module: &hir::Module, sources: &SourceMap) -> Hashes {
+        module
+            .files
+            .iter()
+            .map(|&id| {
+                let source = sources.get(id);
+                let hash = self
+                    .files
+                    .get(&source.path)
+                    .cloned()
+                    .unwrap_or_else(|| sha256_hex(source.text.as_bytes()));
+                (source.path.clone(), hash)
+            })
+            .collect()
+    }
+
     pub fn store_check(
         &self,
         hir: &hir::Program,
@@ -411,22 +412,7 @@ impl<'a> Cache<'a> {
             .modules
             .iter()
             .filter(|(_, module)| module.package == self.graph.root)
-            .map(|(path, module)| {
-                let files = module
-                    .files
-                    .iter()
-                    .map(|&id| {
-                        let source = sources.get(id);
-                        let hash = self
-                            .files
-                            .get(&source.path)
-                            .cloned()
-                            .unwrap_or_else(|| sha256_hex(source.text.as_bytes()));
-                        (source.path.clone(), hash)
-                    })
-                    .collect();
-                (path.clone(), files)
-            })
+            .map(|(path, module)| (path.clone(), self.module_files(module, sources)))
             .collect();
         let inspection = match rendered {
             Some((selection, format, output)) => Some(Inspection {
@@ -477,40 +463,48 @@ impl<'a> Cache<'a> {
         );
     }
 
-    pub fn native(&self, compiler: &crate::backend::Rustc) -> Option<Native<'_>> {
-        // Hash all manifest link lists, including transitive ones. The subset
-        // passed to the linker is determined by the checked import graph.
-        // This does not hash the contents of the system's native libraries;
-        // use --no-cache when replacing an external link input in place.
-        let links: Vec<_> = self.graph.packages.values().map(|p| &p.links).collect();
+    pub fn native(
+        &self,
+        compiler: &crate::backend::Rustc,
+        hir: &hir::Program,
+        sources: &SourceMap,
+    ) -> Option<Native<'_>> {
+        // HIR has resolved imports, including local imports and facades.
+        // Key every loaded body, not just public interfaces. Bundled sources
+        // are already covered by the compiler fingerprint.
+        let modules: Vec<_> = hir
+            .modules
+            .iter()
+            .filter(|(_, module)| module.package != standard_library().id)
+            .map(|(path, module)| (path, &module.package, self.module_files(module, sources)))
+            .collect();
+        // Retain manifests and link lists even for transitive dependencies.
+        let packages: Vec<_> = self
+            .graph
+            .packages
+            .values()
+            .map(|p| {
+                (
+                    &p.id,
+                    &p.manifest_hash,
+                    &p.root,
+                    &p.entry,
+                    &p.dependencies,
+                    &p.links,
+                )
+            })
+            .collect();
         Some(Native {
             directory: &self.artifacts,
             key: self.key(&(
                 "native",
                 self.selection_key(),
-                self.native_root.as_ref()?,
-                &self.dependency_sources,
-                links,
+                packages,
+                modules,
+                &hir.import_routes,
                 crate::backend::native_cache_inputs(compiler)?,
             )),
         })
-    }
-
-    pub(crate) fn test_harness(
-        &self,
-        program: &CheckedProgram,
-        tests: &[usize],
-        compiler: &crate::backend::Rustc,
-    ) -> Option<Native<'_>> {
-        // The harness dispatches by ordinal. Different filters selecting the
-        // same ordered cases can share code; an ordinary executable never can.
-        let cases: Vec<_> = tests
-            .iter()
-            .map(|&i| (i, &program.tests[i].id_json))
-            .collect();
-        let mut native = self.native(compiler)?;
-        native.key = digest(&("test-harness", &native.key, cases));
-        Some(native)
     }
 
     fn read<T: Serialize + DeserializeOwned>(&self, name: &str) -> Option<T> {
@@ -567,6 +561,17 @@ pub struct Native<'a> {
 }
 
 impl Native<'_> {
+    pub(crate) fn test_harness(mut self, program: &CheckedProgram, tests: &[usize]) -> Self {
+        // The harness dispatches by ordinal. Different filters selecting the
+        // same ordered cases can share code; an ordinary executable never can.
+        let cases: Vec<_> = tests
+            .iter()
+            .map(|&i| (i, &program.tests[i].id_json))
+            .collect();
+        self.key = digest(&("test-harness", &self.key, cases));
+        self
+    }
+
     fn slot(&self, executable: bool) -> (&'static str, String) {
         let artifact = if executable {
             "executable"
@@ -601,7 +606,7 @@ impl Native<'_> {
             let Some(record): Option<Build> = read_record(&directory, "build.json") else {
                 return Ok(false);
             };
-            if record.key != key || !routes_match(&record.routes) {
+            if record.key != key {
                 return Ok(false);
             }
             let mut file = fs::File::open(directory.join(artifact))?;
@@ -625,11 +630,11 @@ impl Native<'_> {
         restored.unwrap_or(false)
     }
 
-    pub fn store(&self, executable: bool, output: &Path, hir: &hir::Program) {
-        let _ = self.publish(executable, output, hir);
+    pub fn store(&self, executable: bool, output: &Path) {
+        let _ = self.publish(executable, output);
     }
 
-    fn publish(&self, executable: bool, output: &Path, hir: &hir::Program) -> io::Result<()> {
+    fn publish(&self, executable: bool, output: &Path) -> io::Result<()> {
         let (artifact, key) = self.slot(executable);
         let bytes = fs::read(output)?;
         let permissions = output.metadata()?.permissions();
@@ -651,7 +656,6 @@ impl Native<'_> {
             &Build {
                 key: key.clone(),
                 output_hash: sha256_hex(&bytes),
-                routes: hir.import_routes.clone(),
             },
         )?;
         let _lock = self.lock()?;

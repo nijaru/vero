@@ -242,6 +242,50 @@ fn main() -> i64 {
 }
 
 #[test]
+fn native_reuse_follows_the_resolved_imports_not_the_package_inventory() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let (lib, app) = pair(
+        temp.path(),
+        "pub fn value() -> i64 { 17 }",
+        "fn main() -> i64 { import lib.value; value() }",
+    );
+    let sibling = write(&app, "src/tools/lib.vro", "pub fn count() -> i64 { 1 }");
+    let other = write(
+        temp.path(),
+        "lib/src/other/lib.vro",
+        "pub fn value() -> i64 { 29 }",
+    );
+    let run = || vero(&app, &["run"]);
+    let initial = run();
+    assert_eq!(initial.status.code(), Some(17), "{initial:?}");
+    let entries = artifacts(&app);
+    let record = entries[0].join("build.json");
+    age(&record);
+
+    fs::write(sibling, "pub fn count() -> i64 { 2 }").unwrap();
+    fs::write(other, "pub fn value() -> i64 { 31 }").unwrap();
+    success(vero(&app, &["build", "-o", "restored"]));
+    assert_eq!(
+        Command::new(app.join("restored")).status().unwrap().code(),
+        Some(17)
+    );
+    assert_eq!(artifacts(&app), entries);
+    assert_eq!(mtime(&record), OLD);
+
+    // A newly loaded module matters even when the caller's local import stays put.
+    fs::write(lib, "pub import .other.value").unwrap();
+    assert_eq!(run().status.code(), Some(31));
+    let added = write(&app, "src/extra.vro", "fn broken() -> i64 { false }");
+    let stale = run();
+    let fresh = vero(&app, &["run", "--no-cache"]);
+    assert!(!fresh.status.success());
+    assert!(String::from_utf8_lossy(&fresh.stderr).contains("extra.vro"));
+    assert_eq!(stale.stderr, fresh.stderr);
+    fs::remove_file(added).unwrap();
+    assert_eq!(run().status.code(), Some(31));
+}
+
+#[test]
 fn dependency_body_rechecks_only_dependency_and_rebuilds_native_output() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let lib_v1 = "fn hidden() -> i64 { 17 }\npub fn value() -> i64 { hidden() }\n";

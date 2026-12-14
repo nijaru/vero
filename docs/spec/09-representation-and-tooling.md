@@ -262,6 +262,12 @@ a body edit can change `may_suspend`. `inspect` reuses a rendered answer
 only for the same query and matching sources, since even a private edit
 can shift locations. Neither cache supplies checked bodies for lowering.
 
+Native builds resolve imports before looking up an artifact. The key
+includes every source file in each loaded module, including private
+bodies and imports inside functions. Editing an unimported module alone
+does not require a rebuild. A cache miss still checks the selected program
+and compiles it as a whole.
+
 `--no-cache` or `VERO_NO_CACHE=1` bypasses compiler and native caches.
 Native cache keys include manifest link lists, **not the contents of
 external native libraries**. If you replace one in place, use `--no-cache`

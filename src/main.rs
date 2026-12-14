@@ -212,10 +212,7 @@ impl Commands {
         }
         let package = graph.root_package();
         let selected = &graph.selected;
-        let cache = match self {
-            Self::Check(_) | Self::Inspect(_) => cache::Cache::open_check(&graph, target),
-            _ => cache::Cache::open(&graph, target),
-        };
+        let cache = cache::Cache::open(&graph, target);
         if matches!(self, Self::Check(_)) && cache.as_ref().is_some_and(cache::Cache::checked) {
             return Ok(0);
         }
@@ -225,6 +222,21 @@ impl Commands {
             println!("{output}");
             return Ok(0);
         }
+        // Native cache lookup needs both the resolved import graph and the
+        // toolchain identity. Collect the probe even if parsing fails.
+        let lookup = cache
+            .as_ref()
+            .filter(|_| matches!(self, Self::Build(_) | Self::Run(_)));
+        let mut load = || match &cache {
+            Some(cache) => hir::build_with_overlay(&graph, sources, cache.overlay()),
+            None => hir::build(&graph, sources),
+        };
+        let (probe, program) = if lookup.is_some() {
+            let (probe, program) = backend::Rustc::probe_while(load);
+            (Some(probe), program?)
+        } else {
+            (None, load()?)
+        };
         let compiler = std::cell::LazyCell::new(|| {
             let opt = match self {
                 Self::Build(build) => build.native.opt,
@@ -232,17 +244,15 @@ impl Commands {
                 Self::Test(test) => test.native.opt,
                 _ => unreachable!("only native commands use the compiler"),
             };
-            backend::Rustc::probe().with_program_opt(opt)
+            probe
+                .unwrap_or_else(backend::Rustc::probe)
+                .with_program_opt(opt)
         });
         let configured_entry = package
             .entry
             .as_ref()
             .is_some_and(|entry| selected.contains(entry));
-        let native = if matches!(self, Self::Build(_) | Self::Run(_)) {
-            cache.as_ref().and_then(|cache| cache.native(&compiler))
-        } else {
-            None
-        };
+        let native = lookup.and_then(|cache| cache.native(&compiler, &program, sources));
         let build_output = |build: &Build, executable| {
             build
                 .output
@@ -272,10 +282,6 @@ impl Commands {
                 _ => unreachable!("only build and run select a native cache"),
             }
         }
-        let program = match &cache {
-            Some(cache) => hir::build_with_overlay(&graph, sources, cache.overlay())?,
-            None => hir::build(&graph, sources)?,
-        };
         let test_ids = if let Self::Test(test) = self {
             let ids = test.select(&graph, &program)?;
             if test.list {
@@ -346,7 +352,7 @@ impl Commands {
                     &compiler,
                     |artifact| {
                         if let Some(native) = &native {
-                            native.store(executable, artifact, &program);
+                            native.store(executable, artifact);
                         }
                     },
                 )
@@ -360,7 +366,7 @@ impl Commands {
                 &compiler,
                 |artifact| {
                     if let Some(native) = &native {
-                        native.store(true, artifact, &program);
+                        native.store(true, artifact);
                     }
                 },
             ),
@@ -371,7 +377,9 @@ impl Commands {
                 &test_ids,
                 &compiler,
                 compile.options.message_format == "json",
-                cache.as_ref().map(|cache| (cache, &program)),
+                cache
+                    .as_ref()
+                    .and_then(|cache| cache.native(&compiler, &program, sources)),
             ),
             Self::Init(_) | Self::Fmt(_) | Self::Inspect(_) | Self::Lsp => {
                 unreachable!("handled above")

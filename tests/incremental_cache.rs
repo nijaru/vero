@@ -180,6 +180,38 @@ fn retargeting_an_import_invalidates_unchanged_source_files() {
 
 #[cfg(unix)]
 #[test]
+fn native_reuse_distinguishes_routes_with_the_same_loaded_files() {
+    use std::os::unix::fs::symlink;
+
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'routes'\nentry = 'src'\n",
+    );
+    write(
+        root,
+        "src/main.vro",
+        r#"
+import .a
+import .b
+import "./selected" as selected
+fn main() { print(a.value(), b.value(), selected.value()) }
+"#,
+    );
+    write(root, "src/a/lib.vro", "pub fn value() -> int { 1 }");
+    write(root, "src/b/lib.vro", "pub fn value() -> int { 2 }");
+    let alias = root.join("src/selected");
+    symlink("a", &alias).unwrap();
+    assert_eq!(success(root, &["run"]), b"1 2 1\n");
+    fs::remove_file(&alias).unwrap();
+    symlink("b", alias).unwrap();
+    assert_eq!(success(root, &["run"]), b"1 2 2\n");
+}
+
+#[cfg(unix)]
+#[test]
 fn dependency_body_revalidation_tracks_the_new_import_route() {
     use std::os::unix::fs::symlink;
 

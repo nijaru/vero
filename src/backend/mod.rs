@@ -224,19 +224,30 @@ pub struct Rustc {
 
 impl Rustc {
     pub fn probe() -> Self {
+        Self::probe_while(|| ()).0
+    }
+
+    pub fn probe_while<T>(work: impl FnOnce() -> T) -> (Self, T) {
         let bin = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-        let version = Command::new(&bin)
+        let child = Command::new(&bin)
             .args(["--version", "--verbose"])
-            .output()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn();
+        let result = work();
+        let version = child
+            .and_then(|child| child.wait_with_output())
             .ok()
             .filter(|o| o.status.success())
             .map(|o| o.stdout);
-        Self {
+        let compiler = Self {
             bin,
             version,
             program_opt: 2,
             sanitize: std::env::var_os("VERO_SANITIZE").unwrap_or_default(),
-        }
+        };
+        (compiler, result)
     }
 
     pub fn with_program_opt(mut self, level: u8) -> Self {
@@ -1102,7 +1113,7 @@ pub fn test(
     selected: &std::collections::BTreeSet<String>,
     compiler: &Rustc,
     json: bool,
-    cache: Option<(&crate::cache::Cache<'_>, &crate::hir::Program)>,
+    cache: Option<crate::cache::Native<'_>>,
 ) -> DiagnosticResult<u8> {
     let tests = program
         .tests
@@ -1111,15 +1122,11 @@ pub fn test(
         .filter_map(|(index, case)| selected.contains(&case.id_json).then_some(index))
         .collect::<Vec<_>>();
     let directory = staging(&std::env::temp_dir())?;
-    let artifact = cache.and_then(|(cache, hir)| {
-        cache
-            .test_harness(program, &tests, compiler)
-            .map(|native| (native, hir))
-    });
+    let artifact = cache.map(|native| native.test_harness(program, &tests));
     let staged = directory.path().join("program");
     let harness = if artifact
         .as_ref()
-        .is_some_and(|(native, _)| native.restore(true, &staged))
+        .is_some_and(|native| native.restore(true, &staged))
     {
         staged
     } else {
@@ -1131,8 +1138,8 @@ pub fn test(
             directory.path(),
             compiler,
         )?;
-        if let Some((native, hir)) = artifact {
-            native.store(true, &harness, hir);
+        if let Some(native) = artifact {
+            native.store(true, &harness);
         }
         harness
     };
