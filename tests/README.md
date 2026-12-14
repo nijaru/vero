@@ -80,8 +80,9 @@ Sanitized builds use separate runtime and native artifact cache keys.
 `python3 tests/check_doctests.py` (or `python3 scripts/verify.py --doctests`)
 checks complete `vero` fences in the main and examples READMEs, guide, spec,
 standard library reference and specimen READMEs. Each program gets a temporary
-directory. README programs also run, without arguments or input. In the guide,
-each `text` fence is the expected stdout of the preceding program. Use
+directory. README programs also run, without arguments or input. Guide programs
+must pass `vero fmt --check`. Each `text` fence in the guide gives the expected
+stdout of the preceding program. Use
 `text,stdin` for input. For a package, start each Vero block with a file
 comment like `# src/main.vro`; the runner also runs its tests. Untagged
 fragments without `fn main` and examples with ellipsis placeholders are skipped.

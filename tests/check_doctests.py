@@ -124,6 +124,7 @@ def guide_example(vero, sources, expected, stdin):
 
         if len(sources) == 1:
             Path(temp, "main.vro").write_text(sources[0], encoding="utf-8")
+            invoke("fmt", "--check", "main.vro")
             actual = invoke("run", "main.vro")
         else:
             invoke("init", "meter")
@@ -135,6 +136,7 @@ def guide_example(vero, sources, expected, stdin):
                 path = temp / header[2:]
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(source, encoding="utf-8")
+            invoke("fmt", "--check")
             invoke("check", "--all")
             invoke("test")
             actual = invoke("run")
