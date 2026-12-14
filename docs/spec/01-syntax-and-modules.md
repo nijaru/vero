@@ -6,13 +6,14 @@ Source is UTF-8. Identifiers are case-sensitive ASCII letters, digits, and
 underscores. The first character must be a letter or underscore. Reserved
 keywords and primitive type spellings cannot name ordinary identifiers.
 Contextual keywords (`from`, `value`, `read`, `test`, `accessor`, `always`,
-`with`, `yield`, and `requires`) carry
-special meaning only in their grammatical positions—for example, `from`
-introduces a return dependency clause after a function or method return
-type, and `value` introduces a restricted incoming dependency source
-in a `from` or `<=` clause when followed by its parameter name—and remain valid as parameter, field, binding, and method names
-everywhere else. `#` starts a comment through the end of the line. Braces
-delimit blocks. Indentation is formatting.
+`with`, `yield` and `requires`) have special meaning only in their
+grammatical positions. For example, `from` introduces a dependency clause
+after a return type. In a `from` or `<=` clause, `value` followed by a
+parameter name restricts the source to incoming dependencies. Elsewhere
+these words can name parameters, fields, bindings and methods.
+
+`#` starts a comment through the end of the line. Braces delimit blocks.
+Indentation is formatting.
 
 Integer literals use decimal digits or a `0x`, `0b`, or `0o` prefix
 followed by hexadecimal, binary, or octal digits, respectively.
@@ -62,13 +63,12 @@ value `()` on fallthrough. Formatting that preserves tokens and statement
 boundaries preserves evaluation order, ownership, and cleanup.
 
 Attributes precede the declaration's visibility modifier if present. The
-attribute set is closed. `@derive(...)` requests supported structural
-implementations, `@must_use` requires acknowledgment of a value when it
-would otherwise be discarded, and [`@repr(C)`](09-representation-and-tooling.md#foreign-interfaces)
-selects C layout for a struct. [`@from`](04-control-and-errors.md#result-first-error-handling)
-precedes an eligible enum variant instead of a declaration. Unknown,
-duplicate, malformed, and misplaced
-attributes are errors.
+attribute set is closed. `@derive(...)` requests [structural implementations](05-generics-and-traits.md#closed-structural-derives).
+[`@must_use`](04-control-and-errors.md#discarding-values) marks a struct,
+enum, function or method, including a trait requirement. [`@repr(C)`](09-representation-and-tooling.md#foreign-interfaces)
+selects C layout for an ordinary struct. [`@from`](04-control-and-errors.md#result-first-error-handling)
+precedes an eligible enum variant. Unknown, duplicate, malformed and
+misplaced attributes are errors.
 
 ## Operator precedence
 
@@ -261,11 +261,16 @@ the current module and each extra dot moves up one directory. A quoted
 relative import selects a directory relative to the importing module.
 Its default alias is the directory name.
 
-An ordinary import is file-local, or block-local inside a block. A
-module-level `pub import` makes the exported alias available to all files
-in the module and to importers with an accessible route to it. Moving
-a declaration to another file in the same module preserves its identity
-when its imports follow it.
+An ordinary top-level import is visible throughout its file, regardless
+of declaration order. Inside a block, an import takes effect at its
+statement and ends at the close of the block. It can bring a trait’s
+methods into scope for just one branch. Both forms add dependencies to
+the selected module’s import graph.
+
+Only a module-level import can be `pub`. It makes the exported alias
+available to all files in the module and to importers with an accessible
+route to it. Moving a declaration to another file in the same module
+preserves its identity when its imports follow it.
 
 The build assigns each canonical directory to one source root. Within
 that root, code can import participating directories and their public
@@ -292,10 +297,11 @@ are ambiguous, even if their parameter types or access intents differ.
 Use `Type.name(value, ...)`, `Trait.name(value, ...)` or
 `(value.name)(...)` to select the intended operation. A private inherent
 member cannot cause lookup to fall back to another candidate. Generic
-calls use only the declared bounds, never methods discovered at specialization. Only dot-call syntax
-applies the receiver intent automatically. A qualified call treats
-the receiver as a written argument, as in `Finish.finish(take x)` for
-a consuming method and a named affine place. Callers may carry
+calls use only the declared bounds, never methods discovered at
+specialization. Only dot-call syntax applies the receiver intent
+automatically. A qualified call treats the receiver as a written
+argument, as in `Finish.finish(take x)` for a consuming method and a
+named affine place. Callers may carry
 inferred values of private nominal types and use their public interfaces.
 Naming and construction still require the relevant visibility.
 
@@ -306,20 +312,29 @@ for access and dependency rules.
 
 ### Shadowable prelude
 
-- Traits and control: `Copy`, `Storable`, `Clone`, `TryClone`, `Drop`, `Each`,
-  `Control`, `Send`, `Share`, `Transfer`, `Zeroable`, `Equal`, `PartialOrder`,
-  `Order`, `Hash`, `Debug`, `Display`.
+- Traits and ordering: `Copy`, `Storable`, `Clone`, `TryClone`, `Drop`,
+  `Send`, `Share`, `Transfer`, `Zeroable`, `Equal`, `PartialOrder`, `Order`,
+  `Ordering`, `Hash`, `Debug`, `Display`, `TextSink`.
+- Iteration: `Each`, `EachMut`, `EachTake`, `EachStream`, `Control`.
 - Values and containers: `Option` (`Some`, `None`), `Result` (`Ok`, `Err`),
-  `Array`, `Box`, `List`, `Span`, `MutSpan`, `Range`, `Map`, `Set`, `Arena`,
-  `Pool`, `Id`, `Table`, `TableSpan`, `MutTableSpan`.
-- Sharing and synchronization: `Shared`, `Weak`, `Arc`, `Mutex`, `Atomic`.
+  `Array`, `Box`, `List`, `Span`, `MutSpan`, `Range`, `Index`, `Map`, `Set`,
+  `Arena`, `ArenaVal`, `Pool`, `PoolView`, `Id`, `Table`, `TableSpan`,
+  `MutTableSpan`.
+- Sharing and tasks: `Shared`, `Weak`, `Arc`, `Mutex`, `Atomic`, `Scope`,
+  `TaskHandle`.
 - Text and errors: `Bytes`, `Text`, `Str`, `TextBuilder`, `Utf8Error`,
-  `SliceError`, `NumericError`, `ParseIntError`, `AllocationError`.
+  `SliceError`, `NumericError`, `ParseIntError`, `ParseFloatError`,
+  `AllocationError`, `PoolError`, `SpawnError`.
 - Functions: `drop`, `replace`, `swap`, `assert`, `print`, `try_print`,
   `print_to`, and the scalar helpers `min` and `max`.
 
 Use the prelude constructors `Some(x)`, `None`, `Ok(x)`, and `Err(e)`
-directly in expressions and patterns. Contextual `.Case` spelling is for
-domain enum cases.
+directly in expressions and patterns. Dotted forms such as `.Ok(x)`
+require a known contextual type.
+
+The iteration trait names are available in bounds without an import.
+For a direct call such as `items.each(visit)` on an array or list, the
+current compiler requires `import std.collections.Each`. A `for` loop and
+the helpers `find`, `find_map`, `fold` and `try_fold` need no such import.
 
 See [standard library APIs and conventions](../stdlib.md).

@@ -1,7 +1,13 @@
-fn total(line: Str) -> int ! ParseIntError {
+enum ReadingError {
+    @from Field(ParseIntError),
+    @from Sum(NumericError),
+}
+
+fn total(line: Str) -> int ! ReadingError {
     var sum = 0
     for field in line.split(",") {
-        sum += int.parse(field)?
+        let reading = int.parse(field)?
+        sum = sum.try_add(reading)?
     }
     sum
 }

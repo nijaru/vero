@@ -119,19 +119,35 @@ offers both `Each[int]` and `Each[bool]`, a caller can select one with
 a type argument or an annotated callback. The checker never chooses
 between them by trying the callback body.
 
-The typed pack `...T` lets `print` and `print_to` accept zero or more
-heterogeneous values. A trailing generic binder `...T: Display`
-introduces the pack and `values: ...T` names its read-only parameters.
-The checker rejects `mut values: ...T` and `take values: ...T`. Each
-element satisfies the declared bound independently. Evaluate and
-acquire the arguments left to right in written order. If preparation
+### Variadic packs
+
+A trailing generic binder such as `...T: Display` introduces a pack of
+zero or more types. Each type must satisfy the declared element bounds;
+the types need not be the same. An ordinary function or inherent method
+can have one pack parameter. The binder needs at least one bound. Neither
+the binder nor the parameter can have a default. The parameter
+`values: ...T` borrows its arguments for reading. Neither `mut` nor `take`
+is valid, and the pack cannot be a backing source in `from` or `<=`.
+
+```vero
+fn log[...T: Display](values: ...T, sep: Str = " ") {
+    print(...values, sep: sep)
+}
+
+fn main() {
+    log("count", 3, sep: ": ")
+}
+```
+
+Evaluate and acquire arguments left to right in written order. If preparation
 exits early, ordinary call cleanup releases earlier acquisitions.
 Forward the pack to another pack parameter with `other(...values)`,
 expanding its elements in order at that argument position, or visit
 them with `comptime for v in values { ... }`. Such a loop checks the
 element against the pack bounds and visits each element in order, with
-zero visits for an empty pack. The pack has no runtime container or
-erasure. Fixed parameters after the pack are named-only.
+zero visits for an empty pack. A pack is not a first-class value and
+requires no runtime container or erasure. Fixed parameters after the
+pack are named-only.
 
 ### Inline bounded parameters
 
@@ -266,9 +282,11 @@ An outgoing transfer from inside the body resumes after producer
 cleanup, before either operator can act on a loop result.
 
 ```vero
-fn print_lines(mut file: File) -> void ! IoError {
+import std.io.{File, IoError}
+
+fn print_lines(mut file: File) -> ! IoError {
     for line in mut file.lines() {
-        print(line)?
+        try_print(line)?
     }?
 }
 ```
@@ -291,16 +309,19 @@ fn print_lines(mut file: File) -> void ! IoError {
   without borrowing its position. Exclusive reborrows still exclude
   conflicting access. A consuming cursor can instead return the item
   and a successor together.
-- `fold` and `map` use plain callbacks. `try_fold` and `try_map` add typed
-  callback failure. The plain form uses the same engine with callback error
-  `never`. Producer errors remain visible in both forms. If both errors
-  are possible, the helper exposes their source in its result. The first
-  failure stops traversal and preserves completed effects.
-- A statically dispatched `filter`–`map`–`fold` chain specializes into the
-  producer's loop. It adds no heap iterator, clone, intermediate collection,
-  or virtual call. A mapped view stays within the downstream visit. The
-  pipeline retains an owned projection only when the selected operation
-  explicitly collects or returns it.
+- `fold` passes the owned accumulator and a borrowed item to each step.
+  `try_fold` also permits typed step failure. If both the producer and the
+  step can fail, `Result[Acc, F] ! E` distinguishes a producer error `E`
+  from a step error `F`. The first failure stops traversal and preserves
+  completed effects. See the [collection APIs](../stdlib.md#stdcollections).
+
+Statically dispatched traversal adapters specialize into the producer’s
+loop. A `filter`–`map`–`fold` chain must not require a heap iterator,
+clone, intermediate collection or virtual call. A mapped view stays within
+the downstream visit. This is a lowering requirement, not a list of
+available methods. The compiler supports `fold` and `try_fold` on `Each`
+and `EachStream`, but not general `filter`, `map` or `try_map` methods on
+those traits.
 
 ## Closed structural derives
 
@@ -318,7 +339,13 @@ fields where needed.
 | `Order` | Requires `Equal`. Orders cases by declaration order and fields lexicographically. |
 | `Hash` | Requires `Equal`. Hashes the case and active fields in declaration order. Equal values hash alike. |
 | `Debug` | Streams the case or type name and active fields to a text sink. |
-| `Zeroable` | Lets the defining module opt a struct into [zero initialization](08-concurrency-and-compute.md#memory-spaces-and-transfer), including when it has private fields. Requires every field to be `Zeroable` and the complete struct representation to be defined and padding-free. |
+| `Zeroable` | Lets the defining module opt a struct or enum into [zero initialization](08-concurrency-and-compute.md#memory-spaces-and-transfer). Requires a defined `Transfer` representation and zeroable fields or zero-case payload. |
+
+Standard aggregates can supply structural implementations without a
+derive. For example, arrays and lists compare lexicographically when
+their elements implement `Order`. Maps and sets compare by contents,
+not iteration order. `TryClone` is a separate fallible interface with
+an associated `Error`, not a derive. See [core traits](../stdlib.md#core-traits).
 
 ## Fixed operator traits and scalar const fn
 
@@ -342,9 +369,9 @@ short-circuit boolean operations are built in.
 A `const fn` can run in a constant expression or at runtime. Constant
 evaluation admits deterministic scalar operations, deterministic control
 flow including loops, and calls within the same ceiling. It uses the
-selected target's arithmetic. Each implementation documents an evaluation
-step bound. Exceeding it during compile-time evaluation reports
-`implementation_limit`.
+selected target’s arithmetic. The current compiler allows 100,000 steps
+and a call depth of 64 per scalar evaluation. Exceeding either bound at
+compile time reports `implementation_limit`.
 
 `comptime if` predicates are limited to the following forms.
 
@@ -371,6 +398,7 @@ inductive invariant on loop-carried ownership, initialization, and loans.
 The invariant holds at entry and on every back edge, including `continue`.
 The continuation accounts for every exit, including zero iterations.
 
-Deterministic source limits bound evaluation depth, work, and required
-expansion in every build mode. Exceeding one produces an implementation-limit
-diagnostic. Exhausting an optional unrolling budget skips that optimization.
+The native compiler limits required `comptime for` expansion to 16,384
+iterations across the program. Exceeding the limit produces an
+`implementation_limit` diagnostic. Exhausting an optional unrolling
+budget skips that optimization.

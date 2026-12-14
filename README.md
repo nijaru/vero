@@ -1,22 +1,13 @@
 # Vero
 
-Vero is an experimental systems and general-purpose programming language.
-It combines **mutable value semantics** with **dependent views**: functions can
-work directly with a caller’s data without taking ownership of it.
+Vero is an experimental systems programming language. A function can lend
+part of its input to the caller without copying the data or taking ownership.
+The compiler checks that the backing storage stays valid. Vero needs no
+named lifetime parameters, garbage collector or implicit reference counting.
 
-Vero v0.0.1 is unreleased. The language, standard
-library, and tools can change. [Install from source](#install-and-run) or
-explore [Ledger](examples/ledger/README.md), a multi-module CLI with tests.
-
-A function reads its arguments by default. `mut` grants exclusive access
-to change a value in place, and `take` transfers ownership. The compiler
-checks that a view never outlives its backing storage, without named
-lifetime parameters, garbage collection, or hidden reference counting.
-
-A fallible function returns `T ! E`. Use `?` to propagate an error and
-`catch` to handle it locally. Here a parser validates UTF-8 and returns an
-optional heading as a view into the caller’s byte list. The caller supplies
-a default with `??`.
+In [hello.vro](examples/hello.vro), `heading` validates UTF-8 and returns
+a `Str` view, or `None` for empty input. `from bytes` tells the caller
+which input can back that view.
 
 ```vero
 fn heading(bytes: Span[u8]) -> Str? ! Utf8Error from bytes {
@@ -28,38 +19,32 @@ fn heading(bytes: Span[u8]) -> Str? ! Utf8Error from bytes {
 }
 
 fn main() {
-    let bytes = List[u8].of(86, 101, 114, 111)
-    let title = heading(bytes) catch _ => None
+    let title = heading(b"Vero") catch _ => None
     print(title ?? "Untitled")
 }
 ```
 
-Use an `Arena` for scoped bulk reclamation, `Pool[T]` with typed `Id[T]`
-handles for individually removable objects, and `Table[T]` when named fields
-belong in contiguous columns. Hosted lightweight tasks use `scope` and
-`spawn` around ordinary functions. Native CPU code lowers through MLIR;
-accelerator kernels compile from the same checked program. The low-level
-boundary uses explicit `unsafe` operations and `extern "C"` interfaces.
+`T ! E` means success with a `T` or failure with an `E`. The `?` after
+`try_from_bytes` propagates a validation error. Here `catch` treats invalid
+input like empty input, so `??` supplies the same default in both cases.
 
-## Language and compiler
-
-Start with the [language specification](docs/spec/README.md) and
-[standard library](docs/stdlib.md). The [documentation map](docs/README.md)
-links to complete programs, accept/reject witnesses, and comparative evidence.
-See the [roadmap](docs/roadmap.md) for compiler support and open work. The
-[KV server](docs/specimens/kv-server/README.md) combines multiple packages,
-hosted tasks and channels, and C interop.
+Vero v0.0.1 is unreleased. The language, library and tools can change.
 
 ## Install and run
 
-Install Rust stable (1.99 or newer) with Cargo and put Cargo’s bin directory
-on `PATH`. Checking, formatting, inspection, and test discovery don’t
-require LLVM.
+From this checkout, install Vero with Rust 1.99 or newer and Cargo. Put
+Cargo’s bin directory on `PATH`.
 
-For `vero build`, `vero run`, and test execution, keep `rustc` on `PATH`
-(or set `RUSTC`) and install all six **LLVM 23** tools: `mlir-opt`,
-`mlir-translate`, `llvm-link`, `opt`, `clang`, and `llvm-ar`. Set
-`LLVM_BIN_DIR` to their bin directory or put them on `PATH`.
+```sh
+cargo install --locked --path .
+vero check examples/hello.vro
+```
+
+Checking, formatting, inspection and test discovery work without LLVM.
+For native builds, runs and tests, keep `rustc` on `PATH` (or set `RUSTC`).
+Use an **LLVM 23** installation that includes MLIR: `mlir-opt`,
+`mlir-translate`, `llvm-link`, `opt`, `clang` and `llvm-ar`. Put its `bin`
+directory on `PATH` or set `LLVM_BIN_DIR` to that directory.
 
 On macOS with Homebrew:
 
@@ -68,21 +53,19 @@ brew install llvm@23
 export LLVM_BIN_DIR="$(brew --prefix llvm@23)/bin"
 ```
 
-From this checkout:
+Run the example from the repository root:
 
 ```sh
-cargo install --locked --path .
-vero check examples/hello.vro
 vero run examples/hello.vro
 ```
 
-The program prints `Vero`. Try the [single-file examples](examples/README.md)
-for more on parsing, ownership, and views.
+This prints `Vero`. The other [single-file examples](examples/README.md)
+show how to split text, recover from a bad reading and consume a job queue.
 
 ## Work on a package
 
-`vero init demo` creates a new executable package with a test. For an
-existing multi-module package, try [Ledger](examples/ledger/README.md):
+`vero init demo` creates an executable package with a test. To try an
+existing package, run these commands from the repository root:
 
 ```sh
 cd examples/ledger
@@ -96,13 +79,23 @@ vero build --opt 0
 vero run -- deposit:1250 lunch:-475
 ```
 
-A target selects a module and its imports. An edit outside that graph can
-still give `vero check src/store` a [cache hit](docs/spec/09-representation-and-tooling.md#local-caches).
-`--all` also checks unimported modules. `vero test` includes test files;
-`--list` only discovers test IDs.
-Use `--opt 0` for quicker native builds or omit it for the default `--opt 2`.
-Configure your editor to launch `vero lsp` over standard input and output.
-See the [Tree-sitter grammar and Zed setup](editors/README.md).
+[Ledger](examples/ledger/README.md) validates both postings before printing
+them and reports a balance of `775 cents`. Follow a posting across modules
+to see Vero’s **mutable value semantics**: parameters read by default,
+`mut` grants exclusive access and `take` transfers ownership. `entries()`
+lends a **dependent view** of the ledger. The compiler rejects another
+posting if the caller still needs that view.
+
+- `check src/store` checks the store and its imports. `--all` also checks
+  unimported modules. `test` includes test files; `--list` only discovers tests.
+- `vero fmt` rewrites source files. `vero fmt --check` reports drift without writing.
+- `inspect --api src` shows the package’s public interface. `build --opt 0`
+  skips most native optimizations; the default is `--opt 2`.
+
+For completion, navigation and rename, launch `vero lsp` over standard
+input and output. Use the [Zed extension](editors/zed-vero/README.md) or,
+in VS Code, a language client that can launch a custom server over stdio.
+See the [editor guide](editors/README.md) for setup and grammar details.
 
 ## Platform status for v0.0.1
 
@@ -113,5 +106,16 @@ See the [Tree-sitter grammar and Zed setup](editors/README.md).
 | Vulkan on Linux | Tested with Lavapipe (software). |
 | CUDA and hardware Vulkan | Experimental; not qualified on hardware. |
 
-The [roadmap](docs/roadmap.md#implementation-and-qualification) links to
-specific workloads and limits. Other hosts are unverified.
+Other hosts are unverified. The [roadmap](docs/roadmap.md#implementation-and-qualification)
+links to the tests and explains their limits.
+
+## Explore the language
+
+- [Language specification](docs/spec/README.md) and [standard library](docs/stdlib.md):
+  ownership, typed errors, layout and the cost of library operations.
+- [KV server](docs/specimens/kv-server/README.md): scoped tasks, bounded
+  channels and a safe wrapper around a C library.
+- [Physics table](docs/specimens/physics-table/README.md): columnar storage
+  and a computation shared by CPU and GPU.
+- [Documentation map](docs/README.md): design principles, complete programs
+  and small edits that change what the checker accepts.

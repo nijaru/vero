@@ -1,9 +1,10 @@
 # Language constitution
 
-Vero is a general-purpose and systems programming language for humans and
-agents. It gives CPUs, GPUs, and TPUs one programming model. Ordinary code
-should be easy to read and change, and performance-sensitive code should
-control its data layout and execution in the same language.
+Vero is a general-purpose systems language for people and coding agents.
+Ordinary code should be easy to read and change. Performance-sensitive code
+should control data layout and execution in the same language. The goal is
+one programming model for CPUs, GPUs and TPUs. The [roadmap](roadmap.md#implementation-and-qualification)
+records which targets have been tested.
 
 Vero is built on **Mutable Value Semantics and Dependent Views**. A value
 can be read, changed in place through exclusive access, or transferred to
@@ -31,9 +32,9 @@ where they change what the caller may do. A call acquires arguments in written
 order. Routine reading never clones data, increments a reference count, or
 changes its owner.
 
-Views carry checked dependencies in the compiler. Source needs zero lifetime
-annotations and zero dereference operations for safe access. A signature
-can name the input that backs a returned view. Callers can use that signature
+The compiler tracks view dependencies. Safe access needs neither named
+lifetime parameters nor explicit dereferencing. A signature can name the
+input that backs a returned view. Callers can use that signature
 without inspecting the implementation, and a view stays within the scope its
 backing storage can support.
 
@@ -49,7 +50,7 @@ program and its interface summaries.
 
 ## Memory, failure, and cost
 
-Vero uses zero garbage collection and zero hidden reference counting.
+Vero has no garbage collector or hidden reference counting.
 Ownership gives storage and resources a deterministic cleanup path.
 Sharing, synchronization, allocation, and cloning are explicit operations.
 Keep allocator policy with the owner. Scoped arenas provide bulk storage
@@ -78,8 +79,8 @@ Define bounds, overflow, rounding, and conversions independently of build
 mode. State the units of text and numeric indices. Require an explicit
 contract for relaxed numerical behavior.
 
-Exclusive mutation excludes competing access by construction. No stored
-pointer in safe value data can alias the exclusive place. Disjoint fields,
+An exclusive loan rules out competing access. Safe code cannot use a
+stored pointer to bypass that restriction. Disjoint fields,
 regions, and columns give MLIR and LLVM the facts needed for valid
 `noalias` assumptions, scalar replacement, and vectorization. Apply these
 facts within the access and representation guarantees that justify them.
@@ -96,8 +97,8 @@ fit the target. A CPU helper and a GPU or TPU kernel use the same rules for
 ownership, mutation, typed errors, and cleanup. Placement checks also
 account for thread safety, address spaces, and device capabilities.
 
-Hosted programs can use lightweight tasks with zero `async`/`await`
-function coloring. Freestanding programs supply any execution facilities
+Hosted programs can run ordinary functions as lightweight tasks without
+`async` or `await`. Freestanding programs supply any execution facilities
 they use. A task or device operation owns its storage or holds protected
 access until it has stopped accessing it. Scope exit must establish that
 completion before dependent storage is reused or destroyed.

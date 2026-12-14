@@ -27,7 +27,7 @@ impl Entry {
         if cents == 0 {
             fail .ZeroAmount
         }
-        Entry { label: Text.from(label), cents: cents }
+        Entry { label: Text.from(label), cents }
     }
     pub fn label(self) -> Str from self {
         self.label.str()

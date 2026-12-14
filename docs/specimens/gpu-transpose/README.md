@@ -5,6 +5,11 @@ device, then dispatches [a tiled transpose](kernels/lib.vro). Readback
 must produce five rows of three values, beginning with `[1, 36, 121]`
 and ending with `[25, 100, 225]`. The host checks every cell.
 
+Run `vero check` here to check the kernels without a device. `vero run`
+requires a [GPU backend](../../roadmap.md#implementation-and-qualification).
+The program exits silently on success and propagates `gpu.Error` on
+failure. It does not fall back to a CPU transpose.
+
 ## Gate 4: device completion
 
 The readback job holds exclusive access to the host buffer until its
@@ -16,23 +21,22 @@ overwrite the buffer. Move this existing line immediately before
 host[0] = 0.0
 ```
 
-The write would race hardware with a still-protected loan. Dropping the
+The checker rejects the write because readback still holds the loan. Dropping the
 handle or requesting cancellation cannot release that loan.
 
 ## Negative controls
 
 Apply each change independently.
 
-1. Submit `transpose` with `gpu.tiled[3, 3](groups)`. With the
-   unchanged two-cell stride, three-by-three workgroups would produce
-   overlapping stores at nine valid destination cells. The typed
-   admission interface rejects `Launch[3, 3]` for `gpu.Grid[2, 2]`
-   before enqueueing.
+1. Submit `transpose` with `gpu.tiled[3, 3](groups)`. The checker rejects
+   `Launch[3, 3]` for `gpu.Grid[2, 2]`. Changing the kernel to `gpu.Grid[3, 3]`
+   as well exposes a second error: with the stride still two, neighboring
+   workgroups would write overlapping cells.
 2. Submit the unchanged transpose with `gpu.tiled[2, 2]((2, 2))` for
    the 15-element matrix. Its published `requires` predicate checks
-   `groups.x * 2 >= width and groups.y * 2 >= height` and both span
-   lengths before enqueueing. The width extent is four and admission
-   refuses because the fifth column would be missed.
+   `grid.groups().0 * side >= width`, `grid.groups().1 * side >= height`
+   and both span lengths. This version passes `vero check`, but admission
+   fails at runtime: two groups cover only four of the five columns.
 3. Add `and index != 0` to the destination store guard. This sparse
    variant remains legal with the original grid. The skipped cell
    retains its initialized zero, so checked readback yields zero and the

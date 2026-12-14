@@ -9,8 +9,9 @@ disjointness, result dependencies, task and launch obligations, and
 target capabilities. Separate compilation exports the public facts
 callers can use without exposing private bodies.
 
-CPU, GPU, and tensor lowering consume this checked program directly
-through MLIR, with LLVM lowering where appropriate for the target.
+CPU, GPU and tensor lowering consume this checked program. Native CPU
+code goes through MLIR and LLVM. Device backends emit target-specific
+shader source or SPIR-V.
 Generic instantiation substitutes types and constants and applies
 already-checked refinements. Lowering never rescans source to recover
 meaning or rechecks a specialized body. It preserves evaluation order,
@@ -63,6 +64,10 @@ establishes provenance, range, alignment, initialization state, and
 compatible aliasing for the entire access. A read of initialized
 storage requires a valid representation of `T`, including its
 discriminant, active payload, and scalar validity constraints.
+
+The current compiler rejects raw loads and stores when the pointee type
+might carry a dependent view. An address alone cannot establish the
+backing dependencies of such a value.
 
 | Unsafe operation | Ownership and initialization |
 |---|---|
@@ -205,6 +210,7 @@ all modules in the package.
 | `vero run [TARGET] [--opt LEVEL] [-- ARGS...]` | Builds and runs the selected executable. Forwards arguments after `--` in order and returns the program's exit status. A library target is an error. |
 | `vero test [TARGET] [--filter TEXT] [--list] [--opt LEVEL]` | Discovers private `test` blocks, including in `*_test.vro`, and runs tests in isolated processes. |
 | `vero fmt [PATH...] [--check]` | Applies canonical, idempotent formatting or checks for drift. |
+| `vero lsp` | Serves the Language Server Protocol over standard input and output. |
 | `vero inspect [TARGET] [--decl NAME] [--json \| --api]` | Inspects the checked module or a named declaration. `--api` selects the public interface. |
 | `vero inspect FILE --at LINE:COL [--json]` | Inspects the operation at a one-based line and Unicode-scalar column. |
 
@@ -249,10 +255,12 @@ for the selection, including transitive imports. Editing an unrelated
 module’s contents does not invalidate that result. Changing a loaded file,
 adding or removing one in a loaded module, or changing the root manifest,
 module topology or import resolution requires a fresh check. Dependency
-edits require revalidation; an unchanged public interface alone is not
-sufficient to reuse a caller's check. `inspect` can reuse a rendered answer
-for the same query and source snapshot. Neither result supplies checked
-bodies for native lowering.
+edits require revalidation. The compiler can recheck just the dependency
+and reuse the caller’s successful check if the import routes and checked
+facts still agree. Identical written signatures alone are insufficient:
+a body edit can change `may_suspend`. `inspect` reuses a rendered answer
+only for the same query and matching sources, since even a private edit
+can shift locations. Neither cache supplies checked bodies for lowering.
 
 `--no-cache` or `VERO_NO_CACHE=1` bypasses compiler and native caches.
 Native cache keys include manifest link lists, **not the contents of
@@ -376,6 +384,9 @@ mode both identities are the canonical real path of the source file.
 idempotent and preserves comments, statement boundaries, and each
 block's tail-expression versus discard semantics. `vero fmt --check`
 reports formatting drift with a nonzero exit status and writes no files.
+The formatter prepares all edits before writing. A parse error leaves
+the selection unchanged. Each changed file is replaced atomically;
+an I/O failure on a later file does not roll back earlier replacements.
 
 By default, formatting covers all participating files, including test
 files and files listed for any target in `[build]`, `[build.os.*]`,
@@ -386,3 +397,19 @@ Without `--manifest`, each explicit path uses its own nearest enclosing
 manifest, independently of the other paths. A file with no enclosing
 manifest is standalone. A directory without an enclosing manifest
 is an error.
+
+## Language server (`vero lsp`)
+
+The server uses open document contents in place of saved files. It
+reports diagnostics and provides completion, hover, go to definition,
+references, document and workspace symbols, rename and document formatting.
+Workspace symbol search can discover unopened packages. References cover
+loaded analyses, not every file in the workspace.
+
+Rename supports unambiguous `let` and `var` locals, eligible package
+declarations and struct fields. For cross-file edits the server checks
+participating callers, including unopened files, and verifies the proposed
+edits before returning them. Edits stay within the defining package. The
+server declines a rename that would break a known open consumer rather
+than editing a dependency or the standard library. See the
+[editor guide](../../editors/README.md).

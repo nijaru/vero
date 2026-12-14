@@ -22,7 +22,7 @@ support and [runnable examples](../../examples/README.md) for complete programs.
    closures carry owned captures and can escape.
 5. **Errors are values.** `T ! E` is `Result[T, E]`. The written return
    signature determines whether success wrapping and `fail` are available.
-   Propagation preserves the error type.
+   `?` forwards the error unchanged or wraps it in a matching `@from` variant.
 6. **Cleanup is lexical.** Ordinary exits protect outgoing values and
    run `Drop` and late-use `defer` in reverse registration order. Destruction
    cannot publish loans. Traps abort without unwinding.

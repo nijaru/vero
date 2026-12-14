@@ -11,9 +11,9 @@ inside an `unsafe` block. A function's ABI and safety also govern which
 `|x| expr`, `|x: int| { ... }`, or `|| { ... }` with no parameters. Parameter
 types can come from the expected signature.
 
-Postfix `?` propagates from any closure whose result has the same
-error type `E`, including a contextually typed closure or one with an
-explicit `Result[T, E]` return type. On `T ! never`, it extracts `T`
+Postfix `?` uses the ordinary [propagation rules](04-control-and-errors.md#result-first-error-handling),
+including in a contextually typed closure or one with an explicit
+`Result[T, E]` return type. On `T ! never`, it extracts `T`
 in any closure. Only `fail` and automatic `Ok` wrapping require a
 written `-> T ! E` header, including its void abbreviation. For
 example, a contextually typed closure can return
@@ -30,8 +30,9 @@ after that call. A scoped closure requires no heap allocation.
 A callable adaptation or erasure must preserve the dependency effects
 its caller can observe. A function or trait method with a `from` or
 `<=` contract cannot be converted to a function pointer or erased
-callable interface that cannot express that contract. Callable and safe native pointer signatures can name invocation inputs
-and use the same [result sources](02-ownership-and-borrowing.md#component-result-sources)
+callable interface that cannot express that contract. Callable and safe
+native pointer signatures can name invocation inputs and use the same
+[result sources](02-ownership-and-borrowing.md#component-result-sources)
 and writeback clauses as named functions. For example:
 
 ```vero
@@ -46,17 +47,16 @@ supplies the ordinary broad result source, not a capture. Write
 `(x: Str) -> Str from ()` for a callback that returns no scoped dependency,
 including from its captures. Name invocation inputs to attach a trailing
 clause to the callback; a clause after an unnamed callable belongs to the
-enclosing signature. Each call
-substitutes fresh actual inputs. Adaptation can widen possible sources
-but cannot discard one, add access authority, or hide publication. The type of a
-concrete generic callable does not excuse check-once checking: calls
-through a bound use the bound's published guarantees. A scoped closure's
-captured-to-captured dependency effects can be checked and conservatively
-accounted for at formation against the actual captures; it may not
-publish a new invocation-input dependency into surviving captures
-without a contract that represents the effect at that invocation.
-Return a dependent result or pass an explicit writable argument through
-a named effect-bearing interface instead. No callable mode or capture
+enclosing signature. Each call substitutes fresh actual inputs. Adaptation
+can widen possible sources but cannot discard one, add access authority
+or hide publication. Calls through a generic bound use only the bound’s
+published guarantees.
+
+At formation, the checker can account for a scoped closure copying a
+view from one capture to another. Publishing a new dependency from an
+invocation argument into a surviving capture requires a contract for
+that invocation. Instead, return a dependent result or pass an explicit
+writable argument with a writeback clause. No callable mode or capture
 may extend the lifetime of an invocation-local value.
 
 | Form | Permission |
@@ -68,10 +68,28 @@ may extend the lifetime of an invocation-local value.
 
 `own` also combines with the explicit modes as `own mut (T) -> R` and
 `own once (T) -> R`. An owned closure that updates its environment
-requires the mutable mode unless it consumes the environment. A read-callable value can adapt to a serial mutable
-call. Both repeated call modes can adapt to a single call. Adaptation
-preserves escape permission and does not duplicate captures. Independent
+requires the mutable mode unless it consumes the environment. A
+read-callable value can adapt to a serial mutable call. Both repeated
+call modes can adapt to a single call. Adaptation preserves escape
+permission and does not duplicate captures. Independent
 concurrent use needs a separate thread-safety proof.
+
+An owned callable parameter acquires the environment. Passing a named
+owned closure to it moves the closure, even if the callee can invoke it
+repeatedly. A plain function needs no captures. A scoped closure cannot
+supply an owned parameter.
+
+```vero
+fn twice(f: own (int) -> int) -> int {
+    f(1) + f(2)
+}
+
+fn main() {
+    let offset = 4
+    let add = own |n: int| n + offset
+    assert(twice(add) == 11)
+}
+```
 
 ### Registrar-bound task callables
 
@@ -112,10 +130,14 @@ A scoped closure infers shared or exclusive access from the body. It can
 read and mutate disjoint outer places.
 
 ```vero
-items.each(|x| {
-    total += x
-    .More
-})
+fn sum(items: some Each[int]) -> int {
+    var total = 0
+    items.each(|x| {
+        total += x
+        .More
+    })
+    total
+}
 ```
 
 The closure borrows a separate accumulator while the traversal borrows
@@ -163,8 +185,11 @@ views keep their scoped dependencies and cannot escape. See
 [dependent views](02-ownership-and-borrowing.md#dependent-views).
 
 A concrete owned closure can be stored in a field of generic type `F`.
-`Box[own (T) -> R]` explicitly allocates and erases a compatible owned
-environment.
+Call such a field explicitly, as in `(bag.callback)(1)`.
+The specified erased form, `Box[own (T) -> R]`, requires explicit
+allocation. The current compiler does not support that form. To return
+one concrete environment without exposing its type, use an
+[opaque result](#return-position-opaque-types).
 
 A closure that moves a capture out during invocation is `once`-callable.
 If it is dropped without being called, it destroys the initialized

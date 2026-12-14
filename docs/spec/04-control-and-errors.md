@@ -71,8 +71,7 @@ cleaned up before `else`. On success, ignored owned fields are
 disposed of when the pattern completes.
 
 ```vero
-let Some(port) = settings.port()
-else {
+let Some(port) = settings.port() else {
     fail .MissingPort
 }
 ```
@@ -118,8 +117,8 @@ on mismatch.
 | `for x in take xs` | `EachTake` | Transfer the source to the loop and bind owned items |
 | `for x in mut reader` | `EachStream` | Borrow a stateful source exclusively and bind the item from each step |
 
-Each loop head selects its corresponding scoped iteration trait ([Chapter 5](05-generics-and-traits.md#scoped-iteration)). The selected form determines the source access
-and permitted item acquisition. The source is prepared once. An
+Each loop head selects a [scoped iteration trait](05-generics-and-traits.md#scoped-iteration).
+The selected form determines source access and item acquisition. The source is prepared once. An
 iteration step may stop or yield one item to the loop body. `Control`
 represents continuation or exit when the body hands control back to
 the iteration protocol. A yielded place or dependent view is scoped
@@ -192,8 +191,13 @@ fn id[T](take x: T) -> T {
     x
 }
 
-fn port(s: Str) -> int ! ConfigError {
-    let n = parse_port(s) catch err => fail .BadPort(err)
+enum PortError {
+    BadPort(ParseIntError),
+    ZeroPort,
+}
+
+fn port(s: Str) -> int ! PortError {
+    let n = int.parse(s) catch err => fail .BadPort(err)
     if n == 0 {
         fail .ZeroPort
     }
@@ -211,8 +215,11 @@ On `Ok`, `?` yields the acquired success payload.
 On `Err`, it returns the acquired error payload from the enclosing
 function, closure, or test as an outer `Err`. The enclosing return type must
 resolve to `Result[U, E]`. If the operand's error type is `E`, it
-propagates unchanged. On `Some`, `?` yields the acquired payload. On `None`, it returns `None` directly from the enclosing
-function or closure, whose return type must resolve to `Option[U]` (`U?`).
+propagates unchanged.
+
+On `Some`, `?` yields the acquired payload. On `None`, it returns `None`
+directly from the enclosing function or closure, whose return type must
+resolve to `Option[U]` (`U?`).
 Propagation uses the outermost wrapper and bypasses success wrapping.
 For `T ! never`, `?` extracts `T` in any function, closure, or test
 because an error payload cannot exist.
@@ -220,6 +227,8 @@ because an error payload cannot exist.
 An enum can opt into wrapping a different error type with `@from`:
 
 ```vero
+import std.io.IoError
+
 enum ConfigError {
     @from File(IoError),
     @from Number(ParseIntError),
@@ -255,6 +264,20 @@ operand propagates before recovery can inspect an outcome.
 Assignments and external effects completed before a failure remain
 in effect. Operation-specific refusal guarantees apply to the state
 named by that operation.
+
+## Discarding values
+
+A `Result` cannot be silently discarded. Handle it with `?`, `catch` or
+`match`, return it, or bind it for later use. The same requirement applies
+to a value of a `@must_use` struct or enum and to the result of a call to
+a `@must_use` function or method. A marked trait requirement applies even
+when the implementation omits the attribute.
+
+A semicolon does not acknowledge a result. To discard it deliberately,
+write `let _ = int.parse(input)` rather than `int.parse(input);`.
+Ordinary ownership and cleanup still apply. Some operations require more
+than an explicit discard: `let _ =` cannot ignore a fallible `for` loop,
+a task admission result or a [non-void task handle](08-concurrency-and-compute.md#structured-concurrency).
 
 ## Named arguments
 
@@ -323,8 +346,9 @@ of every task scope it exits before abandoned argument cleanup or any
 crossed lexical cleanup, including visit and accessor bodies. Then finish
 abandoned preparations and unwind each crossed block in order. Drain
 each exited task scope after its local cleanup and before resuming outer
-cleanup. A local loop exit that stays inside a task scope does not cancel it. Scope-local cleanup runs with the tasks'
-outstanding loans still protected. The scope then establishes
+cleanup. A local loop exit that stays inside a task scope does not cancel
+it. Scope-local cleanup runs with the tasks’ outstanding loans still
+protected. The scope then establishes
 quiescence before outer cleanup or reuse. A local needed by a task
 must live through that drain. Requesting cancellation or abandoning
 observation of a result leaves the completion obligation in place.

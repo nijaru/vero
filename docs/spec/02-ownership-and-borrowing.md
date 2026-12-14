@@ -175,8 +175,8 @@ result. A caller can then discard the input owner before using the result.
 For example, `label` can return either literal, but not `s` or a slice of it.
 
 ```vero
-fn find(index: Index, key: Str) -> Option[Str] from index {
-    index.lookup(key)
+fn after_prefix(line: Str, prefix: Str) -> Str? from line {
+    line.strip_prefix(prefix)
 }
 
 fn suffix(s: Str, offset: int) -> Str {
@@ -187,6 +187,9 @@ fn label(s: Str) -> Str from () {
     if s.is_empty() { "empty" } else { "present" }
 }
 ```
+
+`after_prefix` reads two strings but only `line` backs the result. A
+caller can release the owner of `prefix` immediately after the call.
 
 When the clause is omitted, use an eligible receiver first. Otherwise
 use the sole eligible input. With zero or several candidates the result
@@ -419,8 +422,9 @@ resolved.
 
 ## Yielding accessors
 
-An accessor is a method that lends a receiver place to a caller body.
-Its parameters use ordinary call acquisition, and its receiver declares
+An accessor is an inherent method that lends a receiver place to a caller
+body. It borrows its receiver and cannot take ownership of it. Its
+parameters use ordinary call acquisition, and its receiver declares
 the whole-receiver or [named-region footprint](#named-disjoint-regions-partial-self-borrowing)
 required by the accessor. The checker verifies all receiver access,
 including the yielded place and cleanup, against that footprint.
@@ -469,7 +473,11 @@ if let mut value = counts.entry(key) {
 ```
 
 For an indexed mutable argument such as `increment(mut xs[i])`, the
-receiving call supplies the body.
+receiving call supplies the body. An accessor can itself have an indexed
+receiver, as in `with mut n = counters[i].value() { n += 1 }`. Evaluate
+and bounds-check the index once before activating the accessor. Inside a
+[`defer`](04-control-and-errors.md#late-use-lexical-defer) body, that
+evaluation happens when the deferred code runs, not at registration.
 
 When an accessor finishes without yielding, the body is skipped and
 any `else` runs. A map miss takes this path. Ordinary checked indexing

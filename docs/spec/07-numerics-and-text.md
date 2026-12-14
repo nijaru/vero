@@ -17,12 +17,12 @@ minus one. Remainder has the dividend's sign, traps on zero, and yields
 zero for signed minimum modulo minus one. For `<<` and `>>`, counts must be in
 `0..width`. Signed right shift extends the sign bit.
 
-Use `try_*` for typed arithmetic failure and `wrapping_*` or
-`saturating_*` where the operation defines that policy. Wrapping reduces
-the result modulo `2^width`, where `width` is the type width in bits.
-Saturation clamps to the type's endpoints. Neither policy defines
-division by zero. The [integer methods](../stdlib.md#integer-methods) specify
-wrapping shift counts and population counts.
+For integer addition, subtraction and multiplication, `try_add`, `try_sub`
+and `try_mul` return `T ! NumericError` instead of trapping on overflow.
+The `wrapping_` variants reduce the result modulo `2^width`, where `width`
+is the type width in bits. The `saturating_` variants clamp to the nearest
+endpoint. See [integer methods](../stdlib.md#integer-methods) for wrapping
+shift counts and population counts.
 
 Both `Index[N].from(i: int)` and `Index[N].try_from(i: int)` require
 `0 <= i < N` for success. A nonpositive bound admits no values.
@@ -34,18 +34,29 @@ Two `Index` operands in ordinary integer arithmetic compute an `int`
 result. Arithmetic still uses the usual checked `int` rules.
 `Tile` indexing uses the original `Index[R]` and `Index[C]` types.
 
-Other numeric conversions are explicit. Integer destinations offer `from`
-with a range check and `try_from` for recoverable refusal. Use explicit
-wrapping or saturating conversion to change out-of-range behavior.
+Other numeric conversions are explicit. For integer inputs, `T.from(x)`
+traps if `x` is outside the destination integer range. `T.try_from(x)`
+returns a `NumericError` instead. Wrapping and saturating arithmetic do
+not change conversion rules.
+
 Integer types also provide `parse(s: Str) -> T ! ParseIntError` and
 `parse_radix(s: Str, radix: int) -> T ! ParseIntError` for strict decimal
 and radix-`2..=36` ASCII text parsing without implicit whitespace trimming
 or allocation (see [integer parsing](../stdlib.md#integer-parsing)).
-Float-to-integer truncation has its own `from_trunc` and `try_from_trunc`
-operations and rejects infinities and NaNs. Floating destinations offer
-`round_from` for rounding and `try_from` for exact conversion. A literal
-takes its type from local constraints. Unconstrained integer and float
-literals default to `int` and `f64`.
+
+For floating-point inputs, an integer destination’s `try_from` requires
+an exact, in-range integer. `from_trunc` and `try_from_trunc` truncate
+toward zero before checking the range. All three reject infinities and
+NaNs. Floating destinations offer `round_from` for rounding and `try_from`
+for exact conversion. A literal takes its type from local constraints.
+Unconstrained integer and float literals default to `int` and `f64`.
+
+`f32.parse(s)` and `f64.parse(s)` accept a complete ASCII decimal and
+round directly to the destination precision. They return `ParseFloatError.Empty`
+for empty input and `ParseFloatError.Invalid` for malformed input or a
+result that would be infinite. Underflow to signed zero succeeds. Unlike
+source literals, the [decimal parser](../stdlib.md#floating-point-parsing)
+accepts `.5` and `1.` but not separators or type suffixes.
 
 `f32` and `f64` follow strict IEEE 754 semantics with round-to-nearest,
 ties-to-even at each operation. Signed zero, subnormals, infinities, and
@@ -94,9 +105,11 @@ policy as scalars. Portable kernels use total operations such as
 of an operation that could trap.
 
 Lane comparisons apply the scalar comparison to each lane and return
-a mask. Selection chooses the true or false vector independently in
-each lane. Horizontal sum starts with lane zero and adds successive
-lanes. Under strict FP, the result is exactly
+a mask. `&`, `|`, `^` and `~` combine or invert masks lane by lane.
+`any()` and `all()` test the lanes, and `to_bits()` maps lane zero to
+the least significant bit. Selection chooses the true or false vector
+independently in each lane. Horizontal sum starts with lane zero and
+adds successive lanes. Under strict FP, the result is exactly
 `((v[0] + v[1]) + v[2]) + ...`, rounded at each addition. A one-lane
 reduction returns that lane. An explicit fast-math policy that permits
 reassociation can change the grouping.
@@ -162,6 +175,12 @@ stop at the first error and preserve earlier accepted output. `print`
 also writes to stdout but traps on `IoError` instead of returning it,
 terminating immediately without unwinding, as `assert` does. See
 [printing](../stdlib.md#printing).
+
+[`std.fmt`](../stdlib.md#stdfmt) adapters implement `Display`. After
+`import std.fmt`, `print(fmt.align_right(fmt.hex(255u8), 4))` streams
+two spaces followed by `ff` and a newline. The adapter does not build an
+intermediate `Text`. Interpolation still builds owned text even when a
+field uses an adapter.
 
 Hosted `main` can return `void`, `i64`, `void ! E`, or `i64 ! E`.
 The fallible forms require `E: Debug`.

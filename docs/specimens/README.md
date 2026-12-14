@@ -6,11 +6,14 @@ The [specification](../spec/README.md) defines the required behavior.
 See the [test guide](../../tests/README.md) for executable checks and the
 [roadmap](../roadmap.md) for platform coverage.
 
-Fixed page, request arena, and physics table use
-[standalone single-file mode](../spec/09-representation-and-tooling.md#project-and-target-selection)
-with an explicit `main.vro` target. Log aggregator, streaming processor,
-and GPU transpose use one manifest each for their local modules. KV
-server exercises a build graph with multiple `vero.toml` manifests.
+After [installing Vero](../../README.md#install-and-run), change into a
+specimen’s directory. For fixed page, request arena and physics table,
+use `vero check main.vro` and `vero run main.vro` in
+[standalone mode](../spec/09-representation-and-tooling.md#project-and-target-selection).
+For the other programs use `vero check` and `vero run` in the directory
+containing `vero.toml` (`server` for KV). The log and streaming programs
+need the input files shown in their guides. GPU transpose needs a device
+backend; the KV server links against zlib.
 
 | Program | What it does |
 | --- | --- |
@@ -20,7 +23,7 @@ server exercises a build graph with multiple `vero.toml` manifests.
 | [Streaming processor](streaming-processor/README.md) | Scan refillable input, charge separately, and resume interrupted output. |
 | [Physics table](physics-table/README.md) | Advance columnar rows and compute velocity statistics across targets. |
 | [GPU transpose](gpu-transpose/README.md) | Tile a rectangular matrix and wait for asynchronous readback. |
-| [KV server](kv-server/README.md) | Serve checksummed requests across package, worker, and C ABI boundaries. |
+| [KV server](kv-server/README.md) | Check writes with zlib and look up borrowed keys across a package boundary. |
 
 ## Cross-module soundness gates
 

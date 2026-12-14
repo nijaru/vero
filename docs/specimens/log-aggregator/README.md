@@ -6,11 +6,12 @@ file and count lines whose first byte marks info (`I`) or error (`E`).
 
 ## Expected behavior
 
-Use these two files in the program's working directory.
+From this directory, create two input files and run the package:
 
 ```sh
 printf 'I boot\nE timeout\nI retry\n' > north.log
 printf 'E refused\nI ready\n' > south.log
+vero run
 ```
 
 After both joins, stdout contains `I 3` and `E 2` on separate lines.
@@ -18,9 +19,7 @@ After both joins, stdout contains `I 3` and `E 2` on separate lines.
 Open failures and traversal failures become `.File` errors. If an
 admission error or a joined task's error propagates out of the scope,
 the exit requests cancellation before scope-local cleanup, then drains
-the remaining admitted work with task loans protected. The hosted
-registrar is `Share`. A child may borrow it to query or request
-cancellation or admit descendants that join the same drain.
+the remaining admitted work with task loans protected.
 
 Both final totals are checked before either line is printed. A merged
 total of `int.max + 1` in either category returns `.Log(.InvalidCount)`
@@ -28,8 +27,9 @@ without printing a partial report. An empty category can contribute zero.
 
 ## Gate 2: projected updates
 
-The tally module's exported `Tally.entry_mut` accessor forwards a map
-entry and records each release. The importing module's
+Before spawning either task, `main` calls `check_projection_cleanup`.
+The tally module’s exported `Tally.entry_mut` accessor forwards a map
+entry and uses `defer` to count each release. The importing module's
 `write_then_check` acquires the entry through this public accessor
 and exercises two exits through `?`.
 
@@ -51,8 +51,9 @@ The structural update conflicts with the projection still needed by `n`.
 
 ## Cost and lowering
 
-Line views borrow the refill buffer for one visit. The small batch buffer
-stores one byte per accepted record and flushes every 64 records. If
-`try_push` refuses growth, the returned byte takes the immediate tally path.
-The source uses a read-mode `File.open(path)` and `(error, item)` for push
-refusal. [Allocation and refusal](../../stdlib.md#allocation-and-refusal)
+Line views borrow the refill buffer for one visit. Each recognized line
+contributes one byte to a batch. `scan` flushes at 64 buffered bytes and
+again at EOF. If `try_push` refuses growth, `scan` counts the returned
+byte immediately without disturbing the batch. The sample files exercise
+the final flush, not allocation refusal.
+See [allocation and refusal](../../stdlib.md#allocation-and-refusal).

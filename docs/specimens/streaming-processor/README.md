@@ -1,10 +1,16 @@
 # Streaming processor
 
 [main.vro](main.vro) scans input and records a charge in parallel through
-[the processor module](processor/lib.vro). Use a working-directory file
-`stream.log` with lines `x`, `four`, `y`, and `seven`, in that order.
-The scan totals nine bytes from the first two qualifying lines. The
-accounting task records seven. Neither traversal retains a line view.
+[the processor module](processor/lib.vro). Run it from this directory:
+
+```sh
+printf 'x\nfour\ny\nseven\n' > stream.log
+vero run
+```
+
+The processor uses a three-byte threshold. The scan finds two qualifying
+lines, totaling nine bytes. The accounting task records seven. The program checks both
+totals and the retry below, then exits without printing.
 
 ## Gate 1: scoped visits
 
@@ -54,15 +60,15 @@ Both tasks would acquire exclusive access to the same private input
 region. The admitted tasks return `void`. If the second spawn fails and
 its error leaves the scope, exit requests cancellation before scope-local
 cleanup, then drains the first task with its loans protected. The caller
-can reuse the processor after the drain. The hosted registrar is `Share`.
-A child may borrow it to query or request cancellation or admit descendants
-that join the same drain.
+can reuse the processor after the drain. A scan error takes a different
+path: the first task stores its `Result` in `scanned`. The caller handles
+it only after both tasks have drained.
 
 ## Cost and lowering
 
 Each scan visit reads the refill buffer directly. After traversal
 releases the cursor, `File` attempts a best-effort close in `Drop`.
 The mock `ProgressWrite` sink accepts `DO` and reports interruption in
-the same call. The retry offers only
-`NE`, and the resulting accepted bytes are exactly `DONE`. No retry
+the same call. `deliver` advances the offset before handling the error,
+so its one retry offers only `NE`. The sink ends up with `DONE`. No retry
 allocates or copies an intermediate suffix. [Exact write progress](../../stdlib.md#exact-write-progress)

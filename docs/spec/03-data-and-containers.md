@@ -107,10 +107,12 @@ See [generic requirements](05-generics-and-traits.md#check-once-generics-inferen
   `List[T].split_at(mut self, mid: int) -> (MutSpan[T], MutSpan[T]) from self`
   checks the cut and lends two disjoint views of the initialized elements.
 - `Map[K, V]` and `Set[T]` own their entries. Lookup borrows its query
-  for hashing and equality. Insertion takes the key and value for a map,
-  or the element for a set. A map's `entry(key)` lends the existing
-  value for `if let mut`. It borrows the key and skips the body on a
-  miss. Structural changes to the map wait until the projection ends.
+  for hashing and equality. A `Map[Text, V]` or `Set[Text]` can look up a
+  `Str` directly without constructing a `Text`. Insertion takes the key
+  and value for a map, or the element for a set. A map’s `inspect(key)`
+  lends the existing value for reading and `entry(key)` lends it for
+  mutation. Both skip the body on a miss. Structural changes to the map
+  wait until the projection ends.
 - `Box[T]` owns one heap allocation. An interface can lend the boxed
   value through a dependent view or a yielding accessor, or transfer
   it out by consuming the box. `Box[dyn Trait]` owns an erased value
@@ -144,9 +146,10 @@ from the same arena can be live together.
   returns the allocation error and the actual unaccepted `v`, without
   exposing any new storage.
 
-`ArenaVal[T]` is an affine owner with a dependency on the arena, even
-when `T` contains no views. A view into its value also depends on the
-owner's storage. `arena.reset()` takes `mut self` with exclusive access
+`ArenaVal[T]` is an affine owner with a dependency on the arena.
+The payload must be `Storable`; the wrapper itself is not. A view into
+the payload also depends on the owner’s storage. `arena.reset()` takes
+`mut self` with exclusive access
 to the entire arena. Reset and arena destruction require all surviving
 owner and view loans and outstanding operations using the region to finish.
 
@@ -177,16 +180,17 @@ A token from another pool or a removed entry fails lookup. Redeeming a
 valid token borrows or yields access under the same rules as other
 container access. `inspect` yields the stored read place for any element
 type, and `entry` yields the exclusive place. Both skip their body on
-an invalid token. `get` returns an optional dependent view with visible
+an invalid token. `get` returns `PoolView[T]? from self` with visible
 field projections. A pool can move values in storage without changing
 their IDs. Removing a value invalidates its token before the slot can
 be reused. See the [pool API](../stdlib.md#pool).
 
 The 32-bit token space is finite. A pool must retire a slot before its
-generation would repeat. Pool identity may be recycled only if no token
-from the previous assignment could name a new entry. Lookup must
-remain safe even if a stale ID outlives its pool. Exhaustion of the
-identity, slot, or generation budget is an explicit capacity refusal.
+generation would repeat. Dropping a pool can release its identity for
+reuse, but no token issued under a previous assignment of that identity
+may name a new entry. Lookup must remain safe even if a stale ID outlives
+its pool. Exhausting the available safe tokens makes `try_insert` return
+`PoolError.Exhausted` with the unaccepted value.
 An `Id[T]` grants neither a loan nor thread-safety by itself.
 
 ## Struct-of-arrays `Table[T]`

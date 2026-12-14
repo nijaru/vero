@@ -7,11 +7,14 @@ from the input through its `from input` dependency.
 
 ## Expected behavior
 
-The first page has payload `AB` and three padding bytes. After inspection
-ends, the caller reuses the same array and declares a six-byte payload.
-Only five bytes fit, so the decoder fails with `.ShortPayload` and the
-caller recovers to `255`. Wrong size and wrong tag have distinct errors.
-The program exits successfully without output.
+Run `vero run main.vro` here. `inspect` checks that the first page has a
+two-byte payload (`AB`) and three padding bytes, then returns the first
+byte. The caller checks for `A` and changes the length to six in the same
+array. Only five bytes fit, so `decode` fails with `.ShortPayload` and the
+caller recovers with `255`. The program exits successfully without output.
+
+The decoder also distinguishes `.WrongSize` from `.BadTag`. The sample
+inputs exercise neither error.
 
 ## Rejection
 

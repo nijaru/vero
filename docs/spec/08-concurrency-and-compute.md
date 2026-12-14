@@ -28,9 +28,9 @@ for guarantees on owners and channel endpoints.
   ends that access. Contention parks the waiter and leaves the worker
   free to schedule the holder. The guard pins its holder through
   release. See the [mutex API](../stdlib.md#mutexes).
-- `Atomic[T]` is `Send` and `Share` for supported scalar types.
+- `Atomic[T]` is `Send` and `Share` for supported scalar and pointer types.
   Its default operations are sequentially consistent. Weaker ordering
-  uses an explicit argument. See the [atomic API](../stdlib.md#atomics).
+  uses an explicit `std.sync.Ordering` argument. See the [atomic API](../stdlib.md#atomics).
 
 <a id="structured-concurrency-scope-and-spawn"></a>
 
@@ -143,11 +143,10 @@ affinity.
 ### Suspension and worker affinity
 
 Hosted scopes run on a work-stealing M:N scheduler with stackful fibers.
-Hosted I/O can park the current fiber on OS completion or readiness
-using backends such as `io_uring` and `kqueue`. The hosted scheduler is
-designed for 100,000 or more concurrent network connections given
-sufficient host resources. Ordinary calls can suspend without
-`async` or `await` annotations.
+Network I/O can park the current fiber until the socket is ready, using
+`kqueue` on macOS and `epoll` on Linux. Ordinary calls can suspend without
+`async` or `await` annotations. The [roadmap](../roadmap.md#current-priorities)
+distinguishes load targets from tested behavior.
 
 Module interfaces export a checked `may_suspend` fact. This effect
 covers transitive calls, scope drains, implicit destruction, and
@@ -222,8 +221,10 @@ types.
 
 ## Operational ceilings
 
-`portable fn` admits portable scalar math and tensor operations for CPU,
-GPU, and TPU. Value-only SIMD operations are portable on CPU and GPU.
+`portable fn` defines a common ceiling for scalar math and tensor
+operations on CPU, GPU and TPU. The current runtime supports CPU and
+GPU placement; [tensor targets](../stdlib.md#mapping-to-a-host-result)
+are reserved. Value-only SIMD operations are portable on CPU and GPU.
 Masked loads and stores use the address space of their span. Host
 spans supply host accesses, and device spans supply kernel accesses with
 ordinary device bounds and disjointness checks. The portable ceiling
@@ -254,6 +255,9 @@ types `(Index[C], Index[R])`. Tabulation uses checked row and column
 coordinates and produces an `R`-by-`C` tile.
 
 ```vero
+import std.compute.DeviceMutSpan
+import std.gpu
+
 kernel[gpu] fn square_all(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[f32]) {
     for mut x in grid.partition(mut xs) {
         x = x * x
@@ -285,8 +289,8 @@ admission metadata, exported and checked with the kernel interface.
 as tuple elements `.0` and `.1`.
 Admission refuses a false predicate or unrepresentable extent
 arithmetic without starting device work. The tiled transpose requires
-`groups.x * 2 >= width and groups.y * 2 >= height`, where `x` and `y`
-denote the two group counts. A `(2, 2)` grid for its 15-element
+`grid.groups().0 * 2 >= width and grid.groups().1 * 2 >= height`
+and sufficient lengths for both spans. A `(2, 2)` grid for its 15-element
 matrix fails admission even though it would have disjoint stores.
 
 `grid.partition(mut xs)` borrows a launch-owned device span or

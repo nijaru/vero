@@ -6,55 +6,76 @@ dense pool and traverses it with a queue of compact node IDs.
 
 ## Expected behavior
 
-The request tree totals ten units of work. All three allocations are
-live together. Each releases its arena loan at its last use, so the
-caller can reset the arena after computing the total.
+Run `vero run main.vro` here. Success is silent. `request_work` adds two
+units for the root, three for parsing and five for serving. All three
+allocations are live together. Their loans end at last use, so the caller
+can reset the arena after computing the total.
+
 The graph has edges from A to B and C, B to A and D, and C to D and B.
-Breadth-first traversal from A visits A, B, C, D. Starting again from C
-visits C, D, B, A. Each walk records IDs in its own set on enqueue. This
-prevents duplicate visits through cycles or the second path to D. Removing
-D makes its ID fail lookup even after another insertion.
+`breadth_first` borrows the graph without marking nodes. A walk from A
+returns A, B, C, D. A second walk on the same graph, this time from C,
+returns C, D, B, A. Each walk records IDs in a fresh set as it enqueues
+them, so cycles and the second path to D cannot duplicate a visit.
+Removing D makes its ID fail lookup even after another insertion.
 
 ## Allocation, refusal, and cleanup
 
-`arena.try_alloc(Request { ... })` transfers a fresh value. The method
-borrows the arena for reading and returns
-`ArenaVal[T] ! (AllocationError, T) from arena`. Each successful allocation
-occupies fresh storage, allowing it to coexist with earlier allocations.
+`arena.try_alloc` borrows the arena for reading. On success it transfers
+the request into fresh storage and returns an `ArenaVal[Request]` backed
+by the arena. On refusal it returns the allocation error and the original
+request. `request_work` discards that pair and reports `.ArenaFull`.
 `arena.reset()` requires `mut self`, so all dependent loans and
 outstanding operations must end first. `ArenaVal[Request]` has trivial
 drop, so its loan can end at last use while the binding is still in scope.
 
-For an observable cleanup check, use this affine value with a
-test hook `record_drop(id)` that records an ID without failing or suspending.
+For a value with a destructor, the loan lasts through cleanup. Save this
+example as `drop.vro` and run `vero test drop.vro`:
 
 ```vero
 struct CountedHandle {
-    id: int,
+    drops: Arc[Atomic[int]],
 }
 
 impl Drop for CountedHandle {
     fn drop(mut self) {
-        record_drop(self.id)
+        with count = self.drops.inspect() {
+            count.fetch_add(1);
+        }
     }
 }
 
-fn allocate_handle(arena: Arena) -> void ! (AllocationError, CountedHandle) {
-    let offered = CountedHandle { id: 1 }
-    let handle = arena.try_alloc(take offered)?
-    assert(handle.id == 1)
+test "only the current owner drops the handle" {
+    let drops = Arc.new(Atomic.new(0))
+    var arena = Arena.new(256)
+    {
+        let handle = arena.alloc(CountedHandle { drops: drops.share() })
+        with count = drops.inspect() {
+            assert(count.load() == 0)
+        }
+    }
+    arena.reset()
+    with count = drops.inspect() {
+        assert(count.load() == 1)
+    }
+    let full = Arena.new(0)
+    let Err((_, refused)) = full.try_alloc(CountedHandle { drops: drops.share() }) else {
+        assert(false)
+        return
+    }
+    with count = drops.inspect() {
+        assert(count.load() == 1)
+    }
+    drop(take refused)
+    with count = drops.inspect() {
+        assert(count.load() == 2)
+    }
 }
 ```
 
-With room for the handle, `allocate_handle` returns success and records
-`[1]` when `ArenaVal[CountedHandle]` leaves its lexical scope. Reset or
-destruction of the arena then frees the backing region in O(1) and
-records no further events. With zero capacity, allocation returns the
-actual unaccepted handle alongside `AllocationError`. The trace stays
-empty while the caller keeps that handle and becomes `[1]` when the
-caller drops it. If the caller allocates a `CountedHandle` in a local
-arena, a reset after the last read of the successful
-`ArenaVal[CountedHandle]` still rejects while its destructor is pending.
+The first handle increments the counter when it leaves the inner block.
+Reset makes the storage available again without running the destructor a
+second time. The zero-capacity arena returns the unaccepted handle. Its
+destructor runs only when the caller drops it.
 
 ## Rejection
 
@@ -72,9 +93,8 @@ point. The existing reset after the last field read is accepted.
 
 The three request records have trivial destruction. Each 32-bit ID is a
 value. Redemption validates pool identity, slot and generation. Pool
-entries update in place when linking nodes. BFS borrows the graph for
-reading and inspects each discovered node and outgoing edge once. The
-queue and visited set each store one ID per discovered node. The program uses
-`Arena.new(capacity)` and field access on the result of `try_alloc`.
-It uses `Pool.new()`, `try_insert`, `get`, `entry` and `remove` for the
-pool protocol. [Arena and pool contracts](../../spec/03-data-and-containers.md#scoped-arena)
+entries update in place through `entry` when linking nodes. The walk
+inspects each reachable node and outgoing edge once. A head index advances
+through the list without removing entries, so the queue doubles as the
+returned visit order. The list and set each store one ID per visited node.
+See the [arena and pool contracts](../../spec/03-data-and-containers.md#scoped-arena).
