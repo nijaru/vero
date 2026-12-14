@@ -18,6 +18,8 @@ impl Module<'_> {
     }
 
     pub(super) fn test_harness(&mut self, tests: &[usize]) {
+        self.functions
+            .push_str("  llvm.func @__vero_test_enable_faults()\n");
         for &index in tests {
             let test = &self.program.tests[index];
             let ret = match &test.err_ty {
@@ -31,6 +33,7 @@ impl Module<'_> {
         }
         let mut emit = Function::new(self, Type::I32);
         emit.env_init();
+        emit.call("__vero_test_enable_faults", &[], UNIT);
         let index = emit.call("__vero_test_index", &[], "i64");
         for (i, &test) in tests.iter().enumerate() {
             let expected = emit.int("i64", i);

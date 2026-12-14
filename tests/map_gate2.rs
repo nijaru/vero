@@ -28,6 +28,122 @@ fn success(output: Output) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
+#[test]
+fn map_and_set_compact_under_sustained_churn() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    write(
+        dir.path(),
+        "main.vro",
+        r#"
+fn main() {
+    var map = Map[int, int].with_capacity(4096)
+    var set = Set[int].with_capacity(4096)
+    let initial = map.capacity()
+    assert(initial >= 4096 and initial == set.capacity())
+    var rebuilds = 0
+    for i in 0..200000 {
+        let before = map.capacity()
+        map.insert(i, i + 1)
+        assert(set.insert(i))
+        if map.capacity() > before + 1 {
+            # A single reused slot can recover at most one unit. A jump
+            # without growth witnesses a rebuild, not just successful hits.
+            assert(map.capacity() == initial)
+            rebuilds += 1
+        }
+        if i >= 512 {
+            assert(map.remove(i - 512) == Some(i - 511))
+            assert(set.remove(i - 512) == Some(i - 512))
+        }
+        assert(map.capacity() == set.capacity() and map.capacity() <= initial)
+        assert(map.len() == set.len() and map.len() <= 512)
+        assert(not map.contains(i + 1) and not set.contains(i + 1))
+    }
+    assert(rebuilds > 10 and map.len() == 512)
+    for i in 0..200000 {
+        if i < 199488 {
+            assert(map.get(i) == None and not set.contains(i))
+        } else {
+            assert(map.get(i) == Some(i + 1) and set.contains(i))
+        }
+    }
+    map.reserve(10000)
+    set.try_reserve(10000) catch _ => assert(false)
+    assert(map.capacity() >= 10512 and set.capacity() >= 10512)
+    for i in 199488..200000 {
+        assert(map.get(i) == Some(i + 1) and not set.insert(i))
+    }
+}
+"#,
+    );
+    success(vero(dir.path(), &["run", "main.vro"]));
+}
+
+#[test]
+fn capacity_contract_for_owning_collections() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let mut source = String::from("import std.collections.Deque\nstruct Row { value: Text }\n");
+    let mut traps = source.clone();
+    for (i, owner) in [
+        "Map[int, Text]",
+        "Set[Text]",
+        "Deque[Text]",
+        "Table[Row]",
+        "Pool[Text]",
+    ]
+    .iter()
+    .enumerate()
+    {
+        source.push_str(&format!(
+            r#"
+test "capacity {i}" {{
+    var c = {owner}.with_capacity(0)
+    assert(c.capacity() == 0)
+    c.reserve(0)
+    assert(c.capacity() == 0)
+    c.try_reserve(17) catch _ => assert(false)
+    let cap = c.capacity()
+    assert(cap >= 17)
+    c.reserve(1)
+    let Err(.Refused) = c.try_reserve(int.max) else {{ assert(false); return }}
+    assert(c.capacity() == cap)
+    let Err(.Refused) = {owner}.try_with_capacity(int.max) else {{ assert(false); return }}
+    let Ok(other) = {owner}.try_with_capacity(13) else {{ assert(false); return }}
+    assert(other.capacity() >= 13)
+}}
+"#
+        ));
+        traps.push_str(&format!(
+            r#"
+test "negative constructor {i}" {{ let _ = {owner}.try_with_capacity(-1) }}
+test "negative reserve {i}" {{ var c = {owner}.new(); let _ = c.try_reserve(int.min) }}
+test "overflow {i}" {{ var c = {owner}.new(); c.reserve(int.max) }}
+"#
+        ));
+    }
+    source.push_str("test \"List capacity\" { let list = List[Text].with_capacity(42); assert(list.capacity() >= 42) }\n");
+    write(dir.path(), "main.vro", &source);
+    success(vero(dir.path(), &["test", "main.vro"]));
+    write(dir.path(), "traps.vro", &traps);
+    let out = vero(dir.path(), &["test", "traps.vro"]);
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(1), "{report}");
+    assert_eq!(
+        report.matches("negative collection capacity").count(),
+        10,
+        "{report}"
+    );
+    assert_eq!(
+        report.matches("collection allocation refused").count(),
+        5,
+        "{report}"
+    );
+}
+
 const HELPER: &str = r#"import std.collections.Hasher
 import std.ops.Hash
 

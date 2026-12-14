@@ -409,10 +409,9 @@ unsafe extern "C" fn __vero_text_into_bytes(buffer: *mut Buffer, out: *mut ByteL
 
 #[unsafe(no_mangle)]
 extern "C" fn __vero_env_len() -> usize {
-    ARGS.get()
-        .expect("entry initialized argv")
-        .count
-        .saturating_sub(1)
+    // A C-hosted library has no Vero entry point. Do not initialize argv
+    // (or change the host's SIGPIPE disposition) on a library call.
+    ARGS.get().map_or(0, |args| args.count.saturating_sub(1))
 }
 
 #[unsafe(no_mangle)]
@@ -422,7 +421,7 @@ unsafe extern "C" fn __vero_env_get(
     validate: i32,
     out: *mut View,
 ) -> i32 {
-    let args = ARGS.get().expect("entry initialized argv");
+    let Some(args) = ARGS.get() else { return 0 };
     let index = if program != 0 {
         0
     } else {
@@ -490,10 +489,7 @@ unsafe extern "C" fn __vero_split_next(
     } else {
         unsafe { bytes(sep, n) }
     };
-    let (part, next) = match rest
-        .windows(delimiter.len())
-        .position(|part| part == delimiter)
-    {
+    let (part, next) = match find_subslice(rest, delimiter) {
         Some(end) => {
             let mut part = &rest[..end];
             if mode == 1 {
@@ -534,10 +530,123 @@ unsafe extern "C" fn __vero_text_find(
                 -1
             }
         }
-        _ if n == 0 => 0,
-        _ => text
-            .windows(n)
-            .position(|part| part == needle)
-            .map_or(-1, |i| i as i64),
+        _ => find_subslice(text, needle).map_or(-1, |i| i as i64),
+    }
+}
+
+// Crochemore–Perrin Two-Way search. Both Str and arbitrary byte views use
+// the same byte offsets, with linear worst-case work and no scratch allocation.
+fn find_subslice<T: Ord + Copy>(text: &[T], needle: &[T]) -> Option<usize> {
+    match needle {
+        [] => return Some(0),
+        [byte] => return text.iter().position(|b| b == byte),
+        _ if needle.len() > text.len() => return None,
+        _ => {}
+    }
+    // Maximal suffix under each alphabet order; the later cut gives a
+    // critical factorization. Offsets are zero-based (no -1 sentinel).
+    fn suffix<T: Ord + Copy>(s: &[T], reverse: bool) -> (usize, usize) {
+        let (mut best, mut candidate, mut offset, mut period) = (0, 1, 0, 1);
+        while candidate + offset < s.len() {
+            let a = s[best + offset];
+            let b = s[candidate + offset];
+            if a == b {
+                offset += 1;
+                if offset == period {
+                    candidate += period;
+                    offset = 0;
+                }
+            } else if (a < b) != reverse {
+                best = candidate;
+                candidate += 1;
+                period = 1;
+                offset = 0;
+            } else {
+                candidate += offset + 1;
+                period = candidate - best;
+                offset = 0;
+            }
+        }
+        (best, period)
+    }
+    let (cut, period) = suffix(needle, false).max(suffix(needle, true));
+    let n = needle.len();
+    let (shift, overlap) = if needle[..cut] == needle[period..period + cut] {
+        (period, n - period)
+    } else {
+        (cut.max(n - cut) + 1, 0)
+    };
+    let (mut start, mut known) = (0, 0);
+    while start <= text.len() - n {
+        let mut i = cut.max(known);
+        while i < n && needle[i] == text[start + i] {
+            i += 1;
+        }
+        if i < n {
+            start += i - cut + 1;
+            known = 0;
+        } else {
+            // The right half matched. After a period shift the overlapping
+            // prefix is already proven equal, even on a left-half mismatch.
+            if (known..cut).rev().all(|i| needle[i] == text[start + i]) {
+                return Some(start);
+            }
+            start += shift;
+            known = overlap;
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+#[test]
+fn repeated_prefix_search_has_linear_comparison_cost() {
+    // Count comparisons, including factorization, rather than timing the host.
+    use std::cell::Cell;
+    use std::cmp::Ordering;
+    #[derive(Clone, Copy)]
+    struct Symbol<'a>(u8, &'a Cell<usize>);
+    impl Ord for Symbol<'_> {
+        fn cmp(&self, other: &Self) -> Ordering {
+            self.1.set(self.1.get() + 1);
+            self.0.cmp(&other.0)
+        }
+    }
+    impl PartialOrd for Symbol<'_> {
+        fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+            Some(self.cmp(other))
+        }
+    }
+    impl Eq for Symbol<'_> {}
+    impl PartialEq for Symbol<'_> {
+        fn eq(&self, other: &Self) -> bool {
+            self.cmp(other).is_eq()
+        }
+    }
+    for n in [1024, 8192, 65536] {
+        let comparisons = Cell::new(0);
+        let mut text = vec![Symbol(b'a', &comparisons); n];
+        let mut needle = text[..n / 4].to_vec();
+        needle.push(Symbol(b'b', &comparisons));
+        assert_eq!(find_subslice(&text, &needle), None);
+        assert!(comparisons.replace(0) <= 4 * (text.len() + needle.len()));
+        text.push(Symbol(b'b', &comparisons));
+        assert_eq!(find_subslice(&text, &needle), Some(n - n / 4));
+        assert!(comparisons.get() <= 4 * (text.len() + needle.len()));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn two_way_matches_exhaustive_binary_search() {
+    for bits in 1u32..2048 {
+        let text: Vec<_> = (0..bits.ilog2()).map(|i| ((bits >> i) & 1) as u8).collect();
+        for pattern in 2u32..256 {
+            let needle: Vec<_> = (0..pattern.ilog2())
+                .map(|i| ((pattern >> i) & 1) as u8)
+                .collect();
+            let expected = (0..=text.len()).find(|&i| text[i..].starts_with(&needle));
+            assert_eq!(find_subslice(&text, &needle), expected, "{text:?} {needle:?}");
+        }
     }
 }

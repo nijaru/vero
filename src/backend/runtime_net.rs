@@ -20,6 +20,7 @@ const CANCELLED: i32 = 2;
 #[derive(Clone, Copy)]
 enum Wake {
     Ready,
+    Failed,
     Cancelled,
 }
 
@@ -62,7 +63,8 @@ impl Readiness {
         let token = pending
             .last_token
             .checked_add(1)
-            .expect("fd token overflow");
+            .ok_or_else(|| io::Error::other("fd token overflow"))?;
+        pending.by_token.try_reserve(1).map_err(io::Error::other)?;
         pending.last_token = token;
         // A single operation can wait on an affine socket at a time. Holding
         // the lock across ADD makes even immediately-ready events observable.
@@ -73,19 +75,57 @@ impl Readiness {
         Ok(token)
     }
 
+    pub(super) fn fail_pending(&self) {
+        let mut pending = self.pending.lock().unwrap();
+        for (_, registration) in pending.by_token.drain() {
+            let _ = self.poll.remove(registration.fd, registration.interest);
+            registration.wait.complete(Wake::Failed);
+        }
+    }
+
     fn finish(&self, token: u64, wake: Wake) {
         // Either readiness or cancellation removes the token. Late events
         // and callbacks identify the old registration, never a reused fd.
         let mut pending = self.pending.lock().unwrap();
         if let Some(registration) = pending.by_token.remove(&token) {
-            self.poll
-                .remove(registration.fd, registration.interest)
-                .expect("cannot deregister live socket waiter");
+            // A delivered one-shot (ENOENT) or a closed socket (EBADF)
+            // already has no kernel registration on either supported host.
+            let wake = match self.poll.remove(registration.fd, registration.interest) {
+                Ok(()) => wake,
+                Err(err) if matches!(err.raw_os_error(), Some(2 | 9)) => wake,
+                Err(_) => Wake::Failed,
+            };
             drop(pending);
             // Never publish a result until kernel deregistration has ended.
             registration.wait.complete(wake);
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn closed_and_failed_registrations_wake_once() {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::net::UnixStream;
+
+    let reactor = Readiness::new().unwrap();
+    let (a, b) = UnixStream::pair().unwrap();
+    let cancelled = Wait::new();
+    let token = reactor
+        .arm(a.as_raw_fd(), Interest::Read, cancelled.clone())
+        .unwrap();
+    drop(a);
+    reactor.finish(token, Wake::Cancelled);
+    reactor.finish(token, Wake::Ready);
+    assert!(matches!(cancelled.wait(), Wake::Cancelled));
+    let failed = Wait::new();
+    let token = reactor
+        .arm(b.as_raw_fd(), Interest::Read, failed.clone())
+        .unwrap();
+    reactor.fail_pending();
+    reactor.finish(token, Wake::Ready);
+    assert!(matches!(failed.wait(), Wake::Failed));
+    assert!(reactor.pending.lock().unwrap().by_token.is_empty());
 }
 
 fn wait_ready(fd: RawFd, interest: Interest) -> Result<(), i32> {
@@ -110,6 +150,8 @@ fn wait_ready(fd: RawFd, interest: Interest) -> Result<(), i32> {
     // raced with cancellation, observe the request before touching the fd again.
     if matches!(wake, Wake::Cancelled) || context.as_ref().is_some_and(|ctx| ctx.is_cancelled()) {
         Err(CANCELLED)
+    } else if matches!(wake, Wake::Failed) {
+        Err(FAILED)
     } else {
         Ok(())
     }

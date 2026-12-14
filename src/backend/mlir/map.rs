@@ -105,6 +105,10 @@ impl<'p> Function<'_, 'p> {
                         let one = this.int("i64", 1);
                         let remaining = this.op("sub", &len, &one);
                         this.store(&len_ptr, &remaining);
+                        let deleted = this.map_deleted(&table, &slots);
+                        let count = this.load(&deleted, "i64");
+                        let count = this.op("add", &count, &one);
+                        this.store(&deleted, &count);
                         if !set {
                             let old_key = this.map_slot_field(&probe.hit, &slots, KEY);
                             this.drop_ptr(&old_key, key);
@@ -207,6 +211,63 @@ impl<'p> Function<'_, 'p> {
         }
     }
 
+    // A trailing i64 in each allocation counts tombstones. This keeps the
+    // owner ABI unchanged and leaves ordinary lookup independent of metadata.
+    fn map_deleted(&mut self, table: &Table, slots: &layout::Layout) -> Value {
+        self.element_ptr(&table.data, &slots.ir, &table.cap)
+    }
+
+    // At most 1/2 live and 3/4 nonempty. Even if every new key lands on
+    // an empty slot, capacity - len insertions need no rebuild. A same-size
+    // rebuild discards at least 1/4 tableful of tombstones, amortizing it.
+    fn map_limit(&mut self, table: &Table, slots: &layout::Layout) -> Value {
+        let zero = self.int("i64", 0);
+        let empty = self.icmp("eq", &table.cap, &zero);
+        self.choose(
+            &empty,
+            "i64",
+            |_| Some(zero),
+            |this| {
+                let ptr = this.map_deleted(table, slots);
+                let deleted = this.load(&ptr, "i64");
+                let one = this.int("i64", 1);
+                let half = this.op("lshr", &table.cap, &one);
+                let quarter = this.op("lshr", &half, &one);
+                let limit = this.op("add", &half, &quarter);
+                let available = this.op("sub", &limit, &deleted);
+                let lower = this.icmp("ult", &available, &half);
+                Some(this.select(&lower, &available, &half))
+            },
+        )
+        .unwrap()
+    }
+
+    pub(super) fn map_capacity(
+        &mut self,
+        map: &Value,
+        owner: &Type,
+        additional: Option<&Value>,
+    ) -> Value {
+        let Type::Map { key, value } = owner else {
+            unreachable!()
+        };
+        let slots = self.map_slots(key, value);
+        let table = self.map_table(map);
+        let limit = self.map_limit(&table, &slots);
+        let Some(n) = additional else { return limit };
+        let len = self.gep(map, layout::MAP, "0, 1", "");
+        let len = self.load(&len, "i64");
+        let required = self.op("add", &len, n);
+        let fits = self.icmp("ule", &required, &limit);
+        self.choose(
+            &fits,
+            "i1",
+            |this| Some(this.boolean(true)),
+            |this| Some(this.map_rebuild(map, &table, &slots, &required)),
+        )
+        .unwrap()
+    }
+
     fn map_vacant(
         &mut self,
         map: &Value,
@@ -216,16 +277,37 @@ impl<'p> Function<'_, 'p> {
         len: &Value,
         vacant: &Value,
     ) -> Value {
-        // Keep at least half of the table available. Tombstones don't count
-        // as live entries and can be reused in place.
         let one = self.int("i64", 1);
-        let half = self.op("lshr", &table.cap, &one);
-        let full = self.icmp("uge", len, &half);
+        let limit = self.map_limit(table, slots);
+        let full = self.icmp("uge", len, &limit);
         self.choose(
             &full,
             PTR,
-            |this| Some(this.map_grow(map, table, slots, hash)),
-            |_| Some(vacant.clone()),
+            |this| {
+                let required = this.op("add", len, &one);
+                let accepted = this.map_rebuild(map, table, slots, &required);
+                this.choose(
+                    &accepted,
+                    PTR,
+                    |this| {
+                        let new = this.map_table(map);
+                        Some(this.map_probe(&new, slots, hash, None).vacant)
+                    },
+                    |this| Some(this.zero(PTR)),
+                )
+            },
+            |this| {
+                let state = this.map_slot_field(vacant, slots, STATE);
+                let state = this.load(&state, "i8");
+                let tombstone = this.int("i8", TOMBSTONE);
+                let reused = this.icmp("eq", &state, &tombstone);
+                let reused = this.cast("zext", &reused, "i64");
+                let ptr = this.map_deleted(table, slots);
+                let deleted = this.load(&ptr, "i64");
+                let remaining = this.op("sub", &deleted, &reused);
+                this.store(&ptr, &remaining);
+                Some(vacant.clone())
+            },
         )
         .unwrap()
     }
@@ -353,35 +435,39 @@ impl<'p> Function<'_, 'p> {
         }
     }
 
-    fn map_grow(
+    fn map_bytes(&mut self, cap: &Value, slots: &layout::Layout) -> Value {
+        let stride = self.int("i64", slots.size);
+        let size = self.op("mul", cap, &stride);
+        let counter = self.int("i64", 8);
+        self.op("add", &size, &counter)
+    }
+
+    fn map_rebuild(
         &mut self,
         map: &Value,
         old: &Table,
         slots: &layout::Layout,
-        incoming_hash: &Value,
+        required: &Value,
     ) -> Value {
         self.module.alloc_zeroed = true;
-        let zero = self.int("i64", 0);
-        let eight = self.int("i64", 8);
-        let empty = self.icmp("eq", &old.cap, &zero);
-        // An allocated capacity is bounded by isize::MAX / stride (stride >= 16).
-        let doubled = self.op("add", &old.cap, &old.cap);
-        let cap = self.select(&empty, &eight, &doubled);
-        let max = self.int("i64", i64::MAX as u64 / slots.size);
-        let fits = self.icmp("ule", &cap, &max);
+        let live = self.rounded_capacity(required);
+        let max = self.int("i64", (i64::MAX as u64 - 8) / slots.size / 2);
+        let fits = self.icmp("ule", &live, &max);
         let null = self.zero(PTR);
         self.choose(
             &fits,
-            PTR,
+            "i1",
             |this| {
-                let stride = this.int("i64", slots.size);
-                let size = this.op("mul", &cap, &stride);
+                let needed = this.op("add", &live, &live);
+                let grow = this.icmp("ugt", &needed, &old.cap);
+                let cap = this.select(&grow, &needed, &old.cap);
+                let size = this.map_bytes(&cap, slots);
                 let align = this.int("i64", slots.align);
                 let data = this.call("__vero_alloc_zeroed", &[size, align], PTR);
                 let allocated = this.icmp("ne", &data, &null);
                 this.choose(
                     &allocated,
-                    PTR,
+                    "i1",
                     |this| {
                         let new = Table { data, cap };
                         this.map_each_occupied(old, slots, |this, slot| {
@@ -396,12 +482,12 @@ impl<'p> Function<'_, 'p> {
                         let cap_ptr = this.gep(map, layout::MAP, "0, 2", "");
                         this.store(&data_ptr, &new.data);
                         this.store(&cap_ptr, &new.cap);
-                        Some(this.map_probe(&new, slots, incoming_hash, None).vacant)
+                        Some(this.boolean(true))
                     },
-                    |_| Some(null.clone()),
+                    |this| Some(this.boolean(false)),
                 )
             },
-            |_| Some(null.clone()),
+            |this| Some(this.boolean(false)),
         )
         .unwrap()
     }
@@ -438,8 +524,7 @@ impl<'p> Function<'_, 'p> {
     }
 
     fn map_free(&mut self, table: &Table, slots: &layout::Layout) {
-        let stride = self.int("i64", slots.size);
-        let size = self.op("mul", &table.cap, &stride);
+        let size = self.map_bytes(&table.cap, slots);
         let align = self.int("i64", slots.align);
         self.call("__vero_dealloc", &[table.data.clone(), size, align], UNIT);
     }

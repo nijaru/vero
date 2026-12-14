@@ -97,14 +97,8 @@ impl<'p> Function<'_, 'p> {
             Push | TryPush => {
                 let incoming = argument.unwrap();
                 let cap_slot = self.gep(&table, &ir, "0, 1", "");
-                let cap = self.load(&cap_slot, "i64");
-                let full = self.icmp("eq", &len, &cap);
-                let accepted = self.choose(
-                    &full,
-                    "i1",
-                    |this| Some(this.table_grow(&cap_slot, &cap, &len, &columns)),
-                    |this| Some(this.boolean(true)),
-                )?;
+                let one = self.int("i64", 1);
+                let accepted = self.table_reserve(&cap_slot, &len, &columns, &one);
                 let insert = |this: &mut Self| {
                     for (i, col) in columns.iter().enumerate() {
                         let data = this.load(&col.slot, PTR);
@@ -205,19 +199,54 @@ impl<'p> Function<'_, 'p> {
         out
     }
 
+    pub(super) fn table_capacity(
+        &mut self,
+        table: &Value,
+        owner: &Type,
+        additional: Option<&Value>,
+    ) -> Value {
+        let Type::Table(TableKind::Owned, row) = owner else {
+            unreachable!("checked owning table")
+        };
+        let ir = self.ty(owner);
+        let cap = self.gep(table, &ir, "0, 1", "");
+        let Some(n) = additional else {
+            return self.load(&cap, "i64");
+        };
+        let len = self.load(table, "i64");
+        let fields = layout::row_fields(self.module.program, row);
+        let columns = self.table_columns(table, &ir, TableKind::Owned, fields);
+        self.table_reserve(&cap, &len, &columns, n)
+    }
+
+    fn table_reserve(
+        &mut self,
+        cap_slot: &Value,
+        len: &Value,
+        columns: &[Column],
+        additional: &Value,
+    ) -> Value {
+        let cap = self.load(cap_slot, "i64");
+        let required = self.op("add", len, additional);
+        let fits = self.icmp("ule", &required, &cap);
+        self.choose(
+            &fits,
+            "i1",
+            |this| Some(this.boolean(true)),
+            |this| Some(this.table_grow(cap_slot, &cap, len, columns, &required)),
+        )
+        .unwrap()
+    }
+
     fn table_grow(
         &mut self,
         cap_slot: &Value,
         cap: &Value,
         len: &Value,
         columns: &[Column],
+        required: &Value,
     ) -> Value {
         let zero = self.int("i64", 0);
-        let one = self.int("i64", 1);
-        let empty = self.icmp("eq", cap, &zero);
-        // Current cap is at most i64::MAX, so doubling fits an unsigned i64.
-        let doubled = self.op("add", cap, cap);
-        let new_cap = self.select(&empty, &one, &doubled);
         let stride = columns
             .iter()
             .map(|col| col.elem.size)
@@ -225,7 +254,12 @@ impl<'p> Function<'_, 'p> {
             .unwrap_or(0)
             .max(1);
         let max = self.int("i64", i64::MAX as u64 / stride);
-        let fits = self.icmp("ule", &new_cap, &max);
+        let fits = self.icmp("ule", required, &max);
+        let doubled = self.op("add", cap, cap);
+        let larger = self.icmp("ugt", &doubled, required);
+        let valid = self.icmp("ule", &doubled, &max);
+        let double = self.op("and", &larger, &valid);
+        let new_cap = self.select(&double, &doubled, required);
         let accepted = self.slot("i1");
         let stage = self.label();
         let refuse = self.label();

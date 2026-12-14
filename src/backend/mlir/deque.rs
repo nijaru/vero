@@ -92,13 +92,7 @@ impl<'p> Function<'_, 'p> {
             }
             PushFront | PushBack | TryPushFront | TryPushBack => {
                 let item = self.expr(&args[1].value)?;
-                let full = self.icmp("eq", &ring.len, &ring.cap);
-                let accepted = self.choose(
-                    &full,
-                    "i1",
-                    |this| Some(this.grow_deque(&receiver, &ring, elem)),
-                    |this| Some(this.boolean(true)),
-                )?;
+                let accepted = self.reserve_deque(&receiver, &ring, elem, &one);
                 let insert = |this: &mut Self| {
                     // Growth may have replaced the buffer and reset the head.
                     let deque = this.load(&receiver, layout::DEQUE);
@@ -164,15 +158,45 @@ impl<'p> Function<'_, 'p> {
         self.element_ptr(&ring.base, ir, &index)
     }
 
-    fn grow_deque(&mut self, receiver: &Value, ring: &Ring, elem: &Type) -> Value {
+    pub(super) fn deque_capacity(
+        &mut self,
+        receiver: &Value,
+        elem: &Type,
+        additional: Option<&Value>,
+    ) -> Value {
+        let deque = self.load(receiver, layout::DEQUE);
+        let ring = self.deque_ring(&deque);
+        match additional {
+            None => ring.cap,
+            Some(n) => self.reserve_deque(receiver, &ring, elem, n),
+        }
+    }
+
+    fn reserve_deque(
+        &mut self,
+        receiver: &Value,
+        ring: &Ring,
+        elem: &Type,
+        additional: &Value,
+    ) -> Value {
+        let required = self.op("add", &ring.len, additional);
+        let fits = self.icmp("ule", &required, &ring.cap);
+        self.choose(
+            &fits,
+            "i1",
+            |this| Some(this.boolean(true)),
+            |this| {
+                let cap = this.rounded_capacity(&required);
+                Some(this.grow_deque(receiver, ring, elem, cap))
+            },
+        )
+        .unwrap()
+    }
+
+    fn grow_deque(&mut self, receiver: &Value, ring: &Ring, elem: &Type, cap: Value) -> Value {
         self.module.alloc_zeroed = true;
         let storage = layout::of(self.module.program, elem);
         let zero = self.int("i64", 0);
-        let initial = self.int("i64", 4);
-        let empty = self.icmp("eq", &ring.cap, &zero);
-        // The old capacity is at most i64::MAX, so doubling fits unsigned i64.
-        let doubled = self.op("add", &ring.cap, &ring.cap);
-        let cap = self.select(&empty, &initial, &doubled);
         let max = self.int("i64", i64::MAX as u64 / storage.size.max(1));
         let fits = self.icmp("ule", &cap, &max);
         self.choose(

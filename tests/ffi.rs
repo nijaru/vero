@@ -54,6 +54,52 @@ fn rejects(source: &str, diagnostic: &str) -> serde_json::Value {
 }
 
 #[test]
+fn c_host_has_empty_args_and_keeps_its_sigpipe_handler() {
+    let dir = temp();
+    let root = dir.path();
+    write(root, "vero.toml", "[package]\nname = 'hosted'\n");
+    write(
+        root,
+        "src/lib.vro",
+        r#"
+import std.env
+extern "C" fn arg_count() -> int {
+    let argv = env.args()
+    if let Some(_) = argv.program_bytes() { return -1 }
+    if let Some(_) = argv.get_bytes(0) { return -2 }
+    env.args().len()
+}
+"#,
+    );
+    write(
+        root,
+        "host.c",
+        r#"
+#include <signal.h>
+#include <stdint.h>
+extern int64_t arg_count(void);
+static void handler(int sig) { (void)sig; }
+int main(void) {
+    if (signal(SIGPIPE, handler) == SIG_ERR) return 1;
+    if (arg_count() != 0) return 2;
+    return signal(SIGPIPE, SIG_DFL) != handler;
+}
+"#,
+    );
+    ok(&mut vero(root, &["build", "src", "-o", "hosted.a"]));
+    ok(Command::new("cc").current_dir(root).args([
+        "host.c",
+        "hosted.a",
+        "-lm",
+        "-ldl",
+        "-lpthread",
+        "-o",
+        "host",
+    ]));
+    ok(Command::new(root.join("host")).arg("host argument"));
+}
+
+#[test]
 fn native_library_emits_selected_exports_but_not_private_imports() {
     let dir = temp();
     let root = dir.path();

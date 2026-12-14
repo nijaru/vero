@@ -274,6 +274,46 @@ fn main() {
 }
 
 #[test]
+fn repeated_prefix_search_and_split_preserve_exact_views() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("main.vro"),
+        r#"
+import std.io.read_file
+fn main() {
+    let Ok(h) = read_file("haystack", 5000000) else { assert(false); return }
+    let Ok(n) = read_file("needle", 2000000) else { assert(false); return }
+    let Ok(text) = Str.try_from_bytes(h) else { assert(false); return }
+    let Ok(needle) = Str.try_from_bytes(n) else { assert(false); return }
+    assert(text.contains(needle))
+    let Some((head, tail)) = text.split_once(needle) else { assert(false); return }
+    assert(head.len() == text.len() - needle.len() and tail == "")
+    assert(not head.contains(needle))
+    var count = 0
+    for field in text.split(needle) {
+        if count == 0 { assert(field == head) } else { assert(field == "") }
+        count += 1
+    }
+    assert(count == 2)
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["build", "main.vro", "-o", "search"]));
+    for size in [1 << 16, 1 << 19, 1 << 22] {
+        fs::write(root.join("haystack"), format!("{}b", "a".repeat(size))).unwrap();
+        fs::write(root.join("needle"), format!("{}b", "a".repeat(size / 4))).unwrap();
+        success(
+            Command::new(root.join("search"))
+                .current_dir(root)
+                .output()
+                .unwrap(),
+        );
+    }
+}
+
+#[test]
 fn affine_hash_traversal() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
@@ -281,8 +321,10 @@ fn affine_hash_traversal() {
         root.join("main.vro"),
         r#"
 fn main() {
-    var set = Set[Text].new()
+    var set = Set[Text].with_capacity(1)
     assert(set.insert(Text.from("hi")))
+    set.reserve(100)
+    assert(set.capacity() >= 101)
     assert(not set.insert(Text.from("hi")))
     assert(set.insert(Text.from("bye")))
     assert(set.len() == 2 and set.contains(Text.from("hi")))
@@ -295,8 +337,10 @@ fn main() {
     assert(removed.str() == "hi")
     for s in set { assert(not s.is_empty()) }
     for s in take set { drop(take s); break }
-    var m = Map[Text, Text].new()
+    var m = Map[Text, Text].with_capacity(1)
     m.insert(Text.from("city"), f"Lima{4}")
+    m.try_reserve(100) catch _ => assert(false)
+    assert(m.capacity() >= 101)
     for (k, v) in m { assert(k.str() == "city" and v.str() == "Lima4") }
     for k in m.keys() { assert(k.str() == "city") }
     for v in m.values() { assert(v.str() == "Lima4") }

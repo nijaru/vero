@@ -9,6 +9,7 @@ const PTR: &str = "!llvm.ptr";
 const INDEX_BITS: u32 = 14;
 const GENERATION_BITS: u32 = 8;
 const MAX_SLOTS: u32 = 1 << INDEX_BITS;
+const _: () = assert!(MAX_SLOTS <= u16::MAX as u32);
 const MAX_GENERATION: u8 = u8::MAX;
 const ID_SHIFT: u32 = INDEX_BITS + GENERATION_BITS;
 
@@ -16,7 +17,10 @@ const ID_SHIFT: u32 = INDEX_BITS + GENERATION_BITS;
 const DATA: usize = 0;
 const IDENTITY: usize = 1;
 const CAPACITY: usize = 2;
-const USED: usize = 3; // high-water mark, includes free and retired slots
+// A slot index or count needs at most 15 bits. Keep the high-water mark
+// and free-list head in the low halves; their high halves count retired
+// and reusable slots respectively. No scan or extra allocation on reserve.
+const USED: usize = 3;
 const FREE: usize = 4;
 // Slot fields and states. Fresh, zeroed slots are free with generation zero.
 const STATE: usize = 0;
@@ -78,6 +82,106 @@ impl<'p> Function<'_, 'p> {
                 })
             },
         )
+    }
+
+    fn pool_pair(&mut self, ptr: &Value) -> (Value, Value) {
+        let packed = self.load(ptr, "i32");
+        let mask = self.int("i32", u16::MAX);
+        let shift = self.int("i32", 16);
+        (
+            self.op("and", &packed, &mask),
+            self.op("lshr", &packed, &shift),
+        )
+    }
+
+    fn store_pool_pair(&mut self, ptr: &Value, low: &Value, high: &Value) {
+        let shift = self.int("i32", 16);
+        let high = self.op("shl", high, &shift);
+        let packed = self.op("or", low, &high);
+        self.store(ptr, &packed);
+    }
+
+    pub(super) fn pool_capacity(
+        &mut self,
+        pool: &Value,
+        item: &Type,
+        additional: Option<&Value>,
+        construct: bool,
+    ) -> Value {
+        let cap_ptr = self.pool_member(pool, CAPACITY);
+        let cap = self.load(&cap_ptr, "i32");
+        let used_ptr = self.pool_member(pool, USED);
+        let (used, retired) = self.pool_pair(&used_ptr);
+        let Some(n) = additional else {
+            let usable = self.op("sub", &cap, &retired);
+            return self.cast("zext", &usable, "i64");
+        };
+        let free_ptr = self.pool_member(pool, FREE);
+        let (_, free) = self.pool_pair(&free_ptr);
+        let occupied = self.op("sub", &used, &free); // live + retired
+        let occupied = self.cast("zext", &occupied, "i64");
+        let required = self.op("add", &occupied, n);
+        let physical = self.cast("zext", &cap, "i64");
+        let fits = self.icmp("ule", &required, &physical);
+        let slots = self.pool_slots(item);
+        let identity_ptr = self.pool_member(pool, IDENTITY);
+        let zero = self.int("i32", 0);
+        let ready = self
+            .choose(
+                &fits,
+                "i1",
+                |this| Some(this.boolean(true)),
+                |this| {
+                    let limit = this.int("i64", MAX_SLOTS);
+                    let mut valid = this.icmp("ule", &required, &limit);
+                    if !construct {
+                        let identity = this.load(&identity_ptr, "i32");
+                        let identified = this.icmp("ne", &identity, &zero);
+                        valid = this.op("and", &valid, &identified);
+                    }
+                    this.choose(
+                        &valid,
+                        "i1",
+                        |this| {
+                            let count = this.rounded_capacity(&required);
+                            let grown = this.cast("trunc", &count, "i32");
+                            let data = this.pool_grow(pool, &slots, &cap, &grown)?;
+                            let null = this.zero(PTR);
+                            Some(this.icmp("ne", &data, &null))
+                        },
+                        |this| Some(this.boolean(false)),
+                    )
+                },
+            )
+            .unwrap();
+        if !construct {
+            return ready;
+        }
+        // Never consume a non-recyclable identity on allocation refusal.
+        self.module.uses_pool_identity = true;
+        self.choose(
+            &ready,
+            "i1",
+            |this| {
+                let id = this.call("__vero_pool_next_id", &[], "i32");
+                this.store(&identity_ptr, &id);
+                let identified = this.icmp("ne", &id, &zero);
+                let none = this.int("i64", 0);
+                let empty = this.icmp("eq", n, &none);
+                let accepted = this.op("or", &identified, &empty);
+                this.choose(
+                    &accepted,
+                    "i1",
+                    |this| Some(this.boolean(true)),
+                    |this| {
+                        this.drop_pool(pool, item);
+                        Some(this.boolean(false))
+                    },
+                )
+            },
+            |this| Some(this.boolean(false)),
+        )
+        .unwrap()
     }
 
     fn pool_slots(&self, item: &Type) -> layout::Layout {
@@ -168,6 +272,11 @@ impl<'p> Function<'_, 'p> {
         self.begin(retired);
         let state = self.int("i8", RETIRED);
         self.store(&state_ptr, &state);
+        let used_ptr = self.pool_member(pool, USED);
+        let (used, retired) = self.pool_pair(&used_ptr);
+        let one = self.int("i32", 1);
+        let retired = self.op("add", &retired, &one);
+        self.store_pool_pair(&used_ptr, &used, &retired);
         self.jump(done);
         self.begin(reuse);
         let one = self.int("i8", 1);
@@ -176,13 +285,14 @@ impl<'p> Function<'_, 'p> {
         let free_state = self.int("i8", 0);
         self.store(&state_ptr, &free_state);
         let free_ptr = self.pool_member(pool, FREE);
-        let old_head = self.load(&free_ptr, "i32");
+        let (old_head, free) = self.pool_pair(&free_ptr);
         let next_ptr = self.pool_field(slot, slots, NEXT);
         self.store(&next_ptr, &old_head);
         let index = self.pool_index(token);
         let one = self.int("i32", 1);
         let head = self.op("add", &index, &one);
-        self.store(&free_ptr, &head);
+        let free = self.op("add", &free, &one);
+        self.store_pool_pair(&free_ptr, &head, &free);
         self.jump(done);
         self.begin(done);
     }
@@ -199,10 +309,10 @@ impl<'p> Function<'_, 'p> {
         let zero = self.int("i32", 0);
         let identified = self.icmp("ne", &identity, &zero);
         let free_ptr = self.pool_member(pool, FREE);
-        let head = self.load(&free_ptr, "i32");
+        let (head, free) = self.pool_pair(&free_ptr);
         let reuse = self.icmp("ne", &head, &zero);
         let used_ptr = self.pool_member(pool, USED);
-        let used = self.load(&used_ptr, "i32");
+        let (used, retired) = self.pool_pair(&used_ptr);
         let limit = self.int("i32", MAX_SLOTS);
         let can_extend = self.icmp("ult", &used, &limit);
         let available = self.op("or", &reuse, &can_extend);
@@ -221,7 +331,13 @@ impl<'p> Function<'_, 'p> {
                     &space,
                     PTR,
                     |_| Some(old.clone()),
-                    |this| this.pool_grow(slots, &data_ptr, &cap_ptr, &old, &cap),
+                    |this| {
+                        let empty = this.icmp("eq", &cap, &zero);
+                        let initial = this.int("i32", 8);
+                        let doubled = this.op("add", &cap, &cap);
+                        let grown = this.select(&empty, &initial, &doubled);
+                        this.pool_grow(pool, slots, &cap, &grown)
+                    },
                 )?;
                 let null = this.zero(PTR);
                 let allocated = this.icmp("ne", &data, &null);
@@ -236,10 +352,12 @@ impl<'p> Function<'_, 'p> {
                         let next_ptr = this.pool_field(&slot, slots, NEXT);
                         let next = this.load(&next_ptr, "i32");
                         let head = this.select(&reuse, &next, &head);
-                        this.store(&free_ptr, &head);
+                        let consumed = this.cast("zext", &reuse, "i32");
+                        let free = this.op("sub", &free, &consumed);
+                        this.store_pool_pair(&free_ptr, &head, &free);
                         let extended = this.op("add", &used, &one);
                         let used = this.select(&reuse, &used, &extended);
-                        this.store(&used_ptr, &used);
+                        this.store_pool_pair(&used_ptr, &used, &retired);
                         let gen_ptr = this.pool_field(&slot, slots, GEN);
                         let old_gen = this.load(&gen_ptr, "i8");
                         let first = this.int("i8", 1);
@@ -281,20 +399,16 @@ impl<'p> Function<'_, 'p> {
 
     fn pool_grow(
         &mut self,
+        pool: &Value,
         slots: &layout::Layout,
-        data_ptr: &Value,
-        cap_ptr: &Value,
-        old: &Value,
         cap: &Value,
+        grown: &Value,
     ) -> Option<Value> {
         self.module.alloc_zeroed = true;
-        // Called only below MAX_SLOTS, with used == cap and no reusable slots.
-        let zero = self.int("i32", 0);
-        let empty = self.icmp("eq", cap, &zero);
-        let initial = self.int("i32", 8);
-        let doubled = self.op("add", cap, cap);
-        let grown = self.select(&empty, &initial, &doubled);
-        let count = self.cast("zext", &grown, "i64");
+        let cap_ptr = self.pool_member(pool, CAPACITY);
+        let data_ptr = self.pool_member(pool, DATA);
+        let old = self.load(&data_ptr, PTR);
+        let count = self.cast("zext", grown, "i64");
         let max = self.int("i64", i64::MAX as u64 / slots.size);
         let fits = self.icmp("ule", &count, &max);
         let null = self.zero(PTR);
@@ -313,14 +427,14 @@ impl<'p> Function<'_, 'p> {
                 this.begin(yes);
                 let count = this.cast("zext", cap, "i64");
                 this.counted(&count, |this, i| {
-                    let src = this.element_ptr(old, &slots.ir, &i);
+                    let src = this.element_ptr(&old, &slots.ir, &i);
                     let dst = this.element_ptr(&data, &slots.ir, &i);
                     let slot = this.load(&src, &slots.ir);
                     this.store(&dst, &slot);
                 });
-                this.pool_free(slots, old, cap);
-                this.store(data_ptr, &data);
-                this.store(cap_ptr, &grown);
+                this.pool_free(slots, &old, cap);
+                this.store(&data_ptr, &data);
+                this.store(&cap_ptr, grown);
                 this.jump(done);
                 this.begin(done);
                 Some(data)
@@ -343,7 +457,7 @@ impl<'p> Function<'_, 'p> {
         let data = self.load(&data_ptr, PTR);
         if self.module.drop_id(item).is_some() {
             let used_ptr = self.pool_member(pool, USED);
-            let used = self.load(&used_ptr, "i32");
+            let (used, _) = self.pool_pair(&used_ptr);
             let count = self.cast("zext", &used, "i64");
             self.counted(&count, |this, i| {
                 let slot = this.element_ptr(&data, &slots.ir, &i);

@@ -2,7 +2,8 @@ use super::{
     BinaryOp, Function, Span, Type, Value, VariantId, deque::Ring, indirect, layout, numeric,
 };
 use crate::checked::{
-    Acquisition, BuiltinOp, CheckedArgument, CheckedExpr, CheckedParam, FnId, LocalId, ParamIntent,
+    Acquisition, BuiltinOp, CheckedArgument, CheckedExpr, CheckedParam, FnId, ListOp, LocalId,
+    ParamIntent,
 };
 
 enum TraversalSource {
@@ -58,6 +59,9 @@ impl<'p> Function<'_, 'p> {
             Interpolate(renders) => return self.interpolate(renders, args, span),
             Arena(op) => return self.arena_operation(*op, args, ty, span),
             Box(op) => return self.box_operation(*op, args, ty, span),
+            List(op @ (ListOp::WithCapacity | ListOp::Reserve)) => {
+                return self.capacity_operation(*op, args, ty, span);
+            }
             List(op) => return self.list_operation(*op, args, ty, span),
             Deque(op) => return self.deque_operation(*op, args, ty, span),
             Map(op, dispatch) => return self.map_operation(*op, *dispatch, args, ty, span),
@@ -471,6 +475,106 @@ impl<'p> Function<'_, 'p> {
         } else {
             unit
         })
+    }
+
+    fn capacity_operation(
+        &mut self,
+        op: ListOp,
+        args: &'p [CheckedArgument],
+        ty: &Type,
+        span: Span,
+    ) -> Option<Value> {
+        let construct = op == ListOp::WithCapacity;
+        let query = !construct && args.len() == 1;
+        let owner = if construct {
+            match ty {
+                Type::Result { ok, .. } => ok.as_ref(),
+                _ => ty,
+            }
+        } else {
+            &args[0].value.ty
+        };
+        if !query && matches!(owner, Type::List(_)) {
+            return self.list_operation(op, args, ty, span);
+        }
+        let ptr = if construct {
+            let empty = self.zero(&self.ty(owner));
+            self.spill(&empty)
+        } else {
+            self.address(&args[0].value)?
+        };
+        let additional = if query {
+            None
+        } else {
+            let n = self.expr(&args.last().unwrap().value)?;
+            let zero = self.int("i64", 0);
+            let valid = self.icmp("sge", &n, &zero);
+            self.require(&valid, span, "negative collection capacity");
+            Some(n)
+        };
+        let additional = additional.as_ref();
+        let result = match owner {
+            Type::List(_) => {
+                let cap = self.gep(&ptr, layout::LIST, "0, 2", "");
+                self.load(&cap, "i64")
+            }
+            Type::Deque(elem) => self.deque_capacity(&ptr, elem, additional),
+            Type::Table(..) => self.table_capacity(&ptr, owner, additional),
+            Type::Map { .. } => self.map_capacity(&ptr, owner, additional),
+            Type::Struct(..) => self.map_capacity(
+                &ptr,
+                layout::field(self.module.program, owner, 0),
+                additional,
+            ),
+            Type::Pool(_, item) => self.pool_capacity(&ptr, item, additional, construct),
+            _ => unreachable!("checked capacity receiver"),
+        };
+        if query {
+            return Some(result);
+        }
+        let trap = "collection allocation refused";
+        if !construct {
+            return self.on_allocation(&result, ty, span, trap, |_| {});
+        }
+        let Type::Result { err, .. } = ty else {
+            self.require(&result, span, trap);
+            return Some(self.load(&ptr, &self.ty(owner)));
+        };
+        self.choose(
+            &result,
+            &self.ty(ty),
+            |this| {
+                let value = this.load(&ptr, &this.ty(owner));
+                Some(this.sum(ty, VariantId::Ok, &[(0, value)]))
+            },
+            |this| {
+                let refused = layout::variants(this.module.program, err)[0];
+                let error = this.sum(err, refused, &[]);
+                Some(this.sum(ty, VariantId::Err, &[(0, error)]))
+            },
+        )
+    }
+
+    // Round up to a power of two (minimum four). Saturate unrepresentable
+    // requests at 2^63 so the unsigned storage bound rejects them.
+    pub(super) fn rounded_capacity(&mut self, required: &Value) -> Value {
+        let one = self.int("i64", 1);
+        let three = self.int("i64", 3);
+        let last = self.op("sub", required, &one);
+        let last = self.op("or", &last, &three);
+        let zeros = self.value(
+            "i64",
+            format_args!(
+                "\"llvm.intr.ctlz\"({}) <{{is_zero_poison = false}}> : (i64) -> i64",
+                last.name
+            ),
+        );
+        let top = self.int("i64", 1_u64 << 63);
+        let shift = self.op("sub", &zeros, &one);
+        let zero = self.int("i64", 0);
+        let overflow = self.icmp("eq", &zeros, &zero);
+        let shift = self.select(&overflow, &zero, &shift);
+        self.op("lshr", &top, &shift)
     }
 
     pub(super) fn checked_builtin(

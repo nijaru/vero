@@ -220,11 +220,31 @@ It traps unless `0 <= mid <= len()`. It returns disjoint views of
 at either endpoint. Both views keep the source dependency. The proof
 survives wrappers that expose the same checked split.
 
+### Collection capacity
+
+`List`, `Deque`, `Map`, `Set`, `Table`, and `Pool` share the same sizing
+operations. `capacity()` reports the total number of live items the
+collection can hold without allocating more storage. It counts entries
+for maps, rows for tables, and usable slots for pools. The query takes
+constant time. `with_capacity(n)` creates an empty collection with room for at
+least `n` items. `reserve(k)` makes room for at least `k` additional items
+without changing the contents. Neither requires `Copy`. A zero count
+needs no storage, and reserving within capacity does not allocate.
+
+Negative counts trap even in `try_` calls. Size overflow and allocation
+refusal trap in the plain operations. `try_with_capacity` and `try_reserve`
+return `AllocationError.Refused` instead and leave an existing collection
+unchanged. Growth may relocate all items. Reserve before borrowing an
+entry, element, or column, not while that borrow is live.
+
+### List
+
 `List[T]` provides the following operations. `push` and `try_push` add
 one logical element, and `pop` transfers the last element if present.
 
 ```vero
 fn new() -> List[T]
+fn capacity(self) -> int
 fn with_capacity(n: int) -> List[T]
 fn try_with_capacity(n: int) -> List[T] ! AllocationError
 fn reserve(mut self, additional: int) -> void
@@ -250,9 +270,7 @@ fn extend(mut self, items: Span[T]) -> void
 fn try_extend(mut self, items: Span[T]) -> void ! AllocationError
 ```
 
-`with_capacity(n)` returns an empty list with room for at least `n`
-elements. `reserve(k)` makes room for at least `k` more elements without
-changing the length. Spare slots are not accessible. `filled(n, value)`
+Spare slots are not accessible. `filled(n, value)`
 returns `n` copies of `value`. `resize(n, value)` preserves the common
 prefix, filling only new slots and retaining capacity when shrinking.
 Arguments evaluate once in written order, even when no copies are needed.
@@ -300,6 +318,11 @@ loan requires that loan to end.
 
 ```vero
 fn new() -> Deque[T]
+fn capacity(self) -> int
+fn with_capacity(n: int) -> Deque[T]
+fn try_with_capacity(n: int) -> Deque[T] ! AllocationError
+fn reserve(mut self, additional: int) -> void
+fn try_reserve(mut self, additional: int) -> void ! AllocationError
 fn len(self) -> int
 fn is_empty(self) -> bool
 fn push_front(mut self, take item: T) -> void
@@ -334,6 +357,11 @@ back to front. `clear` keeps the buffer for reuse.
 
 ```vero
 fn new() -> Table[T]
+fn capacity(self) -> int
+fn with_capacity(n: int) -> Table[T]
+fn try_with_capacity(n: int) -> Table[T] ! AllocationError
+fn reserve(mut self, additional: int) -> void
+fn try_reserve(mut self, additional: int) -> void ! AllocationError
 fn push(mut self, take row: T) -> void
 fn try_push(mut self, take row: T) -> void ! (AllocationError, T)
 fn swap_remove(mut self, index: int) -> T
@@ -458,6 +486,11 @@ below borrow the lookup key and take ownership of insertion arguments.
 
 ```vero
 fn new() -> Map[K, V]
+fn capacity(self) -> int
+fn with_capacity(n: int) -> Map[K, V]
+fn try_with_capacity(n: int) -> Map[K, V] ! AllocationError
+fn reserve(mut self, additional: int) -> void
+fn try_reserve(mut self, additional: int) -> void ! AllocationError
 fn len(self) -> int
 fn contains(self, key: K) -> bool
 fn get(self, key: K) -> Option[V]    # Requires V: Copy.
@@ -491,7 +524,8 @@ with mut count = counts.entry_or_insert(key, 0) {
 ```
 
 Insertion replaces an equal entry and destroys the displaced key and
-value. A failed growth attempt returns both unaccepted owners.
+value. If growth or compaction fails, `insert` traps and `try_insert`
+returns both unaccepted owners without changing the map.
 `contains` tests for a hit. `remove` destroys the stored key and returns
 the stored value by ownership, or returns `None` on a miss.
 
@@ -511,6 +545,11 @@ For `Set[T]`, elements implement `Equal` and `Hash`.
 
 ```vero
 fn new() -> Set[T]
+fn capacity(self) -> int
+fn with_capacity(n: int) -> Set[T]
+fn try_with_capacity(n: int) -> Set[T] ! AllocationError
+fn reserve(mut self, additional: int) -> void
+fn try_reserve(mut self, additional: int) -> void ! AllocationError
 fn len(self) -> int
 fn contains(self, item: T) -> bool
 fn insert(mut self, take item: T) -> bool
@@ -526,6 +565,12 @@ unaccepted owner. `remove` returns the stored element by ownership or
 `None` on a miss. `Set[T]` implements `Each[T]` (borrowing each live
 element) and `EachTake[T]` (consuming the set and destroying unvisited
 elements on `.Stop`). `Set[T]` does not implement `EachMut[T]`.
+
+For both maps and sets, `capacity()` counts live entries, not raw hash
+slots. Removal can reduce this guarantee because a deleted slot may not
+be reusable by the next key. Insertion or reservation can rebuild the
+table at the same size to clear deleted slots. Rebuilding moves entries
+using stored hashes without calling user `Hash` or `Equal` methods.
 
 ### Resident key stability
 
@@ -657,12 +702,23 @@ returns the original unaccepted owner on refusal. `alloc` traps on refusal.
 
 ```vero
 fn new() -> Pool[T]
+fn capacity(self) -> int
+fn with_capacity(n: int) -> Pool[T]
+fn try_with_capacity(n: int) -> Pool[T] ! AllocationError
+fn reserve(mut self, additional: int) -> void
+fn try_reserve(mut self, additional: int) -> void ! AllocationError
 fn try_insert(mut self, take item: T) -> Id[T] ! (PoolError, T)
 fn get(self, id: Id[T]) -> Option[PoolView[T]] from self
 accessor inspect(self, id: Id[T]) -> read T
 accessor entry(mut self, id: Id[T]) -> mut T
 fn remove(mut self, id: Id[T]) -> Option[T]
 ```
+
+[Capacity](#collection-capacity) includes reusable slots but excludes
+permanently retired slots. Growth preserves all live tokens and never
+revives stale ones. A positive reservation that exceeds the safe token
+budget counts as a capacity refusal (`AllocationError.Refused` in the
+`try_` forms). `try_insert` still reports token exhaustion separately.
 
 `PoolView[T]` is the pool's read-only dependent element view and
 projects the visible fields of `T` directly. `inspect` yields the stored
@@ -725,7 +781,9 @@ fn split_whitespace(self) -> opaque Each[Str] from self
 remaining slice on a match and `None` otherwise. `split_once` returns the
 `(before, after)` views around the first occurrence of `sep` (for empty
 `sep`, `Some(("", self))`), or `None` if absent; both returned views keep
-`from self` and can outlive a helper call.
+`from self` and can outlive a helper call. `contains` and `split_once`
+take worst-case linear time in the combined byte lengths of the input
+and search string, including when they share long repeated prefixes.
 
 `lines` visits each line with `\n` and optional preceding `\r` omitted:
 an empty `Str` yields zero visits, a final trailing `\n` does not yield an
@@ -1556,7 +1614,10 @@ fn args() -> Args
 
 `Args` is `Copy`, `Send`, and `Share`. It reads the host's immutable
 program-long `argv` storage, so returned `Str` and `Span[u8]` views carry
-static storage and need no loan on `Args`.
+static storage and need no loan on `Args`. In a C-hosted native library
+without a Vero executable entry point, `args()` is empty and no program
+name is available. The library does not change the host's `SIGPIPE`
+disposition.
 
 ```vero
 fn len(self) -> int

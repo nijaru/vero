@@ -1,16 +1,10 @@
 use super::*;
 
-#[test]
-fn native_refusal_preserves_owners_and_drops_entries_once() {
+fn allocation_ledger(source: &str, refuse: &[u64]) -> Vec<u64> {
     let dir = crate::util::TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     let input = root.join("main.vro");
-    let owners = include_str!("../../tests/fixtures/map_owners.vro");
-    fs::write(
-        &input,
-        format!("{owners}\nfn main() {{ ownership(true) }}\n"),
-    )
-    .unwrap();
+    fs::write(&input, source).unwrap();
     let graph = crate::pkg::load(
         root,
         Some(&input),
@@ -25,9 +19,11 @@ fn native_refusal_preserves_owners_and_drops_entries_once() {
     let mono = crate::lower::specialize(&checked).unwrap();
 
     // Route this fixture's allocation calls through a recorder. The real allocator,
-    // deallocator, application, and drop glue otherwise run unchanged. Refuse
-    // growth once with an overflowing layout, then accept the returned owners on retry.
-    let runtime = format!("{}\n{ALLOCATION_PROBE}", include_str!("runtime.rs"));
+    // deallocator, application, and drop glue otherwise run unchanged.
+    let runtime = format!(
+        "{}\nconst REFUSE: &[u64] = &{refuse:?};\n{ALLOCATION_PROBE}",
+        include_str!("runtime.rs")
+    );
     let runtime = prepare_runtime(&runtime).unwrap();
     let mlir = mlir::lower(
         &mono,
@@ -50,11 +46,20 @@ fn native_refusal_preserves_owners_and_drops_entries_once() {
         output.status.success() && output.stderr.is_empty(),
         "{output:?}"
     );
-    let mut frees: Vec<u64> = std::str::from_utf8(&output.stdout)
+    std::str::from_utf8(&output.stdout)
         .unwrap()
         .lines()
         .map(|line| line.parse().unwrap())
-        .collect();
+        .collect()
+}
+
+#[test]
+fn native_refusal_preserves_owners_and_drops_entries_once() {
+    let owners = include_str!("../../tests/fixtures/map_owners.vro");
+    let mut frees = allocation_ledger(
+        &format!("{owners}\nfn main() {{ ownership(true) }}\n"),
+        &[17],
+    );
     frees[..2].sort_unstable();
     assert_eq!(&frees[..2], &[1, 2]);
     // The removed key, returned value, lookup key, old table, and temporary
@@ -67,6 +72,55 @@ fn native_refusal_preserves_owners_and_drops_entries_once() {
     assert_eq!(frees, (1..=27).filter(|&i| i != 17).collect::<Vec<_>>());
 }
 
+#[test]
+fn failed_compaction_and_reservation_preserve_live_storage() {
+    let source = r#"
+import std.collections.Deque
+struct Row { a: Text, b: int }
+fn main() {
+    var m = Map[int, Text].with_capacity(4)  # 1
+    m.insert(0, Text.from("kept"))
+    for i in 1..500 {
+        if m.capacity() == 1 { break }
+        m.insert(i, Text.from("churn"))
+        let _ = m.remove(i)
+    }
+    assert(m.capacity() == 1)
+    let Err(.Refused) = m.try_reserve(1) else { assert(false); return }  # 2
+    let Err((.Refused, k, v)) = m.try_insert(501, Text.from("retry")) else { assert(false); return }  # 3
+    assert(m.capacity() == 1 and m.len() == 1 and k == 501 and v.str() == "retry")
+    m.reserve(1)  # 4: same size, no tombstones
+    assert(m.capacity() == 4)
+    m.insert(k, take v)
+    if let item = m.inspect(0) { assert(item.str() == "kept") } else { assert(false) }
+    var s = Set[Text].with_capacity(4)  # 5
+    s.insert(Text.from("set"))
+    let Err(.Refused) = s.try_reserve(100) else { assert(false); return }  # 6
+    assert(s.capacity() == 4 and s.contains(Text.from("set")))
+    var q = Deque[Text].with_capacity(4)  # 7
+    q.push_back(Text.from("deque"))
+    let Err(.Refused) = q.try_reserve(100) else { assert(false); return }  # 8
+    let Some(item) = q.pop_front() else { assert(false); return }
+    assert(q.capacity() == 4 and item.str() == "deque")
+    var p = Pool[Text].with_capacity(4)  # 9
+    let Ok(id) = p.try_insert(Text.from("pool")) else { assert(false); return }
+    let Err(.Refused) = p.try_reserve(100) else { assert(false); return }  # 10
+    let Some(item) = p.remove(id) else { assert(false); return }
+    assert(p.capacity() == 4 and item.str() == "pool")
+    var t = Table[Row].with_capacity(4)  # 11, 12
+    t.push(Row { a: Text.from("table"), b: 42 })
+    let Err(.Refused) = t.try_reserve(100) else { assert(false); return }  # 13, 14
+    assert(t.capacity() == 4 and t.a[0].str() == "table" and t.b[0] == 42)
+    let Err(.Refused) = Table[Row].try_with_capacity(4) else { assert(false); return }  # 15, 16
+}
+"#;
+    let mut frees = allocation_ledger(source, &[2, 3, 6, 8, 10, 14, 16]);
+    // Old hash storage on commit, then each staged first column on refusal.
+    assert_eq!(&frees[..3], &[1, 13, 15]);
+    frees.sort_unstable();
+    assert_eq!(frees, [1, 4, 5, 7, 9, 11, 12, 13, 15]);
+}
+
 const ALLOCATION_PROBE: &str = r#"
 static ATTEMPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static LIVE: std::sync::Mutex<Vec<(usize, u64, usize, usize)>> = std::sync::Mutex::new(Vec::new());
@@ -74,7 +128,7 @@ static LIVE: std::sync::Mutex<Vec<(usize, u64, usize, usize)>> = std::sync::Mute
 #[unsafe(no_mangle)]
 pub extern "C" fn __test_alloc_zeroed(size: usize, align: usize) -> *mut u8 {
     let count = ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    if count == 17 { return __vero_alloc_zeroed(usize::MAX, align); }
+    if REFUSE.contains(&count) { return __vero_alloc_zeroed(usize::MAX, align); }
     let ptr = __vero_alloc_zeroed(size, align);
     assert!(!ptr.is_null());
     LIVE.lock().unwrap().push((ptr as usize, count, size, align));

@@ -185,8 +185,14 @@ impl Stack {
             if addr.addr() == usize::MAX {
                 return None;
             }
+            let Some(base) = NonNull::new(addr.cast()) else {
+                // mmap can technically succeed at address zero, which cannot
+                // back a Rust stack pointer. Release the mapping and refuse.
+                munmap(addr, len);
+                return None;
+            };
             let stack = Self {
-                base: NonNull::new(addr.cast()).unwrap(),
+                base,
                 len,
                 page,
             };
@@ -300,10 +306,29 @@ pub(super) fn current_fiber() -> Option<Arc<Fiber>> {
     }
 }
 
+// Publish only successful starts. Serialize the slow path so competing
+// callers cannot start duplicate worker groups or reactor threads.
+fn start_once<'a, T, Q>(
+    cell: &'a OnceLock<T>,
+    lock: &Mutex<Q>,
+    start: impl FnOnce() -> Option<T>,
+) -> Option<&'a T> {
+    if let Some(value) = cell.get() {
+        return Some(value);
+    }
+    let _guard = lock.lock().unwrap();
+    if let Some(value) = cell.get() {
+        return Some(value);
+    }
+    let value = start()?;
+    Some(cell.get_or_init(|| value))
+}
+
 impl Scheduler {
     fn get() -> Option<&'static Arc<Self>> {
-        static SCHEDULER: OnceLock<Option<Arc<Scheduler>>> = OnceLock::new();
-        SCHEDULER.get_or_init(Self::start).as_ref()
+        static SCHEDULER: OnceLock<Arc<Scheduler>> = OnceLock::new();
+        static START: Mutex<()> = Mutex::new(());
+        start_once(&SCHEDULER, &START, Self::start)
     }
 
     fn start() -> Option<Arc<Self>> {
@@ -805,7 +830,7 @@ struct TimerQueue {
 struct Reactor {
     queue: Mutex<TimerQueue>,
     changed: Condvar,
-    readiness: Option<Readiness>,
+    readiness: OnceLock<Readiness>,
 }
 
 struct Timer {
@@ -831,25 +856,39 @@ impl Drop for Timer {
 }
 
 impl Reactor {
-    fn get() -> &'static Self {
+    fn get() -> Option<&'static Self> {
         static REACTOR: OnceLock<Reactor> = OnceLock::new();
+        static START: Mutex<()> = Mutex::new(());
         static THREAD: OnceLock<()> = OnceLock::new();
         let reactor = REACTOR.get_or_init(|| Self {
             queue: Mutex::default(),
             changed: Condvar::new(),
-            readiness: Readiness::new().ok(),
+            readiness: OnceLock::new(),
         });
-        THREAD.get_or_init(|| {
+        start_once(&THREAD, &START, || {
             thread::Builder::new()
                 .name("vero-reactor".into())
                 .spawn(move || reactor.run())
-                .unwrap_or_else(|_| trap("cannot start hosted reactor"));
-        });
-        reactor
+                .ok()?;
+            Some(())
+        })?;
+        Some(reactor)
+    }
+
+    fn poller(&self, create: impl FnOnce() -> std::io::Result<Readiness>) -> Option<&Readiness> {
+        // Switch the timer thread from its condvar to kernel polling under
+        // the same lock as the wait decision. A failed open leaves it usable.
+        start_once(&self.readiness, &self.queue, || {
+            let ready = create().ok()?;
+            self.changed.notify_one();
+            Some(ready)
+        })
     }
 
     fn schedule(deadline: u64, notify: Notify) -> Timer {
-        let reactor = Self::get();
+        // Deadline registration has no refusal channel; silently missing a
+        // deadline would violate the cancellation contract.
+        let reactor = Self::get().unwrap_or_else(|| trap("cannot start hosted reactor"));
         let mut queue = reactor.queue.lock().unwrap();
         let id = queue.next;
         queue.next += 1;
@@ -857,8 +896,10 @@ impl Reactor {
         queue.callbacks.insert(id, notify);
         queue.heap.push(Reverse((deadline, id)));
         if first {
-            if let Some(readiness) = &reactor.readiness {
-                readiness.signal().unwrap_or_else(|_| trap("cannot signal hosted reactor"));
+            if let Some(readiness) = reactor.readiness.get() {
+                readiness
+                    .signal()
+                    .unwrap_or_else(|_| trap("cannot signal hosted reactor"));
             } else {
                 reactor.changed.notify_one();
             }
@@ -887,12 +928,14 @@ impl Reactor {
                 callback();
                 queue = self.queue.lock().unwrap();
             }
-            if let Some(readiness) = &self.readiness {
+            if let Some(readiness) = self.readiness.get() {
                 drop(queue);
                 if let Err(err) = readiness.dispatch(delay)
                     && err.kind() != std::io::ErrorKind::Interrupted
                 {
-                    trap("hosted reactor wait failed");
+                    readiness.fail_pending();
+                    // Avoid a tight loop on persistent kernel resource errors.
+                    thread::sleep(Duration::from_millis(1));
                 }
                 continue;
             }
@@ -906,7 +949,7 @@ impl Reactor {
 }
 
 pub(super) fn socket_reactor() -> Option<&'static Readiness> {
-    Reactor::get().readiness.as_ref()
+    Reactor::get()?.poller(Readiness::new)
 }
 
 pub(super) fn sleep_until(deadline: u64) -> bool {
@@ -1141,12 +1184,21 @@ unsafe extern "C" fn __vero_cleanup_exit(frame: *mut CleanupFrame) {
     replace_context(previous);
 }
 
+static FAIL_AT: AtomicU64 = AtomicU64::new(0);
+
+#[unsafe(no_mangle)]
+extern "C" fn __vero_test_enable_faults() {
+    let at = std::env::var("VERO_FAIL_SPAWN_AT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    FAIL_AT.store(at, Ordering::Relaxed);
+}
+
 fn injected_refusal() -> bool {
-    static FAIL_AT: OnceLock<Option<u64>> = OnceLock::new();
     static ATTEMPTS: AtomicU64 = AtomicU64::new(0);
-    FAIL_AT
-        .get_or_init(|| std::env::var("VERO_FAIL_SPAWN_AT").ok()?.parse().ok())
-        .is_some_and(|at| at != 0 && ATTEMPTS.fetch_add(1, Ordering::Relaxed) == at - 1)
+    let at = FAIL_AT.load(Ordering::Relaxed);
+    at != 0 && ATTEMPTS.fetch_add(1, Ordering::Relaxed) == at - 1
 }
 
 #[unsafe(no_mangle)]
@@ -1441,7 +1493,18 @@ mod tests {
 
     #[test]
     fn reactor_has_kernel_polling() {
-        assert!(Reactor::get().readiness.is_some());
+        let reactor = Reactor {
+            queue: Mutex::default(),
+            changed: Condvar::new(),
+            readiness: OnceLock::new(),
+        };
+        assert!(
+            reactor
+                .poller(|| Err(std::io::Error::other("no descriptors")))
+                .is_none()
+        );
+        assert!(reactor.poller(Readiness::new).is_some());
+        assert!(socket_reactor().is_some());
     }
 
     #[test]
@@ -1593,6 +1656,7 @@ mod tests {
     #[test]
     #[ignore = "run alone with VERO_FAIL_SPAWN_AT=2"]
     fn second_spawn_refuses_without_taking_env() {
+        __vero_test_enable_faults();
         unsafe extern "C" fn counted_drop(env: *mut u8) {
             let drops = unsafe { &*env.cast::<*const AtomicUsize>().read() };
             drops.fetch_add(1, Ordering::Relaxed);

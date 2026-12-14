@@ -221,7 +221,7 @@ fn process(mut ledger: Ledger, trace: Atomic[int]) -> void ! SpawnError {{
         assert(false)
     }}
 }}
-fn main() {{
+test "refusal drains after local cleanup" {{
     var ledger = Ledger {{ balance: 0, limit: 10, events: 0 }}
     let trace = Atomic.new(0)
     let Err(_) = process(mut ledger, trace) else {{ assert(false); return }}
@@ -236,7 +236,7 @@ fn main() {{
     success(vero(dir.path(), &["check", "main.vro"]));
     success(
         cli(dir.path())
-            .args(["run", "main.vro"])
+            .args(["test", "main.vro"])
             .env("VERO_FAIL_SPAWN_AT", "2")
             .output()
             .unwrap(),
@@ -361,7 +361,7 @@ impl Drop for Token {
 fn assert_drops(counter: Arc[Atomic[int]], expected: int) {
     if let count = counter.inspect() { assert(count.load() == expected) } else { assert(false) }
 }
-fn main() -> void ! SpawnError {
+test "refused preparation" -> ! SpawnError {
     let first = Arc.new(Atomic.new(0))
     let second = Arc.new(Atomic.new(0))
     var n = 0
@@ -395,7 +395,30 @@ fn main() -> void ! SpawnError {
     success(vero(dir.path(), &["check", "main.vro"]));
     success(
         cli(dir.path())
-            .args(["run", "main.vro"])
+            .args(["test", "main.vro"])
+            .env("VERO_FAIL_SPAWN_AT", "1")
+            .output()
+            .unwrap(),
+    );
+}
+
+#[test]
+fn executable_ignores_spawn_fault_injection() {
+    let dir = temp();
+    write(
+        dir.path(),
+        "main.vro",
+        r#"
+fn main() -> void ! SpawnError {
+    var value = 0
+    scope s { s.spawn(|| { value += 1 })?; }
+    assert(value == 1)
+}
+"#,
+    );
+    success(vero(dir.path(), &["build", "main.vro", "-o", "app"]));
+    success(
+        Command::new(dir.path().join("app"))
             .env("VERO_FAIL_SPAWN_AT", "1")
             .output()
             .unwrap(),

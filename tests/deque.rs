@@ -79,7 +79,8 @@ fn ints() {
 }
 
 fn texts() {
-    var q = Queue[Text].new()
+    var q = Queue[Text].try_with_capacity(n: 4) catch _ => { assert(false); return }
+    assert(q.capacity() >= 4)
     if let item = q.inspect_front() { assert(false) }
     for i in 0..4 { q.push_back(f"item {i}") }
     let Some(a) = q.pop_front() else { assert(false); return }
@@ -87,6 +88,11 @@ fn texts() {
     assert(a.str() == "item 0" and b.str() == "item 1")
     q.push_back(Text.from("item 4"))
     q.push_back(Text.from("item 5"))
+    let before = q.capacity()
+    let Err(.Refused) = q.try_reserve(int.max) else { assert(false); return }
+    assert(q.capacity() == before and q.len() == 4)
+    q.reserve(additional: 17)
+    assert(q.capacity() >= 21)
     q.try_push_front(Text.from("first")) catch _ => assert(false)
     if let first = q.inspect_front() {
         if let last = q.inspect_back() {

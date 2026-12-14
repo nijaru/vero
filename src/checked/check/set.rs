@@ -3,6 +3,58 @@ use super::*;
 use ParamIntent::{Mut, Read, Take};
 
 impl Checker<'_> {
+    // Share List's checked sizing operations across owning collections. The
+    // read-only form of Reserve queries capacity without requesting growth.
+    fn register_capacity_methods(&mut self, owner: &Type, generics: &GenericParams) {
+        let mut register = |name, op, inputs, result, fallible: bool| {
+            let error =
+                fallible.then(|| Type::Enum(self.checked.builtins.allocation_error_enum, vec![]));
+            self.register_intrinsic(
+                name,
+                Some(owner.clone()),
+                generics.params.len(),
+                generics.clone(),
+                inputs,
+                result,
+                error,
+                vec![],
+                BuiltinOp::List(op),
+            );
+        };
+        register(
+            "capacity",
+            ListOp::Reserve,
+            vec![("self", Read, owner.clone())],
+            Type::Int,
+            false,
+        );
+        if matches!(owner, Type::List(_)) {
+            return; // List already registers the mutating and constructor forms.
+        }
+        for (ctor, reserve, fallible) in [
+            ("with_capacity", "reserve", false),
+            ("try_with_capacity", "try_reserve", true),
+        ] {
+            register(
+                ctor,
+                ListOp::WithCapacity,
+                vec![("n", Read, Type::Int)],
+                owner.clone(),
+                fallible,
+            );
+            register(
+                reserve,
+                ListOp::Reserve,
+                vec![
+                    ("self", Mut, owner.clone()),
+                    ("additional", Read, Type::Int),
+                ],
+                Type::Void,
+                fallible,
+            );
+        }
+    }
+
     pub(super) fn register_set_and_map_traversals(&mut self) {
         let b = self.checked.builtins;
         let generics = |map: bool| GenericParams {
@@ -95,6 +147,18 @@ impl Checker<'_> {
             }
         }
         let map_gen = generics(true);
+        self.register_capacity_methods(&map, &map_gen);
+        self.register_capacity_methods(&set, &set_gen);
+        let mut unbounded = set_gen.clone();
+        unbounded.params[0].bounds.clear();
+        for owner in [
+            Type::List(Box::new(key.clone())),
+            Type::Deque(Box::new(key.clone())),
+            Type::Table(TableKind::Owned, Box::new(key.clone())),
+            Type::pool(PoolKind::Pool, key.clone()),
+        ] {
+            self.register_capacity_methods(&owner, &unbounded);
+        }
         for (owner, item, visit, generics) in [
             (set, key.clone(), EntryVisit::Set, set_gen),
             (map.clone(), pair.clone(), EntryVisit::Pair, map_gen.clone()),

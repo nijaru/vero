@@ -69,6 +69,7 @@ impl Body<'_, '_> {
                 (Declaration::Map, Type::Map { .. })
                 | (Declaration::List, Type::List(_))
                 | (Declaration::Deque, Type::Deque(_))
+                | (Declaration::Table(TableKind::Owned), Type::Table(TableKind::Owned, _))
                 | (Declaration::Box, Type::Box(_))
                 | (Declaration::Arena, Type::Arena)
                 | (Declaration::File, Type::File)
@@ -124,6 +125,12 @@ impl Body<'_, '_> {
                             return Err(invalid(span, "List expects one type argument"));
                         };
                         Type::List(Box::new(elem.clone()))
+                    }
+                    Declaration::Table(kind) => {
+                        let [row] = args else {
+                            return Err(invalid(span, "Table expects one row type"));
+                        };
+                        Type::Table(kind, Box::new(row.clone()))
                     }
                     Declaration::Deque => {
                         let [elem] = args else {

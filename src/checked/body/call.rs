@@ -145,7 +145,7 @@ impl Body<'_, '_> {
                                         expected,
                                         span,
                                     )?,
-                                Declaration::Table(kind) => {
+                                Declaration::Table(kind) if kind != TableKind::Owned => {
                                     return Err(invalid(
                                         span,
                                         format!("{} has no such associated function", kind.name()),
@@ -174,6 +174,7 @@ impl Body<'_, '_> {
                                 | Declaration::Map
                                 | Declaration::List
                                 | Declaration::Deque
+                                | Declaration::Table(_)
                                 | Declaration::Box
                                 | Declaration::Arena
                                 | Declaration::ArenaVal
@@ -220,6 +221,7 @@ impl Body<'_, '_> {
                                             Declaration::Map
                                                 | Declaration::List
                                                 | Declaration::Deque
+                                                | Declaration::Table(_)
                                                 | Declaration::Box
                                                 | Declaration::Arena
                                                 | Declaration::ArenaVal
@@ -320,6 +322,12 @@ impl Body<'_, '_> {
                             self.static_param_trait_call(
                                 param, target, name, written, args, expected, span,
                             )?
+                        } else if matches!(
+                            &binding,
+                            Some(Binding::Standard(path))
+                                if self.checker.resolve_standard(path).is_none()
+                        ) {
+                            return Err(invalid(callee.span, "unresolved callable"));
                         } else {
                             let base = self.expr(base, None)?;
                             let base = self.forward_text_method(base, name);
