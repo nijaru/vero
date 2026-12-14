@@ -128,7 +128,18 @@ impl<'p> Function<'_, 'p> {
                     let valid = self.icmp("ult", &index, &len);
                     self.require(&valid, span, "index out of bounds");
                 }
-                Some((self.element_ptr(&ptr, &self.ty(elem), &index), elem))
+                // Either the checked proof or the dominating guard establishes
+                // a live element. Raw pointer arithmetic uses the plain GEP.
+                let address = self.value(
+                    "!llvm.ptr",
+                    format_args!(
+                        "llvm.getelementptr inbounds {}[{}] : (!llvm.ptr, i64) -> !llvm.ptr, {}",
+                        ptr.name,
+                        index.name,
+                        self.ty(elem)
+                    ),
+                );
+                Some((address, elem))
             }
         }
     }

@@ -86,6 +86,7 @@ pub(super) fn lower_with_ffi(
         globals: BTreeMap::new(),
         functions: String::new(),
         oversized: Cell::new(false),
+        alloc: false,
         alloc_zeroed: false,
         box_zst: BTreeSet::new(),
         table_zst: false,
@@ -159,7 +160,7 @@ pub(super) fn lower_with_ffi(
         "module attributes {{llvm.target_triple = {triple:?}, llvm.data_layout = {data_layout:?}}} {{\n"
     );
     text.push_str(
-        r#"  llvm.func @__vero_trap(!llvm.ptr, i64, !llvm.ptr, i64, i64, i64)
+        r#"  llvm.func @__vero_trap(!llvm.ptr, i64, !llvm.ptr, i64, i64, i64) attributes {passthrough = ["cold", "noreturn", "nounwind"]}
   llvm.func @__vero_test_confirm(i32, !llvm.ptr, i64)
   llvm.func @__vero_test_index() -> i64
   llvm.func @__vero_compare_bytes(!llvm.ptr, i64, !llvm.ptr, i64) -> i32
@@ -183,6 +184,9 @@ pub(super) fn lower_with_ffi(
   llvm.func @__vero_arena_free(!llvm.ptr)
 "#,
         );
+    }
+    if module.alloc {
+        text.push_str("  llvm.func @__vero_alloc(i64, i64) -> !llvm.ptr\n");
     }
     if module.alloc_zeroed {
         text.push_str("  llvm.func @__vero_alloc_zeroed(i64, i64) -> !llvm.ptr\n");
@@ -216,6 +220,7 @@ pub(super) fn lower_with_ffi(
     }
     if module.uses_pool_identity {
         text.push_str("  llvm.func @__vero_pool_next_id() -> i32\n");
+        text.push_str("  llvm.func @__vero_pool_release_id(i32)\n");
     }
     if module.table_zst {
         text.push_str(
@@ -256,6 +261,7 @@ struct Module<'p> {
     globals: BTreeMap<Vec<u8>, usize>,
     functions: String,
     oversized: Cell<bool>,
+    alloc: bool,
     alloc_zeroed: bool,
     box_zst: BTreeSet<u64>,
     table_zst: bool,
@@ -835,6 +841,20 @@ impl<'m, 'p> Function<'m, 'p> {
 
     fn element_ptr(&mut self, ptr: &Value, elem: &str, index: &Value) -> Value {
         self.gep(ptr, elem, &index.name, &format!(", {}", index.ir))
+    }
+
+    // Disjoint initialized ranges. LLVM permits null pointers for a zero-length
+    // memcpy; zero-sized elements need no storage even for a nonzero count.
+    fn copy_elements(&mut self, dst: &Value, src: &Value, count: &Value, stride: u64) {
+        if stride == 0 {
+            return;
+        }
+        let stride = self.int("i64", stride);
+        let size = self.op("mul", count, &stride);
+        self.emit(format_args!(
+            "\"llvm.intr.memcpy\"({}, {}, {}) <{{isVolatile = false}}> : (!llvm.ptr, !llvm.ptr, i64) -> ()",
+            dst.name, src.name, size.name,
+        ));
     }
 
     fn bytes(&mut self, bytes: &[u8]) -> (Value, Value) {

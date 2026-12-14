@@ -2,7 +2,7 @@ use std::alloc::{Layout, alloc};
 use std::ffi::{CStr, OsStr, c_char, c_int, c_void};
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::mem::ManuallyDrop;
+use std::mem::{ManuallyDrop, MaybeUninit};
 use std::os::unix::ffi::OsStrExt;
 use std::ptr;
 use std::sync::OnceLock;
@@ -66,26 +66,53 @@ unsafe extern "C" fn __vero_standard_write(fd: c_int, data: *const u8, len: usiz
     0
 }
 
+// Write backwards directly into the caller's scratch space. Return the first
+// initialized offset, not a pointer that could outlive the caller's frame.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_format_number(out: *mut u8, bits: u64, kind: i32) -> usize {
-    // Includes the longest fixed-point representation of an IEEE binary64.
-    let mut out = unsafe {
+extern "C" fn __vero_format_integer(
+    out: &mut [MaybeUninit<u8>; 20],
+    bits: u64,
+    kind: i32,
+) -> usize {
+    if kind == 2 {
+        let text: &[u8] = if bits == 0 { b"false" } else { b"true" };
+        let start = out.len() - text.len();
+        out[start..].write_copy_of_slice(text);
+        return start;
+    }
+    let negative = kind == 1 && (bits as i64) < 0;
+    let mut n = if negative { bits.wrapping_neg() } else { bits };
+    let mut i = out.len();
+    loop {
+        i -= 1;
+        out[i].write(b'0' + (n % 10) as u8);
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    if negative {
+        i -= 1;
+        out[i].write(b'-');
+    }
+    i
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_format_float(out: *mut u8, bits: u64, kind: i32) -> usize {
+    // SAFETY: float callers reserve 512 bytes for fixed-point binary64.
+    // Initialize the storage before forming a Rust slice for std::io::Write.
+    let mut dst = unsafe {
         ptr::write_bytes(out, 0, 512);
         std::slice::from_raw_parts_mut(out, 512)
     };
-    write_number(&mut out, bits, kind).expect("bounded scalar display");
-    512 - out.len()
-}
-
-fn write_number(out: &mut impl Write, bits: u64, kind: i32) -> io::Result<()> {
-    match kind {
-        0 => write!(out, "{bits}"),
-        1 => write!(out, "{}", bits as i64),
-        2 => write!(out, "{}", bits != 0),
-        3 => write!(out, "{}", f32::from_bits(bits as u32)),
-        4 => write!(out, "{}", f64::from_bits(bits)),
-        _ => unreachable!(),
+    if kind == 3 {
+        write!(dst, "{}", f32::from_bits(bits as u32))
+    } else {
+        write!(dst, "{}", f64::from_bits(bits))
     }
+    .expect("bounded scalar display");
+    512 - dst.len()
 }
 
 #[repr(C)]

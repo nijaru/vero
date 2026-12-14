@@ -194,7 +194,7 @@ impl<'p> Function<'_, 'p> {
     }
 
     fn grow_deque(&mut self, receiver: &Value, ring: &Ring, elem: &Type, cap: Value) -> Value {
-        self.module.alloc_zeroed = true;
+        self.module.alloc = true;
         let storage = layout::of(self.module.program, elem);
         let zero = self.int("i64", 0);
         let max = self.int("i64", i64::MAX as u64 / storage.size.max(1));
@@ -204,7 +204,7 @@ impl<'p> Function<'_, 'p> {
             "i1",
             |this| {
                 let (size, align) = this.deque_bytes(&cap, elem);
-                let data = this.call("__vero_alloc_zeroed", &[size, align], PTR);
+                let data = this.call("__vero_alloc", &[size, align], PTR);
                 let null = this.zero(PTR);
                 let allocated = this.icmp("ne", &data, &null);
                 this.choose(
@@ -213,12 +213,14 @@ impl<'p> Function<'_, 'p> {
                     |this| {
                         // Relocation transfers ownership without running Drop. No
                         // old slot or metadata changes until allocation succeeds.
-                        this.counted(&ring.len, |this, index| {
-                            let from = this.deque_slot(ring, &storage.ir, &index);
-                            let to = this.element_ptr(&data, &storage.ir, &index);
-                            let item = this.load(&from, &storage.ir);
-                            this.store(&to, &item);
-                        });
+                        let tail = this.op("sub", &ring.cap, &ring.head);
+                        let wraps = this.icmp("ugt", &ring.len, &tail);
+                        let first = this.select(&wraps, &tail, &ring.len);
+                        let second = this.op("sub", &ring.len, &first);
+                        let src = this.element_ptr(&ring.base, &storage.ir, &ring.head);
+                        this.copy_elements(&data, &src, &first, storage.size);
+                        let dst = this.element_ptr(&data, &storage.ir, &first);
+                        this.copy_elements(&dst, &ring.base, &second, storage.size);
                         this.free_deque(ring, elem);
                         for (field, value) in [(BASE, &data), (CAP, &cap), (HEAD, &zero)] {
                             let address = this.deque_field(receiver, field);

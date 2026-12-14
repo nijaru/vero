@@ -30,6 +30,27 @@ impl<'p> Function<'_, 'p> {
                 let data = self.load(&ptr, "!llvm.ptr");
                 self.hash_at(*child, &data, &hasher);
             }
+            HashPlan::Leaf(_)
+                if args[1].value.ty == Type::NativeHasher && ty.integer_bounds().is_some() =>
+            {
+                // Both native targets are little-endian. Fold the same low-to-high
+                // bytes as __vero_hash_write without materializing a byte span.
+                // User-provided hashers still receive exactly one write below.
+                let storage = layout::of(self.module.program, ty);
+                let value = self.load(&ptr, &storage.ir);
+                let value = self.extend(&value, "i64", false);
+                let mut state = self.load(&hasher, "i64");
+                let mask = self.int("i64", 255);
+                let prime = self.int("i64", 0x100000001b3u64);
+                for i in 0..storage.size {
+                    let shift = self.int("i64", i * 8);
+                    let byte = self.op("lshr", &value, &shift);
+                    let byte = self.op("and", &byte, &mask);
+                    let mixed = self.op("xor", &state, &byte);
+                    state = self.op("mul", &mixed, &prime);
+                }
+                self.store(&hasher, &state);
+            }
             HashPlan::Leaf(write) => {
                 let bytes = match ty {
                     Type::Str => self.load(&ptr, layout::VIEW),

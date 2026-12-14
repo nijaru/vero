@@ -49,6 +49,60 @@ fn silent_success(output: Output) {
 }
 
 #[test]
+fn runtime_cache_repairs_truncation_and_same_size_corruption() {
+    let directory = temp();
+    let root = directory.path();
+    let build = |n| {
+        // Source edits miss the project artifact cache while keeping the same runtime.
+        write(root, "main.vro", &format!("fn main() {{ print({n}) }}"));
+        let out = output(vero(root, &["run", "main.vro"]).env("TMPDIR", root));
+        expect_code(&out, 0);
+        assert_eq!(out.stdout, format!("{n}\n").as_bytes());
+    };
+    build(41);
+    let cache = fs::read_dir(root.join("vero-runtime-cache"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.join("meta.txt").is_file())
+        .unwrap();
+    let archive = cache.join("libvero_runtime.a");
+    fs::write(&archive, b"truncated").unwrap();
+    build(42);
+    assert!(fs::metadata(archive).unwrap().len() > 1024);
+    let bitcode = cache.join("vero_hot.bc");
+    let mut bytes = fs::read(&bitcode).unwrap();
+    let magic = bytes[0];
+    bytes[0] ^= 1;
+    fs::write(&bitcode, bytes).unwrap();
+    build(43);
+    assert_eq!(fs::read(bitcode).unwrap()[0], magic);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn runtime_cache_tracks_macos_deployment_target() {
+    let directory = temp();
+    let root = directory.path();
+    write(root, "main.vro", "fn main() { print(42) }");
+    for version in ["15.0", "13.0"] {
+        silent_success(output(
+            vero(root, &["build", "main.vro", "-o", "app"])
+                .env("TMPDIR", root)
+                .env("MACOSX_DEPLOYMENT_TARGET", version),
+        ));
+        let load_commands = output(Command::new("otool").arg("-l").arg(root.join("app")));
+        expect_code(&load_commands, 0);
+        let text = String::from_utf8(load_commands.stdout).unwrap();
+        assert!(
+            text.lines()
+                .any(|line| line.trim() == format!("minos {version}")),
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn fixed_page_runs_and_installs_a_native_executable() {
     let directory = temp();
     let root = directory.path();
@@ -331,6 +385,8 @@ fn main() {
     assert(num % -1 == 0)
     let large: u64 = 18446744073709551615
     assert(large & 255 == 255)
+    let rendered = f"{num} {large} {tiny} {0} {false}"
+    assert(rendered.str() == "-9223372036854775808 18446744073709551615 -8 0 false")
     let real: f32 = 1.5
     assert(-real * 2.0 == -3.0)
 }

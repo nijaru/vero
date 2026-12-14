@@ -203,14 +203,42 @@ unsafe extern "C" fn __vero_rc_update(header: *mut RcHeader, atomic: bool, op: u
     }
 }
 
-// Id's high 10 bits identify the pool. Zero is reserved for a pool that
-// could not obtain an identity; even dropping a pool cannot recycle one.
+// A free identity holds its next safe generation; zero means live or retired.
+// Relaxed suffices: only the generation is shared, never the pool's storage.
+static POOL_GENERATIONS: [AtomicU8; 1023] = [const { AtomicU8::new(1) }; 1023];
+
 #[unsafe(no_mangle)]
 pub extern "C" fn __vero_pool_next_id() -> u32 {
-    static LAST: AtomicU32 = AtomicU32::new(0);
-    const MAX: u32 = (1 << 10) - 1;
-    LAST.try_update(Relaxed, Relaxed, |last| (last < MAX).then_some(last + 1))
-        .map_or(0, |last| last + 1)
+    static CURSOR: AtomicUsize = AtomicUsize::new(0);
+    let start = CURSOR.fetch_add(1, Relaxed) % POOL_GENERATIONS.len();
+    for offset in 0..POOL_GENERATIONS.len() {
+        let index = (start + offset) % POOL_GENERATIONS.len();
+        let floor = u32::from(POOL_GENERATIONS[index].swap(0, Relaxed));
+        if floor != 0 {
+            // Descriptor: identity | first generation | highest issued.
+            // An empty pool consumes no generations on release.
+            return ((index as u32 + 1) << 16) | (floor << 8) | (floor - 1);
+        }
+    }
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn __vero_pool_release_id(lease: u32) {
+    if lease != 0 && let Some(next) = (lease as u8).checked_add(1) {
+        POOL_GENERATIONS[(lease >> 16) as usize - 1].store(next, Relaxed);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn __vero_alloc(size: usize, align: usize) -> *mut u8 {
+    if size == 0 {
+        return std::ptr::null_mut();
+    }
+    Layout::from_size_align(size, align).map_or(std::ptr::null_mut(), |layout| {
+        // SAFETY: the nonzero layout was validated; callers initialize live slots.
+        unsafe { alloc(layout) }
+    })
 }
 
 #[unsafe(no_mangle)]

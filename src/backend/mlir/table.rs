@@ -246,7 +246,6 @@ impl<'p> Function<'_, 'p> {
         columns: &[Column],
         required: &Value,
     ) -> Value {
-        let zero = self.int("i64", 0);
         let stride = columns
             .iter()
             .map(|col| col.elem.size)
@@ -280,9 +279,9 @@ impl<'p> Function<'_, 'p> {
                 ));
                 continue;
             }
-            self.module.alloc_zeroed = true;
+            self.module.alloc = true;
             let (size, align) = self.table_buffer_layout(&new_cap, &col.elem);
-            let data = self.call("__vero_alloc_zeroed", &[size.clone(), align.clone()], PTR);
+            let data = self.call("__vero_alloc", &[size.clone(), align.clone()], PTR);
             let null = self.zero(PTR);
             let allocated = self.icmp("ne", &data, &null);
             let next = self.label();
@@ -296,22 +295,9 @@ impl<'p> Function<'_, 'p> {
         }
         // Commit only after the last reservation succeeds. Byte copies move
         // fields without running Drop; old buffers cease to own any rows.
-        let non_empty = self.icmp("ne", len, &zero);
-        let copy = self.label();
-        let publish = self.label();
-        self.conditional(&non_empty, copy, publish);
-        self.begin(copy);
         for (col, new) in columns.iter().zip(&staged) {
-            if col.elem.size != 0 {
-                let (size, _) = self.table_buffer_layout(len, &col.elem);
-                self.emit(format_args!(
-                    "\"llvm.intr.memcpy\"({}, {}, {}) <{{isVolatile = false}}> : (!llvm.ptr, !llvm.ptr, i64) -> ()",
-                    new.name, col.data.name, size.name,
-                ));
-            }
+            self.copy_elements(new, &col.data, len, col.elem.size);
         }
-        self.jump(publish);
-        self.begin(publish);
         for col in columns {
             self.table_free_column(col, cap);
         }

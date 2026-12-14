@@ -2,6 +2,8 @@
 //! `identity:10 | generation:8 | index:14` (high to low). Identity zero and
 //! generation zero are never issued. Reuse is LIFO; retired slots never enter
 //! the free list. Neither relocation nor moving the pool changes its identity.
+//! The descriptor packs identity:10 | generation floor:8 | highest issued:8.
+//! On drop only generations above *every* previously issued token are safe.
 use super::{Function, PoolKind, Type, UNIT, Value, VariantId, layout};
 use crate::checked::{CheckedArgument, PoolOp};
 
@@ -157,7 +159,7 @@ impl<'p> Function<'_, 'p> {
         if !construct {
             return ready;
         }
-        // Never consume a non-recyclable identity on allocation refusal.
+        // Acquire the identity lease only after successful allocation.
         self.module.uses_pool_identity = true;
         self.choose(
             &ready,
@@ -217,6 +219,8 @@ impl<'p> Function<'_, 'p> {
     ) -> Option<Value> {
         let identity_ptr = self.pool_member(pool, IDENTITY);
         let identity = self.load(&identity_ptr, "i32");
+        let lease_shift = self.int("i32", 16);
+        let identity = self.op("lshr", &identity, &lease_shift);
         let shift = self.int("i32", ID_SHIFT);
         let token_identity = self.op("lshr", token, &shift);
         let same = self.icmp("eq", &token_identity, &identity);
@@ -360,9 +364,17 @@ impl<'p> Function<'_, 'p> {
                         this.store_pool_pair(&used_ptr, &used, &retired);
                         let gen_ptr = this.pool_field(&slot, slots, GEN);
                         let old_gen = this.load(&gen_ptr, "i8");
-                        let first = this.int("i8", 1);
+                        let shift = this.int("i32", GENERATION_BITS);
+                        let floor = this.op("lshr", &identity, &shift);
+                        let first = this.cast("trunc", &floor, "i8");
                         let generation = this.select(&reuse, &old_gen, &first);
                         this.store(&gen_ptr, &generation);
+                        let highest = this.cast("trunc", &identity, "i8");
+                        let advance = this.icmp("ugt", &generation, &highest);
+                        // New slots start at the floor and reuse advances by one.
+                        let increment = this.cast("zext", &advance, "i32");
+                        let lease = this.op("add", &identity, &increment);
+                        this.store(&identity_ptr, &lease);
                         let payload = this.pool_field(&slot, slots, PAYLOAD);
                         this.store(&payload, item);
                         let state_ptr = this.pool_field(&slot, slots, STATE);
@@ -372,7 +384,9 @@ impl<'p> Function<'_, 'p> {
                         let gen_shift = this.int("i32", INDEX_BITS);
                         let id_shift = this.int("i32", ID_SHIFT);
                         let gen_bits = this.op("shl", &generation, &gen_shift);
-                        let id_bits = this.op("shl", &identity, &id_shift);
+                        let lease_shift = this.int("i32", 16);
+                        let id = this.op("lshr", &identity, &lease_shift);
+                        let id_bits = this.op("shl", &id, &id_shift);
                         let token = this.op("or", &id_bits, &gen_bits);
                         let token = this.op("or", &token, &index);
                         Some(this.sum(ty, VariantId::Ok, &[(0, token)]))
@@ -426,12 +440,7 @@ impl<'p> Function<'_, 'p> {
                 this.conditional(&allocated, yes, done);
                 this.begin(yes);
                 let count = this.cast("zext", cap, "i64");
-                this.counted(&count, |this, i| {
-                    let src = this.element_ptr(&old, &slots.ir, &i);
-                    let dst = this.element_ptr(&data, &slots.ir, &i);
-                    let slot = this.load(&src, &slots.ir);
-                    this.store(&dst, &slot);
-                });
+                this.copy_elements(&data, &old, &count, slots.size);
                 this.pool_free(slots, &old, cap);
                 this.store(&data_ptr, &data);
                 this.store(&cap_ptr, grown);
@@ -478,5 +487,9 @@ impl<'p> Function<'_, 'p> {
         let cap_ptr = self.pool_member(pool, CAPACITY);
         let cap = self.load(&cap_ptr, "i32");
         self.pool_free(&slots, &data, &cap);
+        self.module.uses_pool_identity = true;
+        let lease = self.pool_member(pool, IDENTITY);
+        let lease = self.load(&lease, "i32");
+        self.call("__vero_pool_release_id", &[lease], UNIT);
     }
 }

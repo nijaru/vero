@@ -81,9 +81,27 @@ impl<'p> Function<'_, 'p> {
         };
         let state = self.int("i64", 0xcbf29ce484222325u64);
         let accumulator = self.spill(&state);
-        self.hash_at(dispatch.hash, &lookup, &accumulator);
+        // Text's built-in Hash and Equal both use the immutable UTF-8 bytes.
+        // Carry the borrowed view through the probe instead of rebuilding it
+        // on every matching hash. Other keys retain their checked dispatch.
+        let text = if **key == Type::Text {
+            let owner = self.load(&lookup, PTR);
+            let view = self.text_view(&owner);
+            let (data, len) = self.view_parts(&view);
+            self.call("__vero_hash_write", &[accumulator.clone(), data, len], UNIT);
+            Some(view)
+        } else {
+            self.hash_at(dispatch.hash, &lookup, &accumulator);
+            None
+        };
         let hash = self.load(&accumulator, "i64");
-        let probe = self.map_probe(&table, &slots, &hash, Some((&lookup, dispatch.equal)));
+        let probe = self.probe_with_view(
+            &table,
+            &slots,
+            &hash,
+            Some((&lookup, dispatch.equal)),
+            text.as_ref(),
+        );
         let null = self.zero(PTR);
         let hit = self.icmp("ne", &probe.hit, &null);
         match op {
@@ -382,6 +400,17 @@ impl<'p> Function<'_, 'p> {
         hash: &Value,
         lookup: Option<(&Value, FnId)>,
     ) -> Probe {
+        self.probe_with_view(table, slots, hash, lookup, None)
+    }
+
+    fn probe_with_view(
+        &mut self,
+        table: &Table,
+        slots: &layout::Layout,
+        hash: &Value,
+        lookup: Option<(&Value, FnId)>,
+        text: Option<&Value>,
+    ) -> Probe {
         let null = self.zero(PTR);
         let hit = self.spill(&null);
         let vacant = self.spill(&null);
@@ -408,9 +437,19 @@ impl<'p> Function<'_, 'p> {
                 this.conditional(&same_hash, check, next);
                 this.begin(check);
                 let stored_key = this.map_slot_field(&slot, slots, KEY);
-                let a = this.read_argument_at(equal, 0, &stored_key);
-                let b = this.read_argument_at(equal, 1, key);
-                let same_key = this.call(&format!("vero_fn_{}", equal.0), &[a, b], "i1");
+                let same_key = if let Some(view) = text {
+                    let owner = this.load(&stored_key, PTR);
+                    let stored = this.text_view(&owner);
+                    let (a, n) = this.view_parts(&stored);
+                    let (b, m) = this.view_parts(view);
+                    let cmp = this.call("__vero_compare_bytes", &[a, n, b, m], "i32");
+                    let zero = this.int("i32", 0);
+                    this.icmp("eq", &cmp, &zero)
+                } else {
+                    let a = this.read_argument_at(equal, 0, &stored_key);
+                    let b = this.read_argument_at(equal, 1, key);
+                    this.call(&format!("vero_fn_{}", equal.0), &[a, b], "i1")
+                };
                 let found = this.label();
                 this.conditional(&same_key, found, next);
                 this.begin(found);

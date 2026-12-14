@@ -141,13 +141,9 @@ impl<'p> Function<'_, 'p> {
             let required = self.op("add", &len, &count);
             let (target, accepted) = self.prepare_list(&receiver, &list, &required, elem)?;
             return self.on_allocation(&accepted, ty, span, "List allocation refused", |this| {
-                this.counted(&count, |this, index| {
-                    let source = this.element_ptr(&from, &elem_ir, &index);
-                    let value = this.load(&source, &elem_ir);
-                    let offset = this.op("add", &len, &index);
-                    let dest = this.element_ptr(&target, &elem_ir, &offset);
-                    this.store(&dest, &value);
-                });
+                let dest = this.element_ptr(&target, &elem_ir, &len);
+                let stride = layout::of(this.module.program, elem).size;
+                this.copy_elements(&dest, &from, &count, stride);
                 if let Some(other) = moved {
                     let other_len = this.gep(&other, layout::LIST, "0, 1", "");
                     this.store(&other_len, &zero);
@@ -212,18 +208,14 @@ impl<'p> Function<'_, 'p> {
             let mut list = this.zero(layout::LIST);
             list = this.insert(&list, 0, &data);
             if let Some(init) = init {
-                let ir = this.ty(elem);
-                this.counted(n, |this, i| {
-                    let value = match &init {
-                        ListInit::Copy(base) => {
-                            let src = this.element_ptr(base, &ir, &i);
-                            this.load(&src, &ir)
-                        }
-                        ListInit::Fill(value) => value.clone(),
-                    };
-                    let dest = this.element_ptr(&data, &ir, &i);
-                    this.store(&dest, &value);
-                });
+                let storage = layout::of(this.module.program, elem);
+                match init {
+                    ListInit::Copy(base) => this.copy_elements(&data, &base, n, storage.size),
+                    ListInit::Fill(value) => this.counted(n, |this, i| {
+                        let dest = this.element_ptr(&data, &storage.ir, &i);
+                        this.store(&dest, &value);
+                    }),
+                }
                 list = this.insert(&list, 1, n);
             }
             this.insert(&list, 2, n)
@@ -270,7 +262,7 @@ impl<'p> Function<'_, 'p> {
     }
 
     fn allocate_list_data(&mut self, cap: &Value, elem: &Type) -> Value {
-        self.module.alloc_zeroed = true;
+        self.module.alloc = true;
         let stride = layout::of(self.module.program, elem).size.max(1);
         let max = self.int("i64", i64::MAX as u64 / stride);
         let fits = self.icmp("ule", cap, &max);
@@ -282,7 +274,7 @@ impl<'p> Function<'_, 'p> {
             PTR,
             |this| {
                 let (size, align) = this.list_bytes(cap, elem);
-                Some(this.call("__vero_alloc_zeroed", &[size, align], PTR))
+                Some(this.call("__vero_alloc", &[size, align], PTR))
             },
             |this| Some(this.zero(PTR)),
         )
@@ -319,12 +311,7 @@ impl<'p> Function<'_, 'p> {
             PTR,
             |this| {
                 // Move only the initialized prefix. Refusal leaves the owner intact.
-                this.counted(&len, |this, index| {
-                    let from = this.element_ptr(&base, &layout.ir, &index);
-                    let to = this.element_ptr(&data, &layout.ir, &index);
-                    let value = this.load(&from, &layout.ir);
-                    this.store(&to, &value);
-                });
+                this.copy_elements(&data, &base, &len, layout.size);
                 this.free_list(old, elem);
                 let data_ptr = this.gep(receiver, layout::LIST, "0, 0", "");
                 let cap_ptr = this.gep(receiver, layout::LIST, "0, 2", "");

@@ -247,21 +247,31 @@ fn main() -> ! PoolError {
     let next = insert(mut p, 43)?
     assert(next != live and p.remove(next) == Some(43))
 
-    # These short-lived pools consume the rest of the 10-bit identity
-    # space, even though none is still live at the end of the loop.
-    for i in 1..1023 {
+    # Retain tokens across multiple trips through the identity space,
+    # including tokens removed before drop and live higher generations.
+    var stale = List[Id[int]].new()
+    for i in 0..5000 {
         var other = Pool[int].new()
-        let id = insert(mut other, i)?
+        let first = insert(mut other, i)?
+        if let n = other.inspect(first) { assert(n == i) } else { assert(false) }
         if let Some(_) = other.get(live) { assert(false) }
-        assert(other.remove(id) == Some(i))
+        for old in stale.span() {
+            assert(old != first)
+            if let Some(_) = other.get(old) { assert(false) }
+        }
+        assert(other.remove(first) == Some(i))
+        stale.push(first)
+        stale.push(insert(mut other, i + 1)?)
     }
+    # Exhaustion is still observable when all identities are held at once.
+    var held = List[Pool[int]].new()
+    for _ in 1..1023 { held.push(Pool[int].with_capacity(1)) }
     let Err(.Refused) = Pool[int].try_with_capacity(1) else { assert(false); return }
     var no_id = Pool[int].new()
     let Err(.Refused) = no_id.try_reserve(1) else { assert(false); return }
     exhausted(mut no_id)
     exhausted(mut no_id)
-    var still_no_id = Pool[int].new()
-    exhausted(mut still_no_id)
+    drop(take held)
     let kept = insert(mut p, 44)?
     assert(p.remove(kept) == Some(44))
 }

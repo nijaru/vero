@@ -5,7 +5,8 @@ const PTR: &str = "!llvm.ptr";
 
 pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_env_init(i32, !llvm.ptr)
   llvm.func @__vero_print_bytes(!llvm.ptr, i64) -> i32
-  llvm.func @__vero_format_number(!llvm.ptr, i64, i32) -> i64
+  llvm.func @__vero_format_integer(!llvm.ptr, i64, i32) -> i64
+  llvm.func @__vero_format_float(!llvm.ptr, i64, i32) -> i64
   llvm.func @__vero_text_view(!llvm.ptr, !llvm.ptr)
   llvm.func @__vero_text_retain(!llvm.ptr) -> !llvm.ptr
   llvm.func @__vero_text_release(!llvm.ptr)
@@ -175,19 +176,32 @@ impl<'p> Function<'_, 'p> {
                 )
             }
         };
+        // u64::MAX and i64::MIN both fit in 20 decimal bytes including sign.
+        let integer = kind < 3;
+        let (symbol, storage) = if integer {
+            ("__vero_format_integer", "!llvm.array<20 x i8>")
+        } else {
+            ("__vero_format_float", "!llvm.array<512 x i8>")
+        };
+        let slot = self.slot(storage);
         let kind = self.int("i32", kind);
-        let slot = self.slot("!llvm.array<512 x i8>");
-        // The runtime formats synchronously into this scratch buffer and returns
-        // only its length. Keep that contract on the call across runtime linking.
-        let len = self.value(
+        let result = self.value(
             "i64",
             format_args!(
-                "llvm.call @__vero_format_number({}, {}, {}) \
+                "llvm.call @{symbol}({}, {}, {}) \
              {{arg_attrs = [{{llvm.nocapture}}, {{}}, {{}}]}} : (!llvm.ptr, i64, i32) -> i64",
                 slot.name, bits.name, kind.name,
             ),
         );
-        self.view(&slot, &len)
+        if integer {
+            // The initialized suffix is already in display order.
+            let ptr = self.element_ptr(&slot, "i8", &result);
+            let end = self.int("i64", 20);
+            let len = self.op("sub", &end, &result);
+            self.view(&ptr, &len)
+        } else {
+            self.view(&slot, &result)
+        }
     }
 
     pub(super) fn interpolate(
