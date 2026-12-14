@@ -145,13 +145,21 @@ def check_grammar(temp):
 
 
 def editors(required):
-    if shutil.which("tree-sitter") and shutil.which("node"):
+    # Even patch releases can change the generated C headers.
+    version = "0.27.2"
+    installed = (
+        output("tree-sitter", "--version")
+        if shutil.which("tree-sitter")
+        else "not installed"
+    )
+    if installed.split()[:2] == ["tree-sitter", version] and shutil.which("node"):
         with TemporaryDirectory() as temp:
             check_grammar(Path(temp))
-    elif required:
-        sys.exit("Editor checks require tree-sitter and node")
     else:
-        print("Skipping grammar checks (need tree-sitter and node)")
+        reason = f"need Node and tree-sitter {version}; found {installed}"
+        if required:
+            sys.exit(f"Cannot check grammar: {reason}")
+        print(f"Skipping grammar checks ({reason})")
 
     target = "wasm32-wasip2"
     if Path(output("rustc", "--print", "target-libdir", "--target", target)).is_dir():
