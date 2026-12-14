@@ -20,7 +20,7 @@ mod table_tests;
 
 use crate::checked::CheckedProgram;
 use crate::diag::{DiagClass, Diagnostic, Result as DiagnosticResult, SourceMap};
-use crate::util::{TempDir, base64_encode, sha256_hex16};
+use crate::util::{TempDir, base64_encode, sha256_hex, sha256_hex16};
 use serde::Serialize;
 use std::ffi::OsString;
 use std::fs;
@@ -141,34 +141,18 @@ fn prune_runtime_cache(root: &Path, active: &Path) {
     }
 }
 
-fn runtime_digest(bytes: &[u8]) -> String {
-    // The staticlib includes all of libstd. Use the system's accelerated hash
-    // on Darwin rather than spending an entire edit cycle hashing that archive.
-    #[cfg(target_os = "macos")]
-    if let Ok(len) = u32::try_from(bytes.len()) {
-        unsafe extern "C" {
-            fn CC_SHA256(data: *const u8, len: u32, digest: *mut u8) -> *mut u8;
-        }
-        let mut digest = [0u8; 32];
-        // SAFETY: the slice covers len bytes and CC_SHA256 writes 32 bytes.
-        unsafe { CC_SHA256(bytes.as_ptr(), len, digest.as_mut_ptr()) };
-        return digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    }
-    crate::util::sha256_hex(bytes)
-}
-
 fn fingerprints(dir: &Path, hot: bool) -> Option<String> {
     let mut records = String::new();
     for file in [Some(ARCHIVE), hot.then_some(HOT_BC)].into_iter().flatten() {
-        let bytes = fs::read(dir.join(file)).ok()?;
-        if bytes.is_empty() {
+        // The archive includes libstd. Verify every byte without keeping a
+        // second copy of the entire archive in the compiler's heap.
+        let input = fs::File::open(dir.join(file)).ok()?;
+        let reader = std::io::BufReader::with_capacity(128 * 1024, input);
+        let (size, digest) = crate::util::sha256_reader(reader).ok()?;
+        if size == 0 {
             return None;
         }
-        records.push_str(&format!(
-            "{file} {} {}\n",
-            bytes.len(),
-            runtime_digest(&bytes)
-        ));
+        records.push_str(&format!("{file} {size} {digest}\n"));
     }
     Some(records)
 }
@@ -944,8 +928,8 @@ fn native(
         gpu,
         &runtime.native_libraries,
         libraries,
-        crate::util::sha256_hex(text.as_bytes()),
-        crate::util::sha256_hex(foreign_adapters.as_bytes()),
+        sha256_hex(text.as_bytes()),
+        sha256_hex(foreign_adapters.as_bytes()),
     );
     let staged = directory.join(if library { "library.a" } else { "program" });
     cache.reuse_or_compile(!library, &inputs, staged, compile)
