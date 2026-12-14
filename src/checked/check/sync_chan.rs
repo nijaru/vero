@@ -137,6 +137,7 @@ impl Checker<'_> {
 
         for (name, intent, projection) in [
             ("access", Mut, ProjectionIntent::Mut),
+            ("entry", Mut, ProjectionIntent::Mut),
             ("inspect", Read, ProjectionIntent::Read),
         ] {
             self.register_container_intrinsic(
@@ -151,7 +152,7 @@ impl Checker<'_> {
             );
             let f = self.checked.functions.last_mut().unwrap();
             f.accessor = Some(CheckedAccessor {
-                always: false,
+                always: name != "access",
                 intent: projection,
                 ty: elem.clone(),
             });

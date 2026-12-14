@@ -1,0 +1,251 @@
+use std::{fs, process::Command};
+use vero::util::TempDir;
+
+fn exercise(source: &str) {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    fs::write(dir.path().join("main.vro"), source).unwrap();
+    for command in ["check", "run"] {
+        let result = Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(dir.path())
+            .args([command, "main.vro"])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+}
+
+#[test]
+fn structural_dispatch() {
+    exercise(
+        r#"import std.collections.Hasher
+struct Count { n: int }
+impl Hasher for Count {
+    fn write(mut self, bytes: Span[u8]) { self.n += bytes.len() }
+}
+fn ordered[T: Order + Hash + Debug](x: T, y: T) {
+    assert(x != y and x == x and x < y and x <= y and x <= x)
+    assert(x.cmp(y) == .Less and y.cmp(x) == .Greater)
+    assert(x.partial_cmp(y) == Some(Ordering.Less))
+    var h = Count { n: 0 }
+    x.hash(mut h)
+    assert(h.n > 0)
+    var out = TextBuilder.new()
+    x.debug(mut out) catch _ => { assert(false) }
+    assert(out.str().len() > 0)
+}
+fn main() {
+    ordered([1, 2], [1, 3])
+    assert([1, 2] < [1, 3] and b"a" < b"b")
+    ordered(b"ab", b"abc")
+    var a = [1, 2]
+    var b = [1, 3]
+    var left = a.span_mut()
+    var right = b.span_mut()
+    ordered(left, right)
+    ordered(List.of(1, 2), List.of(1, 2, 0))
+    let by_row = Map.of((List.of(1, 2), 42))
+    assert(by_row.get(List.of(1, 2)) == Some(42))
+    assert(by_row.get(List.of(1, 3)) == None)
+    ordered((1, 2), (1, 3))
+    let empty: int? = None
+    ordered(empty, Some(9))
+    let ok: int ! int = Ok(3)
+    let err: int ! int = Err(1)
+    ordered(ok, err)
+    ordered(Box.new(1), Box.new(2))
+    var rows = List.of([2, 1], [1, 3], [1, 2])
+    rows.sort()
+    assert(rows[0] == [1, 2] and rows[2] == [2, 1])
+    var nested = [List.of(2), List.of(1, 9), List[int].new()]
+    nested.sort()
+    assert(nested[0].is_empty() and nested[1] == List.of(1, 9))
+    let nan = 0.0 / 0.0
+    assert([1.0, nan].partial_cmp([1.0, 2.0]) == None)
+    assert([1.0, nan] < [2.0, 0.0])
+    let m = Map.of((1, Text.from("a")), (2, Text.from("b")))
+    assert(m == Map.of((2, Text.from("b")), (1, Text.from("a"))))
+    assert(m != Map.of((2, Text.from("c")), (1, Text.from("a"))))
+    assert(Set.of(1, 2) == Set.of(2, 1))
+    var sink = TextBuilder.new()
+    42.debug(mut sink) catch _ => { assert(false) }
+    Map.of((1, Text.from("café\n"))).debug(mut sink) catch _ => { assert(false) }
+    Set.of(9).debug(mut sink) catch _ => { assert(false) }
+    assert(sink.str() == "42{1: \"café\\n\"}{9}")
+}
+"#,
+    );
+}
+
+#[test]
+fn clone_and_try_clone() {
+    exercise(
+        r#"import std.ops.TryClone as Fallible
+import std.text
+fn copy[T: Fallible](source: T) -> T ! T.Error from source { source.try_clone()? }
+fn copy_items[T: Copy](source: List[T]) -> List[T] ! AllocationError { source.try_clone()? }
+@derive(Copy)
+struct Token { value: int }
+struct Refusing { id: int, drops: Arc[Atomic[int]] }
+impl Drop for Refusing {
+    fn drop(mut self) { with n = self.drops.inspect() { n.fetch_add(1); } }
+}
+impl TryClone for Refusing {
+    type Error = AllocationError
+    fn try_clone(self) -> Self ! AllocationError {
+        if self.id == 2 { fail .Refused }
+        Refusing { id: self.id, drops: self.drops.share() }
+    }
+}
+fn main() -> ! AllocationError {
+    let tokens = List.of(Token { value: 99 })
+    let duplicate = copy_items(tokens)?
+    assert(duplicate[0].value == 99)
+    let x = 42.try_clone()?
+    assert(x == 42)
+    let drops = Arc.new(Atomic.new(0))
+    let items = List.of(Refusing { id: 1, drops: drops.share() }, Refusing { id: 2, drops: drops.share() })
+    let Err(.Refused) = items.try_clone() else { assert(false); return }
+    assert(items.len() == 2 and items[0].id == 1)
+    with n = drops.inspect() { assert(n.load() == 1) }
+    drop(take items)
+    with n = drops.inspect() { assert(n.load() == 3) }
+    let bytes = Bytes.of(1u8, 2u8)
+    var other = bytes.try_clone()?
+    other.push(3)
+    assert(bytes.len() == 2 and other.len() == 3)
+    let words = List.of(Text.from("yes"), Text.from("no"))
+    var owners = words.clone()
+    owners.clear()
+    assert(words[0].str() == "yes")
+    let boxed = Box.new(take words)
+    let again = copy(boxed)?
+    assert(again == boxed)
+    let built = text.try_build(|mut b| b.try_push_str("ok"))?
+    assert(built.str() == "ok")
+    let Err(.Refused) = text.try_build(|mut b| { b.push_str("partial"); Err(.Refused) }) else { assert(false); return }
+}
+"#,
+    );
+}
+
+#[test]
+fn shadowable_prelude_and_explicit_imports() {
+    exercise(
+        r#"import std.prelude.{Option as Maybe, Result as Outcome, Array as Row, Range as Interval, SliceError, NumericError, ParseFloatError, swap as exchange, replace as put}
+fn accepts(a: Maybe[int], b: Outcome[int, NumericError], row: Row[int, 2], range: Interval[int], s: SliceError?, f: ParseFloatError?) {}
+fn check[T: TryClone + PartialOrder](a: T, b: T) { assert(a.partial_cmp(b) == Some(Ordering.Less)) }
+fn main() {
+    check(1, 2)
+    accepts(None, Ok(42), [1, 2], 0..2, None, None)
+    let local = Shared.new(7)
+    let weak: Weak[int] = local.downgrade()
+    let value = Arc.new(Atomic.new(5))
+    with cell = value.inspect() { assert(cell.load() == 5) }
+    let mutex = Mutex.new(1)
+    var s = "left"
+    var t = "right"
+    swap(mut s, mut t)
+    let previous = replace(mut t, "replaced")
+    assert(previous == "left" and s == "right" and t == "replaced")
+    var a = Text.from("a")
+    var b = Text.from("b")
+    swap(mut a, mut b)
+    let old = replace(mut a, Text.from("c"))
+    assert(old.str() == "b" and b.str() == "a" and a.str() == "c")
+    exchange(mut a, mut b)
+    let prev = put(mut b, take a)
+    assert(prev.str() == "c" and b.str() == "a")
+}
+"#,
+    );
+}
+
+#[test]
+fn debug_sink_failure_and_custom_witness() {
+    exercise(
+        r#"import std.text.TextSink
+struct Limited { calls: int }
+impl TextSink for Limited {
+    type Error = int
+    fn write_str(mut self, text: Str) -> void ! int {
+        self.calls += 1
+        if self.calls >= 2 { fail 17 }
+    }
+}
+struct Name { label: Text }
+impl Debug for Name {
+    fn debug[S: TextSink](self, mut sink: S) -> void ! S.Error { sink.write_str(self.label)? }
+}
+fn emit[T: Debug, S: TextSink](x: T, mut sink: S) -> void ! S.Error { x.debug(mut sink)? }
+fn main() -> ! AllocationError {
+    var sink = Limited { calls: 0 }
+    let Err(17) = emit([1, 2], mut sink) else { assert(false); return }
+    assert(sink.calls == 2)
+    var b = TextBuilder.new()
+    emit(Name { label: Text.from("custom") }, mut b)?
+    Debug.debug(42, mut b)?
+    assert(b.str() == "custom42")
+}
+"#,
+    );
+}
+
+#[test]
+fn exchanging_views_does_not_erase_the_backing() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    for transfer in [
+        "swap(mut saved, mut local)",
+        "let _ = replace(mut saved, local)",
+    ] {
+        let source = format!(
+            r#"fn escape() -> Span[u8] {{
+    var saved = b""
+    let bytes = [65u8]
+    var local = bytes.span()
+    {transfer}
+    saved
+}}
+fn main() {{}}"#
+        );
+        fs::write(dir.path().join("main.vro"), source).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(dir.path())
+            .args(["check", "main.vro"])
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && err.contains("saved") && err.contains("backing"),
+            "{transfer}: {err}"
+        );
+    }
+}
+
+#[test]
+fn unsupported_operations_are_checker_errors() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    for ty in ["Args", "File", "Mutex[int]", "List[File]"] {
+        for (op, required) in [("==", "Equal"), ("<", "PartialOrder")] {
+            let source = format!(
+                "import std.env.Args\nimport std.fs.File\nfn bad(a: {ty}, b: {ty}) -> bool {{ a {op} b }}\nfn main() {{}}\n"
+            );
+            fs::write(dir.path().join("main.vro"), source).unwrap();
+            let result = Command::new(env!("CARGO_BIN_EXE_vero"))
+                .current_dir(dir.path())
+                .args(["check", "main.vro"])
+                .output()
+                .unwrap();
+            let err = String::from_utf8_lossy(&result.stderr);
+            assert!(
+                !result.status.success()
+                    && err.contains(&format!("does not implement {required}"))
+                    && err.contains(&format!("a {op} b")),
+                "{err}"
+            );
+        }
+    }
+}

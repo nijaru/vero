@@ -45,6 +45,9 @@ impl<'p> Function<'_, 'p> {
             Net(op) => return self.net_operation(*op, args, ty),
             Hosted(op) => return self.host_operation(*op, args, ty, span),
             Print { .. } => return self.print(operation, args, span),
+            DisplayScalar(write) if args.len() == 3 => {
+                return self.debug_to(write.unwrap(), args, ty);
+            }
             DisplayScalar(write) => return self.display_scalar(write.unwrap(), args, ty),
             WriteSink(write) => return self.write_sink(write.unwrap(), args, ty),
             Text(op) => return self.text_operation(*op, args, ty, span),
@@ -112,6 +115,23 @@ impl<'p> Function<'_, 'p> {
             Hash(plan) => return self.hash(plan, args),
             HasherWrite => return self.hasher_write(args),
             Traverse { intent, visit } => return self.traverse(args, *intent, *visit, ty),
+            SequenceReorder(crate::checked::ReorderOp::Swap) if args.len() == 2 => {
+                // Whole-place exchange transfers owners without an intermediate
+                // drop. replace takes the second operand instead of writing back.
+                let dst = self.address(receiver)?;
+                let old = self.load(&dst, &self.ty(&receiver.ty));
+                if args[1].acquisition == Acquisition::Mut {
+                    let src = self.address(argument())?;
+                    let value = self.load(&src, &old.ir);
+                    self.store(&dst, &value);
+                    self.store(&src, &old);
+                    self.unit()
+                } else {
+                    let value = self.expr(argument())?;
+                    self.store(&dst, &value);
+                    old
+                }
+            }
             SequenceReorder(op) => return self.sequence_reorder(*op, args, ty),
             Ascii(op) => {
                 let byte = self.expr(receiver)?;

@@ -164,6 +164,7 @@ impl Body<'_, '_> {
                     if is_fallible_traversal(&expr) {
                         return Err(invalid(expr.span, "fallible traversal result must be used"));
                     }
+                    self.check_must_use(&expr)?;
                     if expr.ty == Type::Never {
                         block.ty = Type::Never;
                     }
@@ -182,6 +183,92 @@ impl Body<'_, '_> {
             block.statements.push(checked);
         }
         Ok(block)
+    }
+
+    pub(super) fn check_must_use(&self, expr: &CheckedExpr) -> Result<()> {
+        let program = self.program();
+        let marked = |span: Span| {
+            let Some(file) = self.checker.hir.files.get(&span.file) else {
+                return false;
+            };
+            // Checked headers retain their declaration spans, including impl members.
+            let mut declarations = file.declarations.as_slice();
+            loop {
+                let index = declarations.partition_point(|d| d.span.end <= span.start);
+                let Some(decl) = declarations.get(index) else {
+                    return false;
+                };
+                if decl.span == span {
+                    return decl
+                        .attributes
+                        .iter()
+                        .any(|a| matches!(a, ast::Attribute::MustUse));
+                }
+                match &decl.kind {
+                    DeclKind::Impl { members, .. } | DeclKind::Trait { members, .. } => {
+                        declarations = members
+                    }
+                    _ => return false,
+                }
+            }
+        };
+        let required = match &expr.ty {
+            Type::Result { .. } => true,
+            Type::Struct(id, _) => marked(program.structs[id.0].span),
+            Type::Enum(id, _) => marked(program.enums[id.0].span),
+            _ => false,
+        } || match &expr.kind {
+            C::Call(CallTarget::Function(id, _), _) => marked(program.functions[id.0].span),
+            C::Call(CallTarget::Callable { callee, .. }, _) => {
+                matches!(callee.kind, C::FunctionAddress(id, _) if marked(program.functions[id.0].span))
+            }
+            C::Call(
+                CallTarget::DynMethod {
+                    trait_id,
+                    method_index,
+                    ..
+                },
+                _,
+            ) => marked(program.traits[trait_id.0].methods[*method_index].span),
+            C::Call(
+                CallTarget::TraitMethod {
+                    trait_id,
+                    method_index,
+                    receiver_ty,
+                    trait_args,
+                    ..
+                },
+                _,
+            ) => {
+                let method = &program.traits[trait_id.0].methods[*method_index];
+                marked(method.span)
+                    || types::find_matching_impl(
+                        program,
+                        &self.env.generics,
+                        *trait_id,
+                        receiver_ty,
+                        trait_args,
+                    )
+                    .is_some_and(|(id, _)| {
+                        program.impls[id.0].methods.iter().any(|(name, id)| {
+                            *name == method.name && marked(program.functions[id.0].span)
+                        })
+                    })
+            }
+            _ => false,
+        };
+        if required {
+            return Err(invalid(
+                expr.span,
+                if matches!(expr.ty, Type::Result { .. }) {
+                    "Result must be used; handle it with ?, catch or match"
+                } else {
+                    "@must_use value must be used"
+                },
+            )
+            .hint("Use `let _ = ...` to explicitly discard the value."));
+        }
+        Ok(())
     }
 
     pub(super) fn finish_block(

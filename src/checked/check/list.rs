@@ -114,6 +114,97 @@ impl Checker<'_> {
         }
     }
 
+    pub(super) fn register_sequence_traits(&mut self) {
+        let b = self.checked.builtins;
+        let count = GenericParam {
+            name: "N".into(),
+            bounds: vec![],
+            implicit: false,
+            const_ty: Some(Type::Int),
+            default: None,
+        };
+        let item = Box::new(Type::Param(0));
+        let array = Type::Array {
+            elem: item.clone(),
+            len: Box::new(count.argument(1)),
+        };
+        let list = Type::List(item.clone());
+        for owner in [
+            array,
+            Type::Span(item.clone()),
+            Type::MutSpan(item),
+            list.clone(),
+        ] {
+            let generics = |bound| {
+                let mut params = vec![GenericParam {
+                    name: "T".into(),
+                    bounds: vec![io::trait_ref(bound)],
+                    implicit: false,
+                    const_ty: None,
+                    default: None,
+                }];
+                if matches!(owner, Type::Array { .. }) {
+                    params.push(count.clone());
+                }
+                if owner == list {
+                    params[0].bounds.push(io::trait_ref(b.storable_trait));
+                }
+                GenericParams {
+                    params,
+                    predicates: vec![],
+                }
+            };
+            self.collection_method(
+                owner.clone(),
+                generics(b.order_trait),
+                b.order_trait,
+                r#"fn body() {
+                for i in 0..min(self.len(), other.len()) {
+                    let order = self[i].cmp(other[i])
+                    if order != .Equal { return order }
+                }
+                self.len().cmp(other.len())
+            }"#,
+            );
+            self.collection_method(
+                owner.clone(),
+                generics(b.partial_order_trait),
+                b.partial_order_trait,
+                r#"fn body() {
+                for i in 0..min(self.len(), other.len()) {
+                    let Some(order) = self[i].partial_cmp(other[i]) else { return None }
+                    if order != .Equal { return Some(order) }
+                }
+                Some(self.len().cmp(other.len()))
+            }"#,
+            );
+            if !matches!(owner, Type::Array { .. }) {
+                self.collection_method(
+                    owner.clone(),
+                    generics(b.hash_trait),
+                    b.hash_trait,
+                    r#"fn body() {
+                    self.len().hash(mut hasher)
+                    for i in 0..self.len() { self[i].hash(mut hasher) }
+                }"#,
+                );
+            }
+            if owner == list {
+                let bounds = generics(b.clone_trait);
+                self.collection_method(
+                    list.clone(),
+                    bounds,
+                    b.clone_trait,
+                    r#"fn body() {
+                    var out = List[T].with_capacity(self.len())
+                    for i in 0..self.len() { out.push(self[i].clone()) }
+                    take out
+                }"#,
+                );
+            }
+        }
+    }
+
     fn require_copy_element(&mut self) {
         // This is a requirement of the operation, not of List itself. Keep
         // resize visible on non-Copy lists so the call reports the missing bound.

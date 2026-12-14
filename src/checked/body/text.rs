@@ -6,6 +6,11 @@ impl Body<'_, '_> {
         mut value: CheckedExpr,
         expected: Option<&Type>,
     ) -> Result<CheckedExpr> {
+        // In a void block a final call without a semicolon is a tail. Give
+        // the same actionable diagnostic as the discarded statement form.
+        if expected == Some(&Type::Void) && !matches!(value.ty, Type::Void | Type::Never) {
+            self.check_must_use(&value)?;
+        }
         if expected.is_some_and(|ty| self.normalize(ty) == Type::Str) {
             value = self.borrow_str(value);
         }

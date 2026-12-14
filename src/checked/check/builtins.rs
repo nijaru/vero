@@ -127,6 +127,19 @@ impl Checker<'_> {
             span,
         });
 
+        // Keep structural method providers separate from source impls. They
+        // are selected only after proving eligibility and trying user impls.
+        for (id, name) in [
+            (debug_trait, "$StructuralDebug"),
+            (clone_trait, "TryClone"),
+            (clone_trait, "$CopyTryClone"),
+        ] {
+            let mut tr = self.checked.traits[id.0].clone();
+            tr.name = name.into();
+            tr.is_pub = name == "TryClone";
+            self.checked.traits.push(tr);
+        }
+
         let drop_trait = TraitId(self.checked.traits.len());
         self.checked.traits.push(CheckedTrait {
             name: "Drop".into(),
@@ -397,6 +410,30 @@ impl Checker<'_> {
             math_constants: math::MathConstants::register(&mut self.checked.consts, span),
             ..Builtins::default()
         };
+        let b = self.checked.builtins;
+        assert_eq!(
+            self.checked.traits[b.structural_debug().0].name,
+            "$StructuralDebug"
+        );
+        for (id, name) in [
+            (b.try_clone_trait(), "TryClone"),
+            (b.copy_try_clone(), "$CopyTryClone"),
+        ] {
+            let tr = &mut self.checked.traits[id.0];
+            assert_eq!(tr.name, name);
+            tr.assoc_types.push(CheckedAssocType {
+                name: "Error".into(),
+                bounds: vec![],
+                span,
+            });
+            let method = &mut tr.methods[0];
+            method.name = "try_clone".into();
+            method.result_header_err = Some(Type::AssocProj {
+                base: Box::new(Type::Param(0)),
+                trait_ref: io::trait_ref(id),
+                assoc: "Error".into(),
+            });
+        }
         self.register_transfer_markers();
         for (index, (name, method, op)) in operators::OPERATORS.into_iter().enumerate() {
             let id = self.operator_requirement(

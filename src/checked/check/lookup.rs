@@ -30,6 +30,17 @@ impl Checker<'_> {
             {
                 true
             }
+            // These type constructors and scalar errors are resolved directly
+            // by type_resolution, without a nominal declaration.
+            [module, name]
+                if module == "prelude"
+                    && matches!(
+                        name.as_str(),
+                        "Option" | "Result" | "Array" | "Range" | "SliceError" | "NumericError"
+                    ) =>
+            {
+                true
+            }
             _ => self.resolve_standard(path).is_some(),
         }
     }
@@ -43,6 +54,7 @@ impl Checker<'_> {
             ["fs", "read"] | ["io", "read_text"] => Some(Declaration::Function(b.read_text)),
             ["io", name] => io::io_declaration(name, b),
             ["net", name] => self.resolve_net(name),
+            ["text", "try_build"] => self.hosted.get("text")?.get("try_build").copied(),
             ["text", name] => text::text_declaration(name, b),
             ["env", "Args"] => Some(Declaration::Text(TextType::Args)),
             ["env", "args"] => Some(Declaration::Function(b.env_args)),
@@ -77,7 +89,10 @@ impl Checker<'_> {
             ["mem", name] => {
                 ffi::pointer_declaration(name).or_else(|| pool::pool_declaration(name, b))
             }
-            ["ops", "PartialOrder"] => Some(Declaration::Trait(b.partial_order_trait)),
+            ["ops", "PartialOrder"] | ["PartialOrder"] => {
+                Some(Declaration::Trait(b.partial_order_trait))
+            }
+            ["ops", "TryClone"] | ["TryClone"] => self.resolve_prelude("TryClone"),
             ["ops", "Order"] | ["Order"] => Some(Declaration::Trait(b.order_trait)),
             ["ops", "Clone"] | ["Clone"] => Some(Declaration::Trait(b.clone_trait)),
             ["ops", name] => {
@@ -131,12 +146,17 @@ impl Checker<'_> {
             "Equal" => Some(Declaration::Trait(b.equal_trait)),
             "Hash" => Some(Declaration::Trait(b.hash_trait)),
             "Order" => Some(Declaration::Trait(b.order_trait)),
+            "PartialOrder" => Some(Declaration::Trait(b.partial_order_trait)),
+            "TryClone" => Some(Declaration::Trait(b.try_clone_trait())),
+            "replace" | "swap" => self.hosted.get("prelude")?.get(name).copied(),
             "Debug" => Some(Declaration::Trait(b.debug_trait)),
             "Drop" => Some(Declaration::Trait(b.drop_trait)),
             "Arena" => Some(Declaration::Arena),
             "ArenaVal" => Some(Declaration::ArenaVal),
             "Hasher" => None,
-            "Send" | "Share" => self.resolve_sync(name),
+            "Send" | "Share" | "Shared" | "Weak" | "Arc" | "Mutex" | "Atomic" => {
+                self.resolve_sync(name)
+            }
             "Storable" => Some(Declaration::Trait(b.storable_trait)),
             "Transfer" => Some(Declaration::Trait(b.transfer_trait)),
             "Zeroable" => Some(Declaration::Trait(b.zeroable_trait)),
@@ -336,9 +356,11 @@ impl Checker<'_> {
         for id in [
             b.copy_trait,
             b.clone_trait,
+            b.try_clone_trait(),
             b.equal_trait,
             b.hash_trait,
             b.order_trait,
+            b.partial_order_trait,
             b.debug_trait,
             b.display_trait,
             b.text_sink_trait,

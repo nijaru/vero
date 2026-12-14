@@ -146,6 +146,7 @@ impl Checker<'_> {
                 self.collection_impl(set.clone(), io::trait_ref(b.equal_trait), id);
             }
         }
+        self.checked.structs[set_id.0].is_debug = true;
         let map_gen = generics(true);
         self.register_capacity_methods(&map, &map_gen);
         self.register_capacity_methods(&set, &set_gen);
@@ -291,7 +292,7 @@ impl Checker<'_> {
             Type::Void,
             None,
         );
-        f.generics = map_gen;
+        f.generics = map_gen.clone();
         f.impl_generic_count = 2;
         self.primitive(
             BuiltinOp::HashTraverse {
@@ -299,10 +300,155 @@ impl Checker<'_> {
                 intent: Mut,
                 visit: None,
             },
-            Some(map),
+            Some(map.clone()),
             f,
             None,
         );
+        let mut equality = map_gen;
+        for p in &mut equality.params {
+            p.bounds.push(io::trait_ref(b.storable_trait));
+        }
+        equality.params[1].bounds.push(io::trait_ref(b.equal_trait));
+        self.collection_method(
+            map,
+            equality,
+            b.equal_trait,
+            r#"fn body() {
+            if self.len() != other.len() { return false }
+            for (key, value) in self {
+                if let found = other.inspect(key) {
+                    if value != found { return false }
+                } else { return false }
+            }
+            true
+        }"#,
+        );
+        self.register_sequence_traits();
+        self.register_owner_operations();
+    }
+
+    fn register_owner_operations(&mut self) {
+        let b = self.checked.builtins;
+        let bounded = |bounds: &[TraitId]| GenericParams {
+            params: vec![GenericParam {
+                name: "T".into(),
+                bounds: bounds.iter().copied().map(io::trait_ref).collect(),
+                implicit: false,
+                const_ty: None,
+                default: None,
+            }],
+            predicates: vec![],
+        };
+        let t = Type::Param(0);
+        for (name, intent, ret) in [("swap", Mut, Type::Void), ("replace", Take, t.clone())] {
+            let id = self.register_intrinsic(
+                name,
+                None,
+                0,
+                bounded(&[]),
+                vec![("dst", Mut, t.clone()), ("value", intent, t.clone())],
+                ret,
+                None,
+                vec![],
+                BuiltinOp::SequenceReorder(ReorderOp::Swap),
+            );
+            // Exchange the inherited dependencies as well as the stored bits.
+            // Neither the return nor a writeback borrows a descriptor's place.
+            let f = &mut self.checked.functions[id.0];
+            f.params[0]
+                .writeback_from
+                .push(DependencySource::inherited(1, vec![]));
+            let old = DependencySource::inherited(0, vec![]);
+            if intent == Mut {
+                f.params[1].writeback_from.push(old);
+            } else {
+                f.from_sources.push(old);
+            }
+            self.hosted
+                .entry("prelude")
+                .or_default()
+                .insert(name.into(), Declaration::Function(id));
+        }
+        let try_clone = b.try_clone_trait();
+        self.collection_method(
+            t.clone(),
+            bounded(&[b.copy_trait]),
+            b.copy_try_clone(),
+            "fn body() { self }",
+        );
+        self.collection_method(
+            Type::Text,
+            GenericParams::default(),
+            try_clone,
+            "fn body() { self.share() }",
+        );
+        let bounds = bounded(&[try_clone, b.storable_trait]);
+        self.collection_method(
+            Type::List(Box::new(t.clone())),
+            bounds.clone(),
+            try_clone,
+            r#"fn body() {
+            var out = List[T].try_with_capacity(self.len())?
+            for i in 0..self.len() {
+                let item = self[i].try_clone() catch _ => fail .Refused
+                out.push(take item)
+            }
+            take out
+        }"#,
+        );
+        // Box forwards the payload method; the outer allocation can refuse
+        // independently and returns the new owner for ordinary cleanup.
+        self.collection_method(
+            Type::Box(Box::new(t)),
+            bounds,
+            try_clone,
+            r#"fn body() {
+            let item = self.try_clone() catch _ => fail .Refused
+            Box[T].try_new(take item) catch (err, _) => fail err
+        }"#,
+        );
+    }
+
+    // Use the same witness for eligibility, direct calls and specialization
+    // inside a derived product, a map key or a sort comparator.
+    pub(super) fn collection_method(
+        &mut self,
+        owner: Type,
+        generics: GenericParams,
+        trait_id: TraitId,
+        source: &str,
+    ) {
+        let method = &self.checked.traits[trait_id.0].methods[0];
+        let mut subst = vec![owner.clone()];
+        let mut all = generics.clone();
+        for param in &method.generics.params {
+            subst.push(param.argument(all.params.len()));
+            all.params.push(param.clone());
+        }
+        let mut inputs = method.params.clone();
+        for param in &mut inputs {
+            param.ty = param.ty.substitute(&subst);
+        }
+        let b = self.checked.builtins;
+        let (error, bindings) = if [b.try_clone_trait(), b.copy_try_clone()].contains(&trait_id) {
+            let error = Type::Enum(b.allocation_error_enum, vec![]);
+            (Some(error.clone()), vec![("Error".into(), error)])
+        } else {
+            (None, vec![])
+        };
+        let mut f = io_function(
+            &method.name,
+            inputs,
+            method.return_ty.substitute(&subst),
+            error,
+        );
+        f.impl_generic_count = generics.params.len();
+        f.generics = all;
+        f.from_sources = method.from_sources.clone();
+        self.check_io_body(&mut f, source);
+        let id = self.push_io_function(f);
+        self.io_impl(owner, io::trait_ref(trait_id), bindings, id);
+        self.checked.impls.last_mut().unwrap().generics = generics;
     }
 
     fn collection_impl(&mut self, target_ty: Type, trait_ref: TraitRef, method: FnId) {

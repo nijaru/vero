@@ -290,6 +290,7 @@ import std.time.{Duration, Instant, sleep, sleep_until, Cancelled}
 import std.time as clock_api
 import std.sync.{Atomic, Ordering, Cancelled as SyncCancelled}
 import std.ops.Ordering as Comparison
+import std.ffi.{Ptr, MutPtr}
 
 fn time() -> ! Cancelled {
     let max: u64 = 18446744073709551615
@@ -315,6 +316,22 @@ fn time() -> ! Cancelled {
 }
 fn update(a: Atomic[i8]) { a.store(42) }
 fn atomics() {
+    let null = Ptr[u8].null()
+    let p = b"abc".as_ptr()
+    let addr = Atomic[Ptr[u8]].new(null)
+    addr.store(p)
+    assert(addr.load() == p and addr.swap(null) == p)
+    let Ok(previous) = addr.compare_exchange(null, p) else { assert(false); return }
+    assert(previous == null and addr.load() == p)
+    var data = [1u8, 2u8]
+    var bytes = data.span_mut()
+    let target = bytes.as_mut_ptr()
+    let empty = MutPtr[u8].null()
+    let cell = Atomic[MutPtr[u8]].new(target)
+    let Err(actual) = cell.compare_exchange(empty, empty) else { assert(false); return }
+    assert(actual == target and cell.swap(empty) == target)
+    cell.store(target)
+    assert(cell.load() == target)
     let a = Atomic[i8].new(127)
     assert(a.fetch_add(1) == 127)
     assert(a.load(.Acquire) == -128)
@@ -364,8 +381,12 @@ test "clock and atomic operations" -> ! Cancelled { time()?; atomics() }
 fn atomic_order_diagnostics_and_runtime_traps() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
-    let imports = "import std.sync.{Atomic, Ordering}";
+    let imports = "import std.sync.{Atomic, Ordering}\nimport std.ffi.Ptr";
     for (expression, diagnostic) in [
+        (
+            "Atomic.new(Ptr[u8].null()).fetch_add(Ptr[u8].null())",
+            "require an integer scalar",
+        ),
         ("a.load(.Release)", "invalid atomic ordering"),
         ("a.load(.AcqRel)", "invalid atomic ordering"),
         ("a.store(2, .Acquire)", "invalid atomic ordering"),
@@ -432,7 +453,7 @@ impl Drop for Payload {
     }
 }
 fn assert_count(drops: Arc[Atomic[int]], expected: int) {
-    if let counter = drops.inspect() { assert(counter.load() == expected) }
+    with counter = drops.inspect() { assert(counter.load() == expected) }
 }
 "#;
     for family in ["Shared", "Arc"] {

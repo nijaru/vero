@@ -227,7 +227,7 @@ impl Specializer<'_> {
             Type::Array { elem, len } => {
                 self.synth_seq_eq(elem, Some(len.array_length()), &mono_ty, &mut locals)
             }
-            Type::Span(elem) | Type::MutSpan(elem) => {
+            Type::Span(elem) | Type::MutSpan(elem) | Type::List(elem) => {
                 self.synth_seq_eq(elem, None, &mono_ty, &mut locals)
             }
             _ => unreachable!("non-Equal type in derive_eq: {src_ty:?}"),

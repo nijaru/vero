@@ -49,6 +49,11 @@ impl Body<'_, '_> {
                 .checker
                 .resolve_standard(path)
                 .filter(|decl| matches!(decl, Declaration::Function(_) | Declaration::Math(_))),
+            None if let E::Name(name) = &inner_callee.kind
+                && matches!(name.as_str(), "replace" | "swap") =>
+            {
+                self.checker.resolve_prelude(name)
+            }
             _ => None,
         };
         let positional = || {
@@ -90,6 +95,19 @@ impl Body<'_, '_> {
                 match &inner_callee.kind {
                     E::Field(base, name) => {
                         if let Some((decl, head_type_args)) = self.type_head_expr(base)? {
+                            let (decl, head_type_args) = if name == "of"
+                                && matches!(decl, Declaration::Text(TextType::Bytes))
+                            {
+                                if head_type_args.is_some() {
+                                    return Err(invalid(
+                                        span,
+                                        "Bytes does not take type arguments",
+                                    ));
+                                }
+                                (Declaration::List, Some(vec![Type::U8]))
+                            } else {
+                                (decl, head_type_args)
+                            };
                             match decl {
                                 decl if name == "of"
                                     && (matches!(decl, Declaration::List | Declaration::Map)
@@ -379,9 +397,14 @@ impl Body<'_, '_> {
                                 self.check_dot_collision(&recv_ty, name, Some(id), field, span)?;
                                 let explicit_fn_args =
                                     self.inherent_method_generics(id, written, &impl_subst, span)?;
-                                if let Some(projection) = projection
-                                    && self.program().functions[id.0].accessor.is_some()
+                                if let Some(mut projection) = projection
+                                    && let Some(accessor) = &self.program().functions[id.0].accessor
                                 {
+                                    // Existing yielding `if let` calls on sync handles
+                                    // still lend their payload unconditionally.
+                                    if matches!(recv_ty, Type::Sync(..)) && accessor.always {
+                                        projection.required = true;
+                                    }
                                     let (_, type_args, args) = self.function_arguments(
                                         id,
                                         impl_subst,

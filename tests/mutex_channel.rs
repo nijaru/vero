@@ -102,11 +102,12 @@ pub fn send(tx: Sender[int], value: int) -> ! SendError[int] { tx.send(value)? }
 import std.sync.{Mutex, Channel}
 import .synclib.{acquire, send}
 fn main() {
-    let m = Mutex.new(42)
-    let g = acquire(m)
+    let m = Mutex.new(41)
+    var g = acquire(m)
+    with mut value = g.entry() { value += 1 }
     let (tx, rx) = Channel[int].bounded(1) catch _ => { assert(false); return }
     rx.close()
-    if let value = g.inspect() {
+    with value = g.inspect() {
         let Err(.Closed(42)) = send(tx, value) else { assert(false); return }
     }
     g.unlock()

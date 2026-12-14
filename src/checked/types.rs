@@ -698,6 +698,11 @@ impl Type {
         }
     }
 
+    // FFI also uses is_atomic_scalar, but must validate pointer pointees separately.
+    pub fn is_atomic_item(&self) -> bool {
+        self.is_atomic_scalar() || matches!(self, Self::RawPtr(..))
+    }
+
     pub fn is_atomic_scalar(&self) -> bool {
         matches!(
             self,
@@ -1377,6 +1382,20 @@ impl Type {
     }
 }
 
+// Registered together, like the paired parse errors. Private providers are
+// witnesses for dispatch, not blanket impls in the source coherence check.
+impl super::Builtins {
+    pub(crate) fn structural_debug(self) -> TraitId {
+        TraitId(self.debug_trait.0 + 1)
+    }
+    pub(crate) fn try_clone_trait(self) -> TraitId {
+        TraitId(self.debug_trait.0 + 2)
+    }
+    pub(crate) fn copy_try_clone(self) -> TraitId {
+        TraitId(self.debug_trait.0 + 3)
+    }
+}
+
 /// Collect all traits (including transitive supertraits) declared in `env` for `ty`.
 pub fn collect_bound_traits(
     program: &CheckedProgram,
@@ -1428,6 +1447,12 @@ pub fn collect_bound_traits(
             continue;
         }
         all.push(tr.clone());
+        if tr.trait_id == program.builtins.copy_trait {
+            queue.push(TraitRef {
+                trait_id: program.builtins.try_clone_trait(),
+                args: vec![],
+            });
+        }
         let trait_def = &program.traits[tr.trait_id.0];
         let mut sub = Vec::with_capacity(1 + tr.args.len());
         sub.push(ty.clone());
@@ -1495,6 +1520,21 @@ fn implements_trait_depth(
                 },
                 depth + 1,
             ))
+    {
+        return true;
+    }
+    if target.args.is_empty()
+        && target.trait_id == program.builtins.try_clone_trait()
+        && implements_trait_depth(
+            program,
+            env,
+            &ty,
+            &TraitRef {
+                trait_id: program.builtins.copy_trait,
+                args: vec![],
+            },
+            depth + 1,
+        )
     {
         return true;
     }
@@ -1626,8 +1666,8 @@ fn implements_trait_depth(
     if let Type::Dyn(_) = ty {
         return false;
     }
-    if let Type::Box(elem) = &ty
-        && target.args.is_empty()
+    let id = target.trait_id;
+    if target.args.is_empty()
         && [
             b.copy_trait,
             b.clone_trait,
@@ -1636,171 +1676,61 @@ fn implements_trait_depth(
             b.hash_trait,
             b.debug_trait,
         ]
-        .contains(&target.trait_id)
+        .contains(&id)
     {
-        return target.trait_id != b.copy_trait
-            && implements_trait_depth(program, env, elem, &target, depth + 1);
-    }
-    if target.args.is_empty()
-        && !matches!(
-            ty,
-            Type::File
-                | Type::FileLines
-                | Type::TextBuilder
-                | Type::Map { .. }
-                | Type::Table(..)
-                | Type::List(_)
-                | Type::Deque(_)
-                | Type::Box(_)
-                | Type::Arena
-                | Type::ArenaVal(_)
-                | Type::Sync(..)
-                | Type::Scope
-                | Type::TaskHandle(_)
-        )
-    {
-        if target.trait_id == b.copy_trait {
-            let builtin_copy = match &ty {
-                Type::Text | Type::MutSpan(_) | Type::Param(_) | Type::AssocProj { .. } => false,
-                Type::Struct(id, args) => {
-                    let s = &program.structs[id.0];
-                    s.is_copy
-                        && s.fields.iter().all(|f| {
-                            implements_trait_depth(
-                                program,
-                                env,
-                                &f.ty.substitute(args),
-                                &target,
-                                depth + 1,
-                            )
-                        })
-                }
-                Type::Enum(id, args) => {
-                    let e = &program.enums[id.0];
-                    e.is_copy
-                        && enum_payload_types(e, args)
-                            .iter()
-                            .all(|pt| implements_trait_depth(program, env, pt, &target, depth + 1))
-                }
-                Type::Array { elem, .. } | Type::Option(elem) => {
-                    implements_trait_depth(program, env, elem, &target, depth + 1)
-                }
-                Type::Tuple(types) => types
-                    .iter()
-                    .all(|t| implements_trait_depth(program, env, t, &target, depth + 1)),
-                Type::Result { ok, err } => {
-                    implements_trait_depth(program, env, ok, &target, depth + 1)
-                        && implements_trait_depth(program, env, err, &target, depth + 1)
-                }
-                _ => true,
-            };
-            if builtin_copy {
-                return true;
+        let supports = |t: &Type| implements_trait_depth(program, env, t, &target, depth + 1);
+        let copy = id == b.copy_trait;
+        let clone = id == b.clone_trait;
+        let eq = id == b.equal_trait;
+        let order = id == b.order_trait;
+        let hash = id == b.hash_trait;
+        let debug = id == b.debug_trait;
+        // Only shapes with native structural lowering belong here. Sequence
+        // ordering, dynamic sequence hashing, List cloning and Map equality
+        // instead use the ordinary checked implementations below.
+        let structural = match &ty {
+            Type::Bool | Type::Str | Type::Index(_) => true,
+            Type::Text => !copy,
+            Type::NumericError | Type::SliceError | Type::Void => !hash,
+            Type::Never => !hash && !debug,
+            Type::F32 | Type::F64 | Type::Simd(..) | Type::Mask(_) => copy || clone || debug,
+            Type::Args => copy || clone,
+            Type::Range(_) | Type::CaptureAddress => copy,
+            Type::Struct(sid, args) => {
+                let s = &program.structs[sid.0];
+                let derived = (copy && s.is_copy)
+                    || (clone && s.is_clone)
+                    || (eq && s.is_equal)
+                    || (order && s.is_order)
+                    || (hash && s.is_hash)
+                    || (debug && s.is_debug);
+                derived && s.fields.iter().all(|f| supports(&f.ty.substitute(args)))
             }
-        } else if target.trait_id == b.clone_trait {
-            let builtin_clone = match &ty {
-                Type::MutSpan(_) | Type::Param(_) | Type::AssocProj { .. } => false,
-                Type::Struct(id, args) => {
-                    let s = &program.structs[id.0];
-                    s.is_clone
-                        && s.fields.iter().all(|f| {
-                            implements_trait_depth(
-                                program,
-                                env,
-                                &f.ty.substitute(args),
-                                &target,
-                                depth + 1,
-                            )
-                        })
-                }
-                Type::Enum(id, args) => {
-                    let e = &program.enums[id.0];
-                    e.is_clone
-                        && enum_payload_types(e, args)
-                            .iter()
-                            .all(|pt| implements_trait_depth(program, env, pt, &target, depth + 1))
-                }
-                Type::Array { elem, .. } | Type::Option(elem) => {
-                    implements_trait_depth(program, env, elem, &target, depth + 1)
-                }
-                Type::Tuple(types) => types
-                    .iter()
-                    .all(|t| implements_trait_depth(program, env, t, &target, depth + 1)),
-                Type::Result { ok, err } => {
-                    implements_trait_depth(program, env, ok, &target, depth + 1)
-                        && implements_trait_depth(program, env, err, &target, depth + 1)
-                }
-                Type::Range(_) => false,
-                _ => true,
-            };
-            if builtin_clone {
-                return true;
+            Type::Enum(eid, args) => {
+                let e = &program.enums[eid.0];
+                let derived = (copy && e.is_copy)
+                    || (clone && e.is_clone)
+                    || (eq && e.is_equal)
+                    || (order && e.is_order)
+                    || (hash && e.is_hash)
+                    || (debug && e.is_debug);
+                derived && enum_payload_types(e, args).iter().all(supports)
             }
-        } else if target.trait_id == b.equal_trait {
-            let builtin_eq = match &ty {
-                Type::F32
-                | Type::F64
-                | Type::Range(_)
-                | Type::Param(_)
-                | Type::AssocProj { .. } => false,
-                Type::Struct(id, args) => {
-                    let s = &program.structs[id.0];
-                    s.is_equal
-                        && s.fields.iter().all(|f| {
-                            implements_trait_depth(
-                                program,
-                                env,
-                                &f.ty.substitute(args),
-                                &target,
-                                depth + 1,
-                            )
-                        })
-                }
-                Type::Enum(id, args) => {
-                    let e = &program.enums[id.0];
-                    e.is_equal
-                        && enum_payload_types(e, args)
-                            .iter()
-                            .all(|pt| implements_trait_depth(program, env, pt, &target, depth + 1))
-                }
-                Type::Array { elem, .. }
-                | Type::Span(elem)
-                | Type::MutSpan(elem)
-                | Type::Option(elem) => {
-                    implements_trait_depth(program, env, elem, &target, depth + 1)
-                }
-                Type::Tuple(types) => types
-                    .iter()
-                    .all(|t| implements_trait_depth(program, env, t, &target, depth + 1)),
-                Type::Result { ok, err } => {
-                    implements_trait_depth(program, env, ok, &target, depth + 1)
-                        && implements_trait_depth(program, env, err, &target, depth + 1)
-                }
-                _ => true,
-            };
-            if builtin_eq {
-                return true;
+            Type::Box(elem) => !copy && supports(elem),
+            Type::Array { elem, .. } => !order && supports(elem),
+            Type::Span(_) if copy || clone => true,
+            Type::Span(elem) | Type::MutSpan(elem) | Type::List(elem) => {
+                (eq || debug) && supports(elem)
             }
-        } else if target.trait_id == b.hash_trait {
-            let hash = |ty: &Type| implements_trait_depth(program, env, ty, &target, depth + 1);
-            let structural = match &ty {
-                Type::Bool | Type::Str | Type::Text | Type::Index(_) => true,
-                t if t.integer_bounds().is_some() => true,
-                Type::Struct(id, args) => {
-                    let s = &program.structs[id.0];
-                    s.is_hash && s.fields.iter().all(|f| hash(&f.ty.substitute(args)))
-                }
-                Type::Enum(id, args) => {
-                    let e = &program.enums[id.0];
-                    e.is_hash && enum_payload_types(e, args).iter().all(hash)
-                }
-                Type::Array { elem, .. } | Type::Option(elem) => hash(elem),
-                Type::Result { ok, err } => hash(ok) && hash(err),
-                Type::Tuple(fields) => fields.iter().all(hash),
-                _ => false,
-            };
-            if structural
-                && implements_trait_depth(
+            Type::Map { key, value } => debug && supports(key) && supports(value),
+            Type::Option(elem) => supports(elem),
+            Type::Tuple(types) => types.iter().all(supports),
+            Type::Result { ok, err } => supports(ok) && supports(err),
+            t => t.integer_bounds().is_some(),
+        };
+        if structural
+            && (!hash
+                || implements_trait_depth(
                     program,
                     env,
                     &ty,
@@ -1809,96 +1739,9 @@ fn implements_trait_depth(
                         args: vec![],
                     },
                     depth + 1,
-                )
-            {
-                return true;
-            }
-        } else if target.trait_id == b.order_trait {
-            let builtin_ord = match &ty {
-                Type::F32
-                | Type::F64
-                | Type::Range(_)
-                | Type::Param(_)
-                | Type::AssocProj { .. } => false,
-                Type::Struct(id, args) => {
-                    let s = &program.structs[id.0];
-                    s.is_order
-                        && s.fields.iter().all(|f| {
-                            implements_trait_depth(
-                                program,
-                                env,
-                                &f.ty.substitute(args),
-                                &target,
-                                depth + 1,
-                            )
-                        })
-                }
-                Type::Enum(id, args) => {
-                    let e = &program.enums[id.0];
-                    e.is_order
-                        && enum_payload_types(e, args)
-                            .iter()
-                            .all(|pt| implements_trait_depth(program, env, pt, &target, depth + 1))
-                }
-                Type::Array { elem, .. }
-                | Type::Span(elem)
-                | Type::MutSpan(elem)
-                | Type::Option(elem) => {
-                    implements_trait_depth(program, env, elem, &target, depth + 1)
-                }
-                Type::Tuple(types) => types
-                    .iter()
-                    .all(|t| implements_trait_depth(program, env, t, &target, depth + 1)),
-                Type::Result { ok, err } => {
-                    implements_trait_depth(program, env, ok, &target, depth + 1)
-                        && implements_trait_depth(program, env, err, &target, depth + 1)
-                }
-                _ => true,
-            };
-            if builtin_ord {
-                return true;
-            }
-        } else if target.trait_id == b.debug_trait {
-            let builtin_debug = match &ty {
-                Type::Never | Type::Range(_) | Type::Param(_) | Type::AssocProj { .. } => false,
-                Type::Struct(id, args) => {
-                    let s = &program.structs[id.0];
-                    s.is_debug
-                        && s.fields.iter().all(|f| {
-                            implements_trait_depth(
-                                program,
-                                env,
-                                &f.ty.substitute(args),
-                                &target,
-                                depth + 1,
-                            )
-                        })
-                }
-                Type::Enum(id, args) => {
-                    let e = &program.enums[id.0];
-                    e.is_debug
-                        && enum_payload_types(e, args)
-                            .iter()
-                            .all(|pt| implements_trait_depth(program, env, pt, &target, depth + 1))
-                }
-                Type::Array { elem, .. }
-                | Type::Span(elem)
-                | Type::MutSpan(elem)
-                | Type::Option(elem) => {
-                    implements_trait_depth(program, env, elem, &target, depth + 1)
-                }
-                Type::Tuple(types) => types
-                    .iter()
-                    .all(|t| implements_trait_depth(program, env, t, &target, depth + 1)),
-                Type::Result { ok, err } => {
-                    implements_trait_depth(program, env, ok, &target, depth + 1)
-                        && implements_trait_depth(program, env, err, &target, depth + 1)
-                }
-                _ => true,
-            };
-            if builtin_debug {
-                return true;
-            }
+                ))
+        {
+            return true;
         }
     }
 
@@ -2000,7 +1843,7 @@ fn concurrency_marker(
         }
         Type::Sync(SyncKind::Mutex | SyncKind::Sender, elem) => need(elem, b.send_trait),
         Type::Sync(SyncKind::Receiver, elem) => marker == b.send_trait && need(elem, b.send_trait),
-        Type::Sync(SyncKind::Atomic, elem) => elem.is_atomic_scalar(),
+        Type::Sync(SyncKind::Atomic, elem) => elem.is_atomic_item(),
         Type::Closure(shape)
             if marker != b.share_trait || shape.signature.mode != CallableMode::Mut =>
         {
@@ -2041,7 +1884,15 @@ pub fn find_matching_impl(
     receiver_ty: &Type,
     trait_args: &[Type],
 ) -> Option<(ImplId, Vec<Type>)> {
-    find_matching_impl_depth(program, env, trait_id, receiver_ty, trait_args, 0)
+    let resolve = |id| find_matching_impl_depth(program, env, id, receiver_ty, trait_args, 0);
+    resolve(trait_id).or_else(|| {
+        let b = program.builtins;
+        if trait_id == b.debug_trait {
+            resolve(b.structural_debug())
+        } else {
+            None
+        }
+    })
 }
 
 fn find_matching_impl_depth(
@@ -2079,6 +1930,22 @@ fn find_matching_impl_depth(
         if check_impl_bounds(program, env, &imp.generics, &subst, depth + 1) {
             return Some((ImplId(idx), subst));
         }
+    }
+    // A concrete Copy value has an infallible copying implementation, unless
+    // its owner supplied a more specific TryClone witness. Leave an abstract
+    // receiver's associated Error open until specialization.
+    if trait_id == program.builtins.try_clone_trait()
+        && !receiver_ty.has_generic()
+        && !matches!(receiver_ty, Type::Opaque(..))
+    {
+        return find_matching_impl_depth(
+            program,
+            env,
+            program.builtins.copy_try_clone(),
+            receiver_ty,
+            trait_args,
+            depth + 1,
+        );
     }
     None
 }

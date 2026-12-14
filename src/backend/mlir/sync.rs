@@ -119,7 +119,9 @@ impl<'p> Function<'_, 'p> {
         let operation = self.int("i8", op as u8);
         let bits = |this: &mut Self, i: usize| {
             let value = this.expr(&args[i].value)?;
-            Some(if value.ir == "i64" {
+            Some(if value.ir == PTR {
+                this.cast("ptrtoint", &value, "i64")
+            } else if value.ir == "i64" {
                 value
             } else {
                 this.value(
@@ -160,7 +162,9 @@ impl<'p> Function<'_, 'p> {
             return Some(self.unit());
         }
         let ir = self.ty(elem);
-        let item = if ir == "i64" {
+        let item = if ir == PTR {
+            self.cast("inttoptr", &old, PTR)
+        } else if ir == "i64" {
             old.clone()
         } else {
             self.value(&ir, format!("llvm.trunc {} : i64 to {ir}", old.name))

@@ -95,6 +95,42 @@ impl Checker<'_> {
         self.checked.builtins.text_sink_trait = sink;
         self.checked.builtins.display_trait = display;
         let b = self.checked.builtins;
+        let mut debug = self.checked.traits[display.0].methods[0].clone();
+        debug.name = "debug".into();
+        self.checked.traits[b.debug_trait.0]
+            .methods
+            .push(debug.clone());
+        self.checked.traits[b.structural_debug().0]
+            .methods
+            .push(debug.clone());
+        let provider = bound("T", b.debug_trait);
+        let mut f = io_function("debug", debug.params, Type::Void, debug.result_header_err);
+        f.impl_generic_count = 1;
+        f.generics = provider.clone();
+        f.generics.params.extend(debug.generics.params);
+        // The display intrinsic specializes TextSink.write_str. A third,
+        // constant operand requests structural rendering rather than display.
+        let id = self.primitive(BuiltinOp::DisplayScalar(None), None, f, None);
+        let call = self.checked.functions[id.0].body.tail.as_mut().unwrap();
+        let CheckedExprKind::Call(_, args) = &mut call.kind else {
+            unreachable!()
+        };
+        args.push(CheckedArgument {
+            parameter: 2,
+            acquisition: Acquisition::Read,
+            value: CheckedExpr {
+                id: ExprId(self.next_expr),
+                span,
+                ty: Type::Bool,
+                origins: OriginSet::new(),
+                loans: vec![],
+                acquisition: None,
+                kind: CheckedExprKind::Literal(Constant::Bool(true)),
+            },
+        });
+        self.next_expr += 1;
+        self.io_impl(Type::Param(0), trait_ref(b.structural_debug()), vec![], id);
+        self.checked.impls.last_mut().unwrap().generics = provider;
         let stdout = self.collection_wrapper(
             "$stdout_sink",
             false,
@@ -506,6 +542,34 @@ impl Checker<'_> {
             }"#,
         );
         self.push_io_function(copy);
+        let error = Type::Enum(b.allocation_error_enum, vec![]);
+        let callback = Type::Callable(Box::new(CallableSignature {
+            effects: CallableEffects::default(),
+            abi: CallableAbi::Native,
+            owned: false,
+            mode: CallableMode::Serial,
+            params: vec![(Mut, Type::TextBuilder)],
+            result: Type::result(Type::Void, error.clone()),
+        }));
+        let mut build = io_function(
+            "try_build",
+            params(&[("f", Read, callback)]),
+            Type::Text,
+            Some(error),
+        );
+        self.check_io_body(
+            &mut build,
+            r#"fn body() {
+            var out = TextBuilder.new()
+            f(mut out)?
+            out.finish()
+        }"#,
+        );
+        let id = self.push_io_function(build);
+        self.hosted
+            .entry("text")
+            .or_default()
+            .insert("try_build".into(), Declaration::Function(id));
         for (owner, expr) in [(text, "self.str().len()"), (args, "self.len()")] {
             if owner == Type::Text {
                 self.text_body(

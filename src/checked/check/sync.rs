@@ -175,7 +175,7 @@ impl Checker<'_> {
                 if op == Inspect {
                     let f = self.checked.functions.last_mut().unwrap();
                     f.accessor = Some(CheckedAccessor {
-                        always: false,
+                        always: true,
                         intent: ProjectionIntent::Read,
                         ty: elem.clone(),
                     });
@@ -221,8 +221,11 @@ impl Checker<'_> {
         span: Span,
     ) -> Result<()> {
         if kind == SyncKind::Atomic {
-            if !elem.is_atomic_scalar() {
-                return Err(invalid(span, "Atomic requires bool or an integer scalar"));
+            if !elem.is_atomic_item() {
+                return Err(invalid(
+                    span,
+                    "Atomic requires bool or an integer scalar, Ptr or MutPtr",
+                ));
             }
             Ok(())
         } else {
@@ -238,7 +241,7 @@ impl Checker<'_> {
         span: Span,
     ) -> Result<()> {
         use AtomicOp::*;
-        if matches!(op, FetchAdd | FetchSub) && elem == &Type::Bool {
+        if matches!(op, FetchAdd | FetchSub) && elem.integer_bounds().is_none() {
             return Err(invalid(
                 span,
                 "Atomic fetch_add and fetch_sub require an integer scalar",
