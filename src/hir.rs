@@ -239,7 +239,7 @@ pub(crate) fn build_selected(
     sources: &mut SourceMap,
     overlay: &Overlay,
 ) -> Result<Program> {
-    build_tracking(graph, selection, sources, overlay, &mut |_| {})
+    build_tracking(graph, selection, sources, overlay, &mut |_| {}, None)
 }
 
 /// Report attempted modules and filesystem probes even when construction fails.
@@ -249,12 +249,14 @@ pub(crate) fn build_tracking(
     sources: &mut SourceMap,
     overlay: &Overlay,
     observe: &mut dyn FnMut(&Path),
+    syntax_errors: Option<&mut Vec<Diagnostic>>,
 ) -> Result<Program> {
     let mut builder = Builder {
         graph,
         sources,
         overlay,
         observe,
+        syntax_errors,
         exports: BTreeMap::new(),
         imports: BTreeMap::new(),
         program: Program::default(),
@@ -617,6 +619,7 @@ struct Builder<'a> {
     overlay: &'a Overlay,
     program: Program,
     observe: &'a mut dyn FnMut(&Path),
+    syntax_errors: Option<&'a mut Vec<Diagnostic>>,
     // Reserve explicit names when loading a module, before resolving any
     // file's imports. Only a provider itself can reach past its own binding.
     exports: BTreeMap<PathBuf, BTreeMap<String, Span>>,
@@ -670,7 +673,14 @@ impl Builder<'_> {
                     .add(source.clone(), package.name.clone(), text)?
             };
             let text = &self.sources.get(file).text;
-            let mut ast = syntax::parse(text, file).map_err(|e| syntax_error(text, e))?;
+            let mut ast = if let Some(errors) = &mut self.syntax_errors {
+                let (ast, recovered) = syntax::ast::File::parse_recovering(text, file)
+                    .map_err(|e| syntax_error(text, e))?;
+                errors.extend(recovered.into_iter().map(|e| syntax_error(text, e)));
+                ast
+            } else {
+                syntax::parse(text, file).map_err(|e| syntax_error(text, e))?
+            };
             if !package.include_tests {
                 ast.declarations
                     .retain(|decl| !matches!(decl.kind, DeclKind::Test { .. }));

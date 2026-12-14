@@ -1,170 +1,243 @@
 use super::*;
 
+// These constructors and scalar errors have no nominal declaration.
+pub const PRELUDE_TYPES: &[&str] = &[
+    "Option",
+    "Result",
+    "Array",
+    "Range",
+    "SliceError",
+    "NumericError",
+];
+
+type Entry = (&'static str, Declaration);
+
+fn collections(b: Builtins) -> impl Iterator<Item = Entry> {
+    use Declaration::*;
+    [
+        ("Control", Enum(b.control_enum)),
+        ("Map", Map),
+        ("Set", Struct(b.set_struct)),
+        ("List", List),
+        ("Span", RawSpan(false)),
+        ("MutSpan", RawSpan(true)),
+        ("Box", Box),
+        ("AllocationError", Enum(b.allocation_error_enum)),
+        ("Each", Trait(b.each_trait)),
+        ("EachStream", Trait(b.each_stream_trait)),
+        ("EachMut", Trait(b.each_mut_trait)),
+        ("EachTake", Trait(b.each_take_trait)),
+    ]
+    .into_iter()
+    .chain(
+        [TableKind::Owned, TableKind::Shared, TableKind::Exclusive]
+            .map(|kind| (kind.name(), Table(kind))),
+    )
+    .chain(pool::declarations(b))
+}
+
+fn ops(b: Builtins) -> impl IntoIterator<Item = Entry> {
+    use Declaration::*;
+    [
+        ("Ordering", Enum(b.ordering_enum)),
+        ("Equal", Trait(b.equal_trait)),
+        ("Hash", Trait(b.hash_trait)),
+        ("PartialOrder", Trait(b.partial_order_trait)),
+        ("TryClone", Trait(b.try_clone_trait())),
+        ("Order", Trait(b.order_trait)),
+        ("Clone", Trait(b.clone_trait)),
+    ]
+}
+
+// Also used while bootstrapping the checked bodies, before all IDs are final.
+fn prelude(b: Builtins) -> impl Iterator<Item = Entry> {
+    use Declaration::*;
+    [
+        ("Index", Index),
+        ("Copy", Trait(b.copy_trait)),
+        ("Debug", Trait(b.debug_trait)),
+        ("Drop", Trait(b.drop_trait)),
+        ("Arena", Arena),
+        ("ArenaVal", ArenaVal),
+        ("Storable", Trait(b.storable_trait)),
+        ("Transfer", Trait(b.transfer_trait)),
+        ("Zeroable", Trait(b.zeroable_trait)),
+    ]
+    .into_iter()
+    .chain(ops(b))
+    .chain(collections(b))
+    .chain(text::declarations(b))
+    .chain(
+        Checker::sync_declarations(b)
+            .into_iter()
+            .filter(|(name, _)| {
+                matches!(
+                    *name,
+                    "Send"
+                        | "Share"
+                        | "Shared"
+                        | "Weak"
+                        | "Arc"
+                        | "Mutex"
+                        | "Atomic"
+                        | "Scope"
+                        | "TaskHandle"
+                        | "SpawnError"
+                )
+            }),
+    )
+}
+
 impl Checker<'_> {
-    // Bundled Vero modules are ordinary Binding::Module values. Only the
-    // compiler-provided namespaces and their declarations remain symbolic.
+    fn namespace(&mut self, module: &'static str, entries: impl IntoIterator<Item = Entry>) {
+        self.standard
+            .entry(module)
+            .or_default()
+            .extend(entries.into_iter().map(|(n, d)| (n.into(), d)));
+    }
+
+    pub(super) fn register_namespaces(&mut self) {
+        use Declaration::*;
+        let b = self.checked.builtins;
+        self.namespace("prelude", prelude(b));
+        self.namespace(
+            "fs",
+            [
+                ("File", File),
+                ("read_bytes", Function(b.read_bytes)),
+                ("read", Function(b.read_text)),
+            ],
+        );
+        self.namespace("io", io::declarations(b));
+        self.namespace("text", text::declarations(b));
+        self.namespace(
+            "env",
+            [
+                ("Args", Text(TextType::Args)),
+                ("args", Function(b.env_args)),
+            ],
+        );
+        self.namespace(
+            "collections",
+            collections(b).chain([("Deque", Deque), ("Hasher", Trait(b.hasher_trait))]),
+        );
+        self.namespace("sync", Self::sync_declarations(b));
+        self.namespace(
+            "time",
+            [
+                ("Duration", Struct(b.duration_struct)),
+                ("Instant", Struct(b.instant_struct)),
+                ("Cancelled", Enum(b.cancelled_enum)),
+                ("sleep", Function(b.sleep_fn)),
+                ("sleep_until", Function(b.sleep_until_fn)),
+            ],
+        );
+        let net = b.net.expect("registered sockets");
+        self.namespace(
+            "net",
+            [
+                ("SocketAddr", Struct(net.address)),
+                ("TcpListener", Struct(net.listener)),
+                ("TcpStream", Struct(net.stream)),
+                ("UdpSocket", Struct(net.udp)),
+            ],
+        );
+        self.register_gpu_namespace();
+        let shared =
+            ["DeviceSpan", "DeviceMutSpan", "Tile"].map(|name| (name, self.standard["gpu"][name]));
+        self.namespace(
+            "compute",
+            Self::compute_declarations(b.compute)
+                .into_iter()
+                .chain(shared),
+        );
+        self.namespace(
+            "simd",
+            [
+                ("Simd", Simd),
+                ("Mask", Mask),
+                ("SimdLane", Trait(b.simd_lane_trait)),
+            ],
+        );
+        self.namespace(
+            "math",
+            b.math_constants
+                .iter()
+                .map(|(n, id)| (n, Const(id)))
+                .chain(MathOp::ALL.iter().map(|&op| (op.name(), Math(op)))),
+        );
+        self.namespace(
+            "ops",
+            ops(b).into_iter().chain(
+                operators::OPERATORS
+                    .into_iter()
+                    .zip(b.operator_traits)
+                    .map(|((name, _, _), id)| (name, Trait(id))),
+            ),
+        );
+        self.namespace("ffi", ffi::declarations());
+        self.namespace(
+            "mem",
+            [
+                ("Box", Box),
+                ("Arena", Arena),
+                ("ArenaVal", ArenaVal),
+                ("AllocationError", Enum(b.allocation_error_enum)),
+            ]
+            .into_iter()
+            .chain(ffi::POINTERS)
+            .chain(pool::declarations(b)),
+        );
+    }
+
     pub(super) fn standard_binding_exists(&self, path: &[String]) -> bool {
         match path {
             [] => true,
-            [name]
-                if matches!(
-                    name.as_str(),
-                    "collections"
-                        | "compute"
-                        | "env"
-                        | "ffi"
-                        | "fs"
-                        | "gpu"
-                        | "io"
-                        | "math"
-                        | "mem"
-                        | "net"
-                        | "ops"
-                        | "prelude"
-                        | "process"
-                        | "simd"
-                        | "sync"
-                        | "text"
-                        | "time"
-                ) =>
-            {
-                true
-            }
-            // These type constructors and scalar errors are resolved directly
-            // by type_resolution, without a nominal declaration.
-            [module, name]
-                if module == "prelude"
-                    && matches!(
-                        name.as_str(),
-                        "Option" | "Result" | "Array" | "Range" | "SliceError" | "NumericError"
-                    ) =>
-            {
-                true
-            }
+            [name] if self.standard.contains_key(name.as_str()) => true,
+            [module, name] if module == "prelude" && PRELUDE_TYPES.contains(&name.as_str()) => true,
             _ => self.resolve_standard(path).is_some(),
         }
     }
 
     pub(in crate::checked) fn resolve_standard(&self, path: &[String]) -> Option<Declaration> {
-        let b = self.checked.builtins;
-        let parts: Vec<&str> = path.iter().map(String::as_str).collect();
-        match parts.as_slice() {
-            ["fs", "File"] => Some(Declaration::File),
-            ["fs", "read_bytes"] | ["io", "read_file"] => Some(Declaration::Function(b.read_bytes)),
-            ["fs", "read"] | ["io", "read_text"] => Some(Declaration::Function(b.read_text)),
-            ["io", name] => io::io_declaration(name, b),
-            ["net", name] => self.resolve_net(name),
-            ["text", "try_build"] => self.hosted.get("text")?.get("try_build").copied(),
-            ["text", name] => text::text_declaration(name, b),
-            ["env", "Args"] => Some(Declaration::Text(TextType::Args)),
-            ["env", "args"] => Some(Declaration::Function(b.env_args)),
-            ["collections", "Deque"] => Some(Declaration::Deque),
-            ["collections", name] => self.resolve_collection(name),
-            ["sync", name] => self.resolve_scope(name).or_else(|| self.resolve_sync(name)),
-            ["time", name] => self.resolve_time(name),
-            ["compute", name] => self.resolve_compute(name),
-            ["gpu", name] => self.resolve_gpu(name),
-            ["simd", "Simd"] => Some(Declaration::Simd),
-            ["simd", "Mask"] => Some(Declaration::Mask),
-            ["simd", "SimdLane"] => Some(Declaration::Trait(b.simd_lane_trait)),
-            ["Send" | "Share"] => self.resolve_sync(parts[0]),
-            ["Storable"] => Some(Declaration::Trait(b.storable_trait)),
-            ["Transfer"] => Some(Declaration::Trait(b.transfer_trait)),
-            ["Zeroable"] => Some(Declaration::Trait(b.zeroable_trait)),
-            ["math", name] => b
-                .math_constants
-                .resolve(name)
-                .map(Declaration::Const)
-                .or_else(|| MathOp::named(name).map(Declaration::Math)),
-            ["ops", "Ordering"] => Some(Declaration::Enum(b.ordering_enum)),
-            ["ops", "Equal"] | ["Equal"] => Some(Declaration::Trait(b.equal_trait)),
-            ["ops", "Hash"] | ["Hash"] => Some(Declaration::Trait(b.hash_trait)),
-            ["mem", "Box"] => Some(Declaration::Box),
-            ["mem", "Arena"] => Some(Declaration::Arena),
-            ["mem", "ArenaVal"] => Some(Declaration::ArenaVal),
-            ["mem", "AllocationError"] | ["AllocationError"] => {
-                Some(Declaration::Enum(b.allocation_error_enum))
+        match path {
+            [module, name] => self.standard.get(module.as_str())?.get(name).copied(),
+            [name]
+                if matches!(
+                    name.as_str(),
+                    "Send"
+                        | "Share"
+                        | "Storable"
+                        | "Transfer"
+                        | "Zeroable"
+                        | "Equal"
+                        | "Hash"
+                        | "AllocationError"
+                        | "PartialOrder"
+                        | "TryClone"
+                        | "Order"
+                        | "Clone"
+                        | "Copy"
+                        | "Debug"
+                        | "Drop"
+                ) =>
+            {
+                self.resolve_prelude(name)
             }
-            ["ffi", name] => ffi::ffi_declaration(name),
-            ["mem", name] => {
-                ffi::pointer_declaration(name).or_else(|| pool::pool_declaration(name, b))
-            }
-            ["ops", "PartialOrder"] | ["PartialOrder"] => {
-                Some(Declaration::Trait(b.partial_order_trait))
-            }
-            ["ops", "TryClone"] | ["TryClone"] => self.resolve_prelude("TryClone"),
-            ["ops", "Order"] | ["Order"] => Some(Declaration::Trait(b.order_trait)),
-            ["ops", "Clone"] | ["Clone"] => Some(Declaration::Trait(b.clone_trait)),
-            ["ops", name] => {
-                let index = operators::OPERATORS
-                    .iter()
-                    .position(|entry| entry.0 == *name)?;
-                Some(Declaration::Trait(b.operator_traits[index]))
-            }
-            ["Copy"] => Some(Declaration::Trait(b.copy_trait)),
-            ["Debug"] => Some(Declaration::Trait(b.debug_trait)),
-            ["Drop"] => Some(Declaration::Trait(b.drop_trait)),
-            ["prelude", name] => self.resolve_prelude(name),
-            [module, name] => self.hosted.get(*module)?.get(*name).copied(),
             _ => None,
         }
     }
 
-    fn resolve_collection(&self, name: &str) -> Option<Declaration> {
-        let b = self.checked.builtins;
-        Some(match name {
-            "Control" => Declaration::Enum(b.control_enum),
-            "Map" => Declaration::Map,
-            "Set" => Declaration::Struct(b.set_struct),
-            "List" => Declaration::List,
-            "Span" => Declaration::RawSpan(false),
-            "MutSpan" => Declaration::RawSpan(true),
-            "Box" => Declaration::Box,
-            "Hasher" => Declaration::Trait(b.hasher_trait),
-            "AllocationError" => Declaration::Enum(b.allocation_error_enum),
-            "Each" => Declaration::Trait(b.each_trait),
-            "EachStream" => Declaration::Trait(b.each_stream_trait),
-            "EachMut" => Declaration::Trait(b.each_mut_trait),
-            "EachTake" => Declaration::Trait(b.each_take_trait),
-            _ => return Self::table_declaration(name).or_else(|| pool::pool_declaration(name, b)),
-        })
-    }
-
     pub(in crate::checked) fn resolve_prelude(&self, name: &str) -> Option<Declaration> {
-        if let Some(table) = Self::table_declaration(name) {
-            return Some(table);
-        }
-        let b = self.checked.builtins;
-        match name {
-            "Index" => Some(Declaration::Index),
-            "Span" => Some(Declaration::RawSpan(false)),
-            "MutSpan" => Some(Declaration::RawSpan(true)),
-            "Control" => Some(Declaration::Enum(b.control_enum)),
-            "Ordering" => Some(Declaration::Enum(b.ordering_enum)),
-            "Copy" => Some(Declaration::Trait(b.copy_trait)),
-            "Clone" => Some(Declaration::Trait(b.clone_trait)),
-            "Equal" => Some(Declaration::Trait(b.equal_trait)),
-            "Hash" => Some(Declaration::Trait(b.hash_trait)),
-            "Order" => Some(Declaration::Trait(b.order_trait)),
-            "PartialOrder" => Some(Declaration::Trait(b.partial_order_trait)),
-            "TryClone" => Some(Declaration::Trait(b.try_clone_trait())),
-            "replace" | "swap" => self.hosted.get("prelude")?.get(name).copied(),
-            "Debug" => Some(Declaration::Trait(b.debug_trait)),
-            "Drop" => Some(Declaration::Trait(b.drop_trait)),
-            "Arena" => Some(Declaration::Arena),
-            "ArenaVal" => Some(Declaration::ArenaVal),
-            "Hasher" => None,
-            "Send" | "Share" | "Shared" | "Weak" | "Arc" | "Mutex" | "Atomic" => {
-                self.resolve_sync(name)
-            }
-            "Storable" => Some(Declaration::Trait(b.storable_trait)),
-            "Transfer" => Some(Declaration::Trait(b.transfer_trait)),
-            "Zeroable" => Some(Declaration::Trait(b.zeroable_trait)),
-            _ => self
-                .resolve_scope(name)
-                .or_else(|| self.resolve_collection(name))
-                .or_else(|| text::text_declaration(name, b)),
-        }
+        self.standard
+            .get("prelude")
+            .and_then(|items| items.get(name))
+            .copied()
+            .or_else(|| {
+                prelude(self.checked.builtins)
+                    .find(|(n, _)| *n == name)
+                    .map(|(_, d)| d)
+            })
     }
 
     pub(in crate::checked) fn lookup_decl(

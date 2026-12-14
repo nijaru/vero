@@ -455,7 +455,7 @@ impl Checker<'_> {
             } else {
                 f.from_sources.push(old);
             }
-            self.hosted
+            self.standard
                 .entry("prelude")
                 .or_default()
                 .insert(name.into(), Declaration::Function(id));

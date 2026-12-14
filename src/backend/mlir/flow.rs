@@ -217,11 +217,10 @@ impl<'p> Function<'_, 'p> {
         // An exit payload is evaluated before all cleanup. A resumed accessor
         // joins several exits, so an SSA value from one exit cannot dominate
         // its continuation. Save it in a per-exit stack slot across the join.
-        let saved = (abi_type(&value.ir).is_some()
-            && steps
-                .iter()
-                .any(|s| matches!(s, CleanupStep::ResumeAccessor(_))))
-        .then(|| self.spill(&value));
+        let resumes = steps
+            .iter()
+            .any(|s| matches!(s, CleanupStep::ResumeAccessor(_)));
+        let saved = (resumes && abi_type(&value.ir).is_some()).then(|| self.spill(&value));
         let depth = match exit {
             Exit::Break(id) | Exit::Continue(id) => self.frame.loops[&id].temporary_depth,
             _ => 0,
@@ -235,7 +234,13 @@ impl<'p> Function<'_, 'p> {
         }
         self.drop_abandoned_temporaries(depth);
         if self.cleanup(steps).is_some() {
-            let payload = saved.map_or_else(|| value.clone(), |ptr| self.load(&ptr, &value.ir));
+            // Unit has no ABI slot, but constructing Ok(()) still uses an
+            // SSA operand. Recreate it on the far side of the dispatcher.
+            let payload = match saved {
+                Some(ptr) => self.load(&ptr, &value.ir),
+                None if resumes => self.unit(),
+                None => value,
+            };
             self.transfer(exit, payload);
         }
     }

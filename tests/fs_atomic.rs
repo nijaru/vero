@@ -244,7 +244,7 @@ fn main() -> ! IoError {
     # it asks the host to persist the directory entry just published.
     fs.sync_dir("sub")?
     fs.sync_dir(".")?
-    let Err(.Open) = fs.sync_dir("missing") else { assert(false); return }
+    let Err(.NotFound) = fs.sync_dir("missing") else { assert(false); return }
     let Err(.Read) = fs.sync_dir("sub/data.txt") else { assert(false); return }
     let Err(.InvalidPath) = fs.sync_dir("") else { assert(false); return }
     let Err(.InvalidPath) = fs.sync_dir("sub\0ignored") else { assert(false); return }

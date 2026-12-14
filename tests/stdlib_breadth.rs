@@ -166,7 +166,7 @@ import std.fs.{File, SeekFrom, file_size}
 import std.io.{IoError, Read, Write, read_exact}
 import std.buffer.Reader
 fn main() -> ! IoError {
-    let Err(.NotFound) = File.open_detailed("data") else { assert(false); return }
+    let Err(.NotFound) = File.open("data") else { assert(false); return }
     let Err(.NotFound) = file_size("data") else { assert(false); return }
     var out = File.create_new("data")?
     out.write_all(b"abc\ndef")?
@@ -175,7 +175,7 @@ fn main() -> ! IoError {
     out.close()?
     let Err(.InvalidInput) = out.seek(.Current(0)) else { assert(false); return }
     let Err(.AlreadyExists) = File.create_new("data") else { assert(false); return }
-    var f = File.open_detailed("data")?
+    var f = File.open("data")?
     let Err(.InvalidInput) = f.seek(.Start(-1)) else { assert(false); return }
     var pair: Array[u8, 2] = [0; 2]
     assert(read_exact(mut f, mut pair).is_ok() and pair.span() == b"aB")

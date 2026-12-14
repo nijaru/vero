@@ -1,8 +1,13 @@
 # Vero examples
 
-Start with a single file to try a language feature. For a complete package
-with tests, follow a posting through [Ledger](ledger/README.md), from
-argument parsing to buffered output.
+Try a language feature in a [single file](#single-file-programs), or follow
+one of these packages from input to output:
+
+- [Ledger](ledger/README.md) is a compact starter package. Parse a posting,
+  update a balance with checked arithmetic, and test what happens on overflow.
+- [Logscope](logscope/README.md) is a multi-module CLI. Query log files
+  concurrently, aggregate borrowed records by service, and stream an aligned
+  table or JSON report. Sample logs are included.
 
 ## Single-file programs
 

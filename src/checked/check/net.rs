@@ -35,17 +35,6 @@ impl Checker<'_> {
         id
     }
 
-    pub(super) fn resolve_net(&self, name: &str) -> Option<Declaration> {
-        let net = self.checked.builtins.net?;
-        Some(Declaration::Struct(match name {
-            "SocketAddr" => net.address,
-            "TcpListener" => net.listener,
-            "TcpStream" => net.stream,
-            "UdpSocket" => net.udp,
-            _ => return None,
-        }))
-    }
-
     pub(super) fn register_net(&mut self) {
         use NetOp::*;
         // Keep the native ABI private. The address fields are canonical, so

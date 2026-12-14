@@ -78,30 +78,34 @@ impl Body<'_, '_> {
         &mut self,
         target: Type,
         radix: bool,
-        args: &[&ast::Expr],
+        args: &[ast::Argument],
         span: Span,
     ) -> Result<(Type, C)> {
-        if args.len() != if radix { 2 } else { 1 } {
+        let labels: &[&str] = if radix { &["s", "radix"] } else { &["s"] };
+        let indices = super::call::intrinsic_indices(args, labels)?;
+        if args.len() != labels.len() {
             return Err(invalid(
                 span,
                 "incorrect number of numeric parsing arguments",
             ));
         }
-        let value = self.argument(args[0], 0, ParamIntent::Read, Some(&Type::Str))?;
+        let mut arguments = Vec::new();
+        for (arg, index) in args.iter().zip(indices) {
+            let ty = if index == 0 { Type::Str } else { Type::Int };
+            arguments.push(self.argument(&arg.value, index, ParamIntent::Read, Some(&ty))?);
+        }
         let b = self.program().builtins;
-        let (error, arguments) = if matches!(target, Type::F32 | Type::F64) {
-            (b.parse_float_error(), vec![value])
+        let error = if matches!(target, Type::F32 | Type::F64) {
+            b.parse_float_error()
         } else {
-            let base = if radix {
-                self.argument(args[1], 1, ParamIntent::Read, Some(&Type::Int))?
-            } else {
-                CheckedArgument {
+            if !radix {
+                arguments.push(CheckedArgument {
                     parameter: 1,
                     acquisition: Acquisition::Read,
                     value: self.node(span, Type::Int, C::Literal(Constant::Integer(10))),
-                }
-            };
-            (b.parse_int_error, vec![value, base])
+                });
+            }
+            b.parse_int_error
         };
         // The scalar parse operation is specialized by its checked success type.
         Ok((

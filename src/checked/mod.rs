@@ -15,7 +15,7 @@ mod stop;
 mod transfer;
 pub mod types;
 
-pub use check::{DynTrait, check_package};
+pub use check::{DynTrait, PRELUDE_TYPES, StandardLibrary, check_package, standard_library};
 
 /// An unqualified name pattern binds a local rather than matching a value.
 pub(crate) fn binds_local(name: &str) -> bool {
@@ -416,8 +416,24 @@ pub struct CheckedTraitMethod {
     pub return_ty: Type,
     pub result_header_err: Option<Type>,
     pub from_sources: Vec<DependencySource>,
-    pub default_body: Option<FnId>,
+    pub default_body: Option<MethodDefault>,
     pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum MethodDefault {
+    Function(FnId),
+    /// Construct a scoped environment now; invoke its producer only on traversal.
+    EachAdapter,
+}
+
+impl CheckedTraitMethod {
+    pub fn default_function(&self) -> Option<FnId> {
+        match self.default_body {
+            Some(MethodDefault::Function(id)) => Some(id),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1027,13 +1043,14 @@ pub enum IoErrorTag {
     Sync,
 }
 
-/// Mode argument of the native __vero_file_open ABI.
+/// Mode argument of the native __vero_fs_open ABI.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(i32)]
 pub enum FileOpenMode {
     Read = 0,
     Truncate = 1,
     Append = 2,
+    CreateNew = 3,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1068,6 +1085,7 @@ pub enum HostedOp {
     NextRawDirEntry,
     DropDirEntries,
     FileSize,
+    Metadata,
     EnvGetVar,
     CurrentDir,
     TempDir,
@@ -1337,6 +1355,8 @@ pub enum BuiltinOp {
         intent: ParamIntent,
         visit: Option<FnId>,
     },
+    /// Direct invocation of a specialized Each environment with its visitor.
+    TraverseAdapter(FnId),
     SequenceContains(Option<FnId>),
     SequenceReorder(ReorderOp),
     Ascii(AsciiOp),

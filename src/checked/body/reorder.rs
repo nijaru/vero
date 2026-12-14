@@ -5,7 +5,7 @@ impl Body<'_, '_> {
         &mut self,
         base: &CheckedExpr,
         name: &str,
-        args: &[&ast::Expr],
+        args: &[ast::Argument],
         span: Span,
     ) -> Result<Option<(Type, C)>> {
         if !matches!(
@@ -32,11 +32,25 @@ impl Body<'_, '_> {
             acquisition: Acquisition::MutSpan,
             value: base.clone(),
         }];
+        let indices = super::call::intrinsic_indices(
+            args,
+            match op {
+                ReorderOp::Swap => &["i", "j"],
+                ReorderOp::SortBy(..) => &["cmp"],
+                _ => &[],
+            },
+        )?;
         match (op, args) {
             (ReorderOp::Reverse, []) => (),
-            (ReorderOp::Swap, [i, j]) => {
-                values.push(self.argument(i, 1, ParamIntent::Read, Some(&Type::Int))?);
-                values.push(self.argument(j, 2, ParamIntent::Read, Some(&Type::Int))?);
+            (ReorderOp::Swap, [_, _]) => {
+                for (arg, index) in args.iter().zip(indices) {
+                    values.push(self.argument(
+                        &arg.value,
+                        index + 1,
+                        ParamIntent::Read,
+                        Some(&Type::Int),
+                    )?);
+                }
             }
             (ReorderOp::Sort(..), []) => {
                 if !elem.is_order_in(self.program(), &self.env.generics) {
@@ -52,7 +66,12 @@ impl Body<'_, '_> {
                     params: vec![(ParamIntent::Read, elem.clone()); 2],
                     result: Type::Enum(self.program().builtins.ordering_enum, vec![]),
                 }));
-                values.push(self.argument(comparator, 1, ParamIntent::Read, Some(&signature))?);
+                values.push(self.argument(
+                    &comparator.value,
+                    1,
+                    ParamIntent::Read,
+                    Some(&signature),
+                )?);
             }
             _ => return Err(invalid(span, "incorrect method arity")),
         }

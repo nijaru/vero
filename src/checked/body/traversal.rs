@@ -54,6 +54,94 @@ impl Body<'_, '_> {
         }
     }
 
+    pub(super) fn each_adapter(
+        &mut self,
+        result: Type,
+        args: Vec<CheckedArgument>,
+        span: Span,
+    ) -> Result<(Type, C)> {
+        let Type::Opaque(template, mut types) = result else {
+            unreachable!()
+        };
+        let [source, callback]: [_; 2] = args.try_into().expect("checked adapter arguments");
+        if source.parameter != 0 {
+            return Err(invalid(
+                span,
+                "supply the traversal source before its callback",
+            ));
+        }
+        // Borrow places, but embed temporary producers and callbacks directly.
+        // In particular a chained adapter must not point into a dead stack slot.
+        let capture = |name: &str, value: CheckedExpr, access| Capture {
+            name: name.into(),
+            intent: ParamIntent::Read,
+            formation: if value.place().is_none() {
+                Acquisition::Move
+            } else if access == Acquisition::Read
+                && matches!(value.ty, Type::Span(_) | Type::Str | Type::Range(_))
+                && self.is_copy(&value.ty)
+            {
+                // Keep the descriptor, not an address into a callee's frame.
+                // Its inherited backing still participates in loan checking.
+                Acquisition::Copy
+            } else {
+                access
+            },
+            value,
+            accesses: vec![],
+            exit_sources: vec![],
+            writebacks: vec![],
+        };
+        let captures = vec![
+            capture("source", source.value, source.acquisition),
+            capture("callback", callback.value, callback.acquisition),
+        ];
+        let mut opaque = self.program().opaques[template.0].clone();
+        let Some(Type::Closure(shape)) = &mut opaque.hidden else {
+            unreachable!()
+        };
+        for ((formation, _), capture) in shape.fields.iter_mut().zip(&captures) {
+            *formation = capture.formation;
+        }
+        *types.last_mut().unwrap() = captures[1].value.ty.clone();
+        opaque.span = span;
+        let id = OpaqueId(self.program().opaques.len());
+        self.checker.checked.opaques.push(opaque);
+        Ok((Type::Opaque(id, types), C::Closure(captures)))
+    }
+
+    // A `from` clause can tie a result to caller storage, but cannot extend
+    // the life of a scoped callback or a borrowed parameter descriptor. Only
+    // permit adapter representations known to be independent of those slots.
+    pub(super) fn frame_bound_adapter(&self, ty: &Type) -> bool {
+        let Type::Opaque(id, args) = ty else {
+            return false;
+        };
+        let opaque = &self.program().opaques[id.0];
+        let Some(Type::Closure(shape)) = &opaque.hidden else {
+            return false;
+        };
+        if opaque.callable.is_some() {
+            return false;
+        }
+        let source = &args[0];
+        let callback = args.last().unwrap();
+        let borrowed = |access| matches!(access, Acquisition::Read | Acquisition::Mut);
+        (borrowed(shape.fields[0].0)
+            && !matches!(
+                source,
+                Type::List(_)
+                    | Type::Array { .. }
+                    | Type::Struct(..)
+                    | Type::Enum(..)
+                    | Type::Deque(_)
+            ))
+            || borrowed(shape.fields[1].0)
+            || matches!(callback, Type::Callable(_))
+            || matches!(callback, Type::Closure(c) if c.fields.iter().any(|(a, _)| borrowed(*a)))
+            || self.frame_bound_adapter(source)
+    }
+
     pub(super) fn traversal_witnesses(
         &self,
         receiver: &Type,

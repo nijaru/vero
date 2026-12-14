@@ -322,7 +322,7 @@ impl Ceiling<'_> {
                 .iter()
                 .find(|(name, _)| *name == method.name)
                 .map(|(_, id)| *id)
-                .or(method.default_body)
+                .or(method.default_function())
                 .expect("checked trait witness")
         };
         let abstract_dispatch = recv.has_generic()

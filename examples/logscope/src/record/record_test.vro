@@ -1,0 +1,38 @@
+test "message and service borrow the original line" -> ! ParseError {
+    let line = Text.from("1700000000123 WARN edge-1 429 1.25e2 café  busy")
+    let record = LogRecord.parse(line)?
+    assert(record.timestamp_ms == 1700000000123 and record.level == "WARN")
+    assert(record.service == "edge-1" and record.status == 429)
+    assert(record.latency_ms == 125.0 and record.message == "café  busy")
+}
+
+test "reject malformed fields and multiline messages" {
+    for line in [
+        "",
+        "0 INFO api 200 1",
+        "-1 INFO api 200 1 ok",
+        "0 info api 200 1 ok",
+        "0 INFO  200 1 ok",
+        "0 INFO a\tb 200 1 ok",
+        "0 INFO api 099 1 ok",
+        "0 INFO api 600 1 ok",
+        "0 INFO api 0200 1 ok",
+        "0 INFO api 200 -1 ok",
+        "0 INFO api 200 1e999 ok",
+        "0 INFO api 200 1   ",
+        "0 INFO api 200 1 one\ntwo",
+    ] {
+        assert(LogRecord.parse(line).is_err())
+    }
+}
+
+test "numeric errors identify the field" {
+    let Err(.Timestamp(.InvalidDigit)) = LogRecord.parse("x INFO api 200 1 ok") else {
+        assert(false)
+        return
+    }
+    let Err(.Latency(.Invalid)) = LogRecord.parse("0 INFO api 200 NaN ok") else {
+        assert(false)
+        return
+    }
+}

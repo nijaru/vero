@@ -100,6 +100,22 @@ impl Checker<'_> {
             SyncDir,
             None,
         );
+        let metadata = self.host_struct(
+            Some("fs"),
+            "Metadata",
+            true,
+            &[
+                ("size", Type::Int),
+                ("is_file", Type::Bool),
+                ("is_dir", Type::Bool),
+            ],
+        );
+        self.host_function(
+            "fs",
+            io_function("metadata", params(path_arg), metadata, fallible.clone()),
+            Metadata,
+            None,
+        );
         self.host_function(
             "fs",
             io_function("file_size", params(path_arg), Type::Int, fallible.clone()),
@@ -136,7 +152,7 @@ impl Checker<'_> {
             false,
             &[("handle", Type::RawPtr(true, Box::new(Type::CVoid)))],
         );
-        self.hosted.entry("process").or_default().insert(
+        self.standard.entry("process").or_default().insert(
             "ProcessError".into(),
             Declaration::Enum(self.checked.builtins.io_error_enum),
         );
@@ -281,7 +297,7 @@ impl Checker<'_> {
                 .into(),
             span: builtin_span(),
         });
-        self.hosted
+        self.standard
             .entry("process")
             .or_default()
             .insert("OutputChannel".into(), Declaration::Enum(channel));
@@ -492,7 +508,7 @@ impl Checker<'_> {
     ) -> FnId {
         let name = function.name.clone();
         let id = self.primitive(BuiltinOp::Hosted(op), None, function, from);
-        self.hosted
+        self.standard
             .entry(module)
             .or_default()
             .insert(name, Declaration::Function(id));
@@ -550,7 +566,7 @@ impl Checker<'_> {
             span,
         });
         if let Some(module) = module {
-            self.hosted
+            self.standard
                 .entry(module)
                 .or_default()
                 .insert(name.into(), Declaration::Struct(id));

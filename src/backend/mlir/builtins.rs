@@ -17,6 +17,15 @@ enum TraversalStorage {
 }
 
 impl<'p> Function<'_, 'p> {
+    /// Preserve source evaluation order before selecting ABI operand slots.
+    pub(super) fn intrinsic_operands(&mut self, args: &'p [CheckedArgument]) -> Option<Vec<Value>> {
+        let mut values = vec![None; args.len()];
+        for arg in args {
+            values[arg.parameter] = Some(self.expr(&arg.value)?);
+        }
+        values.into_iter().collect()
+    }
+
     pub(super) fn sequence(&mut self, expr: &'p CheckedExpr) -> Option<Value> {
         match &expr.ty {
             Type::Array { len, .. } => self.array_view(expr, len.array_length()),
@@ -108,6 +117,27 @@ impl<'p> Function<'_, 'p> {
             | Sync(_)
             | Time(_) => {
                 unreachable!()
+            }
+            TraverseAdapter(id) => {
+                let callee = &self.module.program.functions[id.0];
+                let mut captures = Vec::new();
+                let mut visitor = None;
+                for arg in args {
+                    if arg.parameter == 0 {
+                        let env = self.address(&arg.value)?;
+                        captures = self.closure_operands(&env, &arg.value.ty, *id);
+                    } else {
+                        visitor = Some(if indirect(&callee.params[2]) {
+                            self.address(&arg.value)?
+                        } else {
+                            self.expr(&arg.value)?
+                        });
+                    }
+                }
+                captures.push(visitor.expect("Each visitor"));
+                let ret = callee.call_type();
+                let value = self.call(&format!("vero_fn_{}", id.0), &captures, &self.ty(&ret));
+                return self.adapt_call_result(value, ret, ty);
             }
             ScopeCancel => return self.scope_query(receiver, false),
             ScopeIsCancelled => return self.scope_query(receiver, true),

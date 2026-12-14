@@ -133,11 +133,122 @@ impl Checker<'_> {
                         return_ty: result,
                         result_header_err: Some(Type::Param(2)),
                         from_sources,
-                        default_body: Some(id),
+                        default_body: Some(MethodDefault::Function(id)),
                         span,
                     });
             }
         }
+        self.register_adapter(false);
+        self.register_adapter(true);
+    }
+
+    // The first two parameters become the environment; the last is supplied
+    // by each traversal. Check the forwarding closure once, under S's bound.
+    fn register_adapter(&mut self, map: bool) {
+        use ParamIntent::Read;
+        let b = self.checked.builtins;
+        let item = Type::Param(1);
+        let error = Type::Param(2);
+        let out = if map { Type::Param(3) } else { item.clone() };
+        let mut transform = callback(
+            vec![(Read, item.clone())],
+            if map { out.clone() } else { Type::Bool },
+        );
+        if map && let Type::Callable(sig) = &mut transform {
+            // A projection may reborrow its input until the downstream visit ends.
+            sig.effects.from.push(DependencySource::broad(0));
+        }
+        let visit = callback(
+            vec![(Read, out.clone())],
+            Type::Enum(b.control_enum, vec![]),
+        );
+        let mut producer = io::io_function(
+            if map { "$map_each" } else { "$filter_each" },
+            io::params(&[
+                ("source", Read, Type::Param(0)),
+                (if map { "f" } else { "pred" }, Read, transform),
+                ("visit", Read, visit),
+            ]),
+            Type::Void,
+            Some(error.clone()),
+        );
+        producer.is_pub = false;
+        producer.is_builtin = false;
+        producer.generics.params = vec![
+            generic(
+                "S",
+                vec![TraitRef {
+                    trait_id: b.each_trait,
+                    args: vec![item, error.clone()],
+                }],
+            ),
+            generic("Item", vec![]),
+            generic("E", vec![]),
+        ];
+        if map {
+            producer.generics.params.push(generic("Out", vec![]));
+        }
+        self.check_io_body(
+            &mut producer,
+            if map {
+                include_str!("../../stdlib/each_map.vro")
+            } else {
+                include_str!("../../stdlib/each_filter.vro")
+            },
+        );
+        let mut params = producer.params[..2].to_vec();
+        params[0].name = "self".into();
+        let generics = GenericParams {
+            params: producer.generics.params[3..].to_vec(),
+            predicates: vec![],
+        };
+        let signature = CallableSignature {
+            effects: CallableEffects::default(),
+            abi: CallableAbi::Native,
+            owned: false,
+            mode: CallableMode::Serial,
+            params: vec![(Read, producer.params[2].ty.clone())],
+            result: producer.call_type(),
+        };
+        // The callback shape is a private final argument of the opaque result.
+        // Keep the source only in field zero, not twice per nested adapter.
+        let count = producer.generics.params.len();
+        let shape = ClosureShape {
+            function: self.push_io_function(producer),
+            signature,
+            type_args: (1..count).map(Type::Param).collect(),
+            fields: vec![
+                (Acquisition::Read, Type::Param(0)),
+                (Acquisition::Read, Type::Param(count)),
+            ],
+        };
+        let span = builtin_span();
+        let id = OpaqueId(self.checked.opaques.len());
+        self.checked.opaques.push(CheckedOpaque {
+            bounds: vec![TraitRef {
+                trait_id: b.each_trait,
+                args: vec![out, error],
+            }],
+            callable: None,
+            dependent: true,
+            hidden: Some(Type::Closure(Box::new(shape))),
+            span,
+        });
+        let mut args: Vec<_> = (0..count).map(Type::Param).collect();
+        args.push(params[1].ty.clone());
+        self.checked.traits[b.each_trait.0]
+            .methods
+            .push(CheckedTraitMethod {
+                name: if map { "map" } else { "filter" }.into(),
+                portable: false,
+                generics,
+                params,
+                return_ty: Type::Opaque(id, args),
+                result_header_err: None,
+                from_sources: vec![DependencySource::broad(0), DependencySource::broad(1)],
+                default_body: Some(MethodDefault::EachAdapter),
+                span,
+            });
     }
 
     pub(super) fn check_search_defaults(&mut self) -> Result<()> {
@@ -151,6 +262,9 @@ impl Checker<'_> {
             };
             let methods = self.checked.traits[trait_id.0].methods[1..].to_vec();
             for method in methods {
+                let Some(id) = method.default_function() else {
+                    continue;
+                };
                 let source = match method.name.as_str() {
                     "find" => format!(
                         "fn body() {{
@@ -210,7 +324,6 @@ impl Checker<'_> {
                 let DeclKind::Function(f) = &parsed.declarations[0].kind else {
                     unreachable!()
                 };
-                let id = method.default_body.unwrap();
                 let generics = self.checked.functions[id.0].generics.clone();
                 let (locals, body) = body::check(
                     self,

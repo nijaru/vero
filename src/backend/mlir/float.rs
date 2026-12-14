@@ -178,9 +178,10 @@ impl<'p> Function<'_, 'p> {
                 self.cast("bitcast", &value, &self.ty(ty))
             }
             MulAdd => {
-                let a = self.expr(receiver)?;
-                let b = self.expr(&args[1].value)?;
-                let c = self.expr(&args[2].value)?;
+                let values = self.intrinsic_operands(args)?;
+                let [a, b, c] = values.as_slice() else {
+                    unreachable!()
+                };
                 self.value(
                     &a.ir,
                     format_args!(

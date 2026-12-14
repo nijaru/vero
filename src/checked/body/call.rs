@@ -1,6 +1,75 @@
 use super::closure::is_scoped_callable;
 use super::*;
 
+// Intrinsics have no CheckedFunction header. Resolve their fixed labels before
+// checking operands, using the same positional slots as map_arguments.
+pub(super) fn intrinsic_indices(args: &[ast::Argument], labels: &[&str]) -> Result<Vec<usize>> {
+    let mut indices = Vec::with_capacity(args.len());
+    for (position, arg) in args.iter().enumerate() {
+        let index = match &arg.name {
+            None => position,
+            Some(name) => labels
+                .iter()
+                .position(|label| label == name)
+                .ok_or_else(|| {
+                    invalid(arg.value.span, format!("unknown parameter label {name}"))
+                })?,
+        };
+        if index < labels.len()
+            && let Some(first) = indices.iter().position(|&i| i == index)
+        {
+            return Err(with_related(
+                invalid(arg.value.span, "parameter supplied twice"),
+                args[first].value.span,
+                "argument first supplied here".into(),
+            ));
+        }
+        indices.push(index);
+    }
+    Ok(indices)
+}
+
+pub(super) fn intrinsic_args<'a>(
+    args: &'a [ast::Argument],
+    labels: &[&str],
+) -> Result<Vec<&'a ast::Expr>> {
+    debug_assert!(labels.len() <= 1);
+    if args.iter().any(|arg| arg.name.is_some()) {
+        intrinsic_indices(args, labels)?;
+    }
+    Ok(args.iter().map(|arg| &arg.value).collect())
+}
+
+// Some operations infer operand types from a particular parameter (such as
+// the fallback in masked_load). Check by slot, then restore written order
+// before ownership analysis, retaining each argument's parameter number.
+fn intrinsic_call(
+    args: &[ast::Argument],
+    labels: &[&str],
+    offset: usize,
+    check: impl FnOnce(&[&ast::Expr]) -> Result<(Type, C)>,
+) -> Result<(Type, C)> {
+    let indices = intrinsic_indices(args, labels)?;
+    let mut ordered: Vec<_> = args.iter().map(|a| &a.value).collect();
+    if args.len() != labels.len() || indices.iter().copied().eq(0..args.len()) {
+        return check(&ordered);
+    }
+    for (arg, &index) in args.iter().zip(&indices) {
+        ordered[index] = &arg.value;
+    }
+    let (ty, mut kind) = check(&ordered)?;
+    let C::Call(_, checked) = &mut kind else {
+        unreachable!()
+    };
+    checked[offset..].sort_by_key(|arg| {
+        indices
+            .iter()
+            .position(|&i| i + offset == arg.parameter)
+            .unwrap()
+    });
+    Ok((ty, kind))
+}
+
 enum ArgumentType {
     Known(Type),
     // An unsuffixed number or a row made entirely of such numbers.
@@ -69,7 +138,7 @@ impl Body<'_, '_> {
         };
         let (ty, kind) = match declaration {
             Some(Declaration::Math(op)) => {
-                self.math_call(op, None, &positional()?, written.is_some(), expected, span)?
+                self.math_call(op, None, args, written.is_some(), expected, span)?
             }
             Some(decl) => {
                 let explicit_fn_args = written
@@ -134,14 +203,24 @@ impl Body<'_, '_> {
                                             "type arguments belong on the SIMD or Index type",
                                         ));
                                     }
-                                    self.simd_associated(
-                                        decl,
-                                        head_type_args,
-                                        name,
-                                        &positional()?,
-                                        expected,
-                                        span,
-                                    )?
+                                    let labels: &[&str] = match (decl, name.as_str()) {
+                                        (Declaration::Index, _) => &["i"],
+                                        (Declaration::Mask, "from") => &["lanes"],
+                                        (_, "splat") => &["value"],
+                                        (_, "select") => &["mask", "if_true", "if_false"],
+                                        (_, "masked_load") => &["src", "base", "mask", "fallback"],
+                                        _ => &[],
+                                    };
+                                    intrinsic_call(args, labels, 0, |ordered| {
+                                        self.simd_associated(
+                                            decl,
+                                            head_type_args,
+                                            name,
+                                            ordered,
+                                            expected,
+                                            span,
+                                        )
+                                    })?
                                 }
                                 Declaration::Trait(trait_id) => {
                                     // Qualified trait method call: `Trait.method(x, ...)`
@@ -275,7 +354,7 @@ impl Body<'_, '_> {
                                     "numeric parsers take no type arguments",
                                 ));
                             }
-                            self.parse_number(target, name == "parse_radix", &positional()?, span)?
+                            self.parse_number(target, name == "parse_radix", args, span)?
                         } else if matches!(
                             name.as_str(),
                             "from"
@@ -288,7 +367,14 @@ impl Body<'_, '_> {
                             && (target.integer_bounds().is_some()
                                 || matches!(target, Type::F32 | Type::F64))
                         {
-                            let args = positional()?;
+                            let args = intrinsic_args(
+                                args,
+                                if name == "from_bits" {
+                                    &["bits"]
+                                } else {
+                                    &["value"]
+                                },
+                            )?;
                             let float = matches!(target, Type::F32 | Type::F64);
                             match name.as_str() {
                                 "round_from" => {
@@ -452,31 +538,50 @@ impl Body<'_, '_> {
                                     recv_ty,
                                     op,
                                     written.is_some(),
-                                    &positional()?,
+                                    &intrinsic_args(
+                                        args,
+                                        match op {
+                                            IntegerOp::WrappingShl | IntegerOp::WrappingShr => {
+                                                &["count"]
+                                            }
+                                            IntegerOp::CountOnes => &[],
+                                            _ => &["other"],
+                                        },
+                                    )?,
                                     span,
                                 )?
                             } else if super::simd::has_simd_method(&recv_ty, name) {
-                                self.simd_method(
-                                    &base,
-                                    &recv_ty,
-                                    name,
-                                    explicit_presence,
-                                    &positional()?,
-                                    span,
-                                )?
+                                let labels: &[&str] = match name.as_str() {
+                                    "extract" if matches!(recv_ty, Type::Mask(_)) => &["index"],
+                                    "extract" => &["lane"],
+                                    "replace" => &["lane", "value"],
+                                    "masked_store" => &["dst", "base", "mask"],
+                                    "eq" | "ne" | "lt" | "le" | "gt" | "ge" => &["other"],
+                                    _ => &[],
+                                };
+                                intrinsic_call(args, labels, 1, |ordered| {
+                                    self.simd_method(
+                                        &base,
+                                        &recv_ty,
+                                        name,
+                                        explicit_presence,
+                                        ordered,
+                                        span,
+                                    )
+                                })?
                             } else if let Some(op) =
                                 MathOp::named(name).filter(|op| op.supports(&recv_ty))
                             {
                                 self.math_call(
                                     op,
                                     Some(base),
-                                    &positional()?,
+                                    args,
                                     written.is_some(),
                                     expected,
                                     span,
                                 )?
                             } else if let Some(res) =
-                                self.try_builtin_method(&base, name, &positional()?, span)?
+                                self.try_builtin_method(&base, name, args, span)?
                             {
                                 res
                             } else {
@@ -495,7 +600,14 @@ impl Body<'_, '_> {
                             || matches!(&binding, Some(Binding::Standard(path)) if path.first().is_some_and(|m| m != "math")))
                             && matches!(name.as_str(), "assert" | "drop" | "min" | "max") =>
                     {
-                        self.builtin(name, &positional()?, expected, span)?
+                        let labels: &[&str] = match name.as_str() {
+                            "assert" => &["cond"],
+                            "drop" => &["value"],
+                            _ => &["x", "y"],
+                        };
+                        intrinsic_call(args, labels, 0, |ordered| {
+                            self.builtin(name, ordered, expected, span)
+                        })?
                     }
                     E::Case(_) => {
                         let mut expr =

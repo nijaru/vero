@@ -3,15 +3,6 @@
 use super::*;
 
 impl Checker<'_> {
-    pub(super) fn table_declaration(name: &str) -> Option<Declaration> {
-        Some(Declaration::Table(match name {
-            "Table" => TableKind::Owned,
-            "TableSpan" => TableKind::Shared,
-            "MutTableSpan" => TableKind::Exclusive,
-            _ => return None,
-        }))
-    }
-
     pub(super) fn table_type(
         &mut self,
         kind: TableKind,

@@ -1,0 +1,43 @@
+import ..record.{LogRecord, ParseError}
+
+@derive(Debug)
+enum TestError {
+    @from Record(ParseError),
+    @from Index(IndexError),
+}
+
+test "merge weights means by request and keeps the first peak" -> ! TestError {
+    var first = LogIndex.new()
+    first.add(LogRecord.parse("10 INFO web 200 3 hit")?)?
+    first.add(LogRecord.parse("11 ERROR api 404 6 missing")?)?
+    first.add(LogRecord.parse("12 WARN api 503 12 busy")?)?
+    var second = LogIndex.new()
+    second.add(LogRecord.parse("1 INFO api 200 12 ok")?)?
+    let report = first.summarize().merge(second.summarize())?.report()
+    assert(report.service_width() == 3)
+    assert(report.fold(0, |n, row| n + row.requests) == 4)
+    for row in report {
+        assert(row.service.str() == "api" and row.requests == 3 and row.errors == 1)
+        assert(row.mean_ms == 10.0 and row.max_ms == 12.0 and row.peak_at == 12)
+        break
+    }
+}
+
+test "failed add leaves the previous sample intact" -> ! TestError {
+    var index = LogIndex.new()
+    let record = LogRecord.parse("0 ERROR api 500 1e308 overload")?
+    index.add(record)?
+    let Err(.LatencyOverflow) = index.add(record) else {
+        assert(false)
+        return
+    }
+    let report = index.summarize().report()
+    assert(report.fold(0, |n, row| n + row.errors) == 1)
+}
+
+test "count overflow is recoverable" {
+    var a = Totals { requests: int.max, errors: 1, total_ms: 1.0, max_ms: 1.0, peak_at: 10 }
+    let b = Totals { requests: 1, errors: 0, total_ms: 2.0, max_ms: 2.0, peak_at: 11 }
+    assert(a.merge(b).is_err())
+    assert(a.requests == int.max and a.max_ms == 1.0)
+}

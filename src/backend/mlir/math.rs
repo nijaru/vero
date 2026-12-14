@@ -12,10 +12,7 @@ impl<'p> Function<'_, 'p> {
     ) -> Option<Value> {
         use MathOp::*;
         let ty = &args[0].value.ty;
-        let operands = args
-            .iter()
-            .map(|arg| self.expr(&arg.value))
-            .collect::<Option<Vec<_>>>()?;
+        let operands = self.intrinsic_operands(args)?;
         let a = &operands[0];
         if matches!(op, Clamp) {
             let lo = &operands[1];

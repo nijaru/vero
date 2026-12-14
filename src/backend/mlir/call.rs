@@ -1,6 +1,16 @@
 use super::*;
 
 impl<'p> Function<'_, 'p> {
+    // Passing a read by value changes the ABI, not ownership. Keep an
+    // rvalue alive through the full expression, just as address() does.
+    pub(super) fn read_operand(&mut self, expr: &'p CheckedExpr) -> Option<Value> {
+        let value = self.expr(expr)?;
+        if drop::owns_value(expr) {
+            self.prepare_owner(&value, &expr.ty);
+        }
+        Some(value)
+    }
+
     pub(super) fn prepare_arguments(
         &mut self,
         params: &[CheckedParam],
@@ -22,6 +32,7 @@ impl<'p> Function<'_, 'p> {
                 (_, Acquisition::Read | Acquisition::Mut) if indirect(&params[arg.parameter]) => {
                     self.address(&arg.value)?
                 }
+                (_, Acquisition::Read) => self.read_operand(&arg.value)?,
                 _ => self.expr(&arg.value)?,
             };
             if arg.acquisition == Acquisition::Move {
@@ -56,6 +67,15 @@ impl<'p> Function<'_, 'p> {
         let ret = callee.call_type();
         let value = self.call(&format!("vero_fn_{}", id.0), &args, &self.ty(&ret));
         let value = self.call_result(value, &ret)?;
+        self.adapt_call_result(value, ret, expected)
+    }
+
+    pub(super) fn adapt_call_result(
+        &mut self,
+        value: Value,
+        ret: Type,
+        expected: &Type,
+    ) -> Option<Value> {
         // A generic caller can still have a Result ABI when its concrete
         // traversal witness is known to be infallible.
         if matches!(expected, Type::Result { ok, err } if **ok == ret && **err == Type::Never) {

@@ -48,6 +48,7 @@ mod validation;
 pub use body::erasure::DynTrait;
 pub(super) use header::param_intent;
 pub(super) use literal::{binary_op, comparison, is_number, literal, scalar};
+pub use lookup::PRELUDE_TYPES;
 pub(super) use lookup::path;
 
 #[derive(Clone, Default)]
@@ -88,7 +89,21 @@ struct PendingTraitDefault<'a> {
 
 type FnSignature = (Vec<CheckedParam>, Type, Option<Type>, Vec<DependencySource>);
 
-pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgram> {
+pub type StandardLibrary = BTreeMap<&'static str, BTreeMap<String, Declaration>>;
+
+/// Intrinsic names for tools, including when a user's program doesn't check.
+/// Declaration IDs belong to this isolated registry, not to the user's package.
+pub fn standard_library() -> &'static StandardLibrary {
+    static LIBRARY: std::sync::LazyLock<StandardLibrary> = std::sync::LazyLock::new(|| {
+        standard_checker(&Program::default(), &std::cell::Cell::new(None)).standard
+    });
+    &LIBRARY
+}
+
+fn standard_checker<'a>(
+    hir: &'a Program,
+    import_site: &'a std::cell::Cell<Option<Span>>,
+) -> Checker<'a> {
     let mut checker = Checker {
         hir,
         checked: CheckedProgram::default(),
@@ -113,8 +128,8 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
         compute_callbacks: Vec::new(),
         pending_c_signatures: Some(Vec::new()),
         references: Default::default(),
-        import_site: &std::cell::Cell::new(None),
-        hosted: BTreeMap::new(),
+        import_site,
+        standard: BTreeMap::new(),
     };
     checker.register_builtins();
     checker.register_io();
@@ -123,6 +138,13 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     checker.register_net();
     checker.register_hosted();
     checker.register_set_and_map_traversals();
+    checker.register_namespaces();
+    checker
+}
+
+pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgram> {
+    let import_site = std::cell::Cell::new(None);
+    let mut checker = standard_checker(hir, &import_site);
     for (span, _, binding) in &hir.import_references {
         if let Binding::Standard(path) = binding
             && !checker.standard_binding_exists(path)
@@ -543,7 +565,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                             return_ty: ret,
                             result_header_err: err,
                             from_sources: from,
-                            default_body,
+                            default_body: default_body.map(MethodDefault::Function),
                             span: member.span,
                         });
                 }
@@ -896,6 +918,12 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                             ),
                         ));
                     };
+                    if matches!(
+                        checker.checked.traits[trait_id.0].methods[method_idx].default_body,
+                        Some(MethodDefault::EachAdapter)
+                    ) {
+                        return Err(invalid(member.span, "Each adapters cannot be overridden"));
+                    }
                     if !seen_methods.insert(f.name.as_str()) {
                         return Err(invalid(
                             member.span,
@@ -1439,7 +1467,7 @@ pub(super) struct Checker<'a> {
     pending_dyn: Vec<(DynTrait, GenericParams, Span)>,
     pending_tables: Vec<(Type, GenericParams, Span)>,
     compute_callbacks: Vec<compute::Callback>,
-    hosted: BTreeMap<&'static str, BTreeMap<String, Declaration>>,
+    standard: StandardLibrary,
     references: std::cell::RefCell<Vec<inspect::SourceReference>>,
     // Receiver lookup takes a file ID; the body scope stack supplies the
     // innermost active import, even while branch inference suspends a scope.

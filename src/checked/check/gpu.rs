@@ -448,45 +448,26 @@ impl Checker<'_> {
         );
     }
 
-    pub(super) fn resolve_gpu(&self, name: &str) -> Option<Declaration> {
-        if name == "Error" {
-            return self
-                .checked
-                .functions
-                .iter()
-                .find(|f| intrinsic(f) == Some(GpuOp::Open))
-                .and_then(|f| match f.result_header_err {
-                    Some(Type::Enum(id, _)) => Some(Declaration::Enum(id)),
-                    _ => None,
-                });
+    pub(super) fn register_gpu_namespace(&mut self) {
+        let gpu = self.standard.entry("gpu").or_default();
+        for (&id, (kind, _)) in &self.checked.gpu.types {
+            if !matches!(kind, GpuType::TileRow | GpuType::Partition) {
+                gpu.insert(
+                    self.checked.structs[id.0].name.clone(),
+                    Declaration::Struct(id),
+                );
+            }
         }
-        self.checked
-            .gpu
-            .types
-            .keys()
-            .find(|id| {
-                self.checked.structs[id.0].name == name
-                    && !matches!(
-                        self.checked.gpu.types[id].0,
-                        GpuType::TileRow | GpuType::Partition
-                    )
-            })
-            .copied()
-            .map(Declaration::Struct)
-            .or_else(|| {
-                self.checked
-                    .functions
-                    .iter()
-                    .enumerate()
-                    .find(|(_, f)| {
-                        f.name == name
-                            && matches!(
-                                intrinsic(f),
-                                Some(GpuOp::Open | GpuOp::Linear | GpuOp::Tiled)
-                            )
-                    })
-                    .map(|(i, _)| Declaration::Function(FnId(i)))
-            })
+        for (i, f) in self.checked.functions.iter().enumerate() {
+            if let Some(op @ (GpuOp::Open | GpuOp::Linear | GpuOp::Tiled)) = intrinsic(f) {
+                gpu.insert(f.name.clone(), Declaration::Function(FnId(i)));
+                if op == GpuOp::Open
+                    && let Some(Type::Enum(id, _)) = f.result_header_err
+                {
+                    gpu.insert("Error".into(), Declaration::Enum(id));
+                }
+            }
+        }
     }
 
     pub(super) fn gpu_header(&mut self, id: FnId, profile: &str) -> Result<()> {

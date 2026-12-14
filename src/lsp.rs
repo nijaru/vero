@@ -167,6 +167,7 @@ struct Document {
 struct Analysis {
     sources: SourceMap,
     checked: Result<CheckedProgram>,
+    syntax_errors: Vec<Diagnostic>,
     inputs: Inputs,
     scope: completion::Scope,
     record_names: BTreeSet<(FileId, u32)>,
@@ -180,6 +181,7 @@ impl Analysis {
         let mut inputs = Inputs::default();
         let mut scope = completion::Scope::default();
         let mut record_names = BTreeSet::new();
+        let mut syntax_errors = Vec::new();
         let checked = graph.and_then(|graph| {
             // Package loading validates every manifest in the dependency
             // graph, even though HIR only loads the modules reached by imports.
@@ -202,6 +204,7 @@ impl Analysis {
                         inputs.modules.insert(path.to_owned());
                     }
                 },
+                Some(&mut syntax_errors),
             )
             .inspect_err(|_| {
                 // A missing prefix can become a participating module when
@@ -227,6 +230,7 @@ impl Analysis {
         Self {
             sources,
             checked,
+            syntax_errors,
             inputs,
             scope,
             record_names,
@@ -496,7 +500,13 @@ impl Server {
             let doc = &self.documents[path];
             reports.entry(doc.uri.clone()).or_default();
             let analysis = self.analysis(path);
-            if let Err(error) = &analysis.checked {
+            // A missing declaration can cause spurious resolution errors.
+            let semantic = analysis
+                .checked
+                .as_ref()
+                .err()
+                .filter(|_| analysis.syntax_errors.is_empty());
+            for error in analysis.syntax_errors.iter().chain(semantic) {
                 let (uri, diagnostic) = self.diagnostic(error, &analysis.sources, &doc.uri);
                 let entries = reports.entry(uri).or_default();
                 if !entries.contains(&diagnostic) {
@@ -632,6 +642,9 @@ impl Server {
         if method == "textDocument/completion" {
             return Ok(self.complete(&path, analysis, cursor.unwrap()));
         }
+        if cursor.is_none() && !analysis.syntax_errors.is_empty() {
+            return Ok(self.outline(&path));
+        }
         let (Ok(program), Some(file)) = (&analysis.checked, analysis.sources.find(&path)) else {
             if cursor.is_none() {
                 return Ok(self.outline(&path));
@@ -657,6 +670,9 @@ impl Server {
         let expression = inspect::expression_at(program, file, offset);
         let (target, span) = target_at(program, file, offset, &tokens, expression);
         if matches!(method, "textDocument/prepareRename" | "textDocument/rename") {
+            if !analysis.syntax_errors.is_empty() {
+                return Ok(Value::Null);
+            }
             let replacement = if method == "textDocument/rename" {
                 let new = params["newName"].as_str().ok_or(bad_params)?;
                 if !lexer::is_identifier(new) || new == "_" || !crate::checked::binds_local(new) {

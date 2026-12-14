@@ -1,0 +1,62 @@
+@derive(Debug)
+pub enum ParseError {
+    MissingField,
+    @from Timestamp(ParseIntError),
+    NegativeTimestamp,
+    InvalidLevel,
+    InvalidService,
+    InvalidStatus,
+    @from Latency(ParseFloatError),
+    NegativeLatency,
+    InvalidMessage,
+}
+
+pub view struct LogRecord {
+    pub timestamp_ms: int,
+    pub level: Str,
+    pub service: Str,
+    pub status: int,
+    pub latency_ms: f64,
+    pub message: Str,
+}
+
+pub fn valid_service(name: Str) -> bool {
+    for byte in name.bytes() {
+        if not byte.is_ascii_alphanumeric() and byte != b'-' and byte != b'_' and byte != b'.' {
+            return false
+        }
+    }
+    not name.is_empty()
+}
+
+impl LogRecord {
+    pub fn parse(line: Str) -> LogRecord ! ParseError from line {
+        let (time, after_time) = line.split_once(" ") ?? fail .MissingField
+        let (level, after_level) = after_time.split_once(" ") ?? fail .MissingField
+        let (service, after_service) = after_level.split_once(" ") ?? fail .MissingField
+        let (code, after_code) = after_service.split_once(" ") ?? fail .MissingField
+        let (latency, message) = after_code.split_once(" ") ?? fail .MissingField
+        let timestamp_ms = int.parse(time)?
+        if timestamp_ms < 0 {
+            fail .NegativeTimestamp
+        }
+        if level != "DEBUG" and level != "INFO" and level != "WARN" and level != "ERROR" {
+            fail .InvalidLevel
+        }
+        if not valid_service(service) {
+            fail .InvalidService
+        }
+        let status = int.parse(code) catch _ => fail .InvalidStatus
+        if code.len() != 3 or status < 100 or status > 599 {
+            fail .InvalidStatus
+        }
+        let latency_ms = f64.parse(latency)?
+        if latency.starts_with("-") {
+            fail .NegativeLatency
+        }
+        if message.trim().is_empty() or message.contains("\r") or message.contains("\n") {
+            fail .InvalidMessage
+        }
+        LogRecord { timestamp_ms, level, service, status, latency_ms, message }
+    }
+}

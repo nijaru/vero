@@ -199,23 +199,23 @@ impl Checker<'_> {
         id
     }
 
-    pub(super) fn resolve_compute(&self, name: &str) -> Option<Declaration> {
-        let b = self.checked.builtins.compute;
-        Some(match name {
-            "Index" => Declaration::Index,
-            "DeviceSpan" | "DeviceMutSpan" | "Tile" => return self.resolve_gpu(name),
-            "Tensor" => Declaration::Struct(b.tensor),
-            "Target" => Declaration::Enum(b.target),
-            "GpuTarget" => Declaration::Struct(b.gpu_target),
-            "TensorTarget" => Declaration::Struct(b.tensor_target),
-            "ReducePolicy" => Declaration::Enum(b.policy),
-            "Error" => Declaration::Enum(b.error),
-            "accelerators" => Declaration::Function(b.accelerators),
-            "map_reduce" => Declaration::Function(b.map_reduce),
-            "map_to_host" => Declaration::Function(b.map_to_host),
-            "histogram_u8" => Declaration::Function(b.histogram),
-            _ => return None,
-        })
+    pub(super) fn compute_declarations(
+        b: ComputeBuiltins,
+    ) -> impl IntoIterator<Item = (&'static str, Declaration)> {
+        use Declaration::*;
+        [
+            ("Index", Index),
+            ("Tensor", Struct(b.tensor)),
+            ("Target", Enum(b.target)),
+            ("GpuTarget", Struct(b.gpu_target)),
+            ("TensorTarget", Struct(b.tensor_target)),
+            ("ReducePolicy", Enum(b.policy)),
+            ("Error", Enum(b.error)),
+            ("accelerators", Function(b.accelerators)),
+            ("map_reduce", Function(b.map_reduce)),
+            ("map_to_host", Function(b.map_to_host)),
+            ("histogram_u8", Function(b.histogram)),
+        ]
     }
 
     pub(super) fn check_compute_call(

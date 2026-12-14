@@ -220,7 +220,7 @@ fn scan_follows_links_and_refuses_unavailable_or_nonregular_metadata() {
     let _listener = UnixListener::bind(&socket).unwrap();
     symlink(socket, app.root().join("dir/s")).unwrap();
     rejected(app.run(&["scan", "dir"]), "Metadata(\"s\", Read)\n");
-    rejected(app.run(&["scan", "missing"]), "Directory(Open)\n");
+    rejected(app.run(&["scan", "missing"]), "Directory(NotFound)\n");
     rejected(app.run(&["scan", "external"]), "Directory(Open)\n");
     rejected(app.run(&["scan", ""]), "Directory(InvalidPath)\n");
     rejected(

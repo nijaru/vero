@@ -1,0 +1,71 @@
+import ..index.{IndexError, LogIndex}
+import ..record.{LogRecord, ParseError}
+import std.buffer.Writer
+import std.io.{IoError, Write}
+import std.json
+
+@derive(Debug)
+enum OutputError {
+    @from Record(ParseError),
+    @from Index(IndexError),
+    @from Table(AllocationError),
+    @from Write(json.WriteError[AllocationError]),
+    @from Read(json.JsonError),
+    Shape,
+}
+
+test "table adapts to long service names and rounds ties to even" -> ! OutputError {
+    var index = LogIndex.new()
+    index.add(LogRecord.parse("1 INFO analytics 200 1.125 done")?)?
+    var text = TextBuilder.new()
+    write_table(mut text, index.summarize().report())?
+    assert(text.str().starts_with("SERVICE    REQUESTS"))
+    assert(text.str().ends_with("analytics         1    0        1.12        1.12              1\n"))
+}
+
+struct ClosedPipe {}
+
+impl Write for ClosedPipe {
+    type Error = IoError
+    fn write_all(mut self, bytes: Span[u8]) -> ! IoError {
+        fail .Write
+    }
+}
+
+test "a failed drain stops the table while writing the first row" -> ! OutputError {
+    var index = LogIndex.new()
+    index.add(LogRecord.parse("1 INFO api 200 2 ok")?)?
+    # The header fits. The first data row forces a drain.
+    var out = Writer.with_capacity(ClosedPipe {}, 64)
+    let Err(.Write) = write_table(mut out, index.summarize().report()) else {
+        assert(false)
+        return
+    }
+}
+
+test "JSON preserves numeric precision and types" -> ! OutputError {
+    var index = LogIndex.new()
+    index.add(LogRecord.parse("1 WARN api 503 1.125 busy")?)?
+    let text = write_json(TextBuilder.new(), index.summarize().report())?
+    let document = json.parse(text.str())?
+    var rows = document.root().items() ?? fail .Shape
+    let row = rows.next() ?? fail .Shape
+    var fields = row.members() ?? fail .Shape
+    var checked = 0
+    for (key, value) in mut fields {
+        if key.string_view() == Some("service") {
+            assert(value.string_view() == Some("api"))
+            checked += 1
+        }
+        if key.string_view() == Some("mean_ms") {
+            assert(value.kind() == .Number and value.raw() == "1.125")
+            checked += 1
+        }
+    }
+    assert(checked == 2 and rows.next().is_none())
+}
+
+test "empty report is an empty JSON array" -> ! OutputError {
+    let text = write_json(TextBuilder.new(), LogIndex.new().summarize().report())?
+    assert(text.str() == "[]")
+}

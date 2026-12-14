@@ -69,7 +69,12 @@ impl Builder<'_> {
         self.block_in(body, Some(Slot::Expr(id)), None, vec![cleanup]);
     }
 
-    pub(super) fn prepare_environment(&mut self, out: Slot, captures: &mut [Capture], task: bool) {
+    pub(super) fn prepare_environment(
+        &mut self,
+        out: Slot,
+        captures: &mut [Capture],
+        dependent: bool,
+    ) {
         let mut prepared = Vec::new();
         for capture in captures.iter_mut() {
             let by_ref = matches!(capture.formation, Acquisition::Read | Acquisition::Mut);
@@ -122,7 +127,7 @@ impl Builder<'_> {
         self.emit(Event::Environment {
             out,
             captures: prepared,
-            task,
+            dependent,
         });
     }
 

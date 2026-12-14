@@ -189,28 +189,32 @@ impl Checker<'_> {
         }
     }
 
-    pub(super) fn resolve_sync(&self, name: &str) -> Option<Declaration> {
-        let b = self.checked.builtins;
-        Some(match name {
-            "Send" => Declaration::Trait(b.send_trait),
-            "Share" => Declaration::Trait(b.share_trait),
-            "Ordering" => Declaration::Enum(b.sync_ordering_enum),
-            "Cancelled" => Declaration::Enum(b.cancelled_enum),
-            "Atomic" => Declaration::Sync(SyncKind::Atomic),
-            "Shared" => Declaration::Sync(SyncKind::Shared),
-            "Weak" => Declaration::Sync(SyncKind::Weak),
-            "Arc" => Declaration::Sync(SyncKind::Arc),
-            "ArcWeak" => Declaration::Sync(SyncKind::ArcWeak),
-            "Mutex" => Declaration::Sync(SyncKind::Mutex),
-            "MutexGuard" => Declaration::Sync(SyncKind::MutexGuard),
-            "Channel" => Declaration::Sync(SyncKind::Channel),
-            "Sender" => Declaration::Sync(SyncKind::Sender),
-            "Receiver" => Declaration::Sync(SyncKind::Receiver),
-            "ChannelError" => Declaration::Enum(b.channel_error),
-            "SendError" => Declaration::Enum(b.send_error),
-            "RecvError" => Declaration::Enum(b.recv_error),
-            _ => return None,
-        })
+    pub(super) fn sync_declarations(
+        b: Builtins,
+    ) -> impl IntoIterator<Item = (&'static str, Declaration)> {
+        use Declaration::*;
+        [
+            ("Send", Trait(b.send_trait)),
+            ("Share", Trait(b.share_trait)),
+            ("Scope", Scope),
+            ("TaskHandle", TaskHandle),
+            ("SpawnError", Enum(b.spawn_error)),
+            ("Ordering", Enum(b.sync_ordering_enum)),
+            ("Cancelled", Enum(b.cancelled_enum)),
+            ("Atomic", Sync(SyncKind::Atomic)),
+            ("Shared", Sync(SyncKind::Shared)),
+            ("Weak", Sync(SyncKind::Weak)),
+            ("Arc", Sync(SyncKind::Arc)),
+            ("ArcWeak", Sync(SyncKind::ArcWeak)),
+            ("Mutex", Sync(SyncKind::Mutex)),
+            ("MutexGuard", Sync(SyncKind::MutexGuard)),
+            ("Channel", Sync(SyncKind::Channel)),
+            ("Sender", Sync(SyncKind::Sender)),
+            ("Receiver", Sync(SyncKind::Receiver)),
+            ("ChannelError", Enum(b.channel_error)),
+            ("SendError", Enum(b.send_error)),
+            ("RecvError", Enum(b.recv_error)),
+        ]
     }
 
     pub(super) fn check_sync_item(

@@ -71,16 +71,17 @@ fn published_examples_are_formatted_and_run_as_documented() {
     assert!(outputs.is_empty(), "missing examples: {outputs:?}");
 }
 
-#[test]
-fn ledger_package_checks_tests_builds_and_runs_as_documented() {
-    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
-    let root = temp.path();
-    let ledger = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/ledger");
-    fs::copy(ledger.join("vero.toml"), root.join("vero.toml")).unwrap();
+fn copy_example(root: &Path, name: &str, inputs: &[&str]) {
+    let package = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("examples")
+        .join(name);
+    for file in ["vero.toml"].iter().chain(inputs) {
+        fs::copy(package.join(file), root.join(file)).unwrap();
+    }
     let mut dirs = vec![PathBuf::from("src")];
     while let Some(dir) = dirs.pop() {
         fs::create_dir(root.join(&dir)).unwrap();
-        for entry in fs::read_dir(ledger.join(&dir)).unwrap() {
+        for entry in fs::read_dir(package.join(&dir)).unwrap() {
             let entry = entry.unwrap();
             let path = dir.join(entry.file_name());
             if entry.file_type().unwrap().is_dir() {
@@ -90,6 +91,13 @@ fn ledger_package_checks_tests_builds_and_runs_as_documented() {
             }
         }
     }
+}
+
+#[test]
+fn ledger_package_checks_tests_builds_and_runs_as_documented() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    copy_example(root, "ledger", &[]);
     for args in [["check", "--all"], ["fmt", "--check"]] {
         assert_eq!(success(vero(root, &args)), "");
     }
@@ -156,6 +164,80 @@ fn ledger_package_checks_tests_builds_and_runs_as_documented() {
         assert_eq!(out.status.code(), Some(1), "{out:?}");
         assert!(out.stdout.is_empty());
         assert_eq!(out.stderr, error.as_bytes());
+    }
+}
+
+#[test]
+fn logscope_checks_tests_and_reports_in_argument_order() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    copy_example(root, "logscope", &["east.log", "west.log"]);
+    for args in [["check", "--all"], ["fmt", "--check"]] {
+        assert_eq!(success(vero(root, &args)), "");
+    }
+    let listed = success(vero(root, &["test", "--list"]));
+    let tests = success(vero(root, &["test"]));
+    for id in listed.lines() {
+        assert!(tests.contains(&format!("pass {id} (")), "{tests}");
+    }
+    assert!(!listed.is_empty());
+    assert_eq!(success(vero(root, &["build"])), "");
+    let run = |args: &[&str]| vero(root, &[&["run", "--"], args].concat());
+    let summary = concat!(
+        "SERVICE  REQUESTS  5XX     MEAN_MS      MAX_MS     PEAK_AT_MS\n",
+        "api             2    1        7.75       12.25  1700000000010\n",
+        "web             2    0        9.25       11.00  1700000000030\n",
+    );
+    let args = ["summary", "east.log", "west.log"];
+    assert_eq!(success(run(&args)), summary);
+    assert_eq!(
+        success(execute(
+            Command::new(root.join("build/bin/logscope"))
+                .current_dir(root)
+                .env("VERO_WORKERS", "1")
+                .args(args),
+        )),
+        summary
+    );
+    let json = concat!(
+        r#"[{"service":"api","requests":2,"errors_5xx":1,"mean_ms":7.75,"max_ms":12.25,"peak_at_ms":1700000000010},"#,
+        r#"{"service":"web","requests":2,"errors_5xx":0,"mean_ms":9.25,"max_ms":11,"peak_at_ms":1700000000030}]"#,
+        "\n",
+    );
+    assert_eq!(success(run(&["json", "east.log", "west.log"])), json);
+    write(root, "last.log", "1700000000040 INFO api 204 1 done");
+    assert_eq!(
+        success(run(&["filter", "api", "west.log", "east.log", "last.log"])),
+        concat!(
+            "1700000000020 INFO api 200 3.25 retry succeeded\n",
+            "1700000000010 ERROR api 503 12.25 upstream unavailable\n",
+            "1700000000040 INFO api 204 1 done\n",
+        )
+    );
+    assert_eq!(success(run(&["filter", "db", "east.log"])), "");
+    write(
+        root,
+        "bad.log",
+        "1 INFO api 200 1 ok\r\n2 WARN web 503 NaN bad\n",
+    );
+    let usage = "usage: logscope (summary | json | filter <service>) <file>...\n";
+    for (args, error) in [
+        (
+            &["filter", "api", "east.log", "bad.log"][..],
+            "\"bad.log\":2: Latency(Invalid)\n",
+        ),
+        (
+            &["summary", "missing.log", "bad.log"],
+            "\"missing.log\": NotFound\n",
+        ),
+        (&["json"], usage),
+        (&["filter", "api"], usage),
+        (&["unknown", "east.log"], usage),
+    ] {
+        let out = run(args);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert!(out.stdout.is_empty(), "{out:?}");
+        assert_eq!(out.stderr, error.as_bytes(), "{args:?}");
     }
 }
 
@@ -532,7 +614,7 @@ fn json_cli_sorts_keys_and_preserves_typed_errors_and_input_lifetimes() {
         ("bad.json", "Json(Syntax(8))\n"),
         ("form-feed.json", "Json(Syntax(1))\n"),
         ("scalar.json", "ObjectRequired\n"),
-        ("missing.json", "File(Open)\n"),
+        ("missing.json", "File(NotFound)\n"),
     ] {
         let out = run(file);
         assert_eq!(out.status.code(), Some(1), "{out:?}");

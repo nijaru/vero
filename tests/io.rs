@@ -174,7 +174,7 @@ fn main() -> ! IoError {
     assert(input.read_into(mut buf)? == 1 and buf[0] == b'c' and buf[1] == b'b')
     assert(input.read_into(mut buf)? == 0)
 
-    let .Err(.Open) = File.open("does-not-exist") else { assert(false); return }
+    let .Err(.NotFound) = File.open("does-not-exist") else { assert(false); return }
     let .Err(.InvalidPath) = File.open("output.txt\0ignored") else { assert(false); return }
     for _ in 0..128 {
         var scoped = File.open("output.txt")?

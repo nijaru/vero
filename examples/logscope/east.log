@@ -1,0 +1,2 @@
+1700000000000 INFO web 200 7.5 GET /
+1700000000010 ERROR api 503 12.25 upstream unavailable

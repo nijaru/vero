@@ -1,8 +1,7 @@
 use super::{Function, Type, UNIT, Value, VariantId};
 use crate::checked::{CheckedArgument, IoErrorTag, IoOp};
 
-pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_file_open(!llvm.ptr, i64, i32, !llvm.ptr) -> i32
-  llvm.func @__vero_file_open_detailed(!llvm.ptr, i64, i1, !llvm.ptr) -> i32
+pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_fs_open(!llvm.ptr, i64, i32, !llvm.ptr) -> i32
   llvm.func @__vero_file_seek(i64, i32, i64, !llvm.ptr) -> i32
   llvm.func @__vero_file_read(i64, !llvm.ptr, i64, !llvm.ptr) -> i32
   llvm.func @__vero_file_write(i64, !llvm.ptr, i64) -> i32
@@ -55,20 +54,9 @@ impl<'p> Function<'_, 'p> {
                 let path = self.expr(receiver())?;
                 let (ptr, len) = self.view_parts(&path);
                 let out = self.io_slot("i64");
-                if let Some(create) = args.get(1) {
-                    let exclusive = self.expr(&create.value)?;
-                    let status = self.call(
-                        "__vero_file_open_detailed",
-                        &[ptr, len, exclusive, out.clone()],
-                        "i32",
-                    );
-                    return self.host_outcome(ty, &status, |this| Some(this.load(&out, "i64")));
-                }
                 let mode = self.int("i32", mode as i32);
-                let status = self.call("__vero_file_open", &[ptr, len, mode, out.clone()], "i32");
-                self.io_result(ty, &status, IoErrorTag::Open, |this| {
-                    Some(this.load(&out, "i64"))
-                })
+                let status = self.call("__vero_fs_open", &[ptr, len, mode, out.clone()], "i32");
+                self.host_outcome(ty, &status, |this| Some(this.load(&out, "i64")))
             }
             IoOp::Read if let Type::Enum(id, _) = args[1].value.ty => {
                 // Position reads use SeekFrom; all three cases carry an int.
@@ -195,19 +183,7 @@ impl<'p> Function<'_, 'p> {
         success: impl FnOnce(&mut Self) -> Option<Value>,
     ) -> Option<Value> {
         self.io_outcome(ty, status, success, |this, err, id| {
-            let cause = this.sum(err, VariantId::Enum(id, error as usize), &[]);
-            if matches!(error, IoErrorTag::Open) {
-                let bad_path_status = this.int("i32", 2);
-                let invalid = this.icmp("eq", status, &bad_path_status);
-                let bad_path = this.sum(
-                    err,
-                    VariantId::Enum(id, IoErrorTag::InvalidPath as usize),
-                    &[],
-                );
-                this.select(&invalid, &bad_path, &cause)
-            } else {
-                cause
-            }
+            this.sum(err, VariantId::Enum(id, error as usize), &[])
         })
     }
 

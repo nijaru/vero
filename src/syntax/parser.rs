@@ -2,6 +2,18 @@ use super::ast::*;
 use super::lexer::{self, Fragment, Kind, Literal, Token};
 use crate::diag::{DiagClass, Diagnostic, FileId, Result, Span};
 
+impl File {
+    /// Keep complete declarations and original source offsets for editor queries.
+    /// Lexical failures still abort the file; there is no reliable token boundary.
+    pub fn parse_recovering(text: &str, file: FileId) -> Result<(Self, Vec<Diagnostic>)> {
+        let tokens = lexer::lex(text, file)?;
+        let mut parser = Parser::new(&tokens);
+        parser.errors = Some(Vec::new());
+        let declarations = parser.declarations(DeclScope::Module)?;
+        Ok((File { declarations }, parser.errors.unwrap()))
+    }
+}
+
 pub fn parse(text: &str, file: FileId) -> Result<File> {
     let tokens = lexer::lex(text, file)?;
     let mut parser = Parser::new(&tokens);
@@ -15,6 +27,7 @@ struct Parser<'a> {
     depth: usize,
     attempts: usize,
     in_accessor: bool,
+    errors: Option<Vec<Diagnostic>>,
 }
 
 #[derive(Clone, Copy)]
@@ -47,6 +60,7 @@ impl<'a> Parser<'a> {
             depth: 0,
             attempts: 0,
             in_accessor: false,
+            errors: None,
         }
     }
 
@@ -206,15 +220,90 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn synchronize(&mut self, start: usize) {
+        // Count braces from the declaration's start, not the point of
+        // failure: a method inside a broken impl is not a free function.
+        self.in_accessor = false;
+        let failure = self.pos;
+        self.pos = start;
+        let mut braces = 0usize;
+        let mut container = false;
+        while !self.eof() {
+            let token = self.bump();
+            match Self::word(token) {
+                Some("impl" | "trait" | "struct" | "enum") if braces == 0 => container = true,
+                Some("{") => braces += 1,
+                Some("}") => braces = braces.saturating_sub(1),
+                _ => (),
+            }
+            if token.kind == Kind::Newline || matches!(Self::word(token), Some(";" | "}")) {
+                self.separated();
+                if self.pos < failure {
+                    continue;
+                }
+                // A new function cannot be nested in a function body. It can
+                // anchor recovery even when the preceding body lost its `}`.
+                if braces != 0
+                    && (container
+                        || !matches!(
+                            Self::word(self.token()),
+                            Some("fn" | "pub" | "struct" | "enum" | "impl" | "trait" | "test")
+                        ))
+                {
+                    continue;
+                }
+                if matches!(
+                    Self::word(self.token()),
+                    Some(
+                        "@" | "pub"
+                            | "view"
+                            | "import"
+                            | "const"
+                            | "struct"
+                            | "enum"
+                            | "trait"
+                            | "impl"
+                            | "type"
+                            | "test"
+                            | "fn"
+                            | "accessor"
+                            | "portable"
+                            | "kernel"
+                            | "unsafe"
+                            | "extern"
+                    )
+                ) {
+                    break;
+                }
+            }
+        }
+    }
+
     fn declarations(&mut self, scope: DeclScope) -> Result<Vec<Decl>> {
         let mut declarations = Vec::new();
         self.separated();
         let members = scope != DeclScope::Module;
         while !self.eof() && !(members && self.at("}")) {
-            declarations.push(self.nested(|p| p.declaration(scope))?);
-            if !self.separated() && !self.eof() && !(members && self.at("}")) {
-                return Err(self.error("expected a newline or semicolon between declarations"));
+            let start = self.pos;
+            let error = match self.nested(|p| p.declaration(scope)) {
+                Ok(decl) => {
+                    declarations.push(decl);
+                    if self.separated() || self.eof() || (members && self.at("}")) {
+                        continue;
+                    }
+                    self.error("expected a newline or semicolon between declarations")
+                }
+                Err(error) => error,
+            };
+            let Some(errors) = self.errors.as_mut().filter(|_| !members) else {
+                return Err(error);
+            };
+            let exhausted = error.code == "V0302";
+            errors.push(error);
+            if exhausted {
+                break;
             }
+            self.synchronize(start);
         }
         Ok(declarations)
     }

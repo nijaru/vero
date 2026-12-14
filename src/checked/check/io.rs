@@ -17,27 +17,29 @@ impl Builtins {
     }
 }
 
-pub(super) fn io_declaration(name: &str, b: Builtins) -> Option<Declaration> {
-    Some(match name {
-        "File" => Declaration::File,
-        "IoError" => Declaration::Enum(b.io_error_enum),
-        "Read" => Declaration::Trait(b.read_trait()),
-        "SeekFrom" => Declaration::Enum(b.seek_from()),
-        "ReadExactError" => Declaration::Enum(b.read_exact_error()),
-        "read_exact" => Declaration::Function(b.read_exact()),
-        "Write" => Declaration::Trait(b.write_trait),
-        "Output" => Declaration::Trait(b.output_trait),
-        "ProgressWrite" => Declaration::Trait(b.progress_write_trait),
-        "ProgressError" => Declaration::Enum(b.progress_error_enum),
-        "write_all_progress" => Declaration::Function(b.write_all_progress),
-        "Stdin" => Declaration::Struct(b.streams[0].ty),
-        "Stdout" => Declaration::Struct(b.streams[1].ty),
-        "Stderr" => Declaration::Struct(b.streams[2].ty),
-        "stdin" => Declaration::Function(b.streams[0].constructor),
-        "stdout" => Declaration::Function(b.streams[1].constructor),
-        "stderr" => Declaration::Function(b.streams[2].constructor),
-        _ => return None,
-    })
+pub(super) fn declarations(b: Builtins) -> impl IntoIterator<Item = (&'static str, Declaration)> {
+    use Declaration::*;
+    [
+        ("File", File),
+        ("IoError", Enum(b.io_error_enum)),
+        ("Read", Trait(b.read_trait())),
+        ("SeekFrom", Enum(b.seek_from())),
+        ("ReadExactError", Enum(b.read_exact_error())),
+        ("read_exact", Function(b.read_exact())),
+        ("Write", Trait(b.write_trait)),
+        ("Output", Trait(b.output_trait)),
+        ("ProgressWrite", Trait(b.progress_write_trait)),
+        ("ProgressError", Enum(b.progress_error_enum)),
+        ("write_all_progress", Function(b.write_all_progress)),
+        ("Stdin", Struct(b.streams[0].ty)),
+        ("Stdout", Struct(b.streams[1].ty)),
+        ("Stderr", Struct(b.streams[2].ty)),
+        ("stdin", Function(b.streams[0].constructor)),
+        ("stdout", Function(b.streams[1].constructor)),
+        ("stderr", Function(b.streams[2].constructor)),
+        ("read_file", Function(b.read_bytes)),
+        ("read_text", Function(b.read_text)),
+    ]
 }
 
 pub(super) fn trait_ref(trait_id: TraitId) -> TraitRef {
@@ -298,7 +300,7 @@ impl Checker<'_> {
         self.checked
             .enums
             .push(progress_error("ReadExactError", "UnexpectedEof", "Read"));
-        self.hosted
+        self.standard
             .entry("fs")
             .or_default()
             .insert("SeekFrom".into(), Declaration::Enum(seek));
@@ -311,21 +313,6 @@ impl Checker<'_> {
             Some(io_error.clone()),
             false,
         );
-        for (name, mode) in [
-            ("open_detailed", FileOpenMode::Read),
-            ("create_new", FileOpenMode::Truncate),
-        ] {
-            let id = self.io_primitive(
-                name,
-                IoOp::Open(mode),
-                Some(File),
-                &[("path", Read, Type::Str)],
-                File,
-                Some(io_error.clone()),
-                false,
-            );
-            self.primitive_flag(id, mode == FileOpenMode::Truncate);
-        }
 
         let stream = TraitRef {
             trait_id: b.each_stream_trait,
@@ -344,6 +331,7 @@ impl Checker<'_> {
         for (name, mode) in [
             ("open", FileOpenMode::Read),
             ("create", FileOpenMode::Truncate),
+            ("create_new", FileOpenMode::CreateNew),
             ("open_append", FileOpenMode::Append),
         ] {
             self.io_primitive(
@@ -480,8 +468,8 @@ impl Checker<'_> {
             )),
         );
         exact.generics = binder("R", vec![trait_ref(read)]);
-        let id =
-            self.register_read_exact(exact, "reader.read(mut rest) catch e => fail .Read(take e)");
+        self.check_io_body(&mut exact, include_str!("../../../stdlib/read_exact.vro"));
+        let id = self.push_io_function(exact);
         assert_eq!(id, self.checked.builtins.read_exact());
     }
 
@@ -506,26 +494,11 @@ impl Checker<'_> {
         );
         let mut exact = io_function("read_exact", ps, Type::Void, Some(error));
         exact.inherent_on = Some(owner);
-        self.register_read_exact(exact, "self.read(mut rest)?");
-    }
-
-    fn register_read_exact(&mut self, mut f: CheckedFunction, read: &str) -> FnId {
         self.check_io_body(
-            &mut f,
-            &format!(
-                r#"fn body() {{
-            var pos = 0
-            while pos < buf.len() {{
-                var rest = buf.slice(pos..)
-                let n = {read}
-                if n == 0 {{ fail .UnexpectedEof }}
-                assert(n > 0 and n <= buf.len() - pos)
-                pos += n
-            }}
-        }}"#
-            ),
+            &mut exact,
+            include_str!("../../../stdlib/reader_read_exact.vro"),
         );
-        self.push_io_function(f)
+        self.push_io_function(exact);
     }
 
     fn register_standard_streams(&mut self, lines: Type, error: &Type, bytes: &Type) {

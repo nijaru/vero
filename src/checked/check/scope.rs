@@ -5,15 +5,6 @@ impl Checker<'_> {
     pub(in crate::checked::check) fn register_scope(&mut self) {
         self.checked.builtins.spawn_error = self.register_sync_enum("SpawnError", &["Refused"]);
     }
-
-    pub(in crate::checked::check) fn resolve_scope(&self, name: &str) -> Option<Declaration> {
-        Some(match name {
-            "Scope" => Declaration::Scope,
-            "TaskHandle" => Declaration::TaskHandle,
-            "SpawnError" => Declaration::Enum(self.checked.builtins.spawn_error),
-            _ => return None,
-        })
-    }
 }
 
 pub(in crate::checked::check) fn scope_type(

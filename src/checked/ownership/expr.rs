@@ -48,27 +48,26 @@ impl Builder<'_> {
             captures: match &expr.kind {
                 CheckedExprKind::Closure(captures) => captures
                     .iter()
-                    .map(|c| InspectedCapture {
-                        name: c.name.clone(),
-                        root: c.value.place().expect("capture place").root,
-                        path: c
-                            .value
-                            .place()
-                            .expect("capture place")
-                            .projections
-                            .iter()
-                            .map(|p| match p {
-                                Projection::Field(i) => Part::Field(*i),
-                                Projection::BoxPayload
-                                | Projection::Column(..)
-                                | Projection::Index(_) => {
-                                    unreachable!("capture paths are field prefixes")
-                                }
-                            })
-                            .collect(),
-                        intent: c.intent,
-                        formation: c.formation,
-                        accesses: c.accesses.clone(),
+                    // An adapter may own a temporary rather than borrow a local.
+                    .filter_map(|c| {
+                        let place = c.value.place()?;
+                        Some(InspectedCapture {
+                            name: c.name.clone(),
+                            root: place.root,
+                            path: place
+                                .projections
+                                .iter()
+                                .map(|p| match p {
+                                    Projection::Field(i) => Part::Field(*i),
+                                    Projection::BoxPayload => Part::BoxPayload,
+                                    Projection::Column(i, _) => Part::Column(*i),
+                                    Projection::Index(_) => Part::Index(None),
+                                })
+                                .collect(),
+                            intent: c.intent,
+                            formation: c.formation,
+                            accesses: c.accesses.clone(),
+                        })
                     })
                     .collect(),
                 _ => Vec::new(),
@@ -328,7 +327,11 @@ impl Builder<'_> {
                 self.acquire(expr, acquisition, acquisition == Acquisition::MatchRead);
             }
             FunctionAddress(..) => self.set(out, vec![]),
-            Closure(captures) => self.prepare_environment(out, captures, false),
+            Closure(captures) => self.prepare_environment(
+                out,
+                captures,
+                matches!(&expr.ty, Type::Opaque(id, _) if self.program.opaques[id.0].dependent),
+            ),
             Scope {
                 registrar,
                 deadline,

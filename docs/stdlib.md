@@ -42,6 +42,11 @@ fallible, such as opening a file, may use a plain name and a typed error.
 Document units, allocation, effect order, refusal state, and completion
 where callers depend on them.
 
+The parameter names in these signatures are also argument labels, including
+on compiler intrinsics. For example, `int.parse(s: "3")`,
+`1.wrapping_add(other: 2)` and `math.sqrt(x: 9.0)` use the same operations
+as their positional forms. Arguments evaluate once in written order.
+
 Borrowed results use `from` to name their backing input. A dependent view
 can be projected and passed onward while that source is valid and
 available for the required access. A mutable view grants exclusive
@@ -566,8 +571,29 @@ It generates [successive integers](spec/07-numerics-and-text.md#ranges)
 in constant space without allocating or computing the range length.
 An open range can stop at the first match just like a bounded one.
 
-`Each[Item, E]` provides the following helpers using a shared
-receiver. `EachStream[Item, E]` provides the same signatures with
+`Each[Item, E]` offers two lazy adapters:
+
+```vero
+fn filter(self, pred: (Item) -> bool) -> opaque Each[Item, E] from self, pred
+fn map[Out](self, f: (Item) -> Out) -> opaque Each[Out, E] from self, f
+```
+
+Construction does not visit any items. A traversal calls `pred` once per
+input and forwards only matches. `map` calls `f` once per forwarded item
+and lends its result for the downstream visit. A mapped view may borrow the
+input but cannot escape that visit. The adapter retains the source and
+callback loans; a temporary source or closure lives in the adapter itself.
+Traversing it again repeats the callbacks. An adapter that borrows a scoped
+callback cannot escape the call, even with a `from` clause.
+
+For example, `xs.filter(|x| x > 0).map(|x| x * 2).fold(0, |s, x| s + x)`
+sums twice the positive items. A `for` loop over the same adapters can
+`break` without requesting another input. Both adapters forward `.Stop`
+and producer errors unchanged. Statically dispatched chains use no heap
+iterator, intermediate collection or indirect callback dispatch.
+
+`Each[Item, E]` provides the following search helpers using a shared
+receiver. `EachStream[Item, E]` provides the same search signatures with
 `mut self`.
 
 ```vero
@@ -1521,9 +1547,12 @@ reader error. The three standard readers also provide
 errors directly and reporting `IoError.UnexpectedEof` on early EOF. Neither
 form allocates a temporary buffer or rolls back earlier reads.
 
-Detailed OS failures are available on `File.open_detailed`, `File.create_new`,
-`File.seek`, `fs.file_size`, `fs.rename`, nonblocking socket transfers and
-child stdin writes. Unclassified errors retain the operation category.
+File constructors, `File.seek`, whole-file reads and non-atomic writes,
+metadata queries, directory opens and changes, `fs.rename`, nonblocking
+socket transfers and child stdin writes report recognized OS failures as
+`NotFound`, `PermissionDenied`, `AlreadyExists`, `BrokenPipe`, `TimedOut`,
+`InvalidInput` or `UnexpectedEof`. Unclassified errors retain the operation
+category (`Open`, `Read` or `Write`).
 `TimedOut` denotes an OS timeout, distinct from the command deadline
 `Timeout`. `Allocation` reports recoverable allocation refusal, for example
 when growing a child output capture. `Flush` is available to buffered
@@ -1677,7 +1706,6 @@ when recovery depends on the prefix length.
 pub enum SeekFrom { Start(int), Current(int), End(int) }
 fn seek(mut self, pos: SeekFrom) -> int ! IoError
 fn open(path: Str) -> File ! IoError
-fn open_detailed(path: Str) -> File ! IoError
 fn create_new(path: Str) -> File ! IoError
 fn create(path: Str) -> File ! IoError
 fn open_append(path: Str) -> File ! IoError
@@ -1701,8 +1729,8 @@ slots. It fills a prefix of an initialized buffer and leaves the
 remainder untouched. A zero count on a nonempty offer means EOF.
 An empty offer performs no I/O.
 
-`File.open_detailed` opens for reading like `open`, but distinguishes OS
-errors such as `NotFound` and `PermissionDenied`. `File.create_new` opens
+`File.open` reports `NotFound` for a missing file and `PermissionDenied`
+when the host denies access. `File.create_new` opens
 for writing only if it can create the file exclusively. An existing path
 returns `AlreadyExists` without truncation.
 
@@ -1722,8 +1750,7 @@ prefix. This is not an atomic record or a crash-durability guarantee.
 Use `File.open` separately to read back the file.
 
 Empty paths and paths containing NUL return `IoError.InvalidPath`;
-`open`, `create` and `open_append` retain `IoError.Open` for other open
-failures. Reads and writes that require
+unclassified open failures return `IoError.Open`. Reads and writes that require
 a different mode report `IoError.Read` and `IoError.Write`, respectively.
 `File` has no Vero write buffer. Its `flush` on a writable file
 reaches the same OS acceptance boundary as a successful `write_all`.
@@ -1813,6 +1840,8 @@ fn entries(path: Str) -> DirEntries ! IoError
 fn entries_bytes(path: Str) -> RawDirEntries ! IoError
 fn read_dir(path: Str, max_entries: int = 65536) -> List[Text] ! IoError
 fn sync_dir(path: Str) -> void ! IoError
+pub struct Metadata { pub size: int, pub is_file: bool, pub is_dir: bool }
+fn metadata(path: Str) -> Metadata ! IoError
 fn file_size(path: Str) -> int ! IoError
 ```
 
@@ -1853,7 +1882,10 @@ failure. `remove_dir` removes only an empty directory. `rename` uses the host
 filesystem's rename rules, including restrictions on replacement or moves
 across filesystems.
 
-The metadata probes follow symlinks and return `false` when metadata is
+`metadata` follows symlinks and returns the OS byte size and file-kind
+flags from one query. It reports errors rather than treating a missing or
+inaccessible file as a negative answer. The boolean probes `exists`,
+`is_file` and `is_dir` follow symlinks and return `false` when metadata is
 unavailable, including for invalid paths or dangling symlinks. `file_size`
 returns the size of a regular file in bytes, follows symlinks, and reports
 `IoError.TooLarge` if the size does not fit in `int`.
@@ -1893,8 +1925,8 @@ names are discarded.
 for the directory itself, asking the host to persist directory entries
 created, renamed, or removed in it. Syncing a file with `File.sync_all`
 does not do this step, and `sync_dir` does not sync file data. Empty paths
-and paths containing NUL return `IoError.InvalidPath`; a missing or
-unopenable directory returns `IoError.Open`; a path that is not a
+and paths containing NUL return `IoError.InvalidPath`; a missing directory
+returns `IoError.NotFound`; a path that is not a
 directory returns `IoError.Read`; a host refusal to sync returns
 `IoError.Sync`. On macOS this requests `fsync`, not `F_FULLFSYNC`. The
 filesystem and device determine what survives power loss; this is not a

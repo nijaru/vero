@@ -214,7 +214,8 @@ enum Event {
     Environment {
         out: Slot,
         captures: Vec<(Slot, Acquisition, Span)>,
-        task: bool,
+        /// Scoped tasks and traversal adapters retain even moved-in loans.
+        dependent: bool,
     },
     Spawn(scope::Spawn),
     GpuAdmit {

@@ -1,9 +1,7 @@
 use std::alloc::{Layout, alloc};
-use std::ffi::{CStr, OsStr, c_char, c_int, c_void};
-use std::fs::File;
-use std::io::{self, Read, Write};
+use std::ffi::{CStr, c_char, c_int, c_void};
+use std::io::{self, Write};
 use std::mem::{ManuallyDrop, MaybeUninit};
-use std::os::unix::ffi::OsStrExt;
 use std::ptr;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -149,71 +147,6 @@ impl<T> From<Vec<T>> for NativeList<T> {
         let data = if cap == 0 { ptr::null_mut() } else { v.as_mut_ptr() };
         Self { data, len: v.len(), cap }
     }
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_read_file(
-    path: *const u8,
-    len: usize,
-    max: i64,
-    out: *mut ByteList,
-) -> i32 {
-    match read_bounded(unsafe { bytes(path, len) }, max) {
-        Ok(output) => {
-            unsafe { out.write(output.into()) };
-            0
-        }
-        Err(status) => status,
-    }
-}
-
-fn read_bounded(path: &[u8], max: i64) -> Result<Vec<u8>, i32> {
-    if path.is_empty() || path.contains(&0) {
-        return Err(7); // InvalidPath + 1
-    }
-    let max = usize::try_from(max).map_err(|_| 1)?; // Argument + 1
-    let mut file = loop {
-        match File::open(OsStr::from_bytes(path)) {
-            Ok(file) => break file,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => return Err(2),
-        }
-    };
-    let mut output = Vec::new();
-    let mut chunk = [0; 8192];
-    loop {
-        let remaining = max - output.len();
-        let offered = chunk.len().min(remaining.saturating_add(1));
-        match file.read(&mut chunk[..offered]) {
-            Ok(0) => return Ok(output),
-            Ok(n) if n > remaining => return Err(4),
-            Ok(n) => {
-                output.try_reserve(n).map_err(|_| 3)?;
-                output.extend_from_slice(&chunk[..n]);
-            }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => return Err(3),
-        }
-    }
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_read_text(
-    path: *const u8, len: usize, max: i64, out: *mut *mut Buffer,
-) -> i32 {
-    let output = match read_bounded(unsafe { bytes(path, len) }, max) {
-        Ok(output) => output,
-        Err(status) => return status,
-    };
-    if std::str::from_utf8(&output).is_err() {
-        return 9; // InvalidUtf8 + 1
-    }
-    let buffer = new_buffer(output);
-    if buffer.is_null() {
-        return 3;
-    }
-    unsafe { out.write(buffer) };
-    0
 }
 
 #[unsafe(no_mangle)]

@@ -1,0 +1,186 @@
+import ..record.LogRecord
+import std.collections.Each
+
+@derive(Debug)
+pub enum IndexError {
+    @from Count(NumericError),
+    LatencyOverflow,
+}
+
+struct Sample {
+    timestamp_ms: int,
+    latency_ms: f64,
+}
+
+struct ServiceStats {
+    samples: Table[Sample],
+    errors: int,
+    total_ms: f64,
+}
+
+impl ServiceStats {
+    fn add(mut self, record: LogRecord) -> ! IndexError {
+        let total = self.total_ms + record.latency_ms
+        if not total.is_finite() {
+            fail .LatencyOverflow
+        }
+        if record.status >= 500 {
+            self.errors = self.errors.try_add(1)?
+        }
+        self.total_ms = total
+        self.samples.push(Sample { timestamp_ms: record.timestamp_ms, latency_ms: record.latency_ms })
+    }
+    fn summarize(self) -> Totals {
+        # Scan only latencies, then look up the timestamp of the first peak.
+        let columns = self.samples.span()
+        let times = columns.latency_ms
+        var peak = 0
+        for i in 1..times.len() {
+            if times[i] > times[peak] {
+                peak = i
+            }
+        }
+        Totals {
+            requests: times.len(),
+            errors: self.errors,
+            total_ms: self.total_ms,
+            max_ms: times[peak],
+            peak_at: columns.timestamp_ms[peak],
+        }
+    }
+}
+
+pub struct LogIndex {
+    services: Map[Text, ServiceStats],
+}
+
+impl LogIndex {
+    pub fn new() -> LogIndex {
+        LogIndex { services: Map[Text, ServiceStats].new() }
+    }
+    pub fn add(mut self, record: LogRecord) -> ! IndexError {
+        if let mut stats = self.services.entry(record.service) {
+            stats.add(record)?
+            return
+        }
+        var fresh = ServiceStats { samples: Table[Sample].new(), errors: 0, total_ms: 0.0 }
+        fresh.add(record)?
+        self.services.insert(Text.from(record.service), take fresh)
+    }
+    pub fn summarize(take self) -> Summary {
+        var totals = Map[Text, Totals].with_capacity(self.services.len())
+        for (name, stats) in take self.services {
+            totals.insert(take name, stats.summarize())
+        }
+        Summary { totals: take totals }
+    }
+}
+
+struct Totals {
+    requests: int,
+    errors: int,
+    total_ms: f64,
+    max_ms: f64,
+    peak_at: int,
+}
+
+impl Totals {
+    fn merge(mut self, other: Totals) -> ! IndexError {
+        let requests = self.requests.try_add(other.requests)?
+        let errors = self.errors.try_add(other.errors)?
+        let total = self.total_ms + other.total_ms
+        if not total.is_finite() {
+            fail .LatencyOverflow
+        }
+        self.requests = requests
+        self.errors = errors
+        self.total_ms = total
+        if other.max_ms > self.max_ms {
+            self.max_ms = other.max_ms
+            self.peak_at = other.peak_at
+        }
+    }
+}
+
+pub struct Summary {
+    totals: Map[Text, Totals],
+}
+
+impl Summary {
+    pub fn new() -> Summary {
+        Summary { totals: Map[Text, Totals].new() }
+    }
+    pub fn merge(take self, take other: Summary) -> Summary ! IndexError {
+        if self.totals.is_empty() {
+            return take other
+        }
+        for (name, totals) in take other.totals {
+            if let mut current = self.totals.entry(name) {
+                current.merge(totals)?
+            } else {
+                self.totals.insert(take name, take totals)
+            }
+        }
+        take self
+    }
+    pub fn report(take self) -> Report {
+        var rows = List[ServiceRow].with_capacity(self.totals.len())
+        for (name, totals) in take self.totals {
+            rows.push(ServiceRow {
+                service: take name,
+                requests: totals.requests,
+                errors: totals.errors,
+                mean_ms: totals.total_ms / f64.round_from(totals.requests),
+                max_ms: totals.max_ms,
+                peak_at: totals.peak_at,
+            })
+        }
+        rows.sort_unstable_by(|a, b| Order.cmp(a.service, b.service))
+        Report { rows: take rows }
+    }
+}
+
+pub struct ServiceRow {
+    pub service: Text,
+    pub requests: int,
+    pub errors: int,
+    pub mean_ms: f64,
+    pub max_ms: f64,
+    pub peak_at: int,
+}
+
+pub struct Report {
+    rows: List[ServiceRow],
+}
+
+impl Each[ServiceRow] for Report {
+    fn each(self, visit) {
+        for row in self.rows {
+            if let .Stop = visit(row) {
+                return
+            }
+        }
+    }
+}
+
+impl Report {
+    pub fn service_width(self) -> int {
+        self.fold(0, |width, row| if row.service.len() > width {
+            row.service.len()
+        } else {
+            width
+        })
+    }
+}
+
+pub fn write_row[S: TextSink, ...T: Display] (mut sink: S, cells: ...T) -> ! S.Error {
+    var first = true
+    comptime for cell in cells {
+        if not first {
+            sink.write_str("  ")?
+        }
+        cell.display(mut sink)?
+        first = false
+    }
+    sink.write_str("\n")?
+}

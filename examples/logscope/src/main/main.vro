@@ -1,0 +1,164 @@
+import ".." as logscope
+import logscope.{IndexError, LogIndex, LogRecord, ParseError, Summary}
+import std.buffer.Writer
+import std.env.{Args, args}
+import std.fs
+import std.io.{IoError, Output, stderr, stdout}
+import std.json
+import std.process.exit
+
+@derive(Debug)
+enum CliError {
+    Usage,
+    @from Argument(Utf8Error),
+    Input(Text, IoError),
+    Line(Text, int, ParseError),
+    @from Index(IndexError),
+    @from Spawn(SpawnError),
+    @from Output(IoError),
+    @from Json(json.WriteError[IoError]),
+}
+
+fn diagnose(error: CliError) -> ! IoError {
+    var err = Writer.with_capacity(stderr(), 512)
+    match error {
+        .Usage => {
+            err.write_str("usage: logscope (summary | json | filter <service>) <file>...")?
+        },
+        .Input(path, cause) => {
+            path.debug(mut err)?
+            err.write_str(": ")?
+            cause.debug(mut err)?
+        },
+        .Line(path, number, cause) => {
+            path.debug(mut err)?
+            print_to(mut err, ":", number, ": ", sep: "", end: "")?
+            cause.debug(mut err)?
+        },
+        _ => {
+            error.debug(mut err)?
+        },
+    }
+    err.write_str("\n")?
+    err.flush()?
+}
+
+view enum Query {
+    Table,
+    Json,
+    Filter(Str),
+}
+
+fn query(verb: Str, next: Str, count: int) -> Query ! CliError from next {
+    if verb == "summary" {
+        return .Table
+    }
+    if verb == "json" {
+        return .Json
+    }
+    if verb == "filter" and count >= 3 and logscope.valid_service(next) {
+        return .Filter(next)
+    }
+    fail .Usage
+}
+
+struct Batch {
+    summary: Summary,
+    matches: List[Text],
+}
+
+impl Batch {
+    fn merge(take self, take other: Batch) -> Batch ! CliError {
+        self.matches.append(mut other.matches)
+        Batch {
+            summary: self.summary.merge(take other.summary)?,
+            matches: take self.matches,
+        }
+    }
+}
+
+fn analyze(path: Str, input: Str, command: Query) -> Batch ! CliError {
+    var index = LogIndex.new()
+    var selected = TextBuilder.new()
+    var number = 0
+    for line in input.lines() {
+        number += 1
+        let record = LogRecord.parse(line) catch e => fail .Line(Text.from(path), number, take e)
+        match command {
+            .Filter(name) => {
+                if record.service == name {
+                    selected.push_str(line)
+                    selected.push_str("\n")
+                }
+            },
+            _ => {
+                index.add(record)?
+            },
+        }
+    }
+    var matches = List[Text].new()
+    if not selected.is_empty() {
+        matches.push(selected.finish())
+    }
+    Batch { summary: index.summarize(), matches: take matches }
+}
+
+fn scan(path: Str, command: Query) -> Batch ! CliError {
+    let input = fs.read(path) catch e => fail .Input(Text.from(path), take e)
+    analyze(path, input, command)?
+}
+
+fn collect(argv: Args, command: Query) -> Batch ! CliError {
+    var i = if let .Filter(_) = command {
+        2
+    } else {
+        1
+    }
+    var result = Batch { summary: Summary.new(), matches: List[Text].new() }
+    while i < argv.len() {
+        let first = argv.get(i)? ?? fail .Usage
+        if let Some(second) = argv.get(i + 1)? {
+            # Bound input memory to two files. Merge in argv order even if the second finishes first.
+            scope jobs {
+                let pending = jobs.spawn(|| scan(second, command))?
+                result = result.merge(scan(first, command)?)?
+                result = result.merge(pending.join()?)?
+            }
+        } else {
+            result = result.merge(scan(first, command)?)?
+        }
+        i += 2
+    }
+    take result
+}
+
+fn run() -> ! CliError {
+    let argv = args()
+    let verb = argv.get(0)? ?? fail .Usage
+    let next = argv.get(1)? ?? fail .Usage
+    let command = query(verb, next, argv.len())?
+    let batch = collect(argv, command)?
+    var out = Writer.with_capacity(stdout(), 8192)
+    match command {
+        .Table => {
+            logscope.write_table(mut out, batch.summary.report())?
+        },
+        .Json => {
+            out = logscope.write_json(take out, batch.summary.report())?
+            out.write_str("\n")?
+        },
+        .Filter(_) => {
+            for text in batch.matches {
+                out.write_str(text)?
+            }
+        },
+    }
+    out.flush()?
+}
+
+fn main() -> ! IoError {
+    run() catch error => {
+        diagnose(error)?
+        exit(1)
+    }
+}

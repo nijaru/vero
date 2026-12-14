@@ -76,7 +76,7 @@ fn exercise() -> ! IoError {
 
     let Err(.InvalidPath) = entries("") else { assert(false); return }
     let Err(.InvalidPath) = entries("fixtures\0ignored") else { assert(false); return }
-    let Err(.Open) = entries("missing") else { assert(false); return }
+    let Err(.NotFound) = entries("missing") else { assert(false); return }
     let Err(.Open) = entries("fixtures/README") else { assert(false); return }
 }
 

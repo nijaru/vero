@@ -20,122 +20,35 @@ const TYPE: u8 = 25;
 
 type Candidates = BTreeMap<String, u8>;
 
-// Source-backed std modules come from the package loader. The others are
-// compiler intrinsics, not directories on the user's module search path.
-// The checker has no enumerable module for these names. Keep display data
-// here only; never use it to resolve references or authorize edits.
-const STANDARD: &[(&str, u8, &str)] = &[
-    (
-        "collections",
-        STRUCT,
-        "List Map Set Deque Box Span MutSpan Table TableSpan MutTableSpan Pool Id PoolView",
-    ),
-    (
-        "collections",
-        INTERFACE,
-        "Each EachStream EachMut EachTake Hasher",
-    ),
-    ("collections", ENUM, "Control AllocationError PoolError"),
-    (
-        "mem",
-        STRUCT,
-        "Box Arena ArenaVal Ptr MutPtr Pool Id PoolView",
-    ),
-    ("mem", ENUM, "AllocationError PoolError"),
-    (
-        "ffi",
-        TYPE,
-        "Ptr MutPtr CVoid CChar CInt CUInt CLong CULong CSize",
-    ),
-    (
-        "ops",
-        INTERFACE,
-        "Equal Hash Order PartialOrder Clone TryClone Add Sub Mul Div Rem Neg BitAnd BitOr BitXor BitNot Shl Shr",
-    ),
-    ("ops", ENUM, "Ordering"),
-    ("text", STRUCT, "Str Text TextBuilder"),
-    ("text", TYPE, "Bytes"),
-    ("text", ENUM, "ParseIntError ParseFloatError Utf8Error"),
-    ("text", INTERFACE, "Display TextSink"),
-    ("io", INTERFACE, "Write Output ProgressWrite"),
-    ("io", ENUM, "IoError ProgressError"),
-    ("io", STRUCT, "File Stdin Stdout Stderr"),
-    (
-        "io",
-        FUNCTION,
-        "stdin stdout stderr read_file read_text write_all_progress",
-    ),
-    ("fs", STRUCT, "File DirEntries RawDirEntries"),
-    (
-        "fs",
-        FUNCTION,
-        "read read_bytes write write_bytes write_atomic write_bytes_atomic exists is_dir is_file create_dir create_dir_all remove_file remove_dir rename read_dir entries entries_bytes sync_dir file_size",
-    ),
-    ("env", STRUCT, "Args"),
-    ("env", FUNCTION, "args get_var current_dir temp_dir"),
-    ("process", STRUCT, "Command ProcessOutput"),
-    ("process", ENUM, "OutputChannel"),
-    ("process", FUNCTION, "exit"),
-    ("net", STRUCT, "SocketAddr TcpListener TcpStream UdpSocket"),
-    ("math", CONSTANT, "PI TAU E"),
-    (
-        "math",
-        FUNCTION,
-        "abs sqrt floor ceil round trunc min max clamp sin cos tan atan2 exp ln log2 log10 pow is_nan is_infinite is_finite",
-    ),
-    (
-        "sync",
-        STRUCT,
-        "Scope TaskHandle Atomic Shared Weak Arc ArcWeak Mutex MutexGuard Channel Sender Receiver",
-    ),
-    (
-        "sync",
-        ENUM,
-        "Ordering Cancelled SpawnError ChannelError SendError RecvError",
-    ),
-    ("sync", INTERFACE, "Send Share"),
-    ("time", STRUCT, "Duration Instant"),
-    ("time", FUNCTION, "sleep sleep_until"),
-    ("time", ENUM, "Cancelled"),
-    ("simd", STRUCT, "Simd Mask"),
-    ("simd", INTERFACE, "SimdLane"),
-    (
-        "compute",
-        STRUCT,
-        "Tensor Index DeviceSpan DeviceMutSpan Tile GpuTarget TensorTarget",
-    ),
-    ("compute", ENUM, "Target ReducePolicy Error"),
-    (
-        "compute",
-        FUNCTION,
-        "accelerators map_reduce map_to_host histogram_u8",
-    ),
-    (
-        "gpu",
-        STRUCT,
-        "Device DeviceBuffer DeviceSpan DeviceMutSpan Completion Launch Grid Block Tile",
-    ),
-    ("gpu", ENUM, "Error"),
-    ("gpu", FUNCTION, "open linear tiled"),
-    (
-        "prelude",
-        INTERFACE,
-        "Copy Clone TryClone Equal Hash Order PartialOrder Debug Drop Send Share Storable Transfer Zeroable",
-    ),
-    (
-        "prelude",
-        STRUCT,
-        "Index Arena ArenaVal Span MutSpan List Map Set Box Table Shared Weak Arc Mutex Atomic",
-    ),
-    ("prelude", ENUM, "Control Ordering ParseFloatError"),
-    ("prelude", FUNCTION, "replace swap"),
-];
+use crate::checked::{PRELUDE_TYPES, TextType, standard_library};
 
 fn intrinsic_members(module: &str) -> impl Iterator<Item = (&'static str, u8)> {
-    STANDARD
-        .iter()
-        .filter(move |(m, _, _)| *m == module)
-        .flat_map(|(_, kind, names)| names.split_ascii_whitespace().map(|name| (name, *kind)))
+    standard_library()
+        .get(module)
+        .into_iter()
+        .flatten()
+        .map(|(name, declaration)| {
+            let kind = match declaration {
+                Declaration::Function(_) | Declaration::Math(_) => FUNCTION,
+                Declaration::Trait(_) => INTERFACE,
+                Declaration::Enum(_) => ENUM,
+                Declaration::Const(_) => CONSTANT,
+                Declaration::RawPtr(_)
+                | Declaration::CInteger(_)
+                | Declaration::CVoid
+                | Declaration::Alias(_)
+                | Declaration::Text(TextType::Bytes) => TYPE,
+                _ => STRUCT,
+            };
+            (name.as_str(), kind)
+        })
+        .chain(
+            PRELUDE_TYPES
+                .iter()
+                .copied()
+                .filter(move |_| module == "prelude")
+                .map(|name| (name, TYPE)),
+        )
 }
 
 pub(super) struct Snapshot {
@@ -147,12 +60,12 @@ pub(super) struct Snapshot {
 impl Snapshot {
     pub fn last(analysis: Analysis) -> Option<Self> {
         match analysis.checked {
-            Ok(program) => Some(Self {
+            Ok(program) if analysis.syntax_errors.is_empty() => Some(Self {
                 sources: analysis.sources,
                 program,
                 scope: analysis.scope,
             }),
-            Err(_) => analysis.previous,
+            _ => analysis.previous,
         }
     }
 }
@@ -290,7 +203,7 @@ fn kind(name: &Name) -> u8 {
         Name::Item(_, kind) => *kind,
         Name::Standard(parts) => match parts.as_slice() {
             [] => MODULE,
-            [name] if STANDARD.iter().any(|(m, _, _)| m == name) => MODULE,
+            [name] if standard_library().contains_key(name.as_str()) => MODULE,
             [name] if name == "AllocationError" => ENUM,
             [_] => INTERFACE,
             [module, name] => intrinsic_members(module)
@@ -309,9 +222,9 @@ fn labels(names: &Names) -> Candidates {
 }
 
 fn standard_modules() -> Candidates {
-    STANDARD
-        .iter()
-        .map(|(s, _, _)| (s.to_string(), MODULE))
+    standard_library()
+        .keys()
+        .map(|s| (s.to_string(), MODULE))
         .chain(
             pkg::standard_modules()
                 .filter_map(|path| Some((path.file_name()?.to_str()?.to_owned(), MODULE))),
@@ -487,6 +400,7 @@ impl Server {
         let repaired;
         let mut shift = 0;
         let (program, scope, file) = if let (Ok(program), Some(file)) = (&analysis.checked, current)
+            && analysis.syntax_errors.is_empty()
         {
             (program, &analysis.scope, file)
         } else {

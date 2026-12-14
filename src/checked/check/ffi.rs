@@ -2,25 +2,28 @@
 
 use super::*;
 
-pub(super) fn pointer_declaration(name: &str) -> Option<Declaration> {
-    Some(Declaration::RawPtr(match name {
-        "Ptr" => false,
-        "MutPtr" => true,
-        _ => return None,
-    }))
-}
+pub(super) const POINTERS: [(&str, Declaration); 2] = [
+    ("Ptr", Declaration::RawPtr(false)),
+    ("MutPtr", Declaration::RawPtr(true)),
+];
 
-pub(super) fn ffi_declaration(name: &str) -> Option<Declaration> {
-    Some(Declaration::CInteger(match name {
-        "CVoid" => return Some(Declaration::CVoid),
-        "CChar" => CInteger::Char,
-        "CInt" => CInteger::Int,
-        "CUInt" => CInteger::UInt,
-        "CLong" => CInteger::Long,
-        "CULong" => CInteger::ULong,
-        "CSize" => CInteger::Size,
-        _ => return pointer_declaration(name),
-    }))
+pub(super) fn declarations() -> impl Iterator<Item = (&'static str, Declaration)> {
+    use CInteger::*;
+    POINTERS
+        .into_iter()
+        .chain([("CVoid", Declaration::CVoid)])
+        .chain(
+            [
+                ("CChar", Char),
+                ("CInt", Int),
+                ("CUInt", UInt),
+                ("CLong", Long),
+                ("CULong", ULong),
+                ("CSize", Size),
+            ]
+            .into_iter()
+            .map(|(name, kind)| (name, Declaration::CInteger(kind))),
+        )
 }
 
 impl CInteger {

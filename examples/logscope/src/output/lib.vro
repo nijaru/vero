@@ -1,0 +1,55 @@
+import ..index.{Report, write_row}
+import std.fmt.{align_left, align_right, fixed}
+import std.json
+
+pub fn write_table[S: TextSink] (mut sink: S, report: Report) -> ! S.Error {
+    let longest = report.service_width()
+    let width = if longest > 7 {
+        longest
+    } else {
+        7
+    }
+    write_row(
+        mut sink,
+        align_left("SERVICE", width),
+        "REQUESTS",
+        "5XX",
+        align_right("MEAN_MS", 10),
+        align_right("MAX_MS", 10),
+        align_right("PEAK_AT_MS", 13),
+    )?
+    for row in report {
+        write_row(
+            mut sink,
+            align_left(row.service.str(), width),
+            align_right(row.requests, 8),
+            align_right(row.errors, 3),
+            align_right(fixed(row.mean_ms, 2), 10),
+            align_right(fixed(row.max_ms, 2), 10),
+            align_right(row.peak_at, 13),
+        )?
+    }
+}
+
+pub fn write_json[S: TextSink + Storable] (take sink: S, report: Report) -> S ! json.WriteError[S.Error] {
+    var out = json.Writer.new(take sink)
+    out.begin_array()?
+    for row in report {
+        out.begin_object()?
+        out.key("service")?
+        out.str(row.service)?
+        out.key("requests")?
+        out.integer(row.requests)?
+        out.key("errors_5xx")?
+        out.integer(row.errors)?
+        out.key("mean_ms")?
+        out.float(row.mean_ms)?
+        out.key("max_ms")?
+        out.float(row.max_ms)?
+        out.key("peak_at_ms")?
+        out.integer(row.peak_at)?
+        out.end_object()?
+    }
+    out.end_array()?
+    out.finish()?
+}

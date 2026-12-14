@@ -18,8 +18,7 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_env_init(i32, !llvm
   llvm.func @__vero_ascii_case(!llvm.ptr, i64, i32) -> !llvm.ptr
   llvm.func @__vero_replace(!llvm.ptr, i64, !llvm.ptr, i64, !llvm.ptr, i64) -> !llvm.ptr
   llvm.func @__vero_builder_push(!llvm.ptr, !llvm.ptr, i64) -> i32
-  llvm.func @__vero_read_file(!llvm.ptr, i64, i64, !llvm.ptr) -> i32
-  llvm.func @__vero_read_text(!llvm.ptr, i64, i64, !llvm.ptr) -> i32
+  llvm.func @__vero_fs_read(!llvm.ptr, i64, i64, i1, !llvm.ptr) -> i32
   llvm.func @__vero_format_radix(i64, i64, i32) -> !llvm.ptr
   llvm.func @__vero_utf8(!llvm.ptr, i64) -> i32
   llvm.func @__vero_parse_int(!llvm.ptr, i64, i64, i64, i32, !llvm.ptr) -> i32
@@ -286,8 +285,8 @@ impl<'p> Function<'_, 'p> {
         let Type::Result { ok, .. } = ty else {
             unreachable!()
         };
-        let input = self.expr(&args[0].value)?;
-        let (ptr, len) = self.view_parts(&input);
+        let values = self.intrinsic_operands(args)?;
+        let (ptr, len) = self.view_parts(&values[0]);
         if matches!(**ok, Type::F32 | Type::F64) {
             let ir = self.ty(ok);
             let slot = self.slot(&ir);
@@ -298,7 +297,7 @@ impl<'p> Function<'_, 'p> {
             );
             return self.text_result(ty, &status, |this| Some(this.load(&slot, &ir)));
         }
-        let radix = self.expr(&args[1].value)?;
+        let radix = values[1].clone();
         let low = self.int("i64", 2);
         let high = self.int("i64", 36);
         let lo = self.icmp("sge", &radix, &low);
@@ -478,14 +477,15 @@ impl<'p> Function<'_, 'p> {
                 let io_path = self.expr(arg(0))?;
                 let (ptr, len) = self.view_parts(&io_path);
                 let max = self.expr(arg(1))?;
-                let (read, ir) = if op == ReadFile {
-                    ("__vero_read_file", layout::LIST)
-                } else {
-                    ("__vero_read_text", PTR)
-                };
+                let ir = if op == ReadFile { layout::LIST } else { PTR };
+                let text = self.int("i1", i32::from(op == ReadText));
                 let slot = self.slot(ir);
-                let status = self.call(read, &[ptr, len, max, slot.clone()], "i32");
-                return self.text_result(ty, &status, |this| Some(this.load(&slot, ir)));
+                let status = self.call(
+                    "__vero_fs_read",
+                    &[ptr, len, max, text, slot.clone()],
+                    "i32",
+                );
+                return self.host_outcome(ty, &status, |this| Some(this.load(&slot, ir)));
             }
             FormatRadix => {
                 let number = self.expr(arg(0))?;
@@ -512,7 +512,7 @@ impl<'p> Function<'_, 'p> {
                 return self.text_result(ty, &status, |_| Some(view));
             }
             StrView => {
-                let owner = self.expr(arg(0))?;
+                let owner = self.read_operand(arg(0))?;
                 self.text_view(&owner)
             }
             BuilderFinish => self.expr(arg(0))?,
@@ -524,16 +524,17 @@ impl<'p> Function<'_, 'p> {
                 self.load(&slot, PTR)
             }
             Retain | Release => {
-                let owner = self.expr(arg(0))?;
                 if op == Retain {
+                    let owner = self.read_operand(arg(0))?;
                     self.call("__vero_text_retain", &[owner], PTR)
                 } else {
+                    let owner = self.expr(arg(0))?;
                     self.call("__vero_text_release", &[owner], UNIT)
                 }
             }
             BuilderNew => self.zero(PTR),
             BuilderCapacity if *ty == Type::Int => {
-                let buffer = self.expr(arg(0))?;
+                let buffer = self.read_operand(arg(0))?;
                 self.call("__vero_builder_capacity", &[buffer], "i64")
             }
             BuilderCapacity if args.len() == 1 && *ty == Type::Void => {

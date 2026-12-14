@@ -198,7 +198,7 @@ fn verify_file() {
     let Err(.InvalidPath) = read_file("", 0) else { assert(false); return }
     let Err(.InvalidPath) = read_file("text.txt\0", 0) else { assert(false); return }
     let Err(.Argument) = read_file("missing", -1) else { assert(false); return }
-    let Err(.Open) = read_file("missing", 0) else { assert(false); return }
+    let Err(.NotFound) = read_file("missing", 0) else { assert(false); return }
     for _ in 0..90 {
         let Err(.TooLarge) = read_file("text.txt", 6) else { assert(false); return }
         let Ok(bytes) = read_file("text.txt", 7) else { assert(false); return }

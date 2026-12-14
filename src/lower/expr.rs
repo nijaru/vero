@@ -52,7 +52,7 @@ impl Specializer<'_> {
                 // A local closure may close over a scoped parameter whose
                 // representation is supplied by this particular caller.
                 if let CheckedPatternKind::Bind(id) = pattern.kind
-                    && value.is_scoped_closure_literal()
+                    && matches!(value.kind, CheckedExprKind::Closure(_))
                 {
                     let shape = self.expression_type(value, src_subst);
                     self.active_shapes.insert(id, shape);
@@ -344,6 +344,9 @@ impl Specializer<'_> {
             return expr.clone();
         }
         let ty_c = self.expression_type(expr, src_subst);
+        if let (CheckedExprKind::Closure(_), Type::Opaque(id, _)) = (&expr.kind, &expr.ty) {
+            self.adapter_shapes.insert(*id, ty_c.clone());
+        }
         let mono_ty = self.mono_type(&ty_c);
         let kind = match &expr.kind {
             CheckedExprKind::Literal(c) => CheckedExprKind::Literal(c.clone()),
@@ -544,6 +547,25 @@ impl Specializer<'_> {
                             .map(|t| self.concrete(t, src_subst))
                             .collect();
                         if *method_index == 0
+                            && *trait_id == self.src.builtins.each_trait
+                            && let Type::Closure(shape) = &concrete_recv
+                        {
+                            let visitor =
+                                &args.iter().find(|arg| arg.parameter == 1).unwrap().value;
+                            let visit = self.expression_type(visitor, src_subst);
+                            let mut types = vec![shape.fields[0].1.clone()];
+                            types.extend_from_slice(&shape.type_args);
+                            let shapes =
+                                [(LocalId(1), shape.fields[1].1.clone()), (LocalId(2), visit)]
+                                    .into();
+                            let id = self.request_shaped_fn(
+                                shape.function,
+                                types,
+                                shapes,
+                                BTreeMap::new(),
+                            );
+                            CallTarget::Builtin(BuiltinOp::TraverseAdapter(id))
+                        } else if *method_index == 0
                             && stable_traversal(self.src, &concrete_recv, *trait_id)
                                 .is_some_and(|tr| tr.args == concrete_trait_args)
                         {
@@ -1003,7 +1025,7 @@ impl Specializer<'_> {
                 full_subst.extend(concrete_fn_args.iter().cloned());
                 return instantiate(self, *fn_id, full_subst);
             }
-            if let Some(default_fn) = method.default_body {
+            if let Some(default_fn) = method.default_function() {
                 let mut full_subst = vec![concrete_recv.clone()];
                 full_subst.extend(concrete_trait_args.iter().cloned());
                 full_subst.extend(concrete_fn_args.iter().cloned());
@@ -1012,9 +1034,11 @@ impl Specializer<'_> {
             unreachable!("checked impl missing required method {}", method.name);
         }
 
-        if let Some(default_fn) = method.default_body
-            && stable_traversal(self.src, concrete_recv, trait_id)
-                .is_some_and(|tr| tr.args == concrete_trait_args)
+        if let Some(default_fn) = method.default_function()
+            && ((trait_id == self.src.builtins.each_trait
+                && matches!(concrete_recv, Type::Closure(_)))
+                || stable_traversal(self.src, concrete_recv, trait_id)
+                    .is_some_and(|tr| tr.args == concrete_trait_args))
         {
             let mut full_subst = vec![concrete_recv.clone()];
             full_subst.extend_from_slice(concrete_trait_args);

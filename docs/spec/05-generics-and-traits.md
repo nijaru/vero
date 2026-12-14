@@ -318,10 +318,8 @@ fn print_lines(mut file: File) -> ! IoError {
 Statically dispatched traversal adapters specialize into the producer’s
 loop. A `filter`–`map`–`fold` chain must not require a heap iterator,
 clone, intermediate collection or virtual call. A mapped view stays within
-the downstream visit. This is a lowering requirement, not a list of
-available methods. The compiler supports `fold` and `try_fold` on `Each`
-and `EachStream`, but not general `filter`, `map` or `try_map` methods on
-those traits.
+the downstream visit. `Each` provides [lazy `filter` and `map`](../stdlib.md#stdcollections).
+Both `Each` and `EachStream` provide `fold` and `try_fold`.
 
 ## Closed structural derives
 

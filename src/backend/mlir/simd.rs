@@ -20,7 +20,11 @@ pub(super) fn lane_update<'a>(
     let Expr::Place(src) = &receiver.value.kind else {
         return None;
     };
-    if !same_slot(src, dest) || !read_only(&lane.value) || !read_only(&value.value) {
+    if lane.parameter != 1
+        || !same_slot(src, dest)
+        || !read_only(&lane.value)
+        || !read_only(&value.value)
+    {
         return None;
     }
     Some((src, &lane.value, &value.value))
@@ -314,18 +318,19 @@ impl<'p> Function<'_, 'p> {
     ) -> Option<Value> {
         use SimdOp::*;
         // All intrinsic arguments evaluate exactly once in written order.
-        let values = args
-            .iter()
-            .map(|arg| {
+        let mut values = vec![None; args.len()];
+        for arg in args {
+            values[arg.parameter] = Some(
                 if matches!((op, arg.parameter), (MaskedLoad, 0) | (MaskedStore, 1)) {
-                    self.sequence(&arg.value)
+                    self.sequence(&arg.value)?
                 } else {
-                    self.expr(&arg.value)
-                }
-            })
-            .collect::<Option<Vec<_>>>()?;
+                    self.expr(&arg.value)?
+                },
+            );
+        }
+        let values = values.into_iter().map(Option::unwrap).collect::<Vec<_>>();
         let a = &values[0];
-        let arg_ty = |i: usize| &args[i].value.ty;
+        let arg_ty = |i: usize| &args.iter().find(|a| a.parameter == i).unwrap().value.ty;
         let result = match op {
             MaskFrom => a.clone(),
             Splat => {

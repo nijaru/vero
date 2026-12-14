@@ -23,14 +23,13 @@ pub(super) fn reject_pool_view_write(expr: &CheckedExpr) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn pool_declaration(name: &str, builtins: Builtins) -> Option<Declaration> {
-    Some(Declaration::Pool(match name {
-        "Pool" => PoolKind::Pool,
-        "Id" => PoolKind::Id,
-        "PoolView" => PoolKind::PoolView,
-        "PoolError" => return Some(Declaration::Enum(builtins.pool_error_enum)),
-        _ => return None,
-    }))
+pub(super) fn declarations(b: Builtins) -> impl IntoIterator<Item = (&'static str, Declaration)> {
+    [
+        ("Pool", Declaration::Pool(PoolKind::Pool)),
+        ("Id", Declaration::Pool(PoolKind::Id)),
+        ("PoolView", Declaration::Pool(PoolKind::PoolView)),
+        ("PoolError", Declaration::Enum(b.pool_error_enum)),
+    ]
 }
 
 pub(super) fn pool_type(kind: PoolKind, args: Vec<Type>, span: Span) -> Result<Type> {

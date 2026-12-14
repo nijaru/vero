@@ -84,25 +84,27 @@ fn path(bytes: &[u8]) -> Result<&OsStr, Error> {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_file_open_detailed(
+unsafe extern "C" fn __vero_fs_open(
     p: *const u8,
     n: usize,
-    exclusive: bool,
+    mode: i32,
     out: &mut i64,
 ) -> i32 {
     status((|| {
         let path = path(unsafe { bytes(p, n) })?;
-        let file = retry(|| {
-            if exclusive {
-                fs::File::create_new(path)
-            } else {
-                fs::File::open(path)
-            }
-        })
-        .map_err(|e| os_error(&e).unwrap_or(Error::Open))?;
+        let mut options = fs::File::options();
+        // FileOpenMode ABI. Append must be a descriptor flag, not a seek.
+        match mode {
+            0 => options.read(true),
+            1 => options.write(true).create(true).truncate(true),
+            2 => options.append(true).create(true),
+            3 => options.write(true).create_new(true),
+            _ => return Err(Error::InvalidInput),
+        };
+        let file = retry(|| options.open(path)).map_err(|e| os_error(&e).unwrap_or(Error::Open))?;
         // Match the signed fd + 1 representation owned by file_io.
         let handle = i64::from(file.into_raw_fd()) + 1;
-        *out = if exclusive { -handle } else { handle };
+        *out = if mode == 0 { handle } else { -handle };
         Ok(())
     })())
 }
@@ -129,16 +131,37 @@ unsafe extern "C" fn __vero_file_seek(handle: i64, origin: i32, offset: i64, out
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_fs_read(p: *const u8, n: usize, max: i64, text: bool, out: *mut u8) -> i32 {
+    status((|| {
+        let path = path(unsafe { bytes(p, n) })?;
+        let max = u64::try_from(max).map_err(|_| Error::Argument)?;
+        let file = retry(|| fs::File::open(path)).map_err(|e| os_error(&e).unwrap_or(Error::Open))?;
+        // Probe at most one byte past the bound, including for pipes.
+        let mut data = Vec::new();
+        file.take(max + 1).read_to_end(&mut data).map_err(|e| os_error(&e).unwrap_or(Error::Read))?;
+        if data.len() as u64 > max { return Err(Error::TooLarge); }
+        // Lowering selects the output slot layout with the same text flag.
+        if text {
+            let buffer = utf8_buffer(data)?;
+            unsafe { out.cast::<*mut Buffer>().write(buffer) };
+        } else {
+            unsafe { out.cast::<NativeList<u8>>().write(data.into()) };
+        }
+        Ok(())
+    })())
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_fs_write(p: *const u8, n: usize, data: *const u8, len: usize) -> i32 {
     status((|| {
         let p = path(unsafe { bytes(p, n) })?;
-        let file = retry(|| fs::File::create(p)).map_err(|_| Error::Open)?;
+        let file = retry(|| fs::File::create(p)).map_err(|e| os_error(&e).unwrap_or(Error::Open))?;
         write_payload(file, unsafe { bytes(data, len) })
     })())
 }
 
 fn write_payload(mut file: fs::File, data: &[u8]) -> Result<(), Error> {
-    file.write_all(data).map_err(|_| Error::Write)?;
+    file.write_all(data).map_err(|e| os_error(&e).unwrap_or(Error::Write))?;
     if !unsafe { close_fd(file.into_raw_fd()) } {
         return Err(Error::Close);
     }
@@ -171,7 +194,7 @@ macro_rules! fs_change {
         unsafe extern "C" fn $symbol(p: *const u8, n: usize) -> i32 {
             status((|| {
                 let p = path(unsafe { bytes(p, n) })?;
-                retry(|| fs::$call(p)).map_err(|_| Error::Write)
+                retry(|| fs::$call(p)).map_err(|e| os_error(&e).unwrap_or(Error::Write))
             })())
         }
     };
@@ -213,7 +236,7 @@ fn utf8_buffer(bytes: Vec<u8>) -> Result<*mut Buffer, Error> {
 
 fn open_dir(bytes: &[u8]) -> Result<fs::ReadDir, Error> {
     let p = path(bytes)?;
-    retry(|| fs::read_dir(p)).map_err(|_| Error::Open)
+    retry(|| fs::read_dir(p)).map_err(|e| os_error(&e).unwrap_or(Error::Open))
 }
 
 #[unsafe(no_mangle)]
@@ -228,7 +251,7 @@ unsafe extern "C" fn __vero_fs_read_dir(
         let entries = open_dir(unsafe { bytes(p, n) })?;
         let mut names = Vec::new();
         for entry in entries {
-            let entry = entry.map_err(|_| Error::Read)?;
+            let entry = entry.map_err(|e| os_error(&e).unwrap_or(Error::Read))?;
             if names.len() as u64 == max_entries {
                 return Err(Error::TooLarge);
             }
@@ -245,7 +268,7 @@ unsafe extern "C" fn __vero_fs_read_dir(
 unsafe extern "C" fn __vero_fs_sync_dir(p: *const u8, n: usize) -> i32 {
     status((|| {
         let path = path(unsafe { bytes(p, n) })?;
-        let directory = retry(|| fs::File::open(path)).map_err(|_| Error::Open)?;
+        let directory = retry(|| fs::File::open(path)).map_err(|e| os_error(&e).unwrap_or(Error::Open))?;
         if !retry(|| directory.metadata())
             .map_err(|_| Error::Read)?
             .is_dir()
@@ -253,6 +276,23 @@ unsafe extern "C" fn __vero_fs_sync_dir(p: *const u8, n: usize) -> i32 {
             return Err(Error::Read);
         }
         retry(|| directory.sync_all()).map_err(|_| Error::Sync)
+    })())
+}
+
+#[repr(C)]
+struct Metadata {
+    size: i64,
+    is_file: bool,
+    is_dir: bool,
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn __vero_fs_metadata(p: *const u8, n: usize, out: *mut Metadata) -> i32 {
+    status((|| {
+        let meta = metadata(unsafe { bytes(p, n) })?;
+        let size = i64::try_from(meta.len()).map_err(|_| Error::TooLarge)?;
+        unsafe { out.write(Metadata { size, is_file: meta.is_file(), is_dir: meta.is_dir() }) };
+        Ok(())
     })())
 }
 

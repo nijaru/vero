@@ -126,6 +126,7 @@ pub(crate) fn specialize_for_artifact(
         functions: Vec::new(),
         worklist: Vec::new(),
         active_shapes: BTreeMap::new(),
+        adapter_shapes: BTreeMap::new(),
         pack_elements: Vec::new(),
         local_map: BTreeMap::new(),
         source_locals: &[],
@@ -178,6 +179,7 @@ pub(crate) fn specialize_for_artifact(
         let err_ty = test.err_ty.as_ref().map(|t| spec.mono_type(t));
         spec.used_locals.clear();
         spec.active_shapes.clear();
+        spec.adapter_shapes.clear();
         let body = spec.lower_block(&test.body, &[]);
         if let Some(error) = spec.comptime_error.take() {
             return Err(error);
@@ -247,6 +249,9 @@ struct Specializer<'a> {
     functions: Vec<Option<CheckedFunction>>,
     worklist: Vec<FnJob>,
     active_shapes: BTreeMap<LocalId, Type>,
+    // An adapter's opaque identity is local to its formation site. Generic
+    // consumers need the caller's actual callback shape, not just its signature.
+    adapter_shapes: BTreeMap<crate::checked::OpaqueId, Type>,
     // A pack is a sequence of ordinary read parameters. Visits map their
     // symbolic binding directly to a parameter, never to a copied value.
     pack_elements: Vec<(LocalId, Type)>,
@@ -327,6 +332,9 @@ impl Specializer<'_> {
 
     fn reveal(&self, ty: &Type) -> Type {
         if let Type::Opaque(id, args) = ty {
+            if let Some(shape) = self.adapter_shapes.get(id) {
+                return shape.clone();
+            }
             let hidden = self.src.opaques[id.0]
                 .hidden
                 .as_ref()
@@ -725,6 +733,7 @@ impl Specializer<'_> {
             });
         let is_pub = f.is_pub && src_subst.is_empty() && key.shapes.is_empty();
         self.active_shapes = key.shapes;
+        self.adapter_shapes.clear();
         self.active_compute_callbacks = key.compute_callbacks;
         self.used_locals.clear();
         self.used_locals

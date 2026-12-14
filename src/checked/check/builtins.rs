@@ -308,7 +308,7 @@ impl Checker<'_> {
                     return_ty: Type::Int,
                     result_header_err: Some(pw_err),
                     from_sources: Vec::new(),
-                    default_body: Some(pw_default_fn),
+                    default_body: Some(MethodDefault::Function(pw_default_fn)),
                     span,
                 },
             ],

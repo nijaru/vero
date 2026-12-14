@@ -161,10 +161,11 @@ impl Body<'_, '_> {
         &mut self,
         base: &CheckedExpr,
         name: &str,
-        args: &[&ast::Expr],
+        args: &[ast::Argument],
         span: Span,
     ) -> Result<Option<(Type, C)>> {
         if name == "mul_add" && matches!(base.ty, Type::F32 | Type::F64) {
+            let indices = super::call::intrinsic_indices(args, &["a", "b"])?;
             let [left, right] = args else {
                 return Err(invalid(span, "mul_add requires two operands"));
             };
@@ -175,8 +176,8 @@ impl Body<'_, '_> {
                     acquisition: Acquisition::Copy,
                     value: base.clone(),
                 },
-                self.argument(left, 1, ParamIntent::Read, Some(&ty))?,
-                self.argument(right, 2, ParamIntent::Read, Some(&ty))?,
+                self.argument(&left.value, indices[0] + 1, ParamIntent::Read, Some(&ty))?,
+                self.argument(&right.value, indices[1] + 1, ParamIntent::Read, Some(&ty))?,
             ];
             return Ok(Some((
                 ty,
@@ -379,7 +380,18 @@ impl Body<'_, '_> {
             acquisition: access,
             value: base.clone(),
         }];
-        match (parameter, args) {
+        let labels: &[&str] = match op {
+            BuiltinOp::Text(TextOp::FormatRadix) => &["radix"],
+            BuiltinOp::SequenceContains(_) => &["target"],
+            BuiltinOp::Get if base.ty == Type::Str => &["i"],
+            BuiltinOp::Get => &["index"],
+            BuiltinOp::Slice { .. } => &["range"],
+            BuiltinOp::SplitAt => &["mid"],
+            BuiltinOp::ReadEndian { .. } => &["offset"],
+            _ => &[],
+        };
+        let args = super::call::intrinsic_args(args, labels)?;
+        match (parameter, args.as_slice()) {
             (None, []) => {}
             (Some(ty), [arg]) => values.push(self.argument(arg, 1, ParamIntent::Read, Some(ty))?),
             _ => return Err(invalid(span, "incorrect method arity")),

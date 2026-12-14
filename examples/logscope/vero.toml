@@ -1,0 +1,4 @@
+[package]
+name = "logscope"
+root = "src"
+entry = "src/main"

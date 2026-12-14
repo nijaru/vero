@@ -309,6 +309,9 @@ impl Body<'_, '_> {
             self.verify_arg_type(checked_arg, tm.params[checked_arg.parameter].intent, &want)?;
         }
         let ret_ty = self.method_result(&tm, &full_subst);
+        if matches!(tm.default_body, Some(MethodDefault::EachAdapter)) {
+            return self.each_adapter(ret_ty, checked, span);
+        }
         Ok((
             ret_ty,
             C::Call(
@@ -353,7 +356,10 @@ impl Body<'_, '_> {
         } else {
             // Concrete receiver: collect in-scope traits (plus supertraits of implemented ones).
             let mut queue = self.checker.traits_in_scope(span.file);
-            if matches!(name, "find" | "find_map" | "fold" | "try_fold") {
+            if matches!(
+                name,
+                "find" | "find_map" | "fold" | "try_fold" | "map" | "filter"
+            ) {
                 let b = self.program().builtins;
                 queue.extend([b.each_trait, b.each_stream_trait]);
             }
@@ -558,6 +564,9 @@ impl Body<'_, '_> {
             self.verify_arg_type(checked_arg, tm.params[checked_arg.parameter].intent, &want)?;
         }
         let ret_ty = self.method_result(&tm, &full_subst);
+        if matches!(tm.default_body, Some(MethodDefault::EachAdapter)) {
+            return self.each_adapter(ret_ty, checked, span);
+        }
         Ok((
             ret_ty,
             C::Call(

@@ -1,0 +1,22 @@
+test "filter requires a service name and a file" {
+    assert(query("filter", "api", 2).is_err())
+    assert(query("filter", "not a name", 3).is_err())
+    assert(query("unknown", "api", 3).is_err())
+}
+
+test "filter matches the service not the message and normalizes newlines" -> ! CliError {
+    let command = query("filter", "api", 3)?
+    let input = "1 INFO web 200 1 api\r\n2 INFO api 200 1 ok\r\n3 INFO api 204 0 done"
+    let batch = analyze("events.log", input, command)?
+    assert(batch.matches.len() == 1)
+    assert(batch.matches[0].str() == "2 INFO api 200 1 ok\n3 INFO api 204 0 done\n")
+}
+
+test "filter validates even the lines it would skip" {
+    let input = "1 INFO api 200 1 ok\n2 INFO web 700 2 bad"
+    let Err(.Line(path, 2, .InvalidStatus)) = analyze("events.log", input, .Filter("api")) else {
+        assert(false)
+        return
+    }
+    assert(path.str() == "events.log")
+}

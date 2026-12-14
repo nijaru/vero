@@ -25,9 +25,8 @@ impl MathConstants {
         }))
     }
 
-    pub(crate) fn resolve(self, name: &str) -> Option<ConstId> {
-        let index = Self::VALUES.iter().position(|(n, _)| *n == name)?;
-        Some(self.0[index])
+    pub(crate) fn iter(self) -> impl Iterator<Item = (&'static str, ConstId)> {
+        Self::VALUES.into_iter().map(|(name, _)| name).zip(self.0)
     }
 }
 
@@ -37,6 +36,8 @@ macro_rules! math_operations {
         pub enum MathOp { $($op),+ }
 
         impl MathOp {
+            pub(crate) const ALL: &'static [Self] = &[$(Self::$op),+];
+
             pub(crate) fn named(name: &str) -> Option<Self> {
                 match name {
                     $($name => Some(Self::$op),)+

@@ -671,7 +671,7 @@ mod hosted {
         fs.create_dir("tree")?
         fs.create_dir_all("tree/nested/sub")?
         fs.create_dir_all("tree/nested/sub")?
-        let Err(.Write) = fs.create_dir("tree") else { assert(false); return }
+        let Err(.AlreadyExists) = fs.create_dir("tree") else { assert(false); return }
         let Err(.Write) = fs.remove_dir("tree") else { assert(false); return }
         assert(fs.exists("tree/nested") and fs.is_dir("tree/nested") and not fs.is_file("tree/nested"))
         # Both APIs treat this path the same regardless of its name.
@@ -681,7 +681,7 @@ mod hosted {
         let Err(.InvalidUtf8) = fs.read("tree/nested/bytes") else { assert(false); return }
         let Err(.TooLarge) = fs.read_bytes("tree/nested/bytes", 1) else { assert(false); return }
         let Err(.InvalidPath) = fs.write("\0", "ignored") else { assert(false); return }
-        let Err(.Open) = fs.write_bytes("no-parent/f", b"") else { assert(false); return }
+        let Err(.NotFound) = fs.write_bytes("no-parent/f", b"") else { assert(false); return }
         fs.write(path: "tree/nested/bytes", text: "\u{FEFF}é\r\n")?
         let exact = fs.read("tree/nested/bytes")?
         assert(exact.str() == "\u{FEFF}é\r\n")
@@ -725,7 +725,7 @@ mod hosted {
         assert(fs.is_file("link") and not fs.exists("dangling"))
         let linked = fs.file_size("link")?
         assert(linked == 3)
-        let Err(.Open) = fs.read_dir("missing") else { assert(false); return }
+        let Err(.NotFound) = fs.read_dir("missing") else { assert(false); return }
     }
 
     fn main() -> void ! IoError { verify_paths(); files()? }
@@ -1259,8 +1259,8 @@ mod math {
                 "m.sin[f32](1.0)",
             ),
             (
-                "fn main() { let _ = m.sin(x: 1.0) }",
-                "expected a positional argument",
+                "fn main() { let _ = m.sin(angle: 1.0) }",
+                "unknown parameter label angle",
                 "1.0",
             ),
             ("const X = m.log2(2.0)", "not const fn calls", "m.log2(2.0)"),

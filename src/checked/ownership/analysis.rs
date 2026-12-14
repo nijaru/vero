@@ -584,12 +584,12 @@ impl Analyzer<'_> {
             Event::Environment {
                 out,
                 captures,
-                task,
+                dependent,
             } => {
                 let mut values = Dependencies::new();
                 for (slot, formation, span) in captures {
                     let deps = state.values.get(slot).into_iter().flatten();
-                    if *task || matches!(formation, Acquisition::Read | Acquisition::Mut) {
+                    if *dependent || matches!(formation, Acquisition::Read | Acquisition::Mut) {
                         values.extend(deps.cloned());
                     } else if validate
                         && let Some(dep) = deps

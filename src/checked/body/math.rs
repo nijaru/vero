@@ -5,7 +5,7 @@ impl Body<'_, '_> {
         &mut self,
         op: MathOp,
         receiver: Option<CheckedExpr>,
-        args: &[&ast::Expr],
+        args: &[ast::Argument],
         explicit: bool,
         expected: Option<&Type>,
         span: Span,
@@ -18,6 +18,7 @@ impl Body<'_, '_> {
         }
         let n = op.parameters().len();
         let offset = usize::from(receiver.is_some());
+        let indices = super::call::intrinsic_indices(args, &op.parameters()[offset..])?;
         if args.len() + offset != n {
             return Err(invalid(
                 span,
@@ -44,11 +45,16 @@ impl Body<'_, '_> {
                 0
             } else {
                 args.iter()
-                    .position(|arg| !untyped_number(arg))
+                    .position(|arg| !untyped_number(&arg.value))
                     .unwrap_or(0)
             };
             (
-                self.argument(args[index], index, ParamIntent::Read, hint.as_ref())?,
+                self.argument(
+                    &args[index].value,
+                    indices[index],
+                    ParamIntent::Read,
+                    hint.as_ref(),
+                )?,
                 index,
             )
         };
@@ -66,13 +72,13 @@ impl Body<'_, '_> {
         }
         let mut anchor = Some(anchor);
         let values = (0..n)
-            .map(|parameter| {
-                if parameter == index {
+            .map(|position| {
+                if position == index {
                     Ok(anchor.take().unwrap())
                 } else {
                     self.argument(
-                        args[parameter - offset],
-                        parameter,
+                        &args[position - offset].value,
+                        indices[position - offset] + offset,
                         ParamIntent::Read,
                         Some(&ty),
                     )

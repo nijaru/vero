@@ -473,12 +473,11 @@ pub unsafe extern "C" fn __vero_debug_finish(out: *mut Vec<u8>, test: i32) {
 }
 
 mod file_io {
-    use std::ffi::{OsStr, c_int, c_void};
+    use std::ffi::{c_int, c_void};
     use std::fs::File;
     use std::io::{self, Read, Write};
     use std::mem::ManuallyDrop;
-    use std::os::fd::{FromRawFd, IntoRawFd, RawFd};
-    use std::os::unix::ffi::OsStrExt;
+    use std::os::fd::{FromRawFd, RawFd};
     use std::slice;
 
     unsafe extern "C" {
@@ -489,7 +488,7 @@ mod file_io {
 
     // A File slot owns a descriptor: 0 is closed, +(fd+1) is readable,
     // -(fd+1) is writable. C helpers return 0 on success, 1 on I/O failure
-    // (or 2 for invalid path on open). Out parameters are valid on success only.
+    // and only initialize out parameters on success.
     pub(super) fn retry<T>(mut call: impl FnMut() -> io::Result<T>) -> io::Result<T> {
         loop {
             match call() {
@@ -508,39 +507,6 @@ mod file_io {
         ManuallyDrop::new(unsafe { File::from_raw_fd(fd(handle)) })
     }
 
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn __vero_file_open(
-        path: *const u8,
-        len: usize,
-        mode: i32,
-        out: &mut i64,
-    ) -> i32 {
-        if len == 0 {
-            return 2;
-        }
-        let bytes = unsafe { slice::from_raw_parts(path, len) };
-        if bytes.contains(&0) {
-            return 2;
-        }
-        let path = OsStr::from_bytes(bytes);
-        let mut options = File::options();
-        // FileOpenMode ABI. Append is a descriptor flag, not an initial seek.
-        match mode {
-            0 => options.read(true),
-            1 => options.write(true).create(true).truncate(true),
-            2 => options.append(true).create(true),
-            _ => return 1,
-        };
-        let file = retry(|| options.open(path));
-        match file {
-            Ok(file) => {
-                let encoded = i64::from(file.into_raw_fd()) + 1;
-                *out = if mode == 0 { encoded } else { -encoded };
-                0
-            }
-            Err(_) => 1,
-        }
-    }
 
     #[derive(Clone, Copy)]
     enum Input {

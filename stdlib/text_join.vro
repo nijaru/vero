@@ -1,0 +1,21 @@
+fn body() {
+    var n = 0
+    if parts.len() > 1 {
+        n = (parts.len() - 1) * sep.len()
+    }
+    var i = 0
+    while i < parts.len() {
+        n += parts[i].len()
+        i += 1
+    }
+    var out = TextBuilder.with_capacity(n)
+    i = 0
+    while i < parts.len() {
+        if i != 0 {
+            out.push_str(sep)
+        }
+        out.push_str(parts[i])
+        i += 1
+    }
+    out.finish()
+}

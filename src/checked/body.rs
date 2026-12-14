@@ -360,6 +360,12 @@ impl Body<'_, '_> {
             return Ok(());
         }
         let opaque = &self.program().opaques[id.0];
+        if self.frame_bound_adapter(&hidden) {
+            return Err(invalid(
+                span,
+                "a scoped traversal adapter cannot escape its defining call",
+            ));
+        }
         if let Some(existing) = &opaque.hidden
             && *existing != hidden
         {

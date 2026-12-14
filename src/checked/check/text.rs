@@ -13,20 +13,20 @@ impl Builtins {
     }
 }
 
-pub(super) fn text_declaration(name: &str, b: Builtins) -> Option<Declaration> {
-    Some(match name {
-        "Utf8Error" => Declaration::Enum(b.utf8_error),
-        "ParseIntError" => Declaration::Enum(b.parse_int_error),
-        "ParseFloatError" => Declaration::Enum(b.parse_float_error()),
-        "Str" => Declaration::Text(TextType::Str),
-        "Bytes" => Declaration::Text(TextType::Bytes),
-        "Text" => Declaration::Text(TextType::Text),
-        "TextBuilder" => Declaration::Text(TextType::Builder),
-        "TextSink" => Declaration::Trait(b.text_sink_trait),
-        "Display" => Declaration::Trait(b.display_trait),
-        "join" => Declaration::Function(b.text_join()),
-        _ => return None,
-    })
+pub(super) fn declarations(b: Builtins) -> impl IntoIterator<Item = (&'static str, Declaration)> {
+    use Declaration::*;
+    [
+        ("Utf8Error", Enum(b.utf8_error)),
+        ("ParseIntError", Enum(b.parse_int_error)),
+        ("ParseFloatError", Enum(b.parse_float_error())),
+        ("Str", Text(TextType::Str)),
+        ("Bytes", Text(TextType::Bytes)),
+        ("Text", Text(TextType::Text)),
+        ("TextBuilder", Text(TextType::Builder)),
+        ("TextSink", Trait(b.text_sink_trait)),
+        ("Display", Trait(b.display_trait)),
+        ("join", Function(b.text_join())),
+    ]
 }
 
 impl Checker<'_> {
@@ -630,7 +630,7 @@ impl Checker<'_> {
         }"#,
         );
         let id = self.push_io_function(build);
-        self.hosted
+        self.standard
             .entry("text")
             .or_default()
             .insert("try_build".into(), Declaration::Function(id));
@@ -680,26 +680,7 @@ impl Checker<'_> {
             Type::Text,
             None,
         );
-        self.check_io_body(
-            &mut join,
-            r#"fn body() {
-            var n = 0
-            if parts.len() > 1 { n = (parts.len() - 1) * sep.len() }
-            var i = 0
-            while i < parts.len() {
-                n += parts[i].len()
-                i += 1
-            }
-            var out = TextBuilder.with_capacity(n)
-            i = 0
-            while i < parts.len() {
-                if i != 0 { out.push_str(sep) }
-                out.push_str(parts[i])
-                i += 1
-            }
-            out.finish()
-        }"#,
-        );
+        self.check_io_body(&mut join, include_str!("../../../stdlib/text_join.vro"));
         let id = self.push_io_function(join);
         assert_eq!(id, self.checked.builtins.text_join());
     }

@@ -23,6 +23,7 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_fs_write(!llvm.ptr,
   llvm.func @__vero_dir_entries_bytes_next(!llvm.ptr, !llvm.ptr) -> i32
   llvm.func @__vero_fs_sync_dir(!llvm.ptr, i64) -> i32
   llvm.func @__vero_fs_file_size(!llvm.ptr, i64, !llvm.ptr) -> i32
+  llvm.func @__vero_fs_metadata(!llvm.ptr, i64, !llvm.ptr) -> i32
   llvm.func @__vero_env_get_var(!llvm.ptr, i64) -> !llvm.ptr
   llvm.func @__vero_env_current_dir(!llvm.ptr) -> i32
   llvm.func @__vero_env_temp_dir() -> !llvm.ptr
@@ -92,7 +93,7 @@ impl<'p> Function<'_, 'p> {
                 let args = self.host_view_arg(args, 0)?;
                 Some(self.call(symbol, &args, "i1"))
             }
-            ReadDir | FileSize | CurrentDir | CommandOutput | CommandStreamStart
+            ReadDir | FileSize | Metadata | CurrentDir | CommandOutput | CommandStreamStart
             | CommandStreamFinish => {
                 let (symbol, mut operands) = match op {
                     ReadDir => {
@@ -101,6 +102,7 @@ impl<'p> Function<'_, 'p> {
                         ("__vero_fs_read_dir", vec![p, n, max_entries])
                     }
                     FileSize => ("__vero_fs_file_size", self.host_view_arg(args, 0)?.into()),
+                    Metadata => ("__vero_fs_metadata", self.host_view_arg(args, 0)?.into()),
                     CurrentDir => ("__vero_env_current_dir", vec![]),
                     CommandOutput => {
                         let command = self.expr(&args[0].value)?;

@@ -35,7 +35,7 @@ impl Checker<'_> {
         let duration = scalar("Duration", Type::U64);
         let instant = scalar("Instant", Type::U64);
         let system = scalar("SystemTime", Type::I64);
-        self.hosted
+        self.standard
             .entry("time")
             .or_default()
             .insert("SystemTime".into(), Declaration::Struct(system));
@@ -162,18 +162,6 @@ impl Checker<'_> {
                 _ => self.checked.builtins.sleep_until_fn = id,
             }
         }
-    }
-
-    pub(super) fn resolve_time(&self, name: &str) -> Option<Declaration> {
-        let b = self.checked.builtins;
-        Some(match name {
-            "Duration" => Declaration::Struct(b.duration_struct),
-            "Instant" => Declaration::Struct(b.instant_struct),
-            "Cancelled" => Declaration::Enum(b.cancelled_enum),
-            "sleep" => Declaration::Function(b.sleep_fn),
-            "sleep_until" => Declaration::Function(b.sleep_until_fn),
-            _ => return self.hosted.get("time")?.get(name).copied(),
-        })
     }
 }
 
@@ -368,10 +356,10 @@ impl Calls<'_> {
                 .methods
                 .iter()
                 .find_map(|(n, f)| (*n == definition.name).then_some(*f))
-                .or(definition.default_body);
+                .or(definition.default_function());
             self.edges
                 .push((method.expect("checked trait implementation"), site));
-        } else if let Some(default) = definition.default_body
+        } else if let Some(default) = definition.default_function()
             && stable_traversal(self.program, recv, id).is_some_and(|tr| tr.args == args)
         {
             self.edges.push((default, site));
