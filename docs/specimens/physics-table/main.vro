@@ -24,7 +24,7 @@ fn gain(factor: f32) -> opaque VelocityTransform + Copy + Transfer {
     Gain { factor }
 }
 
-portable fn energy[const Steps: int] (velocity: f32) -> f32 {
+portable fn energy[const Steps: int](velocity: f32) -> f32 {
     var squared = velocity * velocity
     comptime if Steps == 0 {
         return squared
@@ -45,7 +45,7 @@ fn check_mapping(samples: Span[f32]) {
     assert(samples[0] == 4.0 and samples[1] == 8.0)
 }
 
-fn verify[T: VelocityTransform + Copy + Transfer] (
+fn verify[T: VelocityTransform + Copy + Transfer](
     target: compute.Target,
     velocities: Span[f32],
     transform: T,

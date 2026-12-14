@@ -173,7 +173,7 @@ impl Report {
     }
 }
 
-pub fn write_row[S: TextSink, ...T: Display] (mut sink: S, cells: ...T) -> ! S.Error {
+pub fn write_row[S: TextSink, ...T: Display](mut sink: S, cells: ...T) -> ! S.Error {
     var first = true
     comptime for cell in cells {
         if not first {

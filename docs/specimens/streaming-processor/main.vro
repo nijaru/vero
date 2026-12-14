@@ -49,7 +49,7 @@ impl ProgressWrite for Sink {
     }
 }
 
-fn deliver[S: ProgressWrite] (mut sink: S, data: Span[u8]) -> ! DeliveryError[S.Error] {
+fn deliver[S: ProgressWrite](mut sink: S, data: Span[u8]) -> ! DeliveryError[S.Error] {
     var offset = 0
     var retried = false
     while offset < data.len() {

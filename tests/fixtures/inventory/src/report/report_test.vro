@@ -59,7 +59,7 @@ test "report preserves the accepted prefix and stops at refusal" {
 struct MustNotRender {}
 
 impl Display for MustNotRender {
-    fn display[S: TextSink] (self, mut sink: S) -> ! S.Error {
+    fn display[S: TextSink](self, mut sink: S) -> ! S.Error {
         assert(false)
     }
 }

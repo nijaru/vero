@@ -144,7 +144,7 @@ fn make_scale(factor: int) -> opaque own (int) -> int {
     own |n| n * factor
 }
 
-fn row[...T: Display] (fields: ...T) {
+fn row[...T: Display](fields: ...T) {
     print(...fields, sep: ",")
 }
 

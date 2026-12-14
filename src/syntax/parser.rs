@@ -15,9 +15,11 @@ impl File {
 }
 
 pub fn parse(text: &str, file: FileId) -> Result<File> {
-    let tokens = lexer::lex(text, file)?;
-    let mut parser = Parser::new(&tokens);
-    let declarations = parser.declarations(DeclScope::Module)?;
+    parse_tokens(&lexer::lex(text, file)?)
+}
+
+pub(super) fn parse_tokens(tokens: &[Token]) -> Result<File> {
+    let declarations = Parser::new(tokens).declarations(DeclScope::Module)?;
     Ok(File { declarations })
 }
 

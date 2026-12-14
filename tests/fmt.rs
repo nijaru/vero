@@ -262,6 +262,15 @@ fn b() {
 }
 
 #[test]
+fn generic_parameters_attach_to_function_signatures() {
+    let source = "fn make[T: Trait[Pair[int, int]]] () {}\n\nimpl[T] (T, T) { fn pick[const N: int] (self) { make[T] () } }";
+    assert_eq!(
+        roundtrip(source),
+        "fn make[T: Trait[Pair[int, int]]]() {}\n\nimpl[T] (T, T) {\n    fn pick[const N: int](self) {\n        make[T]()\n    }\n}\n"
+    );
+}
+
+#[test]
 fn syntax_sensitive_spacing_and_continuations() {
     let source = r#"
 import ... .example.{write as out,*}

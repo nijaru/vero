@@ -398,7 +398,7 @@ pub fn parse(input: Str, max_depth: int = 64, max_nodes: int = 65536) -> Documen
 # Write one JSON string literal, including the surrounding quotes, to a sink.
 # Runs of ordinary bytes are copied whole; the first sink refusal propagates
 # and fragments accepted before it remain in the sink.
-pub fn write_string[S: TextSink] (mut sink: S, input: Str) -> ! S.Error {
+pub fn write_string[S: TextSink](mut sink: S, input: Str) -> ! S.Error {
     sink.write_str("\"")?
     let bytes = input.bytes()
     var pos = 0
@@ -420,7 +420,7 @@ pub fn write_string[S: TextSink] (mut sink: S, input: Str) -> ! S.Error {
     sink.write_str("\"")?
 }
 
-fn write_escape[S: TextSink] (mut sink: S, byte: u8) -> ! S.Error {
+fn write_escape[S: TextSink](mut sink: S, byte: u8) -> ! S.Error {
     let spelling = match byte {
         b'"' => "\\\"",
         b'\\' => "\\\\",
@@ -719,12 +719,12 @@ impl[K: Copy, const N: int] EachStream[(K, Value), FieldsError] for Fields[K, N]
 }
 
 impl Value {
-    pub fn fields[K: Copy, const N: int] (self, take schema: Array[(Str, K), N]) -> Fields[K, N] ! FieldsError from (self, schema) {
+    pub fn fields[K: Copy, const N: int](self, take schema: Array[(Str, K), N]) -> Fields[K, N] ! FieldsError from (self, schema) {
         let members = self.members() ?? fail .NotObject(self.offset())
         let index = Schema.new(take schema)?
         Fields { members: members, schema: index, seen: [false; N] }
     }
-    pub fn fields_with[K: Copy, const N: int] (self, index: Schema[K, N]) -> Fields[K, N] ! FieldsError from (self, value index) {
+    pub fn fields_with[K: Copy, const N: int](self, index: Schema[K, N]) -> Fields[K, N] ! FieldsError from (self, value index) {
         let members = self.members() ?? fail .NotObject(self.offset())
         Fields { members: members, schema: index, seen: [false; N] }
     }

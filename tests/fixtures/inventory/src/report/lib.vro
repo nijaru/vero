@@ -11,12 +11,12 @@ view struct Filename {
 }
 
 impl Display for Filename {
-    fn display[S: TextSink] (self, mut sink: S) -> ! S.Error {
+    fn display[S: TextSink](self, mut sink: S) -> ! S.Error {
         write_string(mut sink, self.text)?
     }
 }
 
-pub fn write_report[W: Write] (mut out: W, rows: List[Entry]) -> ! W.Error {
+pub fn write_report[W: Write](mut out: W, rows: List[Entry]) -> ! W.Error {
     for row in rows {
         assert(row.size >= 0)
         print_to(mut out, fmt.align_right(row.size, SIZE_WIDTH), Filename { text: row.name.str() })?

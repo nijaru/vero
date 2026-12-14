@@ -11,25 +11,25 @@ pub view struct Aligned[T: Copy] {
     right: bool,
 }
 
-pub fn align_right[T: Copy + Width + Display] (item: T, width: int) -> Aligned[T] from value item {
+pub fn align_right[T: Copy + Width + Display](item: T, width: int) -> Aligned[T] from value item {
     align_right_with(item, width, b' ')
 }
 
-pub fn align_left[T: Copy + Width + Display] (item: T, width: int) -> Aligned[T] from value item {
+pub fn align_left[T: Copy + Width + Display](item: T, width: int) -> Aligned[T] from value item {
     align_left_with(item, width, b' ')
 }
 
-pub fn align_right_with[T: Copy + Width + Display] (item: T, width: int, fill: u8) -> Aligned[T] from value item {
+pub fn align_right_with[T: Copy + Width + Display](item: T, width: int, fill: u8) -> Aligned[T] from value item {
     assert(width >= 0 and fill < 128)
     Aligned { value: item, width: width, fill: fill, right: true }
 }
 
-pub fn align_left_with[T: Copy + Width + Display] (item: T, width: int, fill: u8) -> Aligned[T] from value item {
+pub fn align_left_with[T: Copy + Width + Display](item: T, width: int, fill: u8) -> Aligned[T] from value item {
     assert(width >= 0 and fill < 128)
     Aligned { value: item, width: width, fill: fill, right: false }
 }
 
-fn repeat[S: TextSink] (mut sink: S, block: Str, count: int) -> ! S.Error {
+fn repeat[S: TextSink](mut sink: S, block: Str, count: int) -> ! S.Error {
     var left = count
     while left >= block.len() {
         sink.write_str(block)?
@@ -40,7 +40,7 @@ fn repeat[S: TextSink] (mut sink: S, block: Str, count: int) -> ! S.Error {
     }
 }
 
-fn pad[S: TextSink] (mut sink: S, fill: u8, count: int) -> ! S.Error {
+fn pad[S: TextSink](mut sink: S, fill: u8, count: int) -> ! S.Error {
     if count <= 0 {
         return
     }
@@ -57,7 +57,7 @@ fn pad[S: TextSink] (mut sink: S, fill: u8, count: int) -> ! S.Error {
 }
 
 impl[T: Copy] Aligned[T] {
-    fn write_field[U: Width + Display, S: TextSink] (self, item: U, mut sink: S) -> ! S.Error {
+    fn write_field[U: Width + Display, S: TextSink](self, item: U, mut sink: S) -> ! S.Error {
         let padding = self.width - item.display_width()
         if self.right {
             pad(mut sink, self.fill, padding)?
@@ -70,7 +70,7 @@ impl[T: Copy] Aligned[T] {
 }
 
 impl[T: Copy + Width + Display] Display for Aligned[T] {
-    fn display[S: TextSink] (self, mut sink: S) -> ! S.Error {
+    fn display[S: TextSink](self, mut sink: S) -> ! S.Error {
         # Measure and emit the same rounded digits. Padding and trailing
         # zeros stream separately, so neither width nor precision sizes the buffer.
         comptime if T implements PrepareDecimal {
@@ -238,21 +238,21 @@ pub struct Radix {
     base: u64,
 }
 
-pub fn radix[T: Integer] (value: T, base: int) -> Radix {
+pub fn radix[T: Integer](value: T, base: int) -> Radix {
     assert(base >= 2 and base <= 36)
     let (negative, magnitude) = value.sign_magnitude()
     Radix { negative: negative, magnitude: magnitude, base: u64.from(base) }
 }
 
-pub fn hex[T: Integer] (value: T) -> Radix {
+pub fn hex[T: Integer](value: T) -> Radix {
     radix(value, 16)
 }
 
-pub fn oct[T: Integer] (value: T) -> Radix {
+pub fn oct[T: Integer](value: T) -> Radix {
     radix(value, 8)
 }
 
-pub fn bin[T: Integer] (value: T) -> Radix {
+pub fn bin[T: Integer](value: T) -> Radix {
     radix(value, 2)
 }
 
@@ -273,7 +273,7 @@ impl Width for Radix {
 }
 
 impl Display for Radix {
-    fn display[S: TextSink] (self, mut sink: S) -> ! S.Error {
+    fn display[S: TextSink](self, mut sink: S) -> ! S.Error {
         let alphabet = b"0123456789abcdefghijklmnopqrstuvwxyz"
         var digits: Array[u8, 65] = [0; 65]
         var start = digits.len()
@@ -320,7 +320,7 @@ pub struct Fixed {
     decimals: int,
 }
 
-pub fn fixed[T: Float] (value: T, decimals: int) -> Fixed {
+pub fn fixed[T: Float](value: T, decimals: int) -> Fixed {
     assert(decimals >= 0)
     Fixed { value: value.as_f64(), decimals: decimals }
 }
@@ -485,7 +485,7 @@ impl PrepareDecimal for Fixed {
 }
 
 impl Display for Decimal {
-    fn display[S: TextSink] (self, mut sink: S) -> ! S.Error {
+    fn display[S: TextSink](self, mut sink: S) -> ! S.Error {
         sink.write_str(self.text)?
         repeat(mut sink, "00000000000000000000000000000000", self.zeros)?
     }
@@ -502,7 +502,7 @@ impl Width for Decimal {
 }
 
 impl Display for Fixed {
-    fn display[S: TextSink] (self, mut sink: S) -> ! S.Error {
+    fn display[S: TextSink](self, mut sink: S) -> ! S.Error {
         var digits: Array[u8, SCRATCH] = [b'0'; SCRATCH]
         self.prepare(mut digits).display(mut sink)?
     }

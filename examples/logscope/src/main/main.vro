@@ -19,7 +19,7 @@ enum CliError {
 }
 
 impl Debug for CliError {
-    fn debug[S: TextSink] (self, mut sink: S) -> ! S.Error {
+    fn debug[S: TextSink](self, mut sink: S) -> ! S.Error {
         match self {
             .Usage => {
                 sink.write_str("usage: logscope (summary | json | filter <service>) <file>...")?

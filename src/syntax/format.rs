@@ -8,9 +8,9 @@ use crate::diag::{FileId, Result, Span};
 use std::collections::HashMap;
 
 pub fn format(text: &str, file: FileId) -> Result<String> {
-    let ast = super::parse(text, file)?;
     let mut interpolations = HashMap::new();
     let tokens = lexer::lex_with_interpolations(text, file, &mut interpolations)?;
+    let ast = super::parser::parse_tokens(&tokens)?;
     let mut layout = Layout::default();
     layout.index(&tokens, text);
     layout.declarations(&ast.declarations, true);
@@ -280,6 +280,15 @@ impl<'a> Layout<'a> {
                 }
                 DeclKind::Function(f) => {
                     self.generics(&f.generics);
+                    if !f.generics.is_empty() {
+                        // Skip whole kernel profiles and generic lists, including
+                        // any nested parentheses in bounds or defaults.
+                        while self.word(start) != "(" {
+                            let end = self.tokens[&start].pair.unwrap_or(start);
+                            start = self.tokens[&end].next.unwrap();
+                        }
+                        self.hint(start).tight_before = true;
+                    }
                     for p in &f.parameters {
                         // Parameter intents can use regional qualifiers; callable
                         // and expression prefixes use a space before a group.

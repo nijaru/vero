@@ -85,7 +85,7 @@ fn temporary(refuse: bool) -> ! int {
     consume(mail(60).payload.left, next(refuse)?)
 }
 
-fn first[T] (take pair: Pair[T]) -> T {
+fn first[T](take pair: Pair[T]) -> T {
     take pair.left
 }
 
