@@ -92,7 +92,6 @@ def maintained_paths(root):
         "AGENTS.md",
         "README.md",
         "examples/README.md",
-        "examples/ledger/README.md",
         "editors/README.md",
         "tests/README.md",
     )
@@ -102,6 +101,7 @@ def maintained_paths(root):
             for base in ("docs", ".agents")
             for path in (root / base).rglob("*.md")
         }
+        | set(root.glob("examples/*/README.md"))
         | {root / name for name in guides}
     )
 

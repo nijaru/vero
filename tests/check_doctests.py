@@ -15,6 +15,7 @@ PATTERNS = (
     "docs/stdlib.md",
     "docs/specimens/*/README.md",
     "examples/README.md",
+    "examples/*/README.md",
 )
 FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
 MAIN = re.compile(r"^\s*(?:pub\s+)?fn\s+main\s*\(", re.MULTILINE)

@@ -1,0 +1,4 @@
+[package]
+name = "shelf"
+root = "src"
+entry = "src"

@@ -168,6 +168,25 @@ fn ledger_package_checks_tests_builds_and_runs_as_documented() {
 }
 
 #[test]
+fn shelf_serves_overlapping_requests_and_validates_before_listening() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    copy_example(root, "shelf", &["books.tsv"]);
+    success(vero(root, &["check", "--all"]));
+    success(vero(root, &["test"]));
+    success(vero(root, &["build"]));
+    write(root, "bad.tsv", "Borges\tFicciones\nmissing tab\n");
+    let out = execute(
+        Command::new(root.join("build/bin/shelf"))
+            .current_dir(root)
+            .arg("bad.tsv"),
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(String::from_utf8(out.stderr).unwrap(), "InvalidRow(2)\n");
+}
+
+#[test]
 fn logscope_checks_tests_and_reports_in_argument_order() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();
