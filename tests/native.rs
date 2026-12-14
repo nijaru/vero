@@ -456,7 +456,7 @@ test "explicit sink" -> ! AllocationError {
     );
     let run = output(&mut vero(root, &["run"]));
     expect_code(&run, 1);
-    assert_eq!(run.stderr, b"redacted\n");
+    assert_eq!(String::from_utf8(run.stderr).unwrap(), "redacted\n");
     let results = events(
         output(&mut vero(root, &["test", "--message-format", "json"])),
         1,
