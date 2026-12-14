@@ -327,11 +327,16 @@ impl Builder<'_> {
                 self.acquire(expr, acquisition, acquisition == Acquisition::MatchRead);
             }
             FunctionAddress(..) => self.set(out, vec![]),
-            Closure(captures) => self.prepare_environment(
-                out,
-                captures,
-                matches!(&expr.ty, Type::Opaque(id, _) if self.program.opaques[id.0].dependent),
-            ),
+            Closure(captures) => {
+                let adapter =
+                    matches!(&expr.ty, Type::Opaque(id, _) if self.program.opaques[id.0].dependent);
+                let frame = if adapter {
+                    Self::adapter_frame(captures)
+                } else {
+                    None
+                };
+                self.prepare_environment(out, captures, adapter, frame);
+            }
             Scope {
                 registrar,
                 deadline,

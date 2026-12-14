@@ -193,7 +193,8 @@ fn main() {
 #[test]
 fn imported_adapters_specialize_for_each_callers_callback() {
     let dir = project(
-        r#"import .stats.{positives, apply}
+        r#"import std.collections.Each
+import .stats.{positives, apply, sizes}
 fn main() {
     let xs = [-2, 3, 4]
     let ys = positives(xs)
@@ -201,6 +202,14 @@ fn main() {
     assert(apply(ys, |x| x * n) == 28)
     assert(apply(ys, |x| x + 2) == 18)
     assert(apply(xs, |x| x + 1) == 8)
+    let words = List.of(Text.from("four"), Text.from("two"))
+    assert(consume(sizes(words.span())) == 7)
+    let lengths = sizes(take words)
+    assert(consume(lengths) == 7)
+    assert(consume(lengths) == 7)
+}
+fn consume(xs: some Each[int]) -> int {
+    xs.fold(0, |total, n| total + n)
 }"#,
     );
     fs::write(
@@ -212,6 +221,9 @@ fn main() {
     fs::write(
         dir.path().join("stats/lib.vro"),
         r#"import std.collections.Each
+pub fn sizes(take xs: some Each[Text]) -> opaque Each[int] from value xs {
+    (take xs).map(|s| s.len())
+}
 pub fn positives(xs: Span[int]) -> opaque Each[int] from xs {
     xs.filter(|n| n > 0).map(|n| n * 2)
 }
@@ -221,6 +233,30 @@ pub fn apply(xs: some Each[int], f: (int) -> int) -> int {
     )
     .unwrap();
     run(&dir);
+
+    // A generic result can carry a caller's adapter, not extend its callback's life.
+    fs::write(
+        dir.path().join("main.vro"),
+        r#"import .stats.sizes
+import std.collections.Each
+fn bad(xs: Span[Text], pred: (Text) -> bool) -> opaque Each[int] from xs, pred {
+    sizes(xs.filter(pred))
+}
+fn main() {}
+"#,
+    )
+    .unwrap();
+    let out = vero(&dir, "check");
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert!(!out.status.success());
+    assert!(
+        error.contains("scoped traversal adapter cannot escape"),
+        "{error}"
+    );
+    assert!(
+        error.contains("adapter borrows this call's storage here"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -269,6 +305,18 @@ fn main() {
     );
     reject(
         "fn main() { var xs = List.of(1); let p = xs.filter(|x| true); xs.push(2); for x in p {} }",
+        "live loan",
+    );
+    reject(
+        "fn main() { var xs = List.of(1); let p = (take xs).map(|n| n); xs.clear(); for n in p {} }",
+        "moved or partially moved",
+    );
+    reject(
+        r#"import std.collections.Each
+fn forward(take xs: some Each[int]) -> opaque Each[int] from value xs {
+    (take xs).map(|n| n)
+}
+fn main() { var xs = List.of(1); let p = forward(xs.span()); xs.clear(); for n in p {} }"#,
         "live loan",
     );
     reject(

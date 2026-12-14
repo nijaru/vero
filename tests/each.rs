@@ -161,7 +161,28 @@ fn pending(mut reader: Reader, mut trace: int) -> void ! BodyError {
     } catch _ => { assert(false) }
 }
 
+fn add(take total: int, item: Span[u8]) -> int ! int {
+    if item[0] == 3 { fail total }
+    total + int.from(item[0])
+}
+
+fn folds() {
+    var reader = Reader.new()
+    let Ok(Err(3)) = reader.try_fold(0, add) else { assert(false); return }
+    assert(reader.fills() == 2 and reader.cleanups() == 1)
+    # The step stopped at 3. Resume at 4, then surface the producer's error.
+    var last = 0
+    let Err(.Refused) = reader.fold(0, |take total, item| {
+        last = int.from(item[0])
+        total + last
+    }) else { assert(false); return }
+    assert(last == 4 and reader.cleanups() == 2)
+    let Err(.Refused) = reader.try_fold(0, add) else { assert(false); return }
+    assert(reader.cleanups() == 3)
+}
+
 fn exercise() {
+    folds()
     var reader = Reader.new()
     var seen_first: u8 = 0
     let .Ok(true) = find_with(mut reader, |item| item[0] == 1, |item| { seen_first = item[0] }) else {

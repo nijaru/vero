@@ -255,6 +255,10 @@ impl Analyzer<'_> {
             BackingOrigin::Projection(local) => {
                 Some((self.locals[local.0].span, "projection is bound here".into()))
             }
+            BackingOrigin::AdapterFrame(file, start, end) => Some((
+                Span { file, start, end },
+                "adapter borrows this call's storage here".into(),
+            )),
             BackingOrigin::GpuScope(_, file, start, end) => {
                 Some((Span { file, start, end }, "GPU work admitted here".into()))
             }
@@ -271,7 +275,7 @@ impl Analyzer<'_> {
         }
     }
 
-    fn visit_result_violation(&self, dep: &Dependency, span: Span, message: &str) -> Diagnostic {
+    fn dependency_violation(&self, dep: &Dependency, span: Span, message: &str) -> Diagnostic {
         let mut error = Diagnostic::invalid("V1005", message).at(span);
         if let Some(related) = self.origin_related(dep.origin) {
             error.related.push(related);
@@ -300,7 +304,7 @@ impl Analyzer<'_> {
                 }
                 _ => "loop exit carries a view dependency that cannot outlive the visit",
             };
-            return Err(self.visit_result_violation(dep, span, message));
+            return Err(self.dependency_violation(dep, span, message));
         }
         Ok(())
     }
@@ -585,8 +589,18 @@ impl Analyzer<'_> {
                 out,
                 captures,
                 dependent,
+                frame,
             } => {
                 let mut values = Dependencies::new();
+                if let Some(span) = frame {
+                    values.insert(Dependency {
+                        origin: BackingOrigin::AdapterFrame(span.file, span.start, span.end),
+                        loan: None,
+                        component: vec![],
+                        role: DependencyRole::Provenance,
+                        via: None,
+                    });
+                }
                 for (slot, formation, span) in captures {
                     let deps = state.values.get(slot).into_iter().flatten();
                     if *dependent || matches!(formation, Acquisition::Read | Acquisition::Mut) {
@@ -1298,16 +1312,19 @@ impl Analyzer<'_> {
                             BackingOrigin::Projection(local) => {
                                 return Err(self.projection_escape(*span, local));
                             }
+                            BackingOrigin::AdapterFrame(..) => {
+                                return Err(self.dependency_violation(
+                                    dep,
+                                    *span,
+                                    "a scoped traversal adapter cannot escape its defining call",
+                                ));
+                            }
                             BackingOrigin::GpuScope(..) => {
-                                let mut error = Diagnostic::invalid(
-                                    "V1005",
+                                return Err(self.dependency_violation(
+                                    dep,
+                                    *span,
                                     "GPU completion cannot escape its lexical admission scope",
-                                )
-                                .at(*span);
-                                if let Some(related) = self.origin_related(dep.origin) {
-                                    error.related.push(related);
-                                }
-                                return Err(error);
+                                ));
                             }
                             BackingOrigin::Known(Origin::Static) => continue,
                             BackingOrigin::Known(Origin::Param(_))

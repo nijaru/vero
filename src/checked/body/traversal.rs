@@ -75,7 +75,12 @@ impl Body<'_, '_> {
         let capture = |name: &str, value: CheckedExpr, access| Capture {
             name: name.into(),
             intent: ParamIntent::Read,
-            formation: if value.place().is_none() {
+            formation: if let Some(owned @ (Acquisition::Move | Acquisition::Copy)) =
+                value.acquisition
+            {
+                // Explicit transfers still carry their source place for loan checking.
+                owned
+            } else if value.place().is_none() {
                 Acquisition::Move
             } else if access == Acquisition::Read
                 && matches!(value.ty, Type::Span(_) | Type::Str | Type::Range(_))
@@ -108,38 +113,6 @@ impl Body<'_, '_> {
         let id = OpaqueId(self.program().opaques.len());
         self.checker.checked.opaques.push(opaque);
         Ok((Type::Opaque(id, types), C::Closure(captures)))
-    }
-
-    // A `from` clause can tie a result to caller storage, but cannot extend
-    // the life of a scoped callback or a borrowed parameter descriptor. Only
-    // permit adapter representations known to be independent of those slots.
-    pub(super) fn frame_bound_adapter(&self, ty: &Type) -> bool {
-        let Type::Opaque(id, args) = ty else {
-            return false;
-        };
-        let opaque = &self.program().opaques[id.0];
-        let Some(Type::Closure(shape)) = &opaque.hidden else {
-            return false;
-        };
-        if opaque.callable.is_some() {
-            return false;
-        }
-        let source = &args[0];
-        let callback = args.last().unwrap();
-        let borrowed = |access| matches!(access, Acquisition::Read | Acquisition::Mut);
-        (borrowed(shape.fields[0].0)
-            && !matches!(
-                source,
-                Type::List(_)
-                    | Type::Array { .. }
-                    | Type::Struct(..)
-                    | Type::Enum(..)
-                    | Type::Deque(_)
-            ))
-            || borrowed(shape.fields[1].0)
-            || matches!(callback, Type::Callable(_))
-            || matches!(callback, Type::Closure(c) if c.fields.iter().any(|(a, _)| borrowed(*a)))
-            || self.frame_bound_adapter(source)
     }
 
     pub(super) fn traversal_witnesses(

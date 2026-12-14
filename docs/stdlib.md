@@ -582,7 +582,8 @@ Construction does not visit any items. A traversal calls `pred` once per
 input and forwards only matches. `map` calls `f` once per forwarded item
 and lends its result for the downstream visit. A mapped view may borrow the
 input but cannot escape that visit. The adapter retains the source and
-callback loans; a temporary source or closure lives in the adapter itself.
+callback loans. A temporary or explicitly moved source lives in the adapter
+itself: `(take xs).map(f)` consumes `xs` but keeps any loans it carries.
 Traversing it again repeats the callbacks. An adapter that borrows a scoped
 callback cannot escape the call, even with a `from` clause.
 

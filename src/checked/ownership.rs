@@ -69,6 +69,7 @@ enum BackingOrigin {
     Known(Origin),
     Projection(LocalId),
     GpuScope(usize, FileId, u32, u32),
+    AdapterFrame(FileId, u32, u32),
     Temporary(FileId, u32, u32),
 }
 
@@ -214,6 +215,7 @@ enum Event {
     Environment {
         out: Slot,
         captures: Vec<(Slot, Acquisition, Span)>,
+        frame: Option<Span>,
         /// Scoped tasks and traversal adapters retain even moved-in loans.
         dependent: bool,
     },
