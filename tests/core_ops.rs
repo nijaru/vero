@@ -121,6 +121,8 @@ fn main() -> ! AllocationError {
     let cap = b.capacity()
     assert(cap >= 105)
     let Err(.Refused) = b.try_reserve(int.max) else { assert(false); return }
+    let remaining = int.max - b.len()
+    let Err(.Refused) = b.try_reserve(remaining) else { assert(false); return }
     assert(b.str() == "café" and b.capacity() == cap)
     b.clear()
     assert(b.is_empty() and b.capacity() == cap)

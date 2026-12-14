@@ -318,7 +318,14 @@ fn reserve_contents(slot: &mut *mut Buffer, additional: usize) -> bool {
     if additional == 0 {
         return true;
     }
-    if let Some(b) = unsafe { slot.as_mut() } {
+    // Vec bypasses __vero_alloc. Keep the same headroom for allocator
+    // metadata and page rounding, including when extending a live buffer.
+    let buffer = unsafe { slot.as_mut() };
+    let len = buffer.as_ref().map_or(0, |b| b.contents.len());
+    if len.saturating_add(additional) > super::MAX_ALLOC_BYTES {
+        return false;
+    }
+    if let Some(b) = buffer {
         return b.contents.try_reserve(additional).is_ok();
     }
     let mut contents = Vec::new();
