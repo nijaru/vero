@@ -118,7 +118,7 @@ impl<'p> Function<'_, 'p> {
         if super::indirect(&self.module.program.functions[method.0].params[0]) {
             self.address(expr)
         } else {
-            self.expr(expr)
+            self.read_operand(expr)
         }
     }
 

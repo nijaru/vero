@@ -346,7 +346,8 @@ impl TextSink for Limited {
 fn main() {
     let Ok(builder) = emit(TextBuilder.new()) else { assert(false); return }
     let text = builder.finish()
-    print(text)
+    # Rendering borrows the temporary; parsing still needs the original owner.
+    print(f"{text}")
     let Ok(doc) = json.parse(text) else { assert(false); return }
     let Some(m) = doc.root().members() else { assert(false); return }
     var members = take m
