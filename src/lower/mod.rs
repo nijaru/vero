@@ -52,7 +52,7 @@ mod derive;
 mod erasure;
 mod expr;
 mod hash;
-pub(crate) use erasure::Vtable;
+pub(crate) use erasure::{Vtable, VtableEntry};
 /// Static drop-readiness cuts derived while lowering checked places.
 pub(crate) type DropPaths = BTreeMap<LocalId, BTreeSet<Vec<usize>>>;
 
@@ -120,6 +120,7 @@ pub(crate) fn specialize_for_artifact(
         debug_hooks: BTreeMap::new(),
         vtables: Vec::new(),
         vtable_ids: BTreeMap::new(),
+        callable_tables: BTreeMap::new(),
         struct_map: BTreeMap::new(),
         enum_map: BTreeMap::new(),
         fn_map: BTreeMap::new(),
@@ -253,6 +254,7 @@ struct Specializer<'a> {
     fn_map: BTreeMap<FunctionInstance, FnId>,
     vtables: Vec<Vtable>,
     vtable_ids: BTreeMap<(Type, crate::checked::DynTrait), usize>,
+    callable_tables: BTreeMap<(Type, crate::checked::CallableMode), usize>,
     derive_eq_map: BTreeMap<Type, FnId>,
     derive_hash_map: BTreeMap<(Type, Type), FnId>,
     native_hasher_write: Option<FnId>,
@@ -425,7 +427,13 @@ impl Specializer<'_> {
             // Bounds are compile-time identity, not stored values.
             Type::Index(_) | Type::Mask(_) => ty.clone(),
             Type::Simd(elem, n) => Type::Simd(Box::new(self.mono_type(elem)), n.clone()),
-            Type::Box(_) | Type::Dyn(_) => ty.map_children(|t| self.mono_type(t)),
+            Type::Box(elem) => Type::Box(Box::new(match elem.as_ref() {
+                Type::Callable(sig) => {
+                    Type::Callable(Box::new(sig.map_types(|t| self.mono_type(t))))
+                }
+                ty => self.mono_type(ty),
+            })),
+            Type::Dyn(_) => ty.map_children(|t| self.mono_type(t)),
             Type::Sync(kind, elem) => Type::Sync(*kind, Box::new(self.mono_type(elem))),
             Type::Range(elem) => Type::Range(Box::new(self.mono_type(elem))),
             Type::Option(elem) => Type::Option(Box::new(self.mono_type(elem))),

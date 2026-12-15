@@ -355,7 +355,7 @@ impl<'p> Function<'_, 'p> {
                     self.debug_number(out, bits, 4);
                 }
             }
-            Type::Box(elem) if !matches!(**elem, Type::Dyn(_)) => {
+            Type::Box(elem) if !matches!(**elem, Type::Dyn(_) | Type::Callable(_)) => {
                 self.append(out, "Box(");
                 let inner = self.load(value, &self.ty(elem));
                 self.debug(out, &inner, elem);

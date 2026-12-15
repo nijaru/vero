@@ -580,9 +580,12 @@ fn abi_type(ir: &str) -> Option<&str> {
 }
 
 fn indirect(param: &CheckedParam) -> bool {
-    !matches!(param.ty, Type::Dyn(_))
-        && (param.intent == ParamIntent::Mut
-            || (param.intent == ParamIntent::Read && read_indirect(&param.ty)))
+    indirect_input(param.intent, &param.ty)
+}
+
+fn indirect_input(intent: ParamIntent, ty: &Type) -> bool {
+    !matches!(ty, Type::Dyn(_))
+        && (intent == ParamIntent::Mut || (intent == ParamIntent::Read && read_indirect(ty)))
 }
 
 fn read_indirect(ty: &Type) -> bool {
@@ -607,10 +610,14 @@ fn read_indirect(ty: &Type) -> bool {
 }
 
 fn parameter_abi(program: &CheckedProgram, param: &CheckedParam) -> String {
-    if indirect(param) {
+    input_abi(program, param.intent, &param.ty)
+}
+
+fn input_abi(program: &CheckedProgram, intent: ParamIntent, ty: &Type) -> String {
+    if indirect_input(intent, ty) {
         "!llvm.ptr".into()
     } else {
-        layout::of(program, &param.ty).ir
+        layout::of(program, ty).ir
     }
 }
 

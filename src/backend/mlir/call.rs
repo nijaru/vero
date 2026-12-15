@@ -1,5 +1,22 @@
 use super::*;
 
+fn callable_params(signature: &crate::checked::CallableSignature, span: Span) -> Vec<CheckedParam> {
+    signature
+        .params
+        .iter()
+        .enumerate()
+        .map(|(index, (intent, ty))| CheckedParam {
+            local: LocalId(index),
+            name: String::new(),
+            intent: *intent,
+            regions: Vec::new(),
+            writeback_from: Vec::new(),
+            ty: ty.clone(),
+            span,
+        })
+        .collect()
+}
+
 impl<'p> Function<'_, 'p> {
     // Passing a read by value changes the ABI, not ownership. Keep an
     // rvalue alive through the full expression, just as address() does.
@@ -139,29 +156,43 @@ impl<'p> Function<'_, 'p> {
             }
             result
         } else {
-            let pointer = self.expr(callee)?;
+            let boxed = callee.ty.boxed_callable();
+            let consuming = boxed.is_some() && *acquisition == Acquisition::Move;
+            let pointer = if boxed.is_some() && !consuming {
+                self.read_operand(callee)?
+            } else {
+                self.expr(callee)?
+            };
             if signature.abi == crate::checked::CallableAbi::C {
                 return self.c_pointer_call(pointer, signature, args);
             }
-            let params: Vec<_> = signature
-                .params
-                .iter()
-                .enumerate()
-                .map(|(index, (intent, ty))| CheckedParam {
-                    local: crate::checked::LocalId(index),
-                    name: String::new(),
-                    intent: *intent,
-                    regions: Vec::new(),
-                    writeback_from: Vec::new(),
-                    ty: ty.clone(),
-                    span: callee.span,
-                })
-                .collect();
+            // A later argument can exit before dispatch. Keep a moved box
+            // armed for cleanup until its invocation actually starts.
+            let owner = if consuming {
+                self.prepare_owner(&pointer, &callee.ty)
+            } else {
+                None
+            };
+            let params = callable_params(signature, callee.span);
             let (operands, owners) = self.prepare_arguments(&params, args)?;
             for owner in owners {
                 self.relinquish(owner);
             }
-            self.emit_call(&pointer.name, "!llvm.ptr, ", &operands, &self.ty(ret))
+            let consumes_box =
+                boxed.is_some_and(|sig| sig.mode == crate::checked::CallableMode::Once);
+            if consumes_box {
+                self.relinquish(owner);
+            }
+            let result = self.indirect_callback(&pointer, &callee.ty, &operands, &self.ty(ret));
+            // A reusable box passed through a once interface still has a
+            // borrowing thunk. Destroy its environment here, just as above.
+            if !consumes_box
+                && *ret != Type::Never
+                && let Some(i) = owner
+            {
+                self.drop_temporary_range(i..i + 1);
+            }
+            result
         };
         self.call_result(value, ret)
     }

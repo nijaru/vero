@@ -5,7 +5,7 @@ use super::{
     layout, parameter_abi,
 };
 use crate::checked::{Acquisition, BoxOp, CheckedArgument, Erasure, FnId};
-use crate::lower::Vtable;
+use crate::lower::{Vtable, VtableEntry};
 use std::fmt::Write;
 
 const PTR: &str = "!llvm.ptr";
@@ -34,9 +34,16 @@ impl Module<'_> {
             let ir = format!("!llvm.array<{} x ptr>", table.methods.len() + 1);
             writeln!(globals, "  llvm.mlir.global internal constant @vero_vtable_{index}() : {ir} {{\n    %empty = llvm.mlir.undef : {ir}").unwrap();
             let mut symbols = vec![drop];
-            for (slot, (id, result)) in table.methods.iter().enumerate() {
+            for (slot, entry) in table.methods.iter().enumerate() {
                 let symbol = format!("vero_vtable_{index}_method_{slot}");
-                self.emit_vtable_method(&symbol, *id, result, &table.payload, &data);
+                match entry {
+                    VtableEntry::Method(id, result) => {
+                        self.emit_vtable_method(&symbol, *id, result, &table.payload, &data)
+                    }
+                    VtableEntry::Invoke { direct, signature } => {
+                        self.emit_invoke(&symbol, *direct, signature, &table.payload, &data)
+                    }
+                }
                 symbols.push(symbol);
             }
             for (slot, symbol) in symbols.into_iter().enumerate() {
@@ -54,6 +61,49 @@ impl Module<'_> {
             )
             .unwrap();
         }
+    }
+
+    fn emit_invoke(
+        &mut self,
+        symbol: &str,
+        direct: Option<FnId>,
+        signature: &crate::checked::CallableSignature,
+        payload: &Type,
+        data: &Value,
+    ) {
+        let mut args = vec!["%data: !llvm.ptr".into()];
+        let mut thunk = Function::new(self, signature.result.clone());
+        let mut operands = direct
+            .map(|id| thunk.closure_operands(data, payload, id))
+            .unwrap_or_default();
+        for (index, (intent, ty)) in signature.params.iter().enumerate() {
+            let name = format!("%arg{index}");
+            let ir = super::input_abi(thunk.module.program, *intent, ty);
+            args.push(format!("{name}: {ir}"));
+            operands.push(Value { name, ir });
+        }
+        let ret = thunk.ty(&signature.result);
+        let result = if let Some(id) = direct {
+            thunk.call(&format!("vero_fn_{}", id.0), &operands, &ret)
+        } else {
+            let pointer = thunk.load(data, &thunk.ty(payload));
+            thunk.indirect_callback(&pointer, payload, &operands, &ret)
+        };
+        if let Some(result) = thunk.call_result(result, &signature.result) {
+            if signature.mode == crate::checked::CallableMode::Once {
+                if let Some(id) = direct {
+                    thunk.drop_remaining_captures(data, payload, id);
+                } else if payload
+                    .boxed_callable()
+                    .is_some_and(|sig| sig.mode != crate::checked::CallableMode::Once)
+                {
+                    thunk.drop_ptr(data, payload);
+                }
+                thunk.free_box_data(data, payload);
+            }
+            thunk.ret(&result);
+        }
+        thunk.finish_abi(&format!("internal @{symbol}"), &args.join(", "));
     }
 
     fn emit_vtable_method(
@@ -179,7 +229,7 @@ impl<'p> Function<'_, 'p> {
     }
 
     pub(super) fn drop_box(&mut self, ptr: &Value, elem: &Type) {
-        if matches!(elem, Type::Dyn(_)) {
+        if matches!(elem, Type::Dyn(_) | Type::Callable(_)) {
             let fat = self.load(ptr, layout::ERASED);
             let (data, function) = self.vtable_slot(&fat, 0);
             self.emit_call(&function.name, "!llvm.ptr, ", &[data], UNIT);
@@ -205,7 +255,9 @@ impl<'p> Function<'_, 'p> {
                 return self.expr(&arg.value);
             }
             Erasure::Native(index) => *index,
-            Erasure::Concrete(_) => unreachable!("checked erasure must specialize"),
+            Erasure::Concrete(_) | Erasure::Callable(_) => {
+                unreachable!("checked erasure must specialize")
+            }
         };
         let data = if matches!(ty, Type::Box(_)) {
             debug_assert_eq!(arg.acquisition, Acquisition::Move);
@@ -220,6 +272,23 @@ impl<'p> Function<'_, 'p> {
         let fat = self.zero(layout::ERASED);
         let fat = self.insert(&fat, 0, &data);
         Some(self.insert(&fat, 1, &table))
+    }
+
+    pub(super) fn indirect_callback(
+        &mut self,
+        value: &Value,
+        ty: &Type,
+        args: &[Value],
+        ret: &str,
+    ) -> Value {
+        if ty.boxed_callable().is_some() {
+            let (data, function) = self.vtable_slot(value, 1);
+            let mut operands = vec![data];
+            operands.extend_from_slice(args);
+            self.emit_call(&function.name, "!llvm.ptr, ", &operands, ret)
+        } else {
+            self.emit_call(&value.name, "!llvm.ptr, ", args, ret)
+        }
     }
 
     fn vtable_slot(&mut self, fat: &Value, slot: usize) -> (Value, Value) {

@@ -5,7 +5,15 @@ use crate::checked::{BoxOp, BuiltinOp, DynTrait, Erasure};
 
 pub struct Vtable {
     pub payload: Type,
-    pub methods: Vec<(FnId, Type)>,
+    pub methods: Vec<VtableEntry>,
+}
+
+pub enum VtableEntry {
+    Method(FnId, Type),
+    Invoke {
+        direct: Option<FnId>,
+        signature: Box<crate::checked::CallableSignature>,
+    },
 }
 
 impl Specializer<'_> {
@@ -28,6 +36,35 @@ impl Specializer<'_> {
                     source
                 };
                 CallTarget::Erase(Erasure::Native(self.vtable(payload, interface)))
+            }
+            CallTarget::Erase(Erasure::Callable(signature)) => {
+                let Type::Box(payload) = self.concrete(&args[0].value.ty, subst) else {
+                    unreachable!("checked callable owner")
+                };
+                let key = (*payload, signature.mode);
+                let index = if let Some(&index) = self.callable_tables.get(&key) {
+                    index
+                } else {
+                    let direct = match &key.0 {
+                        Type::Closure(shape) => Some(self.request_closure((**shape).clone())),
+                        Type::FnPointer(_) | Type::Box(_) => None,
+                        _ => unreachable!("concrete owned callable"),
+                    };
+                    let payload = self.mono_type(&key.0);
+                    let signature =
+                        signature.map_types(|ty| self.mono_type(&self.concrete(ty, subst)));
+                    let index = self.vtables.len();
+                    self.vtables.push(Vtable {
+                        payload,
+                        methods: vec![VtableEntry::Invoke {
+                            direct,
+                            signature: Box::new(signature),
+                        }],
+                    });
+                    self.callable_tables.insert(key, index);
+                    index
+                };
+                CallTarget::Erase(Erasure::Native(index))
             }
             CallTarget::Erase(Erasure::Reborrow) => target.clone(),
             CallTarget::DynMethod {
@@ -90,7 +127,7 @@ impl Specializer<'_> {
                     &[],
                     Self::request_fn,
                 );
-                (function, self.mono_type(&ret))
+                VtableEntry::Method(function, self.mono_type(&ret))
             })
             .collect();
         let payload = self.mono_type(payload);

@@ -62,10 +62,7 @@ impl<'p> Function<'_, 'p> {
                 let comparator = if let Some(id) = direct {
                     Comparator::Closure(id, self.address(comparator)?, &comparator.ty)
                 } else {
-                    let Type::FnPointer(signature) = &comparator.ty else {
-                        unreachable!()
-                    };
-                    Comparator::Pointer(self.expr(comparator)?, &signature.result)
+                    Comparator::Pointer(self.read_operand(comparator)?, &comparator.ty)
                 };
                 (kind, comparator)
             }
@@ -339,10 +336,13 @@ impl<'p> Function<'_, 'p> {
                     ty,
                 )
             }
-            Comparator::Pointer(pointer, ty) => (
-                self.emit_call(&pointer.name, "!llvm.ptr, ", &args, &self.ty(ty)),
-                *ty,
-            ),
+            Comparator::Pointer(pointer, ty) => {
+                let result = &ty.indirect_signature().result;
+                (
+                    self.indirect_callback(pointer, ty, &args, &self.ty(result)),
+                    result,
+                )
+            }
         };
         let Type::Enum(id, _) = ty else {
             unreachable!()

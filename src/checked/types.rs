@@ -556,6 +556,27 @@ pub enum ParamIntent {
 }
 
 impl Type {
+    pub(crate) fn boxed_callable(&self) -> Option<&CallableSignature> {
+        if let Self::Box(elem) = self
+            && let Self::Callable(sig) = elem.as_ref()
+        {
+            Some(sig)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn indirect_signature(&self) -> &CallableSignature {
+        match self {
+            Self::FnPointer(sig) => sig,
+            _ => self.boxed_callable().expect("checked indirect callable"),
+        }
+    }
+
+    pub(crate) fn is_erased_box(&self) -> bool {
+        matches!(self, Self::Box(elem) if matches!(**elem, Self::Dyn(_) | Self::Callable(_)))
+    }
+
     pub fn result(ok: Self, err: Self) -> Self {
         Self::Result {
             ok: Box::new(ok),
@@ -2040,7 +2061,7 @@ fn check_impl_bounds(
 /// Match `pattern` (which may contain `Type::Param(0..bindings.len())`) against `target`.
 pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>]) -> bool {
     match (pattern, target) {
-        (Type::Param(_), Type::Dyn(_) | Type::CVoid | Type::Const(_)) => false,
+        (Type::Param(_), Type::Dyn(_) | Type::CVoid | Type::Const(_) | Type::Callable(_)) => false,
         (Type::Const(a), Type::Const(b)) => unify_const(a, b, bindings),
         (Type::Param(idx), target) => {
             if *idx >= bindings.len() {
@@ -2088,6 +2109,18 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
         (Type::TaskHandle(a), Type::TaskHandle(b)) => unify_pattern(a, b, bindings),
         (Type::Map { key: a, value: av }, Type::Map { key: b, value: bv }) => {
             unify_pattern(a, b, bindings) && unify_pattern(av, bv, bindings)
+        }
+        (Type::Callable(a), Type::Callable(b)) => {
+            a.abi == b.abi
+                && a.mode == b.mode
+                && a.owned == b.owned
+                && a.effects == b.effects
+                && a.params.len() == b.params.len()
+                && a.params
+                    .iter()
+                    .zip(&b.params)
+                    .all(|((ia, ta), (ib, tb))| ia == ib && unify_pattern(ta, tb, bindings))
+                && unify_pattern(&a.result, &b.result, bindings)
         }
         (Type::Dyn(a), Type::Dyn(b))
             if a.send == b.send && a.share == b.share && a.same_shape(b) =>

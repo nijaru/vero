@@ -46,6 +46,151 @@ fn reject(root: &Path, source: &str, message: &str, line: &str) {
     );
 }
 
+#[test]
+fn boxed_callbacks_cross_modules_and_share_one_collection_type() {
+    let dir = fixture();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'callbacks'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src/rules")).unwrap();
+    fs::write(
+        root.join("src/rules/lib.vro"),
+        r#"fn inc(x: int) -> int { x + 1 }
+pub fn choose(n: int) -> Box[own (int) -> int] {
+    if n == 0 { Box.new(inc) } else { Box.new(own |x| x + n) }
+}
+pub fn counter(n: int) -> Box[own mut (int) -> int] {
+    var total = n
+    Box.new(own mut |x| { total += x; total })
+}
+pub fn descending() -> Box[own (int, int) -> Ordering] {
+    Box.new(own |a, b| Order.cmp(b, a))
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"import .rules.{choose, counter, descending}
+import std.collections.{Each, Control}
+fn apply[T](f: Box[own (int) -> T]) -> T { f(3) }
+fn consume(take f: Box[own (int) -> int]) -> int { f(4) }
+fn main() {
+    var fs = List[Box[own (int) -> int]].new()
+    fs.push(choose(0))
+    fs.push(choose(7))
+    assert(apply(fs[0]) == 4 and (fs[1])(3) == 10)
+    var add = counter(4)
+    assert(add(2) == 6 and add(3) == 9)
+    assert(consume(Box.new(own |x| x + 1)) == 5)
+    var xs = List.from([1, 3, 2])
+    xs.sort_by(descending())
+    assert(xs[0] == 3 and xs[2] == 1)
+    let first: Box[own (int) -> Control] = Box.new(own |x| { print(x); .Stop })
+    xs.each(first)
+}
+"#,
+    )
+    .unwrap();
+    assert_eq!(success(cli(root, &["run"])), "3\n");
+}
+
+#[test]
+fn boxed_callbacks_drop_once_on_call_abandonment_and_argument_failure() {
+    let dir = fixture();
+    fs::write(
+        dir.path().join("main.vro"),
+        r#"struct Token { n: int }
+impl Drop for Token { fn drop(mut self) { print("drop", self.n) } }
+fn get(t: Token) -> int { t.n }
+fn consume(take x: Token) -> int { x.n }
+fn finish(f: own once () -> int) -> int { f() }
+fn read(f: (int) -> int) -> int { f(1) + f(2) }
+fn make(n: int) -> Box[own (int) -> int] {
+    let t = Token { n }
+    if n > 0 { Box.new(own |x| get(t) + x) } else { Box.new(own |x| x - get(t)) }
+}
+fn cancel() -> int ! int { fail 8 }
+fn early() -> ! int {
+    let t = Token { n: 4 }
+    let f: Box[own once (int) -> int] = Box.new(own once |x| consume(take t) + x)
+    let _ = f(cancel()?)
+}
+fn main() {
+    let a = Token { n: 1 }
+    let f: Box[own once () -> int] = Box.new(own once || consume(take a))
+    assert(f() == 1)
+    let b = Token { n: 2 }
+    let g: Box[own once () -> int] = Box.new(own once || consume(take b))
+    let c = Token { n: 3 }
+    let h: Box[own () -> int] = Box.new(own || get(c))
+    assert(finish(h) == 3)
+    assert(early() == Err(8))
+    assert(read(make(5)) == 13)
+    assert(make(-1)(3) == 4)
+    print("done")
+}
+"#,
+    )
+    .unwrap();
+    assert_eq!(
+        success(cli(dir.path(), &["run", "main.vro"])),
+        "drop 1\ndrop 3\ndrop 4\ndrop 5\ndrop -1\ndone\ndrop 2\n"
+    );
+}
+
+#[test]
+fn erasing_a_callback_preserves_access_and_backing_requirements() {
+    let dir = fixture();
+    for (source, message, site) in [
+        (
+            "fn bad(f: Box[own once () -> int]) -> int { f() }",
+            "cannot move out of a borrowed parameter",
+            "f()",
+        ),
+        (
+            "fn bad() -> Box[own () -> int] { Box.new(own once || 1) }",
+            "found closure own once",
+            "own once",
+        ),
+        (
+            "fn bad() -> Box[own () -> int] { let n = 1; Box.new(|| n) }",
+            "found closure ()",
+            "|| n",
+        ),
+        (
+            "fn bad() -> Box[own () -> int] { let f = Box.new(own || 1); f }",
+            "requires take",
+            "f }",
+        ),
+        (
+            "fn bad() { let f: Box[own mut () -> int] = Box.new(own mut || 1); let _ = f() }",
+            "immutable place",
+            "f()",
+        ),
+        (
+            "fn bad() { let f: Box[own once () -> int] = Box.new(own once || 1); let _ = f();\nlet _ = f() }",
+            "use of moved",
+            "f() }",
+        ),
+        (
+            "fn left(x: Str, y: Str) -> Str from value x { x }\nfn bad() -> Box[own (x: Str, y: Str) -> Str from value y] { Box.new(left) }",
+            "from value arg1",
+            "Box.new(left)",
+        ),
+    ] {
+        reject(
+            dir.path(),
+            &format!("{source}\nfn main() {{}}"),
+            message,
+            site,
+        );
+    }
+}
+
 const STORAGE: &str = r#"
 import std.sync.{Atomic, Arc}
 

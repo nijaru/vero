@@ -143,6 +143,14 @@ impl Checker<'_> {
         } = &elem.kind
         {
             self.dyn_type(bounds, env, elem.span)?
+        } else if matches!(
+            elem.kind,
+            TypeKind::Callable {
+                mode: Some("own" | "own mut" | "own once"),
+                ..
+            }
+        ) {
+            Type::Callable(Box::new(self.callable_signature(elem, env)?))
         } else {
             let ty = self.ty_in(elem, env)?;
             self.require_storage("Box", &ty, env, elem.span)?;
@@ -410,9 +418,12 @@ impl Body<'_, '_> {
         exclusive: bool,
     ) -> Result<CheckedExpr> {
         if let Some(expected) = expected
-            && erased_box(&self.normalize(expected)).is_some()
+            && self.normalize(expected).is_erased_box()
         {
             let hint = match expr.kind {
+                E::Call(..) if expected.boxed_callable().is_some() => {
+                    return self.expr_inner(expr, Some(expected), exclusive);
+                }
                 E::Block(_) | E::Group(_) | E::If { .. } | E::Match { .. } | E::Scope { .. } => {
                     Some(expected)
                 }
@@ -556,7 +567,7 @@ impl Body<'_, '_> {
         let Type::Box(elem) = self.normalize(&base.ty) else {
             return Ok(base);
         };
-        if matches!(*elem, Type::Dyn(_)) {
+        if matches!(*elem, Type::Dyn(_) | Type::Callable(_)) {
             return Ok(base);
         }
         let span = base.span;
@@ -619,9 +630,9 @@ impl Body<'_, '_> {
         expected: &Type,
     ) -> Result<CheckedExpr> {
         let expected = self.normalize(expected);
-        let Some(target) = erased_box(&expected) else {
+        if !expected.is_erased_box() {
             return Ok(value);
-        };
+        }
         let actual = self.normalize(&value.ty);
         if actual == expected || actual == Type::Never {
             return Ok(value);
@@ -636,12 +647,40 @@ impl Body<'_, '_> {
                 "erasing a named Box owner requires take",
             ));
         }
-        let erasure = if let Type::Dyn(source) = elem.as_ref() {
-            self.check_reborrow(source, target, value.span)?;
-            Erasure::Reborrow
+        if matches!(*elem, Type::Callable(_)) {
+            return Err(invalid(
+                value.span,
+                "cannot change an erased callable interface",
+            ));
+        }
+        let erasure = if let Some(target) = expected.boxed_callable() {
+            let mut signature = self
+                .callable_signature(&elem)
+                .ok_or_else(|| invalid(value.span, "expected a boxed owned callable"))?;
+            // A native function pointer owns no captures.
+            if matches!(*elem, Type::FnPointer(_)) {
+                signature.owned = true;
+            }
+            if !target.accepts(&signature) {
+                return Err(invalid(
+                    value.span,
+                    format!(
+                        "cannot erase {} as {}",
+                        elem.display_in(self.program(), &self.env.generics),
+                        expected.display_in(self.program(), &self.env.generics)
+                    ),
+                ));
+            }
+            Erasure::Callable(Box::new(target.clone()))
         } else {
-            self.witness(&elem, target, value.span)?;
-            Erasure::Concrete(Box::new(target.clone()))
+            let target = erased_box(&expected).expect("erased trait owner");
+            if let Type::Dyn(source) = elem.as_ref() {
+                self.check_reborrow(source, target, value.span)?;
+                Erasure::Reborrow
+            } else {
+                self.witness(&elem, target, value.span)?;
+                Erasure::Concrete(Box::new(target.clone()))
+            }
         };
         let value = self.own(value)?;
         Ok(self.erase(value, erasure, expected, Acquisition::Move))
@@ -685,7 +724,9 @@ impl Body<'_, '_> {
             Erasure::Reborrow
         } else {
             let boxed = self.witness(&actual, target, value.span);
-            if let Type::Box(elem) = &actual {
+            if let Type::Box(elem) = &actual
+                && !actual.is_erased_box()
+            {
                 match (boxed, self.witness(elem, target, value.span)) {
                     (Ok(()), Ok(())) => {
                         return Err(invalid(

@@ -307,7 +307,7 @@ impl Specializer<'_> {
             .collect()
     }
 
-    fn request_closure(&mut self, shape: crate::checked::ClosureShape) -> FnId {
+    pub(super) fn request_closure(&mut self, shape: crate::checked::ClosureShape) -> FnId {
         let f = &self.src.functions[shape.function.0];
         let shapes = shape
             .fields
@@ -517,7 +517,7 @@ impl Specializer<'_> {
                     } => {
                         let direct = match self.expression_type(callee, src_subst) {
                             Type::Closure(shape) => Some(self.request_closure(*shape)),
-                            Type::FnPointer(_) => None,
+                            Type::FnPointer(_) | Type::Box(_) => None,
                             _ => unreachable!("invocation needs a concrete callable"),
                         };
                         CallTarget::Callable {
@@ -580,7 +580,7 @@ impl Specializer<'_> {
                                 &args.iter().find(|arg| arg.parameter == 1).unwrap().value;
                             let visit = match self.expression_type(visitor, src_subst) {
                                 Type::Closure(shape) => Some(self.request_closure(*shape)),
-                                Type::FnPointer(_) => None,
+                                Type::FnPointer(_) | Type::Box(_) => None,
                                 _ => unreachable!("checked traversal callback"),
                             };
                             CallTarget::Builtin(crate::checked::BuiltinOp::Traverse {
@@ -714,7 +714,7 @@ impl Specializer<'_> {
                         crate::checked::BuiltinOp::HashTraverse { item, intent, .. } => {
                             let visit = match self.expression_type(&args[1].value, src_subst) {
                                 Type::Closure(shape) => Some(self.request_closure(*shape)),
-                                Type::FnPointer(_) => None,
+                                Type::FnPointer(_) | Type::Box(_) => None,
                                 _ => unreachable!("checked traversal callback"),
                             };
                             crate::checked::BuiltinOp::HashTraverse {
@@ -757,7 +757,7 @@ impl Specializer<'_> {
                                     let cmp = match self.expression_type(&args[1].value, src_subst)
                                     {
                                         Type::Closure(shape) => Some(self.request_closure(*shape)),
-                                        Type::FnPointer(_) => None,
+                                        Type::FnPointer(_) | Type::Box(_) => None,
                                         _ => unreachable!("checked sort comparator"),
                                     };
                                     ReorderOp::SortBy(*kind, cmp)

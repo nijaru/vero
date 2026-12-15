@@ -11,6 +11,11 @@ impl Body<'_, '_> {
         if expected == Some(&Type::Void) && !matches!(value.ty, Type::Void | Type::Never) {
             self.check_must_use(&value)?;
         }
+        if let Some(expected) = expected
+            && expected.boxed_callable().is_some()
+        {
+            return self.erase_owner(value, expected);
+        }
         if expected.is_some_and(|ty| self.normalize(ty) == Type::Str) {
             value = self.borrow_str(value);
         }

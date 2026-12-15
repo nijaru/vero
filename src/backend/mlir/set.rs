@@ -138,15 +138,12 @@ impl<'p> Function<'_, 'p> {
         let callback = if visit.is_some() {
             self.address(visitor)?
         } else {
-            self.expr(visitor)?
+            self.read_operand(visitor)?
         };
         let ret = if let Some(id) = visit {
             &self.module.program.functions[id.0].return_ty
         } else {
-            let Type::FnPointer(signature) = &visitor.ty else {
-                unreachable!()
-            };
-            &signature.result
+            &visitor.ty.indirect_signature().result
         };
         let ret_ir = self.ty(ret);
         let table = self.map_table(&ptr);
@@ -190,7 +187,7 @@ impl<'p> Function<'_, 'p> {
             let result = if let Some(id) = visit {
                 this.call(&format!("vero_fn_{}", id.0), &operands, &ret_ir)
             } else {
-                this.emit_call(&callback.name, "!llvm.ptr, ", &operands, &ret_ir)
+                this.indirect_callback(&callback, &visitor.ty, &operands, &ret_ir)
             };
             let advance = this.label();
             match ret {

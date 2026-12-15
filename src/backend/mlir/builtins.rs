@@ -429,7 +429,7 @@ impl<'p> Function<'_, 'p> {
                 callback = Some(if visit.is_some() {
                     self.address(&arg.value)?
                 } else {
-                    self.expr(&arg.value)?
+                    self.read_operand(&arg.value)?
                 });
             }
         }
@@ -440,10 +440,7 @@ impl<'p> Function<'_, 'p> {
         let ret = if let Some(id) = visit {
             &self.module.program.functions[id.0].return_ty
         } else {
-            let Type::FnPointer(signature) = &visitor.ty else {
-                unreachable!()
-            };
-            &signature.result
+            &visitor.ty.indirect_signature().result
         };
         let Type::Enum(control, _) = ret else {
             unreachable!()
@@ -455,7 +452,7 @@ impl<'p> Function<'_, 'p> {
                 operands.push(value);
                 this.call(&format!("vero_fn_{}", id.0), &operands, &control_ir)
             } else {
-                this.emit_call(&callback.name, "!llvm.ptr, ", &[value], &control_ir)
+                this.indirect_callback(&callback, &visitor.ty, &[value], &control_ir)
             };
             this.tag_is(&result, VariantId::Enum(*control, 1))
         };

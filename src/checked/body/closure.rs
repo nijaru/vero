@@ -689,7 +689,7 @@ pub(super) fn callable_signature(ty: &Type) -> Option<&CallableSignature> {
     match ty {
         Type::Callable(sig) | Type::FnPointer(sig) => Some(sig),
         Type::Closure(shape) => Some(&shape.signature),
-        _ => None,
+        _ => ty.boxed_callable(),
     }
 }
 

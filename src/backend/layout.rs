@@ -105,7 +105,9 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
         Type::List(_) => Layout::new(LIST, 24, 8),
         Type::Deque(_) => Layout::new(DEQUE, 32, 8),
         Type::Dyn(_) => Layout::new(ERASED, 16, 8),
-        Type::Box(elem) if matches!(**elem, Type::Dyn(_)) => Layout::new(ERASED, 16, 8),
+        Type::Box(elem) if matches!(**elem, Type::Dyn(_) | Type::Callable(_)) => {
+            Layout::new(ERASED, 16, 8)
+        }
         Type::Box(_) => Layout::new("!llvm.ptr", 8, 8),
         Type::Range(_) => Layout::new(RANGE, 24, 8),
         Type::Array { elem, len } => {

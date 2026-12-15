@@ -189,10 +189,22 @@ views keep their scoped dependencies and cannot escape. See
 
 A concrete owned closure can be stored in a field of generic type `F`.
 Call such a field explicitly, as in `(bag.callback)(1)`.
-The specified erased form, `Box[own (T) -> R]`, requires explicit
-allocation. The current compiler does not support that form. To return
-one concrete environment without exposing its type, use an
-[opaque result](#return-position-opaque-types).
+Use an [opaque result](#return-position-opaque-types) when every return
+path produces the same concrete environment type. When a factory chooses
+between different types at runtime, return `Box[own (T) -> R]`:
+
+```vero
+fn adjust(amount: int) -> Box[own (int) -> int] {
+    if amount == 0 { Box.new(own |x| x) }
+    else { Box.new(own |x| x + amount) }
+}
+```
+
+`Box.new` allocates the environment. Erasing a compatible concrete box
+reuses that allocation and requires `take` for a named owner. Calls
+dispatch indirectly. The interface retains parameter intents and backing
+requirements. `Box[own mut (T) -> R]` requires exclusive access to call;
+`Box[own once (T) -> R]` consumes the box on invocation.
 
 A closure that moves a capture out during invocation is `once`-callable.
 If it is dropped without being called, it destroys the initialized

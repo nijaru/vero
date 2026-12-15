@@ -454,6 +454,7 @@ impl Body<'_, '_> {
                                 return self.finish_expr(span, ty, kind, expected);
                             }
                             let (base, recv_ty) = if let Type::Box(elem) = &recv_ty
+                                && !recv_ty.is_erased_box()
                                 && !self.has_box_trait_method(&base.ty, name, span)
                             {
                                 (self.box_payload(base)?, (**elem).clone())
@@ -917,6 +918,16 @@ impl Body<'_, '_> {
                 continue;
             }
             let mut hint = self.argument_hint(p, &solved, arg.value.span)?;
+            // The box stores the concrete environment, not its interface.
+            // Only the closure literal gets the interface as a typing hint.
+            if hint.is_none()
+                && f.is_builtin
+                && matches!(f.inherent_on, Some(Type::Box(_)))
+                && matches!(arg.value.kind, E::Closure { .. })
+                && let Some(sig) = expected.and_then(Type::boxed_callable)
+            {
+                hint = Some(Type::Callable(Box::new(sig.clone())));
+            }
             if hint.is_none()
                 && let Type::Array { elem, .. } = &p.ty
                 && let E::Array(items) = &argument_intent(&arg.value).0.kind
@@ -1782,13 +1793,18 @@ impl Body<'_, '_> {
         } else {
             None
         };
-        let box_target = expected.filter(|ty| erased_box(ty).is_some());
+        let box_target = expected.filter(|ty| ty.is_erased_box());
         let dyn_target = match expected {
             Some(Type::Dyn(interface)) => Some(interface),
             _ => None,
         };
         let hint = if view {
             array.as_ref()
+        } else if intent == ParamIntent::Take
+            && matches!(source.kind, E::Call(..))
+            && box_target.and_then(Type::boxed_callable).is_some()
+        {
+            box_target
         } else if box_target.is_some()
             || dyn_target.is_some()
             || (intent != ParamIntent::Read

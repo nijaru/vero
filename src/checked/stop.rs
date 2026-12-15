@@ -147,7 +147,9 @@ fn returns_control(ty: &Type, control: &Type) -> bool {
     match ty {
         Type::Callable(sig) | Type::FnPointer(sig) => &sig.result == control,
         Type::Closure(shape) => &shape.signature.result == control,
-        _ => false,
+        _ => ty
+            .boxed_callable()
+            .is_some_and(|sig| &sig.result == control),
     }
 }
 

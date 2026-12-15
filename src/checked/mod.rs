@@ -1009,6 +1009,7 @@ pub enum CallTarget {
 #[derive(Clone, Debug)]
 pub enum Erasure {
     Concrete(Box<DynTrait>),
+    Callable(Box<CallableSignature>),
     Reborrow,
     Native(usize),
 }

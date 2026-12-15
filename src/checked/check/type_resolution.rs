@@ -944,7 +944,7 @@ impl Checker<'_> {
                     (vec![*row], None)
                 }
                 Type::Box(elem) => {
-                    if matches!(*elem, Type::Dyn(_)) {
+                    if matches!(*elem, Type::Dyn(_) | Type::Callable(_)) {
                         continue;
                     }
                     self.require_storage("Box", &elem, env, span)?;
