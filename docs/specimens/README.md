@@ -21,7 +21,7 @@ backend; the KV server links against zlib.
 | Program | What it does |
 | --- | --- |
 | [Fixed page](fixed-page/README.md) | Decode a bounded binary page into a view of caller storage. |
-| [Log aggregator](log-aggregator/README.md) | Tally two files concurrently and recover from refused batch growth. |
+| [Log aggregator](log-aggregator/README.md) | Tally two files concurrently and report failed map growth. |
 | [Request arena](request-arena/README.md) | Reclaim a request tree in bulk and walk a cyclic graph by ID. |
 | [Streaming processor](streaming-processor/README.md) | Scan refillable input, charge separately, and resume interrupted output. |
 | [Physics table](physics-table/README.md) | Advance columnar rows and compute velocity statistics across targets. |

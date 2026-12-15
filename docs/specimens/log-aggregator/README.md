@@ -44,16 +44,19 @@ the release counter advanced exactly once. Insert this line immediately
 before the assignment to `n` in `write_then_check`.
 
 ```vero
-counts.insert(level, 0)
+counts.try_insert(level, 0)?
 ```
 
 The structural update conflicts with the projection still needed by `n`.
 
-## Cost and lowering
+## Storage and refusal
 
-Line views borrow the refill buffer for one visit. Each recognized line
-contributes one byte to a batch. `scan` flushes at 64 buffered bytes and
-again at EOF. If `try_push` refuses growth, `scan` counts the returned
-byte immediately without disturbing the batch. The sample files exercise
-the final flush, not allocation refusal.
-See [allocation and refusal](../../stdlib.md#allocation-and-refusal).
+Each task borrows one line at a time and keeps at most two map entries.
+A hit increments the count in place. On a miss, `Tally.try_insert` uses
+[`Map.try_insert`](../../stdlib.md#map-entries). If growth fails, the map
+is unchanged. The tally discards the returned byte and count and reports
+`.Allocation(.Refused)` rather than retrying. No partial totals are printed.
+
+The line reader owns a separate refill buffer. Refusal there reaches
+the caller as `.File(.Read)`, just like a failed read. The sample files
+exercise neither refusal.

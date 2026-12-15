@@ -19,14 +19,14 @@ fn write_then_check(mut counts: Tally, level: u8) -> ! LogError {
     }
 }
 
-fn check_projection_cleanup() {
+fn check_projection_cleanup() -> ! LogError {
     var counts = Tally.new()
-    counts.insert(b'E', -1)
+    counts.try_insert(b'E', -1)?
     let Err(.InvalidCount) = write_then_check(mut counts, b'E') else {
         assert(false)
         return
     }
-    counts.insert(b'I', 2)
+    counts.try_insert(b'I', 2)?
     assert(counts.release_count() == 1)
     let Some(original) = counts.get(b'E') else {
         assert(false)
@@ -37,7 +37,7 @@ fn check_projection_cleanup() {
         assert(false)
         return
     }
-    counts.insert(b'D', 1)
+    counts.try_insert(b'D', 1)?
     assert(counts.release_count() == 2)
     let Some(written) = counts.get(b'I') else {
         assert(false)
@@ -47,7 +47,7 @@ fn check_projection_cleanup() {
 }
 
 fn main() -> ! RunError {
-    check_projection_cleanup()
+    check_projection_cleanup()?
     scope jobs {
         let north_task = jobs.spawn(|| scan("north.log")) catch _ => fail .Spawn
         let south_task = jobs.spawn(|| scan("south.log")) catch _ => fail .Spawn

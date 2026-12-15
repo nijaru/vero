@@ -1,8 +1,10 @@
 import std.io.{File, IoError}
+import std.mem.AllocationError
 
 @derive(Debug)
 pub enum LogError {
     File(IoError),
+    Allocation(AllocationError),
     InvalidCount
 }
 
@@ -15,8 +17,8 @@ impl Tally {
     pub fn new() -> Tally {
         Tally { counts: Map[u8, int].new(), releases: 0 }
     }
-    pub fn insert(mut self, key: u8, count: int) {
-        self.counts.insert(key, count)
+    pub fn try_insert(mut self, key: u8, count: int) -> ! LogError {
+        self.counts.try_insert(key, count) catch (err, _, _) => fail .Allocation(err)
     }
     pub fn get(self, key: u8) -> int? {
         self.counts.get(key)
@@ -41,11 +43,11 @@ pub fn checked_total(n: int, amount: int) -> int ! LogError {
     n + amount
 }
 
-fn add(mut counts: Tally, level: u8, amount: int) -> ! LogError {
+fn add(mut counts: Tally, level: u8) -> ! LogError {
     if let mut n = counts.entry_mut(level) {
-        n = checked_total(n, amount)?
+        n = checked_total(n, 1)?
     } else {
-        counts.insert(level, checked_total(0, amount)?)
+        counts.try_insert(level, 1)?
     }
 }
 
@@ -60,25 +62,14 @@ fn level_of(line: Str) -> u8? {
     None
 }
 
-fn flush(mut batch: List[u8], mut counts: Tally) -> ! LogError {
-    while let Some(level) = batch.pop() {
-        add(mut counts, level, 1)?
-    }
-}
-
 pub fn scan(path: Str) -> (int, int) ! LogError {
     var file = File.open(path) catch e => fail .File(e)
     var counts = Tally.new()
-    var batch = List[u8].new()
     for line in mut file.lines() {
         if let Some(level) = level_of(line) {
-            batch.try_push(level) catch refused => add(mut counts, refused.1, 1)?
-            if batch.len() == 64 {
-                flush(mut batch, mut counts)?
-            }
+            add(mut counts, level)?
         }
     } catch e => fail .File(e)
-    flush(mut batch, mut counts)?
     let info = counts.get(b'I') ?? 0
     let errors = counts.get(b'E') ?? 0
     (info, errors)

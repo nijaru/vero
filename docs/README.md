@@ -30,7 +30,7 @@ Each README describes the expected results and edits the checker should reject.
 | Specimen | Start here for |
 |---|---|
 | [Fixed-page parser](specimens/fixed-page/README.md) | Bounds, validation, typed errors, and views backed by caller storage. |
-| [Log aggregator](specimens/log-aggregator/README.md) | Scoped file tallies, refused batch growth, and projected entry updates. |
+| [Log aggregator](specimens/log-aggregator/README.md) | Scoped file tallies, fallible insertion, and projected entry updates. |
 | [Request arena](specimens/request-arena/README.md) | Arena reset, cleanup and repeatable graph traversal with pool IDs. |
 | [Streaming processor](specimens/streaming-processor/README.md) | Refillable search, concurrent regional access, and interrupted output. |
 | [Physics table](specimens/physics-table/README.md) | Struct-of-arrays storage and checked disjoint access to simulation data. |
