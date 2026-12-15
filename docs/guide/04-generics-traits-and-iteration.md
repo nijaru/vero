@@ -64,7 +64,7 @@ matching readings to `fold` without collecting them into another list.
 | `for n in take xs` | `EachTake` | An owned item. Exiting early drops the remaining items. |
 | `for line in mut cursor` | `EachStream` | One step of a writable cursor, which can resume after a break. |
 
-A cursor should resume just past the last item it offered. Advance its
+A cursor must resume just past the last item it offered. Advance its
 position **before** calling `visit`, then honor `.Stop` immediately.
 
 ```vero
@@ -110,6 +110,12 @@ The `impl` gets the callback signature from the trait. `break` makes
 next step, so finish with a lent line inside the loop or copy what must
 survive. A fallible traversal also needs `?` or `catch` on the loop
 expression. See the [streaming processor](../specimens/streaming-processor/README.md).
+
+To report progress on every exit, put `defer { report(count) }` in the
+function that runs the loop. It runs after the cursor finishes cleanup,
+even if the loop body returns early. Putting the same callback in
+`each_stream` can fail to check: a callback could start another traversal
+while the producer is still handling `.Stop`.
 
 ## Choose where to hide a type
 

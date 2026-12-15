@@ -253,11 +253,23 @@ subsequent visit, failure, or other traversal work on that path rejects,
 including through helpers and deferred cleanup. During stop-sensitive
 cleanup, the checker rejects recognized stream advancement and unresolved
 callbacks or trait dispatch. A helper receiving `visit` must preserve this
-contract in its checked interface. Preserving custom logical cursor state
-across ordinary field mutations remains a producer obligation; when a
-program wants compiler-proved isolation between traversal and cleanup,
-separate the cursor state from bookkeeping with ordinary exclusive access
-or regions.
+contract in its checked interface.
+
+For `EachStream`, the item that triggered `.Stop` counts as consumed,
+even when the loop body exited with an error. The next traversal starts
+at the next logical item. A producer may already have buffered more input. Cleanup must keep
+that unread input available and must not fetch another item. It may release
+the consumed bytes or update counters. This is a producer obligation:
+the checker cannot tell whether an arbitrary field update increments a
+counter or skips a record. Give a bookkeeping helper exclusive access
+only to the counters, or use a [region](02-ownership-and-borrowing.md#named-disjoint-regions-partial-self-borrowing)
+that excludes the cursor position.
+
+A function that consumes a loop without forwarding a visitor can run an
+ordinary callback in its enclosing `defer`. At that point the producer has
+finished cleanup. The same callback in a forwarding helper’s stop-sensitive
+cleanup requires a proven non-advancing target. A scalar argument alone
+is not proof: the callback can capture a stream.
 
 For example, a filter can skip an item with `.More` and otherwise
 forward the visitor's decision unchanged:

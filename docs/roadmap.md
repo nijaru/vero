@@ -66,13 +66,6 @@ accepted programs. Rebuild native artifacts after a compiler update.
   both exits, including redistribution of the receiver’s incoming views.
   Separate writable arguments work when callers own the pieces independently;
   they cannot enforce a private pairing.
-- **Preserve early exits through traversal helpers.** After `.Stop`, cleanup
-  must not resume the producer. The [traversal tests](../tests/each.rs)
-  cover forwarded callbacks, nested loops and deferred calls. The checker
-  rejects known advancement and unresolved calls during stop-sensitive
-  cleanup. It cannot infer what an arbitrary field update means for a
-  custom cursor. Separate cursor position from cleanup state when the
-  checker needs to enforce that distinction.
 - **Keep edits local.** Moving a callback should not force callers to
   repeat type annotations. Editing an imported helper should refresh
   diagnostics in its callers.
@@ -120,6 +113,7 @@ features and targets.
 | Inference and calls | [Generic bounds](../tests/generics.rs), [array and branch inference](../tests/ergonomics.rs), [variadic packs](../tests/variadic_packs.rs), [scoped and owned callables](../tests/closures.rs), [opaque returns](../tests/opaque.rs) and [erased trait dispatch](../tests/erasure.rs). Owned callable parameters work; `Box[own (T) -> R]` does not. |
 | Traits and errors | [Structural equality, ordering, hashing, `Debug` and `TryClone`](../tests/structural_traits.rs), [discard checks for `Result` and `@must_use`](../tests/must_use.rs), [recoverable and saturating arithmetic and `Option`/`Result` combinators](../tests/core_ops.rs). |
 | Collections | [Borrowed `Str` probes on text maps and sets, list edits, entry updates, `fold` and `try_fold`](../tests/stdlib_contracts.rs), [map compaction](../tests/map_gate2.rs) and [span copies and allocation refusal](../tests/stdlib_modules.rs). [Lazy `Each.filter` and `Each.map` chains](../tests/lang_polish.rs) cover early stop, producer failure and borrowed projections. |
+| Traversal | [Early exits](../tests/each.rs) cover nested loops, forwarded visits, cleanup order and resumption after a body error. The checker rejects known stream advancement and unresolved callbacks during stop-sensitive cleanup. A custom producer must [preserve unread input](spec/05-generics-and-traits.md#scoped-iteration); the checker cannot infer the meaning of arbitrary field updates. |
 | Storage and layout | [Arena lifetimes and refusal](../tests/arena_list.rs), [pool identity recycling, stale IDs and exhaustion](../tests/pool.rs), and [table columns](../tests/table.rs). |
 | Text and I/O | [Streaming `std.fmt` adapters and `f32.parse`/`f64.parse`](../tests/fmt_parse.rs), [stable text and byte line cursors](../tests/text_set_env.rs), [buffered output](../tests/fixtures/buffered_writer.vro) and [journal recovery](../tests/append_journal.rs). |
 | Hosted tasks | [Admission, cancellation and drain](../tests/scope_gate3.rs), [channels](../tests/mutex_channel.rs), [atomic ordering](../tests/sync_time.rs) and [socket readiness and cancellation](../tests/net_io.rs) with `kqueue` on macOS and `epoll` on Linux. Cases include UDP receive, descriptor reuse and early scope exit. |

@@ -1635,6 +1635,60 @@ fn main() {
 }
 
 #[test]
+fn consumer_reports_after_cleanup_without_forwarding_a_stop() {
+    let producer = format!(
+        "{PRODUCER}\n{}",
+        r#"pub fn search(mut r: Reader, accept: (u8) -> bool, report: (int) -> void) -> bool ! int {
+    defer { report(r.cleanups()) }
+    for item in mut r {
+        if accept(item[0]) { return true }
+        if item[0] == 2 { fail 2 }
+    } catch _ => fail 3
+    false
+}"#
+    );
+    let caller = r#"import .source.search
+fn main() {
+    # The consumer can report after the producer has finished, including
+    # on a saved body exit and on an error from the producer itself.
+    var rows = Reader.new()
+    var log = 0
+    let Ok(true) = search(mut rows, |n| n == 1, |n| { log = log * 10 + n }) else { assert(false); return }
+    let Err(2) = search(mut rows, |n| false, |n| { log = log * 10 + n }) else { assert(false); return }
+    var seen = 0
+    let Err(3) = search(mut rows, |n| {
+        seen = seen * 10 + int.from(n)
+        false
+    }, |n| { log = log * 10 + n }) else { assert(false); return }
+    assert(seen == 34)
+    assert(log == 123)
+}"#;
+    let dir = project(&producer, caller);
+    success(vero(dir.path(), &["run", "--no-cache"]));
+
+    // Even a scalar-only hook is unresolved while forwarding a visitor.
+    let forward = r#"fn forward(mut r: Reader, report: (int) -> void, visit: (u8) -> Control) -> ! ScanError {
+    defer { report(r.cleanups()) }
+    for item in mut r {
+        if let .Stop = visit(item[0]) { return }
+    }?
+}"#;
+    reject(
+        &producer,
+        forward,
+        "cleanup may advance a stream after .Stop",
+    );
+    reject(
+        &producer,
+        &caller.replace(
+            "|n| { log = log * 10 + n }",
+            "|_| { let _ = find(mut rows, 3) }",
+        ),
+        "conflicts with a live loan",
+    );
+}
+
+#[test]
 fn stopped_cleanup_requires_a_proven_non_advancing_target() {
     let producer = format!(
         "{PRODUCER}\n{}",
