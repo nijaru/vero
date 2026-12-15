@@ -1,6 +1,18 @@
-import ..index.{Report, write_row}
+import ..index.Report
 import std.fmt.{align_left, align_right, fixed}
 import std.json
+
+fn write_row[S: TextSink, ...T: Display](mut sink: S, cells: ...T) -> ! S.Error {
+    var first = true
+    comptime for cell in cells {
+        if not first {
+            sink.write_str("  ")?
+        }
+        cell.display(mut sink)?
+        first = false
+    }
+    sink.write_str("\n")?
+}
 
 pub fn write_table[S: TextSink](mut sink: S, report: Report) -> ! S.Error {
     let longest = report.service_width()

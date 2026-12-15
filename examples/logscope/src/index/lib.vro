@@ -172,15 +172,3 @@ impl Report {
         })
     }
 }
-
-pub fn write_row[S: TextSink, ...T: Display](mut sink: S, cells: ...T) -> ! S.Error {
-    var first = true
-    comptime for cell in cells {
-        if not first {
-            sink.write_str("  ")?
-        }
-        cell.display(mut sink)?
-        first = false
-    }
-    sink.write_str("\n")?
-}
