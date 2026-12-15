@@ -62,11 +62,16 @@ fn violation(span: Span, message: &str) -> Diagnostic {
     Diagnostic::invalid("V1012", message).at(span)
 }
 
+pub(super) struct StreamEffects {
+    pub calls: BTreeMap<ExprId, bool>,
+    pub resumes: BTreeSet<FnId>,
+}
+
 /// Return whether successful checking depended on a helper's stream
 /// effect, which isn't part of the public cache summary.
 pub(super) fn check(
     program: &CheckedProgram,
-    stream_calls: &BTreeMap<ExprId, bool>,
+    stream_calls: &StreamEffects,
     visit_exits: &BTreeMap<FnId, BTreeSet<LocalId>>,
 ) -> Result<bool> {
     let checks_cleanup = Cell::new(false);
@@ -195,7 +200,7 @@ struct Protocol<'a> {
     slots: Option<&'a BTreeSet<LocalId>>,
     summaries: &'a BTreeMap<FnId, StopExits>,
     program: &'a CheckedProgram,
-    stream_calls: &'a BTreeMap<ExprId, bool>,
+    stream_calls: &'a StreamEffects,
     checks_cleanup: &'a Cell<bool>,
     // A scoped let has one initializer and a unique LocalId. Its protocol
     // identity, unlike a visit result, is invariant across paths and calls.
@@ -251,7 +256,7 @@ impl Protocol<'_> {
         // An unchecked Control may be on its way to the caller while
         // deferred operations run. It can still be Stop.
         if (state.unwinding_stop || matches!(state.phase, Phase::Unchecked(_)))
-            && let Some(advances) = self.stream_calls.get(&expr.id)
+            && let Some(advances) = self.stream_calls.calls.get(&expr.id)
         {
             self.checks_cleanup.set(true);
             if *advances {
@@ -1030,6 +1035,18 @@ impl Protocol<'_> {
                     self.sequence(args.iter().map(|a| &a.value), state)?,
                     |s, _| {
                         self.check_cleanup_call(&s, expr)?;
+                        let mut paths = self.block(body, s.clone())?;
+                        // Resume before forwarding a pending Control as well as
+                        // on an observed Stop. A miss never ran the caller body.
+                        if paths.iter().any(|(state, _)| state.phase != Phase::Ready) {
+                            self.checks_cleanup.set(true);
+                            if self.stream_calls.resumes.contains(accessor) {
+                                return Err(violation(
+                                    expr.span,
+                                    "accessor cleanup may advance a stream after .Stop",
+                                ));
+                            }
+                        }
                         // Only conditional accessors have a path around the caller body.
                         if self.program.functions[accessor.0]
                             .accessor
@@ -1037,9 +1054,8 @@ impl Protocol<'_> {
                             .unwrap()
                             .always
                         {
-                            return self.block(body, s);
+                            return Ok(paths);
                         }
-                        let mut paths = self.block(body, s.clone())?;
                         if let Some(otherwise) = otherwise {
                             paths.extend(self.expr(otherwise, s)?);
                         } else {

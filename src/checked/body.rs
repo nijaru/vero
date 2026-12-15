@@ -123,6 +123,7 @@ pub(super) fn check(
     if body.accessor.is_some() {
         YieldShape {
             unvisited: body.yield_sites,
+            resume_sites: &mut body.checker.resume_sites,
         }
         .check(&block)?;
     }

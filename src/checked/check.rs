@@ -108,6 +108,7 @@ fn standard_checker<'a>(
         hir,
         checked: CheckedProgram::default(),
         visit_exits: BTreeMap::new(),
+        resume_sites: BTreeSet::new(),
         declarations: BTreeMap::new(),
         active_aliases: BTreeSet::new(),
         pending_consts: BTreeMap::new(),
@@ -1213,7 +1214,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     gpu_proof::check(&mut checker.checked)?;
     portable::check(&checker.checked, &checker.compute_callbacks)?;
     compute::check_wrapping_reducers(&checker.checked, &checker.compute_callbacks)?;
-    let stream_calls = time::check_effects(&mut checker.checked)?;
+    let stream_calls = time::check_effects(&mut checker.checked, &checker.resume_sites)?;
     let checks_cleanup = super::stop::check(&checker.checked, &stream_calls, &checker.visit_exits)?;
     checker.checked.body_sensitive_checks = checks_cleanup
         || !checker.compute_callbacks.is_empty()
@@ -1448,6 +1449,7 @@ pub(super) struct Checker<'a> {
     pub(super) hir: &'a Program,
     pub(super) checked: CheckedProgram,
     pub(super) visit_exits: BTreeMap<FnId, BTreeSet<LocalId>>,
+    pub(super) resume_sites: BTreeSet<ExprId>,
     pub(super) declarations: BTreeMap<DeclId, Declaration>,
     active_aliases: BTreeSet<DeclId>,
     pending_consts: BTreeMap<DeclId, ConstId>,

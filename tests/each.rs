@@ -1526,6 +1526,77 @@ fn forward(mut r: Reader, visit: (int) -> Control) -> Control {{
 }
 
 #[test]
+fn stopped_visit_checks_accessor_resumption_not_acquisition() {
+    let producer = format!(
+        "{PRODUCER}\n{}",
+        r#"
+pub struct Slot { n: int }
+impl Slot {
+    pub fn new() -> Slot { Slot { n: 1 } }
+    pub accessor always current(mut self, finish: () -> void) -> mut int {
+        finish()
+        yield mut self.n
+    }
+    pub accessor forwarded(mut self, finish: () -> void) -> mut int {
+        with mut n = self.current(finish) { yield mut n }
+    }
+}
+"#
+    );
+    let main = r#"import .source.Slot
+fn produce(mut s: Slot, visit: (mut int) -> Control, finish: () -> void) {
+    if let mut n = s.forwarded(finish) {
+        if let .Stop = visit(mut n) { return }
+    }
+}
+fn main() {
+    var s = Slot.new()
+    var reader = Reader.new()
+    produce(mut s, |mut n| .Stop, || { let _ = find(mut reader, 1) })
+    assert(reader.fills() == 1)
+}"#;
+    let dir = project(&producer, main);
+    let root = dir.path();
+    success(vero(root, &["run", "--no-cache"]));
+    success(vero(root, &["check"]));
+
+    // Only a dependency body changes. The forwarded signature stays the same.
+    let late = producer.replace("        finish()", "        defer finish()");
+    fs::write(root.join("app/source/reader.vro"), &late).unwrap();
+    let out = vero(root, &["check", "--message-format", "json"]);
+    assert!(!out.status.success());
+    let diag: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(diag["code"], "V1012", "{diag}");
+    assert_eq!(diag["primary"]["line"], 4, "{diag}");
+    let message = "accessor cleanup may advance a stream after .Stop";
+    assert_eq!(diag["message"], message);
+
+    let direct = main.replace("if let mut n = s.forwarded", "with mut n = s.current");
+    let after = producer.replace(
+        "finish()\n        yield mut self.n",
+        "yield mut self.n\n        defer finish()",
+    );
+    reject(&after, &direct, message);
+    let pending = r#"import .source.Slot
+fn forward(mut s: Slot, visit: (mut int) -> Control, finish: () -> void) -> Control {
+    with mut n = s.current(finish) { return visit(mut n) }
+}
+fn main() {}"#;
+    success(vero(project(&producer, pending).path(), &["check"]));
+    reject(&late, pending, message);
+
+    // An exit from the miss branch has no suspended projection to resume.
+    let miss = main
+        .replace(
+            "s.forwarded(finish) {",
+            "s.forwarded(finish) { n += 1 } else {",
+        )
+        .replace("visit(mut n)", "visit(mut fallback)")
+        .replace("    if let mut n", "    var fallback = 0\n    if let mut n");
+    success(vero(project(&late, &miss).path(), &["check"]));
+}
+
+#[test]
 fn stopped_cleanup_checks_every_branch_of_an_immutable_pointer() {
     let producer = format!(
         "{PRODUCER}\n{}",

@@ -189,9 +189,14 @@ fn json_cursors(program: &CheckedProgram) -> BTreeSet<StructId> {
 /// The same resolved edges identify calls that may resume a stream from
 /// registered cleanup. Keep this fact separate from suspension: a stream
 /// can advance synchronously, and ordinary cleanup can suspend.
-pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<BTreeMap<ExprId, bool>> {
+pub(super) fn check_effects(
+    program: &mut CheckedProgram,
+    resume_sites: &BTreeSet<ExprId>,
+) -> Result<crate::checked::stop::StreamEffects> {
     let cursors = json_cursors(program);
     let mut stream_calls = BTreeMap::new();
+    let mut deferred = Vec::new();
+    let mut forwarders = BTreeMap::<FnId, Vec<FnId>>::new();
     let mut advances = vec![false; program.functions.len()];
     let mut streams = Vec::new();
     let mut callers = vec![vec![]; program.functions.len()];
@@ -203,11 +208,18 @@ pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<BTreeMap<Exp
             env: &f.generics,
             locals: &f.locals,
             pointers: BTreeMap::new(),
+            resume_sites,
+            deferred: vec![],
+            forwarded: vec![],
             edges: vec![],
             advances: Vec::new(),
             suspends: (f.boundary.abi() == CallableAbi::C).then_some(f.span),
         };
         scan.block(&f.body);
+        deferred.extend(scan.deferred.into_iter().map(|site| (FnId(i), site)));
+        for accessor in scan.forwarded {
+            forwarders.entry(accessor).or_default().push(FnId(i));
+        }
         for (callee, site) in scan.edges {
             stream_calls.entry(site.id).or_insert(false);
             callers[callee.0].push((i, site));
@@ -256,7 +268,24 @@ pub(super) fn check_effects(program: &mut CheckedProgram) -> Result<BTreeMap<Exp
             ));
         }
     }
-    Ok(stream_calls)
+    // A deferred call runs in full. A projection enclosing a yield has
+    // already acquired its place: only its resumption can advance here.
+    let mut resumes = BTreeSet::new();
+    let mut pending = deferred
+        .into_iter()
+        .filter_map(|(id, site)| stream_calls[&site].then_some(id))
+        .collect::<Vec<_>>();
+    while let Some(id) = pending.pop() {
+        if resumes.insert(id)
+            && let Some(callers) = forwarders.get(&id)
+        {
+            pending.extend(callers);
+        }
+    }
+    Ok(crate::checked::stop::StreamEffects {
+        calls: stream_calls,
+        resumes,
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -270,6 +299,9 @@ struct Calls<'a> {
     env: &'a GenericParams,
     locals: &'a [CheckedLocal],
     pointers: BTreeMap<LocalId, BTreeSet<FnId>>,
+    resume_sites: &'a BTreeSet<ExprId>,
+    deferred: Vec<ExprId>,
+    forwarded: Vec<FnId>,
     edges: Vec<(FnId, Site)>,
     advances: Vec<ExprId>,
     suspends: Option<Span>,
@@ -465,6 +497,14 @@ impl Calls<'_> {
                     self.place(place);
                     self.expr(value);
                 }
+                CheckedStmt::Defer(_, e) if self.resume_sites.contains(&e.id) => {
+                    let edges = self.edges.len();
+                    let advances = self.advances.len();
+                    self.expr(e);
+                    self.deferred
+                        .extend(self.edges[edges..].iter().map(|(_, site)| site.id));
+                    self.deferred.extend_from_slice(&self.advances[advances..]);
+                }
                 CheckedStmt::Defer(_, e)
                 | CheckedStmt::Yield(e)
                 | CheckedStmt::YieldIfPresent(e)
@@ -579,6 +619,9 @@ impl Calls<'_> {
                 otherwise,
                 ..
             } => {
+                if self.resume_sites.contains(&e.id) {
+                    self.forwarded.push(*accessor);
+                }
                 self.function(*accessor, type_args, site);
                 args.iter().for_each(|a| self.expr(&a.value));
                 self.block(body);
