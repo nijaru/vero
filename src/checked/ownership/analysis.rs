@@ -2712,6 +2712,42 @@ impl Analyzer<'_> {
         values
     }
 
+    /// Follow incoming descriptor loans before widening. A copied view
+    /// survives writes to its old cell, even through nested spans.
+    fn reachable_element_views<'a>(
+        &self,
+        state: &State,
+        sources: impl Iterator<Item = &'a Dependency>,
+    ) -> Dependencies {
+        let backing = |dep: &Dependency| {
+            dep.loan
+                .as_ref()
+                .filter(|loan| !loan.lifetime_only)
+                .map(|loan| loan.backing.clone())
+        };
+        let mut pending: Vec<_> = sources.filter_map(backing).collect();
+        let mut seen = BTreeSet::new();
+        let mut views = Dependencies::new();
+        while let Some(source) = pending.pop() {
+            let index = Part::Index(None);
+            let elem = self.step_type(&self.footprint_type(&source), &index);
+            if !elem.may_carry_view(self.program, self.generics) {
+                continue;
+            }
+            let cell = self.translate_rel(&source, &index);
+            if !seen.insert(source) {
+                continue;
+            }
+            for dep in projected(state.values.get(&Slot::Local(cell.root)), &cell.path) {
+                if dep.role == DependencyRole::Provenance {
+                    pending.extend(backing(&dep));
+                    views.insert(dep);
+                }
+            }
+        }
+        views
+    }
+
     fn widen_carriers(
         &self,
         state: &mut State,
@@ -2721,7 +2757,7 @@ impl Analyzer<'_> {
         rebind: Option<ExprId>,
     ) {
         let key = Slot::Local(dest.root);
-        let existing: Vec<_> = state
+        let mut existing: Vec<_> = state
             .values
             .get(&key)
             .into_iter()
@@ -2732,6 +2768,15 @@ impl Analyzer<'_> {
             })
             .cloned()
             .collect();
+        // A descriptor alone still reads through the store. Snapshot its
+        // cells only when another carrier can retain a copy independently.
+        let sources = existing.iter().filter(|dep| {
+            !matches!(carriers, [only]
+                if Self::is_exact_path(&dep.component)
+                    && dep.component.strip_prefix(dest.path.as_slice()) == Some(only.as_slice()))
+        });
+        let copied = self.reachable_element_views(state, sources);
+        existing.extend(copied);
         for mut dep in existing {
             if let Some(operation) = rebind {
                 self.map_window(&mut dep, operation, None, None);

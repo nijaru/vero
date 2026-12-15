@@ -1135,6 +1135,64 @@ fn main() {
 }
 
 #[test]
+fn regional_writeback_keeps_views_copied_out_of_scratch() {
+    let library = r#"pub view struct Cursor {
+    pub row: Str,
+    pub scratch: MutSpan[Str],
+    region result { row }
+    region work { scratch }
+}
+impl Cursor {
+    pub fn advance(mut(result) read(work) self, stop: bool) -> ! int {
+        self.row = self.scratch[0]
+        if stop { fail 1 }
+    }
+}
+"#;
+    let caller = r#"import .rows.Cursor
+fn main() {
+    var backing = Text.from("first")
+    var buf = ["old"]
+    var cursor = Cursor { row: "old", scratch: buf.span_mut() }
+    cursor.scratch[0] = backing.str()
+    cursor.advance(true) catch _ => {};
+    let saved = cursor.row
+    cursor.scratch[0] = "cleared"
+    assert(saved == "first")
+    backing = Text.from("released")
+}
+"#;
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'regional'\nentry = 'src'\n",
+    );
+    write(root, "src/rows/lib.vro", library);
+    for caller in [
+        caller.to_owned(),
+        caller.replace("advance(true)", "advance(false)"),
+    ] {
+        write(root, "src/main.vro", &caller);
+        success(vero(root, &["run", "--no-cache"]));
+        let bad = caller
+            .replace("    assert(saved == \"first\")\n", "")
+            .replace(
+                "    backing = Text.from(\"released\")",
+                "    backing = Text.from(\"released\")\n    print(saved)",
+            );
+        write(root, "src/main.vro", &bad);
+        let out = vero(root, &["check", "--no-cache"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && stderr.contains("V1004") && stderr.contains("released"),
+            "{stderr}"
+        );
+    }
+}
+
+#[test]
 fn native_cross_module_regional_methods_and_accessors() {
     let dir = temp();
     let root = dir.path();

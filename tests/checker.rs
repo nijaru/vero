@@ -3564,8 +3564,19 @@ fn ok_mutspan_pair(mut sp: MutSpan[Str] <= other, other: Str) {
     copy_pair(mut p)
 }
 
+fn clear(mut scratch: MutSpan[Str]) { scratch[0] = "cleared" }
+
 fn main() {
     check_nested_slice(0)
+
+    # Only the descriptor survives. An exact store releases the old view.
+    var backing = Text.from("first")
+    var buf = [backing.str()]
+    var scratch = buf.span_mut()
+    clear(mut scratch)
+    scratch[0] = "cleared"
+    backing = Text.from("released")
+    assert(scratch[0] == "cleared")
 
     var owner = Text.from("new")
     var a = ["a", "b"]
