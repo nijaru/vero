@@ -942,13 +942,20 @@ impl Body<'_, '_> {
             .map_types(|ty| self.normalize(&ty.substitute(&args)));
         if let Some(Type::Callable(want) | Type::FnPointer(want)) = expected {
             if !want.effects.covers(&signature.effects) {
+                let dependency = if signature.effects.writes.is_empty() {
+                    "return backing"
+                } else {
+                    "writeback"
+                };
+                let display =
+                    |sig| Type::Callable(sig).display_in(self.program(), &self.env.generics);
                 return Err(invalid(
                     span,
-                    if signature.effects.writes.is_empty() {
-                        "function value would erase a return backing dependency"
-                    } else {
-                        "function value would erase a writeback dependency"
-                    },
+                    format!(
+                        "function value would erase a {dependency} dependency: expected {}, found {}",
+                        display(want.clone()),
+                        display(Box::new(signature)),
+                    ),
                 ));
             }
             // Formation may widen the published bound. This is not a

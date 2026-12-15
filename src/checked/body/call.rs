@@ -1271,8 +1271,67 @@ impl Body<'_, '_> {
         }
     }
 
-    pub(super) fn map_arguments(
+    // A later callback can supply a type needed by an earlier one. Use only
+    // its declared signature or an already typed value, never its body or
+    // captures. The ordinary argument pass still checks the full contract.
+    fn callback_constraints(
+        &mut self,
+        template: &CallableSignature,
+        source: &ast::Expr,
+        solved: &mut [Option<Type>],
+    ) -> Result<()> {
+        let (operand, _) = argument_intent(source);
+        if let E::Closure {
+            parameters, result, ..
+        } = &operand.kind
+        {
+            for ((_, want), param) in template.params.iter().zip(parameters) {
+                if let Some(written) = &param.ty {
+                    let ty = self.ty(written)?;
+                    unify_pattern(want, &self.normalize(&ty), solved);
+                }
+            }
+            if let Some(written) = result {
+                let ty = self.ty(written)?;
+                unify_pattern(&template.result, &self.normalize(&ty), solved);
+            }
+            return Ok(());
+        }
+        let actual = if let Some(ty) = self.known_operand_type(operand) {
+            self.callable_signature(&ty)
+        } else if let Some(Declaration::Function(id)) = self.lookup_decl(operand)? {
+            self.checker.prepare_const_header(id)?;
+            let f = &self.program().functions[id.0];
+            f.generics
+                .params
+                .is_empty()
+                .then(|| super::super::ffi::function_signature(f))
+        } else {
+            None
+        };
+        if let Some(actual) = actual {
+            self.infer_callback_types(template, &actual, solved);
+        }
+        Ok(())
+    }
+
+    fn infer_callback_types(
         &self,
+        template: &CallableSignature,
+        actual: &CallableSignature,
+        solved: &mut [Option<Type>],
+    ) -> bool {
+        for ((_, want), (_, ty)) in template.params.iter().zip(&actual.params) {
+            if partial_subst(want, solved).is_none() {
+                unify_pattern(want, &self.normalize(ty), solved);
+            }
+        }
+        partial_subst(&template.result, solved).is_some()
+            || unify_pattern(&template.result, &self.normalize(&actual.result), solved)
+    }
+
+    pub(super) fn map_arguments(
+        &mut self,
         params: &[CheckedParam],
         offset: usize,
         args: &[ast::Argument],
@@ -1333,6 +1392,14 @@ impl Body<'_, '_> {
                 && let ArgumentType::Known(known) = self.argument_type(&arg.value)?
             {
                 unify_pattern(&p.ty, &known, solved);
+            }
+        }
+        for (arg, &index) in args.iter().zip(&indices) {
+            if !solved.iter().any(Option::is_none) {
+                break;
+            }
+            if let Type::Callable(template) = &params[index].ty {
+                self.callback_constraints(template, &arg.value, solved)?;
             }
         }
         Ok((indices, used))
@@ -1559,14 +1626,7 @@ impl Body<'_, '_> {
                     param_decl,
                 ));
             }
-            for ((_, template), (_, ty)) in sig.params.iter().zip(&actual.params) {
-                if partial_subst(template, solved).is_none() {
-                    unify_pattern(template, &self.normalize(ty), solved);
-                }
-            }
-            if partial_subst(&sig.result, solved).is_none()
-                && !unify_pattern(&sig.result, &self.normalize(&actual.result), solved)
-            {
+            if !self.infer_callback_types(sig, &actual, solved) {
                 return Err(attach_param(
                     invalid(
                         value.span,

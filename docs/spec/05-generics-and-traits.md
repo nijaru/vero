@@ -46,6 +46,14 @@ supplies its type without evaluating the argument. An unsuffixed number
 does not supply a default type at this step: in the second call below,
 the closure determines the type of `8`.
 
+A later callback can supply types for an earlier one. Use the signature
+of a named non-generic function or a local callable, or the written
+parameter and result types of a closure. For example, if `send` takes
+`(T) -> void` and `() -> T`, `send(|n| print(n), || -> u8 { 3 })` gives
+`n` the type `u8`. With `|| 3u8` instead, the checker would have to inspect
+a later body to infer `n`. Annotate `n` or bind the second closure to a
+local before the call.
+
 An array literal can supply its length and element type together. Set
 aside unsuffixed numbers for this step. At least one element must remain,
 and every remaining element must supply the same independently known

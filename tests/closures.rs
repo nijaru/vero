@@ -262,7 +262,7 @@ fn main() {
 }
 
 #[test]
-fn callback_signatures_supply_generic_arguments_before_later_values() {
+fn callback_signatures_supply_context_across_arguments() {
     let dir = temp();
     let root = dir.path();
     fs::write(
@@ -277,24 +277,42 @@ fn callback_signatures_supply_generic_arguments_before_later_values() {
 pub fn apply[T, R: Storable](project: (T) -> R, x: T) -> R { project(x) }
 pub fn combine[T](f: (int, T) -> int, x: T) -> int { f(10, x) }
 pub fn merge[T: Storable](f: (T, T) -> T, a: T, b: T) -> T { f(a, b) }
+pub fn relay[T: Storable, E: Storable](project: (int) -> T? ! E, consume: (T) -> void) -> ! E {
+    if let Some(item) = project(7)? { consume(item) }
+}
 "#,
     )
     .unwrap();
     fs::write(
         root.join("app/main.vro"),
-        r#"import .helpers.{apply, combine, merge}
+        r#"import .helpers.{apply, combine, merge, relay}
 fn widen(x: u8) -> int { int.from(x) }
+fn narrow(n: int) -> u8? ! int { Some(u8.from(n)) }
+fn callbacks() -> ! int {
+    var sum = 0
+    let stored = |n: int| narrow(n)
+    let pointer: fn(int) -> u8? ! int = narrow
+    relay(consume: |x| { sum += widen(x) }, project: narrow)?
+    relay(consume: |x| { sum += widen(x) }, project: stored)?
+    relay(consume: |x| { sum += widen(x) }, project: pointer)?
+    relay(consume: |x| { sum += widen(x) }, project: |n| -> u8? ! int { narrow(n)? })?
+    assert(sum == 28)
+}
 trait Apply {
     fn apply[T, R: Storable](self, f: (T) -> R, x: T) -> R
+    fn both[T](self, a: (T) -> int, b: (T) -> int, x: T) -> int
 }
 struct Runner {}
 impl Apply for Runner {
     fn apply[T, R: Storable](self, f: (T) -> R, x: T) -> R { f(x) }
+    fn both[T](self, a: (T) -> int, b: (T) -> int, x: T) -> int { a(x) + b(x) }
 }
 fn via[A: Apply](runner: A, byte: u8) -> int {
+    assert(runner.both(|x| widen(x), |y: u8| widen(y), 7) == 14)
     runner.apply(|n| int.from(n), byte)
 }
 fn main() {
+    let Ok(()) = callbacks() else { assert(false); return }
     let byte: u8 = 9
     assert(via(Runner {}, byte) == 9)
     let first = apply(|x| int.from(x), byte)
@@ -332,6 +350,19 @@ fn main() {
 
 #[test]
 fn inferred_callbacks_still_require_a_consistent_contract() {
+    let send = "fn send[T: Storable](sink: (T) -> void, source: () -> T) { sink(source()) }";
+    reject(
+        &format!("{send}\nfn main() {{ send(|n| print(n), || 3u8) }}"),
+        "V1010",
+        "cannot infer the type of closure parameter 'n'",
+    );
+    reject(
+        &format!(
+            "{send}\nfn main() {{ var sum = 0; send(|n| {{ sum += int.from(n) }}, || -> u8 {{ u8.from(sum) }}) }}"
+        ),
+        "V1004",
+        "conflicts with a live loan",
+    );
     reject(
         "fn apply[T](f: (T) -> int, x: T) -> int { f(x) }\nfn main() { let byte: u8 = 7; let y = apply(|x: bool| 1, byte) }",
         "V1010",
