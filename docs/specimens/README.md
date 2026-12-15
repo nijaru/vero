@@ -1,6 +1,9 @@
 # Vero specimens
 
-Seven complete programs exercise the language and library together. Each
+Seven complete programs exercise the language and library together. Most
+are executable contract witnesses driven by assertions rather than
+interactive applications; the KV specimen is an in-process channel worker
+without a network listener. Each
 directory contains a program and its supporting modules or packages.
 The [specification](../spec/README.md) defines the required behavior.
 See the [test guide](../../tests/README.md) for executable checks and the

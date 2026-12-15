@@ -258,6 +258,9 @@ refusal and paired primitives for recovery. Allocation policy belongs
 to the owner, selected when it obtains storage. An existing collection
 can use that policy across calls without passing an allocator each time.
 Freestanding code supplies the storage and allocation policy it uses.
+The caller-selected allocator and freestanding storage constructors are
+design targets, not current APIs; current hosted collections use the
+default process allocator.
 
 | Hosted convenience | Recoverable operation |
 | --- | --- |

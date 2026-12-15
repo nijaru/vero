@@ -114,7 +114,9 @@ of a child leaves its parent and siblings active.
 Tasks observe cancellation at explicit queries and cancellation-aware
 waits. A request wakes parked cancellation-aware waits with an explicit
 cancellation outcome if the operation can still be interrupted. Each API
-defines its completion race and any effects that survive. A running task
+defines its completion race and any effects that survive. Synchronous
+filesystem operations such as a blocking file read are not cancellation-aware;
+scope exit waits for them to return. A running task
 keeps its normal control flow and cleanup obligations. Cancellation closes
 the registrar to new admissions through `SpawnError`. Admission that wins
 the race with cancellation still runs and must drain. Neither cancellation
