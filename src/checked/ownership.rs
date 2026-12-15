@@ -449,12 +449,11 @@ pub(super) fn check(
     let states = analyzer.solve(entry, initial)?;
     let mut partial_initializations = BTreeSet::new();
     let mut effects = Effects::default();
-    let capture_count = capture_bindings.locals.len();
     let mut capture_writes: BTreeMap<LocalId, BTreeSet<CaptureWriteback>> = BTreeMap::new();
-    let mut_captures: Vec<(usize, LocalId)> = params
-        .iter()
-        .take(capture_count)
-        .enumerate()
+    let mut_captures: Vec<(usize, LocalId)> = capture_bindings
+        .params
+        .clone()
+        .map(|index| (index, &params[index]))
         .filter(|(_, param)| {
             param.intent == ParamIntent::Mut && !capture_bindings.exit_slots.contains(&param.local)
         })
@@ -474,7 +473,7 @@ pub(super) fn check(
                         let BackingOrigin::Known(Origin::Param(source)) = dep.origin else {
                             continue;
                         };
-                        if source == target || source >= capture_count {
+                        if source == target || !capture_bindings.params.contains(&source) {
                             continue;
                         }
                         let mode = if let Some(loan) = &dep.loan {
@@ -646,6 +645,9 @@ pub(super) struct CapturePlace {
 
 #[derive(Default)]
 pub(super) struct CaptureBindings {
+    /// Ordinary capture parameters, after any bound task input and before
+    /// invocation arguments. Only these can publish capture writebacks.
+    pub params: std::ops::Range<usize>,
     pub locals: BTreeMap<CapturePlace, LocalId>,
     /// Outer declaration span for each captured parameter local.
     pub decl_spans: BTreeMap<LocalId, Span>,

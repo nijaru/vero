@@ -2385,10 +2385,16 @@ and tasks borrowing `s` may spawn descendant tasks onto `s` while admission
 remains open (all admitted descendants are awaited by the same drain).
 `SpawnError` reports scheduling refusal, including cancellation before
 admission. On refusal the callable never runs, its prepared owned captures
-are destroyed, and prepared loans are released. Recovering a specific
-moved owner requires a retry API that returns it explicitly.
+are destroyed, and prepared loans are released.
 
-The spawn result is `@must_use`. A successful `TaskHandle[void]` can be
+Use `s.spawn_with(take input, |item| body)` to recover one input of
+type `T: Send + Storable`. The result is `TaskHandle[R] ! (SpawnError, T)`.
+On success the task owns the input. On refusal the error owns that same
+input; other captures follow the ordinary `spawn` rules. Pass a tuple if
+several owners must come back together. Neither operation retries.
+See [task preparation and cleanup](spec/08-concurrency-and-compute.md#structured-concurrency).
+
+Both admission results are `@must_use`. A successful `TaskHandle[void]` can be
 discarded without a binding once admission has been handled. Non-`void`
 handles are `@must_use`. Inside `s`, the affine `TaskHandle[R] from s`
 exposes `join(take self) -> R`. It may suspend while waiting for task cleanup and delivers
@@ -2396,7 +2402,7 @@ the result once. The delivered result's dependencies stay protected
 through its last use. Drain destroys an unobserved result before
 `s` exits.
 
-Hosted `Scope` is `Share` for `spawn`, `cancel(self) -> void`, and
+Hosted `Scope` is `Share` for `spawn`, `spawn_with`, `cancel(self) -> void`, and
 `is_cancelled(self) -> bool`, including when borrowed by tasks spawned in it.
 `scope s(deadline: instant)`
 accepts a monotonic `std.time.Instant`, obtained from `Instant.now()`

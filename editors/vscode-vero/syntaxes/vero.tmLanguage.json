@@ -154,7 +154,7 @@
         { "name": "keyword.other.dependency.vero", "match": "(?<!\\.)\\b(?:from|value)(?=\\s+(?!(?:as|in|and|or|implements|from|where|catch|if|else)\\b)[A-Za-z_])" },
         { "name": "keyword.control.vero", "match": "(?<!\\.)\\bwith(?=\\s+(?:mut\\s+)?[A-Za-z_][A-Za-z_0-9]*\\s*=(?!=))" },
         { "name": "keyword.control.vero", "match": "(?<!\\.)\\b(?:yield|requires)(?=\\s+(?!(?:as|in|and|or|implements|catch)\\b)[A-Za-z_0-9\"'({.~-])" },
-        { "name": "keyword.control.concurrent.vero", "match": "\\bspawn(?=\\s*\\()" }
+        { "name": "keyword.control.concurrent.vero", "match": "\\bspawn(?:_with)?(?=\\s*\\()" }
       ]
     },
     "keywords": {

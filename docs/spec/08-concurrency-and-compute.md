@@ -66,8 +66,23 @@ loans are held through the drain of `s`, including task cleanup.
 `SpawnError` reports admission refusal. On refusal no task code runs,
 the prepared environment's initialized owned captures are dropped, and
 prepared capture loans are released. Moves already completed during
-preparation remain completed. A retry API that needs to preserve a
-specific moved owner must explicitly return it on refusal.
+preparation remain completed.
+
+`s.spawn_with(take input, |item| body)` acquires the input before the
+closure's captures. Its result is `TaskHandle[R] ! (SpawnError, T)`
+with the same handle dependency on `s`. The input must be
+`T: Send + Storable`: it can cross workers and survive independently of
+the registrar. Use ordinary captures for loans protected by the drain.
+
+- On admission, the task owns `item` even if it never reads it.
+  Cancellation after admission does not return the input.
+- On refusal, protect the original input for the error, destroy the
+  other owned captures in reverse preparation order and release this
+  attempt's loans. The caller gets `Err((.Refused, input))`. The
+  closure does not survive. A retry prepares a new closure.
+- Neither refusal nor retry releases loans from earlier admissions.
+  Refusal can mean cancellation. It does not promise that another
+  attempt will succeed or that running the work locally is appropriate.
 
 On every ordinary exit from a scope, save any outgoing payload.
 An early transfer (`fail`, propagating `?`, `return`, `break`, or
@@ -96,6 +111,7 @@ worker.
 ### Cooperative cancellation and deadlines
 
 Hosted `Scope` is `Share` and provides `spawn(self, task)`,
+`spawn_with(self, take input, task)`,
 `cancel(self) -> void` (an idempotent request), and
 `is_cancelled(self) -> bool` (a query). A task spawned in `s` can borrow
 `s` to query or trigger cancellation, or to spawn descendant tasks onto `s`

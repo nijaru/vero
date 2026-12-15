@@ -347,10 +347,7 @@ fn main() -> void ! SpawnError {
     );
 }
 
-#[test]
-fn refused_preparation_drops_owners_once_without_running_or_retaining_loans() {
-    let dir = temp();
-    let source = r#"
+const DROP_COUNTER: &str = r#"
 import std.sync.{Arc, Atomic}
 struct Token { drops: Arc[Atomic[int]] }
 impl Drop for Token {
@@ -361,6 +358,12 @@ impl Drop for Token {
 fn assert_drops(counter: Arc[Atomic[int]], expected: int) {
     if let count = counter.inspect() { assert(count.load() == expected) } else { assert(false) }
 }
+"#;
+
+#[test]
+fn refused_preparation_drops_owners_once_without_running_or_retaining_loans() {
+    refuse_first_spawn(
+        r#"
 test "refused preparation" -> ! SpawnError {
     let first = Arc.new(Atomic.new(0))
     let second = Arc.new(Atomic.new(0))
@@ -390,8 +393,54 @@ test "refused preparation" -> ! SpawnError {
     assert_drops(first, 1)
     assert_drops(second, 1)
 }
-"#;
-    write(dir.path(), "main.vro", source);
+"#,
+    );
+}
+
+#[test]
+fn refused_spawn_with_recovers_only_the_input_and_allows_retry() {
+    refuse_first_spawn(
+        r#"
+test "recover the designated input, not the closure" -> ! SpawnError {
+    let input = Arc.new(Atomic.new(0))
+    let extra = Arc.new(Atomic.new(0))
+    var attempts = 0
+    scope s {
+        let item = Token { drops: input.share() }
+        let other = Token { drops: extra.share() }
+        let Err((.Refused, pending)) = s.spawn_with(take item, |x| {
+            attempts += 100
+            drop(take other)
+            drop(take x)
+        }) else { assert(false); return }
+        assert_drops(input, 0)
+        assert_drops(extra, 1)
+        assert(attempts == 0)
+        let h = s.spawn_with(take pending, |x| {
+            attempts += 1
+            take x
+        }) catch (e, _) => fail e
+        let result = h.join()
+        assert_drops(input, 0)
+        drop(take result)
+    }
+    assert(attempts == 1)
+    assert_drops(input, 1)
+    assert_drops(extra, 1)
+
+    # Admission transfers even an unused parameter to task cleanup.
+    scope s {
+        s.spawn_with(Token { drops: input.share() }, |unused| {}) catch (e, _) => fail e;
+    }
+    assert_drops(input, 2)
+}
+"#,
+    );
+}
+
+fn refuse_first_spawn(test: &str) {
+    let dir = temp();
+    write(dir.path(), "main.vro", &format!("{DROP_COUNTER}\n{test}"));
     success(vero(dir.path(), &["check", "main.vro"]));
     success(
         cli(dir.path())
@@ -399,6 +448,127 @@ test "refused preparation" -> ! SpawnError {
             .env("VERO_FAIL_SPAWN_AT", "1")
             .output()
             .unwrap(),
+    );
+}
+
+#[test]
+fn spawn_with_transfers_generic_owners_across_modules_and_cancellation() {
+    let dir = temp();
+    write(
+        dir.path(),
+        "src/jobs/lib.vro",
+        r#"
+pub fn transfer[T: Send + Storable](take item: T, cancel: bool) -> T ! (SpawnError, T) {
+    scope s {
+        if cancel { s.cancel() }
+        let h = s.spawn_with(take item, |x| take x)?
+        h.join()
+    }
+}
+"#,
+    );
+    write(
+        dir.path(),
+        "vero.toml",
+        "[package]\nname = 'jobs-test'\nentry = 'src'\n",
+    );
+    write(
+        dir.path(),
+        "src/main.vro",
+        r#"
+import .jobs.transfer
+fn main() {
+    let Err((.Refused, pending)) = transfer(List.of(7), true) else { assert(false); return }
+    let Ok(done) = transfer(take pending, false) else { assert(false); return }
+    assert(done[0] == 7)
+    let Err((.Refused, (left, right))) = transfer((take done, Text.from("right")), true) else {
+        assert(false)
+        return
+    }
+    assert(left[0] == 7 and right.str() == "right")
+}
+"#,
+    );
+    success(vero(dir.path(), &["run"]));
+}
+
+#[test]
+fn spawn_with_keeps_writebacks_from_every_ordinary_capture() {
+    let dir = temp();
+    let source = r#"fn main() -> ! SpawnError {
+    let empty: Array[int, 0] = []
+    var v = empty.span()
+    var backing = [1, 2]
+    scope s {
+        let h = s.spawn_with(0, |x| { v = backing.span() }) catch (e, _) => fail e
+        drop(take h)
+    }
+    backing[0] = 9
+    assert(v[0] == 1)
+}
+"#;
+    reject_source(dir.path(), source, "backing[0] = 9", &["loan"]);
+    reject_source(
+        dir.path(),
+        &source.replace(
+            "0, |x| { v = backing.span()",
+            "List.of(1), |x| { v = x.span()",
+        ),
+        "v = x.span()",
+        &["view dependency"],
+    );
+    check_run(dir.path(), &source.replace("    backing[0] = 9\n", ""));
+}
+
+#[test]
+fn spawn_with_checks_input_and_preserves_other_admissions() {
+    let dir = temp();
+    for (body, message) in [
+        ("s.spawn_with(item, |x| {})", "requires take"),
+        ("s.spawn_with(take item, || {})", "one task parameter"),
+        ("s.spawn_with(take item, |mut x| {})", "one task parameter"),
+        ("s.spawn_with(item.span(), |x| {})", "Storable"),
+        (
+            "s.spawn_with(take item, |x| { assert(item.len() == 1) })",
+            "moved",
+        ),
+        ("s.spawn_with(take item, |x| x.span())", "backing"),
+    ] {
+        reject_source(
+            dir.path(),
+            &format!(
+                "fn bad() {{\n let item = List.of(1)\n scope s {{\n  {body} catch _ => return;\n }}\n}}"
+            ),
+            body,
+            &[message],
+        );
+    }
+    for (bound, required) in [("Send", "Storable"), ("Storable", "Send")] {
+        reject_source(
+            dir.path(),
+            &format!(
+                "fn bad[T: {bound}](take item: T) {{\n scope s {{\n  s.spawn_with(take item, |x| {{}}) catch _ => return;\n }}\n}}"
+            ),
+            "spawn_with",
+            &[required],
+        );
+    }
+    reject_source(
+        dir.path(),
+        r#"
+fn bad() -> ! SpawnError {
+    var n = 0
+    scope s {
+        s.spawn(|| { n += 1 })?
+        s.spawn_with(2, |x| {}) catch (_, pending) => {
+            n += pending
+            return
+        };
+    }
+}
+"#,
+        "n += pending",
+        &["loan"],
     );
 }
 

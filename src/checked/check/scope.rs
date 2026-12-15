@@ -33,6 +33,11 @@ pub(super) fn check_discard(value: &CheckedExpr) -> Result<()> {
     }
 }
 
+pub(super) struct Task {
+    pub registrar: LocalId,
+    pub input: Option<CheckedArgument>,
+}
+
 impl Body<'_, '_> {
     pub(super) fn scope_block(
         &mut self,
@@ -93,7 +98,22 @@ impl Body<'_, '_> {
         }
         let (result, op, acquisition, value) = match (ty, name, args) {
             (Type::Scope, "spawn", [arg]) if arg.name.is_none() => {
-                return self.spawn(receiver, &arg.value);
+                return self.spawn(receiver, None, &arg.value);
+            }
+            (Type::Scope, "spawn_with", [input, task])
+                if input.name.is_none() && task.name.is_none() =>
+            {
+                let input = self.argument(&input.value, 0, ParamIntent::Take, None)?;
+                let b = &self.program().builtins;
+                for marker in [b.storable_trait, b.send_trait] {
+                    self.require_task_marker(
+                        &input.value.ty,
+                        marker,
+                        "spawn_with input",
+                        input.value.span,
+                    )?;
+                }
+                return self.spawn(receiver, Some(input), &task.value);
             }
             (Type::Scope, "cancel", []) => (
                 Type::Void,
@@ -128,7 +148,12 @@ impl Body<'_, '_> {
         ))
     }
 
-    fn spawn(&mut self, receiver: CheckedExpr, source: &ast::Expr) -> Result<(Type, C)> {
+    fn spawn(
+        &mut self,
+        receiver: CheckedExpr,
+        input: Option<CheckedArgument>,
+        source: &ast::Expr,
+    ) -> Result<(Type, C)> {
         let Some(registrar) = receiver
             .place()
             .filter(|place| place.projections.is_empty())
@@ -154,7 +179,17 @@ impl Body<'_, '_> {
                 "spawn requires a registrar-bound task closure, not a scoped callable",
             ));
         };
-        if !parameters.is_empty() {
+        let mut error = Type::Enum(self.program().builtins.spawn_error, Vec::new());
+        if let Some(arg) = &input {
+            if !matches!(parameters.as_slice(), [p] if matches!(p.intent, None | Some(ast::Intent::Take)))
+            {
+                return Err(invalid(
+                    source.span,
+                    "spawn_with requires one task parameter taken by ownership",
+                ));
+            }
+            error = Type::Tuple(vec![error, arg.value.ty.clone()]);
+        } else if !parameters.is_empty() {
             return Err(invalid(source.span, "task closure must take no parameters"));
         }
         let task = self.closure(
@@ -165,7 +200,10 @@ impl Body<'_, '_> {
             body,
             None,
             None,
-            Some(registrar.root),
+            Some(Task {
+                registrar: registrar.root,
+                input,
+            }),
         )?;
         let Type::Closure(shape) = &task.ty else {
             unreachable!()
@@ -178,7 +216,6 @@ impl Body<'_, '_> {
             source.span,
         )?;
         let direct = shape.function;
-        let error = Type::Enum(self.program().builtins.spawn_error, Vec::new());
         Ok((
             Type::result(Type::TaskHandle(Box::new(result)), error),
             C::Spawn {

@@ -140,7 +140,11 @@ impl<'p> Function<'_, 'p> {
         let Type::TaskHandle(result) = ok.as_ref() else {
             unreachable!("checked spawn handle")
         };
-        let Type::Enum(refused, _) = err.as_ref() else {
+        let (refusal, recover) = match err.as_ref() {
+            Type::Tuple(fields) => (&fields[0], true),
+            error => (error, false),
+        };
+        let Type::Enum(refused, _) = refusal else {
             unreachable!("checked SpawnError enum")
         };
         self.module.scope_runtime = true;
@@ -177,9 +181,25 @@ impl<'p> Function<'_, 'p> {
             |this| Some(this.sum(ty, VariantId::Ok, &[(0, handle)])),
             |this| {
                 // The runtime takes the prepared environment only on success.
-                // Tuple glue drops owned fields; borrowed fields are pointers.
-                this.drop_ptr(&env, &task.ty);
-                let error = this.sum(err, VariantId::Enum(*refused, 0), &[]);
+                let error = this.sum(refusal, VariantId::Enum(*refused, 0), &[]);
+                let error = if recover {
+                    // Protect the first field for Err. Ordinary captures
+                    // still drop in reverse preparation order.
+                    let Type::Tuple(fields) = &task.ty else {
+                        unreachable!()
+                    };
+                    let ptr = this.field_ptr(&env, &task.ty, 0);
+                    let item = this.load(&ptr, &this.ty(&fields[0]));
+                    for index in (1..fields.len()).rev() {
+                        this.drop_field(&env, &task.ty, index);
+                    }
+                    let pair = this.zero(&this.ty(err));
+                    let pair = this.insert(&pair, 0, &error);
+                    this.insert(&pair, 1, &item)
+                } else {
+                    this.drop_ptr(&env, &task.ty);
+                    error
+                };
                 Some(this.sum(ty, VariantId::Err, &[(0, error)]))
             },
         )

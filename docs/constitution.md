@@ -60,9 +60,9 @@ Recoverable failure is a typed value. A caller can inspect, propagate,
 or handle it locally. Completed effects survive a later failure. A
 refusal that promises to preserve an owner returns that same value so the
 caller can retry, retain, or drop it. Preparing a task for `spawn` acquires
-its captures, including moves. `SpawnError` lets the caller recover from
-scheduling refusal after cleanup of the unstarted environment. Retrying
-with a specific moved owner requires an operation that explicitly returns it.
+its captures, including moves. On refusal, `spawn` destroys owned
+captures and reports `SpawnError`. Use `spawn_with` to recover an
+explicit input on refusal. Other owned captures are still destroyed.
 
 On ordinary exits, protect the outgoing value, then perform lexical cleanup
 in reverse registration order. Late-use `defer` runs with the access proved

@@ -103,10 +103,10 @@ fn visit[...T](args: ...T) { match args { _ => true } }`), {
   "'outer": 'entity.name.label', '..=': 'keyword.operator', '...': 'keyword.operator', '=>': 'keyword.operator',
 });
 expect(tokenize(`@repr(C) pub view struct Msg { text: Str }
-test "send" { scope jobs { jobs.spawn(own || send[Msg](msg)) } }
+test "send" { scope jobs { jobs.spawn(own || send[Msg](msg)); jobs.spawn_with(1, |x| x) } }
 kernel[gpu] fn reduce(x: MutSpan[f32]) requires x.len() <= 64 {}`), {
   '@repr': 'entity.other.attribute-name', view: 'storage.modifier', Str: 'support.type',
-  test: 'storage.type.test', scope: 'keyword.control', spawn: 'keyword.control',
+  test: 'storage.type.test', scope: 'keyword.control', spawn: 'keyword.control', spawn_with: 'keyword.control',
   send: 'entity.name.function.call', MutSpan: 'support.type', f32: 'storage.type.primitive',
   requires: 'keyword.control', '<=': 'keyword.operator',
 });

@@ -363,6 +363,11 @@ fn enqueue(s: Scope, callback: () -> void) -> void ! SpawnError {
   survive that registrar's drain. Force admission refusal and verify
   that the task never invokes its body, prepared owners are destroyed
   once, and the denied capture loans introduce no conflict after the call.
+- **Accept** `s.spawn_with(take request, |r| handle(take r))` for an
+  independent, sendable request. Force refusal. The caller can retry
+  with the returned request, but other moved captures are already
+  destroyed. **Reject** reusing the original binding or writing a region
+  still borrowed by an earlier task in the refusal handler.
 - **Accept** a child borrowing its hosted `Scope: Share` registrar to
   query or request cancellation and admit a descendant.
 

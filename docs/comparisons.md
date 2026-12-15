@@ -67,8 +67,8 @@ Vero's `try_push` and `Arena.try_alloc` return the unaccepted owner on
 allocation refusal. A pool checks identity separately: reusing a slot must
 never revive a stale ID. See the [request arena](specimens/request-arena/README.md).
 A `send` refusal also returns the item. A `spawn` refusal destroys the
-prepared task environment instead. A caller that needs to retry with a
-specific owner must choose an operation that returns it.
+prepared task environment instead. [`spawn_with`](stdlib.md#task-admission)
+returns its explicit input and destroys the other owned captures.
 
 ### Distinguish cleanup from completion
 

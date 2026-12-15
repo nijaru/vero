@@ -129,14 +129,14 @@ impl Body<'_, '_> {
         source: &ast::Expr,
         expected: Option<&Type>,
         partial: Option<ClosureHints<'_>>,
-        task_registrar: Option<LocalId>,
+        task: Option<scope::Task>,
     ) -> Result<CheckedExpr> {
         let mut hint = expected
             .and_then(callable_signature)
             .map(|sig| ClosureHints::from_signature(sig, None))
             .or(partial);
         let owned = matches!(mode, Some("own" | "own mut" | "own once"));
-        let mode = if task_registrar.is_some() {
+        let mode = if task.is_some() {
             CallableMode::Once
         } else {
             match mode {
@@ -159,7 +159,11 @@ impl Body<'_, '_> {
         // either annotation provides context for the other input and result.
         let mut annotations = Vec::with_capacity(parameters.len());
         for (i, p) in parameters.iter().enumerate() {
-            let annotation = p.ty.as_ref().map(|ty| self.ty(ty)).transpose()?;
+            let mut annotation = p.ty.as_ref().map(|ty| self.ty(ty)).transpose()?;
+            if let Some(input) = task.as_ref().and_then(|t| t.input.as_ref()) {
+                self.expect(span, &input.value.ty, annotation.as_ref())?;
+                annotation = Some(input.value.ty.clone());
+            }
             if let Some(ty) = &annotation
                 && let Some(h) = &mut hint
                 && let Some(solved) = h.solved.as_deref_mut()
@@ -222,10 +226,14 @@ impl Body<'_, '_> {
             if child.scopes.last().unwrap().contains_key(&p.name) {
                 return Err(invalid(span, "duplicate closure parameter"));
             }
-            let intent = p.intent.map_or_else(
-                || hint.as_ref().map_or(ParamIntent::Read, |h| h.params[i].0),
-                |intent| param_intent(Some(intent)),
-            );
+            let intent = if task.is_some() {
+                ParamIntent::Take
+            } else {
+                p.intent.map_or_else(
+                    || hint.as_ref().map_or(ParamIntent::Read, |h| h.params[i].0),
+                    |intent| param_intent(Some(intent)),
+                )
+            };
             let ty = annotation
                 .or_else(|| hint.as_ref().and_then(|h| h.resolve(&child, &h.params[i].1)))
                 .ok_or_else(|| invalid(span, format!(
@@ -264,7 +272,7 @@ impl Body<'_, '_> {
             err,
             mode,
             owned,
-            task_registrar,
+            task,
         )
     }
 
@@ -275,14 +283,32 @@ impl Body<'_, '_> {
         body_span: Span,
         expected: Option<&Type>,
         effects: Option<&CallableEffects>,
-        explicit: Vec<CheckedParam>,
+        mut explicit: Vec<CheckedParam>,
         mut body: CheckedBlock,
         ret: Type,
         err: Option<Type>,
         mode: CallableMode,
         owned: bool,
-        task_registrar: Option<LocalId>,
+        task: Option<scope::Task>,
     ) -> Result<CheckedExpr> {
+        let task_registrar = task.as_ref().map(|t| t.registrar);
+        // Bind the supplied argument as field zero, even when unused. A
+        // task entry is still nullary and executes only after admission.
+        let mut params = Vec::new();
+        let input = task.and_then(|t| t.input).map(|arg| {
+            let param = explicit.pop().expect("checked task input");
+            let name = param.name.clone();
+            params.push(param);
+            Capture {
+                name,
+                intent: ParamIntent::Take,
+                formation: arg.acquisition,
+                value: arg.value,
+                accesses: Vec::new(),
+                exit_sources: Vec::new(),
+                writebacks: Vec::new(),
+            }
+        });
         let task = task_registrar.is_some();
         let child = self;
         let outer_count = child.outer_count.unwrap();
@@ -313,7 +339,6 @@ impl Body<'_, '_> {
             params: explicit.iter().map(|p| (p.intent, p.ty.clone())).collect(),
             result,
         };
-        let mut params = Vec::new();
         let mut sources = Vec::new();
         let mut once_captures = Vec::new();
         let mut return_captures = Vec::new();
@@ -346,6 +371,7 @@ impl Body<'_, '_> {
             |local| local.0 < outer_count || pending.contains(&local),
             protected,
         )?;
+        bindings.params = params.len()..params.len() + profiles.len();
         for (capture, profile) in profiles {
             let (intent, site, accesses) = profile.finish(&capture);
             let root = capture.root;
@@ -498,16 +524,15 @@ impl Body<'_, '_> {
             bindings.locals.insert(capture, local);
             bindings.decl_spans.insert(local, original.span);
         }
-        let capture_count = params.len();
+        let env_len = params.len();
         if !owned {
-            let read_captures: Vec<usize> = params
-                .iter()
-                .take(capture_count)
-                .enumerate()
-                .filter(|(_, p)| p.intent == ParamIntent::Read)
-                .map(|(i, _)| i)
+            let read_captures: Vec<_> = bindings
+                .params
+                .clone()
+                .filter(|&i| params[i].intent == ParamIntent::Read)
                 .collect();
-            for (target, param) in params.iter_mut().take(capture_count).enumerate() {
+            for target in bindings.params.clone() {
+                let param = &mut params[target];
                 if param.intent == ParamIntent::Mut && !bindings.exit_slots.contains(&param.local) {
                     param.writeback_from = read_captures
                         .iter()
@@ -524,7 +549,7 @@ impl Body<'_, '_> {
             if let Some(writes) = signature.effects.writes.get(&i) {
                 param.writeback_from = writes.clone();
                 for source in &mut param.writeback_from {
-                    source.param += capture_count;
+                    source.param += env_len;
                 }
             }
             params.push(param);
@@ -539,7 +564,7 @@ impl Body<'_, '_> {
             .map(|&i| DependencySource::broad(i))
             .collect();
         return_sources.extend(signature.effects.from.iter().cloned().map(|mut source| {
-            source.param += capture_count;
+            source.param += env_len;
             source
         }));
         let mut effects = ownership::check(
@@ -611,21 +636,20 @@ impl Body<'_, '_> {
             child.expect(span, &ty, expected)?;
             return Ok(child.node(span, ty, C::FunctionAddress(fun, type_args)));
         }
-        let captures: Vec<_> = sources
-            .into_iter()
-            .map(|(local, name, intent, formation, accesses, place)| {
-                let value = child.node(place.span, place.ty.clone(), C::Place(place));
-                Capture {
-                    name,
-                    intent,
-                    formation,
-                    value,
-                    accesses,
-                    exit_sources: effects.exits.remove(&local).unwrap_or_default(),
-                    writebacks: effects.writebacks.remove(&local).unwrap_or_default(),
-                }
-            })
-            .collect();
+        let mut captures = Vec::with_capacity(env_len);
+        captures.extend(input);
+        for (local, name, intent, formation, accesses, place) in sources {
+            let value = child.node(place.span, place.ty.clone(), C::Place(place));
+            captures.push(Capture {
+                name,
+                intent,
+                formation,
+                value,
+                accesses,
+                exit_sources: effects.exits.remove(&local).unwrap_or_default(),
+                writebacks: effects.writebacks.remove(&local).unwrap_or_default(),
+            });
+        }
         let fields = captures
             .iter()
             .map(|c| (c.formation, c.value.ty.clone()))

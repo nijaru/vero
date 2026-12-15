@@ -130,8 +130,7 @@ impl Analyzer<'_> {
         message: &str,
     ) -> Diagnostic {
         let target = &self.params[index];
-        let capture_count = self.captures.locals.len();
-        let target_is_capture = index < capture_count;
+        let target_is_capture = self.captures.params.contains(&index);
         let target_span = self.param_decl_span(target);
         let target_note = if target_is_capture {
             format!("captured binding '{}' is declared here", target.name)
@@ -158,7 +157,7 @@ impl Analyzer<'_> {
                 if let Some(source_param) = self.params.get(source) {
                     let source_span = self.param_decl_span(source_param);
                     if target_is_capture {
-                        let label = if source >= capture_count {
+                        let label = if !self.captures.params.contains(&source) {
                             error.message = format!(
                                 "cannot retain a view of '{}' in '{}' after the callback returns",
                                 source_param.name, target.name
@@ -179,7 +178,7 @@ impl Analyzer<'_> {
                             )
                         };
                         error.related.push((source_span, label));
-                    } else if source < capture_count {
+                    } else if self.captures.params.contains(&source) {
                         error.related.push((
                             source_span,
                             format!(
@@ -264,7 +263,7 @@ impl Analyzer<'_> {
             }
             BackingOrigin::Known(Origin::Param(source)) => self.params.get(source).map(|param| {
                 let span = self.param_decl_span(param);
-                let label = if source < self.captures.locals.len() {
+                let label = if self.captures.params.contains(&source) {
                     format!("captured binding '{}' is declared here", param.name)
                 } else {
                     format!("parameter '{}' is declared here", param.name)
@@ -298,7 +297,7 @@ impl Analyzer<'_> {
                     continue;
                 }
                 BackingOrigin::Known(Origin::Param(source))
-                    if source < self.captures.locals.len() =>
+                    if self.captures.params.contains(&source) =>
                 {
                     "cannot prove that the loop exit's view dependency survives changes to this capture"
                 }
@@ -354,8 +353,8 @@ impl Analyzer<'_> {
                                 .via
                                 .as_ref()
                                 .is_some_and(|via| starts_with(via, &s.selector)))
-                }) || (index < self.captures.locals.len()
-                    && source < self.captures.locals.len()
+                }) || (self.captures.params.contains(&index)
+                    && self.captures.params.contains(&source)
                     && !self.captures.exit_slots.contains(&self.params[index].local)
                     && self.read_only_capture_source(source, dep))
             }

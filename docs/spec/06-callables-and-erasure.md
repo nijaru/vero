@@ -93,9 +93,12 @@ fn main() {
 
 ### Registrar-bound task callables
 
-The intrinsic `s.spawn` accepts a zero-argument, single-use task callable
-bound to that particular `Scope` registrar. Its environment may own
-captures or borrow places whose backing storage survives through that
+Both `s.spawn` and `s.spawn_with` accept a single-use task closure bound
+to that particular `Scope` registrar. `spawn` takes a zero-argument
+closure. `spawn_with` binds one owned parameter: `|item|` infers the
+type and `take` intent from the input. An explicit annotation must agree.
+
+The closure may own captures or borrow places whose storage survives through that
 registrar's drain. Preparing the environment acquires its owned captures.
 On admission the registrar takes the prepared environment
 and protects its outstanding loans through task cleanup and drain.

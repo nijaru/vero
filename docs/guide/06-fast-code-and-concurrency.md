@@ -188,6 +188,42 @@ captures. On an early return the scope requests cancellation and waits
 for admitted tasks to finish before releasing their borrowed storage.
 See [channels](../stdlib.md#bounded-channels) for endpoint cleanup.
 
+## Keep a batch if admission fails
+
+Use `spawn_with` when the task needs to own something you already have.
+Here a refused batch returns to the caller. The caller can move it into
+a new scope or keep it for later.
+
+```vero
+fn total(take batch: List[int]) -> int ! (SpawnError, List[int]) {
+    scope jobs {
+        let worker = jobs.spawn_with(take batch, |values| {
+            var sum = 0
+            for n in values {
+                sum += n
+            }
+            sum
+        })?
+        worker.join()
+    }
+}
+
+fn main() {
+    match total(List.of(10, 12, 20)) {
+        Ok(sum) => print(sum),
+        Err((_, pending)) => print("not started", pending.len()),
+    }
+}
+```
+
+```text
+42
+```
+
+Only the explicit input comes back. A separate owner moved into the
+closure is dropped on refusal. For a view borrowed from an outer scope,
+capture it normally so the scope protects its backing through drain.
+
 ## Keep foreign calls small
 
 A C function may rely on a condition its type doesn't express. `strlen`
