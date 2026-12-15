@@ -25,6 +25,7 @@ pub enum Format {
     Human,
     Json,
     Api,
+    Public,
 }
 
 pub fn render(
@@ -64,13 +65,15 @@ pub fn render(
     }
 
     let api = matches!(format, Format::Api);
-    let mut entries = if api {
+    let public = api || matches!(format, Format::Public);
+    let human = matches!(format, Format::Human | Format::Public);
+    let mut entries = if public {
         module.exports.clone()
     } else {
         declarations(program, module)
     };
     let is_net = |ty: &Type| matches!(ty, Type::Struct(id, _) if program.builtins.net.is_some_and(|net| net.contains(*id)));
-    if api {
+    if public {
         for (i, f) in program.functions.iter().enumerate() {
             if f.is_pub
                 && let Some(owner) = &f.inherent_on
@@ -90,13 +93,13 @@ pub fn render(
     if let Selection::Declaration(name) = selection {
         entries.retain(|(entry, _)| entry == name);
     }
-    if api {
+    if public {
         entries.sort_by(|a, b| a.0.cmp(&b.0));
     }
     let entries: Vec<_> = entries
         .iter()
         .map(|(name, decl)| {
-            let mut entry = declaration(program, module, name, *decl, api);
+            let mut entry = declaration(program, module, name, *decl, public);
             if api
                 && let Some((name, span)) = source::declaration_site(program, *decl)
                 && let Some(owner) = module_for_file(program, span.file)
@@ -110,15 +113,16 @@ pub fn render(
         .impls
         .iter()
         .filter_map(|imp| {
-            if !matches!(selection, Selection::Module) || (api && !impl_is_public(program, imp)) {
+            if !matches!(selection, Selection::Module) || (public && !impl_is_public(program, imp))
+            {
                 return None;
             }
             if module.files.contains(&imp.span.file) {
-                return Some(render_impl(program, imp, None, api.then_some(module)));
+                return Some(render_impl(program, imp, None, public.then_some(module)));
             }
             // Builtin socket impls belong to the public surface of a net type
             // re-export, not to the re-exporting source file's declarations.
-            if api
+            if public
                 && is_net(&imp.target_ty)
                 && let Type::Struct(id, _) = imp.target_ty
             {
@@ -130,14 +134,15 @@ pub fn render(
             None
         })
         .collect();
-    if api {
+    if public {
         impls.sort_by_cached_key(Value::to_string);
     }
     let tests: Vec<_> = program
         .tests
         .iter()
         .filter(|test| {
-            !api && module.files.contains(&test.span.file)
+            !public
+                && module.files.contains(&test.span.file)
                 && match selection {
                     Selection::Module => true,
                     Selection::Declaration(name) => name == test.name,
@@ -165,7 +170,7 @@ pub fn render(
             format!("no checked declaration named {name}"),
         ));
     }
-    if matches!(format, Format::Human) {
+    if human {
         return Ok(entries
             .iter()
             .chain(&impls)

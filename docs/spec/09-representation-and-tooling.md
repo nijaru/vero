@@ -326,8 +326,12 @@ requirements, `Storable`/`Send`/`Share`/`Transfer`/`Zeroable` facts, and `compti
 ceilings. Selected-operation inspection may include private details
 from the source being inspected.
 
-`vero inspect --api` emits a versioned public interface artifact from
-the same checked program. It includes public resolved signatures and
+`vero inspect --public` renders only the public interface as readable
+text. `vero inspect --api` emits a versioned public interface artifact
+(compact JSON) from the same checked program. The artifact has top-level
+`schema_version` (currently `1`), `package_id`, `module_id`,
+`declarations`, and optional `impls` and `module_exports`. It includes
+public resolved signatures and
 the dependencies, regions, markers, and ceilings that consumers can
 rely on, including the checked `may_suspend` fact for calls.
 For accessors, `yield` records the intent, type and `always` guarantee.

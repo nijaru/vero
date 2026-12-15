@@ -71,6 +71,37 @@ fn configured_entry_requires_main_but_libraries_do_not() {
 }
 
 #[test]
+fn inspect_public_renders_only_public_human_interface() {
+    let temp = temp();
+    let root = temp.path();
+    put(
+        root,
+        "main.vro",
+        r#"
+pub fn shown() -> int { 1 }
+fn hidden() -> int { 2 }
+fn main() { assert(hidden() == 2) }
+test "exposed test" { assert(shown() == 1) }
+"#,
+    );
+    let human = expect(&mut vero(root, &["inspect", "main.vro", "--public"]), 0);
+    let text = String::from_utf8_lossy(&human.stdout);
+    assert!(text.contains("pub fn shown() -> int"), "{text}");
+    assert!(!text.contains("hidden"), "{text}");
+    assert!(!text.contains("exposed test"), "{text}");
+
+    let api = expect(&mut vero(root, &["inspect", "main.vro", "--api"]), 0);
+    let api: Value = serde_json::from_slice(&api.stdout).unwrap();
+    assert_eq!(api["schema_version"], 1);
+    assert_eq!(api["declarations"].as_array().unwrap().len(), 1);
+
+    expect(
+        &mut vero(root, &["inspect", "main.vro", "--public", "--json"]),
+        2,
+    );
+}
+
+#[test]
 fn strict_usage_and_run_argument_boundary() {
     let temp = temp();
     let root = temp.path();

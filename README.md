@@ -77,7 +77,7 @@ vero check --all
 vero test --list
 vero test
 vero fmt --check
-vero inspect --api src
+vero inspect --public src
 vero build --opt 0
 vero run -- deposit:1250 lunch:-475
 ```
@@ -92,7 +92,9 @@ posting if the caller still needs that view.
 - `check src/store` checks the store and its imports. `--all` also checks
   unimported modules. `test` includes test files; `--list` only discovers tests.
 - `vero fmt` rewrites source files. `vero fmt --check` reports drift without writing.
-- `inspect --api src` shows the package’s public interface. `build --opt 0`
+- `inspect --public src` shows the package’s public interface as readable text;
+  `inspect --api src` emits the same public interface as versioned JSON for tools.
+  `build --opt 0`
   skips most native optimizations; the default is `--opt 2`.
 
 For a larger CLI, [Logscope](examples/logscope/README.md) parses log files

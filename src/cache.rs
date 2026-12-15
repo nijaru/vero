@@ -53,6 +53,7 @@ fn query(selection: Selection<'_>, format: Format) -> String {
         Format::Api => "api",
         Format::Json => "json",
         Format::Human => "human",
+        Format::Public => "public",
     };
     match selection {
         Selection::Module => digest(&(format, "module")),

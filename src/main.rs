@@ -155,6 +155,9 @@ struct Inspect {
     /// Emit a versioned public interface.
     #[usage(long)]
     api: bool,
+    /// Render only the public interface as readable text.
+    #[usage(long, conflicts("--api", "--json", "--at"))]
+    public: bool,
 }
 
 impl Commands {
@@ -517,6 +520,8 @@ impl Inspect {
             InspectFormat::Api
         } else if self.json {
             InspectFormat::Json
+        } else if self.public {
+            InspectFormat::Public
         } else {
             InspectFormat::Human
         };
