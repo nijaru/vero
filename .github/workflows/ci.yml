@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-# Advance only after reviewing source, library and tooling compatibility.
-env:
-  COMPAT_REV: 5ebc077ec8b0814111d0a89bbfd89f678afe3fc4
-
 jobs:
   linux:
     name: Linux x86-64 / LLVM 23 + Lavapipe
@@ -21,15 +17,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Check formatting, Clippy, docs and all tests
         run: python3 scripts/verify.py --linux --arch amd64
-      - name: Check out unchanged application callers
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ env.COMPAT_REV }}
-          path: .compat
-          sparse-checkout: examples
-          persist-credentials: false
-      - name: Try the source install and check compatibility
-        run: python3 scripts/verify.py --linux --arch amd64 --installed .compat/examples
+      - name: Try the documented source install
+        run: python3 scripts/verify.py --linux --arch amd64 --installed
       - name: Check native memory use and leaks
         run: python3 scripts/verify.py --linux --arch amd64 --sanitizers
 
@@ -45,15 +34,8 @@ jobs:
           rustup toolchain install stable --profile minimal --component clippy,rustfmt
           brew install llvm@23
           echo "LLVM_BIN_DIR=$(brew --prefix llvm@23)/bin" >> "$GITHUB_ENV"
-      - name: Check out unchanged application callers
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ env.COMPAT_REV }}
-          path: .compat
-          sparse-checkout: examples
-          persist-credentials: false
-      - name: Try the source install and check compatibility
-        run: python3 scripts/verify.py --installed .compat/examples
+      - name: Try the documented source install
+        run: python3 scripts/verify.py --installed
       - name: Check and run Vero documentation examples
         run: python3 tests/check_doctests.py
       - name: Qualify native executables under ASan and UBSan

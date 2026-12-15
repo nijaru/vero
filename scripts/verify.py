@@ -256,8 +256,7 @@ def installed(temp, examples):
     run(vero, "check", "--all", cwd=demo)
     installed_tests(vero, demo, 2)
 
-    # CI supplies a pinned examples tree. Never reformat old callers or
-    # reuse their native artifacts: the installed compiler must rebuild them.
+    # Rebuild the supplied applications without reformatting or reusing artifacts.
     for app, tests in [("ledger", 3), ("logscope", 13)]:
         cwd = shutil.copytree(
             examples / app,

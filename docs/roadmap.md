@@ -10,17 +10,14 @@ the tests cover and where the two still differ.
 After installing Vero from source, a developer should be able to put the
 compiler checkout aside, build a native program and change it across modules.
 The initial targets are macOS arm64 and Linux x86-64 with LLVM 23.
-The language is experimental. A compiler update should not routinely
-require rewriting working code.
+Aim for a coherent, reasonably settled language and standard library by
+release. Resolve known design problems before asking users to adopt them.
 
 Before tagging a candidate:
 
 - Verify the [source install](../tests/README.md#verify-a-checkout) on both
   hosts. Check, format and run a single file, then create and test a package
   that imports the standard library.
-- Run the [compatibility check](../tests/README.md#compatibility-check)
-  against unchanged applications. Resolve unexpected differences and list
-  intentional breaks and their migrations in the release notes.
 - Follow the [guide](guide/README.md) and change a working application.
   Extract a helper, introduce a rejected edit, repair it and compare the
   result with a fresh build. Check that the diagnostic explains the repair
@@ -38,27 +35,17 @@ prerequisites for trying the native language.
 
 ## Compatibility
 
-For v0.0.1 and subsequent 0.0.x updates, preserve valid source and the
-behavior of documented standard APIs by default. That includes which
-arguments a call borrows or takes, what survives failure and when cleanup
-runs. A program that still compiles but now silently does different work
-is a compatibility problem too.
+There is no compatibility baseline before the first release. Change the
+language, library and tools together with their callers, tests and
+documentation. Remove superseded designs rather than keeping aliases or
+workarounds for unreleased revisions.
 
-Keep documented CLI invocations and exit statuses working. Preserve the
-meaning of existing fields in versioned JSON output. Clients should ignore
-new fields and use diagnostic codes and spans rather than matching prose.
-An incompatible schema change needs a new version and a migration note.
-
-Fix unsound behavior even if the previous compiler accepted the program.
-For other breaks, show the concrete problem, why a compatible fix falls
-short and how to update an affected caller. Test the replacement and record
-the change before advancing the compatibility baseline. Avoid keeping two
-ways to do the same thing solely to preserve an accident of the prototype.
-
-This is a source compatibility goal, not a frozen language or a binary
-compatibility guarantee. Rebuild from source after a compiler update.
-Generated IR, cache formats, diagnostic wording and formatter output can
-change. Experimental backends are outside the native compatibility checks.
+The first published release sets the starting point for compatibility.
+For subsequent 0.0.x updates, aim to preserve valid source, documented
+library behavior, CLI usage and versioned tool output. Check [released
+callers](../tests/README.md#compatibility-check) and explain any necessary
+breaks and migrations. Fix soundness issues even if that rejects previously
+accepted programs. Rebuild native artifacts after a compiler update.
 
 ## Current priorities
 

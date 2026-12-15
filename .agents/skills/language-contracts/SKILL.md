@@ -27,10 +27,7 @@ defines semantics, not the current compiler's acceptance or a roadmap entry.
    order, retained backing and writes, the actual owner after refusal, retry
    state and exactly-once cleanup. Check indirect calls when relevant. Require
    an interface-level reason for each right granted to another module.
-5. Check [compatibility](../../../docs/roadmap.md#compatibility) against
-   unchanged callers. If the change breaks one, show why a compatible
-   alternative falls short and demonstrate the migration.
-6. Update the owning contract, examples and expected outcomes together.
+5. Update the owning contract, examples and expected outcomes together.
    Run `python3 tests/check_docs.py` for links and `python3 tests/check_doctests.py`
    for [executable examples](../../../tests/README.md#executable-documentation).
    Mark intentional rejections with `vero,reject`. State the trade-off and
