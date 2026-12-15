@@ -58,10 +58,14 @@ accepted programs. Rebuild native artifacts after a compiler update.
   leave unrelated backing free for reuse. Fields without declared sources,
   whole-record calls and indirect access can still keep every dependency
   live. [Cursor tests](../tests/regions.rs) cover copying a view out of
-  scratch before failure and clearing the slot afterward. A single method
-  that writes two regions still shares one set of writeback sources between
-  them. Compare separate regional updates or separate writable arguments
-  before adding a way to name destinations within a receiver.
+  scratch before failure and clearing the slot afterward.
+- **Implement [regional writeback sources](spec/02-ownership-and-borrowing.md#regional-writeback-sources).**
+  The compiler accepts only a common receiver bound. Carry each grant’s
+  sources through parsing, formatting, checked interfaces and inspection.
+  Check [paired updates](design-witnesses.md#paired-regional-updates) on
+  both exits, including redistribution of the receiver’s incoming views.
+  Separate writable arguments work when callers own the pieces independently;
+  they cannot enforce a private pairing.
 - **Preserve early exits through traversal helpers.** After `.Stop`, cleanup
   must not resume the producer. The [traversal tests](../tests/each.rs)
   cover forwarded callbacks, nested loops and deferred calls. The checker

@@ -418,9 +418,9 @@ exclusivity or storage eligibility.
 At a call, snapshot incoming source dependencies before applying any
 writebacks. A source that selects cells reachable through a view uses
 the incoming cells, not a stale descriptor-formation snapshot. Effects
-are conservative may-publish effects: apply all declared sources to
-all possible permitted destinations, retaining any incoming dependency
-that can remain. This covers swaps, competing destinations, retargeted
+are conservative may-publish effects: apply each destination’s sources
+to all the places it can write, retaining any incoming dependency that
+can remain. This covers swaps, competing destinations, retargeted
 descriptors, and completed writes before typed failure. A function
 that forwards a newly published dependency must name its original
 incoming source; a chain of parameter mutations cannot launder it into
@@ -571,6 +571,52 @@ Actual disjoint regional accesses can coexist. A shared regional read
 conflicts with mutation of that region. Whole-receiver access requires
 all regions to be available for the requested intent. Whole-value
 mutation, transfer, and destruction require them all to be free of loans.
+
+### Regional writeback sources
+
+An inherent method can update two private regions together without
+making each depend on both inputs. Put `<=` inside a `mut` grant to
+bound the backing that can survive in that region. The caller needs the
+region names, not the field layout.
+
+```vero
+view struct Entry {
+    text: Str,
+    file: Str,
+    region content { text }
+    region origin { file }
+}
+
+impl Entry {
+    fn set(mut(content <= value line) mut(origin <= value path) self, line: Str, path: Str) {
+        self.text = line.trim()
+        self.file = path
+    }
+}
+```
+
+`content` may keep views it held on entry, inherit views from `line`, or
+receive static values. It cannot acquire backing from `path` **or from the
+incoming `origin` region**. Otherwise a second call could copy the first
+file name into `text`. The same rule applies in reverse to `origin`.
+Neither grant promises to replace the old value.
+
+- A bounded grant names one writable, view-bearing region and a nonempty
+  [writeback source list](#writable-view-dependencies), for example
+  `mut(content <= (value line, value fallback))`. Sources name other
+  parameters, not `self`. A `read` grant cannot publish a writeback.
+- A grant without a bound keeps the ordinary rule: it may redistribute
+  incoming dependencies from any region the method can access. A clause
+  after `self` supplies a common set of additional sources to all writable
+  regions. Do not combine that form with bounds inside grants.
+- Check the original backing of each surviving write, including writes
+  through reachable cells and helpers, on success and failure. If a write
+  can reach several regions, it must satisfy each possible destination.
+  A caller snapshots the incoming dependencies before applying any effects.
+  A broader wrapper loses precision; it cannot hide a possible source.
+
+See the [cross-module checks](../design-witnesses.md#paired-regional-updates)
+and [compiler status](../roadmap.md#current-priorities).
 
 ## Partial field moves and readiness
 

@@ -127,6 +127,32 @@ pub fn remember(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) -> ! int
 [Return dependencies](spec/02-ownership-and-borrowing.md#return-dependencies) ·
 [Writable view dependencies](spec/02-ownership-and-borrowing.md#writable-view-dependencies)
 
+## Paired regional updates
+
+Export the [entry](spec/02-ownership-and-borrowing.md#regional-writeback-sources)
+with private fields, an empty constructor and two public getters:
+`text(read(content) self) -> Str from value self` and
+`file(read(origin) self) -> Str from value self`. Only `set` can change
+which file goes with a line. Separate public setters would let a caller
+change the file without changing the line.
+
+- **Accept** a caller passing views of two independent `Text` owners,
+  saving `entry.text()`, replacing the entry, reusing the file owner and
+  then reading the saved text. **Reject** reusing the line owner instead.
+  Reverse the checks for `entry.file()`.
+- Make `set` fallible. Reject an empty line before either write; fail a
+  notification after both writes. **Observe** the old pair on the first
+  failure and the new pair on the second. After catching either error,
+  retain both possible line owners for the text getter, not the file owners.
+- **Reject** swapping the inputs or copying the old file into the new
+  text, even through a helper. Repeat with a descriptor in `content` and
+  a write to one of its cells. Replacing the cell must not release a view
+  already copied out of it.
+- Change only the receiver contract to
+  `mut(content, origin) self <= (value line, value path)`. **Reject** the
+  original early reuse of the file owner. The common bound now permits
+  either input to back the text.
+
 ## Cross-module composition
 
 These are required outcomes, not claims of compiler support.

@@ -163,7 +163,8 @@ A method's first parameter is its receiver. Use `self` to read, `mut self`
 to change in place, and `take self` to consume. A receiver confined to
 named regions uses `read(r) self` or `mut(r) self`. It can declare both
 kinds of access, as in `mut(accounting) read(policy) self`.
-See [parameter intents and regions](02-ownership-and-borrowing.md).
+A [regional writeback bound](02-ownership-and-borrowing.md#regional-writeback-sources)
+follows one region name inside `mut`, as in `mut(content <= value line) self`.
 
 Declarations are private to their module by default. `pub` exposes a
 declaration through the module's accessible import paths. Fields have
