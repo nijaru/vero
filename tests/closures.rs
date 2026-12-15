@@ -637,6 +637,28 @@ fn main() {
 }
 
 #[test]
+fn only_a_written_fallible_closure_header_wraps_the_inner_result() {
+    let invoke =
+        "fn invoke(f: () -> Result[int, int] ! int) -> Result[Result[int, int], int] { f() }";
+    let dir = temp();
+    let cases = r#"
+fn main() {
+    assert(invoke(|| Err(7)) == Err(7))
+    assert(invoke(|| -> Result[Result[int, int], int] { Err(7) }) == Err(7))
+    assert(invoke(|| -> Result[int, int] ! int { Err(7) }) == Ok(Err(7)))
+    assert(invoke(|| -> Result[int, int] ! int { fail 7 }) == Err(7))
+}
+"#;
+    fs::write(dir.path().join("main.vro"), format!("{invoke}\n{cases}")).unwrap();
+    success(vero(dir.path(), &["run", "main.vro"]));
+    reject(
+        &format!("{invoke}\nfn main() {{ let _ = invoke(|| fail 7) }}"),
+        "V1010",
+        "fail requires a written fallible header",
+    );
+}
+
+#[test]
 fn closure_local_return_contextual_propagation_and_visit_writeback() {
     let dir = temp();
     fs::write(dir.path().join("main.vro"), r#"
