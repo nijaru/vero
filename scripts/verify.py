@@ -1,6 +1,7 @@
 """Verify the checkout on this host or in the Linux test image."""
 
 import argparse
+import json
 import os
 import re
 import shlex
@@ -221,6 +222,43 @@ def sanitizers(temp):
     run("cargo", "test", "--locked", "--no-fail-fast", *targets)
 
 
+def installed(temp):
+    """Check the documented source install without using a developer's vero."""
+    prefix = temp / "install"
+    run("cargo", "install", "--locked", "--path", ".", "--root", prefix)
+    vero = prefix / "bin/vero"
+    (temp / "examples").mkdir()
+    hello = "examples/hello.vro"
+    shutil.copyfile(ROOT / hello, temp / hello)
+    run(vero, "check", hello, cwd=temp)
+    run(vero, "fmt", "--check", hello, cwd=temp)
+    run(vero, "init", "demo", cwd=temp)
+    demo = temp / "demo"
+    # Exercise a bundled source module, not just built-in operations.
+    (demo / "src/path_test.vro").write_text(
+        'import std.path\n\ntest "join" {\n    assert(path.join("a", "b").str() == "a/b")\n}\n',
+        encoding="utf-8",
+    )
+    run(vero, "check", "--all", cwd=demo)
+    events = subprocess.check_output(
+        [vero, "test", "--message-format", "json"], cwd=demo
+    )
+    results = [json.loads(line) for line in events.splitlines()]
+    if (
+        not results
+        or results[-1].get("event") != "summary"
+        or results[-1]["passed"] != 2
+    ):
+        sys.exit(f"Expected the starter and standard library tests to pass: {events!r}")
+    for cwd, args, expected in [
+        (temp, [hello], b"Vero\n"),
+        (demo, [], b"Hello, Vero!\n"),
+    ]:
+        actual = subprocess.check_output([vero, "run", *args], cwd=cwd)
+        if actual != expected:
+            sys.exit(f"vero run {args}: expected {expected!r}, got {actual!r}")
+
+
 def linux(args):
     engine = shutil.which("docker") or shutil.which("podman")
     if not engine:
@@ -236,6 +274,8 @@ def linux(args):
         flags.append("--sanitizers")
     if args.doctests:
         flags.append("--doctests")
+    if args.installed:
+        flags.append("--installed")
     run(
         engine,
         "run",
@@ -266,6 +306,9 @@ def main():
     mode.add_argument(
         "--quick", action="store_true", help="lint, docs, formatting and frontend only"
     )
+    mode.add_argument(
+        "--installed", action="store_true", help="install and exercise a temporary CLI"
+    )
     mode.add_argument("--suite", help="run just one Cargo integration test target")
     mode.add_argument(
         "--sanitizers",
@@ -290,7 +333,7 @@ def main():
         parser.error("--arch requires --linux")
     if args.linux and (args.extract_homebrew_llvm or args.editors or args.cpu_only):
         parser.error(
-            "--linux supports --arch, --quick, --suite, --sanitizers or --doctests"
+            "--linux supports --arch, --quick, --suite, --installed, --sanitizers or --doctests"
         )
     if args.extract_homebrew_llvm and (args.quick or args.editors):
         parser.error("--quick and --editors do not use LLVM")
@@ -307,6 +350,8 @@ def main():
 
     with TemporaryDirectory() as temp:
         configure_llvm(args, Path(temp))
+        if args.installed:
+            return installed(Path(temp))
         if args.sanitizers:
             return sanitizers(Path(temp))
         if args.doctests:

@@ -5,6 +5,33 @@ defines the language and the [standard library](stdlib.md) defines API
 behavior and cost. This page tracks what the compiler implements, what
 the tests cover and where the two still differ.
 
+## What would make v0.0.1 ready?
+
+After installing Vero from source, a developer should be able to put the
+compiler checkout aside, build a native program and change it across modules.
+The initial targets are macOS arm64 and Linux x86-64 with LLVM 23.
+This is an experimental release goal, not a compatibility promise.
+
+Before tagging a candidate:
+
+- Verify the [source install](../tests/README.md#verify-a-checkout) on both
+  hosts. Check, format and run a single file, then create and test a package
+  that imports the standard library.
+- Follow the [guide](guide/README.md) and change a working application.
+  Extract a helper, introduce a rejected edit, repair it and compare the
+  result with a fresh build. Check that the diagnostic explains the repair
+  and that the public interface explains the accepted edit.
+- Run the full host, sanitizer, executable documentation and editor checks.
+  Review skipped checks against the [support table](#implementation-and-qualification).
+  A known safe-code soundness bug, wrong result, stale build or lost cleanup
+  on a supported path blocks the release.
+- Compare build time, execution time and memory use against a recorded
+  baseline on the same inputs. Investigate regressions before making performance
+  claims. Document required tools, known limitations and unverified targets.
+
+Additional device backends, a package registry and a stable ABI are not
+prerequisites for trying the native language.
+
 ## Current priorities
 
 - **Keep view checks precise across modules.** Extract a helper, call it

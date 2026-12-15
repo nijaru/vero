@@ -29,9 +29,20 @@ Replace `hello.vro` with any file below. No input files or arguments are needed.
 | [readings.vro](readings.vro) | Use `?` for both `int.parse` and `try_add`. Skip the line on a bad field or an overflowing sum. | `42`, `Invalid reading` |
 | [jobs.vro](jobs.vro) | Consume a queue of jobs with `take` and unpack each owned payload with `match`. | `build`, `test` |
 
-In `readings.vro`, try replacing `8,missing,6` with `9223372036854775807,1`
-on a 64-bit host. Both fields fit in `int`, but their sum does not. The same
-`catch` prints `Invalid reading` instead of trapping.
+## Try one edit
+
+Change a copy of a file, predict the output and run it again.
+
+- **hello:** Replace `b"Vero"` with `b""`. The bytes are valid UTF-8, but
+  `heading` returns `None`, so the caller prints `Untitled`.
+- **views:** Add `"Prince"` to the array. With no space to split on,
+  `first_name` returns the entire input. Both paths borrow the original text.
+- **readings:** Replace `8,missing,6` with `9223372036854775807,1` on a
+  64-bit host. Both fields fit in `int`, but their sum does not. The same
+  `catch` prints `Invalid reading` instead of trapping.
+- **jobs:** Move `.Stop` before the test job. Only `build` prints.
+  The loop took ownership of the queue, so leaving it also drops the
+  unvisited jobs.
 
 For the rules behind the examples, see [ownership and borrowing](../docs/spec/02-ownership-and-borrowing.md)
 and [control flow and errors](../docs/spec/04-control-and-errors.md).

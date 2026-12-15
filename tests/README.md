@@ -3,7 +3,11 @@
 The Rust frontend uses Rust's test harness. Language programs belong in readable
 `.vro` fixtures when they need a substantial body or multiple modules; small
 accept/reject tables and generated boundary cases can remain beside their assertions.
-The [specimens](../docs/specimens/README.md) describe whole programs. Tests verify specific behavior.
+Use [examples](../examples/README.md) to teach an idiom or a useful program.
+Give readers a command, expected output and an edit they can try. The
+[specimens](../docs/specimens/README.md) explain contracts that span several
+features. Keep the smallest reproducer for a bug in the suite that owns the
+behavior, even when a larger program exposed it.
 
 ## Verify a checkout
 
@@ -17,6 +21,7 @@ python3 scripts/verify.py --linux --suite net_io  # Just the Linux socket tests
 python3 scripts/verify.py --sanitizers           # Native executables under ASan and UBSan
 python3 scripts/verify.py --linux --sanitizers   # Also check for leaks on Linux
 python3 scripts/verify.py --suite differential_prop
+python3 scripts/verify.py --installed            # Source install, first run and new package
 python3 scripts/verify.py --doctests             # Complete Markdown examples
 ```
 
@@ -24,7 +29,9 @@ python3 scripts/verify.py --doctests             # Complete Markdown examples
 `frontend` suite and `vero fmt --check` on examples, the standard library
 and specimens. A full run replaces the frontend-only test command with
 `cargo test --locked`. Use `--suite NAME` on either host or Linux to run
-just `tests/NAME.rs`.
+just `tests/NAME.rs`. CI also runs `--installed` on both hosts. It installs a
+release build into a temporary directory, runs the README example and
+tests a new package outside the checkout. It leaves your installed CLI alone.
 
 **Host.** Use stable Rust with rustfmt and Clippy and the [native build tools](../README.md).
 Set `LLVM_BIN_DIR` to the LLVM 23 `bin` directory or put its tools on `PATH`.
