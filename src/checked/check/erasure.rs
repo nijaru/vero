@@ -644,7 +644,7 @@ impl Body<'_, '_> {
         if value.place().is_some() && value.acquisition != Some(Acquisition::Move) {
             return Err(invalid(
                 value.span,
-                "erasing a named Box owner requires take",
+                "erasing a named Box owner requires take; bind the erased box before borrowing it",
             ));
         }
         if matches!(*elem, Type::Callable(_)) {

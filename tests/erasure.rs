@@ -78,6 +78,7 @@ pub fn descending() -> Box[own (int, int) -> Ordering] {
 import std.collections.{Each, Control}
 fn apply[T](f: Box[own (int) -> T]) -> T { f(3) }
 fn consume(take f: Box[own (int) -> int]) -> int { f(4) }
+fn read(f: Box[own (int) -> int]) -> int { f(4) }
 fn main() {
     var fs = List[Box[own (int) -> int]].new()
     fs.push(choose(0))
@@ -86,6 +87,10 @@ fn main() {
     var add = counter(4)
     assert(add(2) == 6 and add(3) == 9)
     assert(consume(Box.new(own |x| x + 1)) == 5)
+    assert(read(Box.new(own |x| x + 2)) == 6)
+    assert(read(if add(1) == 10 { Box.new(own |x| x * 2) } else { choose(0) }) == 8)
+    let thin = Box.new(own |x: int| x + 3)
+    assert(consume(take thin) == 7)
     var xs = List.from([1, 3, 2])
     xs.sort_by(descending())
     assert(xs[0] == 3 and xs[2] == 1)
@@ -146,6 +151,11 @@ fn main() {
 fn erasing_a_callback_preserves_access_and_backing_requirements() {
     let dir = fixture();
     for (source, message, site) in [
+        (
+            "fn read(f: Box[own () -> int]) -> int { f() }\nfn bad() -> int { let thin = Box.new(own || 1); read(thin) }",
+            "erasing a named Box owner requires take",
+            "read(thin)",
+        ),
         (
             "fn bad(f: Box[own once () -> int]) -> int { f() }",
             "cannot move out of a borrowed parameter",
@@ -263,7 +273,8 @@ fn flow() -> void ! StoreError {
     assert(alternate(temporary_drops).get(0)? == 0)
     assert(forward[int](alternate(temporary_drops), 0)? == 0)
     assert(read_owner(alternate(temporary_drops)) == 2)
-    if let count = temporary_drops.inspect() { assert(count.load() == 3) }
+    assert(read_owner(Memory.boxed(7, temporary_drops)) == 1)
+    if let count = temporary_drops.inspect() { assert(count.load() == 4) }
     let drops = Arc.new(Atomic.new(0))
     {
         var thin = Memory.boxed(2, drops)

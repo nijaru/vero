@@ -1794,18 +1794,18 @@ impl Body<'_, '_> {
             None
         };
         let box_target = expected.filter(|ty| ty.is_erased_box());
+        // An explicit take must acquire a named owner before erasure.
+        // Fresh calls instead need the interface to infer closure parameters.
+        let deferred_erasure = box_target
+            .filter(|_| written == Some(ParamIntent::Take) && !matches!(source.kind, E::Call(..)));
         let dyn_target = match expected {
             Some(Type::Dyn(interface)) => Some(interface),
             _ => None,
         };
         let hint = if view {
             array.as_ref()
-        } else if intent == ParamIntent::Take
-            && matches!(source.kind, E::Call(..))
-            && box_target.and_then(Type::boxed_callable).is_some()
-        {
-            box_target
-        } else if box_target.is_some()
+        } else if deferred_erasure.is_some()
+            || (box_target.is_some() && intent == ParamIntent::Mut)
             || dyn_target.is_some()
             || (intent != ParamIntent::Read
                 && expected.is_some_and(|ty| self.normalize(ty) == Type::Str))
@@ -1868,12 +1868,8 @@ impl Body<'_, '_> {
                 param_decl,
             ));
         }
-        if let Some(target) = box_target
-            && intent == ParamIntent::Take
-        {
-            if written == Some(ParamIntent::Take) {
-                value = self.own(value)?;
-            }
+        if let Some(target) = deferred_erasure {
+            value = self.own(value)?;
             value = self.erase_owner(value, target)?;
         }
         if is_scoped_callable(&value.ty) {
