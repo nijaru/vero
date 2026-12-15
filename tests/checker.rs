@@ -2086,6 +2086,48 @@ fn main() {
 }
 
 #[test]
+fn trait_dependency_order_does_not_change_the_contract() {
+    let api = r#"pub trait Select {
+    fn choose(self, a: Str, b: Str) -> Str from (value a, value b)
+}
+pub fn select[T: Select](s: T, a: Str, b: Str) -> Str from (value a, value b) {
+    s.choose(a, b)
+}
+"#;
+    let caller = r#"import .helper.{Select, select}
+struct First {}
+impl Select for First {
+    fn choose(self, a: Str, b: Str) -> Str from (value b, value a) { a }
+}
+fn main() {
+    var other = Text.from("other")
+    let result = select(First {}, "first", other.str())
+    assert(result == "first")
+}
+"#;
+    let (ok, diagnostic) = probe_pkg(api, caller);
+    assert!(ok, "{diagnostic}");
+
+    let inherited = caller.replace(" from (value b, value a)", "");
+    let (ok, diagnostic) = probe_pkg(api, &inherited);
+    assert!(ok, "{diagnostic}");
+
+    let narrower = caller.replace("(value b, value a)", "value a");
+    let (ok, diagnostic) = probe_pkg(api, &narrower);
+    assert!(
+        !ok && diagnostic.contains("dependencies do not match"),
+        "{diagnostic}"
+    );
+
+    let early = caller.replace(
+        "    assert(result",
+        "    other = Text.from(\"gone\")\n    assert(result",
+    );
+    let (ok, diagnostic) = probe_pkg(api, &early);
+    assert!(!ok && diagnostic.contains("V1004"), "{diagnostic}");
+}
+
+#[test]
 fn imported_result_components_keep_separate_backings() {
     let helper = r#"pub fn pair(a: Str, b: Str) -> (Str from value a, Str from value b) { (a, b) }
 pub fn lookup(rows: Str, key: Str) -> (Str from value rows) ! (Str from value key) {

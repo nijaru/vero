@@ -176,7 +176,10 @@ must be disjoint for all allowed substitutions, and their binders must be
 determined by the trait and implementing type. An implementation method can
 inherit omitted parameters, binders, and result annotations from the
 substituted trait signature. Any explicit annotations must agree, including
-call permissions, result dependencies, and the error type.
+call permissions, result dependencies, and the error type. Compare `from`
+and `<=` sources as sets for each result component or writeback destination.
+Reordering sources is harmless; dropping one changes the contract. A call
+to a trait method uses the trait's contract even on a concrete receiver.
 
 <a id="public-proof-forwarding"></a>
 

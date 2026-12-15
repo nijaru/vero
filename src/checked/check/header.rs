@@ -945,7 +945,8 @@ impl Checker<'_> {
                         "impl method {} `from` dependencies do not match trait requirement",
                         f.name
                     ),
-                ));
+                )
+                .hint("Omit all `from` clauses to inherit the trait's result dependencies."));
             }
         }
         if let Some((index, _)) = self.checked.pack(&params)
@@ -998,9 +999,7 @@ impl Checker<'_> {
                 }
                 origins.push(source);
             }
-            origins.sort_by(|a, b| {
-                (a.param, a.inherited, &a.selector).cmp(&(b.param, b.inherited, &b.selector))
-            });
+            origins.sort_unstable();
             let param = &mut params[index];
             if !origins.is_empty()
                 && (!matches!(param.intent, ParamIntent::Mut | ParamIntent::Take)
@@ -1019,7 +1018,8 @@ impl Checker<'_> {
                     return Err(invalid(
                         raw.span,
                         "writeback dependencies do not match trait requirement",
-                    ));
+                    )
+                    .hint("Omit `<=` here to inherit the trait's writeback sources."));
                 }
             }
             param.writeback_from = origins;
@@ -1085,6 +1085,9 @@ impl Checker<'_> {
                 from.push(source);
             }
         }
+        // Dependencies are sets, not acquisition sequences. Canonicalize before
+        // comparing impls with requirements or publishing a checked signature.
+        from.sort_unstable();
         Ok(from)
     }
 

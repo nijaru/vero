@@ -192,8 +192,7 @@ pub struct CallableEffects {
 }
 
 impl CallableEffects {
-    pub(crate) fn new(params: &[CheckedParam], mut from: Vec<DependencySource>) -> Self {
-        from.sort();
+    pub(crate) fn new(params: &[CheckedParam], from: Vec<DependencySource>) -> Self {
         let writes = params
             .iter()
             .enumerate()
