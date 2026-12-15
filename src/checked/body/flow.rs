@@ -362,7 +362,11 @@ impl Body<'_, '_> {
                 Exit::Fail,
                 self.err
                     .clone()
-                    .ok_or_else(|| invalid(span, "fail requires a written fallible header"))?,
+                    .ok_or_else(|| {
+                        invalid(span, "fail requires a written fallible header").hint(
+                            "Write the signature as `-> T ! E` to use `fail` and implicit success; explicit `Result[T, E]` returns use `Err(...)`.",
+                        )
+                    })?,
             ),
             _ => unreachable!(),
         };

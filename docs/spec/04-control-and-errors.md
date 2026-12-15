@@ -181,7 +181,9 @@ signature also inherits its body rules for success wrapping and `fail`.
 A signature written as `-> Result[T, E]`, a type alias, or a generic
 `-> T` uses ordinary return expressions and explicit result
 construction. It does not enable `fail` or success wrapping, even
-if its return type resolves to a result. A signature written as
+if its return type resolves to a result. These body rules belong to
+the written declaration form, not to type identity: a type alias names
+`Result[T, E]` without enabling the fallible body syntax. A signature written as
 `-> Result[A, B] ! C` wraps exactly one outer layer, so `Err(b)`
 in a normal return becomes `Ok(Err(b))`.
 An option signature uses explicit construction with `Some` or `None`.
