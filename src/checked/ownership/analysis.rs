@@ -2561,6 +2561,21 @@ impl Analyzer<'_> {
         transfer: &Transfer,
         operation: ExprId,
     ) -> Dependencies {
+        // Regional receivers and captures borrow subplaces of the argument.
+        // Only the addresses acquired here are storage, not inherited views
+        // or reborrows of existing referents.
+        let argument_address = |dep: &Dependency| {
+            let (Some(loan), Slot::Expr(id), Some(place)) =
+                (&dep.loan, transfer.slot, &transfer.place)
+            else {
+                return false;
+            };
+            loan.id == LoanId::Argument(id)
+                && loan.parents.is_empty()
+                && loan.backing.root == place.root
+                && loan.backing.path.starts_with(&place.path)
+                && !loan.backing.path.contains(&Part::Referent)
+        };
         let mut values = match &transfer.mode {
             TransferMode::ArrayStorage => {
                 // A span points to the array. Its elements' loans are reached
@@ -2613,16 +2628,7 @@ impl Analyzer<'_> {
                     {
                         return None;
                     }
-                    // Strip only the address loans formed for this environment.
-                    // Its reborrows of pre-existing backing have parents.
-                    if let (Some(loan), Slot::Expr(id), Some(place)) =
-                        (&dep.loan, transfer.slot, &transfer.place)
-                        && loan.id == LoanId::Argument(id)
-                        && loan.parents.is_empty()
-                        && loan.backing.root == place.root
-                        && loan.backing.path.starts_with(&place.path)
-                        && !loan.backing.path.contains(&Part::Referent)
-                    {
+                    if argument_address(&dep) {
                         return None;
                     }
                     // A regional acquisition names a grant, not a value
@@ -2640,15 +2646,11 @@ impl Analyzer<'_> {
                 .filter(|dep| {
                     dep.role != DependencyRole::Provenance
                         || transfer.coerced
-                        || dep
-                            .loan
-                            .as_ref()
-                            .map(|loan| {
+                        || !(argument_address(dep)
+                            || dep.loan.as_ref().is_some_and(|loan| {
                                 !loan.backing.path.contains(&Part::Referent)
                                     && transfer.place.as_ref() == Some(&loan.backing)
-                            })
-                            .map(|is_storage| !is_storage)
-                            .unwrap_or(true)
+                            }))
                 })
                 .collect(),
             TransferMode::Selector(selector) => {

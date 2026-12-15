@@ -167,6 +167,13 @@ can read every field in `header` during the call. Only `key` supplies
 the result’s backing. Changing the result source alone does not narrow
 what the method can read.
 
+If `key` is private, a public getter can instead declare
+`fn name(read(header) self) -> Str from value self`. The result can
+inherit backing from any field in `header`, but not from a field outside
+that grant. The caller can replace the receiver while keeping the result
+if the inherited backing survives. With `from self`, the result can also
+borrow the receiver’s `header` storage, so replacement must wait.
+
 Literal-backed views such as `"hello"` of type `Str` and `b"..."` of type
 `Span[u8]` have program-long validity. Copies and subviews of that
 storage retain this validity. A view proved to have program-long validity

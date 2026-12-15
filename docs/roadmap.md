@@ -57,9 +57,11 @@ accepted programs. Rebuild native artifacts after a compiler update.
   sources](spec/02-ownership-and-borrowing.md#component-result-sources) can
   leave unrelated backing free for reuse. Fields without declared sources,
   whole-record calls and indirect access can still keep every dependency
-  live. A harder case is a cursor that can copy a view from
-  exclusive scratch into a result field. Its writeback contract must
-  distinguish that case from one where scratch stays independent.
+  live. [Cursor tests](../tests/regions.rs) cover copying a view out of
+  scratch before failure and clearing the slot afterward. A single method
+  that writes two regions still shares one set of writeback sources between
+  them. Compare separate regional updates or separate writable arguments
+  before adding a way to name destinations within a receiver.
 - **Preserve early exits through traversal helpers.** After `.Stop`, cleanup
   must not resume the producer. The [traversal tests](../tests/each.rs)
   cover forwarded callbacks, nested loops and deferred calls. The checker

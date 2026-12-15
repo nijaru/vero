@@ -570,6 +570,69 @@ fn main() {
 }
 
 #[test]
+fn regional_value_source_forwards_private_views_not_receiver_storage() {
+    let library = r#"pub view struct Row {
+    name: Str,
+    note: Str,
+    region data { name }
+    region diagnostics { note }
+}
+impl Row {
+    pub fn new(name: Str) -> Self from value name { Row { name, note: "" } }
+    pub fn record(mut(diagnostics) self <= value note, note: Str) { self.note = note }
+    pub fn name(read(data) self) -> Str from value self { self.name }
+}
+"#;
+    let caller = r#"import .rows.Row
+fn main() {
+    var name = Text.from("first")
+    var note = Text.from("old")
+    var row = Row.new(name.str())
+    row.record(note.str())
+    let saved = row.name()
+    row = Row.new("second")
+    note = Text.from("reuse")
+    assert(saved == "first")
+}
+"#;
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'regional'\nentry = 'src'\n",
+    );
+    write(root, "src/rows/lib.vro", library);
+    write(root, "src/main.vro", caller);
+    success(vero(root, &["run", "--no-cache"]));
+    for (api, main, conflict) in [
+        (
+            library.to_owned(),
+            caller.replace("note = Text.from(\"reuse", "name = Text.from(\"reuse"),
+            "reuse",
+        ),
+        (
+            library.replace("read(data)", "read(data, diagnostics)"),
+            caller.to_owned(),
+            "reuse",
+        ),
+        (
+            library.replace("from value self", "from self"),
+            caller.to_owned(),
+            "second",
+        ),
+    ] {
+        write(root, "src/rows/lib.vro", &api);
+        write(root, "src/main.vro", &main);
+        let out = vero(root, &["check", "--message-format", "json"]);
+        assert!(!out.status.success(), "{api}\n{main}");
+        let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diag["code"], "V1004", "{diag}");
+        assert_eq!(diag["primary"]["line"], line_of(&main, conflict), "{diag}");
+    }
+}
+
+#[test]
 fn regional_result_selectors_retain_the_stored_view_after_last_receiver_use() {
     let record = r#"
 view struct Record {
