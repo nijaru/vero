@@ -2882,7 +2882,7 @@ impl Analyzer<'_> {
             for (&slot, &(exclusive_reach, demand)) in &slots {
                 for dep in state.values.get(&slot).into_iter().flatten() {
                     if dep.role == DependencyRole::Provenance
-                        && demand.includes(dep)
+                        && demand.includes(self.program, dep)
                         && let Some(loan) = &dep.loan
                     {
                         let backing = Slot::Local(loan.backing.root);
@@ -2913,7 +2913,7 @@ impl Analyzer<'_> {
                 .get(slot)
                 .into_iter()
                 .flatten()
-                .filter(move |dep| demand.includes(dep))
+                .filter(move |dep| demand.includes(self.program, dep))
                 .filter_map(move |dep| {
                     dep.loan
                         .as_ref()
@@ -3033,25 +3033,13 @@ impl Event {
             Self::JoinTask { handle, .. } | Self::GpuWait { handle, .. } => vec![*handle],
             Self::GpuAdmit { inputs, .. } => inputs.clone(),
             Self::ProtectExit { place, .. } => vec![Slot::Local(place.root)],
-            Self::Access { access, .. } => {
-                let slot = Slot::Local(access.place.root);
-                let path = access.place.path.as_slice();
-                if matches!(access.acquisition, Acquisition::Read | Acquisition::Copy)
-                    && !path.is_empty()
-                    && path.iter().all(|p| matches!(p, Part::Field(_)))
-                {
-                    if let Demand::Fields(paths) = live
-                        .entry(slot)
-                        .or_insert_with(|| Demand::Fields(BTreeSet::new()))
-                    {
-                        paths.insert(path);
-                    }
-                } else {
-                    live.insert(slot, Demand::Whole);
+            Self::Access { access, .. } => return access.add_demand(live),
+            Self::AccessSet { accesses, .. } => {
+                for access in accesses {
+                    access.add_demand(live);
                 }
                 return;
             }
-            Self::AccessSet { accesses, .. } => vec![Slot::Local(accesses[0].place.root)],
             Self::Assign {
                 place,
                 value,
@@ -3127,6 +3115,32 @@ fn normalize_selector(path: &[Part]) -> Path {
         .collect()
 }
 
+impl Access {
+    fn add_demand<'a>(&'a self, live: &mut Live<'a>) {
+        let slot = Slot::Local(self.place.root);
+        let path = self.place.path.as_slice();
+        // Calls and captures use the same checked footprint. Any whole,
+        // indirect or writable access dominates the other reads in the set.
+        let fields = match path.split_last() {
+            Some((Part::Region(_), base)) => base,
+            _ => path,
+        };
+        if matches!(self.acquisition, Acquisition::Read | Acquisition::Copy)
+            && !path.is_empty()
+            && fields.iter().all(|p| matches!(p, Part::Field(_)))
+        {
+            if let Demand::Fields(paths) = live
+                .entry(slot)
+                .or_insert_with(|| Demand::Fields(BTreeSet::new()))
+            {
+                paths.insert(path);
+            }
+        } else {
+            live.insert(slot, Demand::Whole);
+        }
+    }
+}
+
 // Absent slots are dead. A whole use dominates field reads on any successor.
 // Borrow paths from the checked graph; loops only union existing projections.
 pub(super) type Live<'a> = BTreeMap<Slot, Demand<'a>>;
@@ -3146,15 +3160,17 @@ impl Demand<'_> {
         }
     }
 
-    fn includes(&self, dep: &Dependency) -> bool {
+    fn includes(&self, program: &CheckedProgram, dep: &Dependency) -> bool {
         let Self::Fields(paths) = self else {
             return true;
         };
-        // Narrow only stored value dependencies, not access authority or tokens.
+        // Narrow stored fields, not authority or tokens. An indirect store
+        // can name a referent outside the descriptor's own region footprint.
         dep.role != DependencyRole::Provenance
+            || dep.component.contains(&Part::Referent)
             || paths
                 .iter()
-                .any(|path| loans::project_match(&dep.component, path).is_some())
+                .any(|path| paths_overlap(program, path, &dep.component))
     }
 }
 

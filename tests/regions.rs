@@ -512,6 +512,64 @@ fn main() {
 }
 
 #[test]
+fn getter_liveness_follows_the_receiver_grant_not_the_result_selector() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'regional'\nentry = 'src'\n",
+    );
+    let library = r#"pub view struct Row {
+    pub key: Str,
+    pub tag: Str,
+    pub value: Str,
+    region header { key, tag }
+    region body { value }
+}
+impl Row {
+    pub fn name(read(header) self) -> Str from value self.key { self.key }
+}
+"#;
+    let main = r#"import .rows.Row
+fn main() {
+    var tag = Text.from("tag")
+    var body = Text.from("body")
+    let row = Row { key: "key", tag: tag.str(), value: body.str() }
+    body = Text.from("reuse")
+    for _ in [1, 2] { assert(row.name() == "key") }
+}
+"#;
+    write(root, "src/rows/lib.vro", library);
+    write(root, "src/main.vro", main);
+    success(vero(root, &["run"]));
+
+    // Keep the getter body and result source identical. A second region or
+    // whole receiver can read body. Even the original grant can read tag.
+    for (receiver, owner) in [
+        ("read(header, body) self", "body"),
+        ("self", "body"),
+        ("read(header) self", "tag"),
+    ] {
+        let caller = main.replace(
+            "body = Text.from(\"reuse\")",
+            &format!("{owner} = Text.from(\"reuse\")"),
+        );
+        write(
+            root,
+            "src/rows/lib.vro",
+            &library.replace("read(header) self", receiver),
+        );
+        write(root, "src/main.vro", &caller);
+        let out = vero(root, &["check", "--message-format", "json"]);
+        assert!(!out.status.success(), "{receiver}: {owner}");
+        let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diag["code"], "V1004", "{diag}");
+        assert_eq!(diag["primary"]["line"], line_of(&caller, "reuse"));
+    }
+}
+
+#[test]
 fn regional_result_selectors_retain_the_stored_view_after_last_receiver_use() {
     let record = r#"
 view struct Record {

@@ -52,12 +52,12 @@ accepted programs. Rebuild native artifacts after a compiler update.
 - **Keep view checks precise across modules.** Extract a helper, call it
   through a trait or return a view through a wrapper. The caller must keep
   every possible backing alive, including a view written before a later
-  failure. [Direct field reads](../tests/checker.rs) no longer keep an
-  unrelated field’s backing live. Passing the whole record or reaching it
-  indirectly through a view can still keep all its dependencies live. One
-  hard case is a cursor that can copy a view from exclusive scratch into a
-  result field. The [regional tests](../tests/regions.rs) distinguish that
-  case from a cursor whose writeback contract keeps scratch independent.
+  failure. [Direct field reads](../tests/checker.rs) and [read-only
+  regional getters](../tests/regions.rs) can leave unrelated backing free
+  for reuse. Whole-record calls and indirect access can still keep every
+  dependency live. A harder case is a cursor that can copy a view from
+  exclusive scratch into a result field. Its writeback contract must
+  distinguish that case from one where scratch stays independent.
 - **Preserve early exits through traversal helpers.** After `.Stop`, cleanup
   must not resume the producer. The [traversal tests](../tests/each.rs)
   cover forwarded callbacks, nested loops and deferred calls. The checker

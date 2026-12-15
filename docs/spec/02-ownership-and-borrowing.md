@@ -160,7 +160,12 @@ A direct read of `row.key` need not keep the backing of `row.value`
 live. The fields must have independent backing, and no remaining path
 may use `row.value`, including a loop backedge, a deferred read, or a
 read through another view. Passing `row` to a function uses the whole
-record even if the current implementation reads only `key`.
+record even if the current implementation reads only `key`. A method
+can instead declare a [regional read](#named-disjoint-regions-partial-self-borrowing).
+For example, `fn name(read(header) self) -> Str from value self.key`
+can read every field in `header` during the call. Only `key` supplies
+the result’s backing. Changing the result source alone does not narrow
+what the method can read.
 
 Literal-backed views such as `"hello"` of type `Str` and `b"..."` of type
 `Span[u8]` have program-long validity. Copies and subviews of that
