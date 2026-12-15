@@ -562,6 +562,24 @@ C with insufficient capacity.
 [Container contracts](spec/03-data-and-containers.md) ·
 [Request arena](specimens/request-arena/README.md)
 
+## Nested allocation refusal
+
+- **Accept** passing a populated list to `Map.try_insert`. Force map
+  growth to fail, then retry with the returned key and list. Through
+  `entry`, pass the resident list to a helper that calls `try_push`.
+  Refuse list growth. The resident list keeps its contents and the
+  helper returns the actual pending owner. Retry with that owner and
+  verify [each allocation is released once](../src/backend/map_tests.rs).
+- **Reject** clearing the map while the helper still needs the projected
+  list, or reusing the original moved argument instead of the returned
+  owner.
+
+A separate design question is whether two workers can grow independent
+maps against one caller-supplied byte budget. The budget must cover the
+map, lists and text buffers that opt into it, including owners returned
+on refusal and results retained after join. A per-map entry limit cannot
+enforce that bound. Hosted collections do not provide this facility.
+
 ## Column layout and check-once specialization
 
 - **Accept** `rows.x[i] += rows.vx[i] * dt` through a

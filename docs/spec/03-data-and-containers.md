@@ -253,14 +253,20 @@ loop's accesses and the target.
 
 ## Allocation policy: hosted convenience over recoverable primitives
 
-Hosted interfaces offer convenient operations that abort on allocation
-refusal and paired primitives for recovery. Allocation policy belongs
-to the owner, selected when it obtains storage. An existing collection
-can use that policy across calls without passing an allocator each time.
-Freestanding code supplies the storage and allocation policy it uses.
-The caller-selected allocator and freestanding storage constructors are
-design targets, not current APIs; current hosted collections use the
-default process allocator.
+Hosted collections use the process allocator. Moving a collection,
+passing it to a helper or sending it to another worker does not rebind
+its storage. A container owns its own buffer; moving an existing owner
+into it does not move that owner's allocations into the buffer.
+For example, reserving space in a `List[Text]` reserves slots for text
+values, not the bytes those values own.
+
+Use caller-provided arrays and spans for fixed storage. A scoped
+[`Arena`](#scoped-arena) owns its chunks; it does not redirect allocations
+made by its payloads. Caller-selected allocators and freestanding
+constructors remain design targets.
+
+Hosted convenience operations trap on refusal. Use the corresponding
+recoverable operation to handle it:
 
 | Hosted convenience | Recoverable operation |
 | --- | --- |
@@ -283,6 +289,12 @@ collection on refusal. Borrowing operations such as
 its caller. A fallible builder leaves its existing owner ready and
 returns any owner it refused to take. Completed work outside the
 operation's guarantee remains completed.
+
+For example, if a map refuses a populated list, the error owns the key
+and the entire list. If a later push into a resident list refuses an
+item, the list stays in the map and only the item comes back with the
+error. Neither guarantee covers allocation in argument expressions,
+callbacks or a retry.
 
 ## Single-threaded shared ownership and interior mutability
 

@@ -753,11 +753,11 @@ nonallocating error. Each operation checks required size before
 publishing changes. Completed user effects from preparing arguments
 still stand.
 
-**Design target, not a current API.** Caller-selected allocator policy
-would remain associated with its allocation until release, and
-freestanding APIs would take an allocator or caller-provided storage.
-Current hosted collections use the process allocator; no public
-allocator capability is provided yet.
+[Hosted collections](spec/03-data-and-containers.md#allocation-policy-hosted-convenience-over-recoverable-primitives)
+use the process allocator. A collection's capacity describes its own
+storage, not allocations by elements or callbacks. For example,
+`rows.try_push(Text.from(s))` can trap while constructing the argument.
+Use `Text.try_from(s)` first to handle that refusal too.
 
 ### Concurrency markers
 

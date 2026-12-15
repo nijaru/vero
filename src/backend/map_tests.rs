@@ -73,6 +73,37 @@ fn native_refusal_preserves_owners_and_drops_entries_once() {
 }
 
 #[test]
+fn nested_refusal_returns_the_batch_then_the_row() {
+    let source = r#"
+import std.mem.AllocationError
+
+fn add(mut rows: List[List[int]], take row: List[int]) -> ! (AllocationError, List[int]) {
+    rows.try_push(take row)?
+}
+
+fn main() {
+    var groups = Map[Text, List[List[int]]].new()
+    var rows = List[List[int]].with_capacity(1)  # 1
+    rows.push(List.of(10))  # 2
+    let Err((.Refused, key, pending)) = groups.try_insert(Text.from("north"), take rows) else { assert(false); return }  # 3
+    assert(groups.is_empty() and key.str() == "north" and pending[0][0] == 10)
+    groups.insert(take key, take pending)  # 4
+
+    if let mut batch = groups.entry("north") {
+        let Err((.Refused, row)) = add(mut batch, List.of(20)) else { assert(false); return }  # 5, 6
+        assert(batch.len() == 1 and batch[0][0] == 10 and row[0] == 20)
+        add(mut batch, take row) catch _ => { assert(false) }  # 7
+    } else { assert(false) }
+    let Some(done) = groups.remove("north") else { assert(false); return }
+    assert(done.len() == 2 and done[0][0] == 10 and done[1][0] == 20)
+}
+"#;
+    let mut frees = allocation_ledger(source, &[3, 6]);
+    frees.sort_unstable();
+    assert_eq!(frees, [1, 2, 4, 5, 7]);
+}
+
+#[test]
 fn failed_compaction_and_reservation_preserve_live_storage() {
     let source = r#"
 import std.collections.Deque
