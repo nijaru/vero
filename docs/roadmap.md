@@ -52,10 +52,12 @@ accepted programs. Rebuild native artifacts after a compiler update.
 - **Keep view checks precise across modules.** Extract a helper, call it
   through a trait or return a view through a wrapper. The caller must keep
   every possible backing alive, including a view written before a later
-  failure. [Direct field reads](../tests/checker.rs) and [read-only
-  regional getters](../tests/regions.rs) can leave unrelated backing free
-  for reuse. Whole-record calls and indirect access can still keep every
-  dependency live. A harder case is a cursor that can copy a view from
+  failure. [Direct field reads](../tests/checker.rs), [read-only
+  regional getters](../tests/regions.rs), and declared [view-struct field
+  sources](spec/02-ownership-and-borrowing.md#component-result-sources) can
+  leave unrelated backing free for reuse. Fields without declared sources,
+  whole-record calls and indirect access can still keep every dependency
+  live. A harder case is a cursor that can copy a view from
   exclusive scratch into a result field. Its writeback contract must
   distinguish that case from one where scratch stays independent.
 - **Preserve early exits through traversal helpers.** After `.Stop`, cleanup

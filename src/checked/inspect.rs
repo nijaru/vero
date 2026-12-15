@@ -394,6 +394,7 @@ impl Names<'_> {
         ty.display_with_generics(
             self.program,
             generics,
+            self.api.is_some(),
             &|ty| {
                 let module = self.api?;
                 let (name, public, span, args) = match ty {
@@ -438,14 +439,48 @@ fn result_signature(
     params: &[CheckedParam],
     sources: &[DependencySource],
 ) -> String {
-    types::display_result(
-        ret,
-        err,
+    types::ResultDisplay {
+        program: names.program,
+        generics: g,
+        public: names.api.is_some(),
         sources,
-        &|ty| !params.is_empty() && ty.may_carry_view(names.program, g),
-        &|ty| names.ty(g, ty),
-        &|s| s.display(params),
-    )
+        needs_bound: &|ty| !params.is_empty() && ty.may_carry_view(names.program, g),
+        name: &|ty| names.ty(g, ty),
+        label: &|s| s.display(params),
+    }
+    .display(ret, err)
+}
+
+fn result_sources_json(
+    names: &Names<'_>,
+    g: &GenericParams,
+    ret: &Type,
+    err: Option<&Type>,
+    params: &[CheckedParam],
+    sources: &[DependencySource],
+) -> Vec<Value> {
+    use LoanProjection::{Field, Variant};
+    let wrapped = err.map(|e| Type::result(ret.clone(), e.clone()));
+    let root = wrapped.as_ref().unwrap_or(ret);
+    sources.iter().map(|s| {
+        let mut component = s.component.clone();
+        if names.api.is_some() {
+            for (i, step) in s.component.iter().enumerate() {
+                let Field(index) = step else { continue };
+                if i > 0 && matches!(s.component[i - 1], Variant(_)) { continue; }
+                let parent = check::result_component(names.program, g, root, &s.component[..i]);
+                if let Type::Struct(id, _) = parent {
+                    let def = &names.program.structs[id.0];
+                    if !def.is_pub || !def.fields[*index].is_pub {
+                        component.truncate(i);
+                        break;
+                    }
+                    component[i] = Field(def.fields[..*index].iter().filter(|f| f.is_pub).count());
+                }
+            }
+        }
+        json!({"param": s.param, "inherited": s.inherited, "selector": s.selector, "component": component, "text": s.display(params)})
+    }).collect()
 }
 
 fn declaration(
@@ -706,7 +741,7 @@ fn declaration(
                 "receiver": receiver_json,
                 "return_type": display_with(g, &function.return_ty), "result_header_error": err,
                 "return_markers": {"storable": function.call_type().is_storable(program, g), "transfer": facts.transfer, "zeroable": facts.zeroable},
-                "from": from, "from_params": function.from_sources.iter().map(|s| s.param).collect::<Vec<_>>(), "from_sources": function.from_sources.iter().map(|s| json!({"param": s.param, "inherited": s.inherited, "selector": s.selector, "component": s.component, "text": s.display(&function.params)})).collect::<Vec<_>>(), "may_suspend": function.may_suspend,
+                "from": from, "from_params": function.from_sources.iter().map(|s| s.param).collect::<Vec<_>>(), "from_sources": result_sources_json(&names, g, &function.return_ty, function.result_header_err.as_ref(), &function.params, &function.from_sources), "may_suspend": function.may_suspend,
                 "inherent_on": function.inherent_on.as_ref().map(|ty| display_with(g, ty))
             });
             if let Some(k) = kernel {
@@ -870,7 +905,7 @@ fn declaration(
                         "params": m.params.iter().map(|p| json!({"name": p.name, "intent": p.intent, "type": display_with(&mscope, &p.ty)})).collect::<Vec<_>>(),
                         "from": m.from_sources.iter().map(|s| s.display(&m.params)).collect::<Vec<_>>(),
                         "from_params": m.from_sources.iter().map(|s| s.param).collect::<Vec<_>>(),
-                        "from_sources": m.from_sources.iter().map(|s| json!({"param": s.param, "inherited": s.inherited, "selector": s.selector, "component": s.component, "text": s.display(&m.params)})).collect::<Vec<_>>(),
+                        "from_sources": result_sources_json(&names, &mscope, &m.return_ty, m.result_header_err.as_ref(), &m.params, &m.from_sources),
                         "return_type": display_with(&mscope, &m.return_ty),
                         "result_header_error": m.result_header_err.as_ref().map(|e| display_with(&mscope, e)),
                     });

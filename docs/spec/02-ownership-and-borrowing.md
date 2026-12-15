@@ -304,9 +304,10 @@ it already owns.
 ### Component result sources
 
 A trailing `from` on an aggregate bounds every dependent component.
-For independent results, qualify tuple members or standard wrapper payloads
-separately. Parenthesize a qualified operand of `!`. These annotations
-belong to the function interface, not the identity of a stored type.
+For independent results, qualify tuple members, standard wrapper payloads,
+or view-struct fields separately. Parenthesize a qualified operand of `!`.
+These annotations belong to the function interface, not the identity of a
+stored type.
 
 ```vero
 fn pair(a: Str, b: Str) -> (Str from value a, Str from value b) {
@@ -316,6 +317,15 @@ fn pair(a: Str, b: Str) -> (Str from value a, Str from value b) {
 fn lookup(rows: Str, key: Str) -> (Str from value rows) ! (Str from value key) {
     if rows == key { return rows }
     fail key
+}
+
+view struct Row {
+    key: Str,
+    value: Str,
+}
+
+fn row(a: Str, b: Str) -> Row(key from value a, value from value b) {
+    Row { key: a, value: b }
 }
 ```
 
@@ -328,6 +338,20 @@ consuming input can forward inherited dependencies only. The equivalent
 explicit result type for `lookup` is
 `Result[Str from value rows, Str from value key]`, with explicit
 `Ok` and `Err` construction in the body.
+
+A view struct result writes a parenthesized field list after its type.
+Each entry names one field, or a dotted path through nested view-struct
+fields, and gives that component's source clause. A field entry may use
+`from ()`. Fields not named follow ordinary per-component elision. A
+view-bearing field participates in its field entry only: projecting one
+field keeps only its declared possible sources, so independent field
+backings can be released separately. Named fields must be view-bearing;
+a public contract may name only publicly visible fields. The checker
+verifies the body against each field's bound, so swapping independently
+sourced fields under the unchanged contract is rejected. Field bounds
+can also appear inside tuple and wrapper components, such as
+`Result[Row(key from value a, value from value b), Error]`. A view struct
+without field bounds, and a nominal view enum, keep a whole-result bound.
 
 A caller projects the selected component's possible sources, including
 any covering bound. A successful match can discard dependencies exclusive

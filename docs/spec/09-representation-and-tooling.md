@@ -333,7 +333,13 @@ text. `vero inspect --api` emits a versioned public interface artifact
 `declarations`, and optional `impls` and `module_exports`. It includes
 public resolved signatures and
 the dependencies, regions, markers, and ceilings that consumers can
-rely on, including the checked `may_suspend` fact for calls.
+rely on, including the checked `may_suspend` fact for calls. Each
+`from_sources` entry records its `param`, `inherited`, source `selector`,
+result `component`, and display `text`; view-struct field sources appear
+as field components and in the rendered signature. In public output,
+result field indices count only published fields. Dependencies behind
+a private field or opaque type are reported conservatively on the
+enclosing visible component, without exposing the hidden layout.
 For accessors, `yield` records the intent, type and `always` guarantee.
 Inferred capture and access details appear there only where they
 are part of the public contract. Private field layouts, bodies,

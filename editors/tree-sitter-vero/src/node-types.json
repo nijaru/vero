@@ -498,6 +498,10 @@
         "named": true
       },
       {
+        "type": "field_sourced_type",
+        "named": true
+      },
+      {
         "type": "named_type",
         "named": true
       },
@@ -945,6 +949,10 @@
         },
         {
           "type": "callable_type",
+          "named": true
+        },
+        {
+          "type": "field_sourced_type",
           "named": true
         },
         {
@@ -1879,6 +1887,36 @@
     }
   },
   {
+    "type": "field_sourced_type",
+    "named": true,
+    "fields": {
+      "base": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "Self",
+            "named": false
+          },
+          {
+            "type": "named_type",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "result_field_sources",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "fn_closure_parameters",
     "named": true,
     "fields": {},
@@ -2739,6 +2777,10 @@
             "named": true
           },
           {
+            "type": "field_sourced_type",
+            "named": true
+          },
+          {
             "type": "named_type",
             "named": true
           },
@@ -2896,6 +2938,10 @@
             "named": true
           },
           {
+            "type": "field_sourced_type",
+            "named": true
+          },
+          {
             "type": "named_type",
             "named": true
           },
@@ -2961,6 +3007,10 @@
         },
         {
           "type": "callable_type",
+          "named": true
+        },
+        {
+          "type": "field_sourced_type",
           "named": true
         },
         {
@@ -3646,6 +3696,62 @@
     "fields": {}
   },
   {
+    "type": "result_field",
+    "named": true,
+    "fields": {
+      "field": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "result_field_path",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": true,
+      "types": [
+        {
+          "type": "component_clause",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "result_field_path",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "identifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "result_field_sources",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "result_field",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "result_type",
     "named": true,
     "fields": {
@@ -3673,6 +3779,10 @@
           },
           {
             "type": "callable_type",
+            "named": true
+          },
+          {
+            "type": "field_sourced_type",
             "named": true
           },
           {

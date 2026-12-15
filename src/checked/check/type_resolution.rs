@@ -420,6 +420,12 @@ impl Checker<'_> {
                     "component dependencies belong on tuple or wrapper results",
                 ));
             }
+            TypeKind::FieldSourced(..) => {
+                return Err(invalid(
+                    span,
+                    "field result dependencies belong on a view struct result",
+                ));
+            }
             TypeKind::Void => Type::Void,
             TypeKind::Never => Type::Never,
             TypeKind::Callable {

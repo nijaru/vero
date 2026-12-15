@@ -1174,7 +1174,19 @@ impl<'a> Parser<'a> {
                         break;
                     }
                 }
-                TypeKind::Path(path)
+                let base = Type {
+                    span: self.span(start),
+                    kind: TypeKind::Path(path),
+                };
+                let open = self.token().span;
+                if self.eat("(") {
+                    let fields = self.field_sources(open)?;
+                    return Ok(Type {
+                        span: self.span(start),
+                        kind: TypeKind::FieldSourced(Box::new(base), fields),
+                    });
+                }
+                base.kind
             }
         };
         Ok(Type {
@@ -1220,6 +1232,38 @@ impl<'a> Parser<'a> {
         Ok(Type {
             span: self.span(ty.span),
             kind: TypeKind::Sourced(Box::new(ty), terms),
+        })
+    }
+
+    fn field_sources(&mut self, open: Span) -> Result<FieldSources> {
+        let fields = self.list(")", Self::result_field)?;
+        if fields.is_empty() {
+            return Err(self.error("field dependencies require at least one field"));
+        }
+        Ok(FieldSources {
+            span: self.span(open),
+            fields,
+        })
+    }
+
+    fn result_field(&mut self) -> Result<ResultField> {
+        let start = self.token().span;
+        let mut path = Vec::new();
+        loop {
+            let span = self.token().span;
+            let name = self.name()?;
+            path.push((name, span));
+            if !self.eat(".") {
+                break;
+            }
+        }
+        let sources = self
+            .dependencies(false)?
+            .ok_or_else(|| self.error("expected `from` after result field"))?;
+        Ok(ResultField {
+            span: self.span(start),
+            path,
+            sources,
         })
     }
 

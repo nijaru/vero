@@ -138,7 +138,10 @@ These are required outcomes, not claims of compiler support.
   descriptor: the children remain disjoint despite the unknown offset.
 - Put a borrowed span into a nominal view through a constructor. Return
   it through a separate `from value p.bytes` getter. **Accept** destruction
-  of the packet, **reject** destruction of the bytes before last use.
+  of the packet, **reject** destruction of the bytes before last use. When
+  two view fields have independent owners, declare their field sources and
+  **accept** releasing the unselected owner after projecting one field;
+  **reject** swapping the implementations under the unchanged contract.
 - With [component sources](spec/02-ownership-and-borrowing.md#component-result-sources),
   keep only `pair(long, short).0` beyond the shorter backing. **Reject**
   swapping the implementation's outputs under the unchanged contract.

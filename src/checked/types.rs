@@ -221,42 +221,94 @@ impl CallableEffects {
     }
 }
 
-pub(super) fn display_result(
-    ret: &Type,
-    err: Option<&Type>,
-    sources: &[DependencySource],
-    needs_bound: &impl Fn(&Type) -> bool,
-    name: &impl Fn(&Type) -> String,
-    label: &impl Fn(&DependencySource) -> String,
-) -> String {
-    use super::LoanProjection::{Field, Variant};
-    use super::VariantId;
-    fn render(
-        needs_bound: &impl Fn(&Type) -> bool,
-        name: &impl Fn(&Type) -> String,
-        label: &impl Fn(&DependencySource) -> String,
+fn result_clause(terms: Vec<String>) -> String {
+    match terms.as_slice() {
+        [term] => format!("from {term}"),
+        _ => format!("from ({})", terms.join(", ")),
+    }
+}
+
+pub(super) struct ResultDisplay<'a> {
+    pub program: &'a CheckedProgram,
+    pub generics: &'a GenericParams,
+    pub public: bool,
+    pub sources: &'a [DependencySource],
+    pub needs_bound: &'a dyn Fn(&Type) -> bool,
+    pub name: &'a dyn Fn(&Type) -> String,
+    pub label: &'a dyn Fn(&DependencySource) -> String,
+}
+
+impl ResultDisplay<'_> {
+    pub fn display(&self, ret: &Type, err: Option<&Type>) -> String {
+        match err {
+            None => self.render(ret, &[], false),
+            Some(err) => self.render(&Type::result(ret.clone(), err.clone()), &[], true),
+        }
+        .0
+    }
+
+    fn terms(&self, path: &[super::LoanProjection]) -> Vec<String> {
+        self.sources
+            .iter()
+            .filter(|s| s.component == path)
+            .map(self.label)
+            .collect()
+    }
+
+    fn below(&self, path: &[super::LoanProjection]) -> bool {
+        self.sources
+            .iter()
+            .any(|s| s.component.len() > path.len() && s.component.starts_with(path))
+    }
+
+    fn field_entries(
+        &self,
         ty: &Type,
-        sources: &[DependencySource],
         path: &[super::LoanProjection],
-        implicit: bool,
-    ) -> (String, bool) {
-        let mut below = false;
-        let mut terms = Vec::new();
-        for source in sources {
-            if source.component == path {
-                terms.push(label(source));
-            } else if source.component.starts_with(path) {
-                below = true;
+        prefix: &str,
+        out: &mut Vec<String>,
+    ) {
+        let Type::Struct(id, args) = ty.normalize(self.program, self.generics) else {
+            return;
+        };
+        let def = &self.program.structs[id.0];
+        for (index, field) in def.fields.iter().enumerate() {
+            // Private siblings follow elision, never spell them in a public contract.
+            if self.public && !field.is_pub {
+                continue;
+            }
+            let mut next = path.to_vec();
+            next.push(super::LoanProjection::Field(index));
+            let name = format!("{prefix}{}", field.name);
+            let terms = self.terms(&next);
+            if !terms.is_empty() {
+                out.push(format!("{name} {}", result_clause(terms)));
+                continue;
+            }
+            let field_ty = field
+                .ty
+                .substitute_and_normalize(self.program, self.generics, &args);
+            if self.below(&next) {
+                self.field_entries(&field_ty, &next, &format!("{name}."), out);
+            } else if (self.needs_bound)(&field_ty) {
+                out.push(format!("{name} from ()"));
             }
         }
+    }
+
+    fn render(&self, ty: &Type, path: &[super::LoanProjection], implicit: bool) -> (String, bool) {
+        use super::LoanProjection::{Field, Variant};
+        use super::VariantId;
+        let below = self.below(path);
+        let mut terms = self.terms(path);
         let child = |ty: &Type, suffix: &[super::LoanProjection]| {
             // A whole-result clause already covers both operands of `!`.
             if !below {
-                return name(ty);
+                return (self.name)(ty);
             }
             let mut next = path.to_vec();
             next.extend_from_slice(suffix);
-            let (text, qualified) = render(needs_bound, name, label, ty, sources, &next, false);
+            let (text, qualified) = self.render(ty, &next, false);
             if implicit && qualified {
                 format!("({text})")
             } else {
@@ -290,30 +342,35 @@ pub(super) fn display_result(
                     format!("({fields})")
                 }
             }
-            _ => name(ty),
+            Type::Struct(id, _) if below => {
+                if self.public && !self.program.structs[id.0].is_pub {
+                    // An opaque result can only advertise a whole-value bound.
+                    for source in self
+                        .sources
+                        .iter()
+                        .filter(|s| s.component.starts_with(path))
+                    {
+                        let text = (self.label)(source);
+                        if !terms.contains(&text) {
+                            terms.push(text);
+                        }
+                    }
+                    (self.name)(ty)
+                } else {
+                    let mut entries = Vec::new();
+                    self.field_entries(ty, path, "", &mut entries);
+                    format!("{}({})", (self.name)(ty), entries.join(", "))
+                }
+            }
+            _ => (self.name)(ty),
         };
         match terms.as_slice() {
-            [] if !below && needs_bound(ty) => result.push_str(" from ()"),
+            [] if !below && (self.needs_bound)(ty) => result.push_str(" from ()"),
             [] => return (result, false),
-            [name] => result.push_str(&format!(" from {name}")),
-            _ => result.push_str(&format!(" from ({})", terms.join(", "))),
+            _ => result.push_str(&format!(" {}", result_clause(terms))),
         }
         (result, true)
     }
-
-    match err {
-        None => render(needs_bound, name, label, ret, sources, &[], false),
-        Some(err) => render(
-            needs_bound,
-            name,
-            label,
-            &Type::result(ret.clone(), err.clone()),
-            sources,
-            &[],
-            true,
-        ),
-    }
-    .0
 }
 
 impl CallableSignature {
@@ -1078,7 +1135,7 @@ impl Type {
     }
 
     pub fn display_in(&self, program: &CheckedProgram, generics: &GenericParams) -> String {
-        self.display_with_generics(program, generics, &|_| None, &|id| {
+        self.display_with_generics(program, generics, false, &|_| None, &|id| {
             program.traits[id.0].name.clone()
         })
     }
@@ -1087,14 +1144,16 @@ impl Type {
         &self,
         program: &CheckedProgram,
         generics: &GenericParams,
+        public: bool,
         nominal_name: &impl Fn(&Self) -> Option<String>,
         trait_name: &impl Fn(TraitId) -> String,
     ) -> String {
         if let Some(name) = nominal_name(self) {
             return name;
         }
-        let name =
-            |ty: &Self| ty.display_with_generics(program, generics, nominal_name, trait_name);
+        let name = |ty: &Self| {
+            ty.display_with_generics(program, generics, public, nominal_name, trait_name)
+        };
         match self {
             Self::Opaque(id, args) => {
                 let opaque = &program.opaques[id.0];
@@ -1169,14 +1228,16 @@ impl Type {
                 format!(
                     "{}{mode}({params}) -> {}",
                     if sig.owned { "own " } else { "" },
-                    display_result(
-                        &sig.result,
-                        None,
-                        &effects.from,
-                        &needs_bound,
-                        &name,
-                        &label
-                    )
+                    ResultDisplay {
+                        program,
+                        generics,
+                        public,
+                        sources: &effects.from,
+                        needs_bound: &needs_bound,
+                        name: &name,
+                        label: &label,
+                    }
+                    .display(&sig.result, None)
                 )
             }
             Self::Closure(shape) => format!(

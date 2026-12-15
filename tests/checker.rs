@@ -2209,6 +2209,275 @@ fn main() {
 }
 
 #[test]
+fn callable_field_bounds_resolve_before_layout_and_hide_private_fields() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    put(
+        root,
+        "main.vro",
+        r#"pub type CB = fn(x: Str) -> Row(key from value x)
+pub view struct Reader { pub read_key: fn(r: Reader) -> Str from value r.key, pub key: Str }
+pub struct Holder { pub cb: fn(x: Str) -> Row(key from value x) }
+pub enum E { Cb(fn(x: Str) -> Row(key from value x)) }
+pub view struct Row { hidden: Str, pub key: Str }
+pub fn row(a: Str) -> Row(key from value a) { Row { key: a, hidden: "" } }
+impl Row {
+    pub fn copy(self, a: Str) -> Self(key from value a) { Row { key: a, hidden: "" } }
+}
+pub view struct Boxed[T] { pub item: T }
+pub fn wrap[T](take x: T) -> Boxed[T](item from value x) { Boxed { item: take x } }
+view struct Secret { pub first: Str, pub second: Str }
+pub fn secret(a: Str, b: Str) -> Secret(first from value a, second from value b) {
+    Secret { first: a, second: b }
+}
+fn main() {
+    let h = Holder { cb: row }
+    let cb: CB = row
+    let e = E.Cb(row)
+}
+"#,
+    );
+    success(vero(root, "fmt", &["main.vro"]));
+    let formatted = std::fs::read_to_string(root.join("main.vro")).unwrap();
+    assert!(formatted.contains("Self(key from value a)"), "{formatted}");
+    assert!(
+        formatted.contains("Boxed[T](item from value x)"),
+        "{formatted}"
+    );
+    let public = success(vero(root, "inspect", &["main.vro", "--public"]));
+    assert!(
+        public.contains("fn(arg0: Str) -> Row(key from value arg0)"),
+        "{public}"
+    );
+    assert!(
+        public.contains("opaque from (value a, value b)"),
+        "{public}"
+    );
+    assert!(!public.contains("hidden"), "{public}");
+    let api = success(vero(root, "inspect", &["main.vro", "--api"]));
+    assert!(!api.contains("hidden"), "{api}");
+    let api: Value = serde_json::from_str(&api).unwrap();
+    let decl = |name: &str| {
+        api["declarations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["name"] == name)
+            .unwrap()
+    };
+    assert_eq!(
+        decl("row")["from_sources"][1]["component"],
+        json!([{"field": 0}])
+    );
+    for source in decl("secret")["from_sources"].as_array().unwrap() {
+        assert_eq!(source["component"], json!([]));
+    }
+}
+
+#[test]
+fn view_struct_result_fields_keep_independent_backings() {
+    let helper = r#"pub view struct Row { pub key: Str, pub value: Str }
+pub fn row(a: Str, b: Str) -> Row(key from value a, value from value b) {
+    Row { key: a, value: b }
+}
+pub fn key_of(row: Row) -> Str from value row.key { row.key }
+pub fn value_of(row: Row) -> Str from value row.value { row.value }
+pub trait RowMaker {
+    fn make(self, a: Str, b: Str) -> Row(key from value a, value from value b)
+}
+pub struct Maker {}
+impl RowMaker for Maker {
+    fn make(self, a: Str, b: Str) -> Row(key from value a, value from value b) {
+        Row { key: a, value: b }
+    }
+}
+pub fn through[T: RowMaker](maker: T, a: Str, b: Str) -> Row(key from value a, value from value b) {
+    maker.make(a, b)
+}
+pub fn maybe_row(a: Str, b: Str) -> Row(key from value a, value from value b) ! int {
+    if a.is_empty() { fail 1 }
+    Row { key: a, value: b }
+}
+"#;
+    let main = r#"import .helper.{row, key_of, value_of, through, Maker, maybe_row}
+fn main() {
+    var key_owner = Text.from("key")
+    var value_owner = Text.from("value")
+    let first = row(key_owner.str(), value_owner.str())
+    let key = key_of(first)
+    value_owner = Text.from("released value")
+    assert(key == "key")
+
+    let value = value_of(row(key_owner.str(), value_owner.str()))
+    key_owner = Text.from("released key")
+    assert(value == "released value")
+
+    var c = Text.from("key3")
+    var d = Text.from("value3")
+    let generic = through(Maker {}, c.str(), d.str())
+    let key3 = key_of(generic)
+    d = Text.from("released value3")
+    assert(key3 == "key3")
+
+    var e = Text.from("key4")
+    var f = Text.from("value4")
+    let fallible = maybe_row(e.str(), f.str()) catch _ => { assert(false); return }
+    let key4 = key_of(fallible)
+    f = Text.from("released value4")
+    assert(key4 == "key4")
+}
+"#;
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    put(
+        root,
+        "vero.toml",
+        "[package]\nname = 'fields'\nentry = 'src'\n",
+    );
+    put(root, "src/helper/lib.vro", helper);
+    put(root, "src/main.vro", main);
+    success(vero(root, "fmt", &[]));
+    success(vero(root, "fmt", &["--check"]));
+    success(vero(root, "check", &[]));
+    let api: Value =
+        serde_json::from_str(&success(vero(root, "inspect", &["src/helper", "--api"]))).unwrap();
+    let row = api["declarations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["name"] == "row")
+        .unwrap();
+    assert_eq!(
+        row["signature"],
+        "pub fn row(a: Str, b: Str) -> Row(key from value a, value from value b)"
+    );
+    let sources = row["from_sources"].as_array().unwrap();
+    assert_eq!(sources.len(), 2, "{row}");
+    assert_eq!(sources[0]["component"], json!([{"field": 0}]));
+    assert_eq!(sources[1]["component"], json!([{"field": 1}]));
+    let public = success(vero(
+        root,
+        "inspect",
+        &["src/helper", "--public", "--decl", "row"],
+    ));
+    assert!(
+        public.contains("Row(key from value a, value from value b)"),
+        "{public}"
+    );
+    success(vero(root, "run", &[]));
+
+    let main = r#"import .helper.{row, key_of, value_of}
+fn main() {
+    var key_owner = Text.from("key")
+    var value_owner = Text.from("value")
+    let held = row(key_owner.str(), value_owner.str())
+    let key = key_of(held)
+    let value = value_of(held)
+    value_owner = Text.from("changed value")
+    assert(key == "key" and value == "value")
+}
+"#;
+    let (ok, diag) = probe_pkg(helper, main);
+    assert!(!ok, "value owner was released while its view was live");
+    let diag: Value = serde_json::from_str(&diag).unwrap();
+    assert_eq!(diag["code"], "V1004", "{diag}");
+    assert_eq!(diag["primary"]["line"], 8, "{diag}");
+
+    let broad = helper.replace(
+        "pub fn row(a: Str, b: Str) -> Row(key from value a, value from value b)",
+        "pub fn row(a: Str, b: Str) -> Row from (value a, value b)",
+    );
+    let broad_main = main.replace(
+        "value_owner = Text.from(\"changed value\")",
+        "key_owner = Text.from(\"changed key\")",
+    );
+    let (ok, diag) = probe_pkg(&broad, &broad_main);
+    assert!(
+        !ok,
+        "a broad constructor contract must keep both owners live"
+    );
+    assert!(diag.contains("V1004"), "{diag}");
+
+    let swapped = helper.replace(
+        "pub fn row(a: Str, b: Str) -> Row(key from value a, value from value b) {\n    Row { key: a, value: b }",
+        "pub fn row(a: Str, b: Str) -> Row(key from value a, value from value b) {\n    Row { key: b, value: a }",
+    );
+    let (ok, diag) = probe_pkg(
+        &swapped,
+        "import .helper.{row, Maker}\nfn main() { assert(true) }",
+    );
+    assert!(
+        !ok,
+        "swapped fields must violate the published field sources"
+    );
+    assert!(
+        diag.contains("V1005") && diag.contains("returned view would escape"),
+        "{diag}"
+    );
+
+    let mismatch = helper.replace(
+        "    fn make(self, a: Str, b: Str) -> Row(key from value a, value from value b) {\n        Row { key: a, value: b }",
+        "    fn make(self, a: Str, b: Str) -> Row(key from value b, value from value a) {\n        Row { key: b, value: a }",
+    );
+    let (ok, diag) = probe_pkg(
+        &mismatch,
+        "import .helper.{row, Maker}\nfn main() { assert(true) }",
+    );
+    assert!(!ok, "impl field sources must match the trait requirement");
+    assert!(
+        diag.contains("V1010") && diag.contains("do not match trait requirement"),
+        "{diag}"
+    );
+
+    let partial = "pub view struct Pair { pub a: Str, pub b: Str }\nfn partial(a: Str, b: Str) -> Pair(a from value a) { Pair { a, b } }\nfn main() {}\n";
+    let (ok, diag) = probe_single(partial);
+    assert!(
+        !ok && diag.contains("V1005"),
+        "unqualified sibling should use elision: {diag}"
+    );
+
+    let nested_ok = "view struct Inner { pub x: Str, pub y: Str }\nview struct Outer { pub inner: Inner, pub z: Str }\nfn make(a: Str, b: Str, c: Str) -> Outer(inner.x from value a, inner.y from value b, z from value c) { Outer { inner: Inner { x: a, y: b }, z: c } }\nfn main() {}\n";
+    let (ok, diag) = probe_single(nested_ok);
+    assert!(ok, "nested field sources: {diag}");
+    let nested_bad = nested_ok.replace("inner: Inner { x: a", "inner: Inner { x: b");
+    let (ok, diag) = probe_single(&nested_bad);
+    assert!(!ok && diag.contains("V1005"), "nested field swap: {diag}");
+
+    let private_same_module = "view struct Pair { a: Str, b: Str }\nfn make(a: Str, b: Str) -> Pair(a from value a, b from value b) { Pair { a, b } }\nfn main() {}\n";
+    let (ok, diag) = probe_single(private_same_module);
+    assert!(ok, "private function may name private fields: {diag}");
+
+    for (label, source, message) in [
+        (
+            "unknown field",
+            "view struct Pair { pub a: Str, pub b: Str }\nfn make(a: Str) -> Pair(nope from value a) { Pair { a, b: a } }\nfn main() {}\n",
+            "unknown field nope in result field dependency",
+        ),
+        (
+            "duplicate field",
+            "view struct Pair { pub a: Str, pub b: Str }\nfn make(a: Str) -> Pair(a from value a, a from ()) { Pair { a, b: a } }\nfn main() {}\n",
+            "duplicate result field dependency",
+        ),
+        (
+            "private public field",
+            "view struct Pair { a: Str, pub b: Str }\npub fn make(a: Str) -> Pair(a from value a) { Pair { a, b: a } }\nfn main() {}\n",
+            "field a is private",
+        ),
+        (
+            "non-view struct",
+            "struct Plain { pub n: int }\nfn make(a: Str) -> Plain(n from value a) { Plain { n: 1 } }\nfn main() {}\n",
+            "field result dependencies require a view struct result",
+        ),
+    ] {
+        let (ok, diag) = probe_single(source);
+        assert!(
+            !ok && diag.contains("V1010") && diag.contains(message),
+            "{label}: {diag}"
+        );
+    }
+}
+
+#[test]
 fn view_enum_cases_preserve_only_live_payloads_across_modules() {
     let helper = r#"pub view enum Token {
     Word(int, Str),

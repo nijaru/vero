@@ -33,6 +33,7 @@ mod net;
 mod pool;
 mod portable;
 mod result_sources;
+pub(super) use result_sources::component as result_component;
 #[path = "search.rs"]
 mod search;
 mod set;
@@ -100,6 +101,41 @@ pub fn standard_library() -> &'static StandardLibrary {
     &LIBRARY
 }
 
+impl Checker<'_> {
+    // Callable contracts can select fields while resolving aliases or earlier
+    // declarations. Resolve the same layout once, regardless of declaration order.
+    fn resolve_struct_fields(&mut self, index: StructId, span: Span) -> Result<()> {
+        let Some(&id) = self.pending_structs.get(&index) else {
+            return Ok(());
+        };
+        if !self.active_fields.insert((index, None)) {
+            return Err(invalid(span, "cyclic field dependency in type signature"));
+        }
+        let DeclKind::Struct {
+            fields, regions, ..
+        } = &self.hir.declaration(id).kind
+        else {
+            unreachable!()
+        };
+        let mut env = TypeEnv::from_generics(self.checked.structs[index.0].generics.clone(), None);
+        env.infer_signature_constraints = true;
+        let fields = self.fields_in(fields, &mut env)?;
+        let region_decls = regions::declarations(regions, &fields)?;
+        for region in &region_decls {
+            for &field_index in &region.fields {
+                self.note_field(region.span, &fields[field_index].name, index, field_index);
+            }
+        }
+        let item = &mut self.checked.structs[index.0];
+        item.generics = env.generics;
+        item.regions = region_decls;
+        item.fields = fields;
+        self.active_fields.remove(&(index, None));
+        self.pending_structs.remove(&index);
+        Ok(())
+    }
+}
+
 fn standard_checker<'a>(
     hir: &'a Program,
     import_site: &'a std::cell::Cell<Option<Span>>,
@@ -111,6 +147,8 @@ fn standard_checker<'a>(
         resume_sites: BTreeSet::new(),
         declarations: BTreeMap::new(),
         active_aliases: BTreeSet::new(),
+        pending_structs: BTreeMap::new(),
+        active_fields: BTreeSet::new(),
         pending_consts: BTreeMap::new(),
         active_consts: BTreeSet::new(),
         constants: BTreeMap::new(),
@@ -178,6 +216,7 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
                     let generic_params = reserve_generic_names(generics, span)?;
                     validate_derive_names(decl)?;
                     let index = StructId(checker.checked.structs.len());
+                    checker.pending_structs.insert(index, id);
                     if derives(decl, "Zeroable") {
                         checker.checked.zeroable_structs.insert(index);
                     }
@@ -386,31 +425,8 @@ pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgr
     // Resolve struct fields and enum variants (within their own generic scopes).
     for (&id, &entry) in &declarations {
         match (&hir.declaration(id).kind, entry) {
-            (
-                DeclKind::Struct {
-                    fields, regions, ..
-                },
-                Declaration::Struct(index),
-            ) => {
-                let mut env =
-                    TypeEnv::from_generics(checker.checked.structs[index.0].generics.clone(), None);
-                env.infer_signature_constraints = true;
-                let fields = checker.fields_in(fields, &mut env)?;
-                let region_decls = regions::declarations(regions, &fields)?;
-                for region in &region_decls {
-                    for &field_index in &region.fields {
-                        checker.note_field(
-                            region.span,
-                            &fields[field_index].name,
-                            index,
-                            field_index,
-                        );
-                    }
-                }
-                let item = &mut checker.checked.structs[index.0];
-                item.generics = env.generics;
-                item.regions = region_decls;
-                item.fields = fields;
+            (DeclKind::Struct { .. }, Declaration::Struct(index)) => {
+                checker.resolve_struct_fields(index, hir.declaration(id).span)?;
             }
             (DeclKind::Enum { variants, .. }, Declaration::Enum(index)) => {
                 let mut env =
@@ -1452,6 +1468,8 @@ pub(super) struct Checker<'a> {
     pub(super) resume_sites: BTreeSet<ExprId>,
     pub(super) declarations: BTreeMap<DeclId, Declaration>,
     active_aliases: BTreeSet<DeclId>,
+    pending_structs: BTreeMap<StructId, DeclId>,
+    active_fields: BTreeSet<(StructId, Option<usize>)>,
     pending_consts: BTreeMap<DeclId, ConstId>,
     active_consts: BTreeSet<DeclId>,
     constants: BTreeMap<DeclId, (Type, Constant)>,

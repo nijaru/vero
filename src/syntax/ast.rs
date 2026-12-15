@@ -186,6 +186,21 @@ pub struct ResultSources {
     pub terms: Vec<DependencyTerm>,
 }
 
+/// Field-specific result sources on a nominal view struct result.
+#[derive(Clone, Debug)]
+pub struct FieldSources {
+    pub span: Span,
+    pub fields: Vec<ResultField>,
+}
+
+/// One field path and its `from` clause in a result field list.
+#[derive(Clone, Debug)]
+pub struct ResultField {
+    pub span: Span,
+    pub path: Vec<(String, Span)>,
+    pub sources: ResultSources,
+}
+
 /// One source term in a `from` or `<=` clause: a parameter name, either
 /// broad or `value`-inherited, with optional checked selectors.
 #[derive(Clone, Debug)]
@@ -226,6 +241,7 @@ pub struct Type {
 #[derive(Clone, Debug)]
 pub enum TypeKind {
     Sourced(Box<Type>, ResultSources),
+    FieldSourced(Box<Type>, FieldSources),
     Path(Vec<TypeSegment>),
     Tuple(Vec<Type>),
     Void,

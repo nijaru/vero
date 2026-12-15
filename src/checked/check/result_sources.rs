@@ -3,7 +3,25 @@
 use super::*;
 use LoanProjection::{Field, Variant};
 
-pub(super) type Bound = (Vec<LoanProjection>, Option<ast::ResultSources>);
+pub(super) enum Bound {
+    Component {
+        path: Vec<LoanProjection>,
+        terms: Option<ast::ResultSources>,
+    },
+    Fields {
+        path: Vec<LoanProjection>,
+        fields: ast::FieldSources,
+    },
+}
+
+impl Bound {
+    pub(super) fn is_explicit(&self) -> bool {
+        match self {
+            Self::Component { terms, .. } => terms.is_some(),
+            Self::Fields { .. } => true,
+        }
+    }
+}
 
 impl Checker<'_> {
     pub(super) fn result_bounds(
@@ -14,13 +32,16 @@ impl Checker<'_> {
         let mut bounds = Vec::new();
         self.collect_bounds(written, &mut Vec::new(), &mut bounds)?;
         if let Some(whole) = whole {
-            if bounds.iter().any(|(_, terms)| terms.is_some()) {
+            if bounds.iter().any(Bound::is_explicit) {
                 return Err(invalid(
                     written.span,
                     "cannot combine whole and component result dependencies",
                 ));
             }
-            bounds = vec![(vec![], Some(whole.clone()))];
+            bounds = vec![Bound::Component {
+                path: vec![],
+                terms: Some(whole.clone()),
+            }];
         }
         Ok(bounds)
     }
@@ -40,6 +61,27 @@ impl Checker<'_> {
                 terms: std::mem::take(&mut sources.terms),
             });
             ty.kind = std::mem::replace(&mut inner.kind, TypeKind::Void);
+        }
+        let mut fields = None;
+        if let TypeKind::FieldSourced(inner, sources) = &mut ty.kind {
+            fields = Some(ast::FieldSources {
+                span: sources.span,
+                fields: std::mem::take(&mut sources.fields),
+            });
+            ty.kind = std::mem::replace(&mut inner.kind, TypeKind::Void);
+        }
+        if fields.is_some() && terms.is_some() {
+            return Err(invalid(
+                ty.span,
+                "cannot combine whole and component result dependencies",
+            ));
+        }
+        if let Some(fields) = fields {
+            out.push(Bound::Fields {
+                path: path.clone(),
+                fields,
+            });
+            return Ok(());
         }
         let mut child = |ty: &mut ast::Type, tag: Option<VariantId>, index| {
             if let Some(tag) = tag {
@@ -74,7 +116,7 @@ impl Checker<'_> {
                         }
                         ("Result", [TypeArgument::Type(ok), TypeArgument::Type(err)]) => {
                             child(ok, Some(VariantId::Ok), 0)?;
-                            child(err, Some(VariantId::Err), 0)?;
+                            child(err, Some(VariantId::Err), 0)?
                         }
                         _ => {}
                     }
@@ -84,7 +126,7 @@ impl Checker<'_> {
         }
         // Keep unqualified siblings for independent elision, but collapse
         // a subtree with no annotations to one ordinary whole bound.
-        if out[start..].iter().any(|(_, terms)| terms.is_some()) {
+        if out[start..].iter().any(Bound::is_explicit) {
             if terms.is_some() {
                 return Err(invalid(
                     ty.span,
@@ -93,27 +135,45 @@ impl Checker<'_> {
             }
         } else {
             out.truncate(start);
-            out.push((path.clone(), terms));
+            out.push(Bound::Component {
+                path: path.clone(),
+                terms,
+            });
         }
         Ok(())
     }
 }
 
-pub(super) fn component<'a>(mut ty: &'a Type, mut path: &[LoanProjection]) -> &'a Type {
+pub(in crate::checked) fn component(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+    mut path: &[LoanProjection],
+) -> Type {
+    let mut ty = ty.normalize(program, generics);
     while !path.is_empty() {
-        (ty, path) = match (ty, path) {
-            (Type::Tuple(items), [Field(i), rest @ ..]) => (&items[*i], rest),
+        ty = ty.normalize(program, generics);
+        let (next, rest) = match (&ty, path) {
+            (Type::Tuple(items), [Field(i), rest @ ..]) => (items[*i].clone(), rest),
+            (Type::Struct(id, args), [Field(i), rest @ ..]) => (
+                program.structs[id.0].fields[*i]
+                    .ty
+                    .substitute_and_normalize(program, generics, args),
+                rest,
+            ),
             (Type::Option(t), [Variant(VariantId::Some), Field(0), rest @ ..]) => {
-                (t.as_ref(), rest)
+                (t.as_ref().clone(), rest)
             }
             (Type::Result { ok, .. }, [Variant(VariantId::Ok), Field(0), rest @ ..]) => {
-                (ok.as_ref(), rest)
+                (ok.as_ref().clone(), rest)
             }
             (Type::Result { err, .. }, [Variant(VariantId::Err), Field(0), rest @ ..]) => {
-                (err.as_ref(), rest)
+                (err.as_ref().clone(), rest)
             }
-            _ => unreachable!("result annotation follows its tuple or wrapper type"),
+            _ => unreachable!("result annotation follows its tuple, struct or wrapper type"),
         };
+        ty = next;
+        path = rest;
     }
     ty
 }

@@ -207,3 +207,90 @@ impl Cursor {
         (from_clause)
         (block
           (identifier))))))
+
+================================================================================
+View struct field result sources
+================================================================================
+
+pub view struct Row { pub key: Str, pub value: Str }
+pub fn row(a: Str, b: Str) -> Row(key from value a, inner.value from ()) { Row { key: a, value: b } }
+impl Row { fn copy(self, a: Str) -> Self(key from value a) { Row { key: a, value: "" } } }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (struct_declaration
+    (identifier)
+    (struct_body
+      (field_declaration
+        (identifier)
+        (named_type
+          (type_identifier)))
+      (field_declaration
+        (identifier)
+        (named_type
+          (type_identifier)))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (named_type
+          (type_identifier)))
+      (parameter
+        (identifier)
+        (named_type
+          (type_identifier))))
+    (field_sourced_type
+      (named_type
+        (type_identifier))
+      (result_field_sources
+        (result_field
+          (result_field_path
+            (identifier))
+          (component_clause
+            (identifier)))
+        (result_field
+          (result_field_path
+            (identifier)
+            (identifier))
+          (component_clause))))
+    (block
+      (record_expression
+        (identifier)
+        (record_fields
+          (record_field
+            (identifier)
+            (identifier))
+          (record_field
+            (identifier)
+            (identifier))))))
+  (impl_declaration
+    (named_type
+      (type_identifier))
+    (impl_body
+      (function_declaration
+        (identifier)
+        (parameters
+          (parameter)
+          (parameter
+            (identifier)
+            (named_type
+              (type_identifier))))
+        (field_sourced_type
+          (result_field_sources
+            (result_field
+              (result_field_path
+                (identifier))
+              (component_clause
+                (identifier)))))
+        (block
+          (record_expression
+            (identifier)
+            (record_fields
+              (record_field
+                (identifier)
+                (identifier))
+              (record_field
+                (identifier)
+                (string_literal)))))))))

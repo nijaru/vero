@@ -431,6 +431,13 @@ impl<'a> Layout<'a> {
                     self.hint(from).separate_after = true;
                 }
             }
+            TypeKind::FieldSourced(inner, fields) => {
+                self.ty(inner);
+                self.hint(fields.span.start).tight_before = true;
+                for field in &fields.fields {
+                    self.hint(field.sources.span.start).separate_after = true;
+                }
+            }
             TypeKind::Pack(ty) | TypeKind::Option(ty) => self.ty(ty),
             TypeKind::Projection {
                 receiver, trait_, ..

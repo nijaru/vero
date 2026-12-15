@@ -138,6 +138,8 @@ module.exports = grammar({
     [$.type_segment],
     [$._origin],
     [$.named_type],
+    [$.field_sourced_type, $._type_atom],
+    [$.field_sourced_type, $._expression],
     [$._type_atom, $.named_type],
     [$.named_type, $._expression],
     [$._type_identifier, $._expression_name],
@@ -201,6 +203,10 @@ module.exports = grammar({
     from_clause: $ => seq('from', choice(seq('(', ')'), $._origin_group, seq($._origin, repeat(seq(',', $._origin))))),
     component_clause: $ => seq('from', choice($._origin, seq('(', commaList($._origin), ')'))),
     sourced_type: $ => seq($._type, $.component_clause),
+    field_sourced_type: $ => prec.right(seq(field('base', choice($.named_type, 'Self')), $.result_field_sources)),
+    result_field_sources: $ => seq('(', commaList1($.result_field), ')'),
+    result_field: $ => seq(field('field', $.result_field_path), $.component_clause),
+    result_field_path: $ => seq($.identifier, repeat(seq('.', $.identifier))),
     writeback_clause: $ => seq('<=', choice($._origin, $._origin_group)),
     requires_clause: $ => seq('requires', field('condition', $._head_expression)),
     test_declaration: $ => seq('test', field('name', $.string_literal), optional(seq('->', field('result', choice($.intent_type, $._type)))), field('body', $.block)),
@@ -251,7 +257,7 @@ module.exports = grammar({
     where_predicate: $ => seq(field('type', $._type), ':', field('bounds', $.bounds)),
 
     _type: $ => choice($._type_atom, $.option_type, $.result_type),
-    _type_atom: $ => choice($.named_type, $.primitive_type, 'Self', $.tuple_type, $.parenthesized_type,
+    _type_atom: $ => choice($.field_sourced_type, $.named_type, $.primitive_type, 'Self', $.tuple_type, $.parenthesized_type,
       $.callable_type, $.projection_type, $.pack_type, $.bound_type, $.origin_type, $.origin_ref),
     named_type: $ => choice(
       field('name', $._type_identifier),

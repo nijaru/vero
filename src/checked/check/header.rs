@@ -524,6 +524,70 @@ impl Checker<'_> {
         Ok(())
     }
 
+    fn dependency_struct_field(
+        &mut self,
+        ty: &Type,
+        name: &str,
+        span: Span,
+        env: &TypeEnv,
+        public_contract: bool,
+        context: &str,
+    ) -> Result<(usize, Type)> {
+        let norm = ty.normalize(&self.checked, &env.generics);
+        let Type::Struct(id, args) = norm else {
+            return Err(invalid(
+                span,
+                format!(
+                    "type {} has no field {name} for a {context}",
+                    ty.display_in(&self.checked, &env.generics)
+                ),
+            ));
+        };
+        let owner = self.checked.structs[id.0].span;
+        let same_module = self.module(owner.file) == self.module(span.file);
+        // A callback field can read a sibling of its own enclosing struct.
+        // Resolve just that selector, not the callback again.
+        if let Some(&decl) = self.pending_structs.get(&id) {
+            let DeclKind::Struct { fields, .. } = &self.hir.declaration(decl).kind else {
+                unreachable!()
+            };
+            let (index, field) = fields
+                .iter()
+                .enumerate()
+                .find(|(_, f)| f.name == name)
+                .ok_or_else(|| invalid(span, format!("unknown field {name} in {context}")))?;
+            if !field.public && (public_contract || !same_module) {
+                return Err(invalid(span, format!("field {name} is private")));
+            }
+            if !self.active_fields.insert((id, Some(index))) {
+                return Err(invalid(span, "cyclic field dependency in type signature"));
+            }
+            let mut scope =
+                TypeEnv::from_generics(self.checked.structs[id.0].generics.clone(), None);
+            let ty = self.ty_in(&field.ty, &mut scope)?;
+            self.active_fields.remove(&(id, Some(index)));
+            return Ok((
+                index,
+                ty.substitute_and_normalize(&self.checked, &env.generics, &args),
+            ));
+        }
+        let fields = &self.checked.structs[id.0].fields;
+        let (index, field) = fields
+            .iter()
+            .enumerate()
+            .find(|(_, field)| field.name == name)
+            .ok_or_else(|| invalid(span, format!("unknown field {name} in {context}")))?;
+        if !field.is_pub && (public_contract || !same_module) {
+            return Err(invalid(span, format!("field {name} is private")));
+        }
+        Ok((
+            index,
+            field
+                .ty
+                .substitute_and_normalize(&self.checked, &env.generics, &args),
+        ))
+    }
+
     fn resolve_dependency_source(
         &mut self,
         term: &ast::DependencyTerm,
@@ -548,77 +612,18 @@ impl Checker<'_> {
                 ast::DependencySelector::Field(name, span) => {
                     let norm = ty.normalize(&self.checked, &env.generics);
                     match norm.clone() {
-                        Type::Struct(id, args) => {
-                            let owner = self.checked.structs[id.0].span;
-                            let same_module = self.module(owner.file) == self.module(span.file);
-                            if self.checked.structs[id.0].fields.is_empty() {
-                                // Trait headers resolve before struct fields;
-                                // read the field order from the AST decl.
-                                let fields = self
-                                    .hir
-                                    .files
-                                    .values()
-                                    .flat_map(|f| f.declarations.iter())
-                                    .find_map(|d| match &d.kind {
-                                        ast::DeclKind::Struct { fields, .. }
-                                            if d.span.file == owner.file
-                                                && d.span.start == owner.start =>
-                                        {
-                                            Some(fields.clone())
-                                        }
-                                        _ => None,
-                                    })
-                                    .ok_or_else(|| {
-                                        invalid(*span, "dependency selector type is unavailable")
-                                    })?;
-                                let (field_index, field) = fields
-                                    .iter()
-                                    .enumerate()
-                                    .find(|(_, f)| &f.name == name)
-                                    .ok_or_else(|| {
-                                        invalid(
-                                            *span,
-                                            format!("unknown field {name} in dependency selector"),
-                                        )
-                                    })?;
-                                if !field.public && (public_contract || !same_module) {
-                                    return Err(invalid(*span, format!("field {name} is private")));
-                                }
-                                selector.push(LoanProjection::Field(field_index));
-                                label.push_str(&format!(".{name}"));
-                                let mut struct_env = TypeEnv::from_generics(
-                                    self.checked.structs[id.0].generics.clone(),
-                                    None,
-                                );
-                                let field_ty = self.ty_in(&field.ty, &mut struct_env)?;
-                                ty = field_ty.substitute_and_normalize(
-                                    &self.checked,
-                                    &env.generics,
-                                    &args,
-                                );
-                            } else {
-                                let fields = self.checked.structs[id.0].fields.clone();
-                                let (field_index, field) = fields
-                                    .iter()
-                                    .enumerate()
-                                    .find(|(_, f)| &f.name == name)
-                                    .ok_or_else(|| {
-                                        invalid(
-                                            *span,
-                                            format!("unknown field {name} in dependency selector"),
-                                        )
-                                    })?;
-                                if !field.is_pub && (public_contract || !same_module) {
-                                    return Err(invalid(*span, format!("field {name} is private")));
-                                }
-                                selector.push(LoanProjection::Field(field_index));
-                                label.push_str(&format!(".{name}"));
-                                ty = field.ty.substitute_and_normalize(
-                                    &self.checked,
-                                    &env.generics,
-                                    &args,
-                                );
-                            }
+                        Type::Struct(..) => {
+                            let (field_index, field_ty) = self.dependency_struct_field(
+                                &norm,
+                                name,
+                                *span,
+                                env,
+                                public_contract,
+                                "dependency selector",
+                            )?;
+                            selector.push(LoanProjection::Field(field_index));
+                            label.push_str(&format!(".{name}"));
+                            ty = field_ty;
                         }
                         Type::Tuple(fields) => {
                             let field_index: usize = name.parse().map_err(|_| {
@@ -865,9 +870,12 @@ impl Checker<'_> {
         let mut result = f.result.clone();
         let bounds = match &mut result {
             Some(ty) => self.result_bounds(ty, f.from.as_ref())?,
-            None => vec![(vec![], f.from.clone())],
+            None => vec![result_sources::Bound::Component {
+                path: vec![],
+                terms: f.from.clone(),
+            }],
         };
-        let explicit = bounds.iter().any(|(_, terms)| terms.is_some());
+        let explicit = bounds.iter().any(result_sources::Bound::is_explicit);
         let (ret, err) = if let Some((_, exp_ret, exp_err, _)) = expected_trait {
             if result.is_none() {
                 (exp_ret.clone(), exp_err.clone())
@@ -893,9 +901,14 @@ impl Checker<'_> {
                 (r, e)
             }
         } else if allow_opaque_result && let Some(written) = &result {
-            let dependent = bounds.iter().any(|(path, clause)| {
-                !matches!(path.first(), Some(LoanProjection::Variant(VariantId::Err)))
-                    && clause.as_ref().is_some_and(|c| !c.terms.is_empty())
+            let dependent = bounds.iter().any(|bound| match bound {
+                result_sources::Bound::Component { path, terms } => {
+                    !matches!(path.first(), Some(LoanProjection::Variant(VariantId::Err)))
+                        && terms
+                            .as_ref()
+                            .is_some_and(|clause| !clause.terms.is_empty())
+                }
+                result_sources::Bound::Fields { .. } => false,
             });
             match &written.kind {
                 TypeKind::Result(ok, err) => (
@@ -961,7 +974,7 @@ impl Checker<'_> {
         bounds: Vec<result_sources::Bound>,
         call_ty: &Type,
     ) -> Result<Vec<DependencySource>> {
-        let explicit = bounds.iter().any(|(_, terms)| terms.is_some());
+        let explicit = bounds.iter().any(result_sources::Bound::is_explicit);
         let mut from = Vec::new();
         for (index, raw) in written.iter().enumerate() {
             let mut origins: Vec<DependencySource> = Vec::new();
@@ -1011,8 +1024,28 @@ impl Checker<'_> {
             }
             param.writeback_from = origins;
         }
-        for (component, terms) in bounds {
-            let ty = result_sources::component(call_ty, &component);
+        let mut resolved = Vec::new();
+        for bound in bounds {
+            match bound {
+                result_sources::Bound::Component { path, terms } => {
+                    resolved.push((path, terms));
+                }
+                result_sources::Bound::Fields { path, fields } => {
+                    let ty =
+                        result_sources::component(&self.checked, &env.generics, call_ty, &path);
+                    self.expand_result_field_bounds(
+                        &ty,
+                        &path,
+                        fields,
+                        env,
+                        public_contract,
+                        &mut resolved,
+                    )?;
+                }
+            }
+        }
+        for (component, terms) in resolved {
+            let ty = result_sources::component(&self.checked, &env.generics, call_ty, &component);
             let carries = ty.may_carry_view(&self.checked, &env.generics);
             let Some(clause) = terms else {
                 if carries
@@ -1053,6 +1086,107 @@ impl Checker<'_> {
             }
         }
         Ok(from)
+    }
+
+    fn expand_result_field_bounds(
+        &mut self,
+        ty: &Type,
+        base: &[LoanProjection],
+        fields: ast::FieldSources,
+        env: &TypeEnv,
+        public_contract: bool,
+        out: &mut Vec<(Vec<LoanProjection>, Option<ast::ResultSources>)>,
+    ) -> Result<()> {
+        let norm = ty.normalize(&self.checked, &env.generics);
+        let Type::Struct(id, ..) = &norm else {
+            return Err(invalid(
+                fields.span,
+                "field result dependencies require a view struct result",
+            ));
+        };
+        if !self.checked.structs[id.0].is_view {
+            return Err(invalid(
+                fields.span,
+                "field result dependencies require a view struct result",
+            ));
+        }
+        let mut explicit: BTreeMap<Vec<LoanProjection>, ast::ResultSources> = BTreeMap::new();
+        for field in fields.fields {
+            let mut current = norm.clone();
+            let mut path = base.to_vec();
+            for (name, span) in &field.path {
+                if let Type::Struct(id, _) = &current {
+                    self.resolve_struct_fields(*id, *span)?;
+                }
+                let (index, next) = self.dependency_struct_field(
+                    &current,
+                    name,
+                    *span,
+                    env,
+                    public_contract,
+                    "result field dependency",
+                )?;
+                path.push(LoanProjection::Field(index));
+                current = next;
+            }
+            if explicit.contains_key(&path) {
+                return Err(invalid(field.span, "duplicate result field dependency"));
+            }
+            if explicit
+                .keys()
+                .any(|existing| existing.starts_with(&path) || path.starts_with(existing))
+            {
+                return Err(invalid(
+                    field.span,
+                    "cannot combine whole and component result dependencies",
+                ));
+            }
+            explicit.insert(path, field.sources);
+        }
+        self.expand_view_fields(&norm, base, fields.span, &explicit, env, out)
+    }
+
+    fn expand_view_fields(
+        &self,
+        ty: &Type,
+        base: &[LoanProjection],
+        span: Span,
+        explicit: &BTreeMap<Vec<LoanProjection>, ast::ResultSources>,
+        env: &TypeEnv,
+        out: &mut Vec<(Vec<LoanProjection>, Option<ast::ResultSources>)>,
+    ) -> Result<()> {
+        let norm = ty.normalize(&self.checked, &env.generics);
+        let Type::Struct(id, args) = &norm else {
+            return Err(invalid(
+                span,
+                "field result dependencies require a view struct result",
+            ));
+        };
+        let fields = &self.checked.structs[id.0].fields;
+        if !self.checked.structs[id.0].is_view {
+            return Err(invalid(
+                span,
+                "field result dependencies require a view struct result",
+            ));
+        }
+        for (index, field) in fields.iter().enumerate() {
+            let mut path = base.to_vec();
+            path.push(LoanProjection::Field(index));
+            let field_ty = field
+                .ty
+                .substitute_and_normalize(&self.checked, &env.generics, args);
+            if let Some(clause) = explicit.get(&path) {
+                out.push((path, Some(clause.clone())));
+            } else if explicit
+                .keys()
+                .any(|candidate| candidate.len() > path.len() && candidate.starts_with(&path))
+            {
+                self.expand_view_fields(&field_ty, &path, span, explicit, env, out)?;
+            } else if field_ty.may_carry_view(&self.checked, &env.generics) {
+                out.push((path, None));
+            }
+        }
+        Ok(())
     }
 }
 

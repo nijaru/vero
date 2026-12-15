@@ -37,4 +37,5 @@
 
 [(_expression/identifier) (_head_expression/identifier)] @local.reference
 (from_clause origin: (identifier) @local.reference)
+(component_clause origin: (identifier) @local.reference)
 (writeback_clause origin: (identifier) @local.reference)
