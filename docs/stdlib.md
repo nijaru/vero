@@ -12,7 +12,7 @@
 | [`std.fmt`](#stdfmt) | Streaming alignment, radix and fixed-point adapters | Implements `std.text.Display` for use with any `TextSink`. |
 | [`std.json`](#stdjson) | Bounded validation, indexed views, and streaming JSON output | Borrows UTF-8 `Str`; file I/O and typed interpretation are separate. |
 | [`std.io`](#stdio) | `IoError`, reader and writer traits, progress helpers, and process standard streams | Re-exports `File` and provides legacy whole-file read aliases. |
-| [`std.buffer`](#stdbuffer) | Bounded input and output buffering | `Reader[R]` implements `Read`; `Writer[W]` implements `Write` and `TextSink`. |
+| [`std.buffer`](#stdbuffer) | Bounded input and output buffering | `Reader[R]` implements `Read`; `Writer[W]` implements `Write` and `TextSink`, plus `ProgressWrite` when `W` does. |
 | [`std.fs`](#stdfs) | Files, directory operations, and filesystem metadata | Uses `std.io.IoError`, `Write`, and `Output`. |
 | [`std.path`](#stdpath) | Lexical path operations | Does not access the filesystem. |
 | [`std.env`](#stdenv) | Process arguments, environment variables, and directory discovery | Does not mutate the process environment. |
@@ -751,9 +751,13 @@ Recoverable variants include `Box.try_new`, `List.try_reserve`,
 collection on allocation refusal and return unaccepted owners with a
 nonallocating error. Each operation checks required size before
 publishing changes. Completed user effects from preparing arguments
-still stand. An allocator supplied by the caller remains associated with
-its allocation until release. Freestanding APIs take an allocator or
-caller-provided storage where allocation is needed.
+still stand.
+
+**Design target, not a current API.** Caller-selected allocator policy
+would remain associated with its allocation until release, and
+freestanding APIs would take an allocator or caller-provided storage.
+Current hosted collections use the process allocator; no public
+allocator capability is provided yet.
 
 ### Concurrency markers
 
@@ -1559,6 +1563,12 @@ category (`Open`, `Read` or `Write`).
 when growing a child output capture. `Flush` is available to buffered
 implementations; unbuffered standard outputs retain their `Write` errors.
 
+Blocking filesystem operations (open, read, write, flush, sync, metadata,
+and directory calls) run synchronously and are not cancellation-aware.
+Scope cancellation and deadlines do not interrupt them. For example,
+reading a FIFO with no writer can block until the operation completes or
+fails.
+
 `Write.Error` and `ProgressWrite.Error` are independent storage-eligible
 types (carrying no scoped view dependency on the writer), so a `Write`
 can supply the error type for the `TextSink` used by `print_to` and
@@ -1659,7 +1669,10 @@ buffered bytes, leaving the input at its read-ahead position.
 [Writer](../stdlib/buffer.vro) owns a storage-eligible `W: Write` and a
 fixed-capacity byte buffer. It implements `Write` and `TextSink` with
 `Error = W.Error`; `write_str` forwards UTF-8 bytes to `write_all`.
-When `W: Output`, it also implements `Output`.
+When `W: Output`, it also implements `Output`. When `W: ProgressWrite`,
+it also implements `ProgressWrite`; progress-aware `write_some` drains
+pending bytes through the inner writer and retains only an unaccepted
+suffix on failure.
 
 ```vero
 import std.buffer.Writer
@@ -1682,6 +1695,15 @@ fn report() -> ! IoError {
   capacity directly to the inner writer and copies smaller ones into
   the buffer. The buffer never grows. Success can mean buffered acceptance,
   so a later operation may report an earlier write's failure.
+- `ProgressWrite.write_some` also buffers an offer that fits, and returns
+  its byte count as accepted. Otherwise it drains pending bytes through
+  `inner.write_some`, removing each accepted prefix before continuing.
+  The returned count covers only the current offer; draining previously
+  buffered bytes adds nothing to it. If the inner writer fails during a
+  drain, the wrapper retains the unaccepted buffered suffix and returns
+  `(0, Err)` for the new offer. An inner call that succeeds with zero
+  progress similarly returns `(0, Ok(()))` without discarding pending
+  bytes, which `write_all_progress` reports as `.NoProgress`.
 - `flush()` drains the buffer and then calls the inner output's `flush()`.
   Flush before waiting for a peer that needs this output. Other handles,
   including stderr, are not synchronized with this buffer.
@@ -1692,12 +1714,13 @@ fn report() -> ! IoError {
   pending bytes and drops the inner writer normally; it never tries to
   write or flush them.
 
-A failed drain discards the offered buffer, including any unaccepted
-suffix. It does not forward a waiting new offer or call the inner
-`flush`. The inner writer may have accepted an unknown prefix. The
-wrapper never retries those bytes, and continuing cannot restore a
+A failed `Write.write_all` drain discards the offered buffer, including
+any unaccepted suffix. It does not forward a waiting new offer or call
+the inner `flush`. The inner writer may have accepted an unknown prefix.
+The wrapper never retries those bytes, and continuing cannot restore a
 contiguous stream. Use [exact write progress](#exact-write-progress)
-when recovery depends on the prefix length.
+when recovery depends on the prefix length; on `Writer[W]` this requires
+`W: ProgressWrite` and preserves the unaccepted suffix as described above.
 
 ## `std.fs`
 

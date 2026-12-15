@@ -1,5 +1,5 @@
 import std.buffer.Writer
-import std.io.{Output, Write}
+import std.io.{Output, ProgressError, ProgressWrite, Write, write_all_progress}
 
 @derive(Debug)
 enum Refusal {
@@ -124,6 +124,74 @@ test "zero capacity bypasses buffering and propagates flush errors" -> ! Refusal
     }
     let direct_sink = direct.discard()
     assert(direct_sink.data.span() == b"x" and direct_sink.writes == 1 and direct_sink.flushes == 1)
+}
+
+struct ProgressSink {
+    data: Bytes,
+    step: int,
+    fail_call: int?,
+    calls: int,
+    failed: bool,
+}
+
+impl ProgressWrite for ProgressSink {
+    type Error = Refusal
+    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, Refusal]) {
+        if input.is_empty() {
+            return (0, Ok(()))
+        }
+        self.calls += 1
+        let n = if input.len() < self.step { input.len() } else { self.step }
+        self.data.extend(input.slice(0..n))
+        if not self.failed and self.fail_call == Some(self.calls) {
+            self.failed = true
+            return (n, Err(.Partial))
+        }
+        (n, Ok(()))
+    }
+}
+
+impl Write for ProgressSink {
+    type Error = Refusal
+    fn write_all(mut self, input: Span[u8]) -> ! Refusal {
+        var offset = 0
+        while offset < input.len() {
+            let remaining = input.slice(offset..)
+            let (n, outcome) = self.write_some(remaining)
+            assert(n >= 0 and n <= remaining.len())
+            offset += n
+            match take outcome {
+                Err(err) => fail err,
+                Ok(()) => {
+                    if n == 0 {
+                        fail .Partial
+                    }
+                },
+            }
+        }
+    }
+}
+
+test "progress retains the unaccepted suffix and resumes" -> ! (ProgressError[Refusal], int) {
+    var sink = ProgressSink {
+        data: Bytes.new(),
+        step: 1,
+        fail_call: Some(2),
+        calls: 0,
+        failed: false,
+    }
+    var out = Writer.with_capacity(take sink, 4)
+    assert(write_all_progress(mut out, b"abc")? == 3)
+    let .Err((.Write(.Partial), 0)) = write_all_progress(mut out, b"XYZW") else {
+        assert(false)
+        return
+    }
+    assert(write_all_progress(mut out, b"XYZW")? == 4)
+    let Ok(finished) = out.into_inner() else {
+        assert(false)
+        return
+    }
+    assert(finished.data.span() == b"abcXYZW" and finished.calls == 7)
 }
 
 test "drop and discard never write to a Write-only sink" -> ! Refusal {

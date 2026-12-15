@@ -1,4 +1,4 @@
-import std.io.{Output, Read, Write}
+import std.io.{Output, ProgressWrite, Read, Write}
 
 pub struct Reader[R] {
     inner: R,
@@ -106,6 +106,24 @@ impl[W: Write] Writer[W] {
             (take result)?
         }
     }
+    fn drop_prefix(mut self, count: int) {
+        if count <= 0 {
+            return
+        }
+        let total = self.bytes.len()
+        if count >= total {
+            self.bytes.clear()
+            return
+        }
+        let keep = total - count
+        var i = 0
+        while i < keep {
+            let byte = self.bytes[count + i]
+            self.bytes[i] = byte
+            i += 1
+        }
+        self.bytes.truncate(keep)
+    }
     pub fn into_inner(take self) -> W ! (W.Error, W) {
         var writer = take self
         writer.drain() catch err => fail (take err, take writer.inner)
@@ -130,6 +148,41 @@ impl[W: Write] Write for Writer[W] {
         } else {
             self.bytes.extend(input)
         }
+    }
+}
+
+impl[W: Write + ProgressWrite] ProgressWrite for Writer[W] {
+    type Error = type[W as ProgressWrite].Error
+    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, type[W as ProgressWrite].Error]) {
+        if input.is_empty() {
+            return (0, Ok(()))
+        }
+        let remaining = self.capacity - self.bytes.len()
+        if input.len() <= remaining {
+            self.bytes.extend(input)
+            return (input.len(), Ok(()))
+        }
+        # Drain with exact progress so an error retains only the unaccepted suffix.
+        while not self.bytes.is_empty() {
+            let (accepted, outcome) = self.inner.write_some(self.bytes.span())
+            assert(accepted >= 0 and accepted <= self.bytes.len())
+            if accepted > 0 {
+                self.drop_prefix(accepted)
+            }
+            match take outcome {
+                Err(err) => return (0, Err(err)),
+                Ok(()) => {
+                    if accepted == 0 {
+                        return (0, Ok(()))
+                    }
+                },
+            }
+        }
+        if input.len() >= self.capacity {
+            return self.inner.write_some(input)
+        }
+        self.bytes.extend(input)
+        (input.len(), Ok(()))
     }
 }
 
