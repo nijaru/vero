@@ -1065,7 +1065,13 @@ impl Protocol<'_> {
                     },
                 )
             }
-            _ => Ok(Self::value(state, Value::Unknown)),
+            // Leaf values have no nested effects. List every remaining kind so
+            // adding a composite expression cannot silently bypass this analysis.
+            C::Literal(_)
+            | C::Const(_)
+            | C::ConstParam(_)
+            | C::ConstValue(_)
+            | C::FunctionAddress(..) => Ok(Self::value(state, Value::Unknown)),
         }
     }
 }
