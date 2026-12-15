@@ -156,6 +156,12 @@ replacement, clear, move, or destruction that would invalidate it or
 conflict with its access. Disjoint mutation remains legal. A loan can end
 at its last use, independently of the source owner's lexical cleanup.
 
+A direct read of `row.key` need not keep the backing of `row.value`
+live. The fields must have independent backing, and no remaining path
+may use `row.value`, including a loop backedge, a deferred read, or a
+read through another view. Passing `row` to a function uses the whole
+record even if the current implementation reads only `key`.
+
 Literal-backed views such as `"hello"` of type `Str` and `b"..."` of type
 `Span[u8]` have program-long validity. Copies and subviews of that
 storage retain this validity. A view proved to have program-long validity

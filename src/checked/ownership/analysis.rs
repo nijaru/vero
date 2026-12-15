@@ -473,7 +473,7 @@ impl Analyzer<'_> {
                 // A live view reaches its backing cell: retain backing slots
                 // transitively so later reads and invalidation checks still
                 // see provenance written through another alias.
-                let mut retained = self.live[next].clone();
+                let mut retained: BTreeSet<_> = self.live[next].keys().copied().collect();
                 loop {
                     let mut added = Vec::new();
                     for slot in &retained {
@@ -633,7 +633,7 @@ impl Analyzer<'_> {
             Event::DrainGpu(scope, span) => {
                 if validate
                     && let Some(dep) = self.live[node]
-                        .iter()
+                        .keys()
                         .flat_map(|slot| state.values.get(slot).into_iter().flatten())
                         .find(|dep| matches!(dep.origin, BackingOrigin::GpuScope(s, ..) if s == *scope))
                 {
@@ -695,7 +695,7 @@ impl Analyzer<'_> {
                         let (file, start, end) = task.loan.span;
                         return Err(self.projection_escape(Span { file, start, end }, *local));
                     }
-                    for slot in &self.live[node] {
+                    for slot in self.live[node].keys() {
                         if let Some(dep) = state
                             .values
                             .get(slot)
@@ -2873,24 +2873,24 @@ impl Analyzer<'_> {
         // directly live slots: a dead container reached solely via a shared
         // dependency still pins its transitive backing against mutation, but
         // cannot resurrect exclusive write conflicts on reads.
-        let mut slots: std::collections::BTreeMap<Slot, bool> = self.live[node]
+        let mut slots: BTreeMap<_, _> = self.live[node]
             .iter()
-            .copied()
-            .map(|slot| (slot, true))
+            .map(|(&slot, demand)| (slot, (true, demand)))
             .collect();
         loop {
             let mut updates = Vec::new();
-            for (&slot, &exclusive_reach) in &slots {
+            for (&slot, &(exclusive_reach, demand)) in &slots {
                 for dep in state.values.get(&slot).into_iter().flatten() {
                     if dep.role == DependencyRole::Provenance
+                        && demand.includes(dep)
                         && let Some(loan) = &dep.loan
                     {
                         let backing = Slot::Local(loan.backing.root);
                         let child_exclusive = exclusive_reach && loan.exclusive;
                         if state.values.contains_key(&backing)
-                            && slots
-                                .get(&backing)
-                                .is_none_or(|&prev| child_exclusive && !prev)
+                            && slots.get(&backing).is_none_or(|&(prev, needed)| {
+                                !matches!(needed, Demand::Whole) || child_exclusive && !prev
+                            })
                         {
                             updates.push((backing, child_exclusive));
                         }
@@ -2901,16 +2901,19 @@ impl Analyzer<'_> {
                 break;
             }
             for (slot, child_exclusive) in updates {
-                let entry = slots.entry(slot).or_insert(false);
-                *entry |= child_exclusive;
+                // An indirect reader can reach more than the fields used directly.
+                let entry = slots.entry(slot).or_insert((false, &Demand::Whole));
+                entry.0 |= child_exclusive;
+                entry.1 = &Demand::Whole;
             }
         }
-        let live = slots.iter().flat_map(|(slot, &exclusive_reach)| {
+        let live = slots.iter().flat_map(|(slot, &(exclusive_reach, demand))| {
             state
                 .values
                 .get(slot)
                 .into_iter()
                 .flatten()
+                .filter(move |dep| demand.includes(dep))
                 .filter_map(move |dep| {
                     dep.loan
                         .as_ref()
@@ -2947,7 +2950,7 @@ impl Analyzer<'_> {
                 let (file, start, end) = active.span;
                 // A slot reached only through another view is not itself live.
                 let label = if let Some(slot @ Slot::Local(id)) = holder
-                    && self.live[node].contains(slot)
+                    && self.live[node].contains_key(slot)
                     && *id != active.backing.root
                     && let name = self.locals[id.0].name.as_str()
                     && !name.starts_with('$')
@@ -3020,8 +3023,8 @@ impl Event {
         }
     }
 
-    fn uses(&self) -> Vec<Slot> {
-        match self {
+    fn add_uses<'a>(&'a self, live: &mut Live<'a>) {
+        let whole = match self {
             Self::Value { inputs, .. } => inputs.iter().map(|(_, source, _)| *source).collect(),
             Self::Environment { captures, .. } => {
                 captures.iter().map(|(slot, _, _)| *slot).collect()
@@ -3030,7 +3033,24 @@ impl Event {
             Self::JoinTask { handle, .. } | Self::GpuWait { handle, .. } => vec![*handle],
             Self::GpuAdmit { inputs, .. } => inputs.clone(),
             Self::ProtectExit { place, .. } => vec![Slot::Local(place.root)],
-            Self::Access { access, .. } => vec![Slot::Local(access.place.root)],
+            Self::Access { access, .. } => {
+                let slot = Slot::Local(access.place.root);
+                let path = access.place.path.as_slice();
+                if matches!(access.acquisition, Acquisition::Read | Acquisition::Copy)
+                    && !path.is_empty()
+                    && path.iter().all(|p| matches!(p, Part::Field(_)))
+                {
+                    if let Demand::Fields(paths) = live
+                        .entry(slot)
+                        .or_insert_with(|| Demand::Fields(BTreeSet::new()))
+                    {
+                        paths.insert(path);
+                    }
+                } else {
+                    live.insert(slot, Demand::Whole);
+                }
+                return;
+            }
             Self::AccessSet { accesses, .. } => vec![Slot::Local(accesses[0].place.root)],
             Self::Assign {
                 place,
@@ -3069,7 +3089,8 @@ impl Event {
                 .chain(incoming.iter().map(|t| t.slot))
                 .collect(),
             _ => vec![],
-        }
+        };
+        live.extend(whole.into_iter().map(|slot| (slot, Demand::Whole)));
     }
 }
 
@@ -3106,28 +3127,63 @@ fn normalize_selector(path: &[Part]) -> Path {
         .collect()
 }
 
-pub(super) fn liveness(graph: &[Instruction]) -> Vec<BTreeSet<Slot>> {
+// Absent slots are dead. A whole use dominates field reads on any successor.
+// Borrow paths from the checked graph; loops only union existing projections.
+pub(super) type Live<'a> = BTreeMap<Slot, Demand<'a>>;
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum Demand<'a> {
+    Whole,
+    Fields(BTreeSet<&'a [Part]>),
+}
+
+impl Demand<'_> {
+    fn merge(&mut self, other: &Self) {
+        match (self, other) {
+            (Self::Fields(paths), Self::Fields(more)) => paths.extend(more),
+            (target, Self::Whole) => *target = Self::Whole,
+            _ => {}
+        }
+    }
+
+    fn includes(&self, dep: &Dependency) -> bool {
+        let Self::Fields(paths) = self else {
+            return true;
+        };
+        // Narrow only stored value dependencies, not access authority or tokens.
+        dep.role != DependencyRole::Provenance
+            || paths
+                .iter()
+                .any(|path| loans::project_match(&dep.component, path).is_some())
+    }
+}
+
+pub(super) fn liveness(graph: &[Instruction]) -> Vec<Live<'_>> {
     let mut predecessors = vec![Vec::new(); graph.len()];
     for (index, instruction) in graph.iter().enumerate() {
         for &successor in &instruction.next {
             predecessors[successor].push(index);
         }
     }
-    let mut live = vec![BTreeSet::new(); graph.len()];
+    let mut live = vec![Live::new(); graph.len()];
     let mut pending: VecDeque<_> = (0..graph.len()).rev().collect();
     let mut queued = vec![true; graph.len()];
     while let Some(node) = pending.pop_front() {
         queued[node] = false;
         let instruction = &graph[node];
-        let mut incoming: BTreeSet<_> = instruction
-            .next
-            .iter()
-            .flat_map(|next| live[*next].iter().copied())
-            .collect();
+        let mut incoming = Live::new();
+        for &next in &instruction.next {
+            for (&slot, demand) in &live[next] {
+                incoming
+                    .entry(slot)
+                    .and_modify(|d| d.merge(demand))
+                    .or_insert_with(|| demand.clone());
+            }
+        }
         if let Some(definition) = instruction.event.definition() {
             incoming.remove(&definition);
         }
-        incoming.extend(instruction.event.uses());
+        instruction.event.add_uses(&mut incoming);
         if incoming != live[node] {
             live[node] = incoming;
             for &predecessor in &predecessors[node] {

@@ -895,7 +895,7 @@ struct Analyzer<'a> {
     program: &'a CheckedProgram,
     generics: &'a GenericParams,
     graph: &'a [Instruction],
-    live: &'a [BTreeSet<Slot>],
+    live: &'a [analysis::Live<'a>],
     params: &'a [CheckedParam],
     locals: &'a [CheckedLocal],
     from: &'a [DependencySource],

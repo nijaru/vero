@@ -180,9 +180,10 @@ fn active_loan_rejects_mutation_but_last_use_ends_the_loan() {
     let source = format!(
         r#"{before_main}
 fn main() {{
-    var bytes: Array[u8, 8] = [0; 8]
-    let page = decode(bytes) catch _ => return
+    var bytes: Array[u8, 8] = [b'P', 0, 2, b'A', b'B', 0, 0, 0]
+    let page = decode(bytes) catch _ => {{ assert(false); return }}
     bytes[2] = 6
+    assert(page.payload[0] == b'A')
     assert(page.padding == 3)
 }}
 "#
@@ -196,12 +197,70 @@ fn main() {{
         Some(line(&source, "let page = decode(bytes)")),
     );
     let after = source.replace(
-        "    bytes[2] = 6\n    assert(page.padding == 3)",
-        "    assert(page.padding == 3)\n    bytes[2] = 6",
+        "    bytes[2] = 6\n    assert(page.payload[0] == b'A')",
+        "    assert(page.payload[0] == b'A')\n    bytes[2] = 6",
     );
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     put(tmp.path(), "main.vro", &after);
-    success(vero(tmp.path(), "check", &["main.vro"]));
+    success(vero(tmp.path(), "run", &["main.vro"]));
+}
+
+#[test]
+fn field_liveness_includes_other_paths_cleanup_and_indirect_reads() {
+    for (name, before, after) in [
+        (
+            "branch",
+            "",
+            "if flag { print(row.key) } else { print(row.value) }",
+        ),
+        ("defer", "defer print(row.value)", "print(row.key)"),
+        ("whole row", "", "consume(row)"),
+        ("backedge", "loop { print(row.value)", "if flag { break } }"),
+    ] {
+        let source = format!(
+            r#"view struct Row {{ key: Str, value: Str }}
+fn consume(row: Row) {{ print(row.key) }}
+fn check(flag: bool) {{
+    var text = Text.from("value")
+    let row = Row {{ key: "key", value: text.str() }}
+    {before}
+    text = Text.from("reuse")
+    {after}
+}}
+fn main() {{ check(true) }}
+"#
+        );
+        reject(
+            name,
+            &source,
+            "V1004",
+            "live loan",
+            line(&source, "reuse"),
+            Some(line(&source, "text.str()")),
+        );
+    }
+
+    // Direct reads need only key. A descriptor formed before the store
+    // still reaches the current contents of values through the same row.
+    let alias = r#"view struct Row { key: Str, values: Array[Str, 1] }
+fn main() {
+    var text = Text.from("value")
+    var row = Row { key: "key", values: [""] }
+    var alias = row.values.span_mut()
+    alias[0] = text.str()
+    text = Text.from("reuse")
+    assert(row.key == "key")
+    assert(alias[0] == "value")
+}
+"#;
+    reject(
+        "indirect read",
+        alias,
+        "V1004",
+        "live loan",
+        line(alias, "reuse"),
+        Some(line(alias, "text.str()")),
+    );
 }
 
 #[test]
@@ -2838,9 +2897,8 @@ fn main() {
     update(mut row.value, next.str()) catch e => assert(e == 7)
     let kept = value(row)
     assert(kept == "new")
-    let key = row.key
     next = Text.from("reuse")
-    assert(key == "old")
+    assert(row.key == "old")
 }
 "#;
     put(root, "src/main.vro", good);

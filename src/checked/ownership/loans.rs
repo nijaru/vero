@@ -163,7 +163,7 @@ fn window_excludes(start: Option<i128>, len: Option<i128>, k: i128) -> bool {
     }
 }
 
-fn project_match(component: &[Part], path: &[Part]) -> Option<(usize, usize)> {
+pub(super) fn project_match(component: &[Part], path: &[Part]) -> Option<(usize, usize)> {
     let (mut ci, mut pi) = (0, 0);
     while ci < component.len() && pi < path.len() {
         match (component[ci], path[pi]) {

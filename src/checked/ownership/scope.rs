@@ -318,7 +318,7 @@ impl Analyzer<'_> {
             .retain(|task| task.admission.registrar != registrar);
         if validate {
             let escape = self.live[node]
-                .iter()
+                .keys()
                 .filter_map(|slot| state.values.get(slot))
                 .flatten()
                 .filter_map(|dep| dep.loan.as_ref())
