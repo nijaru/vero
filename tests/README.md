@@ -11,7 +11,14 @@ behavior, even when a larger program exposed it.
 
 ## Verify a checkout
 
-Run these from the repository root:
+Run `--quick` locally before pushing. [GitHub Actions](../.github/workflows/ci.yml)
+runs the same check on pull requests and manual dispatch, not on direct pushes.
+A newer run cancels the previous one for the same pull request or ref.
+
+Run the affected suites locally. Use the full macOS and Linux checks for
+cross-cutting changes and before release. Run `--sanitizers` for ownership,
+runtime or FFI changes and `--suite differential_prop` for lowering or
+formatting changes. Run these commands from the repository root:
 
 ```sh
 python3 scripts/verify.py --quick                 # No LLVM or native Vero tests
@@ -29,7 +36,7 @@ python3 scripts/verify.py --doctests             # Complete Markdown examples
 `frontend` suite and `vero fmt --check` on examples, the standard library
 and specimens. A full run replaces the frontend-only test command with
 `cargo test --locked`. Use `--suite NAME` on either host or Linux to run
-just `tests/NAME.rs`. CI also runs `--installed` on both hosts. It installs a
+just `tests/NAME.rs`. On either host, `--installed` installs a
 release build into a temporary directory, runs the README example and
 tests a new package outside the checkout. It leaves your installed CLI alone.
 
@@ -45,8 +52,8 @@ On macOS, run `brew install llvm@23`. To avoid installing LLVM when its
 Homebrew dependencies are already installed, cache the bottle with
 `brew fetch llvm@23`, then run `python3 scripts/verify.py --extract-homebrew-llvm`.
 The script removes the temporary extraction after the run. Full macOS arm64
-tests require Metal. CI uses `--cpu-only` on Macs without a Metal device,
-omitting `gpu_gate4` and `gpu_compute` there.
+tests require Metal. On Macs without a Metal device, use `--cpu-only`
+to omit `gpu_gate4` and `gpu_compute`.
 
 **Linux container.** Only Python 3 and a running Docker or Podman are needed
 on the host. The script builds [the test image](linux/Dockerfile) using cached
@@ -59,7 +66,7 @@ exercise software Vulkan, not a hardware GPU.
 
 **Editors.** Full runs check the [grammar and queries](../editors/README.md)
 when Node and Tree-sitter CLI 0.27.2 are available and build the Zed adapter
-when the Rust `wasm32-wasip2` target is installed. CI uses
+when the Rust `wasm32-wasip2` target is installed. For editor changes, run
 `python3 scripts/verify.py --editors` to require both checks.
 
 ## Compatibility check
@@ -71,8 +78,8 @@ alongside intentional changes.
 
 To investigate an older caller, pass a trusted examples directory:
 `python3 scripts/verify.py --installed /path/to/checkout/examples`.
-This is optional. CI does not pin an unreleased revision. After the first
-release, use the published examples as the [baseline](../docs/roadmap.md#compatibility).
+This is optional until the first release. Then use the published examples
+as the [baseline](../docs/roadmap.md#compatibility).
 
 ## Native correctness checks
 
