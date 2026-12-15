@@ -940,7 +940,7 @@ impl Body<'_, '_> {
                 });
             }
             let span_requested = self.requests_span(p, &fixed);
-            let mut checked_arg = self.argument_with_span_view(
+            let checked_arg = self.argument_with_span_view(
                 &arg.value,
                 index,
                 p.intent,
@@ -948,8 +948,7 @@ impl Body<'_, '_> {
                 span_requested,
                 Some((p.span, p.name.as_str())),
             )?;
-            let norm_arg_ty = self.normalize(&checked_arg.value.ty);
-            unify_arg_with_coercion(&p.ty, &norm_arg_ty, p.intent, &mut solved);
+            let mut checked_arg = self.infer_argument(p, checked_arg, &mut solved)?;
             // A Span[T] template can infer T from the actual element type.
             if hint.is_none()
                 && span_requested
@@ -1402,7 +1401,11 @@ impl Body<'_, '_> {
                 && !matches!(p.ty, Type::Callable(_))
                 && let ArgumentType::Known(known) = self.argument_type(&arg.value)?
             {
-                unify_pattern(&p.ty, &known, solved);
+                if let Some((template, sig)) = self.boxed_callback_constraint(p, &known) {
+                    self.infer_callback_types(template, &sig, solved);
+                } else {
+                    unify_pattern(&p.ty, &known, solved);
+                }
             }
         }
         for (arg, &index) in args.iter().zip(&indices) {
@@ -1656,9 +1659,42 @@ impl Body<'_, '_> {
             self.requests_span(param, fixed),
             Some((param.span, param.name.as_str())),
         )?;
-        let actual = self.normalize(&checked.value.ty);
-        unify_arg_with_coercion(&param.ty, &actual, param.intent, solved);
-        Ok(checked)
+        self.infer_argument(param, checked, solved)
+    }
+
+    fn boxed_callback_constraint<'a>(
+        &self,
+        param: &'a CheckedParam,
+        actual: &Type,
+    ) -> Option<(&'a CallableSignature, CallableSignature)> {
+        let template = param.ty.boxed_callable()?;
+        let Type::Box(payload) = actual else {
+            return None;
+        };
+        if param.intent == ParamIntent::Mut || actual.is_erased_box() {
+            return None;
+        }
+        Some((template, self.callable_signature(payload)?))
+    }
+
+    fn infer_argument(
+        &mut self,
+        param: &CheckedParam,
+        mut arg: CheckedArgument,
+        solved: &mut [Option<Type>],
+    ) -> Result<CheckedArgument> {
+        let actual = self.normalize(&arg.value.ty);
+        // With an incomplete interface the argument was checked as a concrete
+        // box. Infer from its payload, then check the full erasure contract.
+        if let Some((template, sig)) = self.boxed_callback_constraint(param, &actual) {
+            self.infer_callback_types(template, &sig, solved);
+            if let Some(target) = self.argument_hint(param, solved, arg.value.span)? {
+                arg.value = self.erase_owner(arg.value, &target)?;
+            }
+        } else {
+            unify_arg_with_coercion(&param.ty, &actual, param.intent, solved);
+        }
+        Ok(arg)
     }
 
     fn callback_argument(

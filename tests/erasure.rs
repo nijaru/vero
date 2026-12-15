@@ -59,6 +59,8 @@ fn boxed_callbacks_cross_modules_and_share_one_collection_type() {
     fs::write(
         root.join("src/rules/lib.vro"),
         r#"fn inc(x: int) -> int { x + 1 }
+pub fn apply[T](f: Box[own (int) -> T]) -> T { f(3) }
+pub fn finish[T, R](x: T, take f: Box[own once (T) -> R]) -> R { f(x) }
 pub fn choose(n: int) -> Box[own (int) -> int] {
     if n == 0 { Box.new(inc) } else { Box.new(own |x| x + n) }
 }
@@ -74,9 +76,9 @@ pub fn descending() -> Box[own (int, int) -> Ordering] {
     .unwrap();
     fs::write(
         root.join("src/main.vro"),
-        r#"import .rules.{choose, counter, descending}
+        r#"import .rules.{apply, choose, counter, descending, finish}
 import std.collections.{Each, Control}
-fn apply[T](f: Box[own (int) -> T]) -> T { f(3) }
+fn positive(x: int) -> bool { x > 0 }
 fn consume(take f: Box[own (int) -> int]) -> int { f(4) }
 fn read(f: Box[own (int) -> int]) -> int { f(4) }
 fn main() {
@@ -84,6 +86,11 @@ fn main() {
     fs.push(choose(0))
     fs.push(choose(7))
     assert(apply(fs[0]) == 4 and (fs[1])(3) == 10)
+    let doubled = apply(Box.new(own |x: int| x * 2))
+    let ok = apply(Box.new(positive))
+    let job = Box.new(own once |x: u8| int.from(x))
+    let widened = finish(7, take job)
+    assert(doubled == 6 and ok and widened == 7)
     var add = counter(4)
     assert(add(2) == 6 and add(3) == 9)
     assert(consume(Box.new(own |x| x + 1)) == 5)
@@ -160,6 +167,11 @@ fn erasing_a_callback_preserves_access_and_backing_requirements() {
             "fn bad(f: Box[own once () -> int]) -> int { f() }",
             "cannot move out of a borrowed parameter",
             "f()",
+        ),
+        (
+            "fn read[T](f: Box[own () -> T]) -> T { f() }\nfn bad() { let n = read(Box.new(own once || 1)) }",
+            "cannot erase",
+            "Box.new(own once",
         ),
         (
             "fn bad() -> Box[own () -> int] { Box.new(own once || 1) }",
