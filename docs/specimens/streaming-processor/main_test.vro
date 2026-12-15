@@ -1,0 +1,94 @@
+import std.io.ProgressWrite
+
+struct StallSink {}
+
+impl ProgressWrite for StallSink {
+    type Error = SinkError
+    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, SinkError]) {
+        (0, Ok(()))
+    }
+}
+
+struct FailingSink {
+    bytes: Array[u8, 4],
+    used: int,
+    interrupt: bool,
+}
+
+impl ProgressWrite for FailingSink {
+    type Error = SinkError
+    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, SinkError]) {
+        if input.len() == 0 {
+            return (0, Ok(()))
+        }
+        if self.used == 4 {
+            return (0, Err(.Full))
+        }
+        self.bytes[self.used] = input[0]
+        self.used += 1
+        (1, Err(if self.interrupt {
+            .Interrupted
+        } else {
+            .Full
+        }))
+    }
+}
+
+fn deliver_via_some(mut sink: some ProgressWrite, data: Span[u8]) -> bool {
+    let (n, outcome) = sink.write_some(data)
+    match take outcome {
+        Ok(()) => n == data.len(),
+        Err(_) => false,
+    }
+}
+
+test "permanent failure leaves the suffix untouched" {
+    var sink = FailingSink { bytes: [0, 0, 0, 0], used: 0, interrupt: false }
+    let Err((.Write(.Full), 1)) = deliver(mut sink, "ABC".bytes(), interrupted) else {
+        assert(false)
+        return
+    }
+    assert(sink.used == 1)
+}
+
+test "second interruption reports progress across both offers" {
+    var sink = FailingSink { bytes: [0, 0, 0, 0], used: 0, interrupt: true }
+    let Err((.Write(.Interrupted), 2)) = deliver(mut sink, "ABC".bytes(), interrupted) else {
+        assert(false)
+        return
+    }
+    assert(sink.used == 2 and sink.bytes[1] == b'B')
+}
+
+test "interruption after the last byte is still an error" {
+    var sink = Sink { bytes: [0, 0, 0, 0], used: 0, interrupt: true }
+    let Err((.Write(.Interrupted), 2)) = deliver(mut sink, "AB".bytes(), interrupted) else {
+        assert(false)
+        return
+    }
+    assert(sink.used == 2)
+}
+
+test "full and stalled writers refuse without progress" {
+    var sink = Sink { bytes: [0, 0, 0, 0], used: 4, interrupt: false }
+    let Err((.Write(.Full), 0)) = deliver(mut sink, "X".bytes(), interrupted) else {
+        assert(false)
+        return
+    }
+    var stall = StallSink {}
+    let Err((.NoProgress, 0)) = deliver(mut stall, "AB".bytes(), interrupted) else {
+        assert(false)
+        return
+    }
+}
+
+test "default and inline ProgressWrite methods" -> ! RunError {
+    var sink = Sink { bytes: [0, 0, 0, 0], used: 0, interrupt: false }
+    let written = sink.write_progress("OK".bytes()) catch _ => fail .Delivery
+    assert(written == 2)
+    assert(sink.bytes[0] == b'O' and sink.bytes[1] == b'K')
+    assert(deliver_via_some(mut sink, "HI".bytes()))
+    assert(sink.used == 4)
+    var stall = StallSink {}
+    assert(not deliver_via_some(mut stall, "HI".bytes()))
+}

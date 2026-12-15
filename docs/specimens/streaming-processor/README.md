@@ -6,6 +6,7 @@
 ```sh
 printf 'x\nfour\ny\nseven\n' > stream.log
 vero run
+vero test
 ```
 
 The processor uses a three-byte threshold. The scan finds two qualifying
@@ -20,25 +21,11 @@ With the fixture above, `find` stops on `"four"` and leaves the cursor
 immediately after that line. `find_map` resumes at `"y"`, skips it,
 and returns the owned length of `"seven"`. The total is `4 + 5 = 9`.
 
-To check the fixture's remaining input, insert this loop after the
-`find_map` call in `measure`. The cursor is at EOF, so the body has no
-visits. The suffix `?` propagates a traversal error from the loop.
-
-```vero
-for _ in mut lines {
-    assert(false)
-}?
-```
-
-To check the visit lifetime, insert this assignment inside the first
-match continuation, before it returns.
-
-```vero
-retained = line
-```
-
-The outer binding remains live across the next traversal. Copying a line
-view preserves its visit dependency, which ends before the producer advances.
+Try retaining the first line instead of its length. Change the declaration
+to `var first: Str = ""`, assign `first = line` in the callback and use
+`first.len()` in the final sum. The checker rejects the assignment: the
+producer may reuse the backing buffer before the second search finishes.
+Keeping the integer length works because it no longer depends on the buffer.
 
 A user-defined `each_stream` must honor `.Stop` as soon as a visitor
 returns it. Apply either change independently to a producer's `.Stop`
@@ -68,7 +55,11 @@ it only after both tasks have drained.
 
 Each scan visit reads the refill buffer directly. After traversal
 releases the cursor, `File` attempts a best-effort close in `Drop`.
-The mock `ProgressWrite` sink accepts `DO` and reports interruption in
-the same call. `deliver` advances the offset before handling the error,
-so its one retry offers only `NE`. The sink ends up with `DONE`. No retry
-allocates or copies an intermediate suffix. [Exact write progress](../../stdlib.md#exact-write-progress)
+
+The mock sink accepts `DO` and reports an interruption in the same call.
+[`write_all_progress`](../../stdlib.md#exact-write-progress) reports both
+the error and the two accepted bytes. The caller decides which errors
+allow a retry: `deliver` offers `NE` once for an interruption, but never
+retries a full sink. If the retry fails, the returned count includes both
+attempts. The [tests](main_test.vro) also cover a stalled writer and an
+error reported with the last byte.

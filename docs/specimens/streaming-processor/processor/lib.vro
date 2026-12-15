@@ -30,7 +30,6 @@ impl Processor {
 }
 
 pub fn measure(mut lines: some EachStream[Str, IoError], threshold: int) -> int ! IoError {
-    var retained: Str = ""
     var first = 0
     let _ = lines.find(
         |line| line.len() >= threshold,
@@ -46,6 +45,5 @@ pub fn measure(mut lines: some EachStream[Str, IoError], threshold: int) -> int 
             None
         }
     })?
-    assert(retained.is_empty())
     first + (second ?? 0)
 }

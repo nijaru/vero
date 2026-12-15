@@ -186,28 +186,6 @@ fn main() -> ! IoError {
 
 const SPECIMEN: &str = include_str!("../docs/specimens/streaming-processor/processor/lib.vro");
 
-// Keep the exact specimen helper in its own module. Regions and hosted tasks
-// in the surrounding specimen are not part of this qualification slice.
-fn measure(remaining: bool, escapes: bool) -> String {
-    let measure = SPECIMEN.split_once("pub fn measure").unwrap().1;
-    let mut source = format!(
-        "import std.collections.EachStream\nimport std.io.IoError\npub fn measure{measure}"
-    );
-    if remaining {
-        source = source.replace(
-            "    assert(retained.is_empty())",
-            "    for _ in mut lines { assert(false) }?\n    assert(retained.is_empty())",
-        );
-    }
-    if escapes {
-        source = source.replace(
-            "            first = line.len()",
-            "            retained = line\n            first = line.len()",
-        );
-    }
-    source
-}
-
 #[test]
 fn file_lines_cross_module_gate_and_refill() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
@@ -218,9 +196,10 @@ fn file_lines_cross_module_gate_and_refill() {
     )
     .unwrap();
     fs::create_dir_all(root.join("app/processor")).unwrap();
-    fs::write(root.join("app/processor/lib.vro"), measure(true, false)).unwrap();
+    fs::write(root.join("app/processor/lib.vro"), SPECIMEN).unwrap();
     fs::write(root.join("app/main.vro"), format!("{IMPORTS}{LINES}")).unwrap();
     fs::write(root.join("stream.log"), b"x\nfour\ny\nseven\n").unwrap();
+    fs::write(root.join("tail.log"), b"four\nseven\nthird\n").unwrap();
     // Split a UTF-8 codepoint across the first refill boundary, and cover both
     // CRLF and a last line with a bare CR that must not be stripped.
     let text = format!("{}é{}\r\n\r\nlast\r", "a".repeat(4095), "z".repeat(4903));
@@ -233,13 +212,6 @@ fn file_lines_cross_module_gate_and_refill() {
         root,
         &["inspect", "app/processor", "--decl", "measure", "--json"],
     ));
-    fs::write(root.join("app/processor/lib.vro"), measure(true, true)).unwrap();
-    reject(
-        root,
-        &["check"],
-        "retained = line",
-        "cannot retain a view of 'line' in 'retained' after the callback returns",
-    );
 }
 
 const LINES: &str = r#"
@@ -248,8 +220,15 @@ fn exercise() -> ! IoError {
     var file = File.open("stream.log")?
     var lines = file.lines()
     assert(measure(mut lines, 4)? == 9)
+    for _ in mut lines { assert(false) }?
     drop(take lines)
     file.close()?
+
+    var tail = File.open("tail.log")?
+    var cursor = tail.lines()
+    assert(measure(mut cursor, 4)? == 9)
+    let Some(is_third) = cursor.find_map(|line| Some(line == "third"))? else { assert(false); return }
+    assert(is_third)
 
     var resume = File.open("stream.log")?
     var remainder = resume.lines()

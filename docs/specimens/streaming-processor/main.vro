@@ -1,5 +1,5 @@
 import .processor.Processor
-import std.io.{IoError, ProgressWrite}
+import std.io.{IoError, ProgressError, ProgressWrite, write_all_progress}
 
 @derive(Debug)
 enum RunError {
@@ -13,9 +13,11 @@ enum SinkError {
     Full
 }
 
-enum DeliveryError[E] {
-    Sink(E),
-    NoProgress
+fn interrupted(error: SinkError) -> bool {
+    if let .Interrupted = error {
+        return true
+    }
+    false
 }
 
 struct Sink {
@@ -49,27 +51,20 @@ impl ProgressWrite for Sink {
     }
 }
 
-fn deliver[S: ProgressWrite](mut sink: S, data: Span[u8]) -> ! DeliveryError[S.Error] {
-    var offset = 0
-    var retried = false
-    while offset < data.len() {
-        let (accepted, outcome) = sink.write_some(data.slice(offset..))
-        assert(0 <= accepted and accepted <= data.len() - offset)
-        offset += accepted
-        match take outcome {
-            Ok(()) => {
-                if accepted == 0 {
-                    fail .NoProgress
-                }
-            },
-            Err(err) => {
-                if retried or offset == data.len() {
-                    fail .Sink(take err)
-                }
-                retried = true
-            },
+fn deliver[S: ProgressWrite](mut sink: S, data: Span[u8], retry: (S.Error) -> bool) -> ! (ProgressError[S.Error], int) {
+    let Err((error, accepted)) = write_all_progress(mut sink, data) else {
+        return
+    }
+    if let .Write(reason) = error {
+        if accepted < data.len() and retry(reason) {
+            let _ = write_all_progress(mut sink, data.slice(accepted..)) catch failure => {
+                let (last, more) = take failure
+                fail (take last, accepted + more)
+            }
+            return
         }
     }
+    fail (take error, accepted)
 }
 
 fn main() -> ! RunError {
@@ -89,7 +84,7 @@ fn main() -> ! RunError {
     assert(charged == 7)
     let report = "DONE".bytes()
     var sink = Sink { bytes: [0, 0, 0, 0], used: 0, interrupt: true }
-    deliver(mut sink, report) catch _ => fail .Delivery
+    deliver(mut sink, report, interrupted) catch _ => fail .Delivery
     assert(sink.used == report.len())
     for i in 0..report.len() {
         assert(sink.bytes[i] == report[i])

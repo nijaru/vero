@@ -220,6 +220,8 @@ fn logscope_checks_tests_and_reports_in_argument_order() {
         "bad.log",
         "1 INFO api 200 1 ok\r\n2 WARN web 503 NaN bad\n",
     );
+    // Each file is valid on its own. Only the cross-file merge overflows.
+    write(root, "huge.log", "0 ERROR api 500 1e308 overload\n");
     let usage = "usage: logscope (summary | json | filter <service>) <file>...\n";
     for (args, error) in [
         (
@@ -230,6 +232,7 @@ fn logscope_checks_tests_and_reports_in_argument_order() {
             &["summary", "missing.log", "bad.log"],
             "\"missing.log\": NotFound\n",
         ),
+        (&["json", "huge.log", "huge.log"], "LatencyOverflow\n"),
         (&["json"], usage),
         (&["filter", "api"], usage),
         (&["unknown", "east.log"], usage),

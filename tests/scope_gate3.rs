@@ -827,14 +827,33 @@ const STREAM_MAIN: &str = include_str!("../docs/specimens/streaming-processor/ma
 const STREAM_PROCESSOR: &str =
     include_str!("../docs/specimens/streaming-processor/processor/lib.vro");
 
-#[test]
-fn full_streaming_processor_and_readme_controls() {
+fn streaming_processor() -> TempDir {
     let dir = temp();
     let root = dir.path();
     write(root, "vero.toml", STREAM_MANIFEST);
     write(root, "main.vro", STREAM_MAIN);
     write(root, "processor/lib.vro", STREAM_PROCESSOR);
     write(root, "stream.log", "x\nfour\ny\nseven\n");
+    dir
+}
+
+#[test]
+fn streaming_processor_progress_write_and_deliver_run_natively() {
+    let dir = streaming_processor();
+    write(
+        dir.path(),
+        "main_test.vro",
+        include_str!("../docs/specimens/streaming-processor/main_test.vro"),
+    );
+    let out = vero(dir.path(), &["test"]);
+    assert!(out.stdout.starts_with(b"pass "), "{out:?}");
+    success(out);
+}
+
+#[test]
+fn full_streaming_processor_and_readme_controls() {
+    let dir = streaming_processor();
+    let root = dir.path();
 
     success(vero(root, &["check"]));
     success(vero(root, &["run"]));
@@ -847,26 +866,17 @@ fn full_streaming_processor_and_readme_controls() {
             .unwrap(),
     );
 
-    let eof = STREAM_PROCESSOR.replace(
-        "    assert(retained.is_empty())",
-        "    for _ in mut lines {\n        assert(false)\n    }?\n    assert(retained.is_empty())",
-    );
-    assert_ne!(eof, STREAM_PROCESSOR);
-    write(root, "processor/lib.vro", &eof);
-    success(vero(root, &["check"]));
-    success(vero(root, &["run"]));
-
-    let retained = STREAM_PROCESSOR.replace(
-        "            first = line.len()",
-        "            retained = line\n            first = line.len()",
-    );
+    let retained = STREAM_PROCESSOR
+        .replace("var first = 0", "var first: Str = \"\"")
+        .replace("first = line.len()", "first = line")
+        .replace("first + (second", "first.len() + (second");
     write(root, "processor/lib.vro", &retained);
     reject(
         root,
         &[],
         "processor/lib.vro",
-        "retained = line",
-        &["cannot retain a view of 'line' in 'retained'"],
+        "first = line",
+        &["cannot retain a view of 'line' in 'first' after the callback returns"],
     );
 
     write(root, "processor/lib.vro", STREAM_PROCESSOR);
