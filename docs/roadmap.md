@@ -59,13 +59,11 @@ accepted programs. Rebuild native artifacts after a compiler update.
   whole-record calls and indirect access can still keep every dependency
   live. [Cursor tests](../tests/regions.rs) cover copying a view out of
   scratch before failure and clearing the slot afterward.
-- **Implement [regional writeback sources](spec/02-ownership-and-borrowing.md#regional-writeback-sources).**
-  The compiler accepts only a common receiver bound. Carry each grant’s
-  sources through parsing, formatting, checked interfaces and inspection.
-  Check [paired updates](design-witnesses.md#paired-regional-updates) on
-  both exits, including redistribution of the receiver’s incoming views.
-  Separate writable arguments work when callers own the pieces independently;
-  they cannot enforce a private pairing.
+  [Regional writeback sources](spec/02-ownership-and-borrowing.md#regional-writeback-sources)
+  let one method update two private regions without tying their backing
+  together. [Tests](../tests/regions.rs) cover [paired updates](design-witnesses.md#paired-regional-updates)
+  on both exits, writes through helpers and span cells, and the loss of
+  precision when a wrapper publishes a common bound.
 - **Keep edits local.** Moving a callback should not force callers to
   repeat type annotations. Editing an imported helper should refresh
   diagnostics in its callers.

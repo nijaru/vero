@@ -339,10 +339,11 @@ pub struct CheckedRegion {
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct RegionId(pub StructId, pub usize);
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct RegionGrant {
     pub region: RegionId,
     pub intent: ProjectionIntent,
+    pub writeback_from: Vec<DependencySource>,
 }
 
 #[derive(Clone, Debug)]
@@ -555,6 +556,14 @@ pub struct CheckedParam {
     pub writeback_from: Vec<DependencySource>,
     pub ty: Type,
     pub span: Span,
+}
+
+impl CheckedParam {
+    pub(crate) fn writeback_sources(&self) -> impl Iterator<Item = &DependencySource> {
+        self.writeback_from
+            .iter()
+            .chain(self.regions.iter().flat_map(|g| &g.writeback_from))
+    }
 }
 
 #[derive(Clone, Debug)]

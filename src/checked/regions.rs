@@ -91,6 +91,7 @@ pub(super) fn receiver(
             grants.push(RegionGrant {
                 region: RegionId(*id, index),
                 intent,
+                writeback_from: Vec::new(),
             });
         }
     }
@@ -113,10 +114,22 @@ pub(super) fn receiver_json(program: &CheckedProgram, param: &CheckedParam) -> s
             param
                 .regions
                 .iter()
-                .map(|grant| json!({
-                    "name": definition(program, grant.region).name,
-                    "intent": grant.intent,
-                }))
+                .map(|grant| {
+                    let mut entry = json!({
+                        "name": definition(program, grant.region).name,
+                        "intent": grant.intent,
+                    });
+                    if !grant.writeback_from.is_empty() {
+                        entry["writeback_from"] = json!(
+                            grant
+                                .writeback_from
+                                .iter()
+                                .map(|s| &s.label)
+                                .collect::<Vec<_>>()
+                        );
+                    }
+                    entry
+                })
                 .collect::<Vec<_>>()
         );
     }
@@ -140,7 +153,15 @@ pub(super) fn receiver_text(program: &CheckedProgram, param: &CheckedParam) -> S
                 ProjectionIntent::Read => "read",
                 ProjectionIntent::Mut => "mut",
             };
-            format!("{intent}({})", definition(program, grant.region).name)
+            let name = &definition(program, grant.region).name;
+            match grant.writeback_from.as_slice() {
+                [] => format!("{intent}({name})"),
+                [s] => format!("{intent}({name} <= {})", s.label),
+                sources => {
+                    let terms = sources.iter().map(|s| s.label.as_str()).collect::<Vec<_>>();
+                    format!("{intent}({name} <= ({}))", terms.join(", "))
+                }
+            }
         })
         .collect();
     parts.push("self".into());

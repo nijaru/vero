@@ -192,7 +192,10 @@ module.exports = grammar({
       optional($.writeback_clause), optional(seq('=', field('default', $._expression))),
     ),
     intent: _ => choice('read', 'mut', 'take', 'ref', 'var'),
-    parameter_access: $ => seq($.intent, optional(seq('(', commaList1(choice($.identifier, alias('region', $.identifier))), ')'))),
+    parameter_access: $ => seq($.intent, optional(seq('(', choice(
+      commaList1(choice($.identifier, alias('region', $.identifier))),
+      seq(choice($.identifier, alias('region', $.identifier)), $.writeback_clause, optional(',')),
+    ), ')'))),
     // A parameter named `value` is still a bare source when no name follows.
     _origin: $ => choice(
       field('origin', choice($.identifier, 'self', alias('value', $.identifier))),

@@ -946,8 +946,18 @@ impl<'a> Parser<'a> {
         let start = self.token().span;
         let mut accesses = Vec::new();
         while let Some(intent) = self.intent() {
+            let mut writeback_from = Vec::new();
             let regions = if self.eat("(") {
-                let regions = self.list(")", Self::name)?;
+                let regions = self.list(")", |p| {
+                    let name = p.name()?;
+                    if p.eat_after_lines("<=") {
+                        writeback_from = p.writeback_sources()?;
+                    }
+                    Ok(name)
+                })?;
+                if !writeback_from.is_empty() && regions.len() != 1 {
+                    return Err(self.error("a bounded grant must name exactly one region"));
+                }
                 if regions.is_empty() {
                     return Err(self.error("a regional access requires at least one region name"));
                 }
@@ -955,7 +965,11 @@ impl<'a> Parser<'a> {
             } else {
                 Vec::new()
             };
-            accesses.push(Access { intent, regions });
+            accesses.push(Access {
+                intent,
+                regions,
+                writeback_from,
+            });
         }
         let (name, ty) = if self.eat("self") {
             ("self".into(), None)
@@ -1106,6 +1120,7 @@ impl<'a> Parser<'a> {
                             .map(|intent| Access {
                                 intent,
                                 regions: vec![],
+                                writeback_from: vec![],
                             })
                             .collect(),
                     })

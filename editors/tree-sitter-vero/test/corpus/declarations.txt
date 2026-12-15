@@ -374,6 +374,7 @@ fn with_options(read from: int, requires: int, accessor: int, yield: int) {
 }
 
 impl Window {
+    fn update(mut(payload <= (value a, value b)) mut(meta <= value c) self, a: Str, b: Str, c: Str) {}
     accessor data(mut(payload) read(meta) self) -> mut Span[u8] from self {
         yield mut self.data
     }
@@ -499,6 +500,34 @@ fn open(store: some Store[Row]) -> opaque Display { store }
     target: (named_type
       name: (type_identifier))
     body: (impl_body
+      (function_declaration
+        name: (identifier)
+        parameters: (parameters
+          (parameter
+            (parameter_access
+              (intent)
+              (identifier)
+              (writeback_clause
+                origin: (identifier)
+                origin: (identifier)))
+            (parameter_access
+              (intent)
+              (identifier)
+              (writeback_clause
+                origin: (identifier))))
+          (parameter
+            name: (identifier)
+            type: (named_type
+              name: (type_identifier)))
+          (parameter
+            name: (identifier)
+            type: (named_type
+              name: (type_identifier)))
+          (parameter
+            name: (identifier)
+            type: (named_type
+              name: (type_identifier))))
+        body: (block))
       (function_declaration
         name: (identifier)
         parameters: (parameters

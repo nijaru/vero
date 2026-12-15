@@ -271,6 +271,7 @@ enum Event {
     },
     RebindElements {
         argument: ExprId,
+        sources: Vec<RegionId>,
         path: Path,
         elem: Box<Type>,
         span: Span,
@@ -283,7 +284,7 @@ enum Event {
         argument: Slot,
         deref_projections: Vec<usize>,
         carriers: Vec<Path>,
-        /// Receiver/capture projections that may supply writeback backing.
+        /// Receiver-relative projections that may supply writeback backing.
         /// Empty means the whole argument.
         sources: Vec<Path>,
         /// Acquired argument values named by the destination's public contract.
@@ -712,7 +713,8 @@ impl<'a> Builder<'a> {
             writeback_outputs: params
                 .iter()
                 .filter(|p| {
-                    !p.writeback_from.is_empty() || capture_bindings.exit_slots.contains(&p.local)
+                    p.writeback_sources().next().is_some()
+                        || capture_bindings.exit_slots.contains(&p.local)
                 })
                 .map(|p| Slot::Local(p.local))
                 .collect(),

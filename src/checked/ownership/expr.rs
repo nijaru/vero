@@ -475,7 +475,13 @@ impl Builder<'_> {
                 }
                 let writeback_sources: BTreeSet<_> = args
                     .iter()
-                    .flat_map(|arg| regions::call_writebacks(self.program, target, arg.parameter))
+                    .flat_map(|arg| {
+                        let (common, grants) =
+                            regions::call_writebacks(self.program, target, arg.parameter);
+                        common
+                            .iter()
+                            .chain(grants.iter().flat_map(|g| &g.writeback_from))
+                    })
                     .map(|s| s.param)
                     .collect();
                 let slice_window = self.slice_window(args);
@@ -731,9 +737,10 @@ impl Builder<'_> {
                 for arg in &mut *args {
                     let borrow = arg.parameter == 0
                         || (arg.acquisition == Acquisition::Mut
-                            && self.program.functions[accessor.0].params.iter().any(|p| {
-                                p.writeback_from.iter().any(|s| s.param == arg.parameter)
-                            }))
+                            && self.program.functions[accessor.0]
+                                .params
+                                .iter()
+                                .any(|p| p.writeback_sources().any(|s| s.param == arg.parameter)))
                         || !matches!(
                             arg.acquisition,
                             Acquisition::Copy | Acquisition::Move | Acquisition::Mut
@@ -1153,12 +1160,8 @@ impl Builder<'_> {
     fn mutate_arguments(&mut self, args: &[CheckedArgument], target: &CallTarget) {
         for arg in args {
             let opaque = !matches!(target, CallTarget::Builtin(_));
-            let sources = regions::call_writebacks(self.program, target, arg.parameter);
-            let accesses = || {
-                regions::call_parameter(self.program, target, arg.parameter)
-                    .map(|p| regions::receiver_accesses(p, arg.value.span))
-                    .unwrap_or_default()
-            };
+            let (sources, grants) = regions::call_writebacks(self.program, target, arg.parameter);
+            let accesses = || regions::receiver_accesses(grants, arg.value.span);
             // A writable view can move an array's dependencies between
             // indices. Widen at acquisition, before the span can cross an
             // interface or be stored in a view aggregate.
@@ -1175,8 +1178,25 @@ impl Builder<'_> {
                 )
                 && !matches!(place.path.last(), Some(Part::Column(_)))
             {
-                let incoming = self.writeback_transfers(args, sources);
-                self.writeback(place, &arg.value, &accesses(), incoming, opaque);
+                let mut access = accesses();
+                // Unbounded destinations may read all incoming regions. Widen
+                // them before any grant-local source becomes visible. Bounded
+                // grants then read and write only their own disjoint fields.
+                let mut bounded = Vec::new();
+                for (a, grant) in access.iter_mut().zip(grants) {
+                    if !grant.writeback_from.is_empty() {
+                        bounded.push((a.clone(), &grant.writeback_from));
+                        a.acquisition = Acquisition::Read;
+                    }
+                }
+                if bounded.is_empty() || access.iter().any(|a| a.acquisition == Acquisition::Mut) {
+                    let incoming = self.writeback_transfers(args, sources);
+                    self.writeback(place.clone(), &arg.value, &access, incoming, opaque);
+                }
+                for (destination, terms) in bounded {
+                    let incoming = self.writeback_transfers(args, terms);
+                    self.writeback(place.clone(), &arg.value, &[destination], incoming, opaque);
+                }
             } else if matches!(arg.acquisition, Acquisition::Move | Acquisition::Copy)
                 && arg.value.place().is_none()
                 && !sources.is_empty()
@@ -1214,7 +1234,7 @@ impl Builder<'_> {
             // descriptors keep their pre-call slice bounds during writeback
             // resolution.
             if opaque {
-                self.rebind_elements(&arg.value, arg.acquisition);
+                self.rebind_elements(&arg.value, arg.acquisition, grants);
             }
         }
     }

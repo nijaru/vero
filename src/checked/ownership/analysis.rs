@@ -186,7 +186,7 @@ impl Analyzer<'_> {
                                 source_param.name, target.name
                             ),
                         ));
-                    } else if target.writeback_from.iter().any(|s| s.param == source) {
+                    } else if target.writeback_sources().any(|s| s.param == source) {
                         error.related.push((
                             source_span,
                             format!(
@@ -346,7 +346,7 @@ impl Analyzer<'_> {
                 .as_ref()
                 .is_none_or(|loan| loan.backing.path.contains(&Part::Referent)),
             BackingOrigin::Known(Origin::Param(source)) => {
-                self.params[index].writeback_from.iter().any(|s| {
+                self.params[index].writeback_sources().any(|s| {
                     s.param == source
                         && (!s.inherited
                             || dep
@@ -360,6 +360,68 @@ impl Analyzer<'_> {
             }
             _ => false,
         }
+    }
+
+    // Validate the resolved destinations, including cells reached indirectly and
+    // dependencies redistributed by a helper without any explicit sources.
+    fn check_regional_writes(
+        &self,
+        receiver: &CheckedParam,
+        state: &State,
+        span: Span,
+    ) -> Result<()> {
+        let Some(stored) = state.values.get(&Slot::Local(receiver.local)) else {
+            return Ok(());
+        };
+        for grant in &receiver.regions {
+            if grant.intent != ProjectionIntent::Mut {
+                continue;
+            }
+            let region = crate::checked::regions::definition(self.program, grant.region);
+            for dep in stored {
+                if dep.role != DependencyRole::Provenance
+                    || matches!(dep.component.first(), Some(Part::Field(f)) if !region.fields.contains(f))
+                {
+                    continue;
+                }
+                let allowed = match dep.origin {
+                    BackingOrigin::Known(Origin::Static) => true,
+                    // The stored component can change. The parameter loan still
+                    // names the original field, even after a copy or reborrow.
+                    BackingOrigin::Known(Origin::Param(0)) => grant.writeback_from.is_empty()
+                        || dep.loan.as_ref().is_some_and(|loan| {
+                            loan.backing.root == receiver.local
+                                && loan.backing.path.contains(&Part::Referent)
+                                && matches!(loan.backing.path.first(), Some(Part::Field(f)) if region.fields.contains(f))
+                        }),
+                    _ => self.source_covers(&grant.writeback_from, dep),
+                };
+                if !allowed {
+                    let mut error = Diagnostic::invalid(
+                        "V1005",
+                        format!(
+                            "writeback to region '{}' would retain an undeclared backing",
+                            region.name
+                        ),
+                    )
+                    .at(span);
+                    error.related.push((
+                        receiver.span,
+                        format!("receiver grant for '{}' declared here", region.name),
+                    ));
+                    if let BackingOrigin::Known(Origin::Param(source)) = dep.origin
+                        && source != 0
+                    {
+                        let p = &self.params[source];
+                        error
+                            .related
+                            .push((p.span, format!("stored view depends on '{}'", p.name)));
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Whether a declared source covers a dependency fact: broad sources
@@ -505,6 +567,10 @@ impl Analyzer<'_> {
                 }
             }
         }
+        let bounded_receiver = self
+            .params
+            .first()
+            .filter(|p| p.regions.iter().any(|g| !g.writeback_from.is_empty()));
         for (node, state) in states.iter().enumerate() {
             if let Some(state) = state {
                 if let Event::ComptimeBackEdge { entry } = self.graph[node].event {
@@ -521,7 +587,15 @@ impl Analyzer<'_> {
                         .at(*span));
                     }
                 }
-                self.apply(node, &mut state.clone(), Some(&states))?;
+                let mut after = state.clone();
+                self.apply(node, &mut after, Some(&states))?;
+                if let Some(receiver) = bounded_receiver
+                    && let Event::Assign { span, .. }
+                    | Event::MutateArg { span, .. }
+                    | Event::RebindElements { span, .. } = self.graph[node].event
+                {
+                    self.check_regional_writes(receiver, &after, span)?;
+                }
             }
         }
         Ok(states)
@@ -1560,6 +1634,7 @@ impl Analyzer<'_> {
             }
             Event::RebindElements {
                 argument,
+                sources,
                 path,
                 elem,
                 span,
@@ -1585,7 +1660,17 @@ impl Analyzer<'_> {
                     .collect();
                 let top_views: Vec<Dependency> = arg_deps
                     .iter()
-                    .filter(|dep| dep.role == DependencyRole::Provenance)
+                    .filter(|dep| {
+                        dep.role == DependencyRole::Provenance
+                            && (sources.is_empty()
+                                || sources.iter().any(|&region| {
+                                    paths_overlap(
+                                        self.program,
+                                        &[Part::Region(region)],
+                                        &dep.component,
+                                    )
+                                }))
+                    })
                     .cloned()
                     .collect();
                 let mut pending = vec![(arg_deps, path.clone(), (**elem).clone(), top_views)];
@@ -1991,7 +2076,7 @@ impl Analyzer<'_> {
                 // Rebinding a descriptor does not require a new backing.
                 // Keep the original possibility and a shifted one, including
                 // when the descriptor itself lives in an indirectly named cell.
-                let mut slots = vec![place.clone()];
+                let mut slots = vec![(place.clone(), true)];
                 if rebind.is_some()
                     && !deref_projections.is_empty()
                     && let Some((targets, _, _)) = self.resolve_deref(
@@ -2001,14 +2086,13 @@ impl Analyzer<'_> {
                         deref_projections,
                     )
                 {
-                    slots.extend(targets.into_iter().map(|(fp, _, _)| fp));
+                    slots.extend(targets.into_iter().map(|(fp, _, exact)| (fp, exact)));
                 }
-                for dest in slots {
-                    let selected = if dest == *place {
-                        sources.as_slice()
-                    } else {
-                        &[]
-                    };
+                for (dest, exact) in slots {
+                    // Sources and carriers are relative to the receiver, not
+                    // the descriptor used to reach it. A coarse target may
+                    // cover an enclosing aggregate instead.
+                    let selected = if exact { sources.as_slice() } else { &[] };
                     self.widen_carriers(state, &dest, selected, carriers, *rebind);
                 }
             }
@@ -2759,6 +2843,14 @@ impl Analyzer<'_> {
         rebind: Option<ExprId>,
     ) {
         let key = Slot::Local(dest.root);
+        let selected: Vec<Path> = selected
+            .iter()
+            .map(|suffix| {
+                let mut path = dest.path.clone();
+                path.extend_from_slice(suffix);
+                path
+            })
+            .collect();
         let mut existing: Vec<_> = state
             .values
             .get(&key)
@@ -2766,7 +2858,7 @@ impl Analyzer<'_> {
             .flatten()
             .filter(|dep| {
                 dep.role == DependencyRole::Provenance
-                    && regions::writeback_source(self.program, dest, selected, &dep.component)
+                    && regions::writeback_source(self.program, dest, &selected, &dep.component)
             })
             .cloned()
             .collect();

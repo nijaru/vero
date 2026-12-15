@@ -28,16 +28,19 @@ pub(super) fn call_writebacks<'a>(
     program: &'a CheckedProgram,
     target: &'a CallTarget,
     parameter: usize,
-) -> &'a [DependencySource] {
+) -> (&'a [DependencySource], &'a [RegionGrant]) {
     match target {
-        CallTarget::Callable { signature, .. } => signature
-            .effects
-            .writes
-            .get(&parameter)
-            .map(Vec::as_slice)
-            .unwrap_or_default(),
+        CallTarget::Callable { signature, .. } => (
+            signature
+                .effects
+                .writes
+                .get(&parameter)
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+            &[],
+        ),
         _ => call_parameter(program, target, parameter)
-            .map(|p| p.writeback_from.as_slice())
+            .map(|p| (p.writeback_from.as_slice(), p.regions.as_slice()))
             .unwrap_or_default(),
     }
 }
@@ -53,7 +56,7 @@ impl Builder<'_> {
             self.acquire(&mut arg.value, arg.acquisition, borrow);
             return;
         };
-        let accesses = receiver_accesses(param, arg.value.span);
+        let accesses = receiver_accesses(&param.regions, arg.value.span);
         // A non-place expression still needs normal evaluation and temporary
         // storage. For a place, keep only the declared loans through the call.
         if arg.value.place().is_some() {
@@ -71,7 +74,12 @@ impl Builder<'_> {
 
     // A helper or scoped callback may rebind an element through a
     // writable descriptor, even when it takes the descriptor by value.
-    pub(super) fn rebind_elements(&mut self, value: &CheckedExpr, acquisition: Acquisition) {
+    pub(super) fn rebind_elements(
+        &mut self,
+        value: &CheckedExpr,
+        acquisition: Acquisition,
+        grants: &[RegionGrant],
+    ) {
         if !matches!(
             acquisition,
             Acquisition::Mut | Acquisition::Move | Acquisition::MutSpan
@@ -80,7 +88,23 @@ impl Builder<'_> {
         }
         for (path, elem) in loans::mutable_elements(self.program, self.generics, &value.ty) {
             if elem.may_carry_view(self.program, self.generics) {
+                let sources = if grants.is_empty() {
+                    Vec::new()
+                } else {
+                    let Some(grant) = grants.iter().find(|g| {
+                        g.intent == ProjectionIntent::Mut
+                            && paths_overlap(self.program, &[Part::Region(g.region)], &path)
+                    }) else {
+                        continue;
+                    };
+                    if grant.writeback_from.is_empty() {
+                        grants.iter().map(|g| g.region).collect()
+                    } else {
+                        vec![grant.region]
+                    }
+                };
                 self.emit(Event::RebindElements {
+                    sources,
                     argument: value.id,
                     path,
                     elem,
@@ -91,7 +115,7 @@ impl Builder<'_> {
     }
 
     pub(super) fn capture_writeback(&mut self, capture: &Capture, captures: &[Capture]) {
-        self.rebind_elements(&capture.value, capture.formation);
+        self.rebind_elements(&capture.value, capture.formation, &[]);
         if capture.formation == Acquisition::Mut
             && !matches!(capture.value.ty, Type::Callable(_) | Type::Closure(_))
         {
@@ -138,22 +162,17 @@ impl Builder<'_> {
                 .collect()
         };
         if !carriers.is_empty() {
-            let sources = accesses
-                .iter()
-                .map(|access| {
-                    let mut source = place.path.clone();
-                    source.extend_from_slice(&access.path);
-                    source
-                })
-                .collect();
+            let sources = accesses.iter().map(|access| access.path.clone()).collect();
             self.emit(Event::MutateArg {
                 place: Some(place),
                 argument: Slot::Expr(value.id),
                 rebind: rebind.then_some(value.id),
                 descriptor: matches!(ty, Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _))
-                    || loans::mutable_elements(self.program, self.generics, ty)
-                        .next()
-                        .is_some(),
+                    || loans::mutable_elements(self.program, self.generics, ty).any(|(path, _)| {
+                        carriers
+                            .iter()
+                            .any(|c| paths_overlap(self.program, c, &path))
+                    }),
                 deref_projections: self
                     .deref_projections(value.place().expect("checked writeback place")),
                 carriers,
@@ -165,9 +184,8 @@ impl Builder<'_> {
     }
 }
 
-pub(super) fn receiver_accesses(param: &CheckedParam, span: Span) -> Vec<CaptureAccess> {
-    param
-        .regions
+pub(super) fn receiver_accesses(grants: &[RegionGrant], span: Span) -> Vec<CaptureAccess> {
+    grants
         .iter()
         .map(|grant| CaptureAccess {
             path: vec![Part::Region(grant.region)],

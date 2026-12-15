@@ -952,7 +952,7 @@ impl Checker<'_> {
         if let Some((index, _)) = self.checked.pack(&params)
             && from
                 .iter()
-                .chain(params.iter().flat_map(|p| &p.writeback_from))
+                .chain(params.iter().flat_map(CheckedParam::writeback_sources))
                 .any(|s| s.param == index)
         {
             return Err(invalid(
@@ -978,29 +978,73 @@ impl Checker<'_> {
         let explicit = bounds.iter().any(result_sources::Bound::is_explicit);
         let mut from = Vec::new();
         for (index, raw) in written.iter().enumerate() {
-            let mut origins: Vec<DependencySource> = Vec::new();
-            for term in &raw.writeback_from {
-                let source = self.resolve_dependency_source(
-                    term,
-                    params,
-                    names,
-                    env,
-                    public_contract,
-                    "writeback dependency",
-                )?;
-                if index == source.param
-                    || !eligible_source_param(&self.checked, &env.generics, &params[source.param])
-                    || origins.contains(&source)
+            let mut resolve = |terms: &[ast::DependencyTerm]| -> Result<Vec<DependencySource>> {
+                let mut origins = Vec::new();
+                for term in terms {
+                    let source = self.resolve_dependency_source(
+                        term,
+                        params,
+                        names,
+                        env,
+                        public_contract,
+                        "writeback dependency",
+                    )?;
+                    if index == source.param
+                        || !eligible_source_param(
+                            &self.checked,
+                            &env.generics,
+                            &params[source.param],
+                        )
+                        || origins.contains(&source)
+                    {
+                        return Err(invalid(
+                            term.span,
+                            format!("invalid writeback dependency on {}", term.name),
+                        ));
+                    }
+                    origins.push(source);
+                }
+                origins.sort_unstable();
+                Ok(origins)
+            };
+            let mut origins = resolve(&raw.writeback_from)?;
+            // Receiver grants are flattened in declaration order by regions::receiver.
+            let mut bounded = Vec::new();
+            for (i, access) in raw
+                .accesses
+                .iter()
+                .flat_map(|a| a.regions.iter().map(move |_| a))
+                .enumerate()
+            {
+                if !access.writeback_from.is_empty() {
+                    if !origins.is_empty() {
+                        return Err(invalid(
+                            raw.span,
+                            "cannot combine receiver and regional writeback bounds",
+                        ));
+                    }
+                    bounded.push((i, resolve(&access.writeback_from)?));
+                }
+            }
+            let param = &mut params[index];
+            for (i, sources) in bounded {
+                let grant = &mut param.regions[i];
+                let region = regions::definition(&self.checked, grant.region);
+                if grant.intent != ProjectionIntent::Mut
+                    || !region.fields.iter().any(|&field| {
+                        param
+                            .ty
+                            .project_field(&self.checked, &env.generics, field)
+                            .may_carry_view(&self.checked, &env.generics)
+                    })
                 {
                     return Err(invalid(
-                        term.span,
-                        format!("invalid writeback dependency on {}", term.name),
+                        raw.span,
+                        "regional writeback requires a view-bearing mut region",
                     ));
                 }
-                origins.push(source);
+                grant.writeback_from = sources;
             }
-            origins.sort_unstable();
-            let param = &mut params[index];
             if !origins.is_empty()
                 && (!matches!(param.intent, ParamIntent::Mut | ParamIntent::Take)
                     || !param.ty.may_carry_view(&self.checked, &env.generics))

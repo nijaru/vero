@@ -3125,6 +3125,10 @@
         {
           "type": "intent",
           "named": true
+        },
+        {
+          "type": "writeback_clause",
+          "named": true
         }
       ]
     }

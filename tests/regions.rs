@@ -1154,6 +1154,296 @@ impl Cursor {{
 }
 
 #[test]
+fn paired_writebacks_keep_region_sources_separate_on_both_exits() {
+    let library = r#"pub view struct Entry {
+    text: Str,
+    file: Str,
+    region content { text }
+    region origin { file }
+}
+fn store(mut dst: Str <= value src, src: Str) { dst = src }
+impl Entry {
+    pub fn empty() -> Self { Entry { text: "", file: "" } }
+    pub fn text(read(content) self) -> Str from value self { self.text }
+    pub fn file(read(origin) self) -> Str from value self { self.file }
+    pub fn set(mut(content <= value line) mut(origin <= value path) self, line: Str, path: Str, stop: bool) -> ! int {
+        if line.is_empty() { fail 1 }
+        store(mut self.text, line)
+        self.file = path
+        if stop { fail 2 }
+    }
+}
+"#;
+    let caller = r#"import .rows.Entry
+fn main() {
+    var old = Text.from("first")
+    var line = Text.from("second")
+    var path = Text.from("file")
+    var entry = Entry.empty()
+    assert(entry.set(old.str(), "old", false) == Ok(()))
+    assert(entry.set("", path.str(), false) == Err(1))
+    assert(entry.text() == "first" and entry.file() == "old")
+    assert(entry.set(line.str(), path.str(), true) == Err(2))
+    assert(entry.file() == "file")
+    let saved = entry.text()
+    entry = Entry.empty()
+    path = Text.from("reuse")
+    assert(saved == "second")
+}
+"#;
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'regional'\nentry = 'src'\n",
+    );
+    write(root, "src/rows/lib.vro", library);
+    write(root, "src/main.vro", caller);
+    success(vero(root, &["fmt"]));
+    success(vero(root, &["fmt", "--check"]));
+    success(vero(root, &["run"]));
+    let output = success(vero(root, &["inspect", "src/rows", "--api"]));
+    let api: Value = serde_json::from_str(&output).unwrap();
+    let set = api["declarations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["name"] == "Entry.set")
+        .unwrap();
+    let grants = "mut(content <= value line) mut(origin <= value path) self";
+    assert!(set["signature"].as_str().unwrap().contains(grants));
+    assert_eq!(
+        set["receiver"]["regions"],
+        json!([
+            {"name": "content", "intent": "mut", "writeback_from": ["value line"]},
+            {"name": "origin", "intent": "mut", "writeback_from": ["value path"]}
+        ])
+    );
+
+    let reverse = caller
+        .replace("saved = entry.text()", "saved = entry.file()")
+        .replace("path = Text.from(\"reuse", "line = Text.from(\"reuse")
+        .replace("saved == \"second\"", "saved == \"file\"");
+    write(root, "src/main.vro", &reverse);
+    success(vero(root, &["run"]));
+    // After a call through a span, the same grants apply to its backing cell.
+    let indirect = caller
+        .replace(
+            "var entry = Entry.empty()",
+            "var entries = [Entry.empty()]\n    var rows = entries.span_mut()",
+        )
+        .replace("entry.", "rows[0].")
+        .replace("saved = rows[0]", "saved = entries[0]")
+        .replace("    entry = Entry.empty()\n", "");
+    write(root, "src/main.vro", &indirect);
+    success(vero(root, &["run"]));
+    let broad = library.replace(
+        grants,
+        "mut(content, origin) self <= (value line, value path)",
+    );
+    for (api, main) in [
+        (
+            library,
+            caller.replace("path = Text.from(\"reuse", "line = Text.from(\"reuse"),
+        ),
+        (
+            library,
+            caller.replace("path = Text.from(\"reuse", "old = Text.from(\"reuse"),
+        ),
+        (
+            library,
+            reverse.replace("line = Text.from(\"reuse", "path = Text.from(\"reuse"),
+        ),
+        (
+            library,
+            indirect.replace("path = Text.from(\"reuse", "line = Text.from(\"reuse"),
+        ),
+        (&broad, caller.to_owned()),
+    ] {
+        write(root, "src/rows/lib.vro", api);
+        write(root, "src/main.vro", &main);
+        let out = vero(root, &["check", "--message-format", "json"]);
+        assert!(!out.status.success(), "{main}");
+        let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diag["code"], "V1004", "{diag}");
+        assert_eq!(diag["primary"]["line"], line_of(&main, "reuse"));
+    }
+
+    for bad in [
+        "self.text = path",
+        "store(mut self.text, self.file)",
+        "self.text = self.file",
+    ] {
+        reject(
+            &library.replace("store(mut self.text, line)", bad),
+            "V1005",
+            "writeback to region 'content'",
+        );
+    }
+    let wrapper = format!(
+        "{library}\nimpl Entry {{ fn forward({grants}, line: Str, path: Str) -> ! int {{ self.set(line, path, true)? }} }}"
+    );
+    write(root, "src/rows/lib.vro", &wrapper);
+    success(vero(root, &["check"]));
+    reject(
+        &wrapper.replacen(
+            grants,
+            "mut(content, origin) self <= (value line, value path)",
+            1,
+        ),
+        "V1005",
+        "writeback to region",
+    );
+}
+
+#[test]
+fn unbounded_grants_can_copy_incoming_but_not_newly_published_views() {
+    let source = r#"view struct Pair {
+    current: Str,
+    prior: Str,
+    region live { current }
+    region history { prior }
+}
+impl Pair {
+    fn rotate(mut(live <= value next) mut(history) self, next: Str) {
+        self.prior = self.current
+        self.current = next
+    }
+}
+fn main() {
+    var old = Text.from("old")
+    var next = Text.from("new")
+    var pair = Pair { current: old.str(), prior: "" }
+    pair.rotate(next.str())
+    let saved = pair.prior
+    next = Text.from("reuse")
+    assert(saved == "old")
+}
+"#;
+    let dir = temp();
+    write(dir.path(), "main.vro", source);
+    success(vero(dir.path(), &["run", "main.vro"]));
+    reject(
+        &source.replace("next = Text.from(\"reuse", "old = Text.from(\"reuse"),
+        "V1004",
+        "conflicts with a live loan",
+    );
+    reject(
+        &source.replace(
+            "self.current = next",
+            "self.current = next; self.prior = self.current",
+        ),
+        "V1005",
+        "writeback to region 'history'",
+    );
+}
+
+#[test]
+fn bounded_region_checks_reachable_cells_and_copied_views() {
+    let library = r#"pub view struct Cursor {
+    pub scratch: MutSpan[Str],
+    pub file: Str,
+    region work { scratch }
+    region origin { file }
+}
+impl Cursor {
+    pub fn advance(mut(work <= value line) mut(origin <= value path) self, line: Str, path: Str) -> ! int {
+        self.scratch[0] = line
+        self.file = path
+        fail 1
+    }
+}
+"#;
+    let caller = r#"fn main() {
+    var line = Text.from("first")
+    var path = Text.from("file")
+    var old = Text.from("old")
+    var buf = ["empty"]
+    var cursor = Cursor { scratch: buf.span_mut(), file: old.str() }
+    cursor.advance(line.str(), path.str()) catch _ => {};
+    let saved = cursor.scratch[0]
+    cursor.scratch[0] = "cleared"
+    path = Text.from("reuse")
+    old = Text.from("reuse")
+    assert(saved == "first")
+}
+"#;
+    let source = format!("{library}\n{caller}");
+    let dir = temp();
+    write(dir.path(), "main.vro", &source);
+    success(vero(dir.path(), &["run", "main.vro"]));
+    reject(
+        &source.replace("path = Text.from(\"reuse", "line = Text.from(\"reuse"),
+        "V1004",
+        "conflicts with a live loan",
+    );
+    for bad in ["path", "self.file"] {
+        reject(
+            &library.replace("[0] = line", &format!("[0] = {bad}")),
+            "V1005",
+            "writeback to region 'work'",
+        );
+    }
+    // A branch can select either region. Both must authorize the write.
+    let either = library
+        .replace("file: Str", "file: MutSpan[Str]")
+        .replace("self.file = path", "self.file[0] = path")
+        .replace("self.scratch[0] = line", "var dest = if line.is_empty() { self.file.slice(0..) } else { self.scratch.slice(0..) }\n        dest[0] = line");
+    reject(&either, "V1005", "writeback to region 'origin'");
+    write(
+        dir.path(),
+        "main.vro",
+        &either.replace("origin <= value path", "origin <= (value line, value path)"),
+    );
+    success(vero(dir.path(), &["check", "main.vro"]));
+}
+
+#[test]
+fn regional_bounds_require_a_single_writable_view_region() {
+    for (grant, code, message) in [
+        (
+            "read(data <= value line) self",
+            "V1010",
+            "view-bearing mut region",
+        ),
+        (
+            "mut(count <= value line) self",
+            "V1010",
+            "view-bearing mut region",
+        ),
+        (
+            "mut(data <= value self) self",
+            "V1010",
+            "invalid writeback dependency",
+        ),
+        (
+            "mut(data <= value line) self <= line",
+            "V1010",
+            "cannot combine",
+        ),
+        (
+            "mut(data, count <= line) self",
+            "V0301",
+            "exactly one region",
+        ),
+        (
+            "mut(data <= ()) self",
+            "V0301",
+            "at least one writeback origin",
+        ),
+    ] {
+        reject(
+            &format!(
+                "view struct Row {{ text: Str, n: int, region data {{ text }} region count {{ n }} }}\nimpl Row {{ fn set({grant}, line: Str) {{}} }}"
+            ),
+            code,
+            message,
+        );
+    }
+}
+
+#[test]
 fn regional_writeback_preserves_receiver_view_dependencies() {
     let source = r#"
 view struct Windows {

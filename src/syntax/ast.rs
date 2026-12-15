@@ -223,6 +223,7 @@ pub enum DependencySelector {
 pub struct Access {
     pub intent: Intent,
     pub regions: Vec<String>,
+    pub writeback_from: Vec<DependencyTerm>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
