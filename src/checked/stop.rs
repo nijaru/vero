@@ -50,7 +50,7 @@ struct State {
     locals: BTreeMap<LocalId, Value>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 enum Flow {
     Value(Value),
     Exit(Exit, Value, Span),
@@ -90,6 +90,7 @@ pub(super) fn check(
             continue;
         }
         let checker = Protocol {
+            body_span: function.body.span,
             program,
             stream_calls,
             checks_cleanup: &checks_cleanup,
@@ -190,6 +191,7 @@ impl State {
 }
 
 struct Protocol<'a> {
+    body_span: Span,
     slots: Option<&'a BTreeSet<LocalId>>,
     summaries: &'a BTreeMap<FnId, StopExits>,
     program: &'a CheckedProgram,
@@ -309,9 +311,18 @@ impl Protocol<'_> {
                 Flow::Exit(..) => out.push((state, flow)),
             }
         }
+        // Join at expression boundaries too: independent field or argument
+        // choices can otherwise multiply identical paths before a statement ends.
+        // Compare the whole flow, including More vs Stop and exit sites.
+        // A two-way branch needs no set or state clones.
+        out.dedup();
+        if out.len() > 2 {
+            let mut seen = BTreeSet::new();
+            out.retain(|path| seen.insert(path.clone()));
+        }
         if out.len() > 4096 {
             return Err(violation(
-                self.program.enums[self.program.builtins.control_enum.0].span,
+                self.body_span,
                 "visit protocol analysis exceeded its path limit",
             ));
         }
@@ -358,8 +369,6 @@ impl Protocol<'_> {
                     Flow::Exit(..) => done.extend(self.cleanup(state, flow, &defers, &bindings)?),
                 }
             }
-            let mut seen = BTreeSet::new();
-            live.retain(|(s, _)| seen.insert(s.clone()));
         }
         let paths = self.then(live, |s, _| {
             block.tail.as_ref().map_or_else(

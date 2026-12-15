@@ -943,7 +943,7 @@ pub enum VariantId {
     Err,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Exit {
     Return,
     ReturnOk,

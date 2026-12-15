@@ -1627,6 +1627,57 @@ fn finish{generic}(mut r: Reader, hook: {ty}, visit: (int) -> Control) {{
 }
 
 #[test]
+fn visit_protocol_joins_equivalent_expression_paths_before_the_limit() {
+    // Each conditional has two runtime outcomes but leaves the same protocol
+    // state. The callback's More and Stop outcomes must still stay distinct.
+    let fields = (0..14)
+        .map(|i| format!("if flags[{i}] {{ {i} }} else {{ 0 }}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let producer = format!(
+        "{PRODUCER}\npub fn emit(flags: Array[bool, 14], visit: (int) -> Control) {{
+    let row: Array[int, 14] = [{fields}]
+    if let .Stop = visit(row[13]) {{ return }}
+}}"
+    );
+    let main =
+        "import .source.emit\nfn main() { emit([true; 14], |n| { assert(n == 13); .Stop }) }";
+    let dir = project(&producer, main);
+    success(vero(dir.path(), &["run"]));
+    let bad = producer.replace(
+        "visit(row[13]) { return }",
+        "visit(row[13]) { if let .Stop = visit(0) { return } }",
+    );
+    reject(&bad, main, "after .Stop");
+}
+
+#[test]
+fn visit_path_limit_reports_the_producer_not_the_builtin_control_type() {
+    // Unlike the array elements above, these bindings keep distinct facts.
+    let choices = (0..13)
+        .map(|i| format!("let b{i} = if flags[{i}] {{ true }} else {{ false }}\n"))
+        .collect::<String>();
+    let producer = format!(
+        "{PRODUCER}\nfn emit(flags: Array[bool, 13], visit: (int) -> Control) {{
+{choices}    if let .Stop = visit(1) {{ return }}
+}}"
+    );
+    let diag = reject(
+        &producer,
+        "fn main() {}",
+        "visit protocol analysis exceeded its path limit",
+    );
+    assert_eq!(diag["code"], "V1012");
+    assert!(
+        diag["primary"]["file"]
+            .as_str()
+            .unwrap()
+            .ends_with("reader.vro")
+    );
+    assert_eq!(diag["primary"]["line"], PRODUCER.lines().count() + 2);
+}
+
+#[test]
 fn rejects_stop_contract_violations_without_native_execution() {
     for (body, message) in [
         ("visit(1)", "visit result cannot be ignored"),
