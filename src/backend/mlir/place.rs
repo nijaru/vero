@@ -213,20 +213,19 @@ impl<'p> Function<'_, 'p> {
             .filter(|(i, param)| *i == 0 || indirect(param))
             .map(|(_, param)| param.local)
             .collect();
-        self.allocate_locals(DropBody::Function(accessor), &function.locals);
+        self.allocate_locals(
+            DropBody::Function(accessor),
+            &function.locals,
+            &function.params,
+            &[],
+        );
         for (param, argument) in function
             .params
             .iter()
             .zip(std::iter::once(receiver).chain(arguments))
         {
             self.store(&self.frame.locals[param.local.0].clone(), &argument);
-        }
-        for (i, param) in function.params.iter().enumerate() {
-            if i == 0 || param.intent != ParamIntent::Take {
-                self.frame.drop_readiness[param.local.0] = None;
-            } else {
-                self.set_local_live(param.local, true);
-            }
+            self.set_local_live(param.local, true);
         }
         self.frame.suspension = Some(Suspension {
             binding_ptr,

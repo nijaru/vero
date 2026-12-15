@@ -303,6 +303,7 @@ struct Function<'m, 'p> {
     next_label: usize,
     live: bool,
     incoming: BTreeSet<usize>,
+    constants: BTreeMap<String, Value>,
     prologue: String,
     code: String,
     frame: Frame<'p>,
@@ -622,6 +623,7 @@ impl<'m, 'p> Function<'m, 'p> {
             next_label: 0,
             live: true,
             incoming: BTreeSet::new(),
+            constants: BTreeMap::new(),
             prologue: String::new(),
             code: String::new(),
             frame: Frame::default(),
@@ -656,36 +658,54 @@ impl<'m, 'p> Function<'m, 'p> {
         self.finish_abi(symbol, &args);
     }
 
-    fn allocate_locals(&mut self, body: DropBody, locals: &'p [CheckedLocal]) {
+    fn allocate_locals(
+        &mut self,
+        body: DropBody,
+        locals: &'p [CheckedLocal],
+        params: &[CheckedParam],
+        once_captures: &[LocalId],
+    ) {
         self.frame.local_types = locals;
         let paths = self.module.drop_paths.get(&body);
-        self.frame.drop_readiness = locals
-            .iter()
-            .enumerate()
-            .map(|(index, local)| {
-                let id = LocalId(index);
-                if local.borrowed || self.frame.indirect_slots.contains(&id) {
-                    return None;
-                }
+        let mut arguments = vec![None; locals.len()];
+        for (i, param) in params.iter().enumerate() {
+            arguments[param.local.0] = Some((i, param));
+        }
+        for (index, (local, arg)) in locals.iter().zip(arguments).enumerate() {
+            let id = LocalId(index);
+            let saved_pointer = self.frame.indirect_slots.contains(&id);
+            // Validate the layout even when the ABI supplies storage.
+            let layout =
+                (!local.borrowed && !saved_pointer).then(|| self.checked_layout(&local.ty));
+            let owned = layout.is_some()
+                && arg.is_none_or(|(_, param)| {
+                    param.intent == ParamIntent::Take || once_captures.contains(&id)
+                });
+            let readiness = if owned {
                 self.allocate_drop_readiness(&local.ty, paths.and_then(|p| p.get(&id)))
-            })
-            .collect();
-        for (index, local) in locals.iter().enumerate() {
-            let direct = !local.borrowed
-                && !self
-                    .frame
-                    .indirect_slots
-                    .contains(&crate::checked::LocalId(index));
-            let slot = if direct {
-                let ir = self.ty(&local.ty);
-                let layout = layout::of(self.module.program, &local.ty);
-                if contains_simd(self.module.program, &local.ty)
-                    && layout.size >= 16
+            } else {
+                None
+            };
+            self.frame.drop_readiness.push(readiness);
+
+            // An indirect argument already is the local's address. Projection
+            // accessors instead save the pointer across suspension and re-entry.
+            let slot = if let Some((i, param)) = arg
+                && indirect(param)
+                && !saved_pointer
+            {
+                Value {
+                    name: format!("%arg{i}"),
+                    ir: "!llvm.ptr".into(),
+                }
+            } else if let Some(layout) = layout {
+                if layout.size >= 16
                     && layout.align < 16
+                    && contains_simd(self.module.program, &local.ty)
                 {
-                    self.slot_aligned(&ir, 16)
+                    self.slot_aligned(&layout.ir, 16)
                 } else {
-                    self.slot(&ir)
+                    self.slot(&layout.ir)
                 }
             } else {
                 self.slot("!llvm.ptr")
@@ -699,35 +719,31 @@ impl<'m, 'p> Function<'m, 'p> {
         body: DropBody,
         locals: &'p [CheckedLocal],
         params: &[CheckedParam],
-        once_captures: &[crate::checked::LocalId],
+        once_captures: &[LocalId],
     ) {
-        self.allocate_locals(body, locals);
+        self.allocate_locals(body, locals, params, once_captures);
         for (i, param) in params.iter().enumerate() {
-            let arg = Value {
-                name: format!("%arg{i}"),
-                ir: parameter_abi(self.module.program, param),
-            };
-            if indirect(param) {
-                self.frame.locals[param.local.0] = arg;
-            } else {
+            if !indirect(param) {
+                let arg = Value {
+                    name: format!("%arg{i}"),
+                    ir: parameter_abi(self.module.program, param),
+                };
                 self.store(&self.frame.locals[param.local.0].clone(), &arg);
             }
-        }
-        for param in params {
-            if param.intent != ParamIntent::Take && !once_captures.contains(&param.local) {
-                self.frame.drop_readiness[param.local.0] = None;
-            } else {
-                self.set_local_live(param.local, true);
-            }
+            self.set_local_live(param.local, true);
         }
     }
 
-    fn ty(&self, ty: &Type) -> String {
+    fn checked_layout(&self, ty: &Type) -> layout::Layout {
         let layout = layout::of(self.module.program, ty);
         if layout.size > i64::MAX as u64 {
             self.module.oversized.set(true);
         }
-        layout.ir
+        layout
+    }
+
+    fn ty(&self, ty: &Type) -> String {
+        self.checked_layout(ty).ir
     }
 
     fn name(&mut self) -> String {
@@ -759,21 +775,18 @@ impl<'m, 'p> Function<'m, 'p> {
     }
 
     fn slot_with_alignment(&mut self, ir: &str, alignment: Option<u64>) -> Value {
-        if self.prologue.is_empty() {
-            self.prologue
-                .push_str("    %one = llvm.mlir.constant(1 : i64) : i64\n");
-        }
+        let one = self.int("i64", 1).name;
         let ptr = self.name();
         if let Some(alignment) = alignment {
             writeln!(
                 self.prologue,
-                "    {ptr} = llvm.alloca %one x {ir} {{alignment = {alignment} : i64}} : (i64) -> !llvm.ptr"
+                "    {ptr} = llvm.alloca {one} x {ir} {{alignment = {alignment} : i64}} : (i64) -> !llvm.ptr"
             )
             .unwrap();
         } else {
             writeln!(
                 self.prologue,
-                "    {ptr} = llvm.alloca %one x {ir} : (i64) -> !llvm.ptr"
+                "    {ptr} = llvm.alloca {one} x {ir} : (i64) -> !llvm.ptr"
             )
             .unwrap();
         }
@@ -817,8 +830,24 @@ impl<'m, 'p> Function<'m, 'p> {
         ptr
     }
 
+    // Define each typed constant once in the entry block, even if its first
+    // use is in a branch. Only operand-free operations can be hoisted here.
+    fn constant(&mut self, ir: &str, op: impl std::fmt::Display) -> Value {
+        let op = format!("{op} : {ir}");
+        if let Some(value) = self.constants.get(&op) {
+            return value.clone();
+        }
+        let value = Value {
+            name: self.name(),
+            ir: ir.into(),
+        };
+        writeln!(self.prologue, "    {} = {op}", value.name).unwrap();
+        self.constants.insert(op, value.clone());
+        value
+    }
+
     fn int(&mut self, ir: &str, n: impl std::fmt::Display) -> Value {
-        self.value(ir, format_args!("llvm.mlir.constant({n} : {ir}) : {ir}"))
+        self.constant(ir, format_args!("llvm.mlir.constant({n} : {ir})"))
     }
 
     fn boolean(&mut self, value: bool) -> Value {
@@ -826,7 +855,7 @@ impl<'m, 'p> Function<'m, 'p> {
     }
 
     fn zero(&mut self, ir: &str) -> Value {
-        self.value(ir, format_args!("llvm.mlir.zero : {ir}"))
+        self.constant(ir, "llvm.mlir.zero")
     }
 
     fn unit(&mut self) -> Value {
@@ -858,9 +887,9 @@ impl<'m, 'p> Function<'m, 'p> {
     fn bytes(&mut self, bytes: &[u8]) -> (Value, Value) {
         let index = self.module.globals.len();
         let index = *self.module.globals.entry(bytes.to_vec()).or_insert(index);
-        let ptr = self.value(
+        let ptr = self.constant(
             "!llvm.ptr",
-            format_args!("llvm.mlir.addressof @bytes_{index} : !llvm.ptr"),
+            format_args!("llvm.mlir.addressof @bytes_{index}"),
         );
         let len = self.int("i64", bytes.len());
         (ptr, len)

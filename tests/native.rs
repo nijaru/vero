@@ -751,7 +751,7 @@ fn main() -> void ! Empty {
 }
 
 #[test]
-fn safe_mut_params_emit_noalias_and_simd_slots_align_16() {
+fn native_parameter_storage_constants_and_alignment() {
     let directory = temp();
     let root = directory.path();
     let file = write(
@@ -804,6 +804,10 @@ fn with_unsafe_fn_ptr(mut dst: Array[int, 2], f: unsafe fn(int) -> int) {
     dst[0] += unsafe { f(2) }
 }
 
+fn score(xs: List[int]) -> int {
+    if xs.len() == 0 { 37 } else { xs.len() + 37 }
+}
+
 fn uses_simd_stack() -> u64 {
     var lanes: Array[Simd[u64, 4], 2] = [Simd[u64, 4].splat(3); 2]
     lanes[0] = lanes[0].wrapping_add(lanes[1])
@@ -832,6 +836,7 @@ fn main() {
     pair.bump_left(mut pair.right)
     assert(pair.left == 14 and pair.right == 5)
     assert(uses_simd_stack() == 6)
+    assert(score(List[int].new()) == 37)
 }
 "#,
     );
@@ -881,6 +886,21 @@ fn main() {
             fn_line(name)
         );
     }
+    // A read-only list already arrives by address. Neither a duplicate list
+    // slot nor an ownership flag is needed. Both branches share the literal.
+    let score = mlir
+        .split_once(fn_line("score"))
+        .unwrap()
+        .1
+        .split_once("\n  }")
+        .unwrap()
+        .0;
+    assert!(!score.contains("llvm.alloca"), "{score}");
+    assert_eq!(
+        score.matches("llvm.mlir.constant(37 : i64)").count(),
+        1,
+        "{score}"
+    );
     let bump = fn_line("bump_left");
     assert!(
         !bump.contains("%arg0: !llvm.ptr {llvm.noalias}")

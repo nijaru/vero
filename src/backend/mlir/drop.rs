@@ -215,8 +215,13 @@ impl Module<'_> {
 impl Function<'_, '_> {
     pub(super) fn flag(&mut self) -> Value {
         let ptr = self.slot("i1");
-        let zero = self.name();
-        writeln!(self.prologue, "    {zero} = llvm.mlir.constant(0 : i1) : i1\n    llvm.store {zero}, {} : i1, !llvm.ptr", ptr.name).unwrap();
+        let zero = self.boolean(false);
+        writeln!(
+            self.prologue,
+            "    llvm.store {}, {} : i1, !llvm.ptr",
+            zero.name, ptr.name
+        )
+        .unwrap();
         ptr
     }
 

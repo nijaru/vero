@@ -211,9 +211,9 @@ impl<'p> Function<'_, 'p> {
     }
 
     fn vector_constant(&mut self, ir: &str, value: &str) -> Value {
-        self.value(
+        self.constant(
             ir,
-            format_args!("llvm.mlir.constant(dense<{value}> : {ir}) : {ir}"),
+            format_args!("llvm.mlir.constant(dense<{value}> : {ir})"),
         )
     }
 
