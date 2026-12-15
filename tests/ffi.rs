@@ -410,7 +410,7 @@ fn bad() {
     let conflict = rejects(exclusive, "conflicts with a live loan");
     assert_eq!(
         conflict["related"][0]["label"],
-        "conflicting loan acquired here"
+        "conflicting loan acquired here and still held by 'loan'"
     );
     let acquisition_order = r#"
 fn bad() {

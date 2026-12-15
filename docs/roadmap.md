@@ -52,8 +52,11 @@ accepted programs. Rebuild native artifacts after a compiler update.
 - **Keep view checks precise across modules.** Extract a helper, call it
   through a trait or return a view through a wrapper. The caller must keep
   every possible backing alive, including a view written before a later
-  failure. It should still be able to reuse unrelated storage. One hard
-  case is a cursor that can copy a view from exclusive scratch into a
+  failure. One [current limit](../tests/checker.rs): after a helper writes
+  `row.value`, reading `row.key` later can keep both fields live. Saving
+  `let key = row.key` first lets the caller reuse the buffer behind
+  `row.value` without copying the key’s bytes. A separate case is a
+  cursor that can copy a view from exclusive scratch into a
   result field. The [regional tests](../tests/regions.rs) distinguish that
   case from a cursor whose writeback contract keeps scratch independent.
 - **Preserve early exits through traversal helpers.** After `.Stop`, cleanup

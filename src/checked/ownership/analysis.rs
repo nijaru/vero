@@ -2911,7 +2911,11 @@ impl Analyzer<'_> {
                 .get(slot)
                 .into_iter()
                 .flatten()
-                .filter_map(move |dep| dep.loan.as_ref().map(|loan| (loan, exclusive_reach)))
+                .filter_map(move |dep| {
+                    dep.loan
+                        .as_ref()
+                        .map(|loan| (loan, exclusive_reach, Some(slot)))
+                })
         });
         for job in &state.gpu {
             if (exclusive || job.loan.exclusive)
@@ -2930,8 +2934,8 @@ impl Analyzer<'_> {
                 return Err(error);
             }
         }
-        for (active, exclusive_reach) in
-            live.chain(state.tasks.iter().map(|task| (&task.loan, true)))
+        for (active, exclusive_reach, holder) in
+            live.chain(state.tasks.iter().map(|task| (&task.loan, true, None)))
         {
             if (exclusive || (active.exclusive && exclusive_reach))
                 && !authority.contains(&active.id)
@@ -2941,10 +2945,19 @@ impl Analyzer<'_> {
                 let message = regions::conflict_message(self.program, actual, &active.backing);
                 let mut error = Diagnostic::invalid("V1004", message).at(site);
                 let (file, start, end) = active.span;
-                error.related.push((
-                    Span { file, start, end },
-                    "conflicting loan acquired here".into(),
-                ));
+                // A slot reached only through another view is not itself live.
+                let label = if let Some(slot @ Slot::Local(id)) = holder
+                    && self.live[node].contains(slot)
+                    && *id != active.backing.root
+                    && let name = self.locals[id.0].name.as_str()
+                    && !name.starts_with('$')
+                    && name != "_"
+                {
+                    format!("conflicting loan acquired here and still held by '{name}'")
+                } else {
+                    "conflicting loan acquired here".into()
+                };
+                error.related.push((Span { file, start, end }, label));
                 return Err(error);
             }
         }

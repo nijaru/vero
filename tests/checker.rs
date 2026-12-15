@@ -2811,6 +2811,62 @@ fn overload_resolution_is_stable_across_modules() {
 }
 
 #[test]
+fn failed_update_preserves_both_possible_backings_of_the_written_field() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    put(
+        root,
+        "vero.toml",
+        "[package]\nname = 'fields'\nentry = 'src'\n",
+    );
+    put(
+        root,
+        "src/helper/lib.vro",
+        r#"pub view struct Row { pub key: Str, pub value: Str }
+pub fn update(mut dst: Str <= src, src: Str) -> ! int {
+    dst = src
+    fail 7
+}
+pub fn value(row: Row) -> Str from value row.value { row.value }
+"#,
+    );
+    let good = r#"import .helper.{Row, update, value}
+fn main() {
+    var old = Text.from("old")
+    var next = Text.from("new")
+    var row = Row { key: old.str(), value: old.str() }
+    update(mut row.value, next.str()) catch e => assert(e == 7)
+    let kept = value(row)
+    assert(kept == "new")
+    let key = row.key
+    next = Text.from("reuse")
+    assert(key == "old")
+}
+"#;
+    put(root, "src/main.vro", good);
+    success(vero(root, "run", &[]));
+
+    // The callee may publish next, but its contract doesn't promise to replace old.
+    for owner in ["old", "next"] {
+        let (prefix, _) = good.split_once("    assert(kept").unwrap();
+        let bad = format!(
+            "{prefix}    {owner} = Text.from(\"changed\")\n    assert(kept == \"new\")\n}}"
+        );
+        put(root, "src/main.vro", &bad);
+        let out = vero(root, "check", &["--message-format", "json"]);
+        assert!(!out.status.success(), "{owner}");
+        let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diag["code"], "V1004");
+        assert_eq!(diag["primary"]["line"], line(&bad, "changed"));
+        assert_eq!(diag["related"][0]["line"], line(&bad, "let kept"));
+        assert_eq!(
+            diag["related"][0]["label"],
+            "conflicting loan acquired here and still held by 'kept'"
+        );
+    }
+}
+
+#[test]
 fn indirect_stores_and_wrapped_descriptors_preserve_written_provenance() {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     put(
