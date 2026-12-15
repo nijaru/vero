@@ -16,6 +16,7 @@ and targets have been tested.
 | What does a program mean? | [Language specification](spec/README.md) and [semantic invariants](spec/README.md#semantic-invariants) |
 | What do standard APIs promise about behavior and cost? | [Standard library](stdlib.md) |
 | What small edits distinguish acceptance from rejection? | [Design witnesses](design-witnesses.md) |
+| What should keep working across updates? | [Compatibility and migration](roadmap.md#compatibility) |
 | What work remains? | [Current priorities](roadmap.md#current-priorities) |
 | How do I check, run, test or inspect a package? | [CLI commands](spec/09-representation-and-tooling.md#project-and-target-selection) |
 | How do I get syntax highlighting and editor support? | [Editor setup](../editors/README.md) |

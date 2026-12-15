@@ -62,6 +62,31 @@ when Node and Tree-sitter CLI 0.27.2 are available and build the Zed adapter
 when the Rust `wasm32-wasip2` target is installed. CI uses
 `python3 scripts/verify.py --editors` to require both checks.
 
+## Compatibility check
+
+`--installed` also builds and runs Ledger and Logscope with the installed
+compiler. By default it uses this checkout's examples. Pass a trusted
+examples directory to check older callers **without editing them**.
+For example, from a checkout containing the baseline commit:
+
+```sh
+base=$(mktemp -d)
+git archive 5ebc077 examples | tar -x -C "$base"
+python3 scripts/verify.py --installed "$base/examples"
+python3 scripts/verify.py --linux --arch amd64 --installed "$base/examples"
+```
+
+CI pins the full revision in [COMPAT_REV](../.github/workflows/ci.yml).
+The check copies the applications without build products or caches, runs
+their tests, checks versioned test events, compares CLI output and checks
+the loan and transfer facts in Ledger's public API. It deliberately does
+not require old source to match the current formatter. These callers sample
+common contracts; they do not establish compatibility for every API.
+
+Keep the baseline independent of edits to current examples. Advance it
+after reviewing [compatibility and migration](../docs/roadmap.md#compatibility),
+not to make a failing check pass. Remove the temporary directory after use.
+
 ## Native correctness checks
 
 [The differential suite](differential_prop.rs) generates one package with

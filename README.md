@@ -28,7 +28,9 @@ fn main() {
 `try_from_bytes` propagates a validation error. Here `catch` treats invalid
 input like empty input, so `??` supplies the same default in both cases.
 
-Vero v0.0.1 is unreleased. The language, library and tools can change.
+Vero v0.0.1 is unreleased. Our [compatibility goal](docs/roadmap.md#compatibility)
+is to keep ordinary programs and documented APIs working across updates.
+Breaking changes are still possible. Rebuild native artifacts with each compiler.
 
 ## Install and run
 

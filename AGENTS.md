@@ -12,6 +12,9 @@ Vero is experimental and unreleased. Work on `main` and preserve concurrent chan
 - For accepted behavior, use [compiler-implementation](.agents/skills/compiler-implementation/SKILL.md).
   Lower [one authoritative checked program](docs/spec/09-representation-and-tooling.md#one-authoritative-checked-program).
   Never rescan source for semantics or recheck specialized bodies.
+- Preserve [source and API compatibility](docs/roadmap.md#compatibility)
+  by default. For a proposed break, show the affected caller and migration
+  before changing the baseline.
 - Before adding an example or fixture, check the [test guide](tests/README.md)
   for existing coverage. Teach with examples; put regression cases and
   independent expected results in the owning suite.

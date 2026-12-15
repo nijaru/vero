@@ -222,7 +222,21 @@ def sanitizers(temp):
     run("cargo", "test", "--locked", "--no-fail-fast", *targets)
 
 
-def installed(temp):
+def installed_tests(vero, cwd, minimum):
+    events = subprocess.check_output(
+        [vero, "test", "--message-format", "json"], cwd=cwd
+    )
+    results = [json.loads(line) for line in events.splitlines()]
+    if (
+        not results
+        or any(event.get("schema_version") != 1 for event in results)
+        or results[-1].get("event") != "summary"
+        or results[-1]["passed"] < minimum
+    ):
+        sys.exit(f"{cwd.name}: expected at least {minimum} passing tests: {events!r}")
+
+
+def installed(temp, examples):
     """Check the documented source install without using a developer's vero."""
     prefix = temp / "install"
     run("cargo", "install", "--locked", "--path", ".", "--root", prefix)
@@ -240,19 +254,50 @@ def installed(temp):
         encoding="utf-8",
     )
     run(vero, "check", "--all", cwd=demo)
-    events = subprocess.check_output(
-        [vero, "test", "--message-format", "json"], cwd=demo
+    installed_tests(vero, demo, 2)
+
+    # CI supplies a pinned examples tree. Never reformat old callers or
+    # reuse their native artifacts: the installed compiler must rebuild them.
+    for app, tests in [("ledger", 3), ("logscope", 13)]:
+        cwd = shutil.copytree(
+            examples / app,
+            temp / app,
+            ignore=shutil.ignore_patterns(".vero-cache", "build"),
+        )
+        run(vero, "check", "--all", cwd=cwd)
+        installed_tests(vero, cwd, tests)
+
+    # An API client should still see the same loans and ownership transfers.
+    api = json.loads(
+        subprocess.check_output([vero, "inspect", "--api", "src"], cwd=temp / "ledger")
     )
-    results = [json.loads(line) for line in events.splitlines()]
+    declarations = {item["name"]: item for item in api["declarations"]}
     if (
-        not results
-        or results[-1].get("event") != "summary"
-        or results[-1]["passed"] != 2
+        api["schema_version"] != 1
+        or declarations["Ledger.entries"]["from"] != ["self"]
+        or [p["intent"] for p in declarations["Ledger.post"]["params"]]
+        != ["mut", "take"]
     ):
-        sys.exit(f"Expected the starter and standard library tests to pass: {events!r}")
+        sys.exit(
+            "Ledger API changed: check the entries loan and post parameter intents"
+        )
+
     for cwd, args, expected in [
         (temp, [hello], b"Vero\n"),
         (demo, [], b"Hello, Vero!\n"),
+        (
+            temp / "ledger",
+            ["--", "deposit:1250", "lunch:-475"],
+            b"deposit: 1250 cents\nlunch: -475 cents\nbalance: 775 cents\n",
+        ),
+        (
+            temp / "logscope",
+            ["--", "filter", "api", "east.log", "west.log"],
+            (
+                b"1700000000010 ERROR api 503 12.25 upstream unavailable\n"
+                b"1700000000020 INFO api 200 3.25 retry succeeded\n"
+            ),
+        ),
     ]:
         actual = subprocess.check_output([vero, "run", *args], cwd=cwd)
         if actual != expected:
@@ -275,7 +320,7 @@ def linux(args):
     if args.doctests:
         flags.append("--doctests")
     if args.installed:
-        flags.append("--installed")
+        flags.extend(["--installed", "/compat"])
     run(
         engine,
         "run",
@@ -284,6 +329,7 @@ def linux(args):
         platform,
         "-v",
         f"{ROOT}:/vero:ro",
+        *(["-v", f"{args.installed.resolve()}:/compat:ro"] if args.installed else []),
         image,
         "python3",
         "scripts/verify.py",
@@ -307,7 +353,12 @@ def main():
         "--quick", action="store_true", help="lint, docs, formatting and frontend only"
     )
     mode.add_argument(
-        "--installed", action="store_true", help="install and exercise a temporary CLI"
+        "--installed",
+        type=Path,
+        nargs="?",
+        const=Path("examples"),
+        metavar="EXAMPLES",
+        help="install the CLI and test unchanged applications from EXAMPLES (default: examples/)",
     )
     mode.add_argument("--suite", help="run just one Cargo integration test target")
     mode.add_argument(
@@ -351,7 +402,7 @@ def main():
     with TemporaryDirectory() as temp:
         configure_llvm(args, Path(temp))
         if args.installed:
-            return installed(Path(temp))
+            return installed(Path(temp), args.installed)
         if args.sanitizers:
             return sanitizers(Path(temp))
         if args.doctests:
