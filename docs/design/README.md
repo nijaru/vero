@@ -1,7 +1,7 @@
 # Which Vero would you want to change?
 
 The [constitution](../constitution.md) asks for complexity proportional to
-the problem. Start with [Design 5](design-5.md) for the current candidate,
+the problem. Start with [Design 6](design-6.md) for the current candidate,
 or compare its alternatives below. These are paper languages, not compiler examples.
 Use the [guide](../guide/README.md) for runnable Vero.
 
@@ -17,6 +17,8 @@ Use the [guide](../guide/README.md) for runnable Vero.
 | [Design 3](design-3.md) | Preserve error origin and existing loans through ordinary result values |
 | [Design 4](design-4.md) | Share traversal without forcing plain predicates to invent errors |
 | [Design 5](design-5.md) | Distinguish retained cursor storage from a temporary visit |
+| [Design 6](design-6.md) | Read the same call, access and failure rules across all three programs |
+| [Callback edits](callback-edits.md) | Predict what a wrapper can invoke, mutate, return or retain |
 
 Read one candidate at a time: a programmer should be able
 to learn one set of rules and use it in all three programs. Then compare
@@ -77,7 +79,8 @@ socket? Can a third connection slip through before cleanup finishes?
 
 ## Reading the sketches
 
-Each code block is a complete file unless marked as an edit. `std` names
+The consolidated candidate uses a file per block. Earlier explorations and
+edit exercises also include fragments. `std` names
 are proposed library primitives, not existing dependencies. Their contracts
 above hold even when the spelling differs. Assume checked arithmetic, UTF-8
 text, lexical cleanup on ordinary exits and nonzero CLI exit on unhandled
