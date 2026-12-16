@@ -33,15 +33,19 @@ and tools can change without [backward compatibility](docs/roadmap.md#compatibil
 
 ## Install and run
 
-From this checkout, install Vero with Rust 1.99 or newer and Cargo. Put
-Cargo’s bin directory on `PATH`.
+You can check your first program without LLVM. Install Rust 1.99 or newer
+and Cargo, and put Cargo’s `bin` directory on `PATH`.
 
 ```sh
+git clone https://github.com/nijaru/vero.git
+cd vero
 cargo install --locked --path .
 vero check examples/hello.vro
 ```
 
-Checking, formatting, inspection and test discovery work without LLVM.
+`vero check` exits silently on success. Formatting, inspection and test
+discovery also work without LLVM.
+
 For native builds, runs and tests, keep `rustc` on `PATH` (or set `RUSTC`).
 Use an **LLVM 23** installation that includes MLIR: `mlir-translate`,
 `llvm-link`, `opt`, `clang` and `llvm-ar`. Put its `bin` directory on `PATH`
@@ -94,8 +98,7 @@ posting if the caller still needs that view.
 - `vero fmt` rewrites source files. `vero fmt --check` reports drift without writing.
 - `inspect --public src` shows the package’s public interface as readable text;
   `inspect --api src` emits the same public interface as versioned JSON for tools.
-  `build --opt 0`
-  skips most native optimizations; the default is `--opt 2`.
+- `build --opt 0` skips most native optimizations; the default is `--opt 2`.
 
 For a larger CLI, [Logscope](examples/logscope/README.md) parses log files
 concurrently, aggregates requests by service and writes a table or JSON.
@@ -127,3 +130,10 @@ links to the tests and explains their limits.
   and a computation shared by CPU and GPU.
 - [Documentation map](docs/README.md): design principles, complete programs
   and small edits that change what the checker accepts.
+
+## Working on the compiler
+
+Run `python3 scripts/verify.py --quick` from the repository root for lint,
+formatting, documentation links and frontend tests. This needs Rust with
+Clippy and rustfmt, but no LLVM. See the [test guide](tests/README.md) for
+native tests, GPU requirements and how to run a single suite.
