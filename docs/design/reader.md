@@ -80,6 +80,13 @@ In a function returning `Result[Text, Problem]`, compare
 `read().map_error(.Input)?` with storing the mapped result before deciding
 whether to propagate. Which expression supplies the destination enum?
 
+## Select two winners
+
+In `finalist`, what is `T` at the call to `keep`? Can the caller close
+one of the four queues before reading the winner? What would the loser
+lose if the caller passed queue owners to `keep` instead? Would replacing
+`keep` with `better` on the two local views return the same type?
+
 ## Extract a temporary
 
 A helper returns a fresh `Result[Text, ReadError]`. Compare

@@ -61,7 +61,7 @@ a proposal into the specification during the design pass.
 | Stage | Finish when |
 | --- | --- |
 | I. Alternatives | [Three paper languages](design/README.md) cover the same CLI, generic library and service. Their predictions differ under the same edits. |
-| II. Synthesis | [Design 9](design/candidate.md) covers the three programs with a [review grammar](design/surface.lark), proposed diagnostics and library contracts. Syntax checks do not establish semantic correctness. |
+| II. Synthesis | [Design 10](design/candidate.md) covers the three programs with a [review grammar](design/surface.lark), proposed diagnostics and library contracts. Syntax checks do not establish semantic correctness. |
 | **III. Validation (active)** | The [CLI controls](comparisons.md#bound-a-line-on-an-open-pipe) exposed a missing rejection boundary. The [selector controls](comparisons.md#select-a-value-or-its-slot) distinguish endpoint identity from a storage slot. The [service controls](comparisons.md#count-accepted-connections-through-close) separate admission, audit and delivery. The [reader trial](#reading-a-callback-contract) prompted a clearer rule for captures. The [fallback comparison](design/callback-edits.md#is-rejecting-f-worth-it) favors explicit sources for now. Independent human feedback remains open. |
 | IV. Implementation | After design review and approval, map the candidate onto the compiler. Decide what to keep, change or replace. Migrate callers, specification, diagnostics and tests with each accepted change. |
 

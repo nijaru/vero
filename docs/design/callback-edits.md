@@ -83,6 +83,14 @@ duplicate an API just to convey backing. Any relaxation must preserve the
 rejections of a temporary key, mutation of a still-borrowed label and
 substitution of a capture for a request-only result.
 
+## Selecting two winners
+
+`T` is `view Queue`. Discarding one view closes nothing. Either pair may
+supply the winner, so none of the four owners can be closed yet. Passing
+owners instead would drop the losing queue. Borrowing the two local views
+with `better` would add a layer: access to a local descriptor cannot escape
+the function. See the [selection comparison](../comparisons.md#which-value-did-the-selector-borrow).
+
 ## Extracting a temporary
 
 `?` supplies `Problem` from the enclosing return contract. A standalone

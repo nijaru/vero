@@ -1,4 +1,4 @@
-// Design 9 review grammar, not the compiler grammar. Start symbols:
+// Design 10 review grammar, not the compiler grammar. Start symbols:
 // start (file), signature (header) and callable (callback type).
 start: _nl? declaration (_nl declaration)* _nl?
 ?declaration: "import" NAME ("." NAME)* ("." "{" names "}")?
@@ -20,21 +20,23 @@ sources: "from" "(" names ")"
 type: "view"? NAME ("[" type ("," type)* "]")? "?"?
 
 block: "{" _nl? [statement (_nl statement)* _nl?] "}"
-?statement: ("let" | "var") NAME "=" expr
-          | NAME ("=" | "+=") expr
-          | "return" expr
+?statement: ("let" | "var") NAME "=" value
+          | NAME "=" value
+          | NAME "+=" expr
+          | "return" value
           | "if" expr block
           | "while" ["let" NAME "(" NAME ")" "="] expr block
-          | expr
-arm: NAME ["(" (NAME | "(" ")") ")"] "=>" expr
-?expr: "match" "take"? expr "{" _nl? arm (_nl arm)* _nl? "}"
-     | "|" names "|" (expr | block)
+          | value
+arm: NAME ["(" (NAME | "(" ")") ")"] "=>" value
+?value: "take" NAME | expr
+?expr: "match" value "{" _nl? arm (_nl arm)* _nl? "}"
+     | "|" names "|" (value | block)
      | comparison ("and" comparison)*
 ?comparison: unary (("<" | ">") unary)?
 ?unary: "not" unary | atom suffix*
 ?atom: NAME | INT | STRING | "." NAME | "(" [expr] ")"
 suffix: "." (NAME | "view") | "(" [arg ("," arg)*] ")" | "?"
-arg: (NAME ":")? mode? expr
+arg: (NAME ":")? ("mut" expr | value)
 
 // A newline separates statements except before the signature result.
 // This slice uses ASCII identifiers and decimal integer literals.

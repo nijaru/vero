@@ -284,6 +284,34 @@ the batch directly. The [service candidate](design/candidate.md#which-calls-may-
 marks only the callback boundary that permits overlap. These cases do
 not require a capability annotation on every sequential argument.
 
+### Which value did the selector borrow?
+
+A Rust 1.100.1 library exposed two generic selectors. One borrowed both
+inputs and returned a reference. The other took both by value, returned
+the winner and dropped the loser. A separate client selected queues with
+drop counters, then made the same choice between references to queues.
+
+Keeping a reference to a local reference blocked reassignment of that
+local (E0506). Returning the outer reference from the function failed
+(E0515). Copying out the inner reference or passing the references by
+value freed the locals for reassignment. Both still rejected dropping a
+possible backing queue before the last read (E0505). Passing actual owners
+by value instead dropped one queue before the caller resumed.
+
+In a four-queue tournament, the by-value final round selected the first
+minimum in all 81 depth combinations drawn from 0, 1 and 2. Each run made
+three comparisons and dropped no queue before the result was read. Rust
+also accepted returning the borrowed selector's `&&Queue` where the
+declared result was `&Queue`: coercion let the inner reference escape,
+not a reference to a local. That version passed the same tournament.
+Both optimization levels (0 and 3) agreed on macOS arm64. These are
+identity and lifetime checks, not timing or socket tests.
+
+[Design 10](design/candidate.md#what-moves-when-the-winner-is-a-view)
+uses the by-value helper instead of adding a coercion. The price is a
+second ordinary library function. Its different disposal behavior matters
+even when the comparison is identical.
+
 ### Can the stage name stand alone?
 
 A Swift 6.4.4 service module exposed routing and recording failures with

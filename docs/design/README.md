@@ -22,7 +22,8 @@ Use the [guide](../guide/README.md) for runnable Vero.
 | [Callback edits](callback-edits.md) | Predict what a wrapper can invoke, mutate, return or retain |
 | Design 7 | Check the consolidated programs against one [review grammar](surface.lark) |
 | Design 8 | Apply one access rule to receivers and ordinary arguments |
-| [Design 9](candidate.md) | Keep stage names explicit without repeating the destination enum |
+| Design 9 | Keep stage names explicit without repeating the destination enum |
+| [Design 10](candidate.md) | Distinguish transferring a view from borrowing its local binding |
 
 Read one candidate at a time: a programmer should be able
 to learn one set of rules and use it in all three programs. Then compare

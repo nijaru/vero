@@ -1,4 +1,4 @@
-# Design 9 · The working language
+# Design 10 · The working language
 
 A paper candidate for the [three jobs](README.md#same-work-same-observations).
 Each block is a proposed source file, not a program for today's compiler.
@@ -236,6 +236,61 @@ The [print spooler](spool.md) tests a transfer across modules. Only a full
 queue gives the caller its batch back. An acknowledgement failure cannot
 authorize fallback, even if it has the same error type as a local write.
 
+## What moves when the winner is a view?
+
+The routing application now compares the winners of two pairs. Each first
+round returns a view. The final round needs one of those values, not access
+to the local variables holding them. The distinction changes which helper
+we want. Here is the second helper alongside `better` in `select`:
+
+```text
+pub fn keep[T](take a: T, take b: T, before: fn(T, T) -> Bool) -> T {
+    if before(b, a) { return take b }
+    take a
+}
+```
+
+```text
+// routing, with Queue and shorter as above
+import select.keep
+
+pub fn finalist(a: Queue, b: Queue, c: Queue, d: Queue)
+    -> view Queue from(a, b, c, d) {
+    let left = shorter(a, b)
+    let right = shorter(c, d)
+    keep(take left, take right, |x, y| x.depth < y.depth)
+}
+```
+
+Replace `shorter(a, b)` in the original caller with `finalist(a, b, c, d)`
+for two additional live queues. Four equal depths still print `east`.
+There are three comparisons, no queue copies and no closes during selection.
+The caller protects all four possible sources until the last use, not the
+`left` and `right` locals that have already gone away.
+
+- `keep` transfers whichever `T` wins and drops the loser. For `T = view
+  Queue`, dropping the loser drops a descriptor, not a queue. With actual
+  queue owners the same code would dispose of the losing queue. That is
+  why we cannot replace the original borrowed `better` with `keep`.
+- `better` instantiated at that same view type would instead lend access
+  to a **descriptor**. Returning that outer view would outlive its local
+  source. Do not silently flatten it or specialize the generic contract.
+  If a caller needs a descriptor by value, pass that value through `keep`.
+  See the [separate-crate control](../comparisons.md#which-value-did-the-selector-borrow).
+
+`take` always transfers the named value as it stands. It grants no extra
+rights over storage reached through that value. `return take b`, a final
+`take a`, `save(take back)` and `match take outcome` use the same rule.
+There is no separate ownership mode for matching. A `mut` loan instead
+leaves the caller a usable value when the loan ends. It cannot substitute
+for a transfer that may destroy the loser.
+
+`view` answers **what did I get?** `from` answers **what must stay live?**
+Removing `view` would conflate access to a queue with a returned value
+containing a loan, such as `Response from(req)`. Removing `from` would
+leave the caller guessing whether the routing key must also stay live.
+Keep both distinctions, without an extra rule for views passed by value.
+
 ## Name the stage, not the enum twice
 
 `main` already names `Problem`. In `read_line(...).map_error(.Input)?`,
@@ -356,7 +411,7 @@ callback modes.
 
 This is a reviewable slice, not a complete specification. The grammar does
 not implement name resolution, access checking, inference or cost guarantees.
-It omits constructs not needed to read these programs. In particular, a view
-of a value that is itself a view and a generic method returning a callback
-need explicit tests before extending the return rule. No independent reader
+It omits constructs not needed to read these programs. In particular,
+explicit operations on nested views and a generic method returning a
+callback still need tests before extending the surface. No independent reader
 results or execution measurements are implied.
