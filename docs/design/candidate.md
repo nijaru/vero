@@ -42,7 +42,12 @@ bounded memory alone does not guarantee that the command reports the error.
 This says nothing about the raw stream offset after buffering or failure.
 
 A failed read may change `line`, but cannot touch `best`. `swap` exchanges
-owners without copying bytes. Equal lengths keep the first match.
+two `Text` owners in constant time without allocation or failure. Capacity
+travels with the contents. A winner's external buffer stays in place; a
+bounded inline representation may move with its owner. This is a contract
+of `Text`, not a promise that swapping arbitrary inline arrays is cheap.
+[Goose's two-slot alternative](../comparisons.md#two-growing-buffers-without-a-heap-allocator)
+avoids swapping the values at all. Equal lengths keep the first match.
 Empty text cannot be a warning. `write_line` checks the final flush. Failure
 may leave partial output and never triggers automatic replay.
 

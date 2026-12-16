@@ -19,7 +19,8 @@ The [specification](spec/README.md) defines the rules; the
 
 Start with a rule we might remove. Use the same caller and change the
 underlying model, rather than translating Vero syntax into another language.
-These are design questions, not results from running the languages.
+The table poses design questions. Only the experiments described below
+claim execution.
 
 | Vero assumption to challenge | Comparison and deciding edit |
 | --- | --- |
@@ -32,19 +33,35 @@ These are design questions, not results from running the languages.
 ### Two growing buffers without a heap allocator
 
 The [warning filter](design/candidate.md#a-command-that-reports-the-longest-warning)
-swaps two owners to retain a winner without copying. Goose's draft places
+swaps two owners rather than copying a whole line. Goose's draft places
 resizable values at the tops of compiler-assigned data stacks, at most one
 live resizable per stack. Stable addresses during growth do not establish
 that two growing values can exchange owners cheaply.
 
-Try a different caller first: two fixed 65,536-byte destinations and a bit
-selecting which one to refill. On an improvement, flip the bit. Never move
-the winning bytes. That works because this job has a hard bound, not because
-it needs a general ownership swap. It costs 128 KiB of payload capacity even
-for small inputs; capacity is not resident memory. Reject byte 65,537 before
-appending it: a capacity abort is not the required input error. Then remove
-the fixed bound and compare growth, peak committed pages and reuse. The
-bounded version alone cannot justify changing Vero's allocation model.
+With [Goose b5b45a5](https://github.com/aardappel/goose/tree/b5b45a59e3d06d27eb496a5c4cc8bcf710f7aac6)
+on macOS arm64, a bit selected which destination to refill. Flip it only
+on an improvement. The same loop worked with two fixed 65,536-byte arrays
+and with two resizable arrays. Both checked the first excess byte before
+appending it. Fixed arrays provide 128 KiB of payload capacity even for
+small inputs. That is not a measurement of resident memory.
+
+Replacing the bit with standard `swap` worked for fixed arrays but failed
+to compile for resizable ones: the generic implementation needs an implicit
+copy. Fixed-array acceptance does not establish constant cost. For Vero,
+keep the simple caller but put the cost guarantee on `Text` itself.
+
+All three compiled variants passed 46 byte cases, early rejection on a
+held-open pipe, a literal U+FFFD and 32 consecutive maximum-length lines.
+Each reported three data stacks plus a global region with a 256 KiB reserve
+per stack. The resizable version still enforced the same input limit.
+No peak memory or throughput comparison follows: these controls requested
+one byte at a time because the bounded stdin helper tries to fill its count.
+
+Two process checks **failed the Vero contract** in all three versions.
+Reading a directory looked like clean EOF. Writing a winner to a closed
+pipe terminated by `SIGPIPE` without an output diagnostic. No winner meant
+no write, as required. These are observations about the selected stream
+APIs and host, not consequences of data-stack storage.
 
 ### Can the client prove it never replays a job?
 
