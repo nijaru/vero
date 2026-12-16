@@ -2,6 +2,7 @@
 
 Vero is experimental and unreleased. Work on `main` and preserve concurrent changes.
 
+- When choosing what to work on, start with the [current priorities](docs/roadmap.md#current-priorities).
 - Judge changes in a complete application and a realistic edit across modules.
   Readers and coding agents should be able to predict ownership, failure and
   cost from the interface. Check the resulting code, diagnostics and measured

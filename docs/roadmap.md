@@ -47,7 +47,51 @@ callers](../tests/README.md#compatibility-check) and explain any necessary
 breaks and migrations. Fix soundness issues even if that rejects previously
 accepted programs. Rebuild native artifacts after a compiler update.
 
+## Development goals
+
+The release checks above establish whether a developer can use Vero from
+source. These goals guide what to improve between releases:
+
+- **Make everyday code easier to change.** Use parsers, CLIs and larger
+  [applications](specimens/README.md) to find where extracting a helper
+  forces a copy, obscures a failure or requires new annotations. Compare
+  language changes with simpler library or diagnostic fixes.
+- **Make standard APIs predictable.** Compare related operations across
+  text, collections and I/O. Callers should know when storage grows, who
+  owns a result and what remains usable after an error.
+- **Keep compiler and tools consistent.** Share checked facts across
+  consumers. An editor working on unsaved code should give the same
+  answer as the CLI checking that version from disk.
+- **Track cost from edit to execution.** Compare build latency, throughput
+  and memory with earlier revisions and other languages on the same
+  workload. Investigate differences before choosing an optimization.
+
 ## Current priorities
+
+**Next: add batch posting to [Ledger](../examples/ledger/README.md) as a
+development exercise.** Move the CLI’s parse-and-post loop behind a package
+interface. Give it a valid posting followed by a malformed one. Today the
+CLI prints no entries on that error, but a caller that keeps the book can
+observe earlier writes. Decide whether the helper commits a prefix or the
+whole batch. Show how a caller can recover without posting an entry twice.
+This is a proposed edit, not a new library guarantee.
+
+Use that edit to assess the language and tools together:
+
+| Area | What to check |
+| --- | --- |
+| Language design | Can a caller tell which inputs the book retains and what changes on failure? Extract a label helper and check that retaining its result keeps the required owner alive. Compare an accepted edit with a rejected one and its repair. |
+| Standard library | Trace splitting, trimming, integer parsing, collection growth and buffered output. Identify where the caller must copy text, translate errors or repeat validation. Check the [API contracts](stdlib.md) before proposing a change. |
+| Compiler architecture | Trace a changed helper through the [checked program](spec/09-representation-and-tooling.md#one-authoritative-checked-program). If inspection, diagnostics and native execution disagree, fix the fact they share rather than teaching each consumer to infer it. |
+| Editor and CLI | Change the imported helper without saving, navigate to its declaration and undo the edit. After saving each version, compare caller diagnostics with a [fresh check](#editing-a-dependency). |
+| Performance | Measure cold builds, warm checks and time to feedback after the edit. For large batches, compare throughput and peak memory against the previous revision and an [equivalent implementation](comparisons.md#compare-by-workload) with the same validation, output and failure behavior. |
+| Application readiness | From a source install outside the compiler checkout, use the guide to build, inspect and test the package. Verify the book’s state after failure, the CLI’s exit status and both output streams. Record any step that required reading compiler source. |
+
+Record what the edit exposed, what changed for the caller and what remains
+unverified. A compiler regression test can settle a defect without answering
+whether the resulting API is easy to use.
+
+### Focused implementation work
 
 - **Keep view checks precise across modules.** Extract a helper, call it
   through a trait or return a view through a wrapper. The caller must keep
