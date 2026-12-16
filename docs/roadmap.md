@@ -47,78 +47,50 @@ callers](../tests/README.md#compatibility-check) and explain any necessary
 breaks and migrations. Fix soundness issues even if that rejects previously
 accepted programs. Rebuild native artifacts after a compiler update.
 
-## Development goals
-
-The release checks above establish whether a developer can use Vero from
-source. These goals guide what to improve between releases:
-
-- **Make everyday code easier to change.** Use parsers, CLIs and larger
-  [applications](specimens/README.md) to find where extracting a helper
-  forces a copy, obscures a failure or requires new annotations. Compare
-  language changes with simpler library or diagnostic fixes.
-- **Make standard APIs predictable.** Compare related operations across
-  text, collections and I/O. Callers should know when storage grows, who
-  owns a result and what remains usable after an error.
-- **Keep compiler and tools consistent.** Share checked facts across
-  consumers. An editor working on unsaved code should give the same
-  answer as the CLI checking that version from disk.
-- **Track cost from edit to execution.** Compare build latency, throughput
-  and memory with earlier revisions and other languages on the same
-  workload. Investigate differences before choosing an optimization.
-
 ## Current priorities
 
-**Next: separate posting from reporting.** Use Ledger to compare Vero,
-Rust and Go on the same failure: the book has committed, but writing the
-report stops halfway through a label. Recover without posting twice,
-duplicating output or assuming that flushing means durable storage. Check
-which state a caller must keep and how the API communicates that obligation.
+Fix soundness, wrong results and stale diagnostics first. Otherwise work
+in this order. A useful comparison starts with a decision we could change.
+Use an existing application unless it cannot distinguish the alternatives.
+Stop extending it once the test or measurement settles the question.
 
-### Evidence from Ledger
+1. **Make routine changes cheap to write and safe to review.** Start with
+   validation, collection updates and fallible I/O. Compare an explicit loop
+   with a library call, then extract it across a module boundary. Count
+   copies, repeated annotations and error conversions. Require the same
+   early exit, cleanup and retry behavior. For example, [Logscope](../examples/logscope/src/record/lib.vro)
+   uses `all` to validate service names; it still checks for empty input.
+   **Next decision:** can a borrowed map lookup and a fallible update share
+   one probe without allocating a key on a hit or publishing a partial
+   entry on failure? Measure hits, misses and refused updates in
+   [Logscope’s index](../examples/logscope/src/index/lib.vro) against the
+   current `entry` / `insert` path and Rust’s entry APIs. Keep the existing
+   API if it wins on cost and clarity.
+2. **Keep feedback fast and trustworthy as packages grow.** Compare a
+   body edit, an inferred effect change and undo at increasing dependency
+   counts. Require the [editor and cached CLI](#editing-a-dependency) to
+   agree with fresh checks on locations, repairs and navigation. Track
+   cold build, warm check, median and p90 edit latency and peak memory.
+   Aim to keep p90 below one 16 ms frame on the existing three-package
+   workload. Profile larger cases before choosing what to reuse. Compare
+   rust-analyzer and gopls with diagnostic delivery and debounce reported.
+3. **Close measured native performance gaps.** Compare a whole CLI with
+   Rust and Go on identical valid and late-failing input. Measure wall
+   time, allocation and peak memory before isolating parsing, hashing or
+   output. For services, add throughput, tail latency and cancellation
+   under load. For compute, compare checked reductions with Mojo and C++
+   under matching overflow and rounding rules. Accept a faster kernel only
+   if the application benefits and the [semantic gates](#language-design-review)
+   still pass.
+4. **Qualify independent use on both hosts.** Repeat the [release checks](#what-would-make-v001-ready)
+   from clean machines. Record every step that needs compiler source or
+   undocumented setup. A working checkout is not evidence of a usable
+   install. Track device qualification separately from native readiness.
 
-[Ledger’s batch edit](../examples/ledger/README.md#retry-a-batch) moved
-the CLI’s parse-and-post loop behind a package interface. On a returned
-error the book rolls back, but an input source may have advanced. The
-[store tests](../examples/ledger/src/store/store_test.vro) exercise a
-corrected retry. The signature distinguishes input and posting errors;
-callers still need the documentation to know how much to replay.
-
-A [second caller](../tests/e2e_apps.rs) extracts a label through an
-imported helper. The editor and CLI must point to the update, the loan
-and the later use. Moving that use before the update must clear the error.
-
-On an M3 Max with LLVM 23.1.7, the optimized Ledger CLI processed 20,000
-postings in 5.33 ms before the change (`8d10d25`) and 5.36 ms afterward
-(`bf5927c`). These are medians of 30 alternating pairs with output sent to
-the null device. The middle half of paired differences ranged from
-−0.01 to +0.09 ms. A malformed final posting also showed no clear change.
-
-A warm `vero check` took 2.07 ms. Changing a validation condition in the
-imported parser took 23.82 ms, close to 23.65 ms with `--no-cache`. In a
-separate instrumented run, registering built-ins took 12.93 ms and parsing
-the five source files took 0.38 ms. The [editor](#editing-a-dependency)
-now reuses the initial built-ins. A one-shot CLI check still prepares them
-on a cache miss.
-
-The [partial-write comparison](comparisons.md#distinguish-cleanup-from-completion)
-shows why a retry cannot always replay the whole input. An imported
-[helper](../tests/io.rs) can leave the caller with just the unaccepted
-bytes, including a suffix that is not valid UTF-8 on its own.
-
-Use the application edit to assess the language and tools together:
-
-| Area | What to check |
-| --- | --- |
-| Language design | Can a caller tell which inputs the book retains and what changes on failure? Extract a label helper and check that retaining its result keeps the required owner alive. Compare an accepted edit with a rejected one and its repair. |
-| Standard library | Trace splitting, trimming, integer parsing, collection growth and buffered output. Identify where the caller must copy text, translate errors or repeat validation. Check the [API contracts](stdlib.md) before proposing a change. |
-| Compiler architecture | Trace a changed helper through the [checked program](spec/09-representation-and-tooling.md#one-authoritative-checked-program). If inspection, diagnostics and native execution disagree, fix the fact they share rather than teaching each consumer to infer it. |
-| Editor and CLI | Change the imported helper without saving, navigate to its declaration and undo the edit. After saving each version, compare caller diagnostics with a [fresh check](#editing-a-dependency). |
-| Performance | Measure cold builds, warm checks and time to feedback after the edit. For large batches, compare throughput and peak memory against the previous revision and an [equivalent implementation](comparisons.md#compare-by-workload) with the same validation, output and failure behavior. |
-| Application readiness | From a source install outside the compiler checkout, use the guide to build, inspect and test the package. Verify the book’s state after failure, the CLI’s exit status and both output streams. Record any step that required reading compiler source. |
-
-Record what the edit exposed, what changed for the caller and what remains
-unverified. A compiler regression test can settle a defect without answering
-whether the resulting API is easy to use.
+For each [comparison](comparisons.md#compare-by-workload), record the
+inputs, toolchains, output oracle, spread across runs and the change in
+caller code. If contracts differ, explain the difference rather than
+ranking unlike programs.
 
 ### Focused implementation work
 
@@ -236,6 +208,26 @@ caller-owned backing storage and destruction order when optimizing.
 Indirect calls and other calling conventions need separate evidence.
 
 ## Editing a dependency
+
+[Ledger’s batch edit](../examples/ledger/README.md#retry-a-batch) rolls back
+the book on failure, but an input source may have advanced. Similarly,
+[output recovery](comparisons.md#distinguish-cleanup-from-completion)
+must account for bytes already accepted.
+The [caller regression](../tests/e2e_apps.rs) checks that an imported
+label keeps its backing live and that moving its use clears the diagnostic.
+
+On an M3 Max with LLVM 23.1.7, the optimized Ledger CLI processed 20,000
+postings in 5.33 ms before the change (`8d10d25`) and 5.36 ms afterward
+(`bf5927c`). These are medians of 30 alternating pairs with output sent to
+the null device. The middle half of paired differences ranged from
+−0.01 to +0.09 ms. A malformed final posting also showed no clear change.
+
+A warm `vero check` took 2.07 ms. Changing a validation condition in the
+imported parser took 23.82 ms, close to 23.65 ms with `--no-cache`. In a
+separate instrumented run, registering built-ins took 12.93 ms and parsing
+the five source files took 0.38 ms. The editor
+now reuses the initial built-ins. A one-shot CLI check still prepares them
+on a cache miss.
 
 The [CLI regression](../tests/incremental_cache.rs) checks a target that
 imports 12 of 32 sibling modules. It records cold, warm and unrelated-edit

@@ -350,6 +350,13 @@ fn completion_uses_scope_receiver_visibility_and_context_even_on_first_open() {
         client.finish();
         items
     };
+    let methods = check("", "fn run(xs: Span[u8]) { xs.| }");
+    for name in [
+        "any", "all", "find", "find_map", "fold", "try_fold", "map", "filter",
+    ] {
+        assert_eq!(methods.get(name), Some(&2), "{name}: {methods:?}");
+    }
+    assert!(!methods.contains_key("each"));
     let names = check(
         prefix,
         "fn run(arg: Item) { if true { let gone = 1 }; let local = create(); |; let later = 2 }",

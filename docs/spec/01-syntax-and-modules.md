@@ -336,6 +336,7 @@ require a known contextual type.
 The iteration trait names are available in bounds without an import.
 For a direct call such as `items.each(visit)` on an array or list, the
 current compiler requires `import std.collections.Each`. A `for` loop and
-the helpers `find`, `find_map`, `fold` and `try_fold` need no such import.
+the helpers `any`, `all`, `find`, `find_map`, `fold`, `try_fold`, `map` and
+`filter` need no such import.
 
 See [standard library APIs and conventions](../stdlib.md).

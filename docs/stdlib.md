@@ -598,9 +598,17 @@ receiver. `EachStream[Item, E]` provides the same search signatures with
 `mut self`.
 
 ```vero
+fn any(self, pred: (Item) -> bool) -> bool ! E
+fn all(self, pred: (Item) -> bool) -> bool ! E
 fn find(self, pred: (Item) -> bool, visit_match: (Item) -> void) -> bool ! E
 fn find_map[U](self, project: (Item) -> Option[U]) -> Option[U] ! E
 ```
+
+`any` stops at the first true predicate and returns false on empty input.
+`all` stops at the first false predicate and returns true on empty input.
+Each calls the predicate once per visited item, without collecting items.
+A stream resumes after the deciding item. An error before a decision
+propagates; neither method requests another item after deciding.
 
 `find` calls `visit_match` on the first match within the visit and
 returns whether it found one. `find_map` returns the first independent

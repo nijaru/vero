@@ -183,6 +183,18 @@ fn folds() {
 
 fn exercise() {
     folds()
+    var stream = Reader.new()
+    let Ok(true) = stream.any(|item| item[0] == 1) else { assert(false); return }
+    assert(stream.fills() == 1 and stream.cleanups() == 1)
+    let Ok(false) = stream.all(|item| item[0] != 2) else { assert(false); return }
+    assert(stream.fills() == 1 and stream.cleanups() == 2)
+    var trace_bytes = 0
+    let Err(.Refused) = stream.any(|item| {
+        trace_bytes = trace_bytes * 10 + int.from(item[0])
+        false
+    }) else { assert(false); return }
+    assert(trace_bytes == 34 and stream.cleanups() == 3)
+    let Err(.Refused) = stream.all(|item| true) else { assert(false); return }
     var reader = Reader.new()
     var seen_first: u8 = 0
     let .Ok(true) = find_with(mut reader, |item| item[0] == 1, |item| { seen_first = item[0] }) else {
@@ -829,6 +841,9 @@ fn main() {
         None
     })
     assert(seen == 3 and (found ?? 0) == 7)
+    assert(not (0..0).any(|n| true) and (0..0).all(|n| false))
+    assert((1..5).filter(|n| n > 1).all(|n| n >= 2))
+    assert((1..5).map(|n| n * 2).any(|n| n == 6))
 }"#,
     );
     success(vero(dir.path(), &["run", "--no-cache"]));
@@ -990,6 +1005,10 @@ fn rejects_escape_overlap_discard_and_moves() {
     for (main, message) in [
         (
             "fn bad(mut r: Reader, mut saved: Span[u8]) { let _ = for item in mut r { saved = item } }",
+            "cannot retain a view of 'item' in 'saved'",
+        ),
+        (
+            "fn bad(mut r: Reader, mut saved: Span[u8]) -> bool ! ScanError { r.any(|item| { saved = item; true })? }",
             "cannot retain a view of 'item' in 'saved'",
         ),
         (

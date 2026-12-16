@@ -21,12 +21,9 @@ pub view struct LogRecord {
 }
 
 pub fn valid_service(name: Str) -> bool {
-    for byte in name.bytes() {
-        if not byte.is_ascii_alphanumeric() and byte != b'-' and byte != b'_' and byte != b'.' {
-            return false
-        }
-    }
-    not name.is_empty()
+    not name.is_empty() and name.bytes().all(|byte| {
+        byte.is_ascii_alphanumeric() or byte == b'-' or byte == b'_' or byte == b'.'
+    })
 }
 
 impl LogRecord {

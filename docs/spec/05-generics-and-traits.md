@@ -316,6 +316,10 @@ fn print_lines(mut file: File) -> ! IoError {
 
 ### Traversal helpers
 
+- On `Each` and `EachStream`, `any(pred)` stops at the first true result
+  and `all(pred)` at the first false result. On exhaustion they return
+  false and true respectively. Producer errors propagate. A stopped
+  stream resumes after the deciding item.
 - `find(pred, visit_match)` calls the continuation on the first match
   during its visit. `find_map(project)` stops at the first `Some` and
   returns that independently owned result. Both distinguish absence

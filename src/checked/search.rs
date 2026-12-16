@@ -41,12 +41,15 @@ impl Checker<'_> {
         let fallible = Type::result(acc.clone(), Type::Param(4));
         let step = |result| callback(vec![(Take, acc.clone()), item.clone()], result);
         for (trait_id, intent) in self.search_traits() {
+            let predicate = ("pred", Read, callback(vec![item.clone()], Type::Bool));
             for (name, types, inputs, result) in [
+                ("any", vec![], vec![predicate.clone()], Type::Bool),
+                ("all", vec![], vec![predicate.clone()], Type::Bool),
                 (
                     "find",
                     vec![],
                     vec![
-                        ("pred", Read, callback(vec![item.clone()], Type::Bool)),
+                        predicate,
                         (
                             "visit_match",
                             Read,
@@ -266,6 +269,18 @@ impl Checker<'_> {
                     continue;
                 };
                 let source = match method.name.as_str() {
+                    "any" | "all" => {
+                        let decisive = method.name == "any";
+                        let empty = !decisive;
+                        format!(
+                            "fn body() {{
+                            for item in {receiver} {{
+                                if pred(item) == {decisive} {{ return {decisive} }}
+                            }}?
+                            {empty}
+                        }}"
+                        )
+                    }
                     "find" => format!(
                         "fn body() {{
                         var found = false

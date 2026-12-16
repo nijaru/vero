@@ -356,12 +356,15 @@ impl Body<'_, '_> {
         } else {
             // Concrete receiver: collect in-scope traits (plus supertraits of implemented ones).
             let mut queue = self.checker.traits_in_scope(span.file);
-            if matches!(
-                name,
-                "find" | "find_map" | "fold" | "try_fold" | "map" | "filter"
-            ) {
-                let b = self.program().builtins;
-                queue.extend([b.each_trait, b.each_stream_trait]);
+            let b = self.program().builtins;
+            for id in [b.each_trait, b.each_stream_trait] {
+                if self.program().traits[id.0]
+                    .methods
+                    .iter()
+                    .any(|m| m.default_body.is_some() && receiver_method(m))
+                {
+                    queue.push(id);
+                }
             }
             let mut checked_traits = BTreeSet::new();
             while let Some(tid) = queue.pop() {

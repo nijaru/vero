@@ -7,6 +7,8 @@ test "message and service borrow the original line" -> ! ParseError {
 }
 
 test "reject malformed fields and multiline messages" {
+    assert(valid_service("edge_1-us.example"))
+    assert(not valid_service("café"))
     for line in [
         "",
         "0 INFO api 200 1",

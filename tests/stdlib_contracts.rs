@@ -84,6 +84,8 @@ fn main() {
     var s = Set[Text].new()
     probe(mut m, mut s, "needle")
     assert(sum(0..4) == 6)
+    assert((0..4).any(|x| x == 2))
+    assert((0..4).all(|x| x < 4))
     let Ok(3) = (1..3).try_fold(0, |a, n| -> int ! int { a + n }) else { assert(false); return }
 }
 "#,
