@@ -29,6 +29,10 @@ Try the [reader sheet](reader.md) first. These are predictions for the
   this invocation's request alone. A saved fallback is not part of it.
   A response owning its fallback bytes is valid. `from(req)` is an upper
   bound, not a demand that every response must borrow.
+- **J: yes. K: no.** `pass` takes a value; its existing dependency on
+  `label` follows `saved`. In K the outer `from(line)` does not authorize
+  the inner `fn(Str) -> R` to return its argument's storage. Check the
+  closure return before checking the wrapper.
 
 For F, make the source explicit without introducing capture lifetimes:
 
@@ -45,25 +49,65 @@ relaxing `Handler`. A language that tracks existing captured dependencies
 through generic substitution could accept F without accepting I. That is
 the strongest argument against this conservative rule.
 
-## Does mutation need new syntax?
+## Repairs for the three programs
 
-Replace the CLI's caller-owned read with a decoder that destroys its
-scratch after a visit. `with_next` reports input errors and calls an
-exclusive visitor once per delivered line. The visit's outcome is separate
-from the read. `best.replace` can fail without destroying the old winner.
+These are replacements for the corresponding functions. Imports and the
+unchanged selector and middleware are omitted. In the decoder, distinguish
+failing to deliver a line from failing to keep it. The inner `Result` is a
+named owner, not a temporary.
 
 ```text
-while let Some(step) = input.with_next(mut |line| {
-    if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {
-        return best.replace(line)
+enum Problem { Input(ReadError), Storage(StorageError), Output(IoError) }
+
+fn main() -> Result[Unit, Problem] {
+    var input = decoder(stdin(), limit: 65536)
+    var best = Text.empty()
+    while let Some(step) = input.with_next(mut |line| {
+        if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {
+            return best.replace(line)
+        }
+        Ok(())
+    }).map_error(Problem.Input)? {
+        (take step).map_error(Problem.Storage)?
     }
-    Ok(())
-}).map_error(Problem.Input)? {
-    (take step).map_error(Problem.Storage)?
+    if best.is_empty() { return Ok(()) }
+    write_line(best).map_error(Problem.Output)
 }
 ```
 
-This edit adds a `Storage` case to the CLI's error enum. Compare it with
+For selection, copy just the name before replacing its possible owner. If
+copying fails, the assignment never executes. The original tie prints `east`.
+
+```text
+enum Problem { Storage(StorageError), Output(IoError) }
+
+fn main() -> Result[Unit, Problem] {
+    var a = Queue("east", 4)
+    let b = Queue("west", 4)
+    let name = shorter(a, b).name.clone().map_error(Problem.Storage)?
+    a = Queue("north", 1)
+    write_line(name).map_error(Problem.Output)
+}
+```
+
+For the service, pass `handle` to `serve`. Returning `logged(local, echo)`
+directly could lend `local` after destruction. Detach the body before the
+local dies. A storage failure here occurs **after** a successful audit.
+
+```text
+enum Failure { Normalize(NormalizeError), Audit(AuditError), Storage(StorageError) }
+
+fn handle(req: Request) -> Result[Response, Failure] from(req) {
+    let local = normalize(req).map_error(Failure.Normalize)?
+    let reply = logged(local, echo).map_error(Failure.Audit)?
+    let owned = (take reply).into_owned().map_error(Failure.Storage)?
+    Ok((take owned).respond())
+}
+```
+
+## Does mutation need new syntax?
+
+The CLI repair above reuses the winner's capacity. Compare it with
 returning an independent replacement from a read-only callback:
 
 ```text

@@ -188,11 +188,19 @@ callback cannot be substituted for it.
 | `Result[T, E]` | A value to return, store or match. `?` propagates exactly `E` from the nearest function or closure. `map_error` changes the error and forwards the successful value with existing dependencies. |
 | `main() -> Result[Unit, E]` | The launcher reports unhandled failure and exits unsuccessfully. Ordinary exits clean up remaining owners once in reverse order. |
 
-A return without `from` creates no new loan of a parameter. Moving an
-existing view through a generic container preserves its backing. A borrowed
-callback cannot independently publish a loan of its captures. This rejects
-some safe [captured labels](callback-edits.md#proposed-answers). Passing the
-label as a named source is the explicit alternative.
+Check each return boundary separately, including the return from a closure.
+A result may keep borrowed storage through two routes:
+
+- A `from` list names parameters that may back the result. For a callback
+  those names belong to that invocation, not its environment.
+- A `take` parameter can pass on dependencies already carried by the
+  transferred value. A generic wrapper must preserve them. Consuming a
+  container does not turn its views into owners.
+
+A capture is neither route. The rule applies to existing views as well as
+new loans, including views nested in errors. A generic caller cannot repair
+an invalid callback return. This restriction costs expressivity; it does
+not mean the backing always dies at return.
 
 ### Read a nested signature
 

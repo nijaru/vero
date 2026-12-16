@@ -11,12 +11,16 @@ fn twice(mut step: fn(Str) -> Unit) -> Unit
 fn relay[R](line: Str, step: fn(Str) -> R) -> R
 fn forward(req: Request, run: Handler) -> Response from(req)
 type Handler = fn(req: Request) -> Response from(req)
+fn pass[T](take input: T) -> T
+fn relay_again[R](line: Str, step: fn(Str) -> R) -> R from(line)
 ```
 
 `inspect` and `twice` each call their argument on `short` and then `longer`.
 `relay` and `forward` each invoke once and return the result unchanged.
 Assume a `var count = 0`, an owned local `label: Text`, a pre-existing
-`let prior = label.view()` and an ordinary request `req`.
+`let prior = label.view()` and an ordinary request `req`. `Str` is a borrowed
+text view. Treat each edit independently. `pass` returns its transferred
+argument. `relay_again` invokes once like `relay`.
 
 | Edit | Predict acceptance, final value and any storage held live |
 | --- | --- |
@@ -29,6 +33,44 @@ Assume a `var count = 0`, an owned local `label: Text`, a pre-existing
 | G | `relay("input", \|s\| label.view())` |
 | H | `forward(req, \|r\| Response(200, .Borrowed(r.path)))` |
 | I | As H, but lend bytes from a captured local fallback instead of `r.path`. |
+| J | `let saved = pass(take prior)`, then read `saved`. |
+| K | `relay_again(prior, \|s\| s)` |
+
+## Interfaces for the edits
+
+`Text` is an owner. Copying a view's
+descriptor does not copy the bytes. Write `mut` on an exclusive callback
+argument even when passing a closure literal.
+
+```text
+fn decoder(take input: Stdin, limit: Int) -> Decoder
+fn starts_with(self: Str, prefix: Str) -> Bool
+fn byte_len(self: Str) -> Int
+fn map_error[T, E, F](take self: Result[T, E], tag: fn(take E) -> F) -> Result[T, F]
+fn with_next[R](mut self: Decoder, mut visit: fn(Str) -> R) -> Result[R?, ReadError]
+fn replace(mut self: Text, source: Str) -> Result[Unit, StorageError]
+fn clone(self: Text) -> Result[Text, StorageError]
+fn normalize(req: Request) -> Result[Request, NormalizeError]
+fn into_owned(take self: Response) -> Result[OwnedResponse, StorageError]
+fn respond(take self: OwnedResponse) -> Response
+```
+
+`with_next` delivers one validated line, returns `Ok(None)` at EOF or
+fails before a visit. The decoder enforces the same byte limit as the CLI.
+It does not inspect the callback's result. Use `while let Some(x) = ...`
+to iterate over an optional. `replace` copies into reusable capacity and
+leaves the old value intact on failure. `clone` creates independent text.
+
+`normalize` creates an independent request. `into_owned` moves owned bytes
+or copies borrowed ones. `respond` wraps the independent body without another
+copy. Use `(take value).method()` for a consuming method on a named owner.
+This includes `(take step).map_error(tag)`; fresh results need no marker.
+Replace a mutable binding with `a = value`. Assume error enums in these
+exercises are reportable. Imports outside the examples may be omitted.
+The server expects `fn(r: Request) -> Result[Response, E] from(r)` for any
+reportable error `E`. You may define error enums and map variants. Keep
+the audit before the socket write. State if your repair changes the order
+of any fallible work.
 
 ## Change the program
 

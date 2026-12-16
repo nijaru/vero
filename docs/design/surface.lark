@@ -21,16 +21,17 @@ type: "view"? NAME ("[" type ("," type)* "]")? "?"?
 
 block: "{" _nl? [statement (_nl statement)* _nl?] "}"
 ?statement: ("let" | "var") NAME "=" expr
+          | NAME ("=" | "+=") expr
           | "return" expr
           | "if" expr block
-          | "while" expr block
+          | "while" ["let" NAME "(" NAME ")" "="] expr block
           | expr
 ?expr: "|" names "|" (expr | block)
      | comparison ("and" comparison)*
 ?comparison: unary (("<" | ">") unary)?
 ?unary: "not" unary | atom suffix*
-?atom: NAME | INT | STRING | "." NAME | "(" [expr] ")"
-suffix: "." NAME | "(" [arg ("," arg)*] ")" | "?"
+?atom: NAME | INT | STRING | "." NAME | "(" [expr] ")" | "(" "take" NAME ")"
+suffix: "." (NAME | "view") | "(" [arg ("," arg)*] ")" | "?"
 arg: (NAME ":")? mode? expr
 
 // A newline separates statements except before the signature result.

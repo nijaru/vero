@@ -62,8 +62,25 @@ a proposal into the specification during the design pass.
 | --- | --- |
 | I. Alternatives | [Three paper languages](design/README.md) cover the same CLI, generic library and service. Their predictions differ under the same edits. |
 | II. Synthesis | [Design 7](design/candidate.md) covers the three programs with a [review grammar](design/surface.lark), proposed diagnostics and library contracts. Syntax checks do not establish semantic correctness. |
-| **III. Validation (active)** | The [CLI controls](comparisons.md#bound-a-line-on-an-open-pipe) exposed a missing rejection boundary. The [selector controls](comparisons.md#select-a-value-or-its-slot) distinguish endpoint identity from a storage slot. The [service controls](comparisons.md#count-accepted-connections-through-close) separate admission, audit and delivery. Next collect independent [reader predictions](design/reader.md) before showing the answers. Revise or reject the candidate where predictions fail. |
+| **III. Validation (active)** | The [CLI controls](comparisons.md#bound-a-line-on-an-open-pipe) exposed a missing rejection boundary. The [selector controls](comparisons.md#select-a-value-or-its-slot) distinguish endpoint identity from a storage slot. The [service controls](comparisons.md#count-accepted-connections-through-close) separate admission, audit and delivery. The [reader trial](#reading-a-callback-contract) prompted a clearer rule for captures. Independent human feedback and a decision on the cost of rejecting safe captures remain open. |
 | IV. Implementation | After design review and approval, map the candidate onto the compiler. Decide what to keep, change or replace. Migrate callers, specification, diagnostics and tests with each accepted change. |
+
+### Reading a callback contract
+
+Two fresh coding agents saw the programs, pocket reference and [reader
+questions](design/reader.md) without the answers. Both matched eight of
+nine expected decisions. Both accepted returning an existing captured view
+through a generic callback, but rejected creating a new view of a capture.
+The [revised rule](design/candidate.md#pocket-reference) distinguishes what
+the callback may return from what a generic wrapper can forward.
+
+A fresh agent given the revision matched all eleven decisions, including
+two new transfer cases. Its decoder edit still lacked a consuming call
+marker for a method whose signature was absent. The sheet now supplies
+that signature. The [proposed repairs](design/callback-edits.md#repairs-for-the-three-programs)
+parse under the review grammar. No human usability or semantic validation
+follows from these results. Whether to permit the safe captured view is a
+separate design question.
 
 ### Current compiler evidence to retain
 
