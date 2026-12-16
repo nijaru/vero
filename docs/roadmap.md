@@ -68,6 +68,14 @@ source. These goals guide what to improve between releases:
 
 ## Current priorities
 
+**Next: separate posting from reporting.** Use Ledger to compare Vero,
+Rust and Go on the same failure: the book has committed, but writing the
+report stops halfway through a label. Recover without posting twice,
+duplicating output or assuming that flushing means durable storage. Check
+which state a caller must keep and how the API communicates that obligation.
+
+### Evidence from Ledger
+
 [Ledger’s batch edit](../examples/ledger/README.md#retry-a-batch) moved
 the CLI’s parse-and-post loop behind a package interface. On a returned
 error the book rolls back, but an input source may have advanced. The
@@ -92,12 +100,12 @@ the five source files took 0.38 ms. The [editor](#editing-a-dependency)
 now reuses the initial built-ins. A one-shot CLI check still prepares them
 on a cache miss.
 
-**Next: compare recovery across APIs.** Contrast replaying a Ledger batch
-with resuming a [partial write](stdlib.md#exact-write-progress). Check
-whether callers can recover without losing or repeating work when the
-operation moves behind a helper.
+The [partial-write comparison](comparisons.md#distinguish-cleanup-from-completion)
+shows why a retry cannot always replay the whole input. An imported
+[helper](../tests/io.rs) can leave the caller with just the unaccepted
+bytes, including a suffix that is not valid UTF-8 on its own.
 
-Use that edit to assess the language and tools together:
+Use the application edit to assess the language and tools together:
 
 | Area | What to check |
 | --- | --- |

@@ -356,6 +356,85 @@ fn file_cursor_loans_and_affine_file() {
     }
 }
 
+#[test]
+fn resume_after_an_imported_helper_advances_the_pending_bytes() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'retry'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src/send")).unwrap();
+    fs::write(
+        root.join("src/send/lib.vro"),
+        r#"import std.io.{ProgressWrite, ProgressError, write_all_progress}
+
+pub fn drain[W: ProgressWrite](mut sink: W, mut pending: Span[u8]) -> ! ProgressError[W.Error] {
+    let n = write_all_progress(mut sink, pending) catch (error, accepted) => {
+        pending = pending.slice(accepted..)
+        fail error
+    }
+    pending = pending.slice(n..)
+}
+"#,
+    )
+    .unwrap();
+    // Stop at every byte boundary, including inside é and after full acceptance.
+    let caller = r#"import .send.drain
+import std.io.{ProgressWrite, ProgressError}
+
+struct Sink {
+    data: Bytes,
+    stop: int,
+    calls: int,
+}
+
+impl ProgressWrite for Sink {
+    type Error = int
+    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, int]) {
+        self.calls += 1
+        if self.calls == 1 {
+            self.data.extend(input.slice(0..self.stop))
+            return (self.stop, Err(7))
+        }
+        self.data.extend(input)
+        (input.len(), Ok(()))
+    }
+}
+
+fn main() -> ! ProgressError[int] {
+    let bytes = "aéb".bytes()
+    for stop in 0..=bytes.len() {
+        var text = Text.from("aéb")
+        var pending = text.str().bytes()
+        var sink = Sink { data: Bytes.new(), stop, calls: 0 }
+        let Err(.Write(7)) = drain(mut sink, mut pending) else {
+            assert(false)
+            return
+        }
+        assert(pending == bytes.slice(stop..))
+        drain(mut sink, mut pending)?
+        assert(pending.is_empty() and sink.data.span() == bytes)
+        let expected_calls = if stop == bytes.len() { 1 } else { 2 }
+        assert(sink.calls == expected_calls)
+        text = Text.from("reuse")
+    }
+}
+"#;
+    let main = root.join("src/main.vro");
+    fs::write(&main, caller).unwrap();
+    success(vero(root, &["run"]));
+
+    // The descriptor changed on failure, but its suffix still borrows text.
+    let invalid = caller.replace(
+        "        assert(pending ==",
+        "        text = Text.from(\"early\")\n        assert(pending ==",
+    );
+    fs::write(main, invalid).unwrap();
+    reject(root, &["check"], "text = Text.from(\"early\")", "V1004");
+}
+
 const PROGRESS: &str = r#"
 import std.io.{ProgressWrite, ProgressError, write_all_progress}
 

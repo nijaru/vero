@@ -1611,6 +1611,26 @@ No flush or rollback occurs. When retry is supported, resume with
 the unaccepted suffix and the writer's actual state. The [retry loop](../stdlib/write_all_progress.vro)
 calls `write_some` once per round without copying or allocating.
 
+If the caller only needs to know what remains, keep a byte cursor. This
+[helper](../tests/io.rs) advances it **before** propagating the error:
+
+```vero
+import std.io.{ProgressWrite, ProgressError, write_all_progress}
+
+pub fn drain[W: ProgressWrite](mut sink: W, mut pending: Span[u8]) -> ! ProgressError[W.Error] {
+    let n = write_all_progress(mut sink, pending) catch (error, accepted) => {
+        pending = pending.slice(accepted..)
+        fail error
+    }
+    pending = pending.slice(n..)
+}
+```
+
+After a recoverable error, call `drain(mut sink, mut pending)` again with
+the same writer. The suffix can start inside a UTF-8 character, so keep
+it as bytes. If the writer accepted everything and reported an error,
+`pending` is empty. Handle the error; do not send the message again.
+
 ### Standard streams
 
 ```vero

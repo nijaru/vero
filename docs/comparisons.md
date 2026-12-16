@@ -93,8 +93,27 @@ Count bytes even for text: a partial write can split a UTF-8 scalar. A full
 count with an error leaves no bytes to replay. Go's `bufio.Writer` can
 retain a sticky error; retrying `Flush` need not make progress.
 
-Use [exact write progress](stdlib.md#exact-write-progress) when resumption
-matters. Vero's ordinary [buffered writer](stdlib.md#writer) can discard an
+Consider a helper sending `aéb` that stops after two of its four bytes.
+The caller must resume at the second byte of `é`. A retry from the start
+would duplicate the accepted prefix.
+
+- Go’s [`io.Writer`](https://pkg.go.dev/io#Writer) returns a count and an
+  error together. Advance the slice by the count before testing the error.
+  A short write requires an error.
+- Rust’s [`Write::write`](https://doc.rust-lang.org/std/io/trait.Write.html#tymethod.write)
+  reports either a count or an error. Advance a borrowed slice after each
+  successful call. A short success can precede a failing call. `write_all`
+  alone does not tell the caller how far it got.
+- Vero’s [byte cursor](stdlib.md#exact-write-progress) handles short success
+  and acceptance with an error. The [cross-module test](../tests/io.rs)
+  interrupts every byte boundary, resumes without duplication and rejects
+  replacing the source while the caller still needs the suffix.
+
+This is the opposite of [retrying a Ledger batch](../examples/ledger/README.md#retry-a-batch):
+Ledger restores the book, so replay the whole corrected batch. A writer
+keeps its accepted prefix, so replay only the suffix.
+
+Vero's ordinary [buffered writer](stdlib.md#writer) can discard an
 unaccepted suffix on failed drain. Flushing, closing and requesting file
 durability are distinct operations. As with Rust's append mode, opening a
 file for append doesn't make a multi-write journal record atomic. See the
