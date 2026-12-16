@@ -83,7 +83,32 @@ Neither law prevents a fresh attempt for the same ID after a crash. That
 needs a recovery protocol. A finite model checked all eight combinations of
 `Full`, admission and local write start, caught both deliberate violations
 and reproduced replay across two individually valid attempts. It checks the
-implication, not the implementation. No Bend or Lean proof is claimed.
+implication, not the implementation.
+
+### Which mistakes did Bend 2 catch?
+
+A separate [Bend 2.0.41](https://github.com/bendlang/bend/tree/21512514255f32d311ed2cb4e9d3dcc03c8d3910)
+model split the primary's report from the client's decision to start a local
+write. Five possible histories produce four public outcomes: lost contact
+before and after admission must look identical to the client. Eight laws
+passed `--verdict`, including rechecking with the BendTT kernel built with
+Lean 4.34.0. The safety proof splits on the five histories. The remaining
+laws check the reports and the client's obligations.
+
+| Deliberate policy edit | Which check distinguishes it? |
+| --- | --- |
+| Drop all refused jobs | No duplicates still holds. Fallback on refusal fails. |
+| Retry on uncertainty, or report a lost acknowledgement as full | Either change fails the no-duplicate law. |
+| Spill a stopped job | The client violates the stop rule. |
+| Report a stop as full | The client still handles `Stopped` correctly. The primary violates the stop-report law. |
+| Report a lost acknowledgement as success | No duplicate is needed to violate the uncertainty law. |
+
+The two weaker sets of laws really did pass with broken policies. The full
+set rejected all six edits. For Vero, keep the report and the client's
+response separately testable. Changing either one can invalidate a promise
+without changing an ownership signature. These proofs cover a pure decision
+model, not Vero code, the translation to BendTT, transport behavior or
+crash recovery. They do not establish a need for proof syntax in Vero.
 
 ## Compare by workload
 

@@ -119,6 +119,12 @@ capacity and claiming it. Once handed off, interruption while waiting for
 confirmation returns `Unconfirmed`; a recorded acknowledgement wins over a
 later stop. Never replace a settled outcome with a generic cancellation error.
 
+Check the producer and consumer separately. A client that drops every
+refusal never duplicates a job, yet fails its fallback promise. A primary
+that reports a stop as full can cause a correct client to print a cancelled
+job. The [Bend 2 comparison](../comparisons.md#which-mistakes-did-bend-2-catch)
+tests both mistakes. Neither requires violating a move rule.
+
 A stop request can arrive **before handoff** yet miss the check. Only the
 settled outcome permits reuse. Keep the caller waiting for that outcome,
 not for the printing itself. Racing a timer against submission and abandoning
