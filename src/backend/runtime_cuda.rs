@@ -398,16 +398,27 @@ struct Pending {
 struct Completion(Option<Pending>);
 impl Completion {
     fn wait(&mut self) -> Result<(), i32> {
-        let Some(pending) = self.0.take() else {
+        let Some(pending) = &self.0 else {
             return Ok(());
         };
-        let _current = pending.queue.current()?;
-        unsafe {
-            check(
-                (pending.queue.api.driver.sync)(pending.queue.stream),
-                EXECUTION,
-            )?;
-            if let Some(readback) = &pending.readback {
+        let queue = &pending.queue;
+        let drain = || {
+            let _current = queue.current()?;
+            unsafe { check((queue.api.driver.sync)(queue.stream), EXECUTION) }
+        };
+        let result = drain();
+        // Either call can report an earlier asynchronous error. Retry only
+        // the wait, never the work. Without a successful drain we cannot
+        // return the caller's buffers, even if we leak the ticket itself.
+        if result.is_err() && drain().is_err() {
+            std::process::abort();
+        }
+        if result.is_ok()
+            && let Some(readback) = &pending.readback
+        {
+            // The stream has finished writing staging and the ticket still
+            // holds the exclusive host loan. Never publish a failed readback.
+            unsafe {
                 std::ptr::copy_nonoverlapping(
                     readback.staging.addr.cast(),
                     readback.dst,
@@ -415,7 +426,8 @@ impl Completion {
                 );
             }
         }
-        Ok(())
+        self.0 = None;
+        result
     }
 }
 impl Drop for Completion {

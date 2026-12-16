@@ -2732,6 +2732,12 @@ The [transpose specimen](specimens/gpu-transpose/main.vro) explicitly waits
 after each kernel before reusing its buffers and again before reading the
 host result.
 
+On the experimental CUDA backend, a failed wait does not copy staged data
+into the host destination. The runtime retries synchronization, not the
+operation. If it still cannot confirm that the stream has finished, it
+aborts the process rather than returning access to storage the GPU may
+still be using. This applies to scope cleanup as well as explicit waits.
+
 ### GPU tiled transpose
 
 ```vero

@@ -97,7 +97,7 @@ establish that a kernel runs correctly on hardware.
 | CPU on macOS arm64 and Linux x86-64 | Qualified native hosts with LLVM 23. |
 | Metal on Apple Silicon | Tested on hardware. |
 | Vulkan on Linux | Tested on Lavapipe (software), including [transpose](specimens/gpu-transpose/README.md). |
-| CUDA and hardware Vulkan | Experimental. Neither is qualified on hardware. |
+| CUDA and hardware Vulkan | Experimental. [Simulated CUDA readback failures](../tests/gpu_gate4.rs) test cleanup on Linux. Neither backend is qualified on hardware. |
 | TPU | Reserved in the placement model. No [discovery or execution](stdlib.md#mapping-to-a-host-result). |
 
 ### What the tests cover

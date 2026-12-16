@@ -119,6 +119,61 @@ fn unchanged_specimen_qualifies_and_exports_admission() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn cuda_readback_retires_before_releasing_storage_on_driver_error() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::Command;
+
+    let f = Fixture::new(
+        r#"import std.gpu
+fn main() -> ! gpu.Error {
+    let d = gpu.open()?
+    let data = d.allocate_zeroed[u8](1)?
+    var host = [7u8]
+    let ticket = d.download_async(data.span(), mut host)?
+    let Err(e) = ticket.wait() else { assert(false); return }
+    assert(e == .Execution and host[0] == 7)
+    {
+        let discarded = d.download_async(data.span(), mut host)?
+        drop(take discarded)
+    }
+    assert(host[0] == 7)
+    d.download_async(data.span(), mut host)?.wait()?
+    assert(host[0] == 42)
+}
+"#,
+        "",
+    );
+    ok(f.cli(&["build", "-o", "readback"]));
+    let root = f.0.path();
+    let clang = std::env::var_os("LLVM_BIN_DIR").map_or_else(
+        || PathBuf::from("clang"),
+        |dir| PathBuf::from(dir).join("clang"),
+    );
+    ok(Command::new(clang)
+        .current_dir(root)
+        .args(["-shared", "-fPIC", "-o", "libcuda.so.1"])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cuda_readback.c"))
+        .output()
+        .unwrap());
+    fs::hard_link(root.join("libcuda.so.1"), root.join("libnvrtc.so.13")).unwrap();
+    let run = |fault: &str| {
+        Command::new(root.join("readback"))
+            .current_dir(root)
+            .env("LD_LIBRARY_PATH", root)
+            .env("VERO_GPU_BACKEND", "cuda")
+            .env("VERO_TEST_CUDA_FAULT", fault)
+            .output()
+            .unwrap()
+    };
+    for fault in ["enter", "sync"] {
+        assert_eq!(ok(run(fault)), b"retired\nretired\nretired\n");
+    }
+    let out = run("always");
+    assert_eq!(out.status.signal(), Some(6), "{out:?}"); // SIGABRT, not early release
+}
+
 #[test]
 fn readback_loans_survive_ticket_discard_until_lexical_retirement() {
     let main = MAIN.replace("    host[0] = 0.0\n", "");
