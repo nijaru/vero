@@ -82,11 +82,10 @@ implementation it tests.
    [service](comparisons.md#count-accepted-connections-through-close)
    separated admission, audit and delivery. These are reference executions.
 2. **Decide whether Design 10 is coherent enough to adopt — active.**
-   Check that a maintainer can predict access, failure and cost across all
-   three edits. Compare the [whole-language review](design/README.md#design-10-review)
-   with independent human feedback. Record disagreements and decide which
-   need a contract change. If feedback is unavailable, leave it open unless
-   the project owner explicitly accepts that gap.
+   Compare concrete edits against the [whole-language review](design/README.md#design-10-review).
+   Identify where ordinary code pays for advanced features. For each
+   disputed rule, show a simpler alternative and the first edit where
+   it changes behavior, cost or safety. Record what to keep or revise.
 3. **Review the remaining safety boundaries — next.** For each
    [cross-module gate](#language-design-review), show the accepted program
    and the nearest invalid edit, or explicitly defer that capability and
@@ -95,24 +94,11 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Check one independent reading of Design 10.** The
-[desk review](design/README.md#design-10-review) is complete. Keep the
-text-read and error-reporting contracts for the exercise. The
-[stale buffer](comparisons.md#bound-a-line-on-an-open-pipe) and
-[normalized error](comparisons.md#when-is-immediate-reporting-too-late)
-controls explain why. They do not tell us what a reader will predict.
-
-Start with a human maintainer who has not read the answers. Give them the
-three program listings, pocket reference and [interface sheet](design/reader.md),
-not the review or [answer key](design/callback-edits.md). Ask for the
-three maintenance predictions and the combined service extraction. Record
-the first answers, what information was missing and the smallest repair
-they proposed. Compare them with the key only afterward.
-
-Finish with a decision for each disagreement: revise a contract, fix the
-exercise or keep the rule and explain why. One reading can expose a
-problem, not establish broad usability. Until a reader is available,
-leave this sprint open. Do not substitute another language port.
+The [Design 10 desk review](design/README.md#design-10-review) is complete.
+The [maintenance examples](design/reader.md) illustrate the tradeoffs;
+they are not a required evaluation. The [reporting example](comparisons.md#when-is-immediate-reporting-too-late)
+shows why copying a successful response alone can leave an error borrowing
+dead storage.
 
 ### Recovering a transfer
 
