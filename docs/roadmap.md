@@ -79,9 +79,18 @@ A [second caller](../tests/e2e_apps.rs) extracts a label through an
 imported helper. The editor and CLI must point to the update, the loan
 and the later use. Moving that use before the update must clear the error.
 
-**Next: measure the cost of the edit.** Compare the old CLI loop and the
-batch interface on successful input and late failure. Separate parsing
-and rollback from output costs. Check warm edit latency as well as runtime.
+On an M3 Max with LLVM 23.1.7, the optimized Ledger CLI processed 20,000
+postings in 5.33 ms before the change (`8d10d25`) and 5.36 ms afterward
+(`bf5927c`). These are medians of 30 alternating pairs with output sent to
+the null device. The middle half of paired differences ranged from
+−0.01 to +0.09 ms. A malformed final posting also showed no clear change.
+
+**Next: profile checks after a reachable edit.** On the same host, a warm
+`vero check` took 2.07 ms. Changing a validation condition in the imported
+parser took 23.82 ms, close to 23.65 ms with `--no-cache`. Measure discovery,
+parsing and checking separately before changing cache boundaries. Compare
+with [unsaved editor changes](#editing-a-dependency) rather than assuming
+the language server pays the same cost.
 
 Use that edit to assess the language and tools together:
 
