@@ -85,12 +85,17 @@ postings in 5.33 ms before the change (`8d10d25`) and 5.36 ms afterward
 the null device. The middle half of paired differences ranged from
 −0.01 to +0.09 ms. A malformed final posting also showed no clear change.
 
-**Next: profile checks after a reachable edit.** On the same host, a warm
-`vero check` took 2.07 ms. Changing a validation condition in the imported
-parser took 23.82 ms, close to 23.65 ms with `--no-cache`. Measure discovery,
-parsing and checking separately before changing cache boundaries. Compare
-with [unsaved editor changes](#editing-a-dependency) rather than assuming
-the language server pays the same cost.
+A warm `vero check` took 2.07 ms. Changing a validation condition in the
+imported parser took 23.82 ms, close to 23.65 ms with `--no-cache`. In a
+separate instrumented run, registering built-ins took 12.93 ms and parsing
+the five source files took 0.38 ms. The [editor](#editing-a-dependency)
+now reuses the initial built-ins. A one-shot CLI check still prepares them
+on a cache miss.
+
+**Next: compare recovery across APIs.** Contrast replaying a Ledger batch
+with resuming a [partial write](stdlib.md#exact-write-progress). Check
+whether callers can recover without losing or repeating work when the
+operation moves behind a helper.
 
 Use that edit to assess the language and tools together:
 
@@ -238,7 +243,18 @@ The [editor regression](../tests/incremental_lsp/edit_latency.rs) opens three
 packages and changes an unsaved helper so that a call from `Drop` can suspend.
 The server must diagnose the caller even though the helper’s written signature
 has not changed. Undo must clear the diagnostic and navigation must follow
-the current source. To measure this workload, run:
+the current source.
+
+The server prepares built-ins once per session, before loading any package
+declarations into the checker. Each check copies that initial state, then
+checks the current program. No user declarations or inferred effects carry
+over from an earlier revision through this copy.
+
+On the M3 Max, median time to diagnostics for a body edit fell from
+33.17 to 9.73 ms (p90 36.00 to 10.33 ms) over 30 fresh sessions per
+revision, `6ac3d7f` and `1207d4b`. The trade-off is retaining an additional
+copy of the initial checker. In two separate Ledger trials with two files
+open, peak server memory rose by about 3 MiB. To measure edit latency, run:
 
 ```sh
 cargo test --locked --release --test incremental_lsp measure_edit_latency -- --ignored --nocapture
