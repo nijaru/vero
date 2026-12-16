@@ -662,8 +662,16 @@ impl Proof<'_> {
             }
             C::Call(target, args) => self.call(target, args, state, e),
             C::Loop(_, head, body, _) => {
-                let CheckedLoopHead::For(pat, source) = head.as_ref() else {
-                    return Err(outside());
+                // Comptime ranges expand after checking. Prove each iteration
+                // here with the same induction facts as an ordinary range.
+                let (pat, source) = match head.as_ref() {
+                    CheckedLoopHead::For(p, s) if matches!(p.kind, CheckedPatternKind::Bind(_)) => {
+                        (p, s)
+                    }
+                    CheckedLoopHead::ComptimeFor(p, s) if matches!(s.kind, C::Range { .. }) => {
+                        (p, s)
+                    }
+                    _ => return Err(outside()),
                 };
                 if let C::Range {
                     inclusive,
@@ -738,7 +746,7 @@ impl Proof<'_> {
             .as_int()
             .and_then(|n| n.checked_add(i128::from(inclusive)))
             .ok_or_else(unproved)?;
-        if hi.saturating_sub(lo) > 64 || !matches!(pattern.kind, CheckedPatternKind::Bind(_)) {
+        if hi.saturating_sub(lo) > 64 {
             return Err(unproved());
         }
         let prior_return = state.partial_return;

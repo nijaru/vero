@@ -447,6 +447,52 @@ fn main() -> ! gpu.Error {
 }
 
 #[test]
+fn direct_kernel_proves_each_portable_comptime_iteration() {
+    let helper = r#"pub portable fn adjust(x: f32) -> f32 {
+    var y = x
+    comptime for i in 1..4 {
+        if i == 2 { y *= 2.0 } else { y += 1.0 }
+    }
+    comptime for _ in 0..0 { y = 0.0 }
+    y
+}
+"#;
+    let f = Fixture::new(
+        r#"import std.gpu
+import std.compute.DeviceMutSpan
+import .kernels.adjust
+
+kernel[gpu] fn apply(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[f32]) {
+    for mut x in grid.partition(mut xs) { x = adjust(x) }
+}
+fn main() -> ! gpu.Error {
+    let d = gpu.open()?
+    var data = d.upload[f32]([3.0])?
+    var xs = data.span_mut()
+    d.submit(apply, gpu.linear(1), mut xs)?.wait()?
+    var host = [0.0f32]
+    d.download_async(data.span(), mut host)?.wait()?
+    assert(host[0] == 9.0)
+}
+"#,
+        helper,
+    );
+    ok(f.cli(&["check"]));
+    if gpu_required() {
+        ok(f.cli(&["run"]));
+    }
+    f.write(
+        "kernels/lib.vro",
+        &helper.replace("if i == 2", "let _ = 1 / (i - 2)\n        if i == 2"),
+    );
+    f.reject(
+        "kernels/lib.vro",
+        "1 / (i - 2)",
+        "individual-lane arithmetic trap",
+    );
+}
+
+#[test]
 fn masked_device_io_and_partition_tails_execute_natively() {
     let f = Fixture::new(
         r#"
