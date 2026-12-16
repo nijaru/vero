@@ -1,4 +1,4 @@
-// Design 8 review grammar, not the compiler grammar. Start symbols:
+// Design 9 review grammar, not the compiler grammar. Start symbols:
 // start (file), signature (header) and callable (callback type).
 start: _nl? declaration (_nl declaration)* _nl?
 ?declaration: "import" NAME ("." NAME)* ("." "{" names "}")?

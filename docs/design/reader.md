@@ -74,6 +74,12 @@ map variants. Keep
 the audit before the socket write. State if your repair changes the order
 of any fallible work.
 
+When a converter must return a known enum, `.Input` can name its
+constructor. Without that context, qualify it as `Problem.Input`.
+In a function returning `Result[Text, Problem]`, compare
+`read().map_error(.Input)?` with storing the mapped result before deciding
+whether to propagate. Which expression supplies the destination enum?
+
 ## Extract a temporary
 
 A helper returns a fresh `Result[Text, ReadError]`. Compare

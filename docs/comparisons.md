@@ -284,6 +284,28 @@ the batch directly. The [service candidate](design/candidate.md#which-calls-may-
 marks only the callback boundary that permits overlap. These cases do
 not require a capability annotation on every sequential argument.
 
+### Can the stage name stand alone?
+
+A Swift 6.4.4 service module exposed routing and recording failures with
+the same underlying error. A separate client saved the result, then chose
+between a fallback needing audit, withholding the response and writing it.
+Both qualified constructors and inline closures such as
+`mapError { .route($0) }` passed all four combinations of injected faults.
+A failed route skipped recording, including when both faults were armed.
+
+Two extractions failed to compile. With `mapError(.route)`, Swift looked
+for a member on the converter function type `(IO) -> Failure`, not on
+`Failure`. With the first inline mapping saved to an untyped local before
+the rest of the chain, the closure lost the destination enum. Qualifying
+`Failure.route` restored the stored version.
+
+[Vero's proposal](design/candidate.md#name-the-stage-not-the-enum-twice)
+differs on the first point: a constructor reference may use the expected
+callable's result enum. That saves a qualifier but adds a contextual lookup
+rule. The second failure is intentional in Vero too. These are control-flow
+checks with injected errors, not socket tests or evidence about inference
+cost.
+
 ### Who owns the sharing promise?
 
 Start with a library configuration containing an integer. Two callers read

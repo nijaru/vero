@@ -1,4 +1,4 @@
-# Design 8 · The working language
+# Design 9 · The working language
 
 A paper candidate for the [three jobs](README.md#same-work-same-observations).
 Each block is a proposed source file, not a program for today's compiler.
@@ -18,14 +18,14 @@ fn main() -> Result[Unit, Problem] {
     var line = Text.empty()
     var best = Text.empty()
 
-    while read_line(mut input, mut line, limit: 65536).map_error(Problem.Input)? {
+    while read_line(mut input, mut line, limit: 65536).map_error(.Input)? {
         if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {
             swap(mut best, mut line)
         }
     }
 
     if best.is_empty() { return Ok(()) }
-    write_line(best).map_error(Problem.Output)
+    write_line(best).map_error(.Output)
 }
 ```
 
@@ -236,6 +236,30 @@ The [print spooler](spool.md) tests a transfer across modules. Only a full
 queue gives the caller its batch back. An acknowledgement failure cannot
 authorize fallback, even if it has the same error type as a local write.
 
+## Name the stage, not the enum twice
+
+`main` already names `Problem`. In `read_line(...).map_error(.Input)?`,
+`?` requires exactly that error type. The signature of `map_error` therefore
+expects a converter `fn(take ReadError) -> Problem`. In this position
+`.Input` means the constructor `Problem.Input`. The final `write_line`
+gets the same context from the declared return type, without a `?`.
+
+This is a rule for **constructor references**, not a special case for
+errors. When the expected callable returns a known enum, look up a leading
+`.Case` in that enum and check the constructor against the entire callable
+signature. Do not search imports, guess from the payload type, or use later
+statements to infer an earlier binding. With no destination yet, write
+`let pending = read().map_error(Problem.Input)`. The result can now be
+stored, matched or returned without running `read` again.
+
+Why keep `map_error`? A shorter `read()?Input` would combine conversion
+and early return. It would need a second form for storing the outcome or
+returning it directly. Inferring the stage from `ReadError` would fail as
+soon as [two operations report the same error](callback-edits.md#two-failures-one-error-type).
+Keep one consuming operation that works in all three positions. Its success
+path forwards the value and any existing loans. Only failure calls the
+converter, once. `?` alone never converts.
+
 ## One rule for the first argument
 
 Design 7 wrote `input.read_line(mut line, ...)`. Both the stream position
@@ -321,7 +345,8 @@ callback modes.
 | Call `input.read_line(mut line, ...)` | Reading advances `input`. Use `read_line(mut input, mut line, ...)`. |
 | Call `step.map_error(tag)` | `map_error` consumes the named result. Use `map_error(take step, tag)`; `step` is unavailable afterward. |
 | Pass `read_line(mut input, line, ...)` | `read_line` replaces `line`. Pass `mut line`; the binding is already mutable. |
-| Remove `map_error(Problem.Input)` | `?` found `ReadError`, but `main` returns `Problem`. Wrap the read error with `Problem.Input` before propagating. |
+| Store `let pending = read().map_error(.Input)` | No destination enum is known here. Qualify the constructor, for example `Problem.Input`. |
+| Remove `map_error(.Input)` | `?` found `ReadError`, but `main` returns `Problem`. Wrap the read error with `Problem.Input` before propagating. |
 | Make `a` mutable and replace it before printing | `selected.name` still reads a possible result of `shorter(a, b)`. Print before replacing `a`, or copy the name first and handle allocation failure. |
 | Return a view of a local queue | The local dies when `better` returns. Return a place backed by `a` or `b`, or change the API to return an owner. |
 | Update `count` in a callback passed to a read-only parameter | The caller lends read access to the callback. Use an exclusive visitor if supported, or return the update to the caller. Adding `mut` only at the call cannot change the imported signature. |

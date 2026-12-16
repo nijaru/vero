@@ -14,10 +14,10 @@ import primary.{submit, Outcome}
 enum Problem { Input(ReadError), Unconfirmed(IoError), Local(IoError) }
 
 fn main() -> Result[Unit, Problem] {
-    let batch = read_batch(limit: 65536).map_error(Problem.Input)?
+    let batch = read_batch(limit: 65536).map_error(.Input)?
     match submit(take batch) {
         Accepted => Ok(())
-        Full(back) => save(take back).map_error(Problem.Local)
+        Full(back) => save(take back).map_error(.Local)
         Unconfirmed(e) => Err(.Unconfirmed(take e))
     }
 }
@@ -102,7 +102,7 @@ fn print_job(take batch: Batch, stop: Stop) -> Result[Unit, Failure] {
     let outcome = submit(take batch, stop)
     match take outcome {
         Accepted => Ok(())
-        Full(back) => save(take back).map_error(Failure.Local)
+        Full(back) => save(take back).map_error(.Local)
         Stopped(back) => Err(.Cancelled)
         Unconfirmed(e) => Err(.Unconfirmed(take e))
     }

@@ -85,6 +85,10 @@ substitution of a capture for a request-only result.
 
 ## Extracting a temporary
 
+`?` supplies `Problem` from the enclosing return contract. A standalone
+`let pending = read().map_error(Problem.Input)` has no such context, so the
+constructor names its enum. Neither spelling chooses a stage automatically.
+
 The direct chain consumes a fresh result. After extraction, write
 `map_error(take step, Problem.Input)`. That moves the result, not a copy
 of its text. If the helper lends the stored result instead, neither a dot
@@ -110,11 +114,11 @@ fn main() -> Result[Unit, Problem] {
             return replace(mut best, line)
         }
         Ok(())
-    }).map_error(Problem.Input)? {
-        map_error(take step, Problem.Storage)?
+    }).map_error(.Input)? {
+        map_error(take step, .Storage)?
     }
     if best.is_empty() { return Ok(()) }
-    write_line(best).map_error(Problem.Output)
+    write_line(best).map_error(.Output)
 }
 ```
 
@@ -127,9 +131,9 @@ enum Problem { Storage(StorageError), Output(IoError) }
 fn main() -> Result[Unit, Problem] {
     var a = Queue("east", 4)
     let b = Queue("west", 4)
-    let name = shorter(a, b).name.clone().map_error(Problem.Storage)?
+    let name = shorter(a, b).name.clone().map_error(.Storage)?
     a = Queue("north", 1)
-    write_line(name).map_error(Problem.Output)
+    write_line(name).map_error(.Output)
 }
 ```
 
@@ -141,9 +145,9 @@ local dies. A storage failure here occurs **after** a successful audit.
 enum Failure { Normalize(NormalizeError), Audit(AuditError), Storage(StorageError) }
 
 fn handle(req: Request) -> Result[Response, Failure] {
-    let local = normalize(req).map_error(Failure.Normalize)?
-    let reply = logged(local, echo).map_error(Failure.Audit)?
-    let owned = into_owned(take reply).map_error(Failure.Storage)?
+    let local = normalize(req).map_error(.Normalize)?
+    let reply = logged(local, echo).map_error(.Audit)?
+    let owned = into_owned(take reply).map_error(.Storage)?
     Ok(respond(take owned))
 }
 ```
@@ -154,6 +158,35 @@ return less than that allowance. Keep the names here to show both transfers.
 Inlining `reply` into `into_owned` would remove a marker, not the possible
 copy. Returning `logged(local, echo)` still fails even with `from(req)`:
 `local` is a different owner.
+
+## Two failures, one error type
+
+Change the imported router and recorder so both can fail with `IoError`.
+The recorder still runs only after a successful route. It must succeed
+before the server writes anything.
+
+```text
+enum Failure { Route(IoError), Record(IoError) }
+
+pub fn logged(req: Request, run: fn(r: Request) -> Result[Response, IoError] from(r))
+    -> Result[Response, Failure] from(req) {
+    let reply = run(req).map_error(.Route)?
+    record(reply.status).map_error(.Record)?
+    Ok(take reply)
+}
+```
+
+Even identical `IoError.Full` payloads leave different choices. After
+`Route` the caller can select a fallback that still needs recording.
+After `Record` it must withhold the response. Neither stage authorizes
+replaying an uncertain write. Swapping the tags would type-check and be
+wrong. Test the caller's decision, not just the error payload.
+
+Extract the first operation into `let pending = run(req).map_error(Failure.Route)`.
+Now there is no `?` or return context on that line. Qualify the constructor;
+do not infer it by looking ahead to a later match. A pending success still
+borrows from `req`. The [Swift control](../comparisons.md#can-the-stage-name-stand-alone)
+tests this loss of context, not Vero's ownership rules.
 
 ## Extract the server policy
 
@@ -235,8 +268,8 @@ while let Some(step) = with_next(mut input, |line| {
         return line.to_text().map(Some)
     }
     Ok(None)
-}).map_error(Problem.Input)? {
-    if let Some(next) = map_error(take step, Problem.Storage)? {
+}).map_error(.Input)? {
+    if let Some(next) = map_error(take step, .Storage)? {
         best = take next
     }
 }
@@ -255,8 +288,8 @@ fn keep(mut best: Text, line: Str) -> Result[Unit, StorageError] {
     Ok(())
 }
 
-while let Some(step) = with_next(mut input, mut best, keep).map_error(Problem.Input)? {
-    map_error(take step, Problem.Storage)?
+while let Some(step) = with_next(mut input, mut best, keep).map_error(.Input)? {
+    map_error(take step, .Storage)?
 }
 ```
 
