@@ -31,6 +31,39 @@ one program across languages. None of these sketches settles the full
 language. In particular, sharing, fallible allocation and generic effects
 must survive harder edits before any claim about simplicity or cost.
 
+## Design 10 review
+
+**Keep the candidate for review. Do not treat it as a complete language.**
+The same distinction recurs in each program: a call can finish while
+someone still needs the storage. The simplest caller should pay attention
+to that distinction only when it keeps something.
+
+| Job | First useful version | Maintenance edit | What the interface must reveal |
+| --- | --- | --- | --- |
+| [Filter](candidate.md#a-command-that-reports-the-longest-warning) | Read, compare and swap two buffers. | Replace the destination with a visiting decoder. | A boolean frees the input for reuse. A winning visit needs a copy before return, which can fail independently of decoding. |
+| [Selector](candidate.md#what-did-the-caller-keep) | Print the selected name without moving a queue. | Replace a possible winner before printing. | A view protects both candidates. Copy just the name before replacement; this cannot preserve an endpoint. |
+| [Service](candidate.md#a-service-that-records-a-decision-before-writing) | Borrow the path, audit, then write. | Normalize into local storage before forwarding. | Returning a response can outlive the local request. Detaching the body can fail after audit. An absent response is not permission to replay. |
+| [Spooler](spool.md) | Transfer one batch. | Stop while awaiting confirmation. | Only a settled outcome can return the batch. A returned owner permits reuse but does not decide whether reuse is appropriate. |
+
+Two gaps surfaced when reading the calls against the declarations. The
+filter used `Str` operations on `Text` without saying whether they copy.
+The service described the successful response's lifetime but left the
+error reporter implicit. The [interface sheet](reader.md#interfaces-for-the-edits)
+now spells out both contracts. Try its [maintenance checks](reader.md#two-maintenance-checks)
+before reading the [answers](callback-edits.md#two-maintenance-checks).
+
+The hardest part to learn may be extraction. Naming a fresh result can
+require a transfer marker, storing a mapped error can require the enum
+name, and extracting a callback can require a source list. Each has a
+reason, but a reader faces them together. Test that combination before
+adding more shorthand. If readers cannot predict the changes from the
+signatures, revisit the rules rather than expanding the answer key.
+
+This is a desk review. It does not establish learnability, checker quality
+or runtime cost. The programs do not exercise the full
+[cross-module review](../roadmap.md#language-design-review), especially
+yielded mutation, regional work and device completion.
+
 ## Same work, same observations
 
 ### 1. CLI: retain the longest warning

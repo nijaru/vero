@@ -38,11 +38,19 @@ argument. `relay_again` invokes once like `relay`.
 
 ## Interfaces for the edits
 
-`Text` is an owner. Copying a view's
-descriptor does not copy the bytes. Write `mut` on an exclusive callback
-argument even when passing a closure literal.
+`Text` owns bytes. A read parameter of type `Str` accepts `Text` as a
+borrow of its current bytes, including at a dot call. This is the same
+loan as `text.view()`, with no allocation or byte copy. A returned view
+still needs a declared source. This convention cannot supply `mut Text`
+or `take Text` from a `Str`. Write `mut` on an exclusive callback argument
+even when passing a closure literal.
 
 ```text
+fn stdin() -> Stdin
+fn read_line(mut input: Stdin, mut line: Text, limit: Int) -> Result[Bool, ReadError]
+fn swap(mut a: Text, mut b: Text) -> Unit
+fn is_empty(self: Str) -> Bool
+fn write_line(line: Str) -> Result[Unit, IoError]
 fn decoder(take input: Stdin, limit: Int) -> Decoder
 fn starts_with(self: Str, prefix: Str) -> Bool
 fn byte_len(self: Str) -> Int
@@ -50,6 +58,7 @@ fn map_error[T, E, F](take self: Result[T, E], tag: fn(take E) -> F) -> Result[T
 fn with_next[R](mut self: Decoder, mut visit: fn(Str) -> R) -> Result[R?, ReadError]
 fn replace(mut self: Text, source: Str) -> Result[Unit, StorageError]
 fn clone(self: Text) -> Result[Text, StorageError]
+fn record(status: Int) -> Result[Unit, AuditError]
 fn normalize(req: Request) -> Result[Request, NormalizeError]
 fn into_owned(take self: Response) -> Result[OwnedResponse, StorageError]
 fn respond(take self: OwnedResponse) -> Response
@@ -69,10 +78,20 @@ result, `read().map_error(tag)` passes the temporary directly.
 Replace a mutable binding with `a = value`. Assume error enums in these
 exercises are reportable. Imports outside the examples may be omitted.
 The server may call `run` concurrently and drains those calls before it
-returns. Its error `E` must be reportable. You may define error enums and
-map variants. Keep
-the audit before the socket write. State if your repair changes the order
-of any fallible work.
+returns. Its error `E` must be reportable. `from(r)` covers both arms:
+`serve` finishes using a handler error before releasing that request.
+`ServeError` never borrows a request. You may define error enums and map
+variants. Keep the audit before the socket write. State if your repair
+changes the order of any fallible work.
+
+## Two maintenance checks
+
+1. Save `line.view()` instead of swapping the winning text. Read another
+   line into the same buffer before printing the winner. Which operation
+   conflicts? Does making the original read conversion explicit fix it?
+2. A handler returns an error containing a view of the path. A new reporter
+   queues that error for printing after the request is released. Can it
+   use the original signature? Give a repair without changing the handler.
 
 When a converter must return a known enum, `.Input` can name its
 constructor. Without that context, qualify it as `Problem.Input`.
@@ -106,6 +125,13 @@ result. Can either spelling transfer that result?
 3. In the service normalize the request into a local value before forwarding
    it. The response still has to be written after the handler returns.
    Which implementation should be rejected? Give a repair and name its cost.
+
+Then extract the normalization step in the service repair. A teammate
+writes `let pending = normalize(req).map_error(.Normalize)` and wants to
+inspect the result before deciding whether to forward. Explain what context
+was lost. Instead store the raw result, then show the consuming call that
+restores the original propagation. Does either edit change what the final
+response may borrow?
 
 For each edit, give the expected result or the location and reason for
 rejection. Name the declaration you relied on. Mark anything the candidate

@@ -15,14 +15,14 @@ They are not part of the specification or instructions for today's compiler.
 
 | Question | Owner |
 |---|---|
-| What should Vero optimize for? | [Constitution](constitution.md) |
+| Who is Vero for, and what should it optimize for? | [Product strategy](constitution.md#product-strategy) and [constitution](constitution.md) |
 | What choices are being explored? | [Language redesign](design/README.md) |
 | Why does today's language work this way? | [Current model](current-model.md) |
 | What does a program mean? | [Language specification](spec/README.md) and [semantic invariants](spec/README.md#semantic-invariants) |
 | What do standard APIs promise about behavior and cost? | [Standard library](stdlib.md) |
 | What small edits distinguish acceptance from rejection? | [Design witnesses](design-witnesses.md) |
 | What should keep working across updates? | [Compatibility and migration](roadmap.md#compatibility) |
-| What work remains? | [Ordered milestones and completion criteria](roadmap.md#current-priorities) |
+| What work remains? | [Engineering roadmap](roadmap.md#current-priorities), [milestones](roadmap.md#validation-milestones--weeks) and [active sprint](roadmap.md#active-sprint--days) |
 | How do I check, run, test or inspect a package? | [CLI commands](spec/09-representation-and-tooling.md#project-and-target-selection) |
 | How do I get syntax highlighting and editor support? | [Editor setup](../editors/README.md) |
 | How do other languages handle the same workloads? | [Cross-language design comparisons](comparisons.md) |

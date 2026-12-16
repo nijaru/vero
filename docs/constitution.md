@@ -14,6 +14,24 @@ prescribe a grammar, ownership system, runtime or compiler. The
 [current model](current-model.md) and [specification](spec/README.md)
 describe the language available today.
 
+## Product strategy
+
+Over the next several years, give developers a reason to choose Vero for
+software that starts small and grows operational constraints. Start with
+people building native tools, reusable libraries and network services.
+They should be able to turn a useful script into a bounded, concurrent
+program without rewriting it in a second language or giving up the ability
+to explain a failure. A maintainer or coding agent should be able to change
+one module using the published contracts of the others.
+
+The test is a decision to keep using Vero as the work changes. Compare the
+first useful program, a later cross-module edit and recovery from a real
+failure against strong alternatives. Look for where people get stuck, what
+they must learn, how long feedback takes and what the finished program
+costs to run. A faster kernel alone cannot answer that question. Extend
+these tests to systems and compute workloads before generalizing the claim.
+The [engineering roadmap](roadmap.md#current-priorities) orders that work.
+
 ## What a programmer should be able to do
 
 - **Start small.** Run a useful single file. Add modules, explicit storage

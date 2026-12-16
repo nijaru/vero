@@ -29,6 +29,12 @@ fn main() -> Result[Unit, Problem] {
 }
 ```
 
+`line.starts_with(...)` reads `Text` through the [standard `Str` parameter](reader.md#interfaces-for-the-edits).
+It borrows the bytes exactly as `line.view().starts_with(...)` would.
+The boolean keeps no loan, so `swap` can immediately use both buffers.
+Only this read projection is implicit here. A generic `T` does not change
+from an owner to a view just because a function reads it.
+
 `read_line` replaces the destination with one validated UTF-8 line. Only LF
 is a delimiter. CR counts as data, including immediately before LF. An empty
 line succeeds; EOF before another line returns `false`. A final line needs
@@ -173,6 +179,11 @@ The path is the raw bytes before the query. A response body borrows bytes
 or owns them. The server keeps the request alive through writing **after**
 the handler returns. An audit failure drops the reply before any write.
 A failed write doesn't undo the audit. Both failures are connection-local.
+The same `from(r)` covers a handler error that borrows request bytes.
+The server finishes reporting or discarding it before releasing the
+request, even on expiry. It cannot enqueue borrowed bytes for later or
+return them in `ServeError`. This restricts lifetime, not how long the
+server should wait for a stalled reporter.
 For one request, `logged` calls `run` once and attempts one record. The
 recorder gets a status, not a continuation or a socket. Only the server
 starts the response, at most once. This is a library promise, not a

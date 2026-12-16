@@ -83,6 +83,18 @@ duplicate an API just to convey backing. Any relaxation must preserve the
 rejections of a temporary key, mutation of a still-borrowed label and
 substitution of a capture for a request-only result.
 
+## Two maintenance checks
+
+1. The next `read_line(mut input, mut line, ...)` conflicts with the
+   saved view's later use. Naming the projection explicitly does not copy
+   bytes. Move the winning buffer out of harm's way with `swap`, or copy
+   into independent storage and handle failure before refilling.
+2. A report queue that outlives the request cannot keep that error.
+   Report before release, or enqueue just an independent error code if
+   the path is unnecessary. If the path must survive, materialize owned
+   bytes before release and handle allocation or queue refusal. Reporting
+   failure does not make it safe to rerun the handler or write a reply.
+
 ## Selecting two winners
 
 `T` is `view Queue`. Discarding one view closes nothing. Either pair may
@@ -166,6 +178,18 @@ return less than that allowance. Keep the names here to show both transfers.
 Inlining `reply` into `into_owned` would remove a marker, not the possible
 copy. Returning `logged(local, echo)` still fails even with `from(req)`:
 `local` is a different owner.
+
+For the combined extraction, `let pending = normalize(req).map_error(.Normalize)`
+lacks a destination enum. Use `Failure.Normalize` to store a mapped result,
+or store the raw result and replace the first line of `handle` with:
+
+`let pending = normalize(req)` followed by
+`let local = map_error(take pending, .Normalize)?`.
+
+`take` accounts for the named result. `?` supplies the error type from
+`handle`. Neither changes who owns `local`, so neither removes the need to
+detach the response. Inspection before transfer must not leave an outstanding
+loan of `pending` at the move.
 
 ## Two failures, one error type
 

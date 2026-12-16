@@ -58,12 +58,55 @@ The current specification still governs programs built with this checkout.
 Keep the compiler usable, but do not implement candidate syntax or promote
 a proposal into the specification during the design pass.
 
-| Stage | Finish when |
+### Engineering roadmap · months
+
+The [product strategy](constitution.md#product-strategy) sets the direction
+for years. These horizons describe the size of a decision, not promised
+ship dates. Keep one active milestone and one bounded sprint. Replace the
+sprint when its output is reviewed; keep the evidence with the design or
+implementation it tests.
+
+| Stage | Exit decision |
 | --- | --- |
 | I. Alternatives | [Three paper languages](design/README.md) cover the same CLI, generic library and service. Their predictions differ under the same edits. |
 | II. Synthesis | [Design 10](design/candidate.md) covers the three programs with a [review grammar](design/surface.lark), proposed diagnostics and library contracts. Syntax checks do not establish semantic correctness. |
-| **III. Validation (active)** | The [CLI controls](comparisons.md#bound-a-line-on-an-open-pipe) exposed a missing rejection boundary. The [selector controls](comparisons.md#select-a-value-or-its-slot) distinguish endpoint identity from a storage slot. The [service controls](comparisons.md#count-accepted-connections-through-close) separate admission, audit and delivery. The [reader trial](#reading-a-callback-contract) prompted a clearer rule for captures. The [fallback comparison](design/callback-edits.md#is-rejecting-f-worth-it) favors explicit sources for now. Independent human feedback remains open. |
+| **III. Validation (active)** | Decide whether the programs and edits justify adopting the proposed core, revising a specific contract or rejecting the candidate. Record unresolved risks and what would change the decision. |
 | IV. Implementation | After design review and approval, map the candidate onto the compiler. Decide what to keep, change or replace. Migrate callers, specification, diagnostics and tests with each accepted change. |
+
+### Validation milestones · weeks
+
+1. **Check behavior against alternatives — complete for the initial jobs.**
+   The [CLI](comparisons.md#bound-a-line-on-an-open-pipe) exposed a missing
+   rejection boundary. The [selector](comparisons.md#select-a-value-or-its-slot)
+   distinguished endpoint identity from a storage slot. The
+   [service](comparisons.md#count-accepted-connections-through-close)
+   separated admission, audit and delivery. These are reference executions.
+2. **Decide whether Design 10 is coherent enough to adopt — active.**
+   Check that a maintainer can predict access, failure and cost across all
+   three edits. Compare the [whole-language review](design/README.md#design-10-review)
+   with independent human feedback. Record disagreements and decide which
+   need a contract change. If feedback is unavailable, leave it open unless
+   the project owner explicitly accepts that gap.
+3. **Review the remaining safety boundaries — next.** For each
+   [cross-module gate](#language-design-review), show the accepted program
+   and the nearest invalid edit, or explicitly defer that capability and
+   its dependent workloads. Review the resulting scope before Stage IV.
+   Finishing a milestone does not authorize compiler migration.
+
+### Active sprint · days
+
+**Deliver a reviewable Design 10 maintenance exercise.** The
+[programs](design/candidate.md), [interface sheet](design/reader.md) and
+[proposed answers](design/callback-edits.md) must agree on what changes,
+what remains live and which failures can occur after a visible effect.
+The [desk review](design/README.md#design-10-review) records the gaps found
+and the repairs. The syntax and documentation checks cover the packet,
+not its usability.
+
+**Remaining decision:** review the two repaired contracts against the
+counterexamples. Accept them for the reader exercise or return a specific
+failing edit. Stop there. Human evaluation is a separate deliverable; no
+new language comparison or compiler work is needed to close this sprint.
 
 ### Recovering a transfer
 
