@@ -16,6 +16,7 @@ NATIVE_TOOLS = ("mlir-translate", "clang")
 LLVM_TOOLS = (*NATIVE_TOOLS, "llvm-link", "opt", "llvm-ar")
 SANITIZER_SUITES = (
     "drop",
+    "accessors",
     "erasure",
     "arena_list",
     "map_gate2",

@@ -198,15 +198,17 @@ impl Body<'_, '_> {
                 "accessor receivers other than direct places",
             ));
         };
+        // A concrete box payload is part of its owner's place. Borrowing
+        // that path also prevents replacing the box before resumption.
         if self.locals[place.root.0].borrowed
             || place
                 .projections
                 .iter()
-                .any(|p| !matches!(p, Projection::Field(_) | Projection::Index(_)))
+                .any(|p| matches!(p, Projection::Column(..)))
         {
             return Err(unsupported(
                 receiver.span,
-                "accessor receivers through aliases, box payloads or columns",
+                "accessor receivers through aliases or columns",
             ));
         }
         let forwards_receiver = self.accessor.is_some() && place.root == LocalId(0);

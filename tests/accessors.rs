@@ -242,6 +242,60 @@ fn main() {
 }
 
 #[test]
+fn boxed_receiver_resumes_after_failure_and_preserves_disjoint_access() {
+    let caller = r#"import .storage.Counter
+struct Pair { left: Box[Counter], right: Box[Counter] }
+fn refuse() -> void ! int { fail 7 }
+fn update(mut pair: Pair) -> void ! int {
+    with mut n = pair.left.forwarded() {
+        defer { n = n * 10 + 3 }
+        pair.right.mark(8)
+        n += 1
+        refuse()?
+    }
+}
+fn main() {
+    var pair = Pair { left: Box.new(Counter.new()), right: Box.new(Counter.new()) }
+    let Err(7) = update(mut pair) else { assert(false); return }
+    with n = pair.left.read_value() { assert(n == 2345) }
+    with n = pair.right.read_value() { assert(n == 18) }
+    var rows = List[Box[Counter]].new()
+    rows.push(take pair.left)
+    with mut n = rows[0].value() { n = 6 }
+    with n = rows[0].read_value() { assert(n == 645) }
+}
+"#;
+    success(vero(package(COUNTER, caller).path(), &["run"]));
+}
+
+#[test]
+fn boxed_receiver_keeps_the_owner_live_through_cleanup() {
+    for access in [
+        "slot = Box.new(Slot.new(false))",
+        "defer { slot.mark(1) }",
+        "let moved = take slot",
+    ] {
+        let caller = format!(
+            r#"import .storage.Slot
+fn main() {{
+    var slot = Box.new(Slot.new(true))
+    if let mut n = slot.entry() {{
+        n += 1
+        {access}
+    }}
+}}
+"#
+        );
+        reject(
+            &package(SLOT, &caller),
+            "V1004",
+            "conflicts with a live loan",
+            line(&caller, access),
+        );
+    }
+}
+
+#[test]
 fn indexed_receiver_checks_bounds_before_activation() {
     let caller = r#"import .storage.Counter
 fn read(xs: Array[Counter, 1], i: int) {

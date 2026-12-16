@@ -229,6 +229,8 @@ fn rejects_overlapping_loan_footprints_but_not_disjoint_fields() {
         "if let mut value = ledger.entry() { ledger.charge(); value += 2 }",
         "if let mut value = ledger.entry() { ledger.set_limit(2); value += 2 }",
         "if let mut value = ledger.entry() { let _ = ledger.totals(); value += 2 }",
+        "var b = Box.new(take ledger); if let mut v = b.entry() { b.set_limit(2); v += 1 }",
+        "var b = Box.new(take ledger); if let n = b.limit_entry() { b = Box.new(Ledger.new()); print(n) }",
     ] {
         reject(
             &format!("{LEDGER}\nfn main() {{ var ledger = Ledger.new(); {expr} }}"),
@@ -1575,6 +1577,16 @@ fn main() {
     ledger.set_limit(20)
     ledger.charge()
     assert(ledger.totals() == (4, 18, 1))
+
+    var boxed = Box.new(take ledger)
+    if let mut balance = boxed.entry() {
+        boxed.record()
+        if let limit = boxed.limit_entry() { balance += limit }
+    }
+    assert(boxed.totals() == (24, 38, 1))
+    boxed.set_limit(0)
+    if let mut balance = boxed.entry() { assert(false) } else { boxed.reset_all() }
+    assert(boxed.totals() == (0, 0, 1))
 }
 "#,
     );
