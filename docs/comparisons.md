@@ -15,6 +15,59 @@ The [specification](spec/README.md) defines the rules; the
 | What does a failure leave behind? | [Swift typed throws](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0413-typed-throws.md), [Go defer](https://go.dev/ref/spec#Defer_statements), C++ resource owners and Zig error unions. |
 | When has another agent finished with storage? | [Go channels](https://go.dev/ref/spec#Channel_types) and the [CUDA programming guide](https://docs.nvidia.com/cuda/cuda-programming-guide/index.html). |
 
+## Alternative semantics
+
+Start with a rule we might remove. Use the same caller and change the
+underlying model, rather than translating Vero syntax into another language.
+These are design questions, not results from running the languages.
+
+| Vero assumption to challenge | Comparison and deciding edit |
+| --- | --- |
+| A borrowed lookup needs a returned view. | Compare Hylo projections and Mojo origins on the [fallback lookup](design/callback-edits.md#is-rejecting-f-worth-it). Can a caller retain the label, discard the key and still change the rest of the table? Contrast Vale's generational checks: when would stale access fail? |
+| Every reusable buffer needs its own capacity policy. | Compare [Goose data stacks](https://aardappel.github.io/goose/docs/goose_spec.html) on the warning filter below. |
+| Callers must thread errors through generic callbacks. | Compare Koka's effect rows, [Effekt's handlers](https://effekt-lang.org/) and [Flix's effect system](https://flix.dev/). Introduce a failing audit inside an imported traversal. Does the caller still distinguish failure before and after admission? Use Gleam's explicit results as the simpler control. |
+| A library can invoke I/O directly. | Move the audit sink out of the library. Compare Unison abilities with Roc's platform boundary. Which module must change to run a deterministic simulation? |
+| A moved batch plus an exhaustive match is enough. | Compare Austral's linear resources, Pony's reference capabilities and [Bend 2 laws](https://github.com/bendlang/bend) on the spooler below. Use Lean as a separate check on what the proposed law actually states. |
+
+### Two growing buffers without a heap allocator
+
+The [warning filter](design/candidate.md#a-command-that-reports-the-longest-warning)
+swaps two owners to retain a winner without copying. Goose's draft places
+resizable values at the tops of compiler-assigned data stacks, at most one
+live resizable per stack. Stable addresses during growth do not establish
+that two growing values can exchange owners cheaply.
+
+Try a different caller first: two fixed 65,536-byte destinations and a bit
+selecting which one to refill. On an improvement, flip the bit. Never move
+the winning bytes. That works because this job has a hard bound, not because
+it needs a general ownership swap. It costs 128 KiB of payload capacity even
+for small inputs; capacity is not resident memory. Reject byte 65,537 before
+appending it: a capacity abort is not the required input error. Then remove
+the fixed bound and compare growth, peak committed pages and reuse. The
+bounded version alone cannot justify changing Vero's allocation model.
+
+### Can the client prove it never replays a job?
+
+[Bend 2](https://github.com/bendlang/bend) pairs executable definitions with
+laws and proofs. Apply that idea to the [spooler](design/spool.md), not to
+its syntax. A programmer can exhaustively match an outcome and still send a
+second copy reconstructed from disk. Exclusive ownership of one buffer says
+nothing about how many times a logical job was submitted.
+
+For one attempt, record the job ID, primary admission and local write start.
+Check the client rule **local write starts only after `Full` for that attempt**.
+Separately require the primary to guarantee **`Full` excludes admission**.
+Together these rule out both destinations taking that attempt. Change the
+client to spill on `Unconfirmed`: a lost acknowledgement after admission is
+a counterexample. Change the primary to report `Full` after enqueueing: the
+client rule still holds but the primary guarantee fails.
+
+Neither law prevents a fresh attempt for the same ID after a crash. That
+needs a recovery protocol. A finite model checked all eight combinations of
+`Full`, admission and local write start, caught both deliberate violations
+and reproduced replay across two individually valid attempts. It checks the
+implication, not the implementation. No Bend or Lean proof is claimed.
+
 ## Compare by workload
 
 ### Retain a row or refill a buffer
