@@ -109,6 +109,14 @@ replaced, moved or closed by consuming it. This remains true if the caller
 can tell from the depths that the right queue won. A comparison is not a
 proof that narrows the public source list.
 
+Now add a routing key. With `choose(key: Str, a: Queue, b: Queue) -> view
+Queue from(a, b)`, the caller may refill the separate key buffer as soon
+as the call returns, before reading the winner. If the candidates are
+disjoint fields, an unrelated counter remains writable. Passing a key that
+aliases a protected field does not exempt that field. The call cannot
+defer a final read of the key until the view dies. This is where naming
+sources buys more than a [suspended projection](../comparisons.md#does-a-lookup-keep-its-key).
+
 - **Print the original name after replacement:** copy just the name before
   replacing the queue. Handle copy failure before changing the queue.
 - **Use the original endpoint after changing the active queue:** keep the

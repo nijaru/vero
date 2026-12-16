@@ -182,6 +182,47 @@ independent error first allowed replacement before using that error.
 Keeping a reference to the queue inside the error blocked replacement
 again. Check what survives the match, not just whether the call succeeded.
 
+### Does a lookup keep its key?
+
+[Hylo 0.0.11](https://github.com/hylo-lang/hylo-new/releases/tag/v0.0.11)
+let us test an alternative to naming result sources. A subscript lends
+access at a `yield` point. It can run more code after the caller finishes
+with the projection. The client needs no lifetime annotation:
+
+```text
+let result = select[key, labels.primary, labels.fallback]
+&labels.hits = 1
+var code = result.copy()
+&key = 0
+```
+
+On macOS arm64 we compiled the selector to a module archive and object,
+removed its source, then compiled each client. The key was an integer;
+the two labels were numeric codes. We copied the selected code only at
+the final read to return it as the process status.
+
+| Edit before that read | Hylo result |
+| --- | --- |
+| Update the separate hit counter | Accepted |
+| Replace either candidate, even the loser | Rejected: illegal `set` access |
+| Reset the borrowed key | Rejected with the same diagnostic |
+| Pass `key.copy()` instead, then reset the original | Accepted |
+
+Both choices returned the expected code. The same results held with and
+without optimization, and after adding a key check **after** the yield.
+That private edit explains why the original key can matter even when it
+cannot be the projected value. Copying a small key is reasonable. Copying
+a large key merely to end access early would be a different trade-off.
+No string-copy or throughput measurement follows from this test.
+
+For a plain lookup Vero can make a stronger promise: the call has finished,
+and only the named sources can back the view. To drop the source list,
+we could instead compute a decision first and project from just the two
+labels. That works for a binary choice. It makes callers split an imported
+lookup when the choice is private. Keep the source list for this case.
+A suspended accessor with cleanup is a different contract; see the
+[yielded mutation gate](design-witnesses.md#gate-2-early-exit-through-a-yielded-map-entry).
+
 ### Update one part without rebuilding the owner
 
 Rust's [functional update](https://doc.rust-lang.org/reference/expressions/struct-expr.html#functional-update-syntax)
