@@ -96,6 +96,28 @@ from a temporary to a view. Changing the return type to owned `T` must not
 silently move or clone a borrowed noncopyable queue. The two declared
 sources still matter: `shorter` cannot promise only `from(b)`.
 
+### What did the caller keep?
+
+A view preserves access to the **selected value**, not a slot to look up
+again later. While `selected` is live, neither possible source may be
+replaced, moved or closed by consuming it. This remains true if the caller
+can tell from the depths that the right queue won. A comparison is not a
+proof that narrows the public source list.
+
+- **Print the original name after replacement:** copy just the name before
+  replacing the queue. Handle copy failure before changing the queue.
+- **Use the original endpoint after changing the active queue:** keep the
+  original owner live. Redirect a separate binding to another queue instead
+  of overwriting the owner. A saved name cannot keep an endpoint open.
+- **Recover after a failed comparison:** an unexamined `Result[view Queue,
+  RankError] from(a, b)` may still carry a winner. Once a consuming match
+  selects `Err` with an independent `RankError`, neither queue is held by
+  the discarded success alternative. An error carrying a view must still
+  protect its own backing. Failure alone does not release a loan.
+
+These are [cross-module checks](../comparisons.md#select-a-value-or-its-slot),
+not promises that reading a queue freezes its external state.
+
 ## A service that records a decision before writing
 
 ```text

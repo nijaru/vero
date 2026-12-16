@@ -60,6 +60,33 @@ Go loop compiled but printed bytes from the next record, violating
 Both corrected programs passed the same input and output checks. These are
 controls for a paper design, not Vero execution or a speed comparison.
 
+### Select a value or its slot
+
+Give two queues separate pipe writers and equal depths. Have an imported
+generic selector return the shorter queue, left on ties. Save the selected
+name, replace the left queue with a third, then send a byte through the
+selection. Checking only the saved name misses the difference.
+
+| Edit | Rust 1.100.1 | Go 1.27.5 |
+| --- | --- | --- |
+| Overwrite the left variable before using the selection | Rejected (E0506). The returned reference can still read it. | A pointer to the variable saw the replacement. The saved name was east, but north received the byte. |
+| Rebind a separate pointer while retaining both owners | East received the byte. | East received the byte. |
+| End the original resource before using the selection | Moving the borrowed owner into `drop` was rejected (E0505). | After explicit close, writing through the original pointer returned a closed-file error. |
+
+These were single-threaded controls on macOS arm64. The Go queue held a
+file pointer. Copying it would not duplicate the pipe. Rust used a writer
+owned by the queue. Neither language needs a deep copy to change the active
+binding. The [candidate](design/candidate.md#what-did-the-caller-keep)
+requires the old owner to remain usable through the last read of a selected
+view. It does not promise that a peer or another authorized handle cannot
+change the resource.
+
+A fallible comparison adds a second distinction. In Rust, replacing the
+left queue while the result could still yield a winner failed. Matching an
+independent error first allowed replacement before using that error.
+Keeping a reference to the queue inside the error blocked replacement
+again. Check what survives the match, not just whether the call succeeded.
+
 ### Update one part without rebuilding the owner
 
 Rust's [functional update](https://doc.rust-lang.org/reference/expressions/struct-expr.html#functional-update-syntax)

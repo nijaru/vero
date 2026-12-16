@@ -67,6 +67,12 @@ Both original queues must remain usable. **Edit:** replace the left queue
 before printing the selected name. Does the program still mean the same
 thing? What if the queue owns a nonduplicable socket?
 
+**Validation cases:** on a tie, select the left queue and then change which
+queue is active. Send one byte through the selection and check which peer
+receives it. Test overwriting the owner separately from rebinding a pointer.
+A failed comparison must not dispatch a byte. Try replacing a queue before
+examining the result, then after extracting an independent error.
+
 ### 3. Service: echo one path per connection
 
 Serve HTTP/1.1 on loopback for 30 seconds. Return status 200 and the exact
