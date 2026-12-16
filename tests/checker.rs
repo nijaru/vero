@@ -1996,6 +1996,71 @@ fn probe_pkg(dep: &str, main: &str) -> (bool, String) {
 }
 
 #[test]
+fn inherited_sources_exclude_only_the_argument_temporary() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    put(root, "vero.toml", "[package]\nname='packet'\nentry='src'\n");
+    let api = r#"pub view struct Packet {
+    payload: Span[u8],
+    header: Array[u8, 1],
+}
+pub fn decode(bytes: Span[u8]) -> Packet ! int from value bytes {
+    if bytes.is_empty() { fail 1 }
+    Packet { payload: bytes, header: [bytes[0]] }
+}
+pub fn payload(p: Packet) -> Span[u8] from value p { p.payload }
+pub fn header(p: Packet) -> Span[u8] from p { p.header.span() }
+pub fn save(mut dst: Span[u8] <= value p, p: Packet) { dst = p.payload }
+"#;
+    let caller = r#"import .packet.{decode, payload, header, save}
+fn parse(bytes: Span[u8]) -> Span[u8] ! int from value bytes {
+    payload(decode(bytes)?)
+}
+fn main() -> ! int {
+    var buf: Array[u8, 2] = [7, 9]
+    let kept = parse(buf)?
+    assert(kept[1] == 9)
+    let projected = payload((decode(buf)?, 1).0)
+    assert(projected[0] == 7)
+    buf[1] = 8
+    var saved: Span[u8] = b""
+    save(mut saved, decode(buf)?)
+    assert(saved[1] == 8)
+    let Err(1) = parse(b"") else { assert(false); return }
+}
+"#;
+    put(root, "src/packet/lib.vro", api);
+    put(root, "src/main.vro", caller);
+    success(vero(root, "run", &[]));
+    for (expr, cause) in [
+        ("header(decode(bytes)?)", "decode(bytes)?"),
+        ("payload(decode([1u8, 2])?)", "[1u8, 2]"),
+        ("payload(decode(header(decode(bytes)?))?)", "decode(bytes)?"),
+    ] {
+        let source = caller.replace("payload(decode(bytes)?)", expr);
+        put(root, "src/main.vro", &source);
+        let out = vero(root, "check", &["--message-format", "json"]);
+        assert!(!out.status.success(), "accepted {expr}");
+        let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diag["code"], "V1005", "{diag}");
+        let site = &diag["related"][0];
+        assert_eq!(site["byte_start"], source.find(cause).unwrap(), "{diag}");
+    }
+
+    let conflict = caller.replace("    assert(saved", "    buf[1] = 0\n    assert(saved");
+    put(root, "src/main.vro", &conflict);
+    let out = vero(root, "check", &["--message-format", "json"]);
+    assert!(!out.status.success());
+    let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(diag["code"], "V1004", "{diag}");
+    assert_eq!(
+        diag["primary"]["line"],
+        line(&conflict, "buf[1] = 0"),
+        "{diag}"
+    );
+}
+
+#[test]
 fn indexed_receiver_storage_is_distinct_from_inherited_views() {
     let source = r#"view struct Packet { data: Array[u8, 2], payload: Str }
 impl Packet {

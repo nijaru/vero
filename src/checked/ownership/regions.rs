@@ -60,13 +60,8 @@ impl Builder<'_> {
         // A non-place expression still needs normal evaluation and temporary
         // storage. For a place, keep only the declared loans through the call.
         if arg.value.place().is_some() {
-            self.acquire_with(
-                &mut arg.value,
-                arg.acquisition,
-                borrow || !accesses.is_empty(),
-                &accesses,
-                true,
-            );
+            let borrower = (borrow || !accesses.is_empty()).then_some(arg.value.id);
+            self.acquire_with(&mut arg.value, arg.acquisition, borrower, &accesses, true);
         } else {
             self.acquire(&mut arg.value, arg.acquisition, borrow);
         }

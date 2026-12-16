@@ -214,11 +214,10 @@ impl Analyzer<'_> {
                 ));
                 error.related.push((target_span, target_note));
             }
-            BackingOrigin::Temporary(file, start, end) => {
-                error.related.push((
-                    Span { file, start, end },
-                    "temporary backing storage is acquired here".into(),
-                ));
+            BackingOrigin::Temporary(_, site) => {
+                error
+                    .related
+                    .push((site, "temporary backing storage is acquired here".into()));
                 error.related.push((target_span, target_note));
             }
             _ => {}
@@ -232,11 +231,10 @@ impl Analyzer<'_> {
             "writeback would retain a view of temporary storage",
         )
         .at(span);
-        if let BackingOrigin::Temporary(file, start, end) = dep.origin {
-            error.related.push((
-                Span { file, start, end },
-                "temporary backing storage is acquired here".into(),
-            ));
+        if let BackingOrigin::Temporary(_, site) = dep.origin {
+            error
+                .related
+                .push((site, "temporary backing storage is acquired here".into()));
         }
         error
     }
@@ -247,10 +245,9 @@ impl Analyzer<'_> {
                 self.locals[id.0].span,
                 "local backing storage is declared here".into(),
             )),
-            BackingOrigin::Temporary(file, start, end) => Some((
-                Span { file, start, end },
-                "temporary backing storage is acquired here".into(),
-            )),
+            BackingOrigin::Temporary(_, site) => {
+                Some((site, "temporary backing storage is acquired here".into()))
+            }
             BackingOrigin::Projection(local) => {
                 Some((self.locals[local.0].span, "projection is bound here".into()))
             }
@@ -1199,11 +1196,10 @@ impl Analyzer<'_> {
                         "view of temporary storage cannot be assigned to a place",
                     )
                     .at(*span);
-                    if let BackingOrigin::Temporary(file, start, end) = dep.origin {
-                        error.related.push((
-                            Span { file, start, end },
-                            "temporary backing storage is acquired here".into(),
-                        ));
+                    if let BackingOrigin::Temporary(_, site) = dep.origin {
+                        error
+                            .related
+                            .push((site, "temporary backing storage is acquired here".into()));
                     }
                     if let Some((index, _)) = self.parameter(place.root) {
                         let param = &self.params[index];
@@ -1436,8 +1432,8 @@ impl Analyzer<'_> {
                                 self.locals[id.0].span,
                                 "local backing storage is declared here".to_owned(),
                             )),
-                            BackingOrigin::Temporary(file, start, end) => Some((
-                                Span { file, start, end },
+                            BackingOrigin::Temporary(_, site) => Some((
+                                site,
                                 "temporary backing storage is acquired here".to_owned(),
                             )),
                         };
@@ -2649,9 +2645,15 @@ impl Analyzer<'_> {
         // Only the addresses acquired here are storage, not inherited views
         // or reborrows of existing referents.
         let argument_address = |dep: &Dependency| {
-            let (Some(loan), Slot::Expr(id), Some(place)) =
-                (&dep.loan, transfer.slot, &transfer.place)
-            else {
+            let Slot::Expr(id) = transfer.slot else {
+                return false;
+            };
+            // A temporary can itself contain a view of another temporary.
+            // Only discard the address acquired for this argument.
+            if let BackingOrigin::Temporary(borrower, _) = dep.origin {
+                return borrower == id;
+            }
+            let (Some(loan), Some(place)) = (&dep.loan, &transfer.place) else {
                 return false;
             };
             loan.id == LoanId::Argument(id)

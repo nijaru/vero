@@ -168,14 +168,20 @@ impl Builder<'_> {
         acquisition: Acquisition,
         carry_backing: bool,
     ) {
-        self.acquire_with(expr, acquisition, carry_backing, &[], false);
+        self.acquire_with(
+            expr,
+            acquisition,
+            carry_backing.then_some(expr.id),
+            &[],
+            false,
+        );
     }
 
     pub(super) fn acquire_with(
         &mut self,
         expr: &mut CheckedExpr,
         acquisition: Acquisition,
-        carry_backing: bool,
+        borrower: Option<ExprId>,
         requested: &[CaptureAccess],
         whole_receiver: bool,
     ) {
@@ -199,7 +205,7 @@ impl Builder<'_> {
         } else {
             acquisition
         };
-        let carry_backing = carry_backing || column.is_some();
+        let carry_backing = borrower.is_some() || column.is_some();
         self.inspect(expr, Some(acquisition));
         if matches!(
             expr.kind,
@@ -264,7 +270,13 @@ impl Builder<'_> {
                 } else {
                     Acquisition::Read
                 };
-                self.acquire(source, access, true);
+                // A field or element borrows the enclosing temporary for this
+                // argument. A column instead creates a view of the table.
+                if column.is_some() {
+                    self.acquire(source, access, true);
+                } else {
+                    self.acquire_with(source, access, borrower, &[], false);
+                }
                 let part = self.part(projection);
                 if matches!(part, Part::Index(_))
                     && matches!(source.ty, Type::Span(_) | Type::MutSpan(_))
@@ -285,12 +297,11 @@ impl Builder<'_> {
             ) {
                 self.extend_temporary(expr);
             }
-            if carry_backing
+            if let Some(borrower) = borrower
                 && !matches!(expr.ty, Type::Closure(_))
                 && (!expr.ty.may_carry_view(self.program, self.env())
                     || may_own_backing(self.program, self.env(), &expr.ty))
             {
-                let (file, start, end) = span_key(expr.span);
                 let inputs = if expr.ty.may_carry_view(self.program, self.env()) {
                     vec![(vec![], Slot::Expr(expr.id), vec![])]
                 } else {
@@ -300,7 +311,7 @@ impl Builder<'_> {
                     out: Slot::Expr(expr.id),
                     inputs,
                     fixed: [Dependency {
-                        origin: BackingOrigin::Temporary(file, start, end),
+                        origin: BackingOrigin::Temporary(borrower, expr.span),
                         loan: None,
                         component: vec![],
                         role: DependencyRole::Provenance,

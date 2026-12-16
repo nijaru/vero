@@ -70,7 +70,8 @@ enum BackingOrigin {
     Projection(LocalId),
     GpuScope(usize, FileId, u32, u32),
     AdapterFrame(FileId, u32, u32),
-    Temporary(FileId, u32, u32),
+    /// The acquisition that borrowed this temporary, and the storage site.
+    Temporary(ExprId, Span),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

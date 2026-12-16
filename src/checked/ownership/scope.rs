@@ -105,10 +105,11 @@ impl Builder<'_> {
         let mut prepared = Vec::new();
         for capture in captures.iter_mut() {
             let by_ref = matches!(capture.formation, Acquisition::Read | Acquisition::Mut);
+            let borrower = by_ref.then_some(capture.value.id);
             self.acquire_with(
                 &mut capture.value,
                 capture.formation,
-                by_ref,
+                borrower,
                 &capture.accesses,
                 false,
             );
