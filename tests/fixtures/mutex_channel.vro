@@ -34,12 +34,14 @@ fn contention() {
     let m = Mutex.new(0)
     let attempting = Atomic.new(false)
     let acquired = Atomic.new(false)
+    let published = Atomic.new(0)
     scope s {
         s.spawn(|| {
             let guard = m.lock()
             s.spawn(|| {
                 attempting.store(true)
                 add(m, 1)
+                assert(published.load(order: .Relaxed) == 42)
                 acquired.store(true)
             }) catch _ => { assert(false); return };
             while not attempting.load() { pause() }
@@ -47,6 +49,7 @@ fn contention() {
             pause()
             assert(not acquired.load())
             s.cancel()
+            published.store(42, order: .Relaxed)
             guard.unlock()
         }) catch _ => { assert(false); return };
     }

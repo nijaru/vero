@@ -2358,6 +2358,9 @@ releases it. A guard cannot be released while a derived access is live.
 `lock` is non-cancellable. On contention it parks the waiting fiber, or
 blocks the waiting OS thread in a freestanding thread profile.
 `try_lock` is non-blocking and returns `None` if the lock is unavailable.
+Both forms of release publish prior writes to the next successful
+`lock` or `try_lock`, including a waiting caller. See
+[host visibility](spec/08-concurrency-and-compute.md#host-visibility).
 
 The guard pins only its holder to the worker. A contending fiber parks
 without blocking that worker, so the scheduler can run the holder even
@@ -2429,6 +2432,11 @@ exposes `join(take self) -> R`. It may suspend while waiting for task cleanup an
 the result once. The delivered result's dependencies stay protected
 through its last use. Drain destroys an unobserved result before
 `s` exits.
+
+The task sees writes made before its captures were handed to the
+scheduler. Join publishes that task's writes through cleanup, even on
+typed failure. Only drain covers all descendants and abandoned results.
+See [host visibility](spec/08-concurrency-and-compute.md#host-visibility).
 
 Hosted `Scope` is `Share` for `spawn`, `spawn_with`, `cancel(self) -> void`, and
 `is_cancelled(self) -> bool`, including when borrowed by tasks spawned in it.
@@ -2538,6 +2546,14 @@ remaining buffered owners once. Queue closure prevents new sends from
 committing and wakes waiters. Handle counting and closure synchronize
 with concurrent operations. Cloning, closing, and endpoint cleanup
 are non-suspending.
+
+Receiving an item makes writes preceding its send visible. A successful
+send does not confirm processing, even if the sender waited for space.
+If the receiver never called `close`, `None` makes writes preceding each
+sender's close or drop visible. After receiver close, rely only on the
+individual items for publication, not on `None`. Join or drain to observe
+later producer cleanup. See
+[host visibility](spec/08-concurrency-and-compute.md#host-visibility).
 
 ## `std.simd`
 

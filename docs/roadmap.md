@@ -66,26 +66,21 @@ Use [existing programs](specimens/README.md) unless they cannot distinguish
 the alternatives. Record [comparable inputs and results](comparisons.md#compare-by-workload),
 toolchains and variability. Stop when the evidence settles the decision.
 
+[Host visibility](spec/08-concurrency-and-compute.md#host-visibility) is
+specified. The [scope tests](../tests/scope_gate3.rs) distinguish join from
+storage reuse, and the [channel tests](../tests/fixtures/mutex_channel.vro)
+distinguish delivery and closure from processing. These are regression
+checks, not proof of every possible interleaving.
+
 ### Open contracts
 
 Resolve these in order. Proposals here do not change the specification.
 
-1. **Host visibility.** Proposed minimum: writes before publishing a task’s
-   captures become visible on entry. Join publishes that task’s effects
-   through cleanup, including typed failure. Drain covers descendants and
-   abandoned results. Visibility grants no new access to borrowed storage.
-   The [scope regression](../tests/scope_gate3.rs) distinguishes join from
-   reuse after drain. Check [immediate and waiting paths](../src/backend/runtime_sched.rs)
-   against [Rust join](https://doc.rust-lang.org/std/thread/struct.JoinHandle.html#method.join)
-   and [Go synchronization](https://go.dev/ref/mem). State what mutex
-   handoff, item delivery and closure publish without assuming a dequeue
-   means processing finished. Record the outcome in [structured concurrency](spec/08-concurrency-and-compute.md#structured-concurrency)
-   and the corresponding library APIs.
-2. **Read failure.** Specify [buffer contents and source position](stdlib.md#stdio)
+1. **Read failure.** Specify [buffer contents and source position](stdlib.md#stdio)
    after short reads and errors. Compare direct input with a decoder that
    consumes bytes before rejecting a frame. A delivered count alone
    cannot establish safe retry.
-3. **Reduction reproducibility.** Decide whether `.FixedTree` requires
+2. **Reduction reproducibility.** Decide whether `.FixedTree` requires
    identical grouping across backends or only independence from worker
    count. Use non-associative inputs that distinguish the two.
 

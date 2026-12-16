@@ -108,6 +108,35 @@ result with its dependencies protected before `s` exits. A result
 that is worker-confined must be delivered or destroyed on its owning
 worker.
 
+### Host visibility
+
+On the host, when one operation publishes to another, effects before the
+first happen before code following the second. This ordering combines
+transitively with program order. It applies whether the operation waits
+or completes immediately. It neither grants access nor shortens a loan.
+
+- On successful admission, effects before making the prepared captures
+  available to the scheduler happen before task entry. The task need not
+  wait for the spawning call to return.
+- The joined task's effects through task-local cleanup happen before
+  `join` delivers its result, including a typed failure. Joining a parent
+  does not join its descendants or release the registrar's loans.
+- Drain publishes all admitted work, including descendants, scoped I/O,
+  task cleanup and destruction of abandoned results, to the continuation
+  after drain. Cleanup that runs before drain cannot rely on this ordering.
+- Releasing a mutex publishes to the next successful acquisition of that
+  mutex, including direct handoff. A failed `try_lock` gives no such guarantee.
+- Sending an item publishes effects preceding the send to the receive
+  that delivers that item. Reusing a freed slot gives the sender no
+  guarantee of seeing receiver writes. Use a reply to confirm processing.
+- If the receiver has never called `close`, each sender handle's release
+  publishes to the receive that observes a closed, empty channel. After
+  receiver close, that observation gives no sender-wide guarantee.
+  Neither form of closure waits for work after a sender's release.
+
+Cancellation, timeout, scheduling, refused admission and dropping a task
+handle do not by themselves publish unrelated data.
+
 ### Cooperative cancellation and deadlines
 
 Hosted `Scope` is `Share` and provides `spawn(self, task)`,
