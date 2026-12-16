@@ -236,7 +236,7 @@ impl Body<'_, '_> {
                 in_unsafe: self.in_unsafe,
                 accessor: None,
                 yield_sites: BTreeMap::new(),
-                receiver_projections: BTreeSet::new(),
+                projection_roots: BTreeMap::new(),
                 guard_bindings: self.guard_bindings.clone(),
                 outer_count: Some(outer_count),
                 visit: Some(Visit {

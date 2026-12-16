@@ -242,6 +242,81 @@ fn main() {
 }
 
 #[test]
+fn yielded_receiver_forwards_only_its_own_loan_and_resumes_inside_out() {
+    let storage = format!(
+        r#"{SLOT}
+impl Slot {{
+    pub accessor always lend(mut self) -> mut Slot {{
+        defer self.mark(6)
+        yield mut self
+    }}
+    pub accessor nested(mut self) -> mut int {{
+        with mut slot = self.lend() {{
+            if let mut n = slot.entry() {{ yield mut n }}
+        }}
+    }}
+}}
+"#
+    );
+    let caller = r#"import .storage.Slot
+fn refuse() -> void ! int { fail 7 }
+fn update(mut slot: Slot) -> void ! int {
+    if let mut n = slot.nested() {
+        defer { n = n * 10 + 3 }
+        n += 1
+        refuse()?
+    }
+}
+fn main() {
+    var hit = Slot.new(true)
+    let Err(7) = update(mut hit) else { assert(false); return }
+    assert(hit.current() == 23456)
+    if let mut parent = hit.whole() {
+        if let n = parent.read_entry() { assert(parent.current() == n) }
+        parent.mark(7)
+    }
+    assert(hit.current() == 234567)
+    var miss = Slot.new(false)
+    with mut parent = miss.lend() {
+        if let mut n = parent.entry() { assert(false) } else { parent.mark(8) }
+    }
+    assert(miss.current() == 186)
+}
+"#;
+    success(vero(package(&storage, caller).path(), &["run"]));
+}
+
+#[test]
+fn nested_accessor_freezes_both_the_yielded_receiver_and_its_owner() {
+    for access in [
+        "parent.mark(1)",
+        "assert(parent.current() == 1)",
+        "slot.mark(1)",
+        "defer { parent.mark(2) }",
+    ] {
+        let caller = format!(
+            r#"import .storage.Slot
+fn main() {{
+    var slot = Slot.new(true)
+    if let mut parent = slot.whole() {{
+        if let mut n = parent.entry() {{
+            n += 1
+            {access}
+        }}
+    }}
+}}
+"#
+        );
+        reject(
+            &package(SLOT, &caller),
+            "V1004",
+            "conflicts with a live loan",
+            line(&caller, access),
+        );
+    }
+}
+
+#[test]
 fn boxed_receiver_resumes_after_failure_and_preserves_disjoint_access() {
     let caller = r#"import .storage.Counter
 struct Pair { left: Box[Counter], right: Box[Counter] }
@@ -613,6 +688,13 @@ fn checker_rejects_bad_yields_and_non_cleanup_resumption() {
             "direct place in the receiver footprint",
         ),
         (
+            "mut self, mut other: Slot",
+            "if let mut parent = other.whole() {\n            if let mut child = parent.entry() { yield mut child }\n        }",
+            "yield mut child",
+            "V1010",
+            "direct place in the receiver footprint",
+        ),
+        (
             "read self",
             "yield mut self.value",
             "pub accessor buffer",
@@ -723,20 +805,30 @@ fn main() {}
     );
     assert_eq!(diagnostic["related"][0]["line"], line(caller, "if let"));
 
-    let caller = r#"import .storage.{Slot}
-fn main() {
+    for body in [
+        "if let mut bytes = slot.buffer() { escaped = bytes.span() }",
+        "if let mut parent = slot.whole() {
+            if let mut bytes = parent.buffer() { escaped = bytes.span() }
+            assert(escaped.len() == 2)
+        }",
+    ] {
+        let caller = format!(
+            r#"import .storage.Slot
+fn main() {{
     var slot = Slot.new(true)
     var escaped: Span[u8] = b""
-    if let mut bytes = slot.buffer() { escaped = bytes.span() }
+    {body}
     assert(escaped.len() == 2)
-}
-"#;
-    reject(
-        &package(SLOT, caller),
-        "V1005",
-        "yielded place would escape",
-        line(caller, "escaped = bytes.span()"),
-    );
+}}
+"#
+        );
+        reject(
+            &package(SLOT, &caller),
+            "V1005",
+            "yielded place would escape",
+            line(&caller, "escaped = bytes.span()"),
+        );
+    }
 }
 
 #[test]

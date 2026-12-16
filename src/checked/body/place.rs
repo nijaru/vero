@@ -144,7 +144,9 @@ impl Body<'_, '_> {
         value.require_storage()?;
         let place = value
             .place()
-            .filter(|p| p.root == LocalId(0) || self.receiver_projections.contains(&p.root))
+            .filter(|p| {
+                p.root == LocalId(0) || self.projection_roots.get(&p.root) == Some(&LocalId(0))
+            })
             .ok_or_else(|| {
                 invalid(
                     value.span,
@@ -198,9 +200,8 @@ impl Body<'_, '_> {
                 "accessor receivers other than direct places",
             ));
         };
-        // A concrete box payload is part of its owner's place. Borrowing
-        // that path also prevents replacing the box before resumption.
-        if self.locals[place.root.0].borrowed
+        let root = self.projection_roots.get(&place.root).copied();
+        if (self.locals[place.root.0].borrowed && root.is_none())
             || place
                 .projections
                 .iter()
@@ -208,10 +209,10 @@ impl Body<'_, '_> {
         {
             return Err(unsupported(
                 receiver.span,
-                "accessor receivers through aliases or columns",
+                "accessor receivers through non-accessor aliases or columns",
             ));
         }
-        let forwards_receiver = self.accessor.is_some() && place.root == LocalId(0);
+        let root = root.unwrap_or(place.root);
         let ty =
             contract
                 .ty
@@ -271,11 +272,9 @@ impl Body<'_, '_> {
         self.scopes.push(BTreeMap::new());
         let binding = self.local(name, ty, mutable, pattern.span);
         self.locals[binding.0].borrowed = true;
-        if forwards_receiver {
-            self.receiver_projections.insert(binding);
-        }
+        self.projection_roots.insert(binding, root);
         let body = self.block(body, Some(&Type::Void), true)?;
-        self.receiver_projections.remove(&binding);
+        self.projection_roots.remove(&binding);
         self.scopes.pop();
         let otherwise = otherwise
             .map(|e| self.value(e, Some(&Type::Void)))
