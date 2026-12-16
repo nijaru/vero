@@ -508,6 +508,67 @@ fn main() {
 }
 
 #[test]
+fn guarded_match_resumes_only_the_selected_arm_before_dropping_its_binding() {
+    let storage = r#"pub struct Pair { left: int, right: int }
+struct Choice { left: bool }
+impl Drop for Choice { fn drop(mut self) { print("drop") } }
+impl Pair {
+    pub fn new() -> Pair { Pair { left: 1, right: 2 } }
+    pub fn values(self) -> (int, int) { (self.left, self.right) }
+    pub accessor choose(mut self, side: Option[bool]) -> mut int {
+        match side {
+            Some(true) => { yield mut self.left; return },
+            Some(false) => {},
+            None => { return },
+        }
+        yield mut self.right
+    }
+    pub accessor always select(mut self, side: Option[bool]) -> mut int {
+        defer { print("outer") }
+        let choice = match side {
+            Some(left) => Some(Choice { left: left }),
+            None => None,
+        }
+        match take choice {
+            Some(c) if c.left => {
+                defer { print("left") }
+                yield mut self.left
+            },
+            Some(c) => {
+                yield mut self.right
+                defer { assert(not c.left); print("right") }
+            },
+            None => { yield mut self.left },
+        }
+    }
+}
+"#;
+    let caller = r#"import .storage.Pair
+fn update(mut pair: Pair, side: Option[bool]) {
+    with mut n = pair.select(side) {
+        defer { print("caller") }
+        n += 10
+        return
+    }
+}
+fn main() {
+    var pair = Pair.new()
+    update(mut pair, Some(true))
+    update(mut pair, Some(false))
+    update(mut pair, None)
+    assert(pair.values() == (21, 12))
+    if let mut n = pair.choose(Some(true)) { n += 1 }
+    if let mut n = pair.choose(Some(false)) { n += 2 }
+    if let mut n = pair.choose(None) { assert(false) } else { assert(pair.values() == (22, 14)) }
+}
+"#;
+    assert_eq!(
+        success(vero(package(storage, caller).path(), &["run"])),
+        "caller\nleft\ndrop\nouter\ncaller\nright\ndrop\nouter\ncaller\nouter\n"
+    );
+}
+
+#[test]
 fn every_normal_exit_must_cross_a_yield() {
     for body in [
         "if self.n > 0 { yield mut self.n }",
@@ -515,6 +576,7 @@ fn every_normal_exit_must_cross_a_yield() {
         "let x = if self.n > 0 { return } else { 1 }; yield mut self.n",
         "for i in 0..self.n { yield mut self.n; return }",
         "if let mut n = self.maybe() { yield mut n }",
+        "match self.n { 0 => { yield mut self.n }, _ => { return } }",
     ] {
         let source = format!(
             "pub struct S {{ n: int }}\nimpl S {{\n    accessor maybe(mut self) -> mut int {{ if self.n > 0 {{ yield mut self.n }} }}\n    accessor always value(mut self) -> mut int {{ {body} }}\n}}"
@@ -714,6 +776,20 @@ fn checker_rejects_bad_yields_and_non_cleanup_resumption() {
             "yield mut (self.value)",
             "V1010",
             "yield a second time",
+        ),
+        (
+            "mut self",
+            "match self.enabled { true => {}, false => { yield mut self.value } }\n        yield mut (self.value)",
+            "yield mut (self.value)",
+            "V1010",
+            "yield a second time",
+        ),
+        (
+            "mut self",
+            "match self.enabled { true if { yield mut self.value; true } => {}, _ => {} }",
+            "true if { yield",
+            "V0501",
+            "yield outside a structured accessor block",
         ),
         (
             "mut self",

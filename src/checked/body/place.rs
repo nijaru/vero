@@ -486,6 +486,16 @@ impl YieldShape<'_> {
                     .flatten();
                 yes.or(no)
             }
+            C::Match(_, arms) => {
+                // Only arm bodies are continuations. Check each independently,
+                // retaining a witness from any yielded path that falls through.
+                let mut site = None;
+                for arm in arms {
+                    let branch = self.expr(&arm.body, prior)?;
+                    site = site.or(branch);
+                }
+                site
+            }
             C::Loop(_, head, body, _) if !matches!(head.as_ref(), CheckedLoopHead::Loop) => {
                 if let Some(first) = self.block(body, prior)? {
                     return Err(invalid(
