@@ -674,6 +674,72 @@ fn main() -> void ! SpawnError {
     );
 }
 
+#[test]
+fn join_observes_failure_cleanup_but_only_drain_releases_descendant_storage() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'visibility'\nentry = 'src'\n",
+    );
+    // Relaxed markers do not themselves supply a release/acquire pair.
+    write(
+        root,
+        "src/work/lib.vro",
+        r#"import std.sync.Atomic
+pub fn attempt(input: Atomic[int], cleaned: Atomic[int]) -> int ! int {
+    defer { cleaned.store(42, order: .Relaxed) }
+    fail input.load(order: .Relaxed)
+}
+"#,
+    );
+    let source = r#"import .work.attempt
+import std.sync.Atomic
+fn main() -> ! SpawnError {
+    for i in 1..65 {
+        let input = Atomic.new(0)
+        let cleaned = Atomic.new(0)
+        var scratch = 0
+        scope s {
+            input.store(i, order: .Relaxed)
+            let parent = s.spawn(|| -> int ! int {
+                s.spawn(|| { scratch = 7 }) catch _ => fail 0;
+                attempt(input, cleaned)?
+            })?
+            let Err(code) = parent.join() else { assert(false); return }
+            assert(code == i and cleaned.load(order: .Relaxed) == 42)
+        }
+        assert(scratch == 7)
+    }
+}
+"#;
+    write(root, "src/main.vro", source);
+    for opt in ["0", "3"] {
+        success(vero(root, &["build", "--opt", opt, "-o", "app"]));
+        for workers in ["1", "4"] {
+            success(
+                Command::new(root.join("app"))
+                    .env("VERO_WORKERS", workers)
+                    .output()
+                    .unwrap(),
+            );
+        }
+    }
+    let early = source.replace(
+        "        }\n        assert(scratch == 7)",
+        "            assert(scratch == 7)\n        }",
+    );
+    write(root, "src/main.vro", &early);
+    reject(
+        root,
+        &[],
+        "src/main.vro",
+        "assert(scratch == 7)",
+        &["conflicts with a live loan"],
+    );
+}
+
 const JOIN_VIEW: &str = r#"
 fn main() -> void ! SpawnError {
     var backing = [21, 22]

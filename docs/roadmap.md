@@ -49,48 +49,86 @@ accepted programs. Rebuild native artifacts after a compiler update.
 
 ## Current priorities
 
-Fix soundness, wrong results and stale diagnostics first. Otherwise work
-in this order. A useful comparison starts with a decision we could change.
-Use an existing application unless it cannot distinguish the alternatives.
-Stop extending it once the test or measurement settles the question.
+Fix unsoundness, wrong results, lost cleanup and stale diagnostics first.
+Otherwise prioritize decisions that affect many callers and will be hard
+to change after release. A missing guarantee outranks a convenience API.
+Use an existing application to distinguish alternatives, then stop once
+the result settles the decision.
 
-1. **Make routine changes cheap to write and safe to review.** Start with
-   validation, collection updates and fallible I/O. Compare an explicit loop
-   with a library call, then extract it across a module boundary. Count
-   copies, repeated annotations and error conversions. Require the same
-   early exit, cleanup and retry behavior. For example, [Logscope](../examples/logscope/src/record/lib.vro)
-   uses `all` to validate service names; it still checks for empty input.
-   **Next decision:** can a borrowed map lookup and a fallible update share
-   one probe without allocating a key on a hit or publishing a partial
-   entry on failure? Measure hits, misses and refused updates in
-   [Logscope’s index](../examples/logscope/src/index/lib.vro) against the
-   current `entry` / `insert` path and Rust’s entry APIs. Keep the existing
-   API if it wins on cost and clarity.
-2. **Keep feedback fast and trustworthy as packages grow.** Compare a
-   body edit, an inferred effect change and undo at increasing dependency
-   counts. Require the [editor and cached CLI](#editing-a-dependency) to
-   agree with fresh checks on locations, repairs and navigation. Track
-   cold build, warm check, median and p90 edit latency and peak memory.
-   Aim to keep p90 below one 16 ms frame on the existing three-package
-   workload. Profile larger cases before choosing what to reuse. Compare
-   rust-analyzer and gopls with diagnostic delivery and debounce reported.
-3. **Close measured native performance gaps.** Compare a whole CLI with
-   Rust and Go on identical valid and late-failing input. Measure wall
-   time, allocation and peak memory before isolating parsing, hashing or
-   output. For services, add throughput, tail latency and cancellation
-   under load. For compute, compare checked reductions with Mojo and C++
-   under matching overflow and rounding rules. Accept a faster kernel only
-   if the application benefits and the [semantic gates](#language-design-review)
+### What would keep a team from choosing Vero?
+
+1. **Reasoning about code across modules.** Vero checks who may use
+   storage, but a service author also needs to know which writes another
+   task can observe. A parser author needs to know what input survives an
+   error. Resolve the [open contracts](#open-contracts) before adding
+   syntax. For ordinary edits, compare extracted helpers with Rust, Swift
+   and Mojo: which loans, captures or type arguments must callers repeat?
+   Remove annotations only when the public interface still explains both
+   an accepted edit and its rejected counterpart.
+2. **Feedback as the codebase grows.** [Session reuse](#editing-a-dependency)
+   avoids preparing built-ins again; it does not make body checking
+   incremental. Measure body edits, inferred effect changes and undo as
+   dependency counts grow. Compare cached and fresh diagnostics, navigation
+   and native results. Track cold build, warm check, median and p90 edit
+   latency and peak memory. Keep the three-package p90 target below 16 ms.
+   Compare rust-analyzer and gopls with delivery mode and debounce recorded.
+   Profile before choosing which checked facts to reuse.
+3. **Library coverage for complete workflows.** Trace a request through
+   parsing, indexing, I/O and recovery. Compare against Go and Rust for
+   copies, error conversions, lost progress and cleanup. Prefer a reusable
+   contract over a new helper per example. Revisit borrowed map insertion
+   only if profiling identifies a material cost or multiple callers cannot
+   express the required failure behavior.
+4. **Predictable native cost.** Compare a whole CLI with Rust and Go on
+   identical valid and late-failing inputs. Measure wall time, allocation
+   and peak memory. For services add throughput, tail latency and
+   cancellation under load. For compute compare with Mojo and C++ under
+   matching overflow and rounding rules. Optimize a kernel when its cost
+   matters to the application and the [semantic gates](#language-design-review)
    still pass.
-4. **Qualify independent use on both hosts.** Repeat the [release checks](#what-would-make-v001-ready)
-   from clean machines. Record every step that needs compiler source or
-   undocumented setup. A working checkout is not evidence of a usable
-   install. Track device qualification separately from native readiness.
+5. **Adoption outside this checkout.** Native builds require Rust and
+   LLVM/MLIR 23. Check the [installation path](../README.md#install-and-run)
+   on clean hosts, including recovery from missing tools, opening a package
+   in an editor and changing a dependency. Count undocumented steps and
+   compare time to a first working edit with Go and Zig. Keep device
+   qualification separate from native readiness.
 
 For each [comparison](comparisons.md#compare-by-workload), record the
-inputs, toolchains, output oracle, spread across runs and the change in
-caller code. If contracts differ, explain the difference rather than
-ranking unlike programs.
+inputs, toolchains, output oracle, spread across runs and change in caller
+code. Explain differences in guarantees rather than ranking unlike programs.
+
+### Open contracts
+
+These are decisions to review, not additional language guarantees.
+
+- **First: host task visibility.** [Structured concurrency](spec/08-concurrency-and-compute.md#structured-concurrency)
+  defines task lifetimes. Specify which writes become visible at admission,
+  join and scope exit, including typed failure, cleanup and descendants.
+  Compare [Rust join](https://doc.rust-lang.org/std/thread/struct.JoinHandle.html#method.join)
+  and [Go synchronization](https://go.dev/ref/mem). The [scope regression](../tests/scope_gate3.rs)
+  observes cleanup after a failed task joins but rejects access to a
+  descendant’s scratch storage before drain. Passing runs cannot prove
+  a memory model.
+
+  Proposed minimum: writes before a successful spawn publishes its captures
+  become visible to the child. A join makes the joined task’s writes and
+  cleanup visible to the caller, not those of unfinished descendants.
+  Drain covers all admitted descendants and abandoned-result cleanup.
+  None of these visibility rules creates a new right to access storage.
+  The [host scheduler](../src/backend/runtime_sched.rs) currently checks
+  completion under the scope lock, both on immediate return and after
+  waiting. Do not turn incidental ordering from that lock into a promise.
+  Review lock handoff and channel delivery separately; freeing queue
+  capacity need not mean that the receiver processed the item.
+- **Read failure.** [Read and read_exact](stdlib.md#stdio) distinguish a
+  positive short read from failure. Decide what callers may infer about
+  buffer contents and source position after an error. Compare a direct
+  read with a decoder that consumes input before rejecting a frame.
+  A delivered-byte count alone cannot establish that retry is safe.
+- **Reduction reproducibility.** Worker-count independence for
+  `.FixedTree` does not settle whether different backends must use the
+  same grouping. Compare non-associative inputs before committing to a
+  portable tree or changing lowering.
 
 ### Focused implementation work
 
