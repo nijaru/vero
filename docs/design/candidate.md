@@ -200,7 +200,8 @@ A result may keep borrowed storage through two routes:
 A capture is neither route. The rule applies to existing views as well as
 new loans, including views nested in errors. A generic caller cannot repair
 an invalid callback return. This restriction costs expressivity; it does
-not mean the backing always dies at return.
+not mean the backing always dies at return. See the [fallback lookup](callback-edits.md#is-rejecting-f-worth-it)
+for two ways to keep the result without copying its bytes.
 
 ### Read a nested signature
 

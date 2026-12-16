@@ -34,20 +34,54 @@ Try the [reader sheet](reader.md) first. These are predictions for the
   the inner `fn(Str) -> R` to return its argument's storage. Check the
   closure return before checking the wrapper.
 
-For F, make the source explicit without introducing capture lifetimes:
+### Is rejecting F worth it?
+
+Suppose a library normalizes a key into temporary storage. The caller wants
+a borrowed status label that outlives the key. The tempting version captures
+two existing views and returns one of them. The following two fragments
+use pseudocode for equality and branching. Under this draft the first fails at
+the closure return, even if both labels outlive the call.
 
 ```text
-fn fallback(line: Str, prior: Str) -> Str from(prior) {
-    prior
+let yes = labels.primary.view()
+let no = labels.fallback.view()
+let result = relay(key, |s| if s == "ok" { yes } else { no })
+```
+
+For this binary decision, return a choice instead. The library learns
+nothing about label storage and no text needs to be copied.
+
+```text
+let matched = relay(key, |s| s == "ok")
+if matched { return labels.primary.view() }
+labels.fallback.view()
+```
+
+For an open-ended lookup, an index can become stale. Instead publish the
+context as an input. The callback can return a view of the label table but
+not the temporary key. The wrapper preserves exactly that relationship:
+
+```text
+pub fn lookup[C](key: Str, table: C, pick: fn(t: C, s: Str) -> Str from(t))
+    -> Str from(table) {
+    pick(table, key)
 }
 ```
 
-This changes the interface. The cheaper local repair is often to return a
-boolean and choose `prior` in the caller. If real libraries routinely need
-to return unrelated captured views, try an explicit context parameter before
-relaxing `Handler`. A language that tracks existing captured dependencies
-through generic substitution could accept F without accepting I. That is
-the strongest argument against this conservative rule.
+In Rust, all three forms selected the same backing bytes on a hit and a
+miss, even after the original input was cleared. A generic result could
+carry the captured label. A handler required to lend from each request
+could not return that same label. Rejecting F is therefore **not necessary
+for memory safety**. It keeps the source visible without tracking hidden
+callback dependencies. The cost is real: the explicit version needs a
+different interface when the original library supplies only a generic relay.
+
+**Decision for this candidate:** keep F rejected. Prefer returning a
+decision for a closed choice and an explicit source for a borrowed lookup.
+Reopen this if unmodifiable generic adapters repeatedly force copying or
+duplicate an API just to convey backing. Any relaxation must preserve the
+rejections of a temporary key, mutation of a still-borrowed label and
+substitution of a capture for a request-only result.
 
 ## Repairs for the three programs
 
