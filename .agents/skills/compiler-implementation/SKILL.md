@@ -5,9 +5,8 @@ description: Use when implementing or qualifying accepted Vero behavior in the c
 
 # Implement and qualify Vero behavior
 
-1. Check the [current priorities](../../../docs/roadmap.md#current-priorities) and
-   [test map](../../../docs/roadmap.md#implementation-and-qualification).
-   Read the affected [spec](../../../docs/spec/README.md), [standard APIs](../../../docs/stdlib.md)
+1. Check the [test map](../../../docs/roadmap.md#implementation-and-qualification),
+   the affected [spec](../../../docs/spec/README.md), [standard APIs](../../../docs/stdlib.md)
    and relevant [witnesses](../../../docs/design-witnesses.md). A witness is an
    expectation, not proof of support. Use [language-contracts](../language-contracts/SKILL.md)
    for an unsettled rule.

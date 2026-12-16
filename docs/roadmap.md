@@ -49,120 +49,45 @@ accepted programs. Rebuild native artifacts after a compiler update.
 
 ## Current priorities
 
-Fix unsoundness, wrong results, lost cleanup and stale diagnostics first.
-Otherwise prioritize decisions that affect many callers and will be hard
-to change after release. A missing guarantee outranks a convenience API.
-Use an existing application to distinguish alternatives, then stop once
-the result settles the decision.
+Fix soundness bugs, wrong results, lost cleanup and stale diagnostics
+before planned work. Otherwise finish the first unresolved milestone. Record the result here
+when its criteria are met. Reorder only when new evidence changes the
+risk or cost to callers.
 
-### What would keep a team from choosing Vero?
+| Order | Milestone | Finish when |
+| --- | --- | --- |
+| 1 | [Cross-module contracts](#open-contracts) | Each decision below has a documented guarantee or explicit limit, an executable caller and a counterexample. |
+| 2 | [Edit latency at scale](#editing-a-dependency) | Measure cold build, warm check, peak memory and median/p90 diagnostics as dependency counts grow. Keep three-package p90 below 16 ms and match fresh results after body edits, inferred effect changes and undo. Compare rust-analyzer and gopls with delivery and debounce recorded. |
+| 3 | Library usability | Trace parsing, indexing, output and recovery across an imported helper. Compare copies, annotations and error conversions with Rust and Go. Fix recurring friction without weakening the [review gates](#language-design-review). |
+| 4 | Native cost | Measure CLI time, allocation and peak memory on valid and late-failing input against Rust and Go. For services measure throughput, tail latency and cancellation; for compute compare with Mojo and C++ under equivalent arithmetic rules. Explain material gaps or verify fixes in the application. |
+| 5 | Independent use | Complete the [release checks](#what-would-make-v001-ready) on clean hosts, including missing-tool recovery and an editor change, without undocumented steps. |
 
-1. **Reasoning about code across modules.** Vero checks who may use
-   storage, but a service author also needs to know which writes another
-   task can observe. A parser author needs to know what input survives an
-   error. Resolve the [open contracts](#open-contracts) before adding
-   syntax. For ordinary edits, compare extracted helpers with Rust, Swift
-   and Mojo: which loans, captures or type arguments must callers repeat?
-   Remove annotations only when the public interface still explains both
-   an accepted edit and its rejected counterpart.
-2. **Feedback as the codebase grows.** [Session reuse](#editing-a-dependency)
-   avoids preparing built-ins again; it does not make body checking
-   incremental. Measure body edits, inferred effect changes and undo as
-   dependency counts grow. Compare cached and fresh diagnostics, navigation
-   and native results. Track cold build, warm check, median and p90 edit
-   latency and peak memory. Keep the three-package p90 target below 16 ms.
-   Compare rust-analyzer and gopls with delivery mode and debounce recorded.
-   Profile before choosing which checked facts to reuse.
-3. **Library coverage for complete workflows.** Trace a request through
-   parsing, indexing, I/O and recovery. Compare against Go and Rust for
-   copies, error conversions, lost progress and cleanup. Prefer a reusable
-   contract over a new helper per example. Revisit borrowed map insertion
-   only if profiling identifies a material cost or multiple callers cannot
-   express the required failure behavior.
-4. **Predictable native cost.** Compare a whole CLI with Rust and Go on
-   identical valid and late-failing inputs. Measure wall time, allocation
-   and peak memory. For services add throughput, tail latency and
-   cancellation under load. For compute compare with Mojo and C++ under
-   matching overflow and rounding rules. Optimize a kernel when its cost
-   matters to the application and the [semantic gates](#language-design-review)
-   still pass.
-5. **Adoption outside this checkout.** Native builds require Rust and
-   LLVM/MLIR 23. Check the [installation path](../README.md#install-and-run)
-   on clean hosts, including recovery from missing tools, opening a package
-   in an editor and changing a dependency. Count undocumented steps and
-   compare time to a first working edit with Go and Zig. Keep device
-   qualification separate from native readiness.
-
-For each [comparison](comparisons.md#compare-by-workload), record the
-inputs, toolchains, output oracle, spread across runs and change in caller
-code. Explain differences in guarantees rather than ranking unlike programs.
+Use [existing programs](specimens/README.md) unless they cannot distinguish
+the alternatives. Record [comparable inputs and results](comparisons.md#compare-by-workload),
+toolchains and variability. Stop when the evidence settles the decision.
 
 ### Open contracts
 
-These are decisions to review, not additional language guarantees.
+Resolve these in order. Proposals here do not change the specification.
 
-- **First: host task visibility.** [Structured concurrency](spec/08-concurrency-and-compute.md#structured-concurrency)
-  defines task lifetimes. Specify which writes become visible at admission,
-  join and scope exit, including typed failure, cleanup and descendants.
-  Compare [Rust join](https://doc.rust-lang.org/std/thread/struct.JoinHandle.html#method.join)
-  and [Go synchronization](https://go.dev/ref/mem). The [scope regression](../tests/scope_gate3.rs)
-  observes cleanup after a failed task joins but rejects access to a
-  descendant’s scratch storage before drain. Passing runs cannot prove
-  a memory model.
-
-  Proposed minimum: writes before a successful spawn publishes its captures
-  become visible to the child. A join makes the joined task’s writes and
-  cleanup visible to the caller, not those of unfinished descendants.
-  Drain covers all admitted descendants and abandoned-result cleanup.
-  None of these visibility rules creates a new right to access storage.
-  The [host scheduler](../src/backend/runtime_sched.rs) currently checks
-  completion under the scope lock, both on immediate return and after
-  waiting. Do not turn incidental ordering from that lock into a promise.
-  Review lock handoff and channel delivery separately; freeing queue
-  capacity need not mean that the receiver processed the item.
-- **Read failure.** [Read and read_exact](stdlib.md#stdio) distinguish a
-  positive short read from failure. Decide what callers may infer about
-  buffer contents and source position after an error. Compare a direct
-  read with a decoder that consumes input before rejecting a frame.
-  A delivered-byte count alone cannot establish that retry is safe.
-- **Reduction reproducibility.** Worker-count independence for
-  `.FixedTree` does not settle whether different backends must use the
-  same grouping. Compare non-associative inputs before committing to a
-  portable tree or changing lowering.
-
-### Focused implementation work
-
-- **Keep view checks precise across modules.** Extract a helper, call it
-  through a trait or return a view through a wrapper. The caller must keep
-  every possible backing alive, including a view written before a later
-  failure. [Direct field reads](../tests/checker.rs), [read-only
-  regional getters](../tests/regions.rs), and declared [view-struct field
-  sources](spec/02-ownership-and-borrowing.md#component-result-sources) can
-  leave unrelated backing free for reuse. Fields without declared sources,
-  whole-record calls and indirect access can still keep every dependency
-  live. [Cursor tests](../tests/regions.rs) cover copying a view out of
-  scratch before failure and clearing the slot afterward.
-  [Regional writeback sources](spec/02-ownership-and-borrowing.md#regional-writeback-sources)
-  let one method update two private regions without tying their backing
-  together. [Tests](../tests/regions.rs) cover [paired updates](design-witnesses.md#paired-regional-updates)
-  on both exits, writes through helpers and span cells, and the loss of
-  precision when a wrapper publishes a common bound.
-- **Keep edits local.** Moving a callback should not force callers to
-  repeat type annotations. Editing an imported helper should refresh
-  diagnostics in its callers.
-  Compare [incremental checks](#editing-a-dependency) with fresh checks,
-  including edits that change an inferred effect but no written signature.
-  A diagnostic should identify both the failing use and the declaration,
-  loan or capture that explains it.
-- **Vectorize checked reductions without changing results.** Native SIMD
-  already uses vector reductions for integer minima and maxima. Checked
-  integer sums still add lanes in order. A faster implementation must
-  preserve intermediate overflow traps, even when the final sum fits.
-  Strict floating-point sums must preserve rounding order.
-- **Measure load and qualify hardware.** Blocked-I/O cancellation and mixed
-  socket load have regression tests. Sustaining 100,000 concurrent
-  connections is a measurement goal, not a supported capacity. CUDA and
-  hardware Vulkan still need device runs for correctness and completion.
+1. **Host visibility.** Proposed minimum: writes before publishing a task’s
+   captures become visible on entry. Join publishes that task’s effects
+   through cleanup, including typed failure. Drain covers descendants and
+   abandoned results. Visibility grants no new access to borrowed storage.
+   The [scope regression](../tests/scope_gate3.rs) distinguishes join from
+   reuse after drain. Check [immediate and waiting paths](../src/backend/runtime_sched.rs)
+   against [Rust join](https://doc.rust-lang.org/std/thread/struct.JoinHandle.html#method.join)
+   and [Go synchronization](https://go.dev/ref/mem). State what mutex
+   handoff, item delivery and closure publish without assuming a dequeue
+   means processing finished. Record the outcome in [structured concurrency](spec/08-concurrency-and-compute.md#structured-concurrency)
+   and the corresponding library APIs.
+2. **Read failure.** Specify [buffer contents and source position](stdlib.md#stdio)
+   after short reads and errors. Compare direct input with a decoder that
+   consumes bytes before rejecting a frame. A delivered count alone
+   cannot establish safe retry.
+3. **Reduction reproducibility.** Decide whether `.FixedTree` requires
+   identical grouping across backends or only independence from worker
+   count. Use non-associative inputs that distinguish the two.
 
 ## Implementation and qualification
 
@@ -182,6 +107,20 @@ establish that a kernel runs correctly on hardware.
 | Vulkan on Linux | Tested on Lavapipe (software), including [transpose](specimens/gpu-transpose/README.md). |
 | CUDA and hardware Vulkan | Experimental. [Simulated CUDA readback failures](../tests/gpu_gate4.rs) test cleanup on Linux. Neither backend is qualified on hardware. |
 | TPU | Reserved in the placement model. No [discovery or execution](stdlib.md#mapping-to-a-host-result). |
+
+### Implementation limits
+
+- [Declared result sources](spec/02-ownership-and-borrowing.md#component-result-sources)
+  and [regional writebacks](spec/02-ownership-and-borrowing.md#regional-writeback-sources)
+  can keep unrelated backing free on both exits. Whole-record access,
+  indirect calls and wrappers publishing a common bound can still retain
+  all dependencies. See [paired updates](design-witnesses.md#paired-regional-updates)
+  and the [region tests](../tests/regions.rs).
+- Native SIMD reduces integer minima and maxima with vectors. Checked
+  sums still add in order to preserve intermediate overflow traps.
+  Strict floating-point sums must preserve rounding order.
+- Blocked-I/O cancellation and mixed socket load have regression tests.
+  100,000 concurrent connections is a measurement goal, not a capacity claim.
 
 ### What the tests cover
 

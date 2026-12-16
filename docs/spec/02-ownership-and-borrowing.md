@@ -616,7 +616,7 @@ Neither grant promises to replace the old value.
   A broader wrapper loses precision; it cannot hide a possible source.
 
 See the [cross-module checks](../design-witnesses.md#paired-regional-updates)
-and [compiler status](../roadmap.md#focused-implementation-work).
+and [compiler status](../roadmap.md#implementation-limits).
 
 ## Partial field moves and readiness
 
