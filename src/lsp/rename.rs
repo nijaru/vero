@@ -6,7 +6,7 @@ use inspect::SourceTarget;
 
 type Sites = BTreeMap<PathBuf, BTreeMap<u32, Span>>;
 
-impl Server {
+impl Server<'_> {
     pub(super) fn rename_local(
         &self,
         analysis: &Analysis,
@@ -44,7 +44,7 @@ impl Server {
         text.push_str(&source.text[last..]);
         let mut overlay = self.overlays.clone();
         overlay.insert(source.path.clone(), text);
-        let verified = Analysis::run(load(&source.path, &overlay), &overlay);
+        let verified = Analysis::run(&self.checks, load(&source.path, &overlay), &overlay);
         let program = verified.checked.ok()?;
         let file = verified.sources.find(&source.path)?;
         let actual: BTreeSet<_> = program
@@ -145,7 +145,7 @@ impl Server {
         // The defining module alone cannot see reverse dependencies. Use the
         // package's test selection, including unopened callers and overlays.
         graph.selected = graph.root_package().modules.keys().cloned().collect();
-        let (sources, sites) = occurrences(&graph, &self.overlays, &key)?;
+        let (sources, sites) = occurrences(&self.checks, &graph, &self.overlays, &key)?;
         let selection = sites
             .get(path)?
             .values()
@@ -188,7 +188,7 @@ impl Server {
         }
         // A successful type check alone wouldn't catch capture by a different
         // declaration of the same type, or a wildcard import gaining new uses.
-        let (_, verified) = occurrences(&graph, &overlays, &renamed)?;
+        let (_, verified) = occurrences(&self.checks, &graph, &overlays, &renamed)?;
         if verified.len() != expected.len()
             || verified.iter().any(|(file, spans)| {
                 expected
@@ -201,7 +201,7 @@ impl Server {
         // A previously unused export can also introduce a collision or
         // capture an existing name through a consumer's wildcard import.
         for module in dependents {
-            let consumer = Analysis::run(load(module, &overlays), &overlays);
+            let consumer = Analysis::run(&self.checks, load(module, &overlays), &overlays);
             if has_external_use(&consumer, &renamed, &graph.root_package().root)? {
                 return None;
             }
@@ -222,13 +222,14 @@ fn has_external_use(analysis: &Analysis, key: &TargetKey, root: &Path) -> Option
 }
 
 fn occurrences(
+    checks: &CheckSession<'_>,
     graph: &PackageGraph,
     overlays: &Overlay,
     key: &TargetKey,
 ) -> Option<(SourceMap, Sites)> {
     let mut sources = SourceMap::default();
     let hir = hir::build_with_overlay(graph, &mut sources, overlays).ok()?;
-    let program = crate::checked::check_package(&hir, graph).ok()?;
+    let program = checks.check(&hir, graph).ok()?;
     let file = sources.find(&key.path)?;
     let declaration = Span {
         file,

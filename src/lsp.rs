@@ -1,6 +1,8 @@
 //! Incremental Language Server Protocol over stdio. An editor revision is checked
 //! through the same package, HIR, and checking path as a compiler invocation.
-use crate::checked::{CheckedProgram, Declaration, FnId, TraitId, inspect};
+use crate::checked::{
+    BuiltinContext, CheckSession, CheckedProgram, Declaration, FnId, TraitId, inspect,
+};
 use crate::diag::{Diagnostic, FileId, Result, Source, SourceMap, Span};
 use crate::hir::{self, Overlay};
 use crate::pkg::{self, Mode, PackageGraph, Target};
@@ -23,7 +25,18 @@ const FRAME_LIMIT: usize = 32 * 1024 * 1024;
 const HEADER_LIMIT: u64 = 8192;
 
 pub fn serve(mut input: impl BufRead, mut output: impl Write) -> io::Result<u8> {
-    let mut server = Server::default();
+    let builtins = BuiltinContext::default();
+    let mut server = Server {
+        checks: builtins.session(),
+        state: State::Starting,
+        roots: BTreeSet::new(),
+        watch: false,
+        documents: BTreeMap::new(),
+        overlays: Overlay::default(),
+        analyses: BTreeMap::new(),
+        targets: BTreeMap::new(),
+        published: BTreeMap::new(),
+    };
     while let Some(bytes) = read_frame(&mut input)? {
         let Ok(message) = serde_json::from_slice::<Value>(&bytes) else {
             send(&mut output, failure(Value::Null, -32700, "Parse error"))?;
@@ -176,7 +189,7 @@ struct Analysis {
 }
 
 impl Analysis {
-    fn run(graph: Result<PackageGraph>, overlays: &Overlay) -> Self {
+    fn run(checks: &CheckSession<'_>, graph: Result<PackageGraph>, overlays: &Overlay) -> Self {
         let mut sources = SourceMap::default();
         let mut inputs = Inputs::default();
         let mut scope = completion::Scope::default();
@@ -223,7 +236,7 @@ impl Analysis {
                 );
             })?;
             scope = completion::Scope::new(&hir, &graph.selected);
-            let checked = crate::checked::check_package(&hir, &graph)?;
+            let checked = checks.check(&hir, &graph)?;
             record_names = hir.record_names;
             Ok(checked)
         });
@@ -285,8 +298,8 @@ enum AnalysisKey {
     InvalidTarget(PathBuf),
 }
 
-#[derive(Default)]
-struct Server {
+struct Server<'a> {
+    checks: CheckSession<'a>,
     state: State,
     roots: BTreeSet<PathBuf>,
     watch: bool,
@@ -298,7 +311,7 @@ struct Server {
     published: BTreeMap<String, Vec<Value>>,
 }
 
-impl Server {
+impl Server<'_> {
     fn analyze(&mut self, path: &Path) {
         if self.targets.contains_key(path) {
             return;
@@ -325,7 +338,7 @@ impl Server {
         self.targets.insert(path.to_owned(), key.clone());
         self.analyses
             .entry(key)
-            .or_insert_with(|| Analysis::run(graph, &self.overlays));
+            .or_insert_with(|| Analysis::run(&self.checks, graph, &self.overlays));
     }
 
     fn analysis(&self, path: &Path) -> &Analysis {

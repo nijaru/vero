@@ -95,9 +95,8 @@ pub type StandardLibrary = BTreeMap<&'static str, BTreeMap<String, Declaration>>
 /// Intrinsic names for tools, including when a user's program doesn't check.
 /// Declaration IDs belong to this isolated registry, not to the user's package.
 pub fn standard_library() -> &'static StandardLibrary {
-    static LIBRARY: std::sync::LazyLock<StandardLibrary> = std::sync::LazyLock::new(|| {
-        standard_checker(&Program::default(), &std::cell::Cell::new(None)).standard
-    });
+    static LIBRARY: std::sync::LazyLock<StandardLibrary> =
+        std::sync::LazyLock::new(|| BuiltinContext::default().prepare().standard);
     &LIBRARY
 }
 
@@ -136,54 +135,91 @@ impl Checker<'_> {
     }
 }
 
-fn standard_checker<'a>(
-    hir: &'a Program,
-    import_site: &'a std::cell::Cell<Option<Span>>,
-) -> Checker<'a> {
-    let mut checker = Checker {
-        hir,
-        checked: CheckedProgram::default(),
-        visit_exits: BTreeMap::new(),
-        resume_sites: BTreeSet::new(),
-        declarations: BTreeMap::new(),
-        active_aliases: BTreeSet::new(),
-        pending_structs: BTreeMap::new(),
-        active_fields: BTreeSet::new(),
-        pending_consts: BTreeMap::new(),
-        active_consts: BTreeSet::new(),
-        constants: BTreeMap::new(),
-        const_sources: BTreeMap::new(),
-        const_headers_active: BTreeSet::new(),
-        const_headers_done: BTreeSet::new(),
-        const_bodies_started: BTreeSet::new(),
-        const_context: 0,
-        next_expr: 0,
-        accessor_calls: BTreeMap::new(),
-        validate_bounds: false,
-        pending_type_bounds: Vec::new(),
-        pending_maps: Vec::new(),
-        pending_dyn: Vec::new(),
-        pending_tables: Vec::new(),
-        compute_callbacks: Vec::new(),
-        pending_c_signatures: Some(Vec::new()),
-        references: Default::default(),
-        import_site,
-        standard: BTreeMap::new(),
-    };
-    checker.register_builtins();
-    checker.register_io();
-    checker.register_text();
-    checker.register_presentation();
-    checker.register_net();
-    checker.register_hosted();
-    checker.register_set_and_map_traversals();
-    checker.register_namespaces();
-    checker
+// Intrinsic registration checks bodies, allocates IDs and queues obligations.
+// It cannot see the package that will later use the resulting checker.
+#[derive(Default)]
+pub(crate) struct BuiltinContext {
+    empty: Program,
+    site: std::cell::Cell<Option<Span>>,
+}
+
+impl BuiltinContext {
+    fn prepare(&self) -> Checker<'_> {
+        let mut checker = Checker {
+            hir: &self.empty,
+            checked: CheckedProgram::default(),
+            visit_exits: BTreeMap::new(),
+            resume_sites: BTreeSet::new(),
+            declarations: BTreeMap::new(),
+            active_aliases: BTreeSet::new(),
+            pending_structs: BTreeMap::new(),
+            active_fields: BTreeSet::new(),
+            pending_consts: BTreeMap::new(),
+            active_consts: BTreeSet::new(),
+            constants: BTreeMap::new(),
+            const_sources: BTreeMap::new(),
+            const_headers_active: BTreeSet::new(),
+            const_headers_done: BTreeSet::new(),
+            const_bodies_started: BTreeSet::new(),
+            const_context: 0,
+            next_expr: 0,
+            accessor_calls: BTreeMap::new(),
+            validate_bounds: false,
+            pending_type_bounds: Vec::new(),
+            pending_maps: Vec::new(),
+            pending_dyn: Vec::new(),
+            pending_tables: Vec::new(),
+            compute_callbacks: Vec::new(),
+            pending_c_signatures: Some(Vec::new()),
+            references: Default::default(),
+            import_site: &self.site,
+            standard: BTreeMap::new(),
+        };
+        checker.register_builtins();
+        checker.register_io();
+        checker.register_text();
+        checker.register_presentation();
+        checker.register_net();
+        checker.register_hosted();
+        checker.register_set_and_map_traversals();
+        checker.register_namespaces();
+        checker
+    }
+
+    pub(crate) fn session(&self) -> CheckSession<'_> {
+        CheckSession {
+            context: self,
+            seed: Default::default(),
+        }
+    }
+}
+
+// A long-lived client pays registration once. Clone the whole pre-package
+// state so IDs, obligations and checked bodies always move together.
+pub(crate) struct CheckSession<'a> {
+    context: &'a BuiltinContext,
+    seed: std::cell::OnceCell<Checker<'a>>,
+}
+
+impl CheckSession<'_> {
+    pub(crate) fn check(&self, hir: &Program, graph: &PackageGraph) -> Result<CheckedProgram> {
+        let seed = self.seed.get_or_init(|| self.context.prepare());
+        check_with(seed.clone(), hir, graph)
+    }
 }
 
 pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgram> {
+    // A one-shot check can consume its initial state without cloning it.
+    check_with(BuiltinContext::default().prepare(), hir, graph)
+}
+
+fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<CheckedProgram> {
     let import_site = std::cell::Cell::new(None);
-    let mut checker = standard_checker(hir, &import_site);
+    let mut checker = Checker {
+        hir,
+        import_site: &import_site,
+        ..seed
+    };
     for (span, _, binding) in &hir.import_references {
         if let Binding::Standard(path) = binding
             && !checker.standard_binding_exists(path)
@@ -1461,6 +1497,7 @@ fn reserve_trait_names(generics: &[ast::Generic], span: Span) -> Result<GenericP
         predicates: Vec::new(),
     })
 }
+#[derive(Clone)]
 pub(super) struct Checker<'a> {
     pub(super) hir: &'a Program,
     pub(super) checked: CheckedProgram,

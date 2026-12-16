@@ -3,7 +3,7 @@ use super::*;
 use crate::diag::FileId;
 use std::collections::BTreeMap;
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct SourceIndex {
     pub declarations: Vec<Declaration>,
     pub references: Vec<SourceReference>,
@@ -12,7 +12,7 @@ pub(crate) struct SourceIndex {
     pub runtime_bodies: Vec<Span>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct SourceReference {
     pub span: Span,
     pub spelling: Option<String>,

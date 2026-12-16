@@ -15,6 +15,7 @@ mod stop;
 mod transfer;
 pub mod types;
 
+pub(crate) use check::{BuiltinContext, CheckSession};
 pub use check::{DynTrait, PRELUDE_TYPES, StandardLibrary, check_package, standard_library};
 
 /// An unqualified name pattern binds a local rather than matching a value.
@@ -198,7 +199,7 @@ impl CheckedProgram {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct CheckedProgram {
     pub modules: Vec<CheckedModule>,
     pub aliases: std::collections::BTreeMap<crate::hir::DeclId, CheckedAlias>,

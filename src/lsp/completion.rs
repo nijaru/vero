@@ -360,7 +360,7 @@ impl<'a> Cursor<'a> {
     }
 }
 
-impl Server {
+impl Server<'_> {
     pub(super) fn complete(
         &self,
         path: &Path,
@@ -406,7 +406,7 @@ impl Server {
         } else {
             let mut overlays = self.overlays.clone();
             overlays.insert(path.to_owned(), cursor.repair(text));
-            repaired = Analysis::run(load(path, &overlays), &overlays);
+            repaired = Analysis::run(&self.checks, load(path, &overlays), &overlays);
             // A module isn't a value and cannot type-check as a receiver.
             // Its exports are already resolved by this revision's HIR.
             if repaired.checked.is_err()

@@ -2,6 +2,7 @@
 //! can substitute a borrowed span for that owner.
 use super::*;
 
+#[derive(Clone)]
 pub(super) struct Callback {
     pub function: FnId,
     pub preparation_calls: BTreeSet<FnId>,

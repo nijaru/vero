@@ -128,7 +128,7 @@ fn items(source: &Source) -> Vec<Item> {
     items
 }
 
-impl Server {
+impl Server<'_> {
     pub(super) fn source(&self, path: &Path) -> Option<SourceMap> {
         let text = self
             .overlays
