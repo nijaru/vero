@@ -23,7 +23,7 @@ column is a check on the proposed experience, not a feature request.
 | [Word count](everyday.md#word-count) | Include non-ASCII spacing and repeated separators | What are the units and what gets allocated? |
 | [Report CLI](report.md) | Replace whole input with a refillable stream, then retain a match | Which data must survive a refill? What output survives a late error? |
 | [Configuration parser](config.md) | Return a setting from an imported parser, then replace its input | Does a result own its text? Where must a copy happen? |
-| Generic collection | Wrap a map and update a projected entry through a callback | Can the wrapper preserve useful access without exposing its layout? |
+| [Generic collection](collection.md) | Wrap a map and update a projected entry through a callback | Can the wrapper preserve useful access without exposing its layout? |
 | HTTP service | Add a deadline while clients hold all available connections | Who owns the connection and releases capacity on refusal? |
 | Key-value store | Pipeline requests, then interrupt a write before acknowledgement | Which changes committed? Is retry safe? |
 | Physics simulation | Change layout and parallelize a reduction | Which changes preserve overflow behavior and numerical order? |

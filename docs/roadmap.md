@@ -60,7 +60,7 @@ a proposal into the specification during the design pass.
 
 | Stage | Finish when |
 | --- | --- |
-| **I. Experience (active)** | Write complete candidate programs from a greeting through systems and compute work. For each, show an ordinary edit, a failure or misuse, and what the reader must know. Compare competing designs for the same work. Start with [the report edit](design/report.md). |
+| **I. Experience (active)** | Write complete candidate programs from a greeting through systems and compute work. For each, show an ordinary edit, a failure or misuse, and what the reader must know. Compare competing designs for the same work. The [program matrix](design/README.md#work-the-language-must-support) lists the boundary each case tests. |
 | II. Language design | A single candidate explains all programs. Publish the grammar, semantic rules, library contracts, rejected examples and remaining trade-offs together. |
 | III. Validation | Independent readers and coding agents can predict outcomes and make unfamiliar edits from the candidate alone. Compare equivalent Rust and Go applications and relevant numerical controls. Record failed predictions and revise or reject the design. |
 | IV. Implementation | After design review and approval, map the candidate onto the compiler. Decide what to keep, change or replace. Migrate callers, specification, diagnostics and tests with each accepted change. |
