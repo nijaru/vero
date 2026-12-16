@@ -1,33 +1,15 @@
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
+#[path = "support/gpu.rs"]
+mod gpu;
+use gpu::{gpu_command, gpu_required};
 use vero::util::TempDir;
 
-fn gpu_required() -> bool {
-    cfg!(all(target_os = "macos", target_arch = "aarch64"))
-        || (cfg!(target_os = "linux") && std::env::var_os("VERO_TEST_CUDA").is_some())
-        || vulkan_required()
-}
-
-fn vulkan_required() -> bool {
-    std::env::var_os("VERO_TEST_VULKAN").is_some()
-}
-
 fn cli(dir: &Path, args: &[&str]) -> Output {
-    cli_on(dir, args, vulkan_required())
-}
-
-fn cli_on(dir: &Path, args: &[&str], vulkan: bool) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_vero"));
-    if vulkan {
-        command.env("VERO_GPU_BACKEND", "vulkan");
-    }
-    command
+    gpu_command(env!("CARGO_BIN_EXE_vero"))
         .current_dir(dir)
-        .env("VERO_METAL_DIAGNOSTICS", "1")
-        .env("VERO_CUDA_DIAGNOSTICS", "1")
-        .env("VERO_VULKAN_DIAGNOSTICS", "1")
         .args(args)
         .output()
         .unwrap()
@@ -174,7 +156,12 @@ fn vulkan_tracks_ieee_f64_and_transfers_aggregate_arguments() {
     ok(cli(dir.path(), &["check", "main.vro"]));
     // Float64 is an optional hardware feature. Opt in on devices that have it.
     if std::env::var_os("VERO_TEST_VULKAN_F64").is_some() {
-        ok(cli_on(dir.path(), &["run", "main.vro"], true));
+        ok(gpu_command(env!("CARGO_BIN_EXE_vero"))
+            .env("VERO_GPU_BACKEND", "vulkan")
+            .current_dir(dir.path())
+            .args(["run", "main.vro"])
+            .output()
+            .unwrap());
     }
 }
 

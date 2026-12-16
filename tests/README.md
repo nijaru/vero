@@ -64,6 +64,13 @@ Linux arm64 run; the latter does not verify x86-64. The image selects Mesa
 Lavapipe and enables `VERO_TEST_VULKAN` and `VERO_TEST_VULKAN_F64`. These
 exercise software Vulkan, not a hardware GPU.
 
+**GPU qualification.** Run `--suite gpu_gate4` and `--suite gpu_compute`
+separately on the target host. Both require Metal by default on macOS
+arm64. Set `VERO_TEST_CUDA=1` on Linux to require CUDA or
+`VERO_TEST_VULKAN=1` to require Vulkan, never both. Without a required
+backend, passing checker tests do not establish device execution.
+`--sanitizers` does not run these GPU suites.
+
 **Editors.** Full runs check the [grammar and queries](../editors/README.md)
 when Node and Tree-sitter CLI 0.27.2 are available and build the Zed adapter
 when the Rust `wasm32-wasip2` target is installed. For editor changes, run

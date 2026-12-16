@@ -1,26 +1,15 @@
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
+#[path = "support/gpu.rs"]
+mod gpu;
+use gpu::{gpu_command, gpu_required};
 use vero::util::TempDir;
 
 const MAIN: &str = include_str!("../docs/specimens/gpu-transpose/main.vro");
 const KERNELS: &str = include_str!("../docs/specimens/gpu-transpose/kernels/lib.vro");
 const MANIFEST: &str = include_str!("../docs/specimens/gpu-transpose/vero.toml");
-fn gpu_required() -> bool {
-    cfg!(all(target_os = "macos", target_arch = "aarch64"))
-        || std::env::var_os("VERO_TEST_VULKAN").is_some()
-}
-
-fn gpu_command(path: impl AsRef<std::ffi::OsStr>) -> Command {
-    let mut command = Command::new(path);
-    if std::env::var_os("VERO_TEST_VULKAN").is_some() {
-        command.env("VERO_GPU_BACKEND", "vulkan");
-    }
-    command.env("VERO_VULKAN_DIAGNOSTICS", "1");
-    command
-}
-
 struct Fixture(TempDir);
 impl Fixture {
     fn new(main: &str, kernels: &str) -> Self {

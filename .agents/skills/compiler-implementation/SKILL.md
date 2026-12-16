@@ -27,7 +27,9 @@ description: Use when implementing or qualifying accepted Vero behavior in the c
    `python3 scripts/verify.py --quick`. For changes to lowering or formatting,
    run `--suite differential_prop` to compare native profiles before and after
    formatting. For ownership, runtime or FFI changes, run `--sanitizers` and
-   `--linux --sanitizers` to include Linux leak detection.
+   `--linux --sanitizers` to include Linux leak detection. For GPU runtime
+   changes, [require the affected backend](../../../tests/README.md#verify-a-checkout)
+   in both GPU suites. Sanitizers do not instrument the Rust runtime archive.
 5. For performance work, verify the output and timed region before comparing
    optimized builds. Record workload, target, variability and safety settings.
    Inspect optimized code or measure phases before attributing a gap to lowering.
