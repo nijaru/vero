@@ -241,6 +241,43 @@ transport delivery. The harness can inspect the queue even when the caller
 cannot. The two unconfirmed runs demonstrate why replay is unsafe, not that
 all unconfirmed submissions succeed.
 
+### Can one audit lead to two writes?
+
+In the [service](design/candidate.md), replace a call to `record` with a
+request for an audit operation. The application supplies its implementation
+in a handler. A handler can stop, or resume the suspended computation with
+a result. The useful part is that a test can replace the audit implementation
+without threading a parameter through every intervening function. The
+question is which work it can repeat.
+
+[Koka 3.2.9](https://github.com/koka-lang/koka/releases/tag/v3.2.9) and
+[Effekt 0.89.0](https://github.com/effekt-lang/effekt/releases/tag/v0.89.0)
+compiled separate middleware and client modules to JavaScript on macOS arm64.
+Both rejected a client that omitted the required handler. In both, an
+unrestricted handler produced these traces. Each row starts with one route
+and one audit attempt. Preparation stands for post-audit work such as
+materializing a body; response is a print, not a socket write.
+
+| Handler edit | Remaining trace in both languages |
+| --- | --- |
+| Resume once | prepare, response |
+| Report failure without resuming | failure |
+| Resume twice around the whole send | prepare, response, prepare, response |
+| Resume twice, but return the reply before writing | prepare, prepare, response |
+
+Moving the write out protects that write, not everything inside the handler.
+In Koka, changing the operation from `effect ctl` to `effect fun` produced a
+warning but still ran the double resume. Declaring `linear effect fun`
+rejected that handler and accepted a normal `fun` handler. This distinction
+concerns the continuation, not how many times the application requests an
+audit. The experiment does not compare all effect encodings or runtime cost.
+
+For this service, the audit implementation needs to report failure, not
+control the caller's next steps. Keep a direct result and let the server
+own the write. If Vero adds replaceable effects, distinguish permission to
+perform an operation from permission to repeat its caller. A list of effect
+names alone does not answer the latter question.
+
 ### Distinguish cleanup from completion
 
 Go evaluates a deferred call's arguments at registration. Vero's `defer`

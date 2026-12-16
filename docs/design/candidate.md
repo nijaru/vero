@@ -165,6 +165,10 @@ The path is the raw bytes before the query. A response body borrows bytes
 or owns them. The server keeps the request alive through writing **after**
 the handler returns. An audit failure drops the reply before any write.
 A failed write doesn't undo the audit. Both failures are connection-local.
+For one request, `logged` calls `run` once and attempts one record. The
+recorder gets a status, not a continuation or a socket. Only the server
+starts the response, at most once. This is a library promise, not a
+consequence of `Result`. See the [double-resume comparison](../comparisons.md#can-one-audit-lead-to-two-writes).
 A client can see no response even when the audit succeeded: the connection
 can expire between recording and writing. The server must not call the
 handler again to repair a partial write.
