@@ -2982,6 +2982,46 @@ impl Analyzer<'_> {
         }
     }
 
+    // Only walk the graph on an error. Follow the same component demand
+    // as liveness, stopping before a replacement can supply a different loan.
+    fn keeping_use(&self, node: Node, slot: Slot, dep: &Dependency) -> Option<Span> {
+        let mut seen = vec![false; self.graph.len()];
+        let mut pending = VecDeque::from([node]);
+        while let Some(next) = pending.pop_front() {
+            if std::mem::replace(&mut seen[next], true)
+                || !self.live[next]
+                    .get(&slot)
+                    .is_some_and(|d| d.includes(self.program, dep))
+            {
+                continue;
+            }
+            let instruction = &self.graph[next];
+            let accesses = match &instruction.event {
+                Event::Access { access, .. } => std::slice::from_ref(access),
+                Event::AccessSet { accesses, .. } => accesses.as_slice(),
+                // A partial store demands the old descriptor but can replace
+                // its backing. Don't attribute the loan to a subsequent read.
+                Event::Assign { place, span, .. } if Slot::Local(place.root) == slot => {
+                    return Some(*span);
+                }
+                _ => &[],
+            };
+            for access in accesses {
+                if Slot::Local(access.place.root) == slot {
+                    let mut uses = Live::new();
+                    access.add_demand(&mut uses);
+                    if uses[&slot].includes(self.program, dep) {
+                        return Some(access.span);
+                    }
+                }
+            }
+            if instruction.event.definition() != Some(slot) {
+                pending.extend(&instruction.next);
+            }
+        }
+        None
+    }
+
     fn conflict(
         &self,
         node: Node,
@@ -3057,7 +3097,7 @@ impl Analyzer<'_> {
                 .filter_map(move |dep| {
                     dep.loan
                         .as_ref()
-                        .map(|loan| (loan, exclusive_reach, Some(slot)))
+                        .map(|loan| (loan, exclusive_reach, Some((slot, dep))))
                 })
         });
         for job in &state.gpu {
@@ -3089,18 +3129,27 @@ impl Analyzer<'_> {
                 let mut error = Diagnostic::invalid("V1004", message).at(site);
                 let (file, start, end) = active.span;
                 // A slot reached only through another view is not itself live.
-                let label = if let Some(slot @ Slot::Local(id)) = holder
+                let mut keeping_use = None;
+                let label = if let Some((slot @ Slot::Local(id), dep)) = holder
                     && self.live[node].contains_key(slot)
                     && *id != active.backing.root
                     && let name = self.locals[id.0].name.as_str()
                     && !name.starts_with('$')
                     && name != "_"
                 {
+                    if let Some(span) = self.keeping_use(node, *slot, dep)
+                        && span != site
+                        && span_key(span) != active.span
+                    {
+                        keeping_use =
+                            Some((span, format!("this use of '{name}' keeps the loan live")));
+                    }
                     format!("conflicting loan acquired here and still held by '{name}'")
                 } else {
                     "conflicting loan acquired here".into()
                 };
                 error.related.push((Span { file, start, end }, label));
+                error.related.extend(keeping_use);
                 return Err(error);
             }
         }

@@ -3297,7 +3297,25 @@ fn main() {
             diag["related"][0]["label"],
             "conflicting loan acquired here and still held by 'kept'"
         );
+        assert_eq!(diag["related"][1]["line"], line(&bad, "assert(kept"));
+        assert_eq!(
+            diag["related"][1]["label"],
+            "this use of 'kept' keeps the loan live"
+        );
     }
+
+    // Reading a sibling first does not explain why next is still borrowed.
+    let bad = good.replace(
+        "    let kept = value(row)",
+        r#"    next = Text.from("changed")
+    assert(row.key == "old")
+    let kept = row.value"#,
+    );
+    put(root, "src/main.vro", &bad);
+    let out = vero(root, "check", &["--message-format", "json"]);
+    assert!(!out.status.success());
+    let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(diag["related"][1]["line"], line(&bad, "let kept"), "{diag}");
 }
 
 #[test]
