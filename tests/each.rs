@@ -971,6 +971,21 @@ fn main() {
 }
 
 #[test]
+fn discarded_traversal_points_to_the_loop_and_explains_propagation() {
+    for main in [
+        "fn bad(mut r: Reader) { for item in mut r {} }",
+        "fn bad(mut r: Reader) -> void ! ScanError { for item in mut r {} }",
+        "fn bad(mut r: Reader) { let _ = for item in mut r {} }",
+        "fn bad(mut r: Reader) { for item in mut r {}; return }",
+    ] {
+        let diag = reject(PRODUCER, main, "fallible traversal result must be used");
+        assert_eq!(diag["primary"]["col"], main.find("for item").unwrap() + 1);
+        let hint = diag["hint"].as_str().unwrap();
+        assert!(hint.contains("}?") && hint.contains("catch"), "{diag}");
+    }
+}
+
+#[test]
 fn rejects_escape_overlap_discard_and_moves() {
     for (main, message) in [
         (
@@ -992,14 +1007,6 @@ fn rejects_escape_overlap_discard_and_moves() {
         (
             "fn bad(cb: (int) -> int) { let f = own || cb(1); let _ = f }",
             "owned closure cannot capture a scoped callable",
-        ),
-        (
-            "fn bad(mut r: Reader) { for item in mut r {} }",
-            "fallible traversal result must be used",
-        ),
-        (
-            "fn bad(mut r: Reader) -> void ! ScanError { for item in mut r {} }",
-            "fallible traversal result must be used",
         ),
         (
             "fn bad() { var a = [1, 2]; for mut item in a { item += a[0] } }",

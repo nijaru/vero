@@ -568,7 +568,3 @@ pub(super) fn projects_through_span(expr: &CheckedExpr) -> bool {
     }
     false
 }
-
-pub(super) fn is_fallible_traversal(expr: &CheckedExpr) -> bool {
-    matches!(expr.ty, Type::Result { .. }) && matches!(expr.kind, C::Traversal(_))
-}

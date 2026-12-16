@@ -1,5 +1,13 @@
 use super::*;
 
+pub(super) fn check_discard(expr: &CheckedExpr) -> Result<()> {
+    if matches!(expr.ty, Type::Result { .. }) && matches!(expr.kind, C::Traversal(_)) {
+        return Err(invalid(expr.span, "fallible traversal result must be used")
+            .hint("Put `?` after the loop's closing brace (`}?`) to propagate the error, or use `catch` to handle it."));
+    }
+    Ok(())
+}
+
 impl Body<'_, '_> {
     pub(super) fn method_result(&self, method: &CheckedTraitMethod, args: &[Type]) -> Type {
         let subst =

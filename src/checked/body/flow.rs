@@ -1,4 +1,3 @@
-use super::place::is_fallible_traversal;
 use super::*;
 
 impl Body<'_, '_> {
@@ -51,12 +50,7 @@ impl Body<'_, '_> {
                     }
                     if matches!(&pattern.kind, P::Wildcard) {
                         scope::check_discard(&value)?;
-                        if is_fallible_traversal(&value) {
-                            return Err(invalid(
-                                value.span,
-                                "fallible traversal result must be used",
-                            ));
-                        }
+                        traversal::check_discard(&value)?;
                     }
                     let otherwise = otherwise
                         .as_ref()
@@ -161,9 +155,7 @@ impl Body<'_, '_> {
                 StmtKind::Expression(expr) => {
                     let expr = self.value(expr, None)?;
                     scope::check_discard(&expr)?;
-                    if is_fallible_traversal(&expr) {
-                        return Err(invalid(expr.span, "fallible traversal result must be used"));
-                    }
+                    traversal::check_discard(&expr)?;
                     self.check_must_use(&expr)?;
                     if expr.ty == Type::Never {
                         block.ty = Type::Never;

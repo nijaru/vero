@@ -1,8 +1,5 @@
+use super::call::{CallHint, argument_intent};
 use super::*;
-use super::{
-    call::{CallHint, argument_intent},
-    place::is_fallible_traversal,
-};
 use crate::syntax::lexer::Literal;
 
 impl Body<'_, '_> {
@@ -531,8 +528,8 @@ impl Body<'_, '_> {
                     } else if !matches!(source.ty, Type::Range(_)) || mutable || written.is_some() {
                         let value = self
                             .traversal(id, label, pattern, mutable, written, source, body, span)?;
-                        if expected == Some(&Type::Void) && is_fallible_traversal(&value) {
-                            return Err(invalid(span, "fallible traversal result must be used"));
+                        if expected == Some(&Type::Void) {
+                            traversal::check_discard(&value)?;
                         }
                         self.expect(span, &value.ty, expected)?;
                         return Ok(value);
