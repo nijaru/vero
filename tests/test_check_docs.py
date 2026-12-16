@@ -31,6 +31,8 @@ class DocumentationLinks(unittest.TestCase):
                 "examples/README.md",
                 "examples/ledger/README.md",
                 "editors/README.md",
+                "editors/zed-vero/README.md",
+                "tests/fixtures/inventory/README.md",
                 "tests/README.md",
             ]
             for name in guides:

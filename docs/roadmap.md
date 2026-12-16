@@ -146,7 +146,7 @@ features and targets.
 For a compiler change, start with a complete caller and an edit that should
 fail. Check the diagnostic at the intended operation. Exercise cleanup and
 recovery through the relevant [CLI commands](spec/09-representation-and-tooling.md#project-and-target-selection).
-The [test guide](../tests/README.md) lists the suites.
+The [test guide](../tests/README.md#verify-a-checkout) selects checks by change type.
 
 ## Language design review
 

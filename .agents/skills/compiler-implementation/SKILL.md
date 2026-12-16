@@ -23,13 +23,10 @@ description: Use when implementing or qualifying accepted Vero behavior in the c
    and [affected suites](../../../tests/README.md). Use a separate module when
    the caller relies on an interface. Run intended rejections through the
    checker only; verify the rule and causal span. Never execute unsafe probes.
-   Test defined traps separately from invalid source. Start with
-   `python3 scripts/verify.py --quick`. For changes to lowering or formatting,
-   run `--suite differential_prop` to compare native profiles before and after
-   formatting. For ownership, runtime or FFI changes, run `--sanitizers` and
-   `--linux --sanitizers` to include Linux leak detection. For GPU runtime
-   changes, [require the affected backend](../../../tests/README.md#verify-a-checkout)
-   in both GPU suites. Sanitizers do not instrument the Rust runtime archive.
+   Test defined traps separately from invalid source. Select checks by
+   [change type](../../../tests/README.md#verify-a-checkout). For GPU changes,
+   [require the intended backend](../../../tests/README.md#gpu-qualification)
+   in both suites; a Linux container run only exercises software Vulkan.
 5. For performance work, verify the output and timed region before comparing
    optimized builds. Record workload, target, variability and safety settings.
    Inspect optimized code or measure phases before attributing a gap to lowering.

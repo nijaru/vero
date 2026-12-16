@@ -102,6 +102,8 @@ def maintained_paths(root):
             for path in (root / base).rglob("*.md")
         }
         | set(root.glob("examples/*/README.md"))
+        | set(root.glob("editors/*/README.md"))
+        | set(root.glob("tests/fixtures/*/README.md"))
         | {root / name for name in guides}
     )
 

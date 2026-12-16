@@ -15,10 +15,16 @@ Run `--quick` locally before pushing. [GitHub Actions](../.github/workflows/ci.y
 runs the same check on pull requests and manual dispatch, not on direct pushes.
 A newer run cancels the previous one for the same pull request or ref.
 
-Run the affected suites locally. Use the full macOS and Linux checks for
-cross-cutting changes and before release. Run `--sanitizers` for ownership,
-runtime or FFI changes and `--suite differential_prop` for lowering or
-formatting changes. Run these commands from the repository root:
+Run affected suites locally from the repository root. Add checks by change:
+
+| Change | Additional checks |
+| --- | --- |
+| Cross-cutting or release candidate | Full macOS arm64 and Linux x86-64 runs. For release, complete the [release checks](../docs/roadmap.md#what-would-make-v001-ready). |
+| Ownership, runtime or FFI | [Host and Linux sanitizers](#native-correctness-checks). Only Linux checks leaks. Neither instruments the Rust runtime archive. |
+| Lowering or formatting | Run `--suite differential_prop` once. It [checks both versions](#native-correctness-checks). |
+| GPU runtime | [Both GPU suites on the target backend](#gpu-qualification). |
+| Editor integration | `--editors` to require grammar and Zed checks. |
+| Documentation | [Executable examples](#executable-documentation) in addition to the link check in `--quick`. |
 
 ```sh
 python3 scripts/verify.py --quick                 # No LLVM or native Vero tests
@@ -32,7 +38,7 @@ python3 scripts/verify.py --installed            # Source install, first run and
 python3 scripts/verify.py --doctests             # Complete Markdown examples
 ```
 
-`--quick` runs Rust formatting and Clippy, the link checker and its tests, the
+`--quick` runs Rust formatting and Clippy, the link checker, Python tests, the
 `frontend` suite and `vero fmt --check` on examples, the standard library
 and specimens. A full run replaces the frontend-only test command with
 `cargo test --locked`. Use `--suite NAME` on either host or Linux to run
@@ -64,14 +70,19 @@ Linux arm64 run; the latter does not verify x86-64. The image selects Mesa
 Lavapipe and enables `VERO_TEST_VULKAN` and `VERO_TEST_VULKAN_F64`. These
 exercise software Vulkan, not a hardware GPU.
 
-**GPU qualification.** Run `--suite gpu_gate4` and `--suite gpu_compute`
-separately on the target host. Both require Metal by default on macOS
+### GPU qualification
+
+Run `--suite gpu_gate4` and `--suite gpu_compute` separately **without
+`--linux`** on the target host. Both require Metal by default on macOS
 arm64. Set `VERO_TEST_CUDA=1` on Linux to require CUDA or
 `VERO_TEST_VULKAN=1` to require Vulkan, never both. Without a required
 backend, passing checker tests do not establish device execution.
-`--sanitizers` does not run these GPU suites.
+Unset both variables for container GPU runs. Setting either to `0` still
+requests that backend. `--sanitizers` does not run these GPU suites.
 
-**Editors.** Full runs check the [grammar and queries](../editors/README.md)
+### Editors
+
+Full runs check the [grammar and queries](../editors/README.md)
 when Node and Tree-sitter CLI 0.27.2 are available and build the Zed adapter
 when the Rust `wasm32-wasip2` target is installed. For editor changes, run
 `python3 scripts/verify.py --editors` to require both checks.
@@ -128,30 +139,10 @@ program, and `vero,ignore` for illustrations requiring external context.
 
 ## Suites
 
-Each top-level Rust file is a Cargo test target. The main suites are:
-
-- Checker, ownership, and views: `checker.rs`, `generics.rs`, `drop.rs`,
-  `span_reborrow.rs`, `regions.rs`, `accessors.rs`, `nested_accessors.rs`,
-  `closures.rs`, `callback_methods.rs`, `opaque.rs`, `erasure.rs`.
-- Collections and data: `arena_list.rs`, `deque.rs`, `table.rs`, `pool.rs`,
-  `map_gate2.rs`, `each.rs`, `stress_fixes.rs`, `ergonomics.rs`.
-- Hosted standard library and concurrency: `stdlib_modules.rs`, `io.rs`,
-  `fs_atomic.rs`, `append_journal.rs`, `dir_entries.rs`, `process_stream.rs`,
-  `sync_time.rs`, `scope_gate3.rs`, `mutex_channel.rs`, `net_io.rs`,
-  `text_set_env.rs`, `json.rs`, `json_codec.rs`, `json_fields.rs`,
-  `json_patch.rs`, `inventory.rs`.
-- Compute and GPU: `compute_foundation.rs`, `compute.rs`, `gpu_gate4.rs`,
-  `gpu_compute.rs`.
-- Tooling, native lowering, and FFI: `native.rs`, `frontend.rs`, `fmt.rs`,
-  `incremental_lsp.rs`, `ffi.rs`, `kv_server.rs`, `e2e_apps.rs`.
-- Benchmarks and documentation checks: `bench.py` runs release-binary medians;
-  `check_docs.py` checks maintained Markdown links and anchors offline and
-  `test_check_docs.py` protects its code-span handling, URI decoding and anchor
-  collisions. These are documentation checks, not Vero acceptance or execution
-  evidence.
-- Internal backend probes stay beside their Rust implementation under
-  `src/backend/` (for example `map_tests.rs`, `table_tests.rs`) when
-  source-level tests cannot directly expose the invariant.
+Start with the [coverage map](../docs/roadmap.md#what-the-tests-cover).
+For the complete list, run `ls tests/*.rs` from the repository root. Each top-level `tests/NAME.rs` is a Cargo test
+target (`--suite NAME`). Keep internal backend probes beside the implementation
+when a source program cannot expose the invariant.
 
 Suites share `support/` for temporary projects, real compiler builds, output
 checks and independently located trap expectations. Individual test names remain
@@ -163,9 +154,8 @@ cargo test --locked --test drop recursive_scan
 cargo test --locked --test incremental_lsp
 ```
 
-See the [roadmap](../docs/roadmap.md#implementation-and-qualification) for
-coverage and limitations, and the [tooling specification](../docs/spec/09-representation-and-tooling.md#project-and-target-selection)
-for the commands that exercise each route.
+See the [tooling specification](../docs/spec/09-representation-and-tooling.md#project-and-target-selection)
+for CLI entry points. [Benchmarks](bench.py) measure release binaries.
 
 ## Source and expectations
 

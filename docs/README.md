@@ -49,5 +49,5 @@ refusal, and ordinary early exit. Include a realistic edit such as extracting
 a helper, forwarding a view, or changing the order of cleanup.
 
 Check the [design limits](roadmap.md#baseline-exclusions) before adding a
-feature. Follow the [test guide](../tests/README.md) to verify compiler behavior. Run
-`python3 tests/check_docs.py` after editing documentation.
+feature. Follow the [test guide](../tests/README.md#verify-a-checkout) to
+verify compiler behavior, links and [executable examples](../tests/README.md#executable-documentation).

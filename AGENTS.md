@@ -16,13 +16,11 @@ Vero is experimental and unreleased. Work on `main` and preserve concurrent chan
   Never rescan source for semantics or recheck specialized bodies.
 - Until the first release, update callers with the design. Do not keep
   obsolete APIs or syntax for backward compatibility.
-- Before adding an example or fixture, check the [test guide](tests/README.md)
-  for existing coverage. Teach with examples; put regression cases and
-  independent expected results in the owning suite.
-- Follow the [test guide](tests/README.md). Start with `python3 scripts/verify.py --quick`
-  (no LLVM). Run the full script without flags on macOS arm64 and with
-  `--linux --arch amd64` for Linux x86-64. Use `--sanitizers` for ownership,
-  runtime or FFI changes and `--suite differential_prop` for lowering or formatting.
-- After documentation changes run `python3 tests/check_docs.py` for links and
-  `python3 tests/check_doctests.py` for complete Vero examples. Distinguish
-  specified behavior, tested support and unverified targets.
+- Start with `python3 scripts/verify.py --quick` (no LLVM). Use the
+  [test guide](tests/README.md#verify-a-checkout) to select native,
+  sanitizer, differential and editor checks. Check [existing coverage](docs/roadmap.md#what-the-tests-cover)
+  before adding examples or fixtures. Teach with examples; keep regressions
+  and independent expectations in the owning suite.
+- After documentation changes run `python3 tests/check_docs.py` and
+  `python3 tests/check_doctests.py`. Distinguish specified behavior,
+  tested support and unverified targets.
