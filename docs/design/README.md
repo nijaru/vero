@@ -1,7 +1,7 @@
 # Which Vero would you want to change?
 
 The [constitution](../constitution.md) asks for complexity proportional to
-the problem. Start with [Design 4](design-4.md) for the current candidate,
+the problem. Start with [Design 5](design-5.md) for the current candidate,
 or compare its alternatives below. These are paper languages, not compiler examples.
 Use the [guide](../guide/README.md) for runnable Vero.
 
@@ -16,6 +16,7 @@ Use the [guide](../guide/README.md) for runnable Vero.
 | [Compare failure models](failure.md) | Distinguish identical errors at different stages |
 | [Design 3](design-3.md) | Preserve error origin and existing loans through ordinary result values |
 | [Design 4](design-4.md) | Share traversal without forcing plain predicates to invent errors |
+| [Design 5](design-5.md) | Distinguish retained cursor storage from a temporary visit |
 
 Read one candidate at a time: a programmer should be able
 to learn one set of rules and use it in all three programs. Then compare

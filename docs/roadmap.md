@@ -61,7 +61,7 @@ a proposal into the specification during the design pass.
 | Stage | Finish when |
 | --- | --- |
 | I. Alternatives | [Three paper languages](design/README.md) cover the same CLI, generic library and service. Their predictions differ under the same edits. |
-| **II. Synthesis (active)** | Challenge [Design 4](design/design-4.md#decision-to-revisit) with an imported adapter over both cursor-backed lines and visit-only temporaries. Test whether the public interface distinguishes their lifetimes. Derive consistent grammar, rules, diagnostics and library contracts from the surviving programs. |
+| **II. Synthesis (active)** | Challenge [Design 5](design/design-5.md#working-decision) with callbacks that read, mutate or return captured data. Consolidate the surviving choices into one candidate across the three jobs. Derive consistent grammar, rules, diagnostics and library contracts from the surviving programs. |
 | III. Validation | Independent readers and coding agents can predict outcomes and make unfamiliar edits from the candidate alone. Compare equivalent Rust and Go applications and relevant numerical controls. Record failed predictions and revise or reject the design. |
 | IV. Implementation | After design review and approval, map the candidate onto the compiler. Decide what to keep, change or replace. Migrate callers, specification, diagnostics and tests with each accepted change. |
 
