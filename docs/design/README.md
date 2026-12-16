@@ -1,7 +1,7 @@
 # Which Vero would you want to change?
 
 The [constitution](../constitution.md) asks for complexity proportional to
-the problem. Start with [Design 2](design-2.md) for the current candidate,
+the problem. Start with [Design 3](design-3.md) for the current candidate,
 or compare its alternatives below. These are paper languages, not compiler examples.
 Use the [guide](../guide/README.md) for runnable Vero.
 
@@ -13,6 +13,8 @@ Use the [guide](../guide/README.md) for runnable Vero.
 | [Design 1](synthesis.md) | Combine the three models and test selections that outlive a call |
 | [Remove returned views](without-views.md) | Caller buffers, scoped consumers and reply plans |
 | [Design 2](design-2.md) | Borrow parameters by default, name the sources of a returned view |
+| [Compare failure models](failure.md) | Distinguish identical errors at different stages |
+| [Design 3](design-3.md) | Preserve error origin and existing loans through ordinary result values |
 
 Read one candidate at a time: a programmer should be able
 to learn one set of rules and use it in all three programs. Then compare

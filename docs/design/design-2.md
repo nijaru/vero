@@ -1,6 +1,6 @@
 # Design 2 · Choose what survives the call
 
-A paper candidate for the [three shared jobs](README.md). The
+Superseded for failure handling by [Design 3](design-3.md). This paper candidate uses the [three shared jobs](README.md). The
 [no-view experiment](without-views.md) changed two decisions. Use ordinary
 owned buffers for the CLI. Keep returned access for reusable selection and
 handlers, but don't give every callback a separate capture mode. A function
