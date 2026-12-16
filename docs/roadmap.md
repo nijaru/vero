@@ -65,6 +65,13 @@ a proposal into the specification during the design pass.
 | **III. Validation (active)** | The [CLI controls](comparisons.md#bound-a-line-on-an-open-pipe) exposed a missing rejection boundary. The [selector controls](comparisons.md#select-a-value-or-its-slot) distinguish endpoint identity from a storage slot. The [service controls](comparisons.md#count-accepted-connections-through-close) separate admission, audit and delivery. The [reader trial](#reading-a-callback-contract) prompted a clearer rule for captures. The [fallback comparison](design/callback-edits.md#is-rejecting-f-worth-it) favors explicit sources for now. Independent human feedback remains open. |
 | IV. Implementation | After design review and approval, map the candidate onto the compiler. Decide what to keep, change or replace. Migrate callers, specification, diagnostics and tests with each accepted change. |
 
+### Recovering a transfer
+
+The [spooler](design/spool.md) distinguishes refusal with the original
+batch from a lost acknowledgement after handoff. The draft uses exhaustive
+matching rather than automatic retry. The bounded queue controls do not
+settle cancellation during admission.
+
 ### Reading a callback contract
 
 Two fresh coding agents saw the programs, pocket reference and [reader

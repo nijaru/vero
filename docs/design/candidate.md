@@ -177,6 +177,12 @@ A callback used
 concurrently must be safe to share. This one captures nothing. An exclusive
 callback cannot be substituted for it.
 
+## When failure returns the input
+
+The [print spooler](spool.md) tests a transfer across modules. Only a full
+queue gives the caller its batch back. An acknowledgement failure cannot
+authorize fallback, even if it has the same error type as a local write.
+
 ## Pocket reference
 
 | Form | Meaning |
@@ -185,6 +191,7 @@ callback cannot be substituted for it.
 | `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. Mark an exclusive or consuming argument when passing a named place. A method's receiver mode lives in its declaration. |
 | `fn(T) -> R` | Borrow a repeatable callable for this call. Its environment is read-only. `mut step: fn(T) -> R` instead grants exclusive access to that environment. Neither permits storing the callable after return or moving a capture out. |
 | `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |
+| `match take outcome` | Consume a named enum and bind the active payload by value. Match fresh results directly. Handle every variant. |
 | `Result[T, E]` | A value to return, store or match. `?` propagates exactly `E` from the nearest function or closure. `map_error` changes the error and forwards the successful value with existing dependencies. |
 | `main() -> Result[Unit, E]` | The launcher reports unhandled failure and exits unsuccessfully. Ordinary exits clean up remaining owners once in reverse order. |
 

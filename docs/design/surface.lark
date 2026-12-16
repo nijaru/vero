@@ -26,7 +26,9 @@ block: "{" _nl? [statement (_nl statement)* _nl?] "}"
           | "if" expr block
           | "while" ["let" NAME "(" NAME ")" "="] expr block
           | expr
-?expr: "|" names "|" (expr | block)
+arm: NAME ["(" (NAME | "(" ")") ")"] "=>" expr
+?expr: "match" "take"? expr "{" _nl? arm (_nl arm)* _nl? "}"
+     | "|" names "|" (expr | block)
      | comparison ("and" comparison)*
 ?comparison: unary (("<" | ">") unary)?
 ?unary: "not" unary | atom suffix*
@@ -36,7 +38,7 @@ arg: (NAME ":")? mode? expr
 
 // A newline separates statements except before the signature result.
 // This slice uses ASCII identifiers and decimal integer literals.
-NAME: /(?!(?:fn|pub|import|struct|type|enum|mut|take|view|from|let|var|return|if|while|not|and)\b)[A-Za-z_][A-Za-z_0-9]*/
+NAME: /(?!(?:fn|pub|import|struct|type|enum|mut|take|view|from|let|var|return|if|while|match|not|and)\b)[A-Za-z_][A-Za-z_0-9]*/
 INT: /[0-9]+/
 STRING: /"([^"\\\n]|\\.)*"/
 _nl: /(\r?\n[ \t]*)+/
