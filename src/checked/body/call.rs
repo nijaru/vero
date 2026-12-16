@@ -1,6 +1,34 @@
 use super::closure::is_scoped_callable;
 use super::*;
 
+// An unresolved callback interface is context, not a type in the caller's
+// environment. Only a resolved Box constructor can pass it to its payload.
+#[derive(Clone, Copy)]
+pub(super) enum CallHint<'a> {
+    Exact(Option<&'a Type>),
+    Boxed(&'a CallableSignature, &'a [Option<Type>]),
+    Closure(&'a CallableSignature, &'a [Option<Type>]),
+}
+
+impl<'a> CallHint<'a> {
+    fn argument(param: &'a CheckedParam, ty: Option<&'a Type>, solved: &'a [Option<Type>]) -> Self {
+        if ty.is_none()
+            && param.intent != ParamIntent::Mut
+            && let Some(sig) = param.ty.boxed_callable()
+        {
+            return Self::Boxed(sig, solved);
+        }
+        Self::Exact(ty)
+    }
+
+    fn exact(self) -> Option<&'a Type> {
+        match self {
+            Self::Exact(ty) => ty,
+            _ => None,
+        }
+    }
+}
+
 // Intrinsics have no CheckedFunction header. Resolve their fixed labels before
 // checking operands, using the same positional slots as map_arguments.
 pub(super) fn intrinsic_indices(args: &[ast::Argument], labels: &[&str]) -> Result<Vec<usize>> {
@@ -82,10 +110,11 @@ impl Body<'_, '_> {
         &mut self,
         callee: &ast::Expr,
         args: &[ast::Argument],
-        expected: Option<&Type>,
+        context: CallHint<'_>,
         span: Span,
         projection: Option<ProjectionUse<'_>>,
     ) -> Result<CheckedExpr> {
+        let expected = context.exact();
         if matches!(&callee.kind, E::Name(name) if self.find_local(name).is_some())
             || matches!(
                 callee.kind,
@@ -309,7 +338,7 @@ impl Body<'_, '_> {
                                             None,
                                             explicit.as_deref(),
                                             args,
-                                            expected,
+                                            context,
                                             span,
                                         )?
                                     } else {
@@ -498,7 +527,7 @@ impl Body<'_, '_> {
                                         Some(base),
                                         explicit_fn_args.as_deref(),
                                         args,
-                                        None,
+                                        CallHint::Exact(None),
                                         span,
                                     )?;
                                     let (ty, kind) = self
@@ -512,7 +541,7 @@ impl Body<'_, '_> {
                                     Some(base),
                                     explicit_fn_args.as_deref(),
                                     args,
-                                    expected,
+                                    CallHint::Exact(expected),
                                     span,
                                 )?
                             } else if let Some(res) =
@@ -722,7 +751,7 @@ impl Body<'_, '_> {
             receiver,
             explicit_type_args,
             args,
-            expected,
+            CallHint::Exact(expected),
             span,
         )
     }
@@ -735,7 +764,7 @@ impl Body<'_, '_> {
         receiver: Option<CheckedExpr>,
         explicit_type_args: Option<&[Type]>,
         args: &[ast::Argument],
-        expected: Option<&Type>,
+        context: CallHint<'_>,
         span: Span,
     ) -> Result<(Type, C)> {
         if self.program().gpu.kernels.contains_key(&id) {
@@ -761,7 +790,7 @@ impl Body<'_, '_> {
             receiver,
             explicit_type_args,
             args,
-            expected,
+            context,
             span,
         )?;
         self.checker
@@ -781,7 +810,7 @@ impl Body<'_, '_> {
         receiver: Option<CheckedExpr>,
         explicit_type_args: Option<&[Type]>,
         args: &[ast::Argument],
-        expected: Option<&Type>,
+        context: CallHint<'_>,
         span: Span,
     ) -> Result<(Type, Vec<Type>, Vec<CheckedArgument>)> {
         let f = self.program().functions[id.0].clone();
@@ -792,7 +821,7 @@ impl Body<'_, '_> {
             receiver,
             explicit_type_args,
             args,
-            expected,
+            context,
             span,
         )
     }
@@ -806,7 +835,7 @@ impl Body<'_, '_> {
         receiver: Option<CheckedExpr>,
         explicit_type_args: Option<&[Type]>,
         args: &[ast::Argument],
-        expected: Option<&Type>,
+        context: CallHint<'_>,
         span: Span,
     ) -> Result<(Type, Vec<Type>, Vec<CheckedArgument>)> {
         let pack = self.program().pack(&f.params);
@@ -842,6 +871,7 @@ impl Body<'_, '_> {
         // Only receiver/interface bindings and written type arguments may fix
         // a bare parameter to Span. Result and value inference come later.
         let fixed = solved.clone();
+        let expected = context.exact();
         self.infer_box_constructor(&f, expected, &mut solved);
         let call_ret_template = f.call_type();
         if let Some(exp) = expected {
@@ -920,12 +950,11 @@ impl Body<'_, '_> {
             let mut hint = self.argument_hint(p, &solved, arg.value.span)?;
             // The box stores the concrete environment, not its interface.
             // Only the closure literal gets the interface as a typing hint.
-            if hint.is_none()
+            let boxed_literal = hint.is_none()
                 && f.is_builtin
                 && matches!(f.inherent_on, Some(Type::Box(_)))
-                && matches!(arg.value.kind, E::Closure { .. })
-                && let Some(sig) = expected.and_then(Type::boxed_callable)
-            {
+                && matches!(argument_intent(&arg.value).0.kind, E::Closure { .. });
+            if boxed_literal && let Some(sig) = expected.and_then(Type::boxed_callable) {
                 hint = Some(Type::Callable(Box::new(sig.clone())));
             }
             if hint.is_none()
@@ -940,11 +969,15 @@ impl Body<'_, '_> {
                 });
             }
             let span_requested = self.requests_span(p, &fixed);
+            let arg_hint = match context {
+                CallHint::Boxed(sig, outer) if boxed_literal => CallHint::Closure(sig, outer),
+                _ => CallHint::argument(p, hint.as_ref(), &solved),
+            };
             let checked_arg = self.argument_with_span_view(
                 &arg.value,
                 index,
                 p.intent,
-                hint.as_ref(),
+                arg_hint,
                 span_requested,
                 Some((p.span, p.name.as_str())),
             )?;
@@ -1577,6 +1610,36 @@ impl Body<'_, '_> {
         self.check_trait_argument(param, source, fixed, solved)
     }
 
+    fn partial_closure(
+        &mut self,
+        source: &ast::Expr,
+        sig: &CallableSignature,
+        solved: &mut [Option<Type>],
+    ) -> Result<CheckedExpr> {
+        let E::Closure {
+            mode,
+            parameters,
+            result,
+            body,
+        } = &source.kind
+        else {
+            unreachable!("partial closure hint requires a literal")
+        };
+        self.closure(
+            source.span,
+            *mode,
+            parameters,
+            result.as_ref(),
+            body,
+            None,
+            Some(super::closure::ClosureHints::from_signature(
+                sig,
+                Some(solved),
+            )),
+            None,
+        )
+    }
+
     fn check_trait_argument(
         &mut self,
         param: &CheckedParam,
@@ -1596,24 +1659,7 @@ impl Body<'_, '_> {
             })
         {
             let value = match &inner.kind {
-                E::Closure {
-                    mode,
-                    parameters,
-                    result,
-                    body,
-                } => self.closure(
-                    inner.span,
-                    *mode,
-                    parameters,
-                    result.as_ref(),
-                    body,
-                    None,
-                    Some(super::closure::ClosureHints::from_signature(
-                        sig,
-                        Some(solved),
-                    )),
-                    None,
-                )?,
+                E::Closure { .. } => self.partial_closure(inner, sig, solved)?,
                 _ => {
                     let hint = match self.lookup_decl(inner)? {
                         Some(Declaration::Function(id)) => Some(Type::Callable(Box::new(
@@ -1655,7 +1701,7 @@ impl Body<'_, '_> {
             source,
             param.local.0,
             param.intent,
-            hint.as_ref(),
+            CallHint::argument(param, hint.as_ref(), solved),
             self.requests_span(param, fixed),
             Some((param.span, param.name.as_str())),
         )?;
@@ -1772,7 +1818,7 @@ impl Body<'_, '_> {
             source,
             parameter,
             intent,
-            expected,
+            CallHint::Exact(expected),
             matches!(
                 (intent, expected),
                 (ParamIntent::Read, Some(Type::Span(_)))
@@ -1789,10 +1835,11 @@ impl Body<'_, '_> {
         source: &ast::Expr,
         parameter: usize,
         intent: ParamIntent,
-        expected: Option<&Type>,
+        context: CallHint<'_>,
         span_requested: bool,
         param_decl: Option<(Span, &str)>,
     ) -> Result<CheckedArgument> {
+        let expected = context.exact();
         let (source, written) = argument_intent(source);
         if (intent == ParamIntent::Mut && written != Some(ParamIntent::Mut))
             || written.is_some_and(|written| written != intent)
@@ -1850,15 +1897,24 @@ impl Body<'_, '_> {
         } else {
             expected
         };
-        let mut value = self
-            .expr_with_access(source, hint, intent == ParamIntent::Mut)
-            .map_err(|err| {
-                if err.primary == Some(source.span) {
-                    attach_param(err, param_decl)
-                } else {
-                    err
-                }
-            })?;
+        let mut value = match (context, &source.kind) {
+            (CallHint::Boxed(..), E::Call(callee, args)) => {
+                self.call(callee, args, context, source.span, None)
+            }
+            (CallHint::Closure(sig, outer), _) => {
+                // Annotations refine a local copy. Only the checked payload
+                // signature constrains the enclosing call.
+                self.partial_closure(source, sig, &mut outer.to_vec())
+            }
+            _ => self.expr_with_access(source, hint, intent == ParamIntent::Mut),
+        }
+        .map_err(|err| {
+            if err.primary == Some(source.span) {
+                attach_param(err, param_decl)
+            } else {
+                err
+            }
+        })?;
         if intent == ParamIntent::Mut {
             value.require_storage()?;
         }

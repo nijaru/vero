@@ -78,6 +78,11 @@ pub fn descending() -> Box[own (int, int) -> Ordering] {
         root.join("src/main.vro"),
         r#"import .rules.{apply, choose, counter, descending, finish}
 import std.collections.{Each, Control}
+import std.mem.Box as Heap
+fn forward[A, B: Copy](ignored: A, x: B) -> B from x {
+    let result = finish(x, Heap.new(own once |y| y))
+    result
+}
 fn positive(x: int) -> bool { x > 0 }
 fn consume(take f: Box[own (int) -> int]) -> int { f(4) }
 fn read(f: Box[own (int) -> int]) -> int { f(4) }
@@ -86,11 +91,13 @@ fn main() {
     fs.push(choose(0))
     fs.push(choose(7))
     assert(apply(fs[0]) == 4 and (fs[1])(3) == 10)
-    let doubled = apply(Box.new(own |x: int| x * 2))
+    let doubled = apply(Box.new(own |x| x * 2))
+    let negated = finish(4u8, Box.new(own once |n| -int.from(n)))
+    assert(forward(3, true))
     let ok = apply(Box.new(positive))
     let job = Box.new(own once |x: u8| int.from(x))
     let widened = finish(7, take job)
-    assert(doubled == 6 and ok and widened == 7)
+    assert(doubled == 6 and ok and widened == 7 and negated == -4)
     var add = counter(4)
     assert(add(2) == 6 and add(3) == 9)
     assert(consume(Box.new(own |x| x + 1)) == 5)
@@ -167,6 +174,11 @@ fn erasing_a_callback_preserves_access_and_backing_requirements() {
             "fn bad(f: Box[own once () -> int]) -> int { f() }",
             "cannot move out of a borrowed parameter",
             "f()",
+        ),
+        (
+            "fn apply[T](f: Box[own (int) -> T]) -> T { f(3) }\nfn bad() { let n = apply(Box.new(own |x: bool| x)) }",
+            "cannot erase",
+            "Box.new(own |x: bool|",
         ),
         (
             "fn read[T](f: Box[own () -> T]) -> T { f() }\nfn bad() { let n = read(Box.new(own once || 1)) }",

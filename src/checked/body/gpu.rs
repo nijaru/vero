@@ -126,7 +126,7 @@ impl Body<'_, '_> {
                     None,
                     explicit.as_deref(),
                     forwarded,
-                    None,
+                    super::call::CallHint::Exact(None),
                     span,
                 )?;
                 checked.extend(actual.into_iter().map(|mut arg| {

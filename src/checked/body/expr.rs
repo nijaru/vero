@@ -1,5 +1,8 @@
 use super::*;
-use super::{call::argument_intent, place::is_fallible_traversal};
+use super::{
+    call::{CallHint, argument_intent},
+    place::is_fallible_traversal,
+};
 use crate::syntax::lexer::Literal;
 
 impl Body<'_, '_> {
@@ -259,7 +262,9 @@ impl Body<'_, '_> {
                 constructor,
                 fields,
             } => return self.record(constructor, fields, expected, span),
-            E::Call(callee, args) => return self.call(callee, args, expected, span, None),
+            E::Call(callee, args) => {
+                return self.call(callee, args, CallHint::Exact(expected), span, None);
+            }
             E::Unary("-", inner)
                 if matches!(
                     inner.kind,
@@ -429,7 +434,13 @@ impl Body<'_, '_> {
                         body,
                         otherwise: None,
                     };
-                    let value = self.call(callee, args, None, source.span, Some(projection))?;
+                    let value = self.call(
+                        callee,
+                        args,
+                        CallHint::Exact(None),
+                        source.span,
+                        Some(projection),
+                    )?;
                     if matches!(value.kind, C::WithProjection { .. }) {
                         self.expect(span, &value.ty, expected)?;
                         return Ok(value);
@@ -456,7 +467,13 @@ impl Body<'_, '_> {
                             body,
                             otherwise: otherwise.as_deref(),
                         };
-                        let value = self.call(callee, args, None, source.span, Some(projection))?;
+                        let value = self.call(
+                            callee,
+                            args,
+                            CallHint::Exact(None),
+                            source.span,
+                            Some(projection),
+                        )?;
                         if matches!(value.kind, C::WithProjection { .. }) {
                             self.scopes.pop();
                             self.expect(span, &Type::Void, expected)?;
