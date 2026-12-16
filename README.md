@@ -1,6 +1,11 @@
 # Vero
 
-Vero is an experimental systems programming language. A function can lend
+Vero is an experimental general-purpose language. The [language redesign](docs/design/README.md)
+starts from a simple goal: the complexity a programmer encounters should
+be proportional to the complexity of the problem. Its sketches are proposals.
+The examples and commands below use the current compiler.
+
+In today's Vero, a function can lend
 part of its input to the caller without copying the data or taking ownership.
 The compiler checks that the backing storage stays valid. Vero needs no
 named lifetime parameters, garbage collector or implicit reference counting.

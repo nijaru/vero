@@ -8,11 +8,16 @@ The specification defines what programs mean; the
 [roadmap](roadmap.md#implementation-and-qualification) records which features
 and targets have been tested.
 
+For the next language design, start with [candidate programs](design/README.md).
+They are not part of the specification or instructions for today's compiler.
+
 ## Document owners
 
 | Question | Owner |
 |---|---|
 | What should Vero optimize for? | [Constitution](constitution.md) |
+| What choices are being explored? | [Language redesign](design/README.md) |
+| Why does today's language work this way? | [Current model](current-model.md) |
 | What does a program mean? | [Language specification](spec/README.md) and [semantic invariants](spec/README.md#semantic-invariants) |
 | What do standard APIs promise about behavior and cost? | [Standard library](stdlib.md) |
 | What small edits distinguish acceptance from rejection? | [Design witnesses](design-witnesses.md) |
@@ -43,7 +48,8 @@ Use the [four cross-module cases](roadmap.md#language-design-review) to
 check whether a caller can predict ownership, failure and cleanup from
 the public interface alone.
 
-Put language changes in `spec/` and library promises in `stdlib.md`. Update
+Keep proposals in `design/`. Put adopted language changes in `spec/` and
+library promises in `stdlib.md`. Update
 any affected witnesses and specimens with the expected behavior on success,
 refusal, and ordinary early exit. Include a realistic edit such as extracting
 a helper, forwarding a view, or changing the order of cleanup.

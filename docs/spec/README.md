@@ -1,8 +1,8 @@
 # Vero language specification
 
 Vero is built on **Mutable Value Semantics and Dependent Views**. This
-specification defines the language. The [constitution](../constitution.md)
-sets design priorities. See the [roadmap](../roadmap.md) for compiler
+specification defines the current language. The [current model](../current-model.md)
+explains those choices. The [redesign](../design/README.md) is exploratory. See the [roadmap](../roadmap.md) for compiler
 support and [runnable examples](../../examples/README.md) for complete programs.
 
 ## Semantic invariants

@@ -7,7 +7,14 @@ description: Use when designing or reviewing Vero syntax, semantics, or standard
 
 Read the [constitution](../../../docs/constitution.md), [contract owners](../../../docs/README.md)
 and [review gates](../../../docs/roadmap.md#language-design-review). The specification
-defines semantics, not the current compiler's acceptance or a roadmap entry.
+defines current semantics, not the current compiler's acceptance or a roadmap entry.
+
+For the [redesign](../../../docs/design/README.md), write the desired caller
+before consulting current solutions. Compare competing designs for the same
+edit, including one without a new language mechanism. Explain rejected code,
+cost and recovery as predictions. Keep candidates in `docs/design/` with
+`text` fences. Step 5's specification and caller migration applies only after
+adoption. Do not treat a sketch as authorization to change the compiler.
 
 1. Pick a [complete program](../../../docs/specimens/README.md) and a change
    that could invalidate the design: extract a module, retain a result,

@@ -5,6 +5,9 @@ defines the language and the [standard library](stdlib.md) defines API
 behavior and cost. This page tracks what the compiler implements, what
 the tests cover and where the two still differ.
 
+For active work, see [current priorities](#current-priorities). The checks
+below describe release qualification, not a decision to ship this design.
+
 ## What would make v0.0.1 ready?
 
 After installing Vero from source, a developer should be able to put the
@@ -49,18 +52,32 @@ accepted programs. Rebuild native artifacts after a compiler update.
 
 ## Current priorities
 
-Fix soundness bugs, wrong results, lost cleanup and stale diagnostics
-before planned work. Otherwise finish the first unresolved milestone. Record the result here
-when its criteria are met. Reorder only when new evidence changes the
-risk or cost to callers.
+The [language redesign](design/README.md) is the active project. Start
+from the [constitution](constitution.md), not the compiler's grammar.
+The current specification still governs programs built with this checkout.
+Keep the compiler usable, but do not implement candidate syntax or promote
+a proposal into the specification during the design pass.
 
-| Order | Milestone | Finish when |
-| --- | --- | --- |
-| 1 | [Cross-module contracts](#open-contracts) | Each decision below has a documented guarantee or explicit limit, an executable caller and a counterexample. |
-| 2 | [Edit latency at scale](#editing-a-dependency) | Measure cold build, warm check, peak memory and median/p90 diagnostics as dependency counts grow. Keep three-package p90 below 16 ms and match fresh results after body edits, inferred effect changes and undo. Compare rust-analyzer and gopls with delivery and debounce recorded. |
-| 3 | Library usability | Trace parsing, indexing, output and recovery across an imported helper. Compare copies, annotations and error conversions with Rust and Go. Fix recurring friction without weakening the [review gates](#language-design-review). |
-| 4 | Native cost | Measure CLI time, allocation and peak memory on valid and late-failing input against Rust and Go. For services measure throughput, tail latency and cancellation; for compute compare with Mojo and C++ under equivalent arithmetic rules. Explain material gaps or verify fixes in the application. |
-| 5 | Independent use | Complete the [release checks](#what-would-make-v001-ready) on clean hosts, including missing-tool recovery and an editor change, without undocumented steps. |
+| Stage | Finish when |
+| --- | --- |
+| **I. Experience (active)** | Write complete candidate programs from a greeting through systems and compute work. For each, show an ordinary edit, a failure or misuse, and what the reader must know. Compare competing designs for the same work. Start with [the report edit](design/report.md). |
+| II. Language design | A single candidate explains all programs. Publish the grammar, semantic rules, library contracts, rejected examples and remaining trade-offs together. |
+| III. Validation | Independent readers and coding agents can predict outcomes and make unfamiliar edits from the candidate alone. Compare equivalent Rust and Go applications and relevant numerical controls. Record failed predictions and revise or reject the design. |
+| IV. Implementation | After design review and approval, map the candidate onto the compiler. Decide what to keep, change or replace. Migrate callers, specification, diagnostics and tests with each accepted change. |
+
+### Current compiler evidence to retain
+
+The following criteria belong to the current implementation. They are
+controls for later qualification, not a second work queue. A known
+soundness bug, wrong result or lost cleanup still warrants immediate repair.
+
+| Area | Qualification criteria |
+| --- | --- |
+| [Cross-module contracts](#open-contracts) | Each decision below has a documented guarantee or explicit limit, an executable caller and a counterexample. |
+| [Edit latency at scale](#editing-a-dependency) | Measure cold build, warm check, peak memory and median/p90 diagnostics as dependency counts grow. Keep three-package p90 below 16 ms and match fresh results after body edits, inferred effect changes and undo. Compare rust-analyzer and gopls with delivery and debounce recorded. |
+| Library usability | Trace parsing, indexing, output and recovery across an imported helper. Compare copies, annotations and error conversions with Rust and Go. Fix recurring friction without weakening the [review gates](#language-design-review). |
+| Native cost | Measure CLI time, allocation and peak memory on valid and late-failing input against Rust and Go. For services measure throughput, tail latency and cancellation; for compute compare with Mojo and C++ under equivalent arithmetic rules. Explain material gaps or verify fixes in the application. |
+| Independent use | Complete the [release checks](#what-would-make-v001-ready) on clean hosts, including missing-tool recovery and an editor change, without undocumented steps. |
 
 Use [existing programs](specimens/README.md) unless they cannot distinguish
 the alternatives. Record [comparable inputs and results](comparisons.md#compare-by-workload),
@@ -74,7 +91,8 @@ checks, not proof of every possible interleaving.
 
 ### Open contracts
 
-Resolve these in order. Proposals here do not change the specification.
+These questions remain open in the current model. Use them to challenge
+candidate designs. Neither is a prerequisite for starting the redesign.
 
 1. **Read failure.** Specify [buffer contents and source position](stdlib.md#stdio)
    after short reads and errors. Compare direct input with a decoder that
