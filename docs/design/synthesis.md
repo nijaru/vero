@@ -1,6 +1,7 @@
 # First synthesis: borrow for the call, choose what survives
 
-**Design 1, provisional.** The [three jobs](README.md) exposed a choice that
+**First draft.** See the [no-view experiment](without-views.md) and
+[revised candidate](design-2.md). The [three jobs](README.md) exposed a choice that
 syntax alone cannot settle. When a function returns something selected from
 its inputs, should the result mean a position, a snapshot or access to the
 original? All three can print `east` on the first run. Replace the queue

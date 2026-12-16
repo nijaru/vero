@@ -1,8 +1,8 @@
 # Which Vero would you want to change?
 
 The [constitution](../constitution.md) asks for complexity proportional to
-the problem. Here are three ways to pursue that goal and a first attempt
-at combining what works. These are paper languages, not compiler examples.
+the problem. Start with [Design 2](design-2.md) for the current candidate,
+or compare its alternatives below. These are paper languages, not compiler examples.
 Use the [guide](../guide/README.md) for runnable Vero.
 
 | Read in this order | What carries information across a call? |
@@ -10,7 +10,9 @@ Use the [guide](../guide/README.md) for runnable Vero.
 | [A · Small core](a.md) | Plain values, explicit results, scoped library operations |
 | [B · Immutable values](b.md) | Persistent values, inferred effects, structured expressions |
 | [C · Explicit access](c.md) | Owned storage, temporary access and published dependencies |
-| [Comparison and first synthesis](synthesis.md) | Test the choices against each other before adding syntax |
+| [Design 1](synthesis.md) | Combine the three models and test selections that outlive a call |
+| [Remove returned views](without-views.md) | Caller buffers, scoped consumers and reply plans |
+| [Design 2](design-2.md) | Borrow parameters by default, name the sources of a returned view |
 
 Read one candidate at a time: a programmer should be able
 to learn one set of rules and use it in all three programs. Then compare
