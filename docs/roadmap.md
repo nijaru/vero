@@ -61,8 +61,8 @@ a proposal into the specification during the design pass.
 | Stage | Finish when |
 | --- | --- |
 | I. Alternatives | [Three paper languages](design/README.md) cover the same CLI, generic library and service. Their predictions differ under the same edits. |
-| **II. Synthesis (active)** | [Design 6](design/design-6.md) consolidates three programs. Test its [callback predictions](design/callback-edits.md#reader-sheet) and compare the burden of reading ordinary calls with an explicit-state alternative. Settle a compact grammar, diagnostics and library contracts for the candidate before validation. |
-| III. Validation | Independent readers and coding agents can predict outcomes and make unfamiliar edits from the candidate alone. Compare equivalent Rust and Go applications and relevant numerical controls. Record failed predictions and revise or reject the design. |
+| II. Synthesis | [Design 7](design/candidate.md) covers the three programs with a [review grammar](design/surface.lark), proposed diagnostics and library contracts. Syntax checks do not establish semantic correctness. |
+| **III. Validation (active)** | Start with the [reader sheet](design/reader.md). Collect predictions and repairs before showing the answers. Compare equivalent Rust and Go applications under the same constraints. Record failed predictions and revise or reject the candidate before extending it. |
 | IV. Implementation | After design review and approval, map the candidate onto the compiler. Decide what to keep, change or replace. Migrate callers, specification, diagnostics and tests with each accepted change. |
 
 ### Current compiler evidence to retain

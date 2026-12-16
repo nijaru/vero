@@ -1,35 +1,7 @@
-# Can a reader predict a callback edit?
+# Callback edits · proposed answers
 
-Use [Design 6](design-6.md) and only the declarations below. These are
-predictions for review, not compiler results. Make a call on each edit
-before reading the proposed answers.
-
-## Reader sheet
-
-```text
-fn inspect(step: fn(Str) -> Unit)
-fn twice(mut step: fn(Str) -> Unit)
-fn relay[R](line: Str, step: fn(Str) -> R) -> R
-fn forward(req: Request, run: Handler) -> Response from req
-type Handler = fn(req: Request) -> Response from req
-```
-
-`inspect` and `twice` each call their argument on `short` and then `longer`.
-`relay` and `forward` each invoke once and return the result unchanged.
-Assume a `var count = 0`, an owned local `label: Text`, a pre-existing
-`let prior = label.view()` and an ordinary request `req`.
-
-| Edit | Predict acceptance, final value and any storage held live |
-| --- | --- |
-| A | `twice(mut \|s\| { count += 1 })` |
-| B | `inspect(\|s\| { count += 1 })` |
-| C | `twice(mut \|s\| { drop(take label) })` |
-| D | Change the body of `twice` to save `step` in a global queue. |
-| E | `relay("input", \|s\| s)` |
-| F | `relay("input", \|s\| prior)` |
-| G | `relay("input", \|s\| label.view())` |
-| H | `forward(req, \|r\| Response(200, .Borrowed(r.path)))` |
-| I | As H, but lend bytes from a captured local fallback instead of `r.path`. |
+Try the [reader sheet](reader.md) first. These are predictions for the
+[working candidate](candidate.md), not compiler results or reader feedback.
 
 ## Proposed answers
 
@@ -55,13 +27,13 @@ Assume a `var count = 0`, an owned local `label: Text`, a pre-existing
   value is different: it has an explicit, tracked input to forward.
 - **H: yes. I: no.** `Handler` promises the result can be kept by preserving
   this invocation's request alone. A saved fallback is not part of it.
-  A response owning its fallback bytes is valid. `from req` is an upper
+  A response owning its fallback bytes is valid. `from(req)` is an upper
   bound, not a demand that every response must borrow.
 
 For F, make the source explicit without introducing capture lifetimes:
 
 ```text
-fn fallback(line: Str, prior: Str) -> Str from prior {
+fn fallback(line: Str, prior: Str) -> Str from(prior) {
     prior
 }
 ```

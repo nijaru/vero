@@ -1,11 +1,12 @@
 # Which Vero would you want to change?
 
 The [constitution](../constitution.md) asks for complexity proportional to
-the problem. Start with [Design 6](design-6.md) for the current candidate,
-or compare its alternatives below. These are paper languages, not compiler examples.
+the problem. Start with [the working candidate](candidate.md). Read its
+three programs and try the [callback edits](reader.md)
+before comparing earlier drafts. These are paper languages, not compiler examples.
 Use the [guide](../guide/README.md) for runnable Vero.
 
-| Read in this order | What carries information across a call? |
+| Design history | What carries information across a call? |
 | --- | --- |
 | [A · Small core](a.md) | Plain values, explicit results, scoped library operations |
 | [B · Immutable values](b.md) | Persistent values, inferred effects, structured expressions |
@@ -19,6 +20,7 @@ Use the [guide](../guide/README.md) for runnable Vero.
 | [Design 5](design-5.md) | Distinguish retained cursor storage from a temporary visit |
 | [Design 6](design-6.md) | Read the same call, access and failure rules across all three programs |
 | [Callback edits](callback-edits.md) | Predict what a wrapper can invoke, mutate, return or retain |
+| [Design 7](candidate.md) | Check the consolidated programs against one [review grammar](surface.lark) |
 
 Read one candidate at a time: a programmer should be able
 to learn one set of rules and use it in all three programs. Then compare

@@ -1,0 +1,196 @@
+# Design 7 · The working language
+
+A paper candidate for the [three jobs](README.md#same-work-same-observations).
+Each block is a proposed source file, not a program for today's compiler.
+The [surface grammar](surface.lark) covers this slice only. The reader's
+question is whether the signatures explain what survives a call. Try the
+[reader sheet](reader.md) before checking the proposed diagnostics.
+
+## A command that reports the longest warning
+
+```text
+import std.io.{stdin, write_line, ReadError, IoError}
+
+enum Problem { Input(ReadError), Output(IoError) }
+
+fn main() -> Result[Unit, Problem] {
+    var input = stdin()
+    var line = Text.empty()
+    var best = Text.empty()
+
+    while input.read_line(mut line, limit: 65536).map_error(Problem.Input)? {
+        if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {
+            swap(mut best, mut line)
+        }
+    }
+
+    if best.is_empty() { return Ok(()) }
+    write_line(best).map_error(Problem.Output)
+}
+```
+
+`read_line` replaces the destination with one validated UTF-8 line, excluding
+LF. It enforces the byte limit while reading. An empty line succeeds; EOF
+before another line returns `false`. A final line needs no LF. A failed read
+may advance the source and change `line`, but cannot touch `best`. `swap`
+exchanges owners without copying bytes. Equal lengths keep the first match.
+Empty text cannot be a warning. `write_line` checks the final flush. Failure
+may leave partial output and never triggers automatic replay.
+
+The last expression already has the function's result type. Returning it
+directly removes an unwrap and a new `Ok`. Keep the two stage labels:
+`Input` guarantees no output was attempted; `Output` does not. A command
+that only writes needs neither this enum nor `map_error`, as below.
+
+## A library that selects without copying
+
+```text
+// select
+pub fn better[T](a: T, b: T, before: fn(T, T) -> Bool) -> view T from(a, b) {
+    if before(b, a) { return b }
+    a
+}
+```
+
+```text
+// routing
+import select.better
+
+pub struct Queue { name: Text, depth: Int }
+
+pub fn shorter(a: Queue, b: Queue) -> view Queue from(a, b) {
+    better(a, b, |x, y| x.depth < y.depth)
+}
+```
+
+```text
+// main
+import routing.{Queue, shorter}
+import std.io.{write_line, IoError}
+
+fn main() -> Result[Unit, IoError] {
+    let a = Queue("east", 4)
+    let b = Queue("west", 4)
+    let selected = shorter(a, b)
+    write_line(selected.name)
+}
+```
+
+`Queue` uses field order. Literal `Text` may use static bytes. `better` tests
+right against left once. A tie prints `east`. Adding a socket to each queue
+changes construction, not selection. Neither owner moves.
+
+**Removed:** `return view b` and the matching `view a`. At a return site
+whose declared result is `view T`, a readable place of type `T` supplies the
+view. An existing view forwards unchanged. There is no general conversion
+from a temporary to a view. Changing the return type to owned `T` must not
+silently move or clone a borrowed noncopyable queue. The two declared
+sources still matter: `shorter` cannot promise only `from(b)`.
+
+## A service that records a decision before writing
+
+```text
+// middleware
+import std.http.{Request, Response}
+import std.audit.{record, AuditError}
+
+pub type Handler = fn(r: Request) -> Response from(r)
+
+pub fn logged(req: Request, run: Handler) -> Result[Response, AuditError] from(req) {
+    let reply = run(req)
+    record(reply.status)?
+    Ok(take reply)
+}
+```
+
+```text
+// main
+import middleware.logged
+import std.http.{Request, Response, OneShot, ServeError, serve}
+
+fn echo(req: Request) -> Response from(req) {
+    Response(200, .Borrowed(req.path))
+}
+
+fn main() -> Result[Unit, ServeError] {
+    let policy = OneShot(slots: 2, head_bytes: 8192, timeout: 5.s)
+    serve("127.0.0.1:8080", policy, 30.s, |req| logged(req, echo))
+}
+```
+
+`serve` expects a handler returning `Result[Response, E]` backed at most by
+that invocation's request. The inline callback is checked against that
+contract. It needs no named forwarding function or repeated `AuditError`
+import. Extracting it into a public function requires publishing the result
+and its source again. `Handler` names the infallible inner operation, not
+the outer server callback.
+
+The path is the raw bytes before the query. A response body borrows bytes
+or owns them. The server keeps the request alive through writing **after**
+the handler returns. An audit failure drops the reply before any write.
+A failed write doesn't undo the audit. Both failures are connection-local.
+
+`OneShot` implements the [service limits](README.md#3-service-echo-one-path-per-connection).
+Reserve before accepting, release after close, including on dispatch refusal.
+Expiry interrupts capacity waits and I/O. Drain on shutdown. Expiry is normal;
+listener or admission failure reaches `main` after drain. A callback used
+concurrently must be safe to share. This one captures nothing. An exclusive
+callback cannot be substituted for it.
+
+## Pocket reference
+
+| Form | Meaning |
+| --- | --- |
+| `let x`, `var x` | Bind once or allow mutation. No hidden sharing. |
+| `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. Mark an exclusive or consuming argument when passing a named place. A method's receiver mode lives in its declaration. |
+| `fn(T) -> R` | Borrow a repeatable callable for this call. Its environment is read-only. `mut step: fn(T) -> R` instead grants exclusive access to that environment. Neither permits storing the callable after return or moving a capture out. |
+| `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |
+| `Result[T, E]` | A value to return, store or match. `?` propagates exactly `E` from the nearest function or closure. `map_error` changes the error and forwards the successful value with existing dependencies. |
+| `main() -> Result[Unit, E]` | The launcher reports unhandled failure and exits unsuccessfully. Ordinary exits clean up remaining owners once in reverse order. |
+
+A return without `from` creates no new loan of a parameter. Moving an
+existing view through a generic container preserves its backing. A borrowed
+callback cannot independently publish a loan of its captures. This rejects
+some safe [captured labels](callback-edits.md#proposed-answers). Passing the
+label as a named source is the explicit alternative.
+
+### Read a nested signature
+
+```text
+fn apply(req: Request, run: fn(r: Request) -> Response from(r), tag: Int)
+    -> Response from(req)
+```
+
+The inner `from(r)` can name only the callback's parameters. The comma
+after it introduces `tag`, never a second source. The outer `from(req)`
+belongs to `apply`. Parentheses replace the open-ended `from a, b` list.
+A source is a parameter name, not an expression or a call. The grammar
+recognizes the lists; checking their scope is a separate semantic step.
+
+`mut visit: fn(Str) -> Unit` lets the visitor update its captures.
+`visit: fn(mut Text) -> Unit` lets it change its argument. Only the first
+needs `mut` on the callback at the call site. Neither promises an invocation
+count. A function changing its mind about calling twice can still break a
+library promise. For updates to a single accumulator, compare [explicit
+state](callback-edits.md#does-mutation-need-new-syntax) before adding more
+callback modes.
+
+## Diagnostics the candidate owes the reader
+
+| Edit | Proposed diagnostic and repair |
+| --- | --- |
+| Pass `input.read_line(line, ...)` | `read_line` replaces `line`. Pass `mut line`; the binding is already mutable. |
+| Remove `map_error(Problem.Input)` | `?` found `ReadError`, but `main` returns `Problem`. Wrap the read error with `Problem.Input` before propagating. |
+| Make `a` mutable and replace it before printing | `selected.name` still reads a possible result of `shorter(a, b)`. Print before replacing `a`, or copy the name first and handle allocation failure. |
+| Return a view of a local queue | The local dies when `better` returns. Return a place backed by `a` or `b`, or change the API to return an owner. |
+| Update `count` in a callback passed to a read-only parameter | The caller lends read access to the callback. Use an exclusive visitor if supported, or return the update to the caller. Adding `mut` only at the call cannot change the imported signature. |
+| Return a captured fallback from `Handler` | `from(r)` permits a loan of this request, not the fallback. Return an owned body or publish a separate source. |
+
+## Limits of this draft
+
+This is a reviewable slice, not a complete specification. The grammar does
+not implement name resolution, access checking, inference or cost guarantees.
+It omits constructs not needed to read these programs. In particular, a view
+of a value that is itself a view and a generic method returning a callback
+need explicit tests before extending the return rule. No independent reader
+results or execution measurements are implied.
