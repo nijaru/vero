@@ -77,6 +77,9 @@ leaves the old value intact on failure. `clone` creates independent text.
 or copies borrowed ones. `respond` wraps the independent body without another
 copy. Write `map_error(take step, tag)` for a named result. On a fresh
 result, `read().map_error(tag)` passes the temporary directly.
+In `fn main()`, use `?` to report and stop. A helper must handle the
+failure or return it. A callback has its own return boundary, even inside
+`main`. Use an explicit result when the caller needs to distinguish stages.
 Replace a mutable binding with `a = value`. Assume error enums in these
 exercises are reportable. Imports outside the examples may be omitted.
 The server may call `run` concurrently and drains those calls before it

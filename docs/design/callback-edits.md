@@ -135,7 +135,8 @@ an owner or inspect the result without consuming it.
 These are replacements for the corresponding functions. Imports and the
 unchanged selector and middleware are omitted. In the decoder, distinguish
 failing to deliver a line from failing to keep it. The inner `Result` is a
-named owner, not a temporary.
+named owner, not a temporary. This version deliberately returns stage labels
+so the launcher can name all three failures.
 
 ```text
 enum Problem { Input(ReadError), Storage(StorageError), Output(IoError) }
@@ -160,14 +161,12 @@ For selection, copy just the name before replacing its possible owner. If
 copying fails, the assignment never executes. The original tie prints `east`.
 
 ```text
-enum Problem { Storage(StorageError), Output(IoError) }
-
-fn main() -> Result[Unit, Problem] {
+fn main() {
     var a = Queue("east", 4)
     let b = Queue("west", 4)
-    let name = shorter(a, b).name.clone().map_error(.Storage)?
+    let name = shorter(a, b).name.clone()?
     a = Queue("north", 1)
-    write_line(name).map_error(.Output)
+    write_line(name)?
 }
 ```
 

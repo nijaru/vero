@@ -58,6 +58,12 @@ reporting helps only when that request owns the borrowed bytes. A handler's
 normalized buffer may already be gone. Keep both contracts in the exercise
 and ask readers to distinguish the two owners.
 
+The [entry point](candidate.md#a-command-that-reports-the-longest-warning)
+now reports failure by default at an explicit `?`. Supplying buffers does
+not force the programmer to design an error type. Conversely, the
+[recoverable operation](candidate.md#when-the-caller-needs-to-recover)
+keeps the high-level scan. These are separate choices.
+
 The hardest part to learn may be extraction. Naming a fresh result can
 require a transfer marker, storing a mapped error can require the enum
 name, and extracting a callback can require a source list. Each has a

@@ -165,6 +165,14 @@ the key function observed just two distinct byte addresses. That checks
 reuse at a fixed width, not allocation counts or throughput. Neither the
 reader nor its callbacks need to collect the stream.
 
+A second Rust entry point used the same scan and write operations with
+plain `?` and standard termination reporting. It passed the 50 checks
+for output, exit status and diagnostic presence or cause, without requiring
+the explicit version's `input:` and `output:` labels. This is a weaker
+diagnostic contract, not a new way to recover a stage. Rust used a boxed
+error result in the driver. That tests the process behavior, not Vero's
+proposed entry syntax, cost or ability to report borrowed errors.
+
 ### Select a value or its slot
 
 Give two queues separate pipe writers and equal depths. Have an imported

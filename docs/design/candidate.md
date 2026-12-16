@@ -9,19 +9,15 @@ question is whether the signatures explain what survives a call. Try the
 ## A command that reports the longest warning
 
 ```text
-import std.io.{stdin, lines, write_line, ReadError, IoError}
+import std.io.{stdin, lines, write_line}
 
-enum Problem { Input(ReadError), Output(IoError) }
-
-fn main() -> Result[Unit, Problem] {
+fn main() {
     let best = stdin().lines(limit: 65536)
-        .max_by(byte_len, where: |line| line.starts_with("WARN "))
-        .map_error(.Input)?
+        .max_by(byte_len, where: |line| line.starts_with("WARN "))?
 
     if let Some(line) = best {
-        write_line(line).map_error(.Output)?
+        write_line(line)?
     }
-    Ok(())
 }
 ```
 
@@ -29,6 +25,12 @@ Read every line. Among warnings, keep the first with the greatest byte
 length. Print nothing if none matched. A later input error still prevents
 all output. `if let` reads the present value without taking it out of
 `best`. Even an empty winning line is distinct from no winner.
+
+`?` means stop here on failure. At the program entry point, the default
+is to report the error on stderr, clean up and exit unsuccessfully. Reaching
+the end succeeds. No error enum or `Ok(())` is needed just to do that.
+Leaving off `?` does **not** ignore an error or propagate it silently.
+`write_line(line)` alone leaves an unhandled result and is rejected.
 
 `lines` takes the input and remembers its byte limit. `max_by` consumes
 that source in one pass and returns `Result[Text?, ReadError]`. The caller
@@ -56,23 +58,20 @@ this predicate: an empty line cannot win. It is not a general substitute
 for an optional result.
 
 ```text
-import std.io.{stdin, read_line, write_line, ReadError, IoError}
+import std.io.{stdin, read_line, write_line}
 
-enum Problem { Input(ReadError), Output(IoError) }
-
-fn main() -> Result[Unit, Problem] {
+fn main() {
     var input = stdin()
     var line = Text.empty()
     var best = Text.empty()
 
-    while read_line(mut input, mut line, limit: 65536).map_error(.Input)? {
+    while read_line(mut input, mut line, limit: 65536)? {
         if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {
             swap(mut best, mut line)
         }
     }
 
-    if best.is_empty() { return Ok(()) }
-    write_line(best).map_error(.Output)
+    if not best.is_empty() { write_line(best)? }
 }
 ```
 
@@ -104,10 +103,44 @@ avoids swapping the values at all. Equal lengths keep the first match.
 Empty text cannot be a warning. `write_line` checks the final flush. Failure
 may leave partial output and never triggers automatic replay.
 
-In the explicit loop, the last expression already has the function's result type. Returning it
-directly removes an unwrap and a new `Ok`. Keep the two stage labels:
-`Input` guarantees no output was attempted; `Output` does not. A command
-that only writes needs neither this enum nor `map_error`, as below.
+### When the caller needs to recover
+
+Changing buffer policy did not change error handling. Now make a different
+edit: expose the command as a library operation. A caller needs to know
+whether output might already have started. Keep the high-level scan.
+
+```text
+import std.io.{Stdin, lines, write_line, ReadError, IoError}
+
+pub enum Problem { Input(ReadError), Output(IoError) }
+
+pub fn report(take input: Stdin) -> Result[Unit, Problem] {
+    let best = lines(take input, limit: 65536)
+        .max_by(byte_len, where: |line| line.starts_with("WARN "))
+        .map_error(.Input)?
+
+    if let Some(line) = best {
+        return write_line(line).map_error(.Output)
+    }
+    Ok(())
+}
+```
+
+`Input` guarantees no output was attempted. `Output` does not. A caller
+can now store the outcome or match those cases. The default command does
+neither. It reports each operation's own diagnostic, not an inferred stage
+or a stable machine-readable label. If the label matters, use `report`.
+A thin command can call `report(stdin())?` without repeating its enum.
+
+Only the designated entry point gets this default. Omitting a result on
+an ordinary function means `Unit`, not an inferred set of errors. A `?`
+inside a closure cannot escape to `main`. The entry point is not a helper
+other code can call to terminate the process. Its direct `?` sites each
+need a reportable error, not a common type. Report while borrowed details
+are live, then unwind ordinary scopes once in reverse order. A diagnostic
+write failure still means failure; do not recursively report it or retry
+the original operation. An explicit `main() -> Result[Unit, E]` keeps
+ordinary exact propagation and reports only the returned error.
 
 ## A library that selects without copying
 
@@ -133,13 +166,13 @@ pub fn shorter(a: Queue, b: Queue) -> view Queue from(a, b) {
 ```text
 // main
 import routing.{Queue, shorter}
-import std.io.{write_line, IoError}
+import std.io.write_line
 
-fn main() -> Result[Unit, IoError] {
+fn main() {
     let a = Queue("east", 4)
     let b = Queue("west", 4)
     let selected = shorter(a, b)
-    write_line(selected.name)
+    write_line(selected.name)?
 }
 ```
 
@@ -203,15 +236,15 @@ pub fn logged(req: Request, run: Handler) -> Result[Response, AuditError] from(r
 ```text
 // main
 import middleware.logged
-import std.http.{Request, Response, OneShot, ServeError, serve}
+import std.http.{Request, Response, OneShot, serve}
 
 fn echo(req: Request) -> Response from(req) {
     Response(200, .Borrowed(req.path))
 }
 
-fn main() -> Result[Unit, ServeError] {
+fn main() {
     let policy = OneShot(slots: 2, head_bytes: 8192, timeout: 5.s)
-    serve("127.0.0.1:8080", policy, 30.s, |req| logged(req, echo))
+    serve("127.0.0.1:8080", policy, 30.s, |req| logged(req, echo))?
 }
 ```
 
@@ -351,7 +384,7 @@ Keep both distinctions, without an extra rule for views passed by value.
 
 ## Name the stage, not the enum twice
 
-`main` already names `Problem`. In `read_line(...).map_error(.Input)?`,
+`report` already names `Problem`. In `max_by(...).map_error(.Input)?`,
 `?` requires exactly that error type. The signature of `map_error` therefore
 expects a converter `fn(take ReadError) -> Problem`. In this position
 `.Input` means the constructor `Problem.Input`. The final `write_line`
@@ -412,8 +445,8 @@ or use a synchronized cache.
 | `shared fn(T) -> R` | Allow concurrent invocations during this call. All must finish before return. The environment must support concurrent access. |
 | `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |
 | `match take outcome` | Consume a named enum and bind the active payload by value. Match fresh results directly. Handle every variant. |
-| `Result[T, E]` | A value to return, store or match. `?` propagates exactly `E` from the nearest function or closure. `map_error` changes the error and forwards the successful value with existing dependencies. |
-| `main() -> Result[Unit, E]` | The launcher reports unhandled failure and exits unsuccessfully. Ordinary exits clean up remaining owners once in reverse order. |
+| `Result[T, E]` | A value to return, store or match. `?` forwards exactly `E` at the nearest result boundary; it never crosses a closure. `map_error` changes the error and forwards the successful value with existing dependencies. |
+| `fn main()` | Direct `?` reports failure and exits after cleanup. Fall through for success. A typed `main` instead returns its declared result to the launcher. |
 
 Check each return boundary separately, including the return from a closure.
 A result may keep borrowed storage through two routes:
@@ -459,7 +492,8 @@ callback modes.
 | Call `step.map_error(tag)` | `map_error` consumes the named result. Use `map_error(take step, tag)`; `step` is unavailable afterward. |
 | Pass `read_line(mut input, line, ...)` | `read_line` replaces `line`. Pass `mut line`; the binding is already mutable. |
 | Store `let pending = read().map_error(.Input)` | No destination enum is known here. Qualify the constructor, for example `Problem.Input`. |
-| Remove `map_error(.Input)` | `?` found `ReadError`, but `main` returns `Problem`. Wrap the read error with `Problem.Input` before propagating. |
+| Remove `map_error(.Input)` in `report` | `?` found `ReadError`, but `report` returns `Problem`. Wrap the read error with `Problem.Input` before propagating. |
+| Extract `write_line(line)?` into an ordinary function with no result | The helper has no error return. Give it `-> Result[Unit, IoError]` and return `write_line(line)` directly. Put `?` at the call in `main`. |
 | Make `a` mutable and replace it before printing | `selected.name` still reads a possible result of `shorter(a, b)`. Print before replacing `a`, or copy the name first and handle allocation failure. |
 | Return a view of a local queue | The local dies when `better` returns. Return a place backed by `a` or `b`, or change the API to return an owner. |
 | Update `count` in a callback passed to a read-only parameter | The caller lends read access to the callback. Use an exclusive visitor if supported, or return the update to the caller. Adding `mut` only at the call cannot change the imported signature. |

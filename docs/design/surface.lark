@@ -10,7 +10,7 @@ field: NAME ":" type
 variant: NAME ("(" type ")")?
 names: NAME ("," NAME)*
 
-signature: "fn" NAME ("[" names "]")? "(" [param ("," param)*] ")" _nl? result
+signature: "fn" NAME ("[" names "]")? "(" [param ("," param)*] ")" (_nl? result)?
 param: mode? NAME ":" (type | callable)
 mode: "mut" | "take"
 callable: "shared"? "fn" "(" [slot ("," slot)*] ")" result
