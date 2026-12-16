@@ -10,8 +10,9 @@ and [review gates](../../../docs/roadmap.md#language-design-review). The specifi
 defines current semantics, not the current compiler's acceptance or a roadmap entry.
 
 For the [redesign](../../../docs/design/README.md), write the desired caller
-before consulting current solutions. Compare competing designs for the same
-edit, including one without a new language mechanism. Explain rejected code,
+before consulting current solutions. Apply the same edit across the candidate
+languages. Revise the candidate as a whole, not a checklist of specimens.
+Compare a version without the disputed language mechanism. Explain rejected code,
 cost and recovery as predictions. Keep candidates in `docs/design/` with
 `text` fences. Step 5's specification and caller migration applies only after
 adoption. Do not treat a sketch as authorization to change the compiler.

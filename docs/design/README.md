@@ -1,55 +1,84 @@
-# Designing Vero from programs
+# Which Vero would you want to change?
 
-**Status: exploration.** The [constitution](../constitution.md) is the brief.
-Everything below it, including the memory model and standard library, is open.
-These are paper designs, not syntax accepted by the compiler. For runnable
-code use the [guide](../guide/README.md). The [roadmap](../roadmap.md#current-priorities)
-tracks progress.
+The [constitution](../constitution.md) asks for complexity proportional to
+the problem. Here are three ways to pursue that goal and a first attempt
+at combining what works. These are paper languages, not compiler examples.
+Use the [guide](../guide/README.md) for runnable Vero.
 
-Start by reading [small programs](everyday.md) and [the report edit](report.md)
-as a programmer. Could you predict what happens? Which facts did you have
-to look up? The sketches deliberately disagree where there is a choice to
-make. No design wins by matching the current implementation.
+| Read in this order | What carries information across a call? |
+| --- | --- |
+| [A · Small core](a.md) | Plain values, explicit results, scoped library operations |
+| [B · Immutable values](b.md) | Persistent values, inferred effects, structured expressions |
+| [C · Explicit access](c.md) | Owned storage, temporary access and published dependencies |
+| [Comparison and first synthesis](synthesis.md) | Test the choices against each other before adding syntax |
 
-## Work the language must support
+Read one candidate at a time: a programmer should be able
+to learn one set of rules and use it in all three programs. Then compare
+one program across languages. None of these sketches settles the full
+language. In particular, sharing, fallible allocation and generic effects
+must survive harder edits before any claim about simplicity or cost.
 
-Each row changes the problem, not just the number of lines. The right
-column is a check on the proposed experience, not a feature request.
+## Same work, same observations
 
-| Program | Change to make | Question the design must answer |
-| --- | --- | --- |
-| [Greeting](everyday.md#greeting) | Redirect output to a broken pipe | Who reports failure? |
-| [Calculator](everyday.md#calculator) | Import the operation and pass an overflowing value | Can callers distinguish invalid input from arithmetic failure? |
-| [Word count](everyday.md#word-count) | Include non-ASCII spacing and repeated separators | What are the units and what gets allocated? |
-| [Report CLI](report.md) | Replace whole input with a refillable stream, then retain a match | Which data must survive a refill? What output survives a late error? |
-| [Configuration parser](config.md) | Return a setting from an imported parser, then replace its input | Does a result own its text? Where must a copy happen? |
-| [Generic collection](collection.md) | Wrap a map and update a projected entry through a callback | Can the wrapper preserve useful access without exposing its layout? |
-| HTTP service | Add a deadline while clients hold all available connections | Who owns the connection and releases capacity on refusal? |
-| Key-value store | Pipeline requests, then interrupt a write before acknowledgement | Which changes committed? Is retry safe? |
-| Physics simulation | Change layout and parallelize a reduction | Which changes preserve overflow behavior and numerical order? |
-| Tensor computation | Keep an intermediate on a device and abandon the consumer | Where are transfers, synchronization and safe storage reuse visible? |
-| Embedded controller | Replace dynamic storage with a fixed budget and remove the host runtime | What still works, and how does exhaustion reach the caller? |
+### 1. CLI: retain the longest warning
 
-## From sketches to a language
+Read UTF-8 lines from stdin through EOF. LF is excluded. Accept a final
+line without LF. Reject invalid UTF-8 or more than 65,536 bytes in a line.
+Keep the first longest line beginning with `WARN ` by **byte** length.
+Print that entire line and LF, or nothing if there is no match. A late
+input error must produce no stdout. Output failure must fail the command,
+not retry. Bound retained input independently of file length.
 
-1. **Write the application first.** Give inputs, expected output, a real
-   edit across a boundary and a failing case. Keep a complete path from
-   entry to result. Mark invented library operations and explain their cost.
-2. **Compare alternatives on that path.** Change one decision at a time
-   where possible. Include the best version without a new language feature.
-   Distinguish knowledge needed by the caller from work done by the library.
-3. **Derive rules.** Settle expressions and declarations together with
-   values, access and lifetime. Then test types, calls, failure, generics,
-   iteration and module boundaries against those choices. Extend the same
-   account to storage, foreign code, concurrency, compute and tools. Revisit
-   earlier rules if the combined language becomes harder to predict.
-4. **Try to disprove the candidate.** Give someone the public interfaces
-   and a change request without the proposed answer. Record their prediction,
-   edit, mistakes and repairs. Compare against idiomatic alternatives under
-   the same constraints, not translations of Vero syntax.
+```text
+WARN a
+INFO something much longer
+WARN café
+WARN abcde
+```
 
-A candidate is ready for review when the same rules explain the entire
-set, including rejected edits, without relying on private implementations.
-The [current cross-module cases](../roadmap.md#language-design-review) are
-useful counterexamples. Preserve the problems they expose, not necessarily
-how today's language solves them.
+Expected: `WARN café` and LF. The last two warnings tie in bytes. **Edit:**
+replace the line source with a decoder that overwrites the same scratch
+storage on every call. Can a programmer tell what preserves the winner?
+
+### 2. Library: select one of two values
+
+Export a generic `better` function. The caller supplies a strict comparison;
+compare the right candidate against the left once. Keep the left on ties.
+An imported client selects the shorter queue by depth and prints its name.
+Both original queues must remain usable. **Edit:** replace the left queue
+before printing the selected name. Does the program still mean the same
+thing? What if the queue owns a nonduplicable socket?
+
+### 3. Service: echo one path per connection
+
+Serve HTTP/1.1 on loopback for 30 seconds. Return status 200 and the exact
+request path bytes, without the query, for a valid GET. A handler returns
+before the server writes the response. Assume the parser normally reuses
+request storage. The path must still be valid at write time.
+
+Limit accepted connections to two, including those pending dispatch or
+closing. No keep-alive, upgrades or request bodies. Reject headers over
+8 KiB. Each connection gets five seconds from acceptance through writing,
+subject to the earlier server deadline. A bad client or connection failure
+ends that connection only. Listener or worker admission failure stops the
+server with an error. Normal expiry stops admission and requests cancellation.
+In both cases drain and close before returning. There is no guarantee that
+cleanup finishes at the deadline or that a successful write was processed.
+
+**Edit:** stall two clients, then expire the server while it waits for
+capacity. Separately refuse dispatch after acceptance. Who closes the
+socket? Can a third connection slip through before cleanup finishes?
+
+## Reading the sketches
+
+Each code block is a complete file unless marked as an edit. `std` names
+are proposed library primitives, not existing dependencies. Their contracts
+above hold even when the spelling differs. Assume checked arithmetic, UTF-8
+text, lexical cleanup on ordinary exits and nonzero CLI exit on unhandled
+failure. An application may report failure on stderr. No candidate gets
+credit for omitted work: distinguish source obligations, library obligations
+and costs that still need measurement.
+
+The [earlier cases](cases.md) are a bank of edits, not a queue. Bring one
+back when it separates alternatives. The [roadmap](../roadmap.md#current-priorities)
+tracks the active design question.
