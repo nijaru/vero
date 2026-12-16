@@ -84,6 +84,50 @@ after success, even in a single thread. This is the reason to consume the
 batch, independent of scheduling. These were in-memory controls, not tests
 of disk durability, network failure or Vero execution.
 
+## Cancel a pending submission
+
+Now let the operator stop the job. A full queue still permits local fallback.
+A stopped submission also returns the original batch, but the operator asked
+us **not** to print it. This client drops it and reports cancellation. A
+caller with a draft editor could instead put it back in the editor.
+
+```text
+import jobs.{Batch, IoError, save}
+import primary.{submit, Outcome}
+import std.task.Stop
+
+enum Failure { Cancelled, Unconfirmed(IoError), Local(IoError) }
+
+fn print_job(take batch: Batch, stop: Stop) -> Result[Unit, Failure] {
+    let outcome = submit(take batch, stop)
+    match take outcome {
+        Accepted => Ok(())
+        Full(back) => save(take back).map_error(Failure.Local)
+        Stopped(back) => Err(.Cancelled)
+        Unconfirmed(e) => Err(.Unconfirmed(take e))
+    }
+}
+```
+
+The revised `submit(take batch: Batch, stop: Stop) -> Outcome` adds
+`Stopped(Batch)`. `Stop` is a read-only handle to a shared cancellation
+request, not an exception or an instruction to unwind. It applies to
+submission, not to a later local save. Check it before trying for capacity.
+If already observed, return `Stopped` even when full. Otherwise the capacity
+attempt decides between `Full` and handoff. Do not suspend between checking
+capacity and claiming it. Once handed off, interruption while waiting for
+confirmation returns `Unconfirmed`; a recorded acknowledgement wins over a
+later stop. Never replace a settled outcome with a generic cancellation error.
+
+A stop request can arrive **before handoff** yet miss the check. Only the
+settled outcome permits reuse. Keep the caller waiting for that outcome,
+not for the printing itself. Racing a timer against submission and abandoning
+the losing operation would discard the very answer the caller needs.
+[Swift and C++ controls](../comparisons.md#cancel-a-queue-submission) force
+this race. A stronger guarantee that no job enters after a stop is acknowledged
+would require serializing closure of admission with claiming the slot. That is
+a different service contract, not a property of a cancellation flag.
+
 ## Why not just propagate the error?
 
 With `Result[Unit, IoError]`, even knowing *which* write failed cannot

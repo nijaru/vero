@@ -69,8 +69,8 @@ a proposal into the specification during the design pass.
 
 The [spooler](design/spool.md) distinguishes refusal with the original
 batch from a lost acknowledgement after handoff. The draft uses exhaustive
-matching rather than automatic retry. The bounded queue controls do not
-settle cancellation during admission.
+matching rather than automatic retry. [Swift and C++ controls](comparisons.md#cancel-a-queue-submission) show why a stop
+request alone cannot return ownership. The client must await the outcome.
 
 ### Reading a callback contract
 

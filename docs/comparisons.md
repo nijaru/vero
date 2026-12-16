@@ -120,6 +120,32 @@ A `send` refusal also returns the item. A `spawn` refusal destroys the
 prepared task environment instead. [`spawn_with`](stdlib.md#task-admission)
 returns its explicit input and destroys the other owned captures.
 
+### Cancel a queue submission
+
+For the [print client](design/spool.md#cancel-a-pending-submission), Swift
+6.4.4 used a noncopyable batch, an actor and task cancellation. C++23
+(Apple Clang 21) used a unique pointer, a mutex and a stop token. Both
+paused the worker at known points, requested cancellation, then released
+it. No sleeps or assumptions about which thread would run first.
+
+| Stop requested | Result | Where the original buffer ended up |
+| --- | --- | --- |
+| Before checking for stop, empty or full | Stopped | Returned to caller; queue unchanged |
+| After checking, before claiming the slot | Unconfirmed | Queue |
+| After claiming the slot, before confirmation | Unconfirmed | Queue |
+| After recording confirmation | Accepted | Queue |
+| No stop, queue already occupied | Full | Returned to caller; old entry untouched |
+
+Both controls checked buffer addresses for 65,536-byte batches in debug and
+optimized builds on macOS arm64. Swift rejected reading the consumed batch.
+C++ permitted inspecting the moved-from unique pointer, which was empty.
+Neither ownership model made a separate stop check atomic with admission.
+
+These are one-slot models with a simulated acknowledgement, not tests of
+transport delivery. The harness can inspect the queue even when the caller
+cannot. The two unconfirmed runs demonstrate why replay is unsafe, not that
+all unconfirmed submissions succeed.
+
 ### Distinguish cleanup from completion
 
 Go evaluates a deferred call's arguments at registration. Vero's `defer`
