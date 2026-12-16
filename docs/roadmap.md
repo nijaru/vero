@@ -62,7 +62,7 @@ a proposal into the specification during the design pass.
 | --- | --- |
 | I. Alternatives | [Three paper languages](design/README.md) cover the same CLI, generic library and service. Their predictions differ under the same edits. |
 | II. Synthesis | [Design 7](design/candidate.md) covers the three programs with a [review grammar](design/surface.lark), proposed diagnostics and library contracts. Syntax checks do not establish semantic correctness. |
-| **III. Validation (active)** | The [CLI controls](comparisons.md#bound-a-line-on-an-open-pipe) exposed a missing rejection boundary. The [selector controls](comparisons.md#select-a-value-or-its-slot) distinguish endpoint identity from a storage slot. Next compare service admission in Rust and Go. Collect independent [reader predictions](design/reader.md) before showing the answers. Revise or reject the candidate where predictions fail. |
+| **III. Validation (active)** | The [CLI controls](comparisons.md#bound-a-line-on-an-open-pipe) exposed a missing rejection boundary. The [selector controls](comparisons.md#select-a-value-or-its-slot) distinguish endpoint identity from a storage slot. The [service controls](comparisons.md#count-accepted-connections-through-close) separate admission, audit and delivery. Next collect independent [reader predictions](design/reader.md) before showing the answers. Revise or reject the candidate where predictions fail. |
 | IV. Implementation | After design review and approval, map the candidate onto the compiler. Decide what to keep, change or replace. Migrate callers, specification, diagnostics and tests with each accepted change. |
 
 ### Current compiler evidence to retain

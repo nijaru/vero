@@ -160,11 +160,20 @@ The path is the raw bytes before the query. A response body borrows bytes
 or owns them. The server keeps the request alive through writing **after**
 the handler returns. An audit failure drops the reply before any write.
 A failed write doesn't undo the audit. Both failures are connection-local.
+A client can see no response even when the audit succeeded: the connection
+can expire between recording and writing. The server must not call the
+handler again to repair a partial write.
 
 `OneShot` implements the [service limits](README.md#3-service-echo-one-path-per-connection).
-Reserve before accepting, release after close, including on dispatch refusal.
-Expiry interrupts capacity waits and I/O. Drain on shutdown. Expiry is normal;
-listener or admission failure reaches `main` after drain. A callback used
+Reserve before accepting. The acceptor owns the socket and slot until a
+worker takes both. On dispatch refusal the acceptor closes the socket itself.
+Only local close releases capacity, not handler return or the last write.
+The five seconds start at acceptance, not dispatch. Recording does not
+restart the clock. The earlier server deadline interrupts capacity waits
+and I/O. Stop admission before draining: a slot released during shutdown
+must not admit a queued client. Expiry is normal; listener or admission
+failure reaches `main` after drain. See the [loopback comparison](../comparisons.md#count-accepted-connections-through-close).
+A callback used
 concurrently must be safe to share. This one captures nothing. An exclusive
 callback cannot be substituted for it.
 

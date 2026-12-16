@@ -169,6 +169,35 @@ durability are distinct operations. As with Rust's append mode, opening a
 file for append doesn't make a multi-write journal record atomic. See the
 [journal tests](../tests/append_journal.rs).
 
+### Count accepted connections through close
+
+For the [candidate service](design/candidate.md#a-service-that-records-a-decision-before-writing),
+count a socket from successful server accept through local disposal. Client
+connects can succeed in the kernel backlog. Counting handlers instead misses
+both dispatch refusal and the time between a handler returning and close.
+
+On macOS arm64, Rust 1.100.1 and Go 1.27.5 loopback controls gave the same
+observations. Each used one acceptor and two slots. The driver held both
+workers just before close, after their responses had arrived.
+
+| Change | Observation |
+| --- | --- |
+| Connect a third peer, then release one worker | The third connect succeeded. The server accepted it only after the first close. |
+| Keep both gates shut until the 30-second deadline | The capacity wait ended without a third accept. Drain finished only after both gates opened and both sockets closed. |
+| Inject refusal after the second accept | No second handler ran. The acceptor closed its socket and interrupted the first client's pending read before drain completed. |
+| Inject audit failure | No response bytes. A later connection still succeeded. |
+| Hold a recorded request past its five-second deadline | No response bytes, but the record stood. |
+| Interrupt output after three of eight body bytes | One record, a short body, no automatic replay. |
+
+The last two outcomes distinguish a successful decision from successful
+delivery. A client that sees EOF cannot infer that retrying is harmless.
+A service needing exactly-once application effects needs its own request
+identity and recovery policy.
+
+These controls used fixed HTTP/1.1 inputs and injected dispatch, audit and
+output failures. They did not qualify a general HTTP parser, test an idle
+listener's shutdown, measure throughput or execute the proposed Vero API.
+
 ### Read a file or walk a directory
 
 Like Mojo, Vero distinguishes text `read` from `read_bytes`. Rust's
