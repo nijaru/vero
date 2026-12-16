@@ -47,6 +47,8 @@ even when passing a closure literal.
 
 ```text
 fn stdin() -> Stdin
+fn lines(take self: Stdin, limit: Int) -> Lines
+fn max_by(take self: Lines, key: fn(Str) -> Int, where: fn(Str) -> Bool) -> Result[Text?, ReadError]
 fn read_line(mut input: Stdin, mut line: Text, limit: Int) -> Result[Bool, ReadError]
 fn swap(mut a: Text, mut b: Text) -> Unit
 fn is_empty(self: Str) -> Bool
@@ -123,7 +125,7 @@ result. Can either spelling transfer that result?
 
 ## Change the program
 
-1. In the CLI replace the destination buffer with a decoder that lends a
+1. In the explicit CLI loop replace the destination buffer with a decoder that lends a
    line only inside a callback. Keep the winning line without retaining the
    whole input. Show what must happen if growing its storage fails.
 2. In the selector replace the left queue after selection but before output.

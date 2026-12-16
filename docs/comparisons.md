@@ -155,6 +155,16 @@ Go loop compiled but printed bytes from the next record, violating
 Both corrected programs passed the same input and output checks. These are
 controls for a paper design, not Vero execution or a speed comparison.
 
+The [higher-level filter](design/candidate.md#a-command-that-reports-the-longest-warning)
+has a Rust control using a predicate and integer key over the same bounded
+reader. It passed the same 46 byte cases and four process checks as the
+explicit loop. Separate checks distinguished an empty winner from no match,
+skipped scoring rejected lines and kept the first equal score when ranking
+by a digit rather than length. For 10,000 increasing four-digit records,
+the key function observed just two distinct byte addresses. That checks
+reuse at a fixed width, not allocation counts or throughput. Neither the
+reader nor its callbacks need to collect the stream.
+
 ### Select a value or its slot
 
 Give two queues separate pipe writers and equal depths. Have an imported

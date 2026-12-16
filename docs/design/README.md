@@ -40,7 +40,7 @@ to that distinction only when it keeps something.
 
 | Job | First useful version | Maintenance edit | What the interface must reveal |
 | --- | --- | --- | --- |
-| [Filter](candidate.md#a-command-that-reports-the-longest-warning) | Read, compare and swap two buffers. | Replace the destination with a visiting decoder. | A boolean frees the input for reuse. A winning visit needs a copy before return, which can fail independently of decoding. |
+| [Filter](candidate.md#a-command-that-reports-the-longest-warning) | Select the first maximum by byte length. | Supply the buffers, then switch to a visiting decoder. | A boolean frees the input for reuse. A winning visit needs a copy before return, which can fail independently of decoding. |
 | [Selector](candidate.md#what-did-the-caller-keep) | Print the selected name without moving a queue. | Replace a possible winner before printing. | A view protects both candidates. Copy just the name before replacement; this cannot preserve an endpoint. |
 | [Service](candidate.md#a-service-that-records-a-decision-before-writing) | Borrow the path, audit, then write. | Normalize into local storage before forwarding. | Returning a response can outlive the local request. Detaching the body can fail after audit. An absent response is not permission to replay. |
 | [Spooler](spool.md) | Transfer one batch. | Stop while awaiting confirmation. | Only a settled outcome can return the batch. A returned owner permits reuse but does not decide whether reuse is appropriate. |

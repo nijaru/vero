@@ -9,6 +9,53 @@ question is whether the signatures explain what survives a call. Try the
 ## A command that reports the longest warning
 
 ```text
+import std.io.{stdin, lines, write_line, ReadError, IoError}
+
+enum Problem { Input(ReadError), Output(IoError) }
+
+fn main() -> Result[Unit, Problem] {
+    let best = stdin().lines(limit: 65536)
+        .max_by(byte_len, where: |line| line.starts_with("WARN "))
+        .map_error(.Input)?
+
+    if let Some(line) = best {
+        write_line(line).map_error(.Output)?
+    }
+    Ok(())
+}
+```
+
+Read every line. Among warnings, keep the first with the greatest byte
+length. Print nothing if none matched. A later input error still prevents
+all output. `if let` reads the present value without taking it out of
+`best`. Even an empty winning line is distinct from no winner.
+
+`lines` takes the input and remembers its byte limit. `max_by` consumes
+that source in one pass and returns `Result[Text?, ReadError]`. The caller
+gets an independent winner. No list of lines, retained input stream or
+borrow of a decoder survives the scan. The predicate sees each validated
+line once. Only matches reach the key function, once each. Ties keep the
+earlier line. The scan needs two reusable line buffers and one integer
+score beyond the reader's fixed buffering. Buffer growth can fail during
+input. Changing the predicate or key does not change who owns the winner.
+
+Why not `filter(...).max_by(...)`? A lazy filter would have to keep its
+predicate after `filter` returned. The [borrowed callback](#pocket-reference)
+contract does not allow that. A `where:` argument is an ordinary named
+argument. Both callbacks finish during `max_by`. There is no new query
+syntax or special compiler fusion. This API handles a read-only test and
+an integer key, not every possible pipeline. The [reference run](../comparisons.md#bound-a-line-on-an-open-pipe)
+also ranks by a trailing digit to check that this is not a longest-line
+primitive in disguise.
+
+### When the caller wants the buffers
+
+Use the same input contract directly to supply reusable storage or make
+additional decisions on each line. This version exploits one fact about
+this predicate: an empty line cannot win. It is not a general substitute
+for an optional result.
+
+```text
 import std.io.{stdin, read_line, write_line, ReadError, IoError}
 
 enum Problem { Input(ReadError), Output(IoError) }
@@ -57,7 +104,7 @@ avoids swapping the values at all. Equal lengths keep the first match.
 Empty text cannot be a warning. `write_line` checks the final flush. Failure
 may leave partial output and never triggers automatic replay.
 
-The last expression already has the function's result type. Returning it
+In the explicit loop, the last expression already has the function's result type. Returning it
 directly removes an unwrap and a new `Ok`. Keep the two stage labels:
 `Input` guarantees no output was attempted; `Output` does not. A command
 that only writes needs neither this enum nor `map_error`, as below.

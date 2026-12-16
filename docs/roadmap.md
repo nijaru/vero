@@ -94,11 +94,13 @@ implementation it tests.
 
 ### Active sprint · days
 
-The [Design 10 desk review](design/README.md#design-10-review) is complete.
-The [maintenance examples](design/reader.md) illustrate the tradeoffs;
-they are not a required evaluation. The [reporting example](comparisons.md#when-is-immediate-reporting-too-late)
-shows why copying a successful response alone can leave an error borrowing
-dead storage.
+**Make the ordinary filter easy to read without weakening the bounded version.**
+Start with [the same command at two levels of control](design/candidate.md#a-command-that-reports-the-longest-warning).
+Keep limit, ranking, ties and failure behavior identical. The [reference
+checks](comparisons.md#bound-a-line-on-an-open-pipe) cover both versions.
+Retain the library operation only if it also works with a different key
+and needs neither a collected list nor an escaping callback. This is a
+paper API decision, not a request to implement a query language.
 
 ### Recovering a transfer
 

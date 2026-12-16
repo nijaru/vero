@@ -24,8 +24,7 @@ block: "{" _nl? [statement (_nl statement)* _nl?] "}"
           | NAME "=" value
           | NAME "+=" expr
           | "return" value
-          | "if" expr block
-          | "while" ["let" NAME "(" NAME ")" "="] expr block
+          | ("if" | "while") ["let" NAME "(" NAME ")" "="] expr block
           | value
 arm: NAME ["(" (NAME | "(" ")") ")"] "=>" value
 ?value: "take" NAME | expr
@@ -38,7 +37,10 @@ arm: NAME ["(" (NAME | "(" ")") ")"] "=>" value
 suffix: "." (NAME | "view") | "(" [arg ("," arg)*] ")" | "?"
 arg: (NAME ":")? ("mut" expr | value)
 
-// A newline separates statements except before the signature result.
+// A leading dot continues the preceding expression across a line break.
+_CONTINUE.2: /\r?\n[ \t]*(?=\.[A-Za-z_])/
+%ignore _CONTINUE
+// A newline otherwise separates statements except before a signature result.
 // This slice uses ASCII identifiers and decimal integer literals.
 NAME: /(?!(?:fn|shared|pub|import|struct|type|enum|mut|take|view|from|let|var|return|if|while|match|not|and)\b)[A-Za-z_][A-Za-z_0-9]*/
 INT: /[0-9]+/
