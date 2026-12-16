@@ -298,7 +298,97 @@ fn stress() {
     if let mutex = m.inspect() { assert(read_value(mutex) == 520) }
 }
 
+fn marker(a: Arc[Atomic[int]]) -> int {
+    if let m = a.inspect() { return m.load(order: .Relaxed) }
+    assert(false)
+    return -1
+}
+
+# A free slot proves dequeue, not processing. Only the reply confirms the write.
+fn prefetch() {
+    let (tx, commands) = Channel[int].bounded(1) catch _ => { assert(false); return }
+    let (open, gate) = Channel[int].bounded(1) catch _ => { assert(false); return }
+    var (reply, replies) = Channel[int].bounded(1) catch _ => { assert(false); return }
+    let applied = Arc.new(Atomic.new(0))
+    let worker = applied.share()
+    scope s {
+        s.spawn(own || {
+            var input = take commands
+            var start = take gate
+            let Ok(Some(41)) = input.recv() else { assert(false); return }
+            let Ok(Some(42)) = input.recv() else { assert(false); return }
+            let Ok(Some(1)) = start.recv() else { assert(false); return }
+            if let m = worker.inspect() { m.store(41, order: .Relaxed) }
+            reply.send(1) catch _ => assert(false)
+            let Ok(Some(43)) = input.recv() else { assert(false); return }
+        }) catch _ => { assert(false); return };
+        for n in 41..44 { tx.send(n) catch _ => assert(false) }
+        assert(marker(applied) == 0)
+        open.send(1) catch _ => assert(false)
+        let Ok(Some(1)) = replies.recv() else { assert(false); return }
+        assert(marker(applied) == 41)
+    }
+}
+
+fn natural_eof() {
+    var (tx, rx) = Channel[int].bounded(1) catch _ => { assert(false); return }
+    let other = tx.clone()
+    let first = Arc.new(Atomic.new(0))
+    let second = Arc.new(Atomic.new(0))
+    let a = first.share()
+    let b = second.share()
+    scope s {
+        s.spawn(own || {
+            tx.send(1) catch _ => assert(false)
+            if let m = a.inspect() { m.store(1, order: .Relaxed) }
+            tx.close()
+        }) catch _ => { assert(false); return };
+        s.spawn(own || {
+            other.send(2) catch _ => assert(false)
+            if let m = b.inspect() { m.store(2, order: .Relaxed) }
+        }) catch _ => { assert(false); return };
+        for _ in 0..2 {
+            let Ok(Some(_)) = rx.recv() else { assert(false); return }
+        }
+        let Ok(None) = rx.recv() else { assert(false); return }
+        assert(marker(first) == 1 and marker(second) == 2)
+    }
+}
+
+# Neither form of EOF waits for the producer to finish.
+fn eof_before_completion(local: bool) {
+    var (tx, rx) = Channel[int].bounded(1) catch _ => { assert(false); return }
+    let (open, gate) = Channel[int].bounded(1) catch _ => { assert(false); return }
+    let done = Arc.new(Atomic.new(0))
+    let worker = done.share()
+    scope s {
+        let producer = s.spawn(own || {
+            var start = take gate
+            tx.send(42) catch _ => assert(false)
+            if local {
+                let Ok(Some(1)) = start.recv() else { assert(false); return }
+                let Err(.Closed(43)) = tx.send(43) else { assert(false); return }
+            } else {
+                tx.close()
+                let Ok(Some(1)) = start.recv() else { assert(false); return }
+            }
+            if let m = worker.inspect() { m.store(1, order: .Relaxed) }
+        }) catch _ => { assert(false); return }
+        let Ok(Some(42)) = rx.recv() else { assert(false); return }
+        if local { rx.close() }
+        let Ok(None) = rx.recv() else { assert(false); return }
+        assert(marker(done) == 0)
+        open.send(1) catch _ => assert(false)
+        producer.join()
+        assert(marker(done) == 1)
+    }
+}
+
 fn main() {
+    eof_before_completion(true)
+    eof_before_completion(false)
+    prefetch()
+    natural_eof()
     mutex_operations()
     contention()
     deadline_cancels_blocked_send()
