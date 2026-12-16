@@ -20,7 +20,8 @@ Use the [guide](../guide/README.md) for runnable Vero.
 | [Design 5](design-5.md) | Distinguish retained cursor storage from a temporary visit |
 | [Design 6](design-6.md) | Read the same call, access and failure rules across all three programs |
 | [Callback edits](callback-edits.md) | Predict what a wrapper can invoke, mutate, return or retain |
-| [Design 7](candidate.md) | Check the consolidated programs against one [review grammar](surface.lark) |
+| Design 7 | Check the consolidated programs against one [review grammar](surface.lark) |
+| [Design 8](candidate.md) | Apply one access rule to receivers and ordinary arguments |
 
 Read one candidate at a time: a programmer should be able
 to learn one set of rules and use it in all three programs. Then compare

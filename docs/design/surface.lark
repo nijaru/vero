@@ -1,4 +1,4 @@
-// Design 7 review grammar, not the compiler grammar. Start symbols:
+// Design 8 review grammar, not the compiler grammar. Start symbols:
 // start (file), signature (header) and callable (callback type).
 start: _nl? declaration (_nl declaration)* _nl?
 ?declaration: "import" NAME ("." NAME)* ("." "{" names "}")?
@@ -32,7 +32,7 @@ arm: NAME ["(" (NAME | "(" ")") ")"] "=>" expr
      | comparison ("and" comparison)*
 ?comparison: unary (("<" | ">") unary)?
 ?unary: "not" unary | atom suffix*
-?atom: NAME | INT | STRING | "." NAME | "(" [expr] ")" | "(" "take" NAME ")"
+?atom: NAME | INT | STRING | "." NAME | "(" [expr] ")"
 suffix: "." (NAME | "view") | "(" [arg ("," arg)*] ")" | "?"
 arg: (NAME ":")? mode? expr
 

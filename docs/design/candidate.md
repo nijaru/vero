@@ -1,4 +1,4 @@
-# Design 7 · The working language
+# Design 8 · The working language
 
 A paper candidate for the [three jobs](README.md#same-work-same-observations).
 Each block is a proposed source file, not a program for today's compiler.
@@ -9,7 +9,7 @@ question is whether the signatures explain what survives a call. Try the
 ## A command that reports the longest warning
 
 ```text
-import std.io.{stdin, write_line, ReadError, IoError}
+import std.io.{stdin, read_line, write_line, ReadError, IoError}
 
 enum Problem { Input(ReadError), Output(IoError) }
 
@@ -18,7 +18,7 @@ fn main() -> Result[Unit, Problem] {
     var line = Text.empty()
     var best = Text.empty()
 
-    while input.read_line(mut line, limit: 65536).map_error(Problem.Input)? {
+    while read_line(mut input, mut line, limit: 65536).map_error(Problem.Input)? {
         if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {
             swap(mut best, mut line)
         }
@@ -236,12 +236,41 @@ The [print spooler](spool.md) tests a transfer across modules. Only a full
 queue gives the caller its batch back. An acknowledgement failure cannot
 authorize fallback, even if it has the same error type as a local write.
 
+## One rule for the first argument
+
+Design 7 wrote `input.read_line(mut line, ...)`. Both the stream position
+and the buffer change, but only the second argument showed it. A consuming
+receiver needed its own spelling, `(take step).map_error(tag)`.
+
+In Design 8, **a dot call supplies an unmarked first argument**. Check it
+like any other argument. A named place passed unmarked grants read access.
+For exclusive access or transfer, put the place inside the argument list:
+`read_line(mut input, mut line, ...)` or `map_error(take step, tag)`.
+Both call forms use the same operation and signature. The declaration's
+`self` is an ordinary first parameter. Changing a library operation from
+read to exclusive cannot silently grant it more access at a dot call.
+
+The distinction is between a place and a fresh value, not a short and a
+long expression. `job.input` is still a place. `shorter(a, b).name` is
+reached through a view, not a fresh owner. Calling `.clone()` there reads
+it. The resulting `Result` is fresh, so `.map_error(tag)` can consume it.
+Binding that result to `step` introduces a name the caller could use again;
+now the transfer must be visible. The [spooler](spool.md) makes the same
+distinction between matching a fresh submission and `match take outcome`.
+
+The cost is an extra `mut` in the ordinary line loop. Inferring all receiver
+modes would keep the chain short but hide which call invalidates a name.
+Requiring ordinary calls for every operation would also lose useful chains
+on fresh results. Keep those chains, not a separate receiver access rule.
+This describes access to the argument, not purity: a read can perform I/O
+or use a synchronized cache.
+
 ## Pocket reference
 
 | Form | Meaning |
 | --- | --- |
 | `let x`, `var x` | Bind once or allow mutation. No hidden sharing. |
-| `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. Mark an exclusive or consuming argument when passing a named place. A method's receiver mode lives in its declaration. |
+| `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. Mark an exclusive or consuming argument when passing a named place. A receiver is the first argument, not an exception. |
 | `fn(T) -> R` | Borrow a repeatable callable for this call. Its environment is read-only. `mut step: fn(T) -> R` instead grants exclusive access to that environment. Neither permits storing the callable after return or moving a capture out. |
 | `shared fn(T) -> R` | Allow concurrent invocations during this call. All must finish before return. The environment must support concurrent access. |
 | `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |
@@ -289,7 +318,9 @@ callback modes.
 
 | Edit | Proposed diagnostic and repair |
 | --- | --- |
-| Pass `input.read_line(line, ...)` | `read_line` replaces `line`. Pass `mut line`; the binding is already mutable. |
+| Call `input.read_line(mut line, ...)` | Reading advances `input`. Use `read_line(mut input, mut line, ...)`. |
+| Call `step.map_error(tag)` | `map_error` consumes the named result. Use `map_error(take step, tag)`; `step` is unavailable afterward. |
+| Pass `read_line(mut input, line, ...)` | `read_line` replaces `line`. Pass `mut line`; the binding is already mutable. |
 | Remove `map_error(Problem.Input)` | `?` found `ReadError`, but `main` returns `Problem`. Wrap the read error with `Problem.Input` before propagating. |
 | Make `a` mutable and replace it before printing | `selected.name` still reads a possible result of `shorter(a, b)`. Print before replacing `a`, or copy the name first and handle allocation failure. |
 | Return a view of a local queue | The local dies when `better` returns. Return a place backed by `a` or `b`, or change the API to return an owner. |

@@ -64,8 +64,8 @@ leaves the old value intact on failure. `clone` creates independent text.
 
 `normalize` creates an independent request. `into_owned` moves owned bytes
 or copies borrowed ones. `respond` wraps the independent body without another
-copy. Use `(take value).method()` for a consuming method on a named owner.
-This includes `(take step).map_error(tag)`; fresh results need no marker.
+copy. Write `map_error(take step, tag)` for a named result. On a fresh
+result, `read().map_error(tag)` passes the temporary directly.
 Replace a mutable binding with `a = value`. Assume error enums in these
 exercises are reportable. Imports outside the examples may be omitted.
 The server may call `run` concurrently and drains those calls before it
@@ -73,6 +73,14 @@ returns. Its error `E` must be reportable. You may define error enums and
 map variants. Keep
 the audit before the socket write. State if your repair changes the order
 of any fallible work.
+
+## Extract a temporary
+
+A helper returns a fresh `Result[Text, ReadError]`. Compare
+`read().map_error(Problem.Input)` with extracting `let step = read()` and
+then writing `step.map_error(Problem.Input)`. Does naming the result change
+the required access? Now change the helper to return a view of a stored
+result. Can either spelling transfer that result?
 
 ## Change the program
 

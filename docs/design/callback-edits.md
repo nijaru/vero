@@ -83,6 +83,15 @@ duplicate an API just to convey backing. Any relaxation must preserve the
 rejections of a temporary key, mutation of a still-borrowed label and
 substitution of a capture for a request-only result.
 
+## Extracting a temporary
+
+The direct chain consumes a fresh result. After extraction, write
+`map_error(take step, Problem.Input)`. That moves the result, not a copy
+of its text. If the helper lends the stored result instead, neither a dot
+nor a `take` can transfer the referent. Consuming the view descriptor would
+not supply the owned `Result` that `map_error` needs. Have the helper return
+an owner or inspect the result without consuming it.
+
 ## Repairs for the three programs
 
 These are replacements for the corresponding functions. Imports and the
@@ -96,13 +105,13 @@ enum Problem { Input(ReadError), Storage(StorageError), Output(IoError) }
 fn main() -> Result[Unit, Problem] {
     var input = decoder(stdin(), limit: 65536)
     var best = Text.empty()
-    while let Some(step) = input.with_next(mut |line| {
+    while let Some(step) = with_next(mut input, mut |line| {
         if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {
-            return best.replace(line)
+            return replace(mut best, line)
         }
         Ok(())
     }).map_error(Problem.Input)? {
-        (take step).map_error(Problem.Storage)?
+        map_error(take step, Problem.Storage)?
     }
     if best.is_empty() { return Ok(()) }
     write_line(best).map_error(Problem.Output)
@@ -131,13 +140,20 @@ local dies. A storage failure here occurs **after** a successful audit.
 ```text
 enum Failure { Normalize(NormalizeError), Audit(AuditError), Storage(StorageError) }
 
-fn handle(req: Request) -> Result[Response, Failure] from(req) {
+fn handle(req: Request) -> Result[Response, Failure] {
     let local = normalize(req).map_error(Failure.Normalize)?
     let reply = logged(local, echo).map_error(Failure.Audit)?
-    let owned = (take reply).into_owned().map_error(Failure.Storage)?
-    Ok((take owned).respond())
+    let owned = into_owned(take reply).map_error(Failure.Storage)?
+    Ok(respond(take owned))
 }
 ```
+
+`handle` no longer needs `from(req)`. Both the successful body and the
+errors are independent. A callback allowed to borrow from its request may
+return less than that allowance. Keep the names here to show both transfers.
+Inlining `reply` into `into_owned` would remove a marker, not the possible
+copy. Returning `logged(local, echo)` still fails even with `from(req)`:
+`local` is a different owner.
 
 ## Extract the server policy
 
@@ -214,13 +230,13 @@ The CLI repair above reuses the winner's capacity. Compare it with
 returning an independent replacement from a read-only callback:
 
 ```text
-while let Some(step) = input.with_next(|line| {
+while let Some(step) = with_next(mut input, |line| {
     if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {
         return line.to_text().map(Some)
     }
     Ok(None)
 }).map_error(Problem.Input)? {
-    if let Some(next) = (take step).map_error(Problem.Storage)? {
+    if let Some(next) = map_error(take step, Problem.Storage)? {
         best = take next
     }
 }
@@ -234,13 +250,13 @@ is too late for a visit-only line. A third option needs no mutation of captured 
 ```text
 fn keep(mut best: Text, line: Str) -> Result[Unit, StorageError] {
     if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {
-        return best.replace(line)
+        return replace(mut best, line)
     }
     Ok(())
 }
 
-while let Some(step) = input.with_next(mut best, keep).map_error(Problem.Input)? {
-    (take step).map_error(Problem.Storage)?
+while let Some(step) = with_next(mut input, mut best, keep).map_error(Problem.Input)? {
+    map_error(take step, Problem.Storage)?
 }
 ```
 
