@@ -53,6 +53,7 @@ fn clone(self: Text) -> Result[Text, StorageError]
 fn normalize(req: Request) -> Result[Request, NormalizeError]
 fn into_owned(take self: Response) -> Result[OwnedResponse, StorageError]
 fn respond(take self: OwnedResponse) -> Response
+fn serve[E](address: Str, policy: OneShot, duration: Duration, run: shared fn(r: Request) -> Result[Response, E] from(r)) -> Result[Unit, ServeError]
 ```
 
 `with_next` delivers one validated line, returns `Ok(None)` at EOF or
@@ -67,8 +68,9 @@ copy. Use `(take value).method()` for a consuming method on a named owner.
 This includes `(take step).map_error(tag)`; fresh results need no marker.
 Replace a mutable binding with `a = value`. Assume error enums in these
 exercises are reportable. Imports outside the examples may be omitted.
-The server expects `fn(r: Request) -> Result[Response, E] from(r)` for any
-reportable error `E`. You may define error enums and map variants. Keep
+The server may call `run` concurrently and drains those calls before it
+returns. Its error `E` must be reportable. You may define error enums and
+map variants. Keep
 the audit before the socket write. State if your repair changes the order
 of any fallible work.
 

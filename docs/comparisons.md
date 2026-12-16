@@ -256,6 +256,34 @@ A `send` refusal also returns the item. A `spawn` refusal destroys the
 prepared task environment instead. [`spawn_with`](stdlib.md#task-admission)
 returns its explicit input and destroys the other owned captures.
 
+### Can two workers read the same batch?
+
+With [Pony 0.78.2](https://github.com/ponylang/ponyc/releases/tag/0.78.2),
+a client sent an isolated batch (`iso`) containing a mutable byte array to
+a spool actor in a separate package. On refusal the client received the
+same object back. It could check identity using a retained `tag` but could
+not even read the size through that handle. After resubmission the spool
+appended a byte, consumed the isolated reference into an immutable `val`
+and sent it to two reader actors. Both observed three bytes. Neither reader
+had to return ownership to the other.
+
+The compiler rejected reuse after transfer, keeping a mutable alias to the
+nested array, reading via the identity handle, mutating via the immutable
+reference and changing a reader's message parameter to read-only `box`.
+The last edit matters: a read-only handle can coexist with another writer.
+The debug and release programs ran with scheduler thread limits of one and
+four on macOS arm64. This tests permissions and observations, not actual
+overlap, zero-copy transport or a hard mailbox bound.
+
+For Vero, separate borrowing until workers finish from publishing a value
+they can retain. A scoped service can protect an ordinary configuration
+until drain. Independent readers need storage that survives their use as
+well as protection against mutation. An alternative is to serialize access
+through one owner; then the readers exchange messages instead of reading
+the batch directly. The [service candidate](design/candidate.md#which-calls-may-overlap)
+marks only the callback boundary that permits overlap. These cases do
+not require a capability annotation on every sequential argument.
+
 ### Cancel a queue submission
 
 For the [print client](design/spool.md#cancel-a-pending-submission), Swift

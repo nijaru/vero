@@ -13,7 +13,7 @@ names: NAME ("," NAME)*
 signature: "fn" NAME ("[" names "]")? "(" [param ("," param)*] ")" _nl? result
 param: mode? NAME ":" (type | callable)
 mode: "mut" | "take"
-callable: "fn" "(" [slot ("," slot)*] ")" result
+callable: "shared"? "fn" "(" [slot ("," slot)*] ")" result
 slot: mode? (NAME ":")? type
 result: "->" type sources?
 sources: "from" "(" names ")"
@@ -38,7 +38,7 @@ arg: (NAME ":")? mode? expr
 
 // A newline separates statements except before the signature result.
 // This slice uses ASCII identifiers and decimal integer literals.
-NAME: /(?!(?:fn|pub|import|struct|type|enum|mut|take|view|from|let|var|return|if|while|match|not|and)\b)[A-Za-z_][A-Za-z_0-9]*/
+NAME: /(?!(?:fn|shared|pub|import|struct|type|enum|mut|take|view|from|let|var|return|if|while|match|not|and)\b)[A-Za-z_][A-Za-z_0-9]*/
 INT: /[0-9]+/
 STRING: /"([^"\\\n]|\\.)*"/
 _nl: /(\r?\n[ \t]*)+/

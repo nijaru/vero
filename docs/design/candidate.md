@@ -190,9 +190,29 @@ restart the clock. The earlier server deadline interrupts capacity waits
 and I/O. Stop admission before draining: a slot released during shutdown
 must not admit a queued client. Expiry is normal; listener or admission
 failure reaches `main` after drain. See the [loopback comparison](../comparisons.md#count-accepted-connections-through-close).
-A callback used
-concurrently must be safe to share. This one captures nothing. An exclusive
-callback cannot be substituted for it.
+### Which calls may overlap?
+
+The server takes `run: shared fn(r: Request) -> Result[Response, E] from(r)`.
+Here `shared` permits overlapping invocations during the call, not retention
+after return. The server drains even on failure. Ordinary `fn` makes no
+promise of concurrent safety. A wrapper that takes plain `fn` and forwards
+it to `serve` must fail at the forwarding call: **the server may invoke
+`run` concurrently; require `shared fn` on the wrapper**. The reverse is
+fine: a sequential helper can use a shared callback. See the [extracted
+wrapper](callback-edits.md#extract-the-server-policy).
+
+The example captures nothing. Now capture a read-only configuration.
+Lending it until drain is enough if the reachable data permits simultaneous
+reads. A private unsynchronized cache updated on a read breaks that promise.
+Reject the capture unless the cache is isolated per request or synchronized.
+Check the promise at the defining module as well as the use: a private
+representation change cannot silently make a shared callback unsafe.
+An exclusive `mut` callback cannot also be shared.
+
+This is a property of the callable, not a blanket permission to send every
+argument across workers. It neither transfers ownership nor requires heap
+allocation. The [Pony comparison](../comparisons.md#can-two-workers-read-the-same-batch)
+explains why read-only access alone is insufficient.
 
 ## When failure returns the input
 
@@ -207,6 +227,7 @@ authorize fallback, even if it has the same error type as a local write.
 | `let x`, `var x` | Bind once or allow mutation. No hidden sharing. |
 | `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. Mark an exclusive or consuming argument when passing a named place. A method's receiver mode lives in its declaration. |
 | `fn(T) -> R` | Borrow a repeatable callable for this call. Its environment is read-only. `mut step: fn(T) -> R` instead grants exclusive access to that environment. Neither permits storing the callable after return or moving a capture out. |
+| `shared fn(T) -> R` | Allow concurrent invocations during this call. All must finish before return. The environment must support concurrent access. |
 | `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |
 | `match take outcome` | Consume a named enum and bind the active payload by value. Match fresh results directly. Handle every variant. |
 | `Result[T, E]` | A value to return, store or match. `?` propagates exactly `E` from the nearest function or closure. `map_error` changes the error and forwards the successful value with existing dependencies. |

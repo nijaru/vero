@@ -139,6 +139,26 @@ fn handle(req: Request) -> Result[Response, Failure] from(req) {
 }
 ```
 
+## Extract the server policy
+
+Keep the service defaults in one module and let applications supply their
+own handler. The wrapper must preserve both promises: invocations may
+overlap, and a borrowed response depends on its own request.
+
+```text
+pub fn local[E](run: shared fn(r: Request) -> Result[Response, E] from(r))
+    -> Result[Unit, ServeError] {
+    let policy = OneShot(slots: 2, head_bytes: 8192, timeout: 5.s)
+    serve("127.0.0.1:8080", policy, 30.s, run)
+}
+```
+
+Remove `shared` and the wrapper must fail at `serve`, even if today's only
+caller passes a capture-free function. A plain callback can rely on its
+calls not overlapping. Changing the slot count to one does not change the
+imported signature. A serial server could instead accept a plain callback
+and never dispatch concurrent invocations.
+
 ## Does mutation need new syntax?
 
 The CLI repair above reuses the winner's capacity. Compare it with
