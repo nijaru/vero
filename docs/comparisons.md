@@ -37,6 +37,29 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### Bound a line on an open pipe
+
+The [candidate CLI](design/candidate.md#a-command-that-reports-the-longest-warning)
+needs two independent limits: how much storage a record can consume and
+how much input the reader waits for before rejecting it. Send 65,537 bytes
+without LF and keep the pipe open. A loop accumulating 4 KiB fragments
+can fill sixteen fragments, then wait for the rest of the seventeenth even
+though the first excess byte has arrived. Closing the pipe in every test
+conceals that difference.
+
+On macOS arm64, Rust 1.100.1 with `Read::take(65537)` around `read_until`
+and Go 1.27.5 with buffered `ReadByte` both rejected the open stream. Go's
+`ReadSlice` also worked with room for the full payload plus one byte. Check
+for LF before rejecting the extra byte: it can terminate a valid record.
+Validate UTF-8 even on lines the filter ignores.
+
+In the scratch versions, change the winner from a copy to a borrowed slice
+and refill the same storage. The Rust loop failed to compile (E0499). The
+Go loop compiled but printed bytes from the next record, violating
+[`ReadSlice`'s lifetime contract](https://pkg.go.dev/bufio#Reader.ReadSlice).
+Both corrected programs passed the same input and output checks. These are
+controls for a paper design, not Vero execution or a speed comparison.
+
 ### Update one part without rebuilding the owner
 
 Rust's [functional update](https://doc.rust-lang.org/reference/expressions/struct-expr.html#functional-update-syntax)

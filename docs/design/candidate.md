@@ -29,11 +29,20 @@ fn main() -> Result[Unit, Problem] {
 }
 ```
 
-`read_line` replaces the destination with one validated UTF-8 line, excluding
-LF. It enforces the byte limit while reading. An empty line succeeds; EOF
-before another line returns `false`. A final line needs no LF. A failed read
-may advance the source and change `line`, but cannot touch `best`. `swap`
-exchanges owners without copying bytes. Equal lengths keep the first match.
+`read_line` replaces the destination with one validated UTF-8 line. Only LF
+is a delimiter. CR counts as data, including immediately before LF. An empty
+line succeeds; EOF before another line returns `false`. A final line needs
+no LF. Enforce the limit in bytes, not characters or buffer capacity.
+
+After exactly 65,536 bytes, LF or EOF completes a valid record. Once the
+reader has another non-LF byte it must report an input error without waiting
+for a full buffer, the end of the line or EOF. It must not grow storage in
+proportion to an oversized record. A sender can leave the pipe open forever:
+bounded memory alone does not guarantee that the command reports the error.
+This says nothing about the raw stream offset after buffering or failure.
+
+A failed read may change `line`, but cannot touch `best`. `swap` exchanges
+owners without copying bytes. Equal lengths keep the first match.
 Empty text cannot be a warning. `write_line` checks the final flush. Failure
 may leave partial output and never triggers automatic replay.
 

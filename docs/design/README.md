@@ -32,8 +32,10 @@ must survive harder edits before any claim about simplicity or cost.
 
 ### 1. CLI: retain the longest warning
 
-Read UTF-8 lines from stdin through EOF. LF is excluded. Accept a final
-line without LF. Reject invalid UTF-8 or more than 65,536 bytes in a line.
+Read UTF-8 lines from stdin through EOF. Exclude LF only. Count CR as a
+byte. Accept a final line without LF. Reject invalid UTF-8 or more than
+65,536 bytes in a line, even if the writer leaves the pipe open after the
+first excess byte. Apply these checks to nonmatching lines too.
 Keep the first longest line beginning with `WARN ` by **byte** length.
 Print that entire line and LF, or nothing if there is no match. A late
 input error must produce no stdout. Output failure must fail the command,
@@ -49,6 +51,12 @@ WARN abcde
 Expected: `WARN café` and LF. The last two warnings tie in bytes. **Edit:**
 replace the line source with a decoder that overwrites the same scratch
 storage on every call. Can a programmer tell what preserves the winner?
+
+**Validation cases:** feed an exact-limit warning followed by LF and a
+short `INFO` record that overwrites the same scratch. The entire original
+warning must survive. Separately, append an invalid record to a valid winner:
+there must be no output. With stdout closed, a winner must cause output
+failure and no match must still succeed.
 
 ### 2. Library: select one of two values
 
