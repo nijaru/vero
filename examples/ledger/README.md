@@ -30,11 +30,29 @@ Try `vero run -- deposit:1250 lunch:4.75`. The amount must be an integer.
 The command writes `Posting(Amount(InvalidDigit))` to stderr and exits with
 status 1. It writes nothing to stdout, not even the valid deposit.
 
+## Retry a batch
+
+`Ledger.post_batch` accepts a sequence of posting strings. It parses and
+posts one at a time, checking the balance after each entry. On a returned
+error it removes the new entries and restores the starting balance. The
+list keeps its capacity. There is no second list or copy of the book.
+
+- `BatchError.Posting` preserves the parsing or balance error. Fix the
+  bad posting and submit the **whole batch** again, including its valid prefix.
+- `BatchError.Input` preserves the source error. The book rolls back, but
+  the source does not rewind. Replay from the start of the batch, not from
+  the point where reading stopped.
+
+The [store test](src/store/store_test.vro) starts with 100 cents, rejects
+two batches and retries with a 50-cent deposit and a 25-cent debit. The
+final balance is 125 cents. The CLI prints only after posting succeeds;
+a later output error does not undo the batch.
+
 ## Follow a posting through the package
 
 - [vero.toml](vero.toml) sets `src` as the package root and `src/main` as
   the executable entry. [src/lib.vro](src/lib.vro) uses `pub import` to
-  expose the three types the CLI needs. Target `src` in `vero inspect --api`
+  expose the model, ledger and batch error types. Target `src` in `vero inspect --api`
   to see that facade rather than the entry module.
 - [model](src/model/lib.vro) splits the input, trims the label and amount,
   and rejects empty labels, embedded CR or LF, and zero amounts.
@@ -46,6 +64,7 @@ status 1. It writes nothing to stdout, not even the valid deposit.
   caller can read the list without copying it but cannot post another
   entry while the view is still in use.
 - [main](src/main/main.vro) imports the facade, reads `std.env` arguments
+  through `post_batch`, maps source and posting errors separately,
   and explicitly flushes a buffered stdout writer so an output failure
   reaches the caller.
 

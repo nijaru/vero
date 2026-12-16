@@ -94,6 +94,66 @@ fn copy_example(root: &Path, name: &str, inputs: &[&str]) {
 }
 
 #[test]
+fn ledger_label_must_be_used_before_batch_update() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    copy_example(root, "ledger", &[]);
+    let facade = root.join("src/lib.vro");
+    let mut api = fs::read_to_string(&facade).unwrap();
+    api.push_str(
+        "\npub fn first_label(book: Ledger) -> Str from book { book.entries()[0].label() }\n",
+    );
+    fs::write(facade, api).unwrap();
+    let good = r#"import ".." as ledger
+fn main() {
+    var book = ledger.Ledger.new()
+    let Ok(_) = book.post_batch("opening:100".lines()) else { assert(false); return }
+    let label = ledger.first_label(book)
+    assert(label == "opening")
+    let Ok(_) = book.post_batch("deposit:50".lines()) else { assert(false); return }
+    assert(book.balance() == 150)
+}
+"#;
+    let bad = good
+        .replace("    assert(label == \"opening\")\n", "")
+        .replace(
+            "    assert(book.balance()",
+            "    assert(label == \"opening\")\n    assert(book.balance()",
+        );
+    let main = write(root, "src/main/main.vro", good);
+    let doc = uri(&main);
+    let mut editor = Client::launch(root);
+    editor.open(&doc, good);
+    assert_eq!(editor.diagnostics(&doc)["diagnostics"], json!([]));
+    success(vero(root, &["check"]));
+    editor.change(&doc, 2, &bad);
+    let diagnostics = editor.diagnostics(&doc);
+    let error = &diagnostics["diagnostics"][0];
+    assert_eq!(error["code"], "V1004", "{diagnostics}");
+    assert_eq!(error["range"]["start"]["line"], 5);
+    fs::write(&main, bad).unwrap();
+    let cached = vero(root, &["check", "--message-format", "json"]);
+    let fresh = vero(root, &["check", "--no-cache", "--message-format", "json"]);
+    assert!(!cached.status.success() && !fresh.status.success());
+    assert_eq!(cached.stderr, fresh.stderr);
+    let diag: Value = serde_json::from_slice(&cached.stderr).unwrap();
+    assert_eq!(diag["code"], error["code"]);
+    assert_eq!(diag["primary"]["line"], 6);
+    for (i, line) in [5, 7].into_iter().enumerate() {
+        let note = &error["relatedInformation"][i];
+        assert_eq!(diag["related"][i]["line"], line);
+        assert_eq!(note["location"]["range"]["start"]["line"], line - 1);
+        assert_eq!(note["message"], diag["related"][i]["label"]);
+    }
+    editor.change(&doc, 3, good);
+    assert_eq!(editor.diagnostics(&doc)["diagnostics"], json!([]));
+    editor.finish();
+    fs::write(main, good).unwrap();
+    success(vero(root, &["check"]));
+    success(vero(root, &["run"]));
+}
+
+#[test]
 fn ledger_package_checks_tests_builds_and_runs_as_documented() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();
@@ -103,8 +163,10 @@ fn ledger_package_checks_tests_builds_and_runs_as_documented() {
     }
     let manifest = root.join("vero.toml").canonicalize().unwrap();
     let ids = [
+        ("main", "input failure rolls back a batch"),
         ("main", "invalid amounts keep their parse error"),
         ("main", "signed postings use integer cents"),
+        ("store", "batch failure permits a corrected retry"),
         ("store", "overflow leaves the ledger unchanged"),
     ]
     .map(|(module, case)| json!([manifest, module, case]).to_string());
@@ -126,18 +188,15 @@ fn ledger_package_checks_tests_builds_and_runs_as_documented() {
             text
         })
         .collect();
-    assert_eq!(lines.pop(), Some("3 passed, 0 failed, 0 trapped"));
+    assert_eq!(lines.pop(), Some("5 passed, 0 failed, 0 trapped"));
     lines.sort_unstable();
     assert_eq!(lines, ids.map(|id| format!("pass {id}")));
     let api: Value =
         serde_json::from_str(&success(vero(root, &["inspect", "src", "--api"]))).unwrap();
-    assert!(
-        api["declarations"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|d| d["name"] == "Ledger.entries")
-    );
+    let declarations = api["declarations"].as_array().unwrap();
+    for name in ["Ledger.entries", "Ledger.post_batch", "BatchError"] {
+        assert!(declarations.iter().any(|d| d["name"] == name), "{name}");
+    }
     assert_eq!(success(vero(root, &["build"])), "");
     let args = ["deposit:1250", "lunch:-475"];
     let expected = "deposit: 1250 cents\nlunch: -475 cents\nbalance: 775 cents\n";

@@ -1,5 +1,10 @@
 import ..model.{Entry, LedgerError}
 
+pub enum BatchError[E] {
+    Input(E),
+    @from Posting(LedgerError),
+}
+
 pub struct Ledger {
     entries: List[Entry],
     balance: i64,
@@ -15,6 +20,21 @@ impl Ledger {
         }
         self.entries.push(take entry)
         self.balance = balance
+    }
+    pub fn post_batch[E: Storable](mut self, inputs: some Each[Str, E]) -> ! BatchError[E] {
+        let start = self.entries.len()
+        let balance = self.balance
+        var committed = false
+        defer {
+            if not committed {
+                self.entries.truncate(start)
+                self.balance = balance
+            }
+        }
+        for input in inputs {
+            self.post(Entry.parse(input)?)?
+        } catch e => fail .Input(e)
+        committed = true
     }
     pub fn entries(self) -> Span[Entry] from self {
         self.entries.span()

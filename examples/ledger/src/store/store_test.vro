@@ -1,5 +1,28 @@
 import ..model.{Entry, LedgerError}
 
+test "batch failure permits a corrected retry" -> ! LedgerError {
+    var book = Ledger.new()
+    book.post(Entry.parse("opening:100")?)?
+    let Err(.Posting(.Amount(.InvalidDigit))) = book.post_batch("deposit:50 lunch:4.75".split_whitespace()) else {
+        assert(false)
+        return
+    }
+    assert(book.balance() == 100 and book.entries().len() == 1)
+    let Err(.Posting(.BalanceOverflow)) = book.post_batch("deposit:50 credit:9223372036854775700".split_whitespace()) else {
+        assert(false)
+        return
+    }
+    assert(book.balance() == 100 and book.entries().len() == 1)
+    let Ok(_) = book.post_batch("deposit:50 lunch:-25".split_whitespace()) else {
+        assert(false)
+        return
+    }
+    assert(book.balance() == 125)
+    let entries = book.entries()
+    assert(entries.len() == 3 and entries[0].label() == "opening")
+    assert(entries[1].label() == "deposit" and entries[2].label() == "lunch")
+}
+
 test "overflow leaves the ledger unchanged" -> ! LedgerError {
     var book = Ledger.new()
     book.post(Entry.parse("opening:9223372036854775807")?)?

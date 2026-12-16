@@ -1,5 +1,25 @@
 import ".." as ledger
 
+struct Interrupted {}
+
+impl Each[Str, int] for Interrupted {
+    fn each(self, visit) {
+        if let .Stop = visit("deposit:50") {
+            return
+        }
+        fail 7
+    }
+}
+
+test "input failure rolls back a batch" {
+    var book = ledger.Ledger.new()
+    let Err(.Input(7)) = book.post_batch(Interrupted {}) else {
+        assert(false)
+        return
+    }
+    assert(book.balance() == 0 and book.entries().is_empty())
+}
+
 test "signed postings use integer cents" -> ! ledger.LedgerError {
     var book = ledger.Ledger.new()
     book.post(ledger.Entry.parse(" deposit : 1250")?)?

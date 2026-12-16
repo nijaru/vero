@@ -1,5 +1,5 @@
 import ".." as ledger
-import ledger.{Entry, Ledger, LedgerError}
+import ledger.{Ledger, LedgerError}
 import std.buffer.Writer
 import std.env.args
 import std.io.{IoError, Output, stdout}
@@ -7,8 +7,8 @@ import std.io.{IoError, Output, stdout}
 @derive(Debug)
 enum CliError {
     Usage,
-    @from Argument(Utf8Error),
-    @from Posting(LedgerError),
+    Argument(Utf8Error),
+    Posting(LedgerError),
     @from Output(IoError),
 }
 
@@ -18,9 +18,10 @@ fn main() -> ! CliError {
         fail .Usage
     }
     var book = Ledger.new()
-    for input in argv {
-        book.post(Entry.parse(input)?)?
-    }?
+    book.post_batch(argv) catch error => match take error {
+        .Input(e) => fail .Argument(e),
+        .Posting(e) => fail .Posting(e),
+    }
     var out = Writer.with_capacity(stdout(), 4096)
     for entry in book.entries() {
         print_to(mut out, entry.label(), ": ", entry.cents(), " cents", sep: "")?

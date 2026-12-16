@@ -68,13 +68,20 @@ source. These goals guide what to improve between releases:
 
 ## Current priorities
 
-**Next: add batch posting to [Ledger](../examples/ledger/README.md) as a
-development exercise.** Move the CLI’s parse-and-post loop behind a package
-interface. Give it a valid posting followed by a malformed one. Today the
-CLI prints no entries on that error, but a caller that keeps the book can
-observe earlier writes. Decide whether the helper commits a prefix or the
-whole batch. Show how a caller can recover without posting an entry twice.
-This is a proposed edit, not a new library guarantee.
+[Ledger’s batch edit](../examples/ledger/README.md#retry-a-batch) moved
+the CLI’s parse-and-post loop behind a package interface. On a returned
+error the book rolls back, but an input source may have advanced. The
+[store tests](../examples/ledger/src/store/store_test.vro) exercise a
+corrected retry. The signature distinguishes input and posting errors;
+callers still need the documentation to know how much to replay.
+
+A [second caller](../tests/e2e_apps.rs) extracts a label through an
+imported helper. The editor and CLI must point to the update, the loan
+and the later use. Moving that use before the update must clear the error.
+
+**Next: measure the cost of the edit.** Compare the old CLI loop and the
+batch interface on successful input and late failure. Separate parsing
+and rollback from output costs. Check warm edit latency as well as runtime.
 
 Use that edit to assess the language and tools together:
 
