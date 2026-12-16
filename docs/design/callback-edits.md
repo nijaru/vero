@@ -159,6 +159,55 @@ calls not overlapping. Changing the slot count to one does not change the
 imported signature. A serial server could instead accept a plain callback
 and never dispatch concurrent invocations.
 
+## Cache a setting behind a read
+
+Now let the server choose its response status from configuration. It borrows
+one configuration until `local` drains. The response still depends on the
+request alone. `Share` is a checked promise about concurrent read access,
+not a request for shared ownership.
+
+```text
+// settings
+pub struct Config: Share { code: Int }
+
+pub fn status(config: Config) -> Int {
+    config.code
+}
+```
+
+```text
+// application, using the local wrapper above
+import settings.{Config, status}
+import middleware.logged
+import std.http.{Response, ServeError}
+
+fn run(config: Config) -> Result[Unit, ServeError] {
+    local(|req| logged(req, |r| Response(status(config), .Borrowed(r.path))))
+}
+```
+
+The outer callback needs `Share` for `Config`. The inner callback is called
+sequentially within one request. Nesting it must not hide the capture from
+the outer check. There is no reference count, lock or per-request copy
+implied by the declaration.
+
+- **Add a private unsynchronized lazy cache.** Reject the field in `settings`:
+  **`Config` promises `Share`, but reading `cache` can mutate it without
+  synchronization.** Compute the value at construction, keep a cache per
+  request, or use a checked synchronized cell. Only the last option puts
+  synchronization on the read path. None requires a caller edit.
+- **Remove `: Share` instead.** That changes the public contract. Reject the
+  capture at `local` even if the only field is still an integer. A serial
+  caller may keep reading `Config`. Do not make a private field change an
+  invisible edit to a public signature.
+- **Read the setting once before serving.** Capture just the integer. Now
+  the configuration needs no promise at all. Prefer this when one snapshot
+  is correct for the whole run. It is not a substitute for live reload.
+
+The [provider comparison](../comparisons.md#who-owns-the-sharing-promise)
+checks these edits in separate compiled modules. The Vero examples
+are still proposals.
+
 ## Does mutation need new syntax?
 
 The CLI repair above reuses the winner's capacity. Compare it with

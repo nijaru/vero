@@ -284,6 +284,38 @@ the batch directly. The [service candidate](design/candidate.md#which-calls-may-
 marks only the callback boundary that permits overlap. These cases do
 not require a capability annotation on every sequential argument.
 
+### Who owns the sharing promise?
+
+Start with a library configuration containing an integer. Two callers read
+the same derived limit, one serially and one in concurrent callbacks.
+Add a private lazy cache without changing the read signature. Does the
+library still build? Can its clients rely on the old contract?
+
+| Library edit | Rust 1.100.1, scoped threads | Swift 6.4.4, explicit `@Sendable` closure |
+| --- | --- | --- |
+| Plain public integer wrapper | Both clients run | Serial runs; concurrent capture rejected without conformance |
+| Add a provider-side check | Assert `Config: Sync`; both run | Declare `Sendable`; both run |
+| Private unsynchronized cache, no provider check | Library builds; concurrent client rejected | Library builds; concurrent client rejected |
+| Same cache with provider check | Library rejected at the assertion | Library rejected at the cache field |
+
+These were separate crates or modules on macOS arm64. Rust inferred
+`Sync` from fields until `OnceCell` broke the bound. The assertion checks
+that inference; it does not implement the trait. Replacing the cell with
+`OnceLock` restored both clients. Swift used a non-frozen public struct
+with library evolution enabled and a private mutable class for the cache.
+The explicit closure type matters: passing the literal directly to the
+tested Dispatch API produced a warning rather than an error. In both
+languages, reading the limit once and capturing just the integer restored
+concurrent execution even with the unsynchronized cache.
+
+Swift's transfer rules and Rust's permission to share a reference are not
+identical. The common lesson is where an incompatible private edit fails.
+For [Vero's service](design/callback-edits.md#cache-a-setting-behind-a-read),
+require an exported promise when an importer needs concurrent reads.
+A serial library need not publish one. The cost is an explicit opt-in even
+for a public wrapper whose fields are all integers. The benefit is that
+changing a private cache cannot silently withdraw the guarantee.
+
 ### Cancel a queue submission
 
 For the [print client](design/spool.md#cancel-a-pending-submission), Swift

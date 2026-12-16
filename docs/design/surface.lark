@@ -3,7 +3,7 @@
 start: _nl? declaration (_nl declaration)* _nl?
 ?declaration: "import" NAME ("." NAME)* ("." "{" names "}")?
             | "pub"? "type" NAME "=" callable
-            | "pub"? "struct" NAME "{" field ("," field)* "}"
+            | "pub"? "struct" NAME [":" NAME] "{" field ("," field)* "}"
             | "pub"? "enum" NAME "{" variant ("," variant)* "}"
             | "pub"? signature block
 field: NAME ":" type

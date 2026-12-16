@@ -209,6 +209,22 @@ Check the promise at the defining module as well as the use: a private
 representation change cannot silently make a shared callback unsafe.
 An exclusive `mut` callback cannot also be shared.
 
+**Who proves a capture safe?** Infer concurrent-read safety for local
+aggregates and closures from every reachable field and capture, including
+those used by nested closures. Stop at an imported nominal type: rely on
+its published `Share` promise, never its private layout. A public type
+such as `pub struct Config: Share { code: Int }` must satisfy the check
+in its defining module. Check all variants, not just the current one.
+Generic code must require the promise for any unknown type it shares.
+Skipping the promise keeps the type usable sequentially.
+
+`Share` permits concurrent reads while the owner stays live. It does not
+authorize moving the owner to another worker, keeping a loan after drain,
+or mutating the owner through an ordinary alias. Synchronized primitives
+must establish safety at their own boundary. The marker says nothing
+about contention or whether two reads return the same value. See the
+[private cache edit](callback-edits.md#cache-a-setting-behind-a-read).
+
 This is a property of the callable, not a blanket permission to send every
 argument across workers. It neither transfers ownership nor requires heap
 allocation. The [Pony comparison](../comparisons.md#can-two-workers-read-the-same-batch)
