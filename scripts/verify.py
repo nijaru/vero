@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE_TOOLS = ("mlir-translate", "clang")
 LLVM_TOOLS = (*NATIVE_TOOLS, "llvm-link", "opt", "llvm-ar")
+GPU_SUITES = ("gpu_gate4", "gpu_compute")
 SANITIZER_SUITES = (
     "drop",
     "accessors",
@@ -113,7 +114,7 @@ def checks():
     run("cargo", "fmt", "--check")
     run("cargo", "clippy", "--locked", "--all-targets", "--", "-D", "warnings")
     run(sys.executable, "tests/check_docs.py")
-    run(sys.executable, "-B", "tests/test_check_docs.py")
+    run(sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py")
     run(
         "cargo",
         "run",
@@ -342,7 +343,11 @@ def linux(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linux", action="store_true", help="run in Docker or Podman")
+    parser.add_argument(
+        "--linux",
+        action="store_true",
+        help="use Docker or Podman with software Vulkan (Lavapipe)",
+    )
     parser.add_argument(
         "--arch", choices=("amd64", "arm64"), help="Linux image (default: amd64)"
     )
@@ -395,6 +400,14 @@ def main():
     if args.suite is not None and args.suite not in suites:
         parser.error("--suite expects a test name such as net_io")
     if args.linux:
+        runs_gpu = args.suite in GPU_SUITES or not (
+            args.suite or args.quick or args.sanitizers or args.installed or args.doctests
+        )
+        if runs_gpu and ("VERO_TEST_CUDA" in os.environ or "VERO_TEST_VULKAN" in os.environ):
+            parser.error(
+                "--linux uses software Vulkan (Lavapipe), not the selected host backend. "
+                "Run without --linux on the target host or unset VERO_TEST_CUDA and VERO_TEST_VULKAN."
+            )
         return linux(args)
     if args.editors:
         return editors(required=True)
@@ -419,7 +432,7 @@ def main():
         if args.cpu_only:
             targets = ["--lib", "--bins"]
             for suite in suites:
-                if suite not in ("gpu_gate4", "gpu_compute"):
+                if suite not in GPU_SUITES:
                     targets.extend(["--test", suite])
         run("cargo", "test", "--locked", *targets)
         if args.cpu_only:
