@@ -95,18 +95,24 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Deliver a reviewable Design 10 maintenance exercise.** The
-[programs](design/candidate.md), [interface sheet](design/reader.md) and
-[proposed answers](design/callback-edits.md) must agree on what changes,
-what remains live and which failures can occur after a visible effect.
-The [desk review](design/README.md#design-10-review) records the gaps found
-and the repairs. The syntax and documentation checks cover the packet,
-not its usability.
+**Check one independent reading of Design 10.** The
+[desk review](design/README.md#design-10-review) is complete. Keep the
+text-read and error-reporting contracts for the exercise. The
+[stale buffer](comparisons.md#bound-a-line-on-an-open-pipe) and
+[normalized error](comparisons.md#when-is-immediate-reporting-too-late)
+controls explain why. They do not tell us what a reader will predict.
 
-**Remaining decision:** review the two repaired contracts against the
-counterexamples. Accept them for the reader exercise or return a specific
-failing edit. Stop there. Human evaluation is a separate deliverable; no
-new language comparison or compiler work is needed to close this sprint.
+Start with a human maintainer who has not read the answers. Give them the
+three program listings, pocket reference and [interface sheet](design/reader.md),
+not the review or [answer key](design/callback-edits.md). Ask for the
+three maintenance predictions and the combined service extraction. Record
+the first answers, what information was missing and the smallest repair
+they proposed. Compare them with the key only afterward.
+
+Finish with a decision for each disagreement: revise a contract, fix the
+exercise or keep the rule and explain why. One reading can expose a
+problem, not establish broad usability. Until a reader is available,
+leave this sprint open. Do not substitute another language port.
 
 ### Recovering a transfer
 

@@ -49,8 +49,14 @@ Two gaps surfaced when reading the calls against the declarations. The
 filter used `Str` operations on `Text` without saying whether they copy.
 The service described the successful response's lifetime but left the
 error reporter implicit. The [interface sheet](reader.md#interfaces-for-the-edits)
-now spells out both contracts. Try its [maintenance checks](reader.md#two-maintenance-checks)
-before reading the [answers](callback-edits.md#two-maintenance-checks).
+now spells out both contracts. Try its [maintenance checks](reader.md#maintenance-checks)
+before reading the [answers](callback-edits.md#maintenance-checks).
+
+The [combined reporting edit](../comparisons.md#when-is-immediate-reporting-too-late)
+also exposed a limit to the second repair. Keeping a request alive through
+reporting helps only when that request owns the borrowed bytes. A handler's
+normalized buffer may already be gone. Keep both contracts in the exercise
+and ask readers to distinguish the two owners.
 
 The hardest part to learn may be extraction. Naming a fresh result can
 require a transfer marker, storing a mapped error can require the enum

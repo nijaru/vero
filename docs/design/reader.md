@@ -84,7 +84,7 @@ returns. Its error `E` must be reportable. `from(r)` covers both arms:
 variants. Keep the audit before the socket write. State if your repair
 changes the order of any fallible work.
 
-## Two maintenance checks
+## Maintenance checks
 
 1. Save `line.view()` instead of swapping the winning text. Read another
    line into the same buffer before printing the winner. Which operation
@@ -93,11 +93,12 @@ changes the order of any fallible work.
    queues that error for printing after the request is released. Can it
    use the original signature? Give a repair without changing the handler.
 
-When a converter must return a known enum, `.Input` can name its
-constructor. Without that context, qualify it as `Problem.Input`.
-In a function returning `Result[Text, Problem]`, compare
-`read().map_error(.Input)?` with storing the mapped result before deciding
-whether to propagate. Which expression supplies the destination enum?
+3. Now the router can reject a path before audit. Its error borrows the
+   entire path it inspected. The handler normalized the request into a
+   local buffer and already copies successful responses. Can the server
+   report this error immediately after the handler returns? Assume the
+   original request is still live. If the normalized path must survive,
+   can the handler avoid a second copy?
 
 ## Select two winners
 
@@ -107,6 +108,12 @@ lose if the caller passed queue owners to `keep` instead? Would replacing
 `keep` with `better` on the two local views return the same type?
 
 ## Extract a temporary
+
+When a converter must return a known enum, `.Input` can name its
+constructor. Without that context, qualify it as `Problem.Input`.
+In a function returning `Result[Text, Problem]`, compare
+`read().map_error(.Input)?` with storing the mapped result before deciding
+whether to propagate. Which expression supplies the destination enum?
 
 A helper returns a fresh `Result[Text, ReadError]`. Compare
 `read().map_error(Problem.Input)` with extracting `let step = read()` and
@@ -126,7 +133,9 @@ result. Can either spelling transfer that result?
    it. The response still has to be written after the handler returns.
    Which implementation should be rejected? Give a repair and name its cost.
 
-Then extract the normalization step in the service repair. A teammate
+For the combined edit, start with a handler returning `Result[Response, Failure]`
+whose first line is `let local = normalize(req).map_error(.Normalize)?`.
+`Failure.Normalize` takes one `NormalizeError`. A teammate
 writes `let pending = normalize(req).map_error(.Normalize)` and wants to
 inspect the result before deciding whether to forward. Explain what context
 was lost. Instead store the raw result, then show the consuming call that

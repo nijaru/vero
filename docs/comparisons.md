@@ -284,6 +284,27 @@ the batch directly. The [service candidate](design/candidate.md#which-calls-may-
 marks only the callback boundary that permits overlap. These cases do
 not require a capability annotation on every sequential argument.
 
+### When is immediate reporting too late?
+
+A Rust 1.100.1 router in a separate crate returned either a borrowed reply
+or a rejection borrowing the path. The caller could inspect a rejection
+while it held the original request. It could not release the request and
+then inspect the rejection (E0505). Normalizing into a local string moved
+the lifetime boundary earlier: even with an owned success body, returning
+the borrowed rejection from the handler failed (E0515).
+
+For a whole-path rejection the handler instead moved the normalized string
+into the error after its last borrowed use. The client could drop the
+original request before inspecting either outcome. Normalization failure
+and route rejection skipped audit. Audit refusal, storage failure after
+audit and success each attempted one audit. Keeping an inspection loan
+of the pending normalization result across its transfer failed (E0505).
+
+Both optimization levels (0 and 3) agreed on macOS arm64. The five
+histories use injected failures and in-memory events, not real allocation
+pressure, reporting queues or sockets. The [maintenance exercise](design/reader.md#maintenance-checks)
+asks which owner's lifetime matters on each branch.
+
 ### Which value did the selector borrow?
 
 A Rust 1.100.1 library exposed two generic selectors. One borrowed both

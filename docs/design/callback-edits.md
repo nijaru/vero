@@ -83,7 +83,7 @@ duplicate an API just to convey backing. Any relaxation must preserve the
 rejections of a temporary key, mutation of a still-borrowed label and
 substitution of a capture for a request-only result.
 
-## Two maintenance checks
+## Maintenance checks
 
 1. The next `read_line(mut input, mut line, ...)` conflicts with the
    saved view's later use. Naming the projection explicitly does not copy
@@ -94,6 +94,20 @@ substitution of a capture for a request-only result.
    the path is unnecessary. If the path must survive, materialize owned
    bytes before release and handle allocation or queue refusal. Reporting
    failure does not make it safe to rerun the handler or write a reply.
+
+3. **Not even immediate reporting is early enough.** The normalized
+   buffer belongs to the handler, not the server. It dies before the
+   server sees the error. Copying the success body changes nothing on
+   this branch. Adding `from(req)` would name the wrong source. If the
+   handler owns a separate normalized path buffer, finish reading the
+   borrowed rejection and move that buffer into an owned error variant.
+   This retains the allocation but needs no second path copy. A subrange
+   would also need its bounds, or a copy of just that range. If the only
+   available API lends bytes, do not assume it can transfer the buffer.
+   No audit has run on this rejection.
+
+The [reporting control](../comparisons.md#when-is-immediate-reporting-too-late)
+separates a server-owned request from the handler's local storage.
 
 ## Selecting two winners
 
