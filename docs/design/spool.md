@@ -1,6 +1,7 @@
 # Submit once, recover only on refusal
 
-A print client reads one bounded batch. Send it to the primary spooler. If
+A print queue accepts at most 65,536 bytes per batch. The client enforces
+that queue rule while reading, before it attempts submission. Send it to the primary spooler. If
 that queue is full, write the same bytes to a local spool instead. If the
 primary accepted the batch but its acknowledgement failed, report that
 uncertainty. Never send a second copy just because an I/O operation failed.

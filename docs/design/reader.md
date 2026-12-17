@@ -47,12 +47,15 @@ even when passing a closure literal.
 
 ```text
 fn stdin() -> Stdin
+fn lines(take self: Stdin) -> Lines
 fn lines(take self: Stdin, limit: Int) -> Lines
 fn max_by(take self: Lines, key: fn(Str) -> Int, where: fn(Str) -> Bool) -> Result[Text?, ReadError]
+fn read_line(mut input: Stdin, mut line: Text) -> Result[Bool, ReadError]
 fn read_line(mut input: Stdin, mut line: Text, limit: Int) -> Result[Bool, ReadError]
 fn swap(mut a: Text, mut b: Text) -> Unit
 fn is_empty(self: Str) -> Bool
 fn write_line(line: Str) -> Result[Unit, IoError]
+fn decoder(take input: Stdin) -> Decoder
 fn decoder(take input: Stdin, limit: Int) -> Decoder
 fn starts_with(self: Str, prefix: Str) -> Bool
 fn byte_len(self: Str) -> Int
@@ -67,8 +70,12 @@ fn respond(take self: OwnedResponse) -> Response
 fn serve[E](address: Str, policy: OneShot, duration: Duration, run: shared fn(r: Request) -> Result[Response, E] from(r)) -> Result[Unit, ServeError]
 ```
 
+These are supported call forms, not a choice of an overloading mechanism.
+Omitting `limit` allows a line to grow as storage permits. An explicit
+limit counts bytes excluding LF; zero accepts only empty lines.
+
 `with_next` delivers one validated line, returns `Ok(None)` at EOF or
-fails before a visit. The decoder enforces the same byte limit as the CLI.
+fails before a visit. The decoder honors the same optional byte limit as `lines`.
 It does not inspect the callback's result. Use `while let Some(x) = ...`
 to iterate over an optional. `replace` copies into reusable capacity and
 leaves the old value intact on failure. `clone` creates independent text.

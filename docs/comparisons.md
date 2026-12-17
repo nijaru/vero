@@ -155,8 +155,17 @@ allocation of a missing long key left earlier entries intact; retry
 succeeded. At capacity, refusing another name and updating a known name
 also needed no such allocation.
 
+A separate growth check inserted 4,097 names, with and without an initial
+reservation, under both policies. A growing table accepted them all. A
+limit of 4,096 rejected the last name even with capacity reserved for
+8,192. Both still found and updated every earlier entry. A zero limit
+refused the first name. The Rust line reader separately checked 36
+combinations of initial capacity, byte limit and record length. A 65,537-byte
+line passed without a limit and failed with a 65,536-byte limit even in a
+larger buffer. Omitting the limit did not disable UTF-8 validation.
+
 The [counter design](design/names.md) proposes a public update, not this
-table layout. The control reserves order storage up front and updates
+table layout. The control reserves order storage before committing a new key and updates
 through an iterator on hits. It does not measure the draft's second
 search, exhaust all allocation sites or test a production hash.
 

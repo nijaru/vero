@@ -1,11 +1,27 @@
 # Send a file without losing the connection
 
 A client has already read the header of a file and opened a socket. Send
-the remaining bytes on that connection. The fast path needs a large buffer.
-If it won't fit, use a small buffer instead. Once any transfer starts, a
-failure must reach the caller without a second attempt.
+the remaining bytes on that connection. For one upload, that's the whole job.
+
+```text
+import io.{open_upload, stream}
+
+fn main() {
+    stream(open_upload()?)?
+}
+```
+
+`Upload` owns both handles. `open_upload` positions the file after its
+header and connects to the peer. If connecting fails, the helper releases
+the file. The fresh result moves straight into `stream`, which supplies
+its own small buffer. A transfer failure reaches the caller without a
+second attempt.
 
 ## Reserve before moving
+
+Now a batch processor already has a scratch arena. Use 64 KiB of it if
+available. Otherwise use the ordinary path. The batch owns the arena;
+the transfer shouldn't create another one.
 
 ```text
 // transfer
@@ -20,23 +36,18 @@ pub fn send(take job: Upload, scratch: Arena) -> Result[Unit, IoError] {
 ```
 
 ```text
-// client
-import io.open_upload
+// batch
+import io.{open_upload, IoError}
 import transfer.send
 
-fn main() {
-    let job = open_upload()?
-    let scratch = Arena.bounded(bytes: 65536)?
-    send(take job, scratch)?
+pub fn upload(scratch: Arena) -> Result[Unit, IoError] {
+    send(open_upload()?, scratch)
 }
 ```
 
-`Upload` owns both handles. `open_upload` positions the file after its
-header and connects to the peer. If connecting fails, the helper releases
-the file. If arena creation fails, the caller releases the job and reports
-the error. **Only a refused reservation in an existing arena** selects the
-small-buffer path. In a fresh, empty arena of this size the reservation
-fits. The same `send` also works late in a frame with little space left.
+Only a refused reservation selects the small-buffer path. A successful
+reservation remains charged until the batch resets the arena, even if the
+transfer fails.
 
 `scratch.bytes(n)` proposes a reservation of `n` zeroed bytes. On success
 it returns a unique writable buffer handle backed by `scratch`. Moving
@@ -49,9 +60,7 @@ Neither routine needs to know how to reset the arena.
 
 The reservation happens while `job` is still local. Exactly one arm moves
 it. There is no recovery enum, no need to reconstruct a socket from its
-address and no reason to put an open file in the arena. If the common case
-is a single upload, call `stream(take job)?` directly. The arena only earns
-its place when the application already budgets temporary storage.
+address and no reason to put an open file in the arena.
 
 ## Change the ownership boundary
 

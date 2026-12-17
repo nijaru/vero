@@ -13,10 +13,10 @@ import warnings.service_name
 import tally.{Counts, record, print_rows}
 
 fn main() {
-    var counts = Counts.new(limit: 4096)
+    var counts = Counts.new()
     var input = stdin()
     var line = Text.empty()
-    while read_line(mut input, mut line, limit: 65536)? {
+    while read_line(mut input, mut line)? {
         if let Some(name) = service_name(line)? {
             record(mut counts, name)?
         }
@@ -28,7 +28,7 @@ fn main() {
 For the second deployment change one line:
 
 ```text
-var counts = Counts.ascii_insensitive(limit: 4096)
+var counts = Counts.ascii_insensitive()
 ```
 
 `service_name(line: Str) -> Result[Str?, ParseError] from(line)` returns
@@ -37,6 +37,26 @@ an error for a malformed warning. `record` must finish with that view
 before the next read. `print_rows` walks first appearances without sorting.
 As in the [single winner](candidate.md#when-the-caller-wants-the-buffers),
 there is no output until scanning succeeds. Direct `?` reports failures.
+
+## Only specify a budget when there is one
+
+Both constructors start empty and grow on demand. There is no implicit
+4,096-name cutoff. Growth can fail. Choose each control independently:
+
+| Requirement | Change |
+| --- | --- |
+| Reject a 4,097th distinct name | `Counts.new(limit: 4096)` |
+| Apply that rule to folded names | `Counts.ascii_insensitive(limit: 4096)` |
+| Expect about 4,096 names but accept more | After construction, `reserve(mut counts, capacity: 4096)?` |
+| Reject lines over 65,536 bytes | `read_line(mut input, mut line, limit: 65536)?` |
+
+The [bounded workload](collection.md#start-with-the-caller) uses the first
+and last controls together. A name limit counts distinct entries, not
+bytes. Zero accepts no new names. It does not preallocate anything.
+Reservation requests room for entries and can fail now, which is why
+it is a separate operation. It doesn't prepay the cost of copying strings,
+change the name limit or prevent later growth. Reserving more than a limit
+doesn't authorize another name. Neither option sets a line length.
 
 ## Give one rule to the whole table
 
@@ -56,15 +76,18 @@ pub fn record(mut counts: Counts, name: Str) -> Result[Unit, Problem] {
         }
         return Err(.Overflow)
     }
-    if counts.data.len() == counts.limit { return Err(.TooManyNames) }
+    if let Some(limit) = counts.limit {
+        if counts.data.len() == limit { return Err(.TooManyNames) }
+    }
     set_copy(mut counts.data, name, 1).map_error(.Storage)
 }
 ```
 
 `set_copy` updates an existing value without replacing its key. Only a
-miss needs an owned copy of the name. The result covers both paths. Refusal leaves every row unchanged. The hit path can search
-twice; it must not allocate a key. At capacity an existing name still wins
-over the limit check. An overflow never becomes a missing entry.
+miss needs an owned copy of the name. The result covers both paths.
+Refusal leaves every row unchanged. A hit can search twice but must not
+allocate a key. Check for a hit before enforcing the name limit. An
+overflow never becomes a missing entry.
 
 A `Str` query and an owned `Text` key both supply UTF-8 bytes. Exact tables
 use them unchanged. The other table maps ASCII `A` through `Z` to their

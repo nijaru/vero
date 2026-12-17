@@ -20,7 +20,7 @@ iteration as booking when the original is no longer needed.
 import std.io.{stdin, lines, write_line}
 
 fn main() {
-    let best = stdin().lines(limit: 65536)
+    let best = stdin().lines()
         .max_by(byte_len, where: |line| line.starts_with("WARN "))?
 
     if let Some(line) = best {
@@ -40,7 +40,8 @@ the end succeeds. No error enum or `Ok(())` is needed just to do that.
 Leaving off `?` does **not** ignore an error or propagate it silently.
 `write_line(line)` alone leaves an unhandled result and is rejected.
 
-`lines` takes the input and remembers its byte limit. `max_by` consumes
+`lines()` takes the input. It grows storage as needed for a record, not
+for the whole stream. A single long line can still exhaust memory. `max_by` consumes
 that source in one pass and returns `Result[Text?, ReadError]`. The caller
 gets an independent winner. No list of lines, retained input stream or
 borrow of a decoder survives the scan. The predicate sees each validated
@@ -48,6 +49,11 @@ line once. Only matches reach the key function, once each. Ties keep the
 earlier line. The scan needs two reusable line buffers and one integer
 score beyond the reader's fixed buffering. Buffer growth can fail during
 input. Changing the predicate or key does not change who owns the winner.
+
+For a source with a record budget, change only the source to
+`stdin().lines(limit: 65536)`. This is the [bounded comparison](README.md#1-cli-retain-the-longest-warning),
+not a default cutoff. It rejects oversized lines even when they would
+not match. Use it when a producer must not dictate memory use.
 
 Why not `filter(...).max_by(...)`? A lazy filter would have to keep its
 predicate after `filter` returned. The [borrowed callback](#pocket-reference)
@@ -73,7 +79,7 @@ fn main() {
     var line = Text.empty()
     var best = Text.empty()
 
-    while read_line(mut input, mut line, limit: 65536)? {
+    while read_line(mut input, mut line)? {
         if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {
             swap(mut best, mut line)
         }
@@ -92,9 +98,11 @@ from an owner to a view just because a function reads it.
 `read_line` replaces the destination with one validated UTF-8 line. Only LF
 is a delimiter. CR counts as data, including immediately before LF. An empty
 line succeeds; EOF before another line returns `false`. A final line needs
-no LF. Enforce the limit in bytes, not characters or buffer capacity.
+no LF. Choosing reusable storage imposes no length limit.
 
-After exactly 65,536 bytes, LF or EOF completes a valid record. Once the
+For the bounded version use `read_line(mut input, mut line, limit: 65536)?`.
+Count bytes, not characters or buffer capacity. After exactly 65,536 bytes,
+LF or EOF completes a valid record. Once the
 reader has another non-LF byte it must report an input error without waiting
 for a full buffer, the end of the line or EOF. It must not grow storage in
 proportion to an oversized record. A sender can leave the pipe open forever:
@@ -125,7 +133,7 @@ import std.io.{Stdin, lines, write_line, ReadError, IoError}
 pub enum Problem { Input(ReadError), Output(IoError) }
 
 pub fn report(take input: Stdin) -> Result[Unit, Problem] {
-    let best = lines(take input, limit: 65536)
+    let best = lines(take input)
         .max_by(byte_len, where: |line| line.starts_with("WARN "))
         .map_error(.Input)?
 
@@ -282,7 +290,10 @@ A client can see no response even when the audit succeeded: the connection
 can expire between recording and writing. The server must not call the
 handler again to repair a partial write.
 
-`OneShot` implements the [service limits](README.md#3-service-echo-one-path-per-connection).
+The [service exercise](README.md#3-service-echo-one-path-per-connection)
+tests overload and shutdown. That's why this server specifies two slots,
+a request bound, a timeout and a run duration. These are not proposed
+defaults for an HTTP server.
 Reserve before accepting. The acceptor owns the socket and slot until a
 worker takes both. On dispatch refusal the acceptor closes the socket itself.
 Only local close releases capacity, not handler return or the last write.

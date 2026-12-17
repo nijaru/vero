@@ -36,7 +36,9 @@ The [engineering roadmap](roadmap.md#current-priorities) orders that work.
 
 - **Start small.** Run a useful single file. Add modules, explicit storage
   or concurrency when the problem calls for them. An advanced feature must
-  justify every obligation it places on people who do not use it.
+  justify every obligation it places on people who do not use it. Show the
+  ordinary call before adding a budget or tuning it. A test workload's
+  numbers are not required arguments or hidden limits.
 - **Reason from an interface.** A caller should know what can change, what
   survives, how failure is reported and when work is complete. Changing a
   private representation must not silently change those answers.

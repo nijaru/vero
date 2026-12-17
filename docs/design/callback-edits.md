@@ -142,7 +142,7 @@ so the launcher can name all three failures.
 enum Problem { Input(ReadError), Storage(StorageError), Output(IoError) }
 
 fn main() -> Result[Unit, Problem] {
-    var input = decoder(stdin(), limit: 65536)
+    var input = decoder(stdin())
     var best = Text.empty()
     while let Some(step) = with_next(mut input, mut |line| {
         if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {

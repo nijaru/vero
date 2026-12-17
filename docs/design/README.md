@@ -88,6 +88,11 @@ yielded mutation, regional work and device completion.
 
 ## Same work, same observations
 
+The numbers below fix the workloads for comparison. They are not required
+arguments or library defaults. The [ordinary command](candidate.md#a-command-that-reports-the-longest-warning)
+reads without a record cap. For the first comparison use `lines(limit: 65536)`
+or the equivalent bounded `read_line` or `decoder` form.
+
 ### 1. CLI: retain the longest warning
 
 Read UTF-8 lines from stdin through EOF. Exclude LF only. Count CR as a

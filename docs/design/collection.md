@@ -26,7 +26,9 @@ db 2
 api 1
 ```
 
-The input can reuse one line buffer. Allow up to 4,096 distinct names and
+This workload deliberately sets two budgets. Neither is required by the
+[ordinary counter](names.md#only-specify-a-budget-when-there-is-one).
+Reuse one line buffer. Allow up to 4,096 distinct names and
 keep counting known names at the limit. A hit must not allocate a key or
 copy its bytes into persistent storage. On a miss, retain only the name,
 not the record. Finish scanning before writing anything.

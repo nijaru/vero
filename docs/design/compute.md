@@ -102,9 +102,14 @@ import motion.scale
 import std.task.parallel_chunks
 
 fn scale_parallel(mut speeds: [F32], factor: F32) {
-    parallel_chunks(mut speeds, size: 16384, run: |part| scale(mut part, factor))
+    parallel_chunks(mut speeds, run: |part| scale(mut part, factor))
 }
 ```
+
+Let the library partition the column. If measurements justify controlling
+the chunk size, use `parallel_chunks(mut speeds, size: 16384, run: |part| scale(mut part, factor))`.
+That sets the number of elements per chunk except for a shorter final
+chunk. It does not select the worker count.
 
 `run` is a `shared fn(mut [F32]) -> Unit`. The environment shares the
 factor. Each call gets exclusive access to a different part, not the whole
