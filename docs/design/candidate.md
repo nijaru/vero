@@ -351,6 +351,11 @@ argument across workers. It neither transfers ownership nor requires heap
 allocation. The [Pony comparison](../comparisons.md#can-two-workers-read-the-same-batch)
 explains why read-only access alone is insufficient.
 
+For [two joined workers](compute.md#when-refusal-matters-charge-and-record-an-attempt),
+distinguish the ability to hand an exclusive input to another worker
+(`Send`) from sharing the callback's environment (`Share`). Both loans
+last through drain, including when the second admission fails.
+
 ## When failure returns the input
 
 The [print spooler](spool.md) tests a transfer across modules. Only a full

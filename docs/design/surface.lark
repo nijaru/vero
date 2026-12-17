@@ -14,7 +14,7 @@ names: NAME ("," NAME)*
 parameters: "[" bound ("," bound)* "]"
 bound: NAME [":" NAME]
 requirement: "fn" NAME "(" [param ("," param)*] ")" _nl? result
-signature: "collective"? "fn" NAME parameters? "(" [param ("," param)*] ")" (_nl? result)?
+signature: "collective"? "fn" NAME parameters? "(" [param ("," _nl? param)*] ")" (_nl? result)?
 param: mode? NAME ":" (type | callable)
 mode: "mut" | "take"
 callable: ("shared" | "collective")? "fn" "(" [slot ("," slot)*] ")" result
@@ -41,7 +41,7 @@ arm: NAME ["(" (NAME | INT | "(" ")") ")"] "=>" value
 ?atom: NAME | FLOAT | INT | STRING | "." NAME | "(" [expr] ")"
      | "for" NAME "in" ("take" NAME | "mut"? expr) block
      | "[" _nl? value ("," _nl? value)* _nl? "]"
-suffix: ("." | _CHAIN_DOT) (NAME | "view") | "(" [arg ("," arg)*] ")" | "?"
+suffix: ("." | _CHAIN_DOT) (NAME | "view") | "(" [arg ("," _nl? arg)*] ")" | "?"
 arg: (NAME ":")? ("mut" NAME ("." NAME)* | value)
 
 // Continue only a receiver expression. After a loop, .Case starts a result.

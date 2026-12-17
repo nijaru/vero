@@ -401,6 +401,30 @@ from the consumed source failed in the query crate (E0515). These controls
 inform the [static constraint experiment](design/lines.md), not a Vero
 implementation or a claim that all generic queries must copy.
 
+### When can the parent reuse a ledger?
+
+Rust 1.100.1 on macOS arm64 compiled a scoped worker library and a
+separate ledger client at opt 0 and 3. At each setting 32 repetitions
+covered both jobs admitted, first refusal, and second refusal with
+either a cooperative stop or a charge after observing cancellation.
+Admission was scripted, not an OS thread creation failure. On success
+a barrier required both workers to arrive. On second refusal a rendezvous
+established that the first task had started. The library dropped the
+handles and relied on the thread scope to drain.
+
+All 128 histories per build checked the surviving fields, selected event
+order and reuse. On second refusal cancellation preceded admission-local
+cleanup. Worker cleanup preceded completion, and both completion and
+local cleanup preceded return to outer cleanup. No order between the two
+cleanups was assumed. An exclusive cell also worked as a worker argument.
+
+Nine edits failed at each setting: a whole-ledger read, a policy conflict,
+parent mutation after handle disposal, whole-owner transfer, a short-lived
+local, overlapping cleanup, sharing a non-thread-safe cell, handing off
+a thread-affine lock guard, and forwarding a callback with too short a
+lifetime. These controls motivate a [joined pair](design/compute.md#when-refusal-matters-charge-and-record-an-attempt),
+not arbitrary task registration, measured speedup or Vero scheduling.
+
 ### Does an entry error undo a write?
 
 Rust 1.100.1 on macOS arm64 compiled an access library and client

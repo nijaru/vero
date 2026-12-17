@@ -119,6 +119,99 @@ If a worker refuses a chunk before taking it, the caller runs that chunk.
 It must not repeat one already accepted. This policy suits independent,
 infallible work. It promises neither a particular worker count nor speedup.
 
+### When refusal matters: charge and record an attempt
+
+A ledger charges up to a policy limit. Another worker records an
+**attempt**, not a successful debit. Neither operation needs the other's
+result. If the audit must certify the actual charge, run it after the
+charge instead. Two integer updates alone wouldn't justify scheduling
+tasks. They make the boundaries of larger jobs easy to check.
+
+The [third safety gate](../design-witnesses.md#gate-3-regional-access-through-task-drain)
+asks when the caller can use the ledger again. Start with a joined
+operation over two disjoint fields, not a general task registrar.
+
+```text
+import std.task.{try_pair, SpawnError}
+import work.{charge, record}
+
+pub struct Ledger { balance: Int, limit: Int, events: Int }
+
+pub fn process(mut ledger: Ledger) -> Result[Unit, SpawnError] {
+    try_pair(mut ledger.balance, mut ledger.events,
+        |balance, stop| charge(mut balance, ledger.limit, stop),
+        |events, stop| record(mut events, stop))
+}
+```
+
+The ledger module can name its own fields. The first closure reads
+`ledger.limit`, not the whole ledger. The two exclusive inputs arrive
+as arguments rather than mutable captures. Both workers may read the
+limit. A helper taking the entire ledger, even for a read, would overlap
+these writes. Pass just the limit or let the ledger module perform the
+split. No caller needs to declare a named region.
+
+```text
+fn try_pair[A: Send, B: Send](mut left: A, mut right: B,
+    first: shared fn(mut A, Stop) -> Unit,
+    second: shared fn(mut B, Stop) -> Unit) -> Result[Unit, SpawnError]
+```
+
+This is a proposed library boundary for **explicit admission**, not
+the default for parallel loops. Unlike `parallel_chunks`, it cannot run
+a refused operation inline. The library attempts the left job first.
+If refused, neither runs. If accepted, it attempts the right job. Each
+accepted job runs once. On a second refusal it requests cancellation,
+waits for the left job to finish, then returns an error distinguishing
+which admission failed. `Stop` is a read-only signal, not a registrar.
+A worker may already have completed or may finish despite cancellation.
+Neither error promises rollback. Don't retry the pair blindly.
+
+| Starting at balance 6, limit 10, events 0 | Balance after return | Events |
+| --- | --- | --- |
+| Both admitted | 7 | 1 |
+| First refused | 6 | 0 |
+| Second refused, first stops before writing | 6 | 0 |
+| Second refused, first finishes the charge | 7 | 0 |
+
+### What must survive until return
+
+`Send` here is a **checked safety promise** that a worker can take
+exclusive responsibility for a value, including any reachable state
+and cleanup obligations. It doesn't permit simultaneous readers.
+[Share](candidate.md#which-calls-may-overlap) permits those readers but
+doesn't by itself authorize an exclusive handoff. A thread-affine guard
+is the counterexample. Neither property extends a loan. Check built-in
+types and public promises at the provider, not by inspecting private
+fields at each call. Ordinary user-defined traits cannot assert these
+properties without the safety check.
+
+After second refusal, request cancellation before leaving the admission
+scope. Its local cleanup must not touch borrowed worker state. The
+library must wait for **all** accepted work and its cleanup before
+returning, even if it discarded an internal handle. Only then can the
+caller handle the error, run outer cleanup that reads the ledger, or
+use the ledger again. Don't promise an order between independent worker
+cleanup and admission-local cleanup. A cancellation request isn't a
+deadline on return.
+
+| Cross-module edit | Required response |
+| --- | --- |
+| Replace the event job with a writer of `ledger.limit` | Reject the overlap with the first closure's read, including through a helper. |
+| Change the first call to inspect the entire ledger | Reject the whole-record read during exclusive field access. |
+| Have a worker borrow a local destroyed before drain | Reject at capture, even if the worker usually finishes early. |
+| Forward a scoped callback to a registrar that can outlive this call | Reject. Forwarding to a joined operation that finishes here is different. |
+| Use the ledger after a failed `try_pair` | Accept. The operation returned only after drain. Inspect the surviving state. |
+
+The [separate-module control](../comparisons.md#when-can-the-parent-reuse-a-ledger)
+uses real threads and scripted admission. It checks these traces, not
+scheduler performance. The working design keeps the join boundary.
+Defer general registrars, descendant admission, detached work, transferable
+task handles and handle-delivered views. The pair borrows its arguments;
+it doesn't promise recovery of a moved request. [Refusal with owner
+return](spool.md) needs an explicit outcome. This example doesn't
+establish a general named-region or task API.
+
 ## 6. Put the work on a GPU
 
 ```text

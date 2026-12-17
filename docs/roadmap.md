@@ -96,13 +96,18 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Check task lifetimes through drain.** Start with [the third gate](design-witnesses.md#gate-3-regional-access-through-task-drain).
-Run a ledger charge and an audit update concurrently. Compare explicit
-disjoint fields with a whole-receiver operation. Refuse the second task
-after the first starts. Track cancellation, cleanup and the earliest safe
-parent reuse. Check what happens if a helper forwards a scoped callback
-or a caller discards a handle. Do not assume that cancellation means the
-task stopped.
+**Check device access through quiescence.** Compare [the fourth gate](design-witnesses.md#gate-4-gpu-access-through-quiescence)
+with the existing [transpose controls](design/transpose.md) and
+[compute interface](design/compute.md#6-put-the-work-on-a-gpu).
+Separate safe indexing and coverage from completion. In particular,
+decide when the host may reuse a buffer after an error, cancellation
+or a discarded submission token. Avoid re-running unrelated throughput
+comparisons.
+
+**Task decision:** [joined disjoint inputs](design/compute.md#when-refusal-matters-charge-and-record-an-attempt)
+keep loans until drain, even on second refusal. The [worker controls](comparisons.md#when-can-the-parent-reuse-a-ledger)
+distinguish exclusive handoff from sharing. Defer named regions, general
+task registrars, descendants, and results delivered through handles.
 
 **Entry decision:** [a scoped callback](design/names.md#when-a-write-survives-failure)
 is sufficient for the monitoring update. [The negative controls](comparisons.md#does-an-entry-error-undo-a-write)
