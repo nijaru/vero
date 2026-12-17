@@ -681,6 +681,29 @@ a local arena (E0515). Reusing the source while a packed snapshot remained
 live worked. These tests cover scalar storage, not arbitrary destructors,
 thread safety or Vero code generation.
 
+### When can a device buffer be recycled?
+
+Apple Clang 21, Apple M3 Max, legacy Metal command buffers at `-O0`
+and `-O3`. A host-side admission check refused a requested width above
+the device limit before commit. The same 256-byte buffer object came
+back with its original bytes. For admitted work, a Metal shared event
+gated a fill and a dependent copy independently. Each command registered
+a pool claim before commit and released it in a completion handler.
+The test checked pool availability, not just Metal object lifetime.
+
+Each build ran eight repetitions of five histories: success, a host stop
+request, abandonment, an immediate observer timeout after the fill,
+and refusal to enqueue the copy. The held copy prevented slot reuse
+after the fill even with no ticket. The slot became available exactly
+once after both commands and the ticket released it. When the copy was
+refused only the fill ran. Readback after reacquisition checked every
+byte of both buffers, including the untouched destination on refusal.
+
+The stop request changed observer state, not hardware execution. All
+committed commands completed successfully. This tests [retirement](design/compute.md#who-can-recycle-the-buffer)
+under controlled overlap, not a GPU fault, device loss, Metal 4 allocator
+reset or a Vero runtime.
+
 ### Can a helper hide a barrier?
 
 A WGSL shader passed a lane index and a float through a wrapper to a

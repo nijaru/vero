@@ -215,7 +215,7 @@ establish a general named-region or task API.
 ## 6. Put the work on a GPU
 
 ```text
-import std.compute.{Device, DeviceError, wait, download}
+import std.compute.{Device, DeviceError, download}
 
 fn amplify(mut sample: F32, factor: F32) {
     sample *= factor
@@ -223,20 +223,19 @@ fn amplify(mut sample: F32, factor: F32) {
 
 pub fn scale_gpu(device: Device, mut speeds: [F32], factor: F32)
     -> Result[Unit, DeviceError] {
-    let data = device.upload(speeds)?
-    let job = device.submit(take data, amplify, factor)?
-    let done = wait(take job)?
-    download(mut speeds, take done)
+    var data = device.upload(speeds)?
+    device.run(mut data, amplify, factor)?
+    download(mut speeds, take data)
 }
 ```
 
 The caller chooses the device, not a workgroup width. These samples
 are independent. Let the backend choose a legal width. To request a
-specific launch use `device.submit(take data, amplify, factor, group: 256)?`.
+specific launch use `device.run(mut data, amplify, factor, group: 256)?`.
 Reject an unsupported request before dispatch rather than silently
 changing it. Neither form authorizes a CPU fallback.
 
-`submit` specializes a one-dimensional
+`run` specializes a one-dimensional
 kernel from the named function. Give each active invocation one exclusive
 sample and a copied scalar. A padded invocation must never form an invalid
 reference. Empty input needs no dispatch. Device code must be checked for
@@ -246,25 +245,71 @@ This interface does not cover the barriers and shared tiles needed by
 [transpose](../specimens/gpu-transpose/README.md).
 
 `upload` finishes reading host bytes before returning a device owner.
-Submission transfers it to the job. A refused submission disposes of the
-unsubmitted buffer; an accepted job keeps storage live until device access
-has ended, even on failure or abandonment. `wait` consumes the job and
-returns the owner only on successful completion. Dropping the job cannot
-make its storage reusable early. `download` consumes the completed buffer,
-stages the result and publishes it to the host only on success. On failure
-the caller's column is unchanged. No implicit transfer at a field read.
+The ordinary operation borrows that owner exclusively. `run` returns
+only after device access ends, even on error. Refusal leaves the device
+buffer unchanged. Execution failure can leave partial writes. The `?`
+then exits without downloading. `download` stages the result and publishes
+to the host only on success. This command therefore preserves the original
+host column on any failure. A caller working directly on device storage
+doesn't get that rollback.
 
-For a workload that exchanges values between lanes, see [matrix
-transpose](transpose.md). An edge lane without a source value can still
-be responsible for a valid destination.
+Run a second transform before reading back by adding another
+`device.run(mut data, amplify, factor)?`. No second upload, no intermediate
+download and no task handle. There is still a host wait between operations.
+The [transpose](transpose.md) uses the same joined boundary for disjoint
+source and destination matrices.
+
+## When the host has other work
+
+Only introduce a job if the caller can use the time between submission
+and completion. For the same kernel, the asynchronous entry point in
+the same module is:
+
+```text
+import std.compute.{Device, Buffer, Job, Refused}
+
+pub fn start(device: Device, take data: Buffer[F32], factor: F32)
+    -> Result[Job[F32], Refused[F32]] {
+    device.submit(take data, amplify, factor)
+}
+```
+
+`Refused[T]` owns the **original** `Buffer[T]` and the reason. It is
+available only if no work in this submission was admitted. The original
+binding is moved on both paths. Recover the owner from the refusal, not
+by using the old binding. On acceptance, `wait(take job)` consumes the
+job and returns the owner on success. On execution failure this version
+disposes of the storage after device access ends. It never presents an
+incomplete result as a successful buffer. Use the borrowing call above
+when the caller must retain the initialized device allocation.
+
+### Who can recycle the buffer?
+
+A job is a way to observe completion. The runtime separately owes safe
+retirement of every accepted use. It must establish that protection
+**before** a device can start. The last user to finish releases the last
+device claim, not necessarily the last user to submit.
+
+| Event | What the host can do |
+| --- | --- |
+| Admission refused | Immediately recover the unchanged owner. |
+| Cancellation requested, observer timed out or job dropped | Stop observing. No permission to read, mutate, free or recycle pending storage. |
+| First pass finished, dependent copy pending | Keep the source protected through the copy's last read. Protect the destination through its last write. |
+| A second pass was refused after a first was accepted | Wait for the first. Its writes stand. The pair was not refused unchanged. |
+| All accepted uses ended | Return a successful owner to its observer, or retire abandoned storage once. A live owner still prevents pool reuse. |
+
+Quiescence means **no more device accesses**, not successful output.
+If a backend loses contact with the device, an error alone isn't proof.
+Keep the storage unavailable until the backend can establish that access
+has ended. Don't promise a bounded wait. A pool or device shutdown must
+still drain outstanding uses even if nobody keeps a ticket. There is no
+implicit host mapping, timeout API or dependent-pass syntax in this sketch.
+
+The [gated Metal control](../comparisons.md#when-can-a-device-buffer-be-recycled)
+holds the second command back while the first completes. It tests the
+runtime obligation, not a general device fault recovery guarantee.
 
 ## Change the workload before changing the default
-
-Run a second transform before reading back. Pass `done` to the next
-submission instead of downloading and uploading again. A failed second
-submission still leaves the host input unchanged. Trying to reuse `data`
-while the first job runs must fail at the use after transfer. The extra
-control now removes a whole round trip. It does not prove a GPU wins.
 
 Keep the eager operation and the ordinary mutable loop as the starting
 points. For this workload the reference evidence favors improving the

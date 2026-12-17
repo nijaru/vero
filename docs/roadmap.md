@@ -88,21 +88,31 @@ implementation it tests.
    clients after extraction. Keep explicit access on named owners. The
    [whole-language review](design/README.md#design-10-review) still leaves
    questions about capture restrictions, cleanup and parallel work.
-3. **Review the remaining safety boundaries — active.** For each
-   [cross-module gate](#language-design-review), show the accepted program
-   and the nearest invalid edit, or explicitly defer that capability and
-   its dependent workloads. Review the resulting scope before Stage IV.
-   Finishing a milestone does not authorize compiler migration.
+3. **Review safety boundaries — scoped decisions recorded.** Each
+   [cross-module gate](#language-design-review) has a working boundary
+   and deferred capabilities below. These are not compiler guarantees.
+4. **Decide the scope of the proposed core — active.** Consolidate the
+   results into one design recommendation. Identify what needs revision
+   before adoption and which changes would invalidate that recommendation.
+   Finishing validation does not authorize compiler migration.
 
 ### Active sprint · days
 
-**Check device access through quiescence.** Compare [the fourth gate](design-witnesses.md#gate-4-gpu-access-through-quiescence)
-with the existing [transpose controls](design/transpose.md) and
-[compute interface](design/compute.md#6-put-the-work-on-a-gpu).
-Separate safe indexing and coverage from completion. In particular,
-decide when the host may reuse a buffer after an error, cancellation
-or a discarded submission token. Avoid re-running unrelated throughput
-comparisons.
+**Distinguish language rules from library choices.** Follow the ordinary
+command, the generic selector and the service through the [design
+review](design/README.md#design-10-review). For each special rule, name
+the program that needs it and what the simpler alternative loses. Keep
+experimental APIs out of the required core. Record remaining risks
+without turning the implementation stage into a second design process.
+
+### Safety decisions for the candidate
+
+**Device decision:** default to [joined device access](design/compute.md#6-put-the-work-on-a-gpu).
+Explicit submission must return an unchanged owner on refusal and keep
+accepted uses protected [through retirement](comparisons.md#when-can-a-device-buffer-be-recycled).
+Keep [shape and lane checks](design/transpose.md#which-device-contracts-are-in-scope)
+independent of completion. Defer arbitrary grid kernels and unverified
+failure recovery.
 
 **Task decision:** [joined disjoint inputs](design/compute.md#when-refusal-matters-charge-and-record-an-attempt)
 keep loans until drain, even on second refusal. The [worker controls](comparisons.md#when-can-the-parent-reuse-a-ledger)

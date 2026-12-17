@@ -175,6 +175,28 @@ be collective would forbid a simple lane-local load in a branch. The
 marker distinguishes those cases without changing the syntax of `square`.
 This is a proposed boundary, not a uniformity checker.
 
+## Which device contracts are in scope?
+
+For the [fourth safety gate](../design-witnesses.md#gate-4-gpu-access-through-quiescence),
+the working library owns launch geometry. For a 3-row, 5-column input
+and a side of 2, it needs three groups across and two down. Two across
+is a refusal before launch. A 3-by-3 group with stride 2 can overlap the
+next group's writes. A guard that skips the origin avoids that race but
+still misses a required output. The coordinate control checks these
+separately. Neither successful completion nor an initialized destination
+proves that the algorithm wrote every intended cell.
+
+The simple element operation gives each invocation only its own
+exclusive sample. A helper requiring a neighboring mutable lane or
+reading the entire overlapping buffer cannot be supplied with that
+argument. The higher-level transpose reads a separate immutable source.
+These restrictions avoid claiming a general checker for arbitrary index
+expressions. Keep raw grid partitioning, arbitrary shared-memory kernels,
+public zero-initialization promises for opaque records and user-defined
+coordinate proofs outside this candidate. The tile experiment above
+doesn't establish them. Device loss and safe retirement are [separate
+obligations](compute.md#who-can-recycle-the-buffer).
+
 ## What earns a place?
 
 Keep the shape-changing view separate from physical materialization. Prefer
