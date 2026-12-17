@@ -700,6 +700,25 @@ fn toolchain_error(reason: String) -> String {
     )
 }
 
+// Probe complete installations, not a fallback per missing executable.
+// Cache invalidation must consider the same search order as discovery.
+fn llvm_directories() -> Vec<Option<OsString>> {
+    if let Some(dir) = std::env::var_os("LLVM_BIN_DIR") {
+        return vec![Some(dir)];
+    }
+    let paths: &[&str] = match std::env::consts::OS {
+        "macos" => &[
+            "/opt/homebrew/opt/llvm@23/bin",
+            "/opt/homebrew/opt/llvm/bin",
+        ],
+        "linux" => &["/usr/lib/llvm/23/bin", "/usr/lib/llvm-23/bin"],
+        _ => &[],
+    };
+    let mut dirs = vec![None]; // PATH
+    dirs.extend(paths.iter().map(|path| Some((*path).into())));
+    dirs
+}
+
 impl Tools {
     pub fn discover() -> Result<Self, String> {
         Self::for_build(true, true, true)
@@ -719,22 +738,22 @@ impl Tools {
     }
 
     fn find_installation(required: &[&str]) -> Result<Self, String> {
-        if let Some(directory) = std::env::var_os("LLVM_BIN_DIR") {
-            return Self {
-                directory: Some(directory),
+        let mut errors = Vec::new();
+        for directory in llvm_directories() {
+            let tools = Self {
+                directory: directory.clone(),
+            };
+            match tools.validated(required) {
+                Ok(tools) => return Ok(tools),
+                Err(error) => {
+                    let location = directory
+                        .as_deref()
+                        .unwrap_or_else(|| std::ffi::OsStr::new("PATH"));
+                    errors.push(format!("{}: {error}", location.to_string_lossy()));
+                }
             }
-            .validated(required);
         }
-        let path = Self { directory: None }.validated(required);
-        if cfg!(target_os = "macos") && path.is_err() {
-            Self {
-                directory: Some("/opt/homebrew/opt/llvm@23/bin".into()),
-            }
-            .validated(required)
-            .map_err(|brew| format!("{}; Homebrew fallback: {brew}", path.err().unwrap()))
-        } else {
-            path
-        }
+        Err(errors.join("; "))
     }
 
     fn validated(self, required: &[&str]) -> Result<Self, String> {
@@ -775,11 +794,14 @@ impl Tools {
         Ok(self)
     }
 
+    fn program(&self, name: &str) -> PathBuf {
+        self.directory
+            .as_ref()
+            .map_or_else(|| PathBuf::from(name), |dir| Path::new(dir).join(name))
+    }
+
     fn command(&self, name: &str) -> Command {
-        match &self.directory {
-            Some(directory) => Command::new(Path::new(directory).join(name)),
-            None => Command::new(name),
-        }
+        Command::new(self.program(name))
     }
 }
 
@@ -831,19 +853,11 @@ pub(crate) fn native_cache_inputs(compiler: &Rustc) -> Option<impl Serialize> {
         stamp(resolve(Path::new(&compiler.bin))?)?,
         compiler.version.as_ref()?,
     );
-    let directory = std::env::var_os("LLVM_BIN_DIR");
-    let tools: Vec<_> = LLVM_TOOLS
+    let tools: Vec<_> = llvm_directories()
         .into_iter()
-        .map(|name| {
-            let primary = directory
-                .as_ref()
-                .map_or_else(|| PathBuf::from(name), |dir| Path::new(dir).join(name));
-            let fallback = (cfg!(target_os = "macos") && directory.is_none())
-                .then(|| {
-                    resolve(&Path::new("/opt/homebrew/opt/llvm@23/bin").join(name)).and_then(stamp)
-                })
-                .flatten();
-            (resolve(&primary).and_then(stamp), fallback)
+        .map(|directory| {
+            let tools = Tools { directory };
+            LLVM_TOOLS.map(|name| resolve(&tools.program(name)).and_then(stamp))
         })
         .collect();
     let env = [

@@ -2,9 +2,32 @@ import io
 import os
 import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from scripts import verify
+
+
+class NativeToolchain(unittest.TestCase):
+    def test_incomplete_gentoo_install_reports_missing_tool(self):
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.object(sys, "platform", "linux"),
+            patch.object(sys, "argv", ["verify.py", "--doctests"]),
+            patch.object(verify, "output", side_effect=FileNotFoundError("missing")),
+            self.assertRaisesRegex(SystemExit, "/usr/lib/llvm/23/bin: mlir-translate"),
+        ):
+            verify.main()
+
+    def test_explicit_wrong_version_never_falls_back(self):
+        with (
+            patch.dict(os.environ, {"LLVM_BIN_DIR": "/wrong"}, clear=True),
+            patch.object(sys, "argv", ["verify.py", "--doctests"]),
+            patch.object(verify, "output", return_value="LLVM version 22.1") as probe,
+            self.assertRaisesRegex(SystemExit, "expected LLVM 23, got LLVM version 22"),
+        ):
+            verify.main()
+        probe.assert_called_once_with(Path("/wrong/mlir-translate"), "--version")
 
 
 class LinuxBackendSelection(unittest.TestCase):

@@ -54,14 +54,20 @@ discovery also work without LLVM.
 For native builds, runs and tests, keep `rustc` on `PATH` (or set `RUSTC`).
 Use an **LLVM 23** installation that includes MLIR: `mlir-translate`,
 `llvm-link`, `opt`, `clang` and `llvm-ar`. Put its `bin` directory on `PATH`
-or set `LLVM_BIN_DIR` to that directory.
+or set `LLVM_BIN_DIR` to that directory. An explicit setting takes
+precedence and disables fallback. Otherwise, after trying `PATH`, Vero
+checks Homebrew on Apple Silicon or the LLVM 23 directories on Linux.
 
 On macOS with Homebrew:
 
 ```sh
 brew install llvm@23
-export LLVM_BIN_DIR="$(brew --prefix llvm@23)/bin"
 ```
+
+On Gentoo with LLVM and Clang 23, add `llvm-core/mlir:23`. On Debian
+with the LLVM 23 repository, install `mlir-23-tools` alongside Clang
+and LLVM. The [test guide](tests/README.md#verify-a-checkout) covers
+native and container runs.
 
 Run the example from the repository root:
 

@@ -67,16 +67,17 @@ def extract_llvm(directory):
     return directory / "bin"
 
 
-def llvm_23(directory, required):
+def llvm_problem(directory, required):
     for tool in required:
         path = directory / tool if directory else tool
         try:
             version = output(path, "--version")
-        except (OSError, subprocess.CalledProcessError):
-            return False
+        except (OSError, subprocess.CalledProcessError) as error:
+            return f"{tool}: {error}"
         if not re.search(r"\bversion 23\.", version):
-            return False
-    return True
+            first_line = version.partition("\n")[0] or "no version reported"
+            return f"{tool}: expected LLVM 23, got {first_line}"
+    return None
 
 
 def configure_llvm(args, temp):
@@ -88,20 +89,22 @@ def configure_llvm(args, temp):
     elif "LLVM_BIN_DIR" in os.environ:
         candidates = [Path(os.environ["LLVM_BIN_DIR"]).resolve()]
     else:
-        candidates = [
-            None,  # PATH
-            Path("/opt/homebrew/opt/llvm@23/bin"),
-            Path("/opt/homebrew/opt/llvm/bin"),
-            Path("/usr/lib/llvm/23/bin"),
-            Path("/usr/lib/llvm-23/bin"),
-        ]
+        paths = {
+            "darwin": ("/opt/homebrew/opt/llvm@23/bin", "/opt/homebrew/opt/llvm/bin"),
+            "linux": ("/usr/lib/llvm/23/bin", "/usr/lib/llvm-23/bin"),
+        }
+        candidates = [None, *map(Path, paths.get(sys.platform, ()))]
+    problems = []
     for directory in candidates:
-        if llvm_23(directory, required):
+        problem = llvm_problem(directory, required)
+        if problem is None:
             if directory:
                 os.environ["LLVM_BIN_DIR"] = str(directory)
             print(f"LLVM 23: {directory or 'PATH'}", flush=True)
             return
+        problems.append(f"{directory or 'PATH'}: {problem}")
     sys.exit(
+        "\n".join(problems) + "\n"
         f"Set LLVM_BIN_DIR to the LLVM 23 bin directory with {', '.join(required)}."
     )
 
