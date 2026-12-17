@@ -1,30 +1,169 @@
-# The proposed Vero core
+# Vero, from a command to a service
 
-**Keep Design 10 as the working design. Revise it before adoption.**
-The [departure board](trips.md) shows what a first program should look
-like. The [three complete programs](candidate.md) show what changes when
-a command grows into a library or service. These are paper programs.
-Use the [guide](../guide/README.md) for the compiler available today.
+Vero aims to make a small program easy to write and a growing one easy
+to reason about. Start with ordinary values and functions. Ask about
+storage when something must survive, about synchronization when work
+overlaps, and about recovery when a failure changes what to do next.
 
-A programmer counting warnings should have to decide which records to
-count. They shouldn't have to choose buffer capacity, a scheduler or
-a lifetime for every line. The harder question comes later: can a
-dashboard keep the first ten good records when the eleventh is bad?
-The [same report](lines.md) supports both clients. Only the client
-that keeps partial work needs to decide which failures permit a preview.
+**Working proposal, not the installed language.** Use the [guide](../guide/README.md)
+for today's compiler. The [decision](#design-10-review) is to revise
+before adoption. The [roadmap](../roadmap.md#current-priorities) owns
+the next step.
 
-To judge the proposal, follow [one booking through a day of sales](trips.md#the-counter-on-a-busy-day).
-Can the first command print a useful receipt without copying the timetable?
-The [saved statement](statement.md) keeps that operation but exposes
-the cost of retaining a result and reporting two failures. [Formatting](formatting.md)
-now uses one sentence for both destinations. When [two customers race](booking-service.md),
-the decision must survive even a lost confirmation. The [roadmap](../roadmap.md#current-priorities)
-sets the order of work. The open questions below are not a sequence of assignments.
+## Sell two groups of tickets
 
-[Construction](construction.md) tests the same edit from the caller's
-side: adding a private retry table shouldn't change `Desk(seats: 1)`.
-The [live display](live-frame.md) tests the opposite pressure: when
-does a caller need to know exactly how storage gets reused?
+```text
+// main
+import timetable.{Trip, book}
+import std.io.write_line
+
+fn main() {
+    var trips = [Trip("Oslo", 0), Trip("Lima", 3), Trip("Porto", 4)]
+    for group in [2, 1] {
+        match book(mut trips, group) {
+            InvalidGroup => write_line("Invalid group")?
+            NoFit => write_line("No fit")?
+            Booked(sale) => write_line(f"{sale.city}: {sale.left} left")?
+        }
+    }
+}
+```
+
+This prints `Lima: 1 left` and then `Lima: 0 left`. The timetable changes
+in place. The loop reads each group size. The match has to handle every
+answer. A failed write stops the command with a diagnostic and an
+unsuccessful exit. It doesn't undo the sale.
+
+Here is the imported module, including the storage decision:
+
+```text
+// timetable
+pub struct Trip { city: Text, seats: Int }
+pub struct Receipt { city: Str, left: Int }
+pub enum Booking { InvalidGroup, NoFit, Booked(Receipt) }
+
+pub fn book(mut trips: [Trip], group: Int) -> Booking from(trips) {
+    if group < 1 { return .InvalidGroup }
+    for trip in mut trips {
+        if trip.seats >= group {
+            trip.seats -= group
+            return .Booked(Receipt(trip.city.view(), trip.seats))
+        }
+    }
+    .NoFit
+}
+```
+
+`Text` owns a city name. `Str` reads bytes stored elsewhere. The receipt
+copies the count but borrows the name. `from(trips)` tells the caller
+where those bytes can live. The first receipt's last use is inside the
+match, so the next booking can change the timetable. Move the print
+below the second sale and the checker must point to the conflicting
+booking and the later use. [Save the city](trips.md#save-before-booking-again)
+if it needs to survive.
+
+The scope of the promise matters. The implementation only changes a
+count, but the public operation may replace an entry. A caller shouldn't
+have to read that implementation to know whether keeping a receipt is safe.
+
+## Keep a day's statement
+
+Now requests come from a file. Print the good prefix even if a later
+request is malformed. The timetable module doesn't change. Here's the
+new entry point from the [complete command](statement.md):
+
+```text
+fn main() {
+    var trips = [Trip("Oslo", 0), Trip("Lima", 3), Trip("Porto", 4)]
+    var rows: List[Text] = List()
+    var input = stdin().lines()
+    if let Err(problem) = collect(mut input, mut trips, mut rows) {
+        report(problem)
+    }
+    for row in rows {
+        write_line(row)?
+    }
+}
+```
+
+`collect` books each request, builds an independent line with
+`text(f"{sale.city}: {sale.left} left")?` and appends it. The list
+stores text, not borrowed receipts. Memory now grows with the statement.
+If storage fails after a sale, the caller must know that sale stands.
+`report` records a failure without returning yet. A later failed write
+is a second error, not a replacement for the first.
+
+Contrast the [warning report](lines.md). Its command prints **nothing**
+on bad input, so it uses `accumulate(stdin().lines(), mut counts)?`.
+Its dashboard inspects the same result before showing a preview.
+Which work survives is an application decision. No second calling
+convention is needed.
+
+## Let two customers compete
+
+The [service](booking-service.md) sells one advertised departure. Its
+new problem isn't a faster search. A customer can lose a reply after
+the sale and try again. This is the server's entry point:
+
+```text
+fn main() {
+    let desk = Mutex(Desk(seats: 1))
+    serve_orders(|order| {
+        let reply = with_lock(desk, |state| book(mut state, order))
+        render(reply)
+    })?
+}
+```
+
+The service changes the operation deliberately. `sales.book` takes a
+request ID and group size and returns a small independent decision.
+It looks for a prior decision, then records a new one **before** committing
+the count. A refusal to record changes nothing. The server releases the
+lock before formatting or sending. A slow writer still occupies a
+connection, but doesn't hold the desk lock. A retry returns the original count, even if later customers bought
+the remaining seats. This costs one record per admitted ID and doesn't
+survive a restart.
+
+The public [constructor](construction.md) takes initial seats, not a
+retry table. The server chooses synchronization. A local caller can still
+use `var desk = Desk(seats: 1)`. Neither caller builds a scheduler.
+
+## What stays the same?
+
+| Question | Rule | Check it outside the booking program |
+| --- | --- | --- |
+| What can this call do to my variable? | Read by default. Mark a named exclusive loan with `mut` and a transfer with `take`. A dot supplies an unmarked first argument. A fresh value needs no marker. | [Refill a line](candidate.md#one-rule-for-the-first-argument) or [hand off a job](spool.md). |
+| What will still be usable? | Copy scalar values, not arbitrary owners. A view preserves its dependencies even when moved inside an enum. A new result loan names its possible sources. | [Choose a live queue](candidate.md#what-did-the-caller-keep) rather than copying its name. |
+| What if the operation failed? | Match an ordinary result or use `?` to propagate the same error. `map_error` converts it explicitly. Check completion separately from destruction. | [Keep a receipt and a close error](completion.md). |
+| How do I share an algorithm? | Pass a function for one choice. Use a static trait for operations a type supplies across libraries. Check a generic body against its bounds. | [Use the same reader twice](lines.md#what-the-libraries-promise). |
+| Can two calls overlap? | Ordinary callbacks stay within the accepting call. `shared fn` permits overlap until drain. `Send` checks handoff; `Share` checks concurrent reads. | [Discover more jobs](tasks.md) without letting a worker outlive its input. |
+| When do I pay for storage? | Start with an independent result. Reuse a destination or reserve a pool only when the application needs that control. | [Keep displaying a frame](live-frame.md). A pixel view depends on the frame, not merely the pool. |
+| Where does computation run? | A loop doesn't request a device transfer. Choose parallelism or placement explicitly. Completion determines when host access resumes. | [Scale a column](compute.md) and [transpose a matrix](transpose.md). |
+
+See the [pocket reference](candidate.md#pocket-reference) for declarations
+and the [diagnostics](candidate.md#diagnostics-the-candidate-owes-the-reader)
+for rejected edits.
+
+## Text and output
+
+One empty owner: `Text()`. One operation for independent text:
+`text(source)?`. Read a `Text` as `Str` without copying, including at a
+dot call. A literal in a `Text` position starts with static bytes. Later
+growth or replacement must account for any storage it needs. There is
+no implicit copy from a runtime `Str` into an owner.
+
+| Input | `write_line(input)?` | `text(input)?` |
+| --- | --- | --- |
+| Plain text (`Str`, including a read of `Text`) | Write its bytes then LF. | Produce independent text without adding LF. |
+| [Format literal](formatting.md) | Stream fixed pieces, borrowed bytes and copied integers, then LF. | Render the same pieces into independent storage without LF. |
+
+`Format` in the [interface sheet](reader.md#interfaces-for-the-edits)
+denotes the family of literal layouts in a read position, not a heap
+object or a user-defined conversion hook. These two standard operations
+accept both forms. A write can fail with `IoError` after a prefix.
+Building or growing storage can fail with `StorageError`. Use
+`replace(mut buffer, source)` when existing capacity matters. It leaves
+the old content intact on refusal.
 
 ## What belongs in the language?
 
@@ -32,22 +171,27 @@ Keep a rule in the language when a separately compiled caller needs the
 checker to enforce it. Leave decisions about what to do with a valid
 value to the library or application.
 
-| Keep in the core | Why not use the simpler alternative? |
-| --- | --- |
-| Values, records, enums, ordinary functions, modules and local inference | [Booking](trips.md#when-the-counter-needs-an-answer) can start with a boolean. Once the caller must distinguish an invalid request, no fit and success, exhaustive matching catches a missing decision. |
-| Read by default, `mut` for exclusive use and `take` for transfer | [Updating a trip](trips.md) must change the live entry, not a copy. A [submitted batch](spool.md) must not remain usable just because the call failed. A mutable binding alone says neither. |
-| Last-use checking, `view` and declared `from` sources | [Choosing a queue](candidate.md#a-library-that-selects-without-copying) must preserve its identity. A copy of its name isn't a queue. A callback-only selector forces the rest of the operation inside the callback. |
-| Ordinary results, exhaustive handling and explicit `?` | [The command and dashboard](lines.md) can stop or inspect the same call. An implicit exit can skip [checked close](completion.md). No second throwing convention. |
-| Generic functions, scoped callbacks and small static traits | [One search](first-success.md) can take a function. [Two independent libraries](lines.md#what-the-libraries-promise) shouldn't require callers to pair every reader with its operation, and a table can't store a borrowed callback as its [identity policy](names.md#store-the-policy-not-a-callback). |
-| A distinction between a borrowed callback and one safe for overlapping calls | The [server](candidate.md#which-calls-may-overlap) must reject a private unsynchronized cache. Read access alone can't guarantee safety. Only concurrent APIs need the checked sharing and handoff promises. |
+A named place isn't a temporary just because it's at the end of a
+chain. If `shorter(a, b)` lends a queue, `shorter(a, b).name` still
+belongs to one of those queues. Read it or call `text` to keep its bytes.
+Don't move it out through the loan. In contrast, `Mutex(Desk(seats: 1))`
+can consume the fresh desk. Naming the desk first makes the transfer
+explicit: `Mutex(take desk)`.
 
-Ordinary `for` reads entries. `for item in mut items` lends each one
-exclusively. Fallible cursors use [an explicit read](iteration.md).
-A named place needs an access marker when lent exclusively or transferred;
-a fresh expression doesn't. Dot calls supply an unmarked first argument.
-These rules cost a few characters at a mutation and can change the spelling
-when a chain is split. They let a reader see where a named owner is lost
-or exposed to a write without opening another file.
+Allow ordinary copies of scalar values and transparent records and enums
+of such values, like the request ID and count in an order. Copying a read view
+copies a descriptor with the same dependency, not the data. A private
+type doesn't gain a public copy promise just because its fields happen
+to be small today. Never infer a deep copy, storage allocation or shared
+ownership from an unmarked read.
+
+A generic caller gets only the promises in its bounds. A callback
+passed to an ordinary function can't be saved after that call. It can
+lend from its parameters if its result says so. A `shared fn` can run
+concurrently; it can't smuggle a view of a captured local back to a
+caller. Use [the selector](candidate.md#a-library-that-selects-without-copying)
+and [the reader](lines.md#what-the-libraries-promise) to distinguish a
+caller-supplied choice from an operation a type must provide.
 
 ## What belongs outside the core?
 
@@ -88,117 +232,71 @@ The [safety decisions](../roadmap.md#safety-decisions-for-the-candidate)
 record evidence and limits, not a feature cut.
 
 The [working grammar](surface.lark) covers the reviewed syntax. Separate
-overlays retain [direct calls](direct.lark), [result-valued loops](iteration.lark)
-and [collective helpers](transpose.lark) for comparison. An overlay can
+overlays retain [direct calls](direct.lark), [result-valued loops](iteration.lark),
+[registration](registration.lark) and [collective helpers](transpose.lark) for comparison. An overlay can
 test a spelling, not a semantic rule. For example, recognizing the type
 name `Result[Counts]` doesn't grant a function inferred errors.
 
-## What makes code reusable?
-
-[Pass a function or name a trait](candidate.md#when-a-generic-needs-a-trait).
-The caller chooses how to compare two queues. A reader provides one
-operation to two libraries. A table owns its naming policy across calls.
-Only the latter two use a bound.
-
-## Which failures should reach the caller?
-
-The working design uses [one return convention](direct.md#decision-one-return-convention).
-A call returns a value. Add `?` to stop on failure. Keep the value to
-recover here. The command and dashboard use the same counter, but only
-the dashboard displays partial results. At the [print desk](dispatch.md)
-the queue returns the job only when it knows handoff never happened.
-
-## What if calls just returned values?
-
-[Direct calls](direct.md) challenge the need for both per-call `?` and
-explicit receiver mutation. Compare the first command with the same model
-after a consuming submission has to be stored. This is a competing
-language, not another way to spell each operation in the working design.
-Its [grammar overlay](direct.lark) is checked separately. Then [make
-close fail after acknowledgement](completion.md). The same client must
-keep the receipt and the close failure in either model.
-
-## Read the whole counter first
-
-[One report, two applications](lines.md) is the working example. The
-command prints only after a successful scan. The dashboard can show an
-incomplete report without weakening the command. The [earlier return
-experiment](returning.md) separately tests a shorter success path.
-
-## What changes when a command grows a helper?
-
-[Extract the warning scan](propagation.md) without naming every error.
-This alternative keeps `?` at fallible calls and infers only a private
-result's error type. Compare it with the public version when a caller
-must distinguish input failure from partial output. It doesn't depend
-on changing iteration.
-
-## Can one loop cover streaming input?
-
-[Change the reader, keep the application](iteration.md) uses the same
-`while let` loop for plain text and gzip. The caller decides when to
-read again. To [share one report](iteration.md#share-the-report-not-the-reader),
-pass the reader's `next` operation. When a second library also needs it,
-[compare a named constraint](lines.md) with repeating that argument.
-[Searching twice](iteration.md#search-twice-without-losing-the-next-record)
-shows when a match can borrow the cursor. A callback-only decoder keeps
-its explicit visitor: the visitor's type cannot guarantee an immediate stop.
-
-## Follow one operation through an edit
-
-| Start here | Change only when needed | What should stay the same |
-| --- | --- | --- |
-| [Pick a line](candidate.md#a-command-that-reports-the-longest-warning) with `lines().max_by(byte_len)` | Add `where:` to restrict candidates, or [borrow one line at a time](names.md) to count groups. | One input pass. No caller buffer unless the caller asks to manage it. |
-| [Pass a literal](first-success.md) | Give the callback a name and lend it with `mut` if the library needs exclusive access. | The body has exactly the same capture and escape restrictions. |
-| [Select two winners](candidate.md#what-moves-when-the-winner-is-a-view) | Name the intermediate views for inspection, then transfer them with `take`. | No queue copy or change to the result's backing. |
-| [Match a booking](trips.md#when-the-counter-needs-an-answer) | [Match a submission](spool.md) that returns a resource. | The scrutinee determines the variant names. Only a named owner needs an explicit transfer. |
-| [Run a local handler](candidate.md#a-service-that-records-a-decision-before-writing) | Inspect or change the [test fixture](callback-edits.md#extract-the-server-policy). | The wrapper must still publish overlap and response lifetime. |
-| [Scale samples](compute.md) | Supply a chunk or group size after measuring. Use [explicit tiles](transpose.md) only when lanes exchange data. | Choosing the execution device doesn't require choosing its launch geometry. |
-
-The most awkward remaining edit is [switching to a visit-only decoder](callback-edits.md#repairs-for-the-three-programs).
-Its nested result distinguishes the reader failing from the visitor failing.
-Don't make an ordinary cursor user unpack both. Another cost is that
-[naming an intermediate](candidate.md#one-rule-for-the-first-argument)
-can change a dot call into an ordinary call. Keep that distinction visible
-where the name would otherwise appear usable after a move.
-
 ## Design 10 review
 
-**Decision: retain the access and failure model, not every proposed API.**
-The [constitution](../constitution.md) asks what the simpler version loses
-once somebody changes the program. These edits are the strongest cases
-for the proposed core.
+**Revise before adoption.** Keep the distinction between a read, an
+exclusive loan and a transfer, one result convention, and explicit
+ownership of expensive work. Drop the separate spellings for making
+independent text, the parts-list printing API and a second name for
+ordinary storage failure. Keep separate operations where they change
+the cost or the guarantee: printing versus retaining, replacing versus
+constructing, and releasing versus checking completion.
 
-| Job | First useful version | Maintenance edit | What the interface must reveal |
-| --- | --- | --- | --- |
-| [Filter](candidate.md#a-command-that-reports-the-longest-warning) | Select the first maximum by byte length. | Supply the buffers, then switch to a visiting decoder. | A boolean frees the input for reuse. A winning visit needs a copy before return, which can fail independently of decoding. |
-| [Selector](candidate.md#what-did-the-caller-keep) | Print the selected name without moving a queue. | Replace a possible winner before printing. | A view protects both candidates. Copy just the name before replacement; this cannot preserve an endpoint. |
-| [Service](candidate.md#a-service-that-records-a-decision-before-writing) | Borrow the path, audit, then write. | Normalize into local storage before forwarding. | Returning a response can outlive the local request. Detaching the body can fail after audit. An absent response is not permission to replay. |
-| [Spooler](spool.md) | Transfer one batch. | Stop while awaiting confirmation. | Only a settled outcome can return the batch. A returned owner permits reuse but does not decide whether reuse is appropriate. |
+The strongest reason to try Vero is the continuity between the first
+program and the constrained one. The same visible access rules describe
+a line refill, a sale and a device buffer. That's a design goal, not a
+claim of novelty or measured superiority. [Swift](../comparisons.md#what-survives-a-failed-statement)
+still makes keeping a structured receipt easier. Python makes a formatted
+string an ordinary value. Rust already checks many of the proposed
+lifetime errors. The [frame measurements](../comparisons.md#does-reusing-slots-make-the-display-faster)
+compare reference implementations, not Vero.
+
+### The largest gap: what stays in a mutable argument?
+
+Consider this change to the statement. Instead of saving text, let an
+imported helper put the first borrowed receipt in a list. It returns
+only a status. Then book again and show the first row.
+
+```text
+fn remember(mut rows: List[Receipt], take sale: Receipt) -> Result[Unit, StorageError]
+```
+
+No result source list can explain this edit. Even an error with no
+borrowed payload could follow a successful append. The second booking
+can invalidate a city reached **through the list**. Yet forbidding every
+later booking after any helper call would reject the actual statement,
+which stores only independent `Text`.
+
+The proposed minimum is to preserve backing dependencies when a generic
+container takes an item, on every exit where the item may have been
+stored. Reject a wrapper that can't express that relationship; never
+infer it by opening an imported body. This is a requirement, not a
+finished signature rule. The [separate-module control](../comparisons.md#can-a-status-only-helper-retain-a-receipt)
+distinguishes an owned snapshot, a short-lived borrowed list and a
+stale read. The same question applies to storing a line from a cursor
+or a pixel view from a frame. The [current language](../spec/02-ownership-and-borrowing.md#regional-writeback-sources)
+has explicit writeback contracts. The open issue is how much information
+the new design must expose, not whether the problem has ever been solved. **Don't freeze the ownership model until
+these edits work consistently.**
 
 ### What would change the decision?
 
-- **Ordinary code pays too much.** The [receipt](trips.md#print-before-the-next-sale)
-  prints borrowed text and a number. If saving the same line for later
-  requires a second formatting convention, an error hierarchy, hand-managed
-  temporary buffers or pervasive ownership annotations, revise the text
-  and output APIs before accepting this as an everyday language.
-- **A helper changes the answer.** A named intermediate can require
-  `take`, a mapped error can need a qualified constructor and a callback
-  can need a source list. Keep those costs only where they reveal a
-  change in access or resolve a real ambiguity. The [captured fallback](callback-edits.md#is-rejecting-f-worth-it)
-  is a known conservative rejection, not evidence that all such programs
-  are unsafe. A simpler sound rule that survives extraction would win.
-- **A public contract hides an obligation.** A [normalized request](../comparisons.md#when-is-immediate-reporting-too-late)
-  can die before its diagnostic is printed. A [worker](../comparisons.md#when-can-the-parent-reuse-a-ledger)
-  can finish a write after cancellation. If these cases require looking
-  into an imported body to recover safety, revise the contract or narrow
-  the supported operation.
-- **The implementation can't afford the model.** The [reference controls](../comparisons.md)
-  test specific mechanisms in other languages. They don't establish
-  Vero's diagnostics, compilation latency, allocation behavior or
-  throughput. The grammar isn't a borrow checker. No compiler migration
-  or specification change follows from this recommendation.
+- If an ordinary saved value routinely needs a second type, revisit text
+  and receipt ownership before adding annotations to callers.
+- If a signature can't explain what a helper retains on success and
+  failure, revise the contract. Don't rely on specialization to discover
+  whether a particular call was safe.
+- If a simpler model handles the [captured fallback](callback-edits.md#is-rejecting-f-worth-it)
+  and the collection edit safely, prefer it. A conservative rejection
+  isn't evidence that the operation is inherently unsafe.
+- Before claiming competitiveness, measure complete applications,
+  diagnostics and rebuilds in an implementation. [Earlier comparisons](../comparisons.md)
+  and the syntax grammar cannot do that.
 
 ## Same work, same observations
 

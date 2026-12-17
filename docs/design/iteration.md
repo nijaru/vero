@@ -172,6 +172,7 @@ fn find(mut self: Lines, matches: fn(Str) -> Bool) -> Result[Str?, ReadError] fr
 
 ```text
 import std.io.{stdin, find}
+import std.text.text
 import display.compare
 
 fn warning(line: Str) -> Bool {
@@ -181,7 +182,7 @@ fn warning(line: Str) -> Bool {
 fn main() {
     var input = stdin().lines()
     if let Some(line) = find(mut input, warning)? {
-        let first = line.to_text()?
+        let first = text(line)?
         if let Some(second) = find(mut input, warning)? {
             compare(first, second)
         }
@@ -250,7 +251,7 @@ fn main() {
 
 The callback receives a fresh loan per invocation. `R` is fixed outside
 that loan. It may carry pre-existing dependencies but cannot acquire a
-new one on this line. A callback returning `Some(line.to_text())` copies
+new one on this line. A callback returning `Some(text(line))` copies
 only matches and makes `R` a result: the caller must handle the copy
 failure **inside** the match. It isn't EOF or a read error. Prefer the
 first command for this ordinary two-match job.

@@ -30,16 +30,16 @@ before the next sale. Here's the rest of the command in the paper design:
 import timetable.{Trip, Booking, book}
 import std.io.{stdin, Lines, next, ReadError, write_line}
 import std.text.{text, parse_i32}
-import std.memory.AllocError
+import std.memory.StorageError
 import std.list.{List, push}
 import std.process.report
 
-enum Stop { Read(ReadError), Malformed(Int), Storage(AllocError), AfterSale(Int) }
+enum Stop { Read(ReadError), Malformed(Int), Storage(StorageError), AfterSale(Int) }
 
-fn save(mut rows: List[Text], result: Booking) -> Result[Unit, AllocError] {
-    let row = match result {
-        InvalidGroup => text("Invalid group")?
-        NoFit => text("No fit")?
+fn save(mut rows: List[Text], result: Booking) -> Result[Unit, StorageError] {
+    let row: Text = match result {
+        InvalidGroup => "Invalid group"
+        NoFit => "No fit"
         Booked(sale) => text(f"{sale.city}: {sale.left} left")?
     }
     push(mut rows, take row)
@@ -63,7 +63,7 @@ fn collect(mut input: Lines, mut trips: [Trip], mut rows: List[Text]) -> Result[
 
 fn main() {
     var trips = [Trip("Oslo", 0), Trip("Lima", 3), Trip("Porto", 4)]
-    var rows = List()
+    var rows: List[Text] = List()
     var input = stdin().lines()
     if let Err(problem) = collect(mut input, mut trips, mut rows) {
         report(problem)
@@ -79,6 +79,12 @@ fn main() {
 valid records and get a business answer. The test corpus uses LF, ASCII
 digits, optional minus and an optional final newline. `List()` starts
 empty; `push` takes its item and leaves existing rows intact on failure.
+The [text contract](README.md#text-and-output) lets a fixed answer use
+static bytes. Only a sale needs formatting. Growing the list can still
+fail on **any** row. `StorageError` covers both operations. Appending
+a borrowed receipt instead would change [what the helper leaves
+behind](../comparisons.md#can-a-status-only-helper-retain-a-receipt)
+even if its return type stayed the same.
 
 `report` is the command's usual top-level diagnostic and unsuccessful
 exit status **without returning yet**. It must not write to the statement

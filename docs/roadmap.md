@@ -47,28 +47,32 @@ would prefer to keep using Vero as an application grows.
    The [live display](design/live-frame.md) keeps ordinary ownership by
    default. Explicit reuse avoids steady-state pixel allocation but can
    reject updates a byte cap would admit.
-3. **Decide on the whole proposal — active.** Consolidate the surviving
-   rules and standard interfaces into one account. Check earlier programs
-   still work under it. State where another language remains preferable,
-   what the paper design cannot establish and whether to revise or reject
-   it or seek approval to implement it. Resolve the [open capabilities](design/README.md#which-capabilities-still-need-designs)
-   against concrete applications before adoption.
+3. **Whole proposal — revise before adoption.** The [unified design](design/README.md)
+   keeps one access and failure model across the counter, service, report
+   and display. It [doesn't yet explain retention through mutation](design/README.md#the-largest-gap-what-stays-in-a-mutable-argument).
+   That gap changes which ordinary programs are safe to accept. Keep the
+   [advanced application edits](design/README.md#which-capabilities-still-need-designs)
+   in scope before adoption. No compiler migration.
+4. **Make retention predictable across modules — active.** A caller
+   needs to know what an imported function can leave in its arguments
+   as well as what it returns. Find the simplest rule that works for
+   both concrete and generic collections without making an independent
+   statement or the ordinary display pay for unused flexibility.
 
 ### Active sprint · days
 
-**Read the language as one proposal.** Start with the booking command,
-its saved statement and its concurrent service side by side. Can their
-construction, copying, formatting, state changes and failures be explained
-from one set of declarations? Compare that explanation with the warning
-report and live frame. Identify conflicting assumptions and costs hidden
-in library names. Remove rules that don't change what these programs
-can safely express.
+**Keep a structured receipt, then book again.** The [reference control](comparisons.md#can-a-status-only-helper-retain-a-receipt)
+distinguishes an independent row from one borrowing the timetable. Write
+the complete statement both ways. Move the append behind a library call,
+then fail after it stored the row. Compare tracking dependencies through
+the element type with publishing a destination on the helper. Include a
+repair that doesn't require copying the entire input.
 
-Produce a single entry point for the candidate, a consistent set of
-interfaces for those edits, and a decision on the largest remaining
-obstacle to adoption. Separate unsupported predictions from measured
-results. Don't start another isolated mechanism study or migrate the
-compiler as part of this review.
+Finish with a proposed interface, the earliest safe next booking on each
+exit and a check against storing a cursor line or frame view. Reuse the
+[existing language's writeback evidence](spec/02-ownership-and-borrowing.md#regional-writeback-sources)
+as a counterexample, not required syntax. Reject any rule that depends on
+reading an imported implementation.
 
 ### Safety decisions for the candidate
 

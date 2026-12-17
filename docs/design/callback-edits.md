@@ -144,7 +144,7 @@ enum Problem { Input(ReadError), Storage(StorageError), Output(IoError) }
 
 fn main() -> Result[Unit, Problem] {
     var input = decoder(stdin())
-    var best = Text.empty()
+    var best = Text()
     while let Some(step) = with_next(mut input, |line| {
         if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {
             return replace(mut best, line)
@@ -165,7 +165,7 @@ copying fails, the assignment never executes. The original tie prints `east`.
 fn main() {
     var a = Queue("east", 4)
     let b = Queue("west", 4)
-    let name = shorter(a, b).name.clone()?
+    let name = text(shorter(a, b).name)?
     a = Queue("north", 1)
     write_line(name)?
 }
@@ -315,7 +315,7 @@ returning an independent replacement from a read-only callback:
 ```text
 while let Some(step) = with_next(mut input, |line| {
     if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {
-        return line.to_text().map(Some)
+        return text(line).map(Some)
     }
     Ok(None)
 }).map_error(.Input)? {

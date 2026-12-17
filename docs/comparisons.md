@@ -983,6 +983,29 @@ writing, not by dropping IP packets. Refusal is injected, not actual
 memory exhaustion. These are observable histories, not a race proof,
 a load benchmark, an authentication test or evidence of durable recovery.
 
+### Can a status-only helper retain a receipt?
+
+Yes. The [statement](design/statement.md) deliberately saves independent
+text. What if another module appends the borrowed booking itself instead?
+Rust 1.100.1 on macOS arm64 compiled the timetable, recorder and client
+separately at opt 0 and 3. The recorder could return either success or
+a scripted error **after** appending. Its result contained no reference.
+
+- Keeping an owned city and count allowed a second booking on both
+  paths. The saved row still read Lima with one seat left.
+- Appending a borrowed booking through a generic helper worked if the
+  caller discarded the rows before the next sale. Keeping them for a
+  later read made the second booking fail to compile (E0499).
+- A concrete wrapper with independently elided lifetimes for the stored
+  and incoming city failed in its own body: the input might not live as
+  long as the destination requires.
+
+The error here is an injected **post-append** failure, not a claim that
+the candidate's `push` changes the list when storage is refused. The
+[design gap](design/README.md#the-largest-gap-what-stays-in-a-mutable-argument)
+is how an importer can distinguish the two retention policies without
+rechecking the implementation.
+
 ### What survives a failed statement?
 
 The [day's statement](design/statement.md) changes when the command

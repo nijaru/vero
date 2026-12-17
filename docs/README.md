@@ -8,9 +8,10 @@ The specification defines what programs mean; the
 [roadmap](roadmap.md#implementation-and-qualification) records which features
 and targets have been tested.
 
-For the redesign, start with the [core recommendation](design/README.md)
-and [candidate programs](design/candidate.md). These are proposals, not
-part of the specification or instructions for today's compiler.
+For the redesign, start with [Vero, from a command to a service](design/README.md).
+It connects the programs, language rules and unresolved choices. The
+[pocket reference](design/candidate.md#pocket-reference) describes the same
+proposal, not the compiler available today.
 
 ## Document owners
 

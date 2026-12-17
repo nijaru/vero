@@ -1,6 +1,7 @@
-# Design 10 · The working language
+# Design 10 · Reference programs and rules
 
-A paper candidate for the [three jobs](README.md#same-work-same-observations).
+Start with the [unified proposal](README.md). This companion checks it
+against the [three original jobs](README.md#same-work-same-observations).
 Each block is a proposed source file, not a program for today's compiler.
 The [scope decision](README.md#what-belongs-in-the-language) distinguishes
 language rules from library and runtime responsibilities. The [surface
@@ -38,7 +39,7 @@ all output. `if let` reads the present value without taking it out of
 `?` means stop here on failure. [The same call without the marker](direct.md#change-one-caller)
 can instead supply a result to inspect here. At the program entry point, the default
 is to report the error on stderr, clean up and exit unsuccessfully. Reaching
-the end succeeds. No error enum or `Ok(())` is needed just to do that.
+the end succeeds unless the command explicitly reported a failure. No error enum or `Ok(())` is needed just to do that.
 Leaving off `?` does **not** ignore an error or propagate it silently.
 `write_line(line)` alone leaves an unhandled result and is rejected.
 
@@ -82,8 +83,8 @@ import std.io.{stdin, read_line, write_line}
 
 fn main() {
     var input = stdin()
-    var line = Text.empty()
-    var best = Text.empty()
+    var line = Text()
+    var best = Text()
 
     while read_line(mut input, mut line)? {
         if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {
@@ -200,7 +201,7 @@ fn main() {
 }
 ```
 
-`Queue` uses field order. Literal `Text` may use static bytes. `better` tests
+`Queue` uses field order. Literal `Text` starts with static bytes. `better` tests
 right against left once. A tie prints `east`. Adding a socket to each queue
 changes construction, not selection. Neither owner moves.
 
@@ -479,7 +480,7 @@ the same rule as for any other argument, not a second closure syntax.
 
 The distinction is between a place and a fresh value, not a short and a
 long expression. `job.input` is still a place. `shorter(a, b).name` is
-reached through a view, not a fresh owner. Calling `.clone()` there reads
+reached through a view, not a fresh owner. Calling `text(shorter(a, b).name)` reads
 it. The resulting `Result` is fresh, so `.map_error(tag)` can consume it.
 Binding that result to `step` introduces a name the caller could use again;
 now the transfer must be visible. The [spooler](spool.md) makes the same

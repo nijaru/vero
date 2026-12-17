@@ -57,6 +57,9 @@ fn read_line(mut input: Stdin, mut line: Text, limit: Int) -> Result[Bool, ReadE
 fn swap(mut a: Text, mut b: Text) -> Unit
 fn is_empty(self: Str) -> Bool
 fn write_line(line: Str) -> Result[Unit, IoError]
+fn write_line(line: Format) -> Result[Unit, IoError]
+fn text(source: Str) -> Result[Text, StorageError]
+fn text(source: Format) -> Result[Text, StorageError]
 fn decoder(take input: Stdin) -> Decoder
 fn decoder(take input: Stdin, limit: Int) -> Decoder
 fn starts_with(self: Str, prefix: Str) -> Bool
@@ -64,7 +67,6 @@ fn byte_len(self: Str) -> Int
 fn map_error[T, E, F](take self: Result[T, E], tag: fn(take E) -> F) -> Result[T, F]
 fn with_next[R](mut self: Decoder, mut visit: fn(Str) -> R) -> Result[R?, ReadError]
 fn replace(mut self: Text, source: Str) -> Result[Unit, StorageError]
-fn clone(self: Text) -> Result[Text, StorageError]
 fn record(status: Int) -> Result[Unit, AuditError]
 fn normalize(req: Request) -> Result[Request, NormalizeError]
 fn into_owned(take self: Response) -> Result[OwnedResponse, StorageError]
@@ -85,7 +87,8 @@ contract just by changing its signature.
 fails before a visit. The decoder honors the same optional byte limit as `lines`.
 It does not inspect the callback's result. Use `while let Some(x) = ...`
 to iterate over an optional. `replace` copies into reusable capacity and
-leaves the old value intact on failure. `clone` creates independent text.
+leaves the old value intact on failure. `text` creates independent text. See [text and output](README.md#text-and-output)
+for the two accepted input forms.
 
 `normalize` creates an independent request. `into_owned` moves owned bytes
 or copies borrowed ones. `respond` wraps the independent body without another

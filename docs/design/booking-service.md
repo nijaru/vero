@@ -86,16 +86,16 @@ fixture](candidate.md#which-calls-may-overlap) so the wire result is visible.
 import sales.{Desk, Reply, book}
 import std.sync.{Mutex, with_lock}
 import std.text.text
-import std.memory.AllocError
+import std.memory.StorageError
 import fixture.serve_orders
 
-fn render(reply: Reply) -> Result[Text, AllocError] {
+fn render(reply: Reply) -> Result[Text, StorageError] {
     match reply {
-        Invalid => text("invalid")
-        Full => text("full")
+        Invalid => Ok("invalid")
+        Full => Ok("full")
         Booked(left) => text(f"booked {left}")
-        Conflict => text("conflict")
-        Busy => text("busy")
+        Conflict => Ok("conflict")
+        Busy => Ok("busy")
     }
 }
 
@@ -125,8 +125,8 @@ bare captured desk in a shared handler. Also reject returning a view of
 
 `serve_orders` supplies the transport only: read one decimal ID and group
 per connection, reject malformed input before calling the handler, invoke
-a shared handler once and send its successful text plus LF. An allocation
-error in `render` closes this connection without a reply. It **cannot**
+a shared handler once and send its successful text plus LF. A storage
+error building a booked line in `render` closes this connection without a reply. It **cannot**
 be converted to `Busy` because the sale may already stand. The server
 owns the response through the write, never retries the handler and drains
 handlers before returning. Production connection limits and deadlines

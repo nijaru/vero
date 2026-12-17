@@ -248,12 +248,13 @@ For a caller that needs independent storage, add this operation to the
 timetable module. Call it in the first success arm before the next sale.
 
 ```text
-import std.memory.AllocError
+import std.memory.StorageError
+import std.text.text
 
 pub struct Saved { city: Text, left: Int }
 
-pub fn save(self: Receipt) -> Result[Saved, AllocError] {
-    Ok(Saved(self.city.to_text()?, self.left))
+pub fn save(self: Receipt) -> Result[Saved, StorageError] {
+    Ok(Saved(text(self.city)?, self.left))
 }
 ```
 
