@@ -132,6 +132,33 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### Which provider edits reach the caller?
+
+A Java counter (OpenJDK 25.0.5.1) used direct calls with checked exceptions.
+Six histories checked empty and repeated records, malformed input, a full
+counter, a late read error and partial output. Every run checked logical
+reads, one source close, output bytes and a stored outcome. Two catches
+preserved read versus write even though both exceptions had the same
+class. Rejecting a formerly valid name with an existing exception compiled
+and broke the behavioral test. Adding a new checked exception to the parser
+failed compilation in the importing counter. Ordinary Java iteration
+doesn't declare these checked read errors; this control used a cursor.
+
+A separate Swift 6.4.4 module changed `size()` from a read to a mutating
+operation. The immutable client stopped compiling. The unchanged mutable
+client rebuilt and observed one visit rather than zero. Adding `throws`
+required a client edit even for the mutable binding. Swift checks the
+throwing call with `try`, unlike Java.
+
+At both Swift optimization settings (`-Onone`, `-O`), direct `do`/`catch`
+saved success and failure from a function consuming a noncopyable job.
+The same call inside a throwing `Result` initializer failed: the captured
+job was consumed without reinitialization. This is evidence against using
+a repeatable closure as the *only* bridge to stored results, not against
+direct calls generally. The [competing model](design/direct.md) tries a
+lexical block for that edit. These controls do not establish Vero's
+lowering, error costs or a preference for either syntax.
+
 ### What does returning a local do?
 
 Two C++23 translation units (Apple Clang 21, macOS arm64) built a warning

@@ -41,6 +41,14 @@ one program across languages. None of these sketches settles the full
 language. In particular, sharing, fallible allocation and generic effects
 must survive harder edits before any claim about simplicity or cost.
 
+## What if calls just returned values?
+
+[Direct calls](direct.md) challenge the need for both per-call `?` and
+explicit receiver mutation. Compare the first command with the same model
+after a consuming submission has to be stored. This is a competing
+language, not another way to spell each operation in the working design.
+Its [grammar overlay](direct.lark) is checked separately.
+
 ## Read the whole counter first
 
 [From a command to a reusable counter](returning.md) puts the alternatives

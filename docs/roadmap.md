@@ -121,6 +121,13 @@ the partial table and the failure. Its [nested-result counterexample](comparison
 rules out unrestricted success conversion. Compare the narrower direct
 return with explicit `Ok(take value)` in generic code before adopting it.
 
+The [direct-call alternative](design/direct.md) tests the opposite
+default: mark the failure boundary, not every call. The [provider edits](comparisons.md#which-provider-edits-reach-the-caller)
+separate permission to mutate from visibility of a write. A repeatable
+closure couldn't save a consuming submission. Compare the proposed
+lexical capture with an ordinary stored result under partial failure
+before choosing one model.
+
 ### Recovering a transfer
 
 The [spooler](design/spool.md) distinguishes refusal with the original
