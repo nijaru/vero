@@ -14,7 +14,7 @@ import report.accumulate
 import tally.{Counts, print_rows}
 
 fn main() {
-    var counts = Counts.new()
+    var counts = Counts()
     accumulate(stdin().lines(), mut counts)?
     print_rows(counts)?
 }
@@ -39,7 +39,7 @@ import tally.Counts
 import display.{show_complete, show_partial}
 
 pub fn refresh(take stream: Stream) -> Result[Unit, Failure] {
-    var counts = Counts.new()
+    var counts = Counts()
     let scan = accumulate(Log(take stream), mut counts)
     if let Err(error) = scan {
         if let Format(reason) = error {

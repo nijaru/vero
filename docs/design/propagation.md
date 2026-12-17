@@ -18,7 +18,7 @@ import warnings.service_name
 import tally.{Counts, record, print_rows}
 
 fn collect(take input: Stdin) -> Result[Counts] {
-    var counts = Counts.new()
+    var counts = Counts()
     var source = lines(take input)
     while let Some(line) = next(mut source)? {
         if let Some(name) = service_name(line)? {
@@ -70,7 +70,7 @@ import tally.{Counts, Problem, record}
 pub enum Failure { Read(IoError), Format(ParseError), Count(Problem), Write(IoError) }
 
 pub fn report(take input: Stdin) -> Result[Unit, Failure] {
-    var counts = Counts.new()
+    var counts = Counts()
     var source = lines(take input)
     while let Some(line) = next(mut source).map_error(.Read)? {
         if let Some(name) = service_name(line).map_error(.Format)? {

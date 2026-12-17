@@ -506,7 +506,7 @@ must keep one naming rule for the life of the table.
 | --- | --- |
 | `better(a, b, shorter)` | The caller lends a comparison for this call. |
 | `accumulate(mut log, mut counts)?` | The type of `log` provides the required read operation. |
-| `Services.new(take policy)` | The table owns this policy value. Its type supplies the operation. |
+| `Services(take policy)` | The table owns this policy value. Its type supplies the operation. |
 
 ### One declaration and lookup rule
 
@@ -553,6 +553,7 @@ and associated types aren't established by these programs.
 | Form | Meaning |
 | --- | --- |
 | `f"{city}: {left} left"` | [Format](formatting.md) with borrowed text and copied integers. Use `write_line` to print or `text` to build independent storage. |
+| `Desk(seats: 1)` | [Construct a value](construction.md) from public inputs. A separate input list hides the stored fields; `private` hides the field constructor too. |
 | `let x`, `var x` | Bind once or allow mutation. No hidden sharing. |
 | `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. Mark an exclusive or consuming argument when passing a named place. A receiver is the first argument, not an exception. |
 | `for x in items`, `for x in mut items` | Read each entry or lend it exclusively for one iteration. Neither form takes the collection. |

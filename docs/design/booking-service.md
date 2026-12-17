@@ -24,20 +24,22 @@ Here is the whole decision module. There are no threads or sockets in it.
 import std.map.{Map, set_copy}
 
 pub struct Order { id: Int, group: Int }
-pub enum Reply { Invalid, Full, Booked(Int), Conflict, Busy }
+pub enum Reply { Invalid, Full, Booked(UInt), Conflict, Busy }
 struct Record { group: Int, reply: Reply }
-pub struct Desk: Send { free: Int, seen: Map[Int, Record] }
-
-pub fn open(seats: Int) -> Desk {
-    Desk(seats, Map.new())
+pub struct Desk(seats: UInt): Send {
+    free: UInt = seats,
+    seen: Map[Int, Record] = Map()
 }
 
-fn decide(free: Int, group: Int) -> Reply {
-    if group < 1 { return .Invalid }
-    if free < group { return .Full }
-    var left = free
-    left -= group
-    .Booked(left)
+fn decide(free: UInt, group: Int) -> Reply {
+    if let Some(size) = UInt.exact(group) {
+        if size == 0 { return .Invalid }
+        if free < size { return .Full }
+        var left = free
+        left -= size
+        return .Booked(left)
+    }
+    .Invalid
 }
 
 pub fn book(mut desk: Desk, order: Order) -> Reply {
@@ -55,7 +57,9 @@ pub fn book(mut desk: Desk, order: Order) -> Reply {
 }
 ```
 
-`open` takes a nonnegative initial count from configuration. `Reply` and
+The [constructor](construction.md) accepts a nonnegative count. The
+signed request still permits an invalid group. `UInt.exact(group)`
+returns `None` for a negative number, not a wrapped positive value. `Reply` and
 `Record` contain only copyable scalar data. The [table update](names.md#give-one-rule-to-the-whole-table)
 can refuse storage without changing the table. **Compute the new count
 locally, save the decision, then assign the count.** That last assignment
@@ -71,14 +75,15 @@ trying to allocate. Losing a network reply is different from receiving
 
 ## Put the socket outside the decision
 
-For a single owner the call is `book(mut desk, order)`. For overlapping
+For a single owner write `var desk = Desk(seats: 1)`, then
+`book(mut desk, order)`. For overlapping
 handlers the server needs one synchronized owner, not a shared mutable
 closure. This paper client uses a line server instead of the [HTTP
 fixture](candidate.md#which-calls-may-overlap) so the wire result is visible.
 
 ```text
 // main
-import sales.{Reply, open, book}
+import sales.{Desk, Reply, book}
 import std.sync.{Mutex, with_lock}
 import std.text.text
 import std.memory.AllocError
@@ -95,7 +100,7 @@ fn render(reply: Reply) -> Result[Text, AllocError] {
 }
 
 fn main() {
-    let desk = Mutex.new(open(1))
+    let desk = Mutex(Desk(seats: 1))
     serve_orders(|order| {
         let reply = with_lock(desk, |state| book(mut state, order))
         render(reply)

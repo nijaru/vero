@@ -63,7 +63,7 @@ fn collect(mut input: Lines, mut trips: [Trip], mut rows: List[Text]) -> Result[
 
 fn main() {
     var trips = [Trip("Oslo", 0), Trip("Lima", 3), Trip("Porto", 4)]
-    var rows = List.new()
+    var rows = List()
     var input = stdin().lines()
     if let Err(problem) = collect(mut input, mut trips, mut rows) {
         report(problem)
@@ -77,7 +77,7 @@ fn main() {
 `parse_i32` checks a signed 32-bit decimal and returns its value as
 `Int`. A malformed record isn't a booking. Zero and negative sizes are
 valid records and get a business answer. The test corpus uses LF, ASCII
-digits, optional minus and an optional final newline. `List.new()` starts
+digits, optional minus and an optional final newline. `List()` starts
 empty; `push` takes its item and leaves existing rows intact on failure.
 
 `report` is the command's usual top-level diagnostic and unsuccessful

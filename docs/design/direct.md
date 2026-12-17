@@ -13,7 +13,7 @@ import warnings.service_name
 import tally.{Counts, print_rows}
 
 fn collect() -> Counts throws {
-    var counts = Counts.new()
+    var counts = Counts()
     for line in stdin().lines() {
         if let Some(name) = service_name(line) {
             counts.record(name)

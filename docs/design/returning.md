@@ -18,7 +18,7 @@ import warnings.service_name
 import tally.{Counts, record, print_rows}
 
 fn collect() -> Result[Counts] {
-    var counts = Counts.new()
+    var counts = Counts()
     for line in stdin().lines() {
         if let Some(name) = service_name(line)? {
             record(mut counts, name)?
@@ -57,7 +57,7 @@ import warnings.service_name
 import tally.{Counts, record, print_rows}
 
 fn collect(mut input: Lines) -> Result[Counts] {
-    var counts = Counts.new()
+    var counts = Counts()
     while let Some(line) = next(mut input)? {
         if let Some(name) = service_name(line)? {
             record(mut counts, name)?
@@ -116,7 +116,7 @@ enum Problem { Scan(Failure), Output(IoError), Incomplete(Both) }
 
 fn main() -> Result[Unit, Problem] {
     var input = stdin().lines()
-    var counts = Counts.new()
+    var counts = Counts()
     let scan = accumulate(mut input, mut counts)
     let output = print_rows(counts)
     match take scan {

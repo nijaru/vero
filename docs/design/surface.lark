@@ -4,10 +4,12 @@ start: _nl? declaration (_nl declaration)* _nl?
 ?declaration: "import" NAME ("." NAME)* ("." "{" names "}")?
             | "pub"? "type" NAME "=" callable
             | "pub"? "trait" NAME "{" _nl? requirement (_nl requirement)* _nl? "}"
-            | "pub"? "struct" NAME parameters? [":" NAME] "{" field ("," field)* "}"
+            | "pub"? "struct" NAME parameters? (constructor | "private")? [":" NAME] "{" _nl? field ("," _nl? field)* _nl? "}"
             | "pub"? "enum" NAME [":" NAME] "{" variant ("," variant)* "}"
             | "pub"? signature block
-field: NAME ":" type
+constructor: "(" [input ("," input)*] ")"
+input: mode? NAME ":" type ["=" value]
+field: NAME ":" type ["=" value]
 variant: NAME ("(" type ")")?
 names: NAME ("," NAME)*
 
@@ -51,7 +53,7 @@ arg: (NAME ":")? ("mut" NAME ("." NAME)* | value)
 _CHAIN_DOT.2: /\r?\n[ \t]*\./
 // A newline otherwise separates statements except before a signature result.
 // This slice uses ASCII identifiers and decimal integer literals.
-NAME: /(?!(?:fn|shared|pub|import|trait|struct|type|enum|mut|take|view|from|let|var|return|if|while|for|in|match|not|and)\b)[A-Za-z_][A-Za-z_0-9]*/
+NAME: /(?!(?:fn|shared|pub|private|import|trait|struct|type|enum|mut|take|view|from|let|var|return|if|while|for|in|match|not|and)\b)[A-Za-z_][A-Za-z_0-9]*/
 FLOAT.2: /[0-9]+\.[0-9]+/
 INT: /[0-9]+/
 // A format literal permits only dotted reads. Resolution and type checks are semantic.

@@ -13,7 +13,7 @@ import warnings.service_name
 import tally.{Counts, record, print_rows}
 
 fn main() {
-    var counts = Counts.new()
+    var counts = Counts()
     var input = stdin().lines()
     while let Some(line) = next(mut input)? {
         if let Some(name) = service_name(line)? {
@@ -27,7 +27,7 @@ fn main() {
 For the second deployment change one line:
 
 ```text
-var counts = Counts.ascii_insensitive()
+var counts = Counts(identity: .AsciiInsensitive)
 ```
 
 `service_name(line: Str) -> Result[Str?, ParseError] from(line)` returns
@@ -46,13 +46,13 @@ can lend a line only while the body runs.
 
 ## Only specify a budget when there is one
 
-Both constructors start empty and grow on demand. There is no implicit
+Both configurations start empty and grow on demand. There is no implicit
 4,096-name cutoff. Growth can fail. Choose each control independently:
 
 | Requirement | Change |
 | --- | --- |
-| Reject a 4,097th distinct name | `Counts.new(limit: 4096)` |
-| Apply that rule to folded names | `Counts.ascii_insensitive(limit: 4096)` |
+| Reject a 4,097th distinct name | `Counts(limit: 4096)` |
+| Apply that rule to folded names | `Counts(identity: .AsciiInsensitive, limit: 4096)` |
 | Expect about 4,096 names but accept more | After construction, `reserve(mut counts, capacity: 4096)?` |
 | Reject lines over 65,536 bytes | `var input = stdin().lines(limit: 65536)` |
 
@@ -66,8 +66,8 @@ doesn't authorize another name. Neither option sets a line length.
 
 ## Give one rule to the whole table
 
-Inside `tally`, both constructors store a `Map[Text, Int]`. The ordinary
-one builds `Map.new()`. The second builds `Map.ascii_insensitive()`.
+Inside `tally`, both configurations store a `Map[Text, Int]`. The ordinary
+one builds `Map()`. The second builds `Map(identity: .AsciiInsensitive)`.
 The expected field type determines the value type. Both use the same
 update below. This paper API uses the [replacement approach](collection.md#a-compute-a-replacement-then-write-it)
 for a small, copyable count.
@@ -227,7 +227,7 @@ hash and comparison functions can disagree.
 | Merge two tables by copying their buckets | Invalid assumption even with matching key types. Reinsert under the destination rule and explicitly resolve duplicates. |
 | Retain a row across `record(mut counts, name)` | Reject the mutation if the row is used later. Copy what must survive. The independent input line need not stay live. |
 
-A named constructor suffices for these two text policies. It doesn't give
+A named argument suffices for these two text policies. It doesn't give
 every generic function a new bound, or make callers spell a policy type.
 The tradeoff is that `Map[Text, Int]` alone doesn't promise exact matching.
 An API that requires exact matching must own that choice, as the counter
@@ -244,14 +244,14 @@ A hosted deployment now receives warnings from several tenants. Its
 gateway sometimes appends `.svc` to a service name. For tenant 7, count
 `api.svc` and `api` together. Tenant 8's `api` must never join that row.
 Keep the first submitted spelling, not the shortened one. Other reports
-still use `Counts.new()`.
+still use `Counts()`.
 
 ```text
 import gateway.names
 import hosted.{Services, record, print_rows}
 
 fn main() {
-    var counts = Services.new(names())
+    var counts = Services(names())
     record(mut counts, 7, "api.svc")?
     record(mut counts, 8, "api")?
     record(mut counts, 7, "api")?
@@ -291,7 +291,7 @@ pub fn stem(self: Gateway, name: Str) -> Str from(name) {
 ```
 
 Here `names()` supplies a fresh gateway value configured with `.svc`.
-The proposed `Services.new` takes the policy by value. A named owner
+The `Services` constructor takes the policy by value. A named owner
 would need `take`. This is stored data, not a borrowed callback smuggled
 out of the constructor. The provider reads its suffix but may lend bytes
 only from the supplied name. A return borrowing the policy's own text
@@ -301,14 +301,17 @@ would violate `from(name)`.
 
 ```text
 // inside hosted
-pub struct Services[P: ServiceNames] { policy: P, rows: Rows }
+pub struct Services[P: ServiceNames](take policy: P) {
+    policy: P = take policy,
+    rows: Rows = Rows()
+}
 
 fn matches[P: ServiceNames](policy: P, stored: Str, query: Str) -> Bool {
     stem(policy, stored) == stem(policy, query)
 }
 ```
 
-`Services.new(names())` infers `Services[Gateway]`. `Rows` is private
+`Services(names())` infers `Services[Gateway]`. `Rows` is private
 table storage. After checking the tenant, the table can call
 `matches(self.policy, row.name, query)`. The two loans are independent
 and neither survives the comparison. Replacing `P` with a scoped
@@ -327,7 +330,7 @@ and stripping again on rehash could merge them.
 The lookup can borrow a slice without allocating. The table still has
 to store an independent spelling on a miss. This particular interface
 can't express arbitrary Unicode normalization or even synthesizing
-lowercase bytes. Keep the streaming ASCII constructor above. Don't
+lowercase bytes. Keep the streaming ASCII option above. Don't
 promise every identity rule can return a slice.
 
 ### Change the rule after insertion

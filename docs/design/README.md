@@ -21,6 +21,9 @@ now uses one sentence for both destinations. When [two customers race](booking-s
 the decision must survive even a lost confirmation. The [roadmap](../roadmap.md#current-priorities)
 sets the order of work. The open questions below are not a sequence of assignments.
 
+[Construction](construction.md) tests the same edit from the caller's
+side: adding a private retry table shouldn't change `Desk(seats: 1)`.
+
 ## What belongs in the language?
 
 Keep a rule in the language when a separately compiled caller needs the

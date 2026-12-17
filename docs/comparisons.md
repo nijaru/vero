@@ -880,6 +880,49 @@ calls writing to the prepared buffer versus two building the owned
 cost guarantee. The [proposed literal](design/formatting.md) permits
 only field reads with built-in formatting, not deferred user code.
 
+### Does a default protect the retry table?
+
+No. The question for [construction](design/construction.md) isn't whether
+`Desk(seats: 1)` can be short. Can the provider add a private history
+without changing that caller, sharing state between instances or allowing
+a forged receipt? The following are execution and compilation controls
+on macOS arm64. The small single-seat probes aren't full implementations
+of the [network protocol](#who-got-the-last-seat).
+
+| Control | What changed the decision |
+| --- | --- |
+| Swift 6.4.4, separate module | Explicit `init(seats: UInt)` kept the same call before and after adding a private dictionary. Two desks made independent sales; a repeated ID replayed after the edit. Writing the private count and supplying a negative literal failed. Checked conversion of a negative variable produced no value. Two tasks competing for an actor's last seat had one winner; synchronous external access failed. |
+| Python 3.15.3 dataclass | A per-instance dictionary factory and `init=False` prevented sharing and constructor injection. Post-init validation rejected negative seats, but later assignment was unchecked. `dataclasses.replace` reconstructed a sold-out desk **without** its retry history. |
+| Zig 0.17.1, imported aggregate | Defaulting the last ID made omission convenient. The importer could also set it to 42 and obtain a successful replay from a desk that never made that sale. A default is not access control. |
+| Java 25 record | A compact constructor rejected negative capacity. Adding a separate instance field for history failed: record fields beyond the components must be static. A class can hide that state without making it a component. |
+| Rust 1.100.1, separate crate, opt 0 and 3 | External field construction failed (E0451). A checked factory returned the identical boxed token on refusal; a successful retry stored and returned it without copying the payload. |
+| Apple Clang 21, C++23, O0 and O3 | A factory returned a noncopyable, nonmovable desk as a prvalue even with optional elision disabled. Throwing after accepting a unique token destroyed the token; a live success retained it until scope exit. This is cleanup, **not** ownership recovery. |
+
+#### Other ways to separate inputs from storage
+
+These comparisons use language documentation, not local executions.
+
+- [Kotlin](https://kotlinlang.org/docs/classes.html#primary-constructor)
+  distinguishes constructor-only parameters from properties. [C#](https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/tutorials/primary-constructors)
+  can introduce storage when a member uses a primary parameter. Keep the
+  first distinction, but require explicit stored fields so a method edit
+  can't silently retain a parameter.
+- [OCaml private records](https://ocaml.org/manual/5.3/privatetypes.html)
+  allow inspection without client construction or field assignment.
+  [Gleam opaque types](https://tour.gleam.run/advanced-features/opaque-types/)
+  hide constructors and external pattern matching. The desk needs no
+  public history projection. Prefer the opaque boundary here.
+- [Julia inner constructors](https://docs.julialang.org/en/v1/manual/constructors/#man-inner-constructor-methods)
+  suppress the default constructor. [Mojo initializers](https://mojolang.org/docs/manual/lifecycle/life/)
+  can initialize an output directly and must initialize every field.
+  Keep both obligations: no alternate raw entry point and no incomplete
+  value. They don't require exposing a partially built receiver.
+- [Scala constructor proxies](https://docs.scala-lang.org/scala3/reference/other-new-features/creator-applications.html)
+  remove `new` at the call. [Dart factories](https://dart.dev/language/constructors#factory-constructors)
+  can return a cached instance. Borrow the concise call, not the freedom
+  to return an existing mutable desk. Acquiring a shared identity should
+  have a name and contract.
+
 ### Who got the last seat?
 
 Python 3.15.3 with a lock and Erlang/OTP 29 with one process owning

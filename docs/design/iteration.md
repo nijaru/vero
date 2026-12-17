@@ -14,7 +14,7 @@ import tally.{Counts, record, print_rows}
 
 fn main() {
     var input = stdin().lines()
-    var counts = Counts.new()
+    var counts = Counts()
     while let Some(line) = next(mut input)? {
         if let Some(name) = service_name(line)? {
             record(mut counts, name)?
@@ -111,7 +111,7 @@ import tally.{Counts, print_rows}
 
 fn main() {
     var input = stdin().lines()
-    var counts = Counts.new()
+    var counts = Counts()
     accumulate(mut input, next, mut counts)?
     print_rows(counts)?
 }
@@ -285,7 +285,7 @@ import warnings.service_name
 import tally.{Counts, record, print_rows}
 
 fn main() {
-    var counts = Counts.new()
+    var counts = Counts()
     for line in stdin().lines() {
         if let Some(name) = service_name(line)? {
             record(mut counts, name)?
@@ -342,7 +342,7 @@ import report.accumulate
 import tally.{Counts, print_rows}
 
 fn main() {
-    var counts = Counts.new()
+    var counts = Counts()
     accumulate(decoder(stdin()), mut counts)?
     print_rows(counts)?
 }
