@@ -46,7 +46,9 @@ just `tests/NAME.rs`. On either host, `--installed` installs a
 release build into a temporary directory, runs the README example and
 tests a new package outside the checkout. It leaves your installed CLI alone.
 
-**Host.** Use stable Rust with rustfmt and Clippy and the [native build tools](../README.md).
+**Host (macOS or Linux).** Prefer the host for repeated runs: Cargo can
+reuse the checkout's build artifacts, and hardware tests exercise the
+actual device. Use stable Rust with rustfmt and Clippy and the [native build tools](../README.md).
 Set `LLVM_BIN_DIR` to the LLVM 23 `bin` directory or put its tools on `PATH`.
 Native builds use `mlir-translate` and `clang`, plus `llvm-link`
 above `--opt 0`, `opt` to prepare an uncached optimized runtime and `llvm-ar`
@@ -61,7 +63,13 @@ The script removes the temporary extraction after the run. Full macOS arm64
 tests require Metal. On Macs without a Metal device, use `--cpu-only`
 to omit `gpu_gate4` and `gpu_compute`.
 
-**Linux container.** Only Python 3 and a running Docker or Podman are needed
+On Linux, check that the LLVM 23 installation includes MLIR tools.
+Clang and LLVM alone may not provide `mlir-translate`. For example,
+on Debian with the LLVM 23 repository, the package is `mlir-23-tools`.
+
+**Linux container.** Use `python3 scripts/verify.py --linux --doctests`
+for a second platform check or when the host lacks the native tools.
+Prefer an x86-64 Linux machine for repeated amd64 runs. Only Python 3 and a running Docker or Podman are needed
 on the host. The script builds [the test image](linux/Dockerfile) using cached
 layers, mounts the checkout read-only and keeps Cargo output in the disposable
 container. It retains `vero-linux-test:amd64` for reuse. On Apple Silicon,
@@ -122,8 +130,8 @@ Sanitized builds use separate runtime and native artifact cache keys.
 
 ## Executable documentation
 
-`python3 tests/check_doctests.py` (or `python3 scripts/verify.py --doctests`)
-checks complete `vero` fences in the main and examples READMEs, guide, spec,
+`python3 scripts/verify.py --doctests` discovers LLVM 23 and runs
+`tests/check_doctests.py`. The latter checks complete `vero` fences in the main and examples READMEs, guide, spec,
 standard library reference and specimen READMEs. Each program gets a temporary
 directory. README programs also run, without arguments or input. Guide programs
 must pass `vero fmt --check`. Each `text` fence in the guide gives the expected

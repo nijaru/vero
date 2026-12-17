@@ -24,5 +24,5 @@ Vero is experimental and unreleased. Work on `main` and preserve concurrent chan
   before adding examples or fixtures. Teach with examples; keep regressions
   and independent expectations in the owning suite.
 - After documentation changes run `python3 tests/check_docs.py` and
-  `python3 tests/check_doctests.py`. Distinguish specified behavior,
+  `python3 scripts/verify.py --doctests`. Distinguish specified behavior,
   tested support and unverified targets.

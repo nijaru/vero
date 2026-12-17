@@ -32,7 +32,7 @@ Step 5's specification and caller migration applies only after adoption.
    state and exactly-once cleanup. Check indirect calls when relevant. Require
    an interface-level reason for each right granted to another module.
 5. Update the owning contract, examples and expected outcomes together.
-   Run `python3 tests/check_docs.py` for links and `python3 tests/check_doctests.py`
+   Run `python3 tests/check_docs.py` for links and `python3 scripts/verify.py --doctests`
    for [executable examples](../../../tests/README.md#executable-documentation).
    Mark intentional rejections with `vero,reject`. State the trade-off and
    remaining qualification gap. For unresolved alternatives record the
