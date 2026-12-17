@@ -132,6 +132,29 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### Can two producers share one loop body?
+
+A Rust client used one counting operation with two separate-crate sources.
+One exposed `next(&mut self)` with a reusable buffer. The other invoked a
+callback over a temporary vector and returned a control-flow value carrying
+either a request to continue or the caller's early outcome. Both read
+uncompressed bytes. The temporary allocation models lifetime, not the cost
+of a particular decoder.
+
+Rust 1.100.1 on macOS arm64 at opt 0 and 3 passed eight histories per
+source: empty input, repeated names with an unterminated final record,
+full table after a hit, two malformed names, late UTF-8 failure, successful
+early exit and zero capacity. The client checked every partial table,
+logical read count, outcome and exactly one source release. Both builds
+rejected storing the visited line (E0521) and carrying it out as the
+early outcome (lifetime error).
+
+A deliberately incorrect producer ignored the stop request. It compiled
+but turned a full-table error into a later UTF-8 failure. The callback
+type constrains loans, not obedience to control flow. A [result-valued
+loop](design/iteration.md) needs a stronger guarantee. This experiment
+does not test Vero lowering, throughput or a compressed format.
+
 ### Can a borrowed query preserve first spelling?
 
 A C++20 counter kept owned strings in an unordered map and first-seen

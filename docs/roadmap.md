@@ -102,10 +102,12 @@ that moving a helper across modules preserves its obligations. Keep the
 [generic scan](design/first-success.md) and [table identity](design/names.md)
 as controls for one-call versus persistent choices.
 
-The remaining pressure point is the [visit-only decoder](design/callback-edits.md#repairs-for-the-three-programs).
-Compare it with the cursor when the caller just needs to propagate failure,
-then when the caller needs both stages. Do not hide retention or erase the
-reason for failure to save a line of code.
+The [streaming loop alternative](design/iteration.md) keeps one body for
+a cursor and a visit-only decoder. A [broken producer](comparisons.md#can-two-producers-share-one-loop-body)
+compiled while replacing a caller's early error. Before adopting this form,
+decide how a producer can guarantee immediate exit across modules. Compare
+the cost against keeping the explicit visitor. The grammar checks the
+alternative's shape, not its control flow.
 
 ### Recovering a transfer
 

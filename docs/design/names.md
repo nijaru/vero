@@ -40,6 +40,10 @@ caller needing independent text can copy the name, not the entire line.
 As in the [single winner](candidate.md#when-the-caller-wants-the-buffers),
 there is no output until scanning succeeds. Direct `?` reports failures.
 
+The cursor gives this caller more power than it needs: it can pause
+between records. [Try a loop instead](iteration.md) when the producer
+can lend a line only while the body runs.
+
 ## Only specify a budget when there is one
 
 Both constructors start empty and grow on demand. There is no implicit

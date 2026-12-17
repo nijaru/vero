@@ -41,6 +41,14 @@ one program across languages. None of these sketches settles the full
 language. In particular, sharing, fallible allocation and generic effects
 must survive harder edits before any claim about simplicity or cost.
 
+## Can one loop cover streaming input?
+
+[Change the reader, keep the application](iteration.md) compares a cursor
+with a visit-only decoder. It tries a result-valued loop so the report can
+change producers without becoming a callback. The proposal is separate
+from the working cursor: an ordinary visitor signature cannot enforce
+the early-exit behavior the loop needs.
+
 ## Follow one operation through an edit
 
 | Start here | Change only when needed | What should stay the same |
