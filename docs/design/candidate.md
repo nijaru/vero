@@ -48,6 +48,36 @@ an invalid callback return. This restriction costs expressivity; it does
 not mean the backing always dies at return. See the [fallback lookup](callback-edits.md#is-rejecting-f-worth-it)
 for two ways to keep the result without copying its bytes.
 
+### When can the caller reuse the request?
+
+The [server](#a-service-that-records-a-decision-before-writing) can write
+a reply immediately or save it for later. The difference should be
+visible in the imported result type, not inferred from the helper's name.
+
+| Call | Can the caller release the request while keeping the result? |
+| --- | --- |
+| `audited(echo(req))` | No. The response may still read the path. Taking the reply doesn't copy its body. |
+| `into_owned(take reply)` | Yes, if this was the last loan. Both `OwnedResponse` and `StorageError` are independent. |
+| `respond(take owned)` | Yes. Wrapping independent bytes in a general response introduces no source. |
+| A conversion that returns the original reply on refusal | Not until the caller has ruled out refusal or finished with its payload. |
+
+**Keep a specific result type when it buys earlier reuse.** If
+`into_owned` took a response and returned another `Response`, the
+caller would have to preserve the possible loan even if today's body
+always copied. A read-only snapshot with no return sources could also
+promise independence, but couldn't move an already owned body out of
+the argument. [The normalized handler](callback-edits.md#repairs-for-the-three-programs)
+needs both guarantees.
+
+An imported type must disclose whether it can carry external loans,
+not its private fields. Derive that fact for transparent products and
+variants, substituting generic arguments. An opaque type without a
+checked independence guarantee must conservatively allow loans. Adding
+a borrowed field to a previously independent type changes its public
+contract. Independence alone doesn't imply cheap copying or thread
+safety. The representation of this fact in exported interfaces remains
+open.
+
 ## A command that reports the longest warning
 
 ```text

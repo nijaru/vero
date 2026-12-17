@@ -67,15 +67,21 @@ Device equivalence remains unverified.
 collects the candidate rules. The [applications](design/README.md)
 show how they interact. Grammar coverage isn't a safety argument.
 
+**Detachment — keep specific independent results.** The
+[reply and receipt](design/candidate.md#when-can-the-caller-reuse-the-request)
+can outlive their inputs only if neither the live output nor any other
+surviving destination retains a loan. A consuming call alone doesn't
+promise that. Opaque types still need a checked public contract.
+
 ### Active sprint · days
 
-**Resolve the boundary between moved values and new loans.** Use the
-existing [receipt recorder](design/retention.md) and [audit wrapper](design/candidate.md#a-service-that-records-a-decision-before-writing).
-Check what a caller can release after passing in a borrowed value and
-getting an independent result or an error. Decide whether an imported
-signature can express detachment without tying unrelated values together.
-Keep the [other obligations](design/README.md#which-capabilities-still-need-designs)
-visible. No compiler changes.
+**Review the whole proposal for adoption blockers.** Use the existing
+[three programs](design/README.md#same-work-same-observations) and the
+[cross-module gates](#language-design-review). Distinguish what can be
+decided from public declarations, what needs a library guarantee, and
+what cannot yet be expressed safely. Replace the current review with
+one decision and its strongest counterexamples. Don't add another
+workload, syntax variant or implementation plan.
 
 ### Safety decisions for the candidate
 

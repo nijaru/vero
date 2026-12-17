@@ -181,16 +181,17 @@ enum Failure { Normalize(NormalizeError), Audit(AuditError), Storage(StorageErro
 fn handle(req: Request) -> Result[Response, Failure] {
     let local = normalize(req).map_error(.Normalize)?
     let reply = audited(echo(local)).map_error(.Audit)?
-    let owned = into_owned(take reply).map_error(.Storage)?
-    Ok(respond(take owned))
+    Ok(respond(into_owned(take reply).map_error(.Storage)?))
 }
 ```
 
 `handle` no longer needs `from(req)`. Both the successful body and the
 errors are independent. A callback allowed to borrow from its request may
-return less than that allowance. Keep the names here to show both transfers.
-Inlining `reply` into `into_owned` would remove a marker, not the possible
-copy. Returning `audited(echo(local))` still fails even with `from(req)`:
+return less than that allowance. `into_owned` returns an
+[independent result](candidate.md#when-can-the-caller-reuse-the-request):
+it can reuse an owned body or copy a borrowed one. The fresh success
+goes directly to `respond`. Returning `audited(echo(local))` still fails
+even with `from(req)`:
 `local` is a different owner.
 
 For the combined extraction, `let pending = normalize(req).map_error(.Normalize)`

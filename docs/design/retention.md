@@ -43,7 +43,12 @@ No new call notation. Removing `from(item)` must fail **at the push**:
 Use the [timetable and its `save` operation](trips.md). `save` copies
 only the city bytes and takes the count by value. The resulting `Stored`
 has no borrowed fields. Neither the collector nor its caller has to say
-anything about retention.
+anything about retention. This is the same distinction as
+[detaching a response](candidate.md#when-can-the-caller-reuse-the-request).
+Even though generic `append` permits retention, substituting `Stored`
+leaves no loan to retain. The next booking can change the timetable
+before printing any row. Substituting `Booking` instead changes that
+answer, including when a post-append check fails.
 
 ```text
 import timetable.{Trip, Booking, Saved, book, save}

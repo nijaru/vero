@@ -1591,6 +1591,17 @@ and route rejection skipped audit. Audit refusal, storage failure after
 audit and success each attempted one audit. Keeping an inspection loan
 of the pending normalization result across its transfer failed (E0505).
 
+The same two crates tried [detaching the reply](design/candidate.md#when-can-the-caller-reuse-the-request).
+Two Rust helpers both materialized an owned string. Returning `String`
+let the caller clear its input before reading the result. Returning
+`Cow<'a, str>` tied to the input blocked the same edit (E0502), even
+though this implementation always returned `Cow::Owned`. Moving an
+already owned string through the first helper preserved its data pointer
+in this run. A third helper returned the input on refusal. An unexamined
+result and a live refusal each blocked clearing (E0502); after extracting
+success the caller could clear immediately. This tests the signatures,
+not a particular representation for Vero.
+
 Both optimization levels (0 and 3) agreed on macOS arm64. The five
 histories use injected failures and in-memory events, not real allocation
 pressure, reporting queues or sockets. The [maintenance exercise](design/reader.md#maintenance-checks)
