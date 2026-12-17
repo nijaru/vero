@@ -55,17 +55,18 @@ would prefer to keep using Vero as an application grows.
 
 ### Active sprint · days
 
-**Print the first real receipt.** Start by writing the shortest complete
-command for the [counter example](design/trips.md#the-counter-on-a-busy-day),
-including the timetable module. Then print two sales in succession.
-Use the same inputs and expected output in idiomatic Go and Rust. Show
-where the city comes from, when the timetable can change, and what a
-partial write leaves behind. Include the rejected edit and a repair.
+**Save a day's statement.** The [direct receipt](design/trips.md#print-before-the-next-sale)
+borrows the city until printing. [Reference runs](comparisons.md#can-the-counter-print-two-receipts)
+agree on partial writes, but keeping a receipt changes the ownership
+trade-off. Use the [five requests](design/trips.md#a-saved-statement) as
+the first end-to-end input. Compare copying each city with keeping a
+stable timetable and changing only inventory. Show the complete command,
+not just the booking module, in the candidate and idiomatic Go and Rust.
 
-Finish with the three listings or runnable references, observed reference
-outputs and a decision on the receipt interface. Distinguish predicted
-Vero behavior from executed results. Don't require a saved message on
-the direct path. The batch edit tests that choice next.
+Exercise malformed input followed by a failing statement write. Preserve
+both failures and show exactly which sales stand. Decide whether one
+receipt and formatting interface serves both commands, what changed for
+the first caller and where Vero loses to either alternative.
 
 ### Safety decisions for the candidate
 

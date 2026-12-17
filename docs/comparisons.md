@@ -851,6 +851,27 @@ reusable Metal buffer allocation. CPU input was freshly reset and GPU
 resources warm. This is one machine and a low-arithmetic workload, not a
 ranking of devices or evidence of Vero code generation.
 
+### Can the counter print two receipts?
+
+Go 1.27.5 and Rust 1.100.1 (opt 0 and 3) on macOS arm64 ran the
+[receipt command](design/trips.md#print-before-the-next-sale) with a
+separate timetable package or crate. Both wrote exactly `Lima: 1 left`
+then `Lima: 0 left`, each with LF. In each build a test writer accepted
+every prefix length from 0 through 26 bytes. The first 13 cutoffs left
+one Lima seat. At 13 the first line succeeded, so the **second sale**
+happened even though none of its line got through. Only 26 succeeded.
+Oslo and Porto were unchanged. Requests 0, 5 and 4 separately produced
+`Invalid group`, `No fit` and `Porto: 0 left`.
+
+Rust rejected a borrowed receipt read after another booking (E0499).
+Copying just the city preserved the first count and name through another
+sale, clearing the source name and dropping the timetable. Go kept a
+string value and count across another sale and name replacement. Its
+client prints any booking error as a business outcome; adding a system
+error would require revisiting that choice. Rust's exhaustive match would
+reject a new variant. These tests cover writer errors, not a process
+crash, allocator failure, delivery guarantees or measured formatting cost.
+
 ### Did the booking change the timetable?
 
 Start with one, three and four seats. List eligible trips, then subtract

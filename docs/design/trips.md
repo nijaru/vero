@@ -168,6 +168,116 @@ If the first write fails after `Lim`, the first sale still happened.
 Stop before the next request. Test the inventory in the running process;
 this exercise doesn't promise durable storage after a crash.
 
+### Print before the next sale
+
+Replace the scalar result with a receipt. Keep the customer's city in
+the timetable and copy the seat count at the moment of sale.
+
+```text
+// timetable
+pub struct Trip { city: Text, seats: Int }
+pub struct Receipt { city: Str, left: Int }
+pub enum Booking { InvalidGroup, NoFit, Booked(Receipt) }
+
+pub fn book(mut trips: [Trip], group: Int) -> Booking from(trips) {
+    if group < 1 { return .InvalidGroup }
+    for trip in mut trips {
+        if trip.seats >= group {
+            trip.seats -= group
+            return .Booked(Receipt(trip.city.view(), trip.seats))
+        }
+    }
+    .NoFit
+}
+```
+
+```text
+// main
+import timetable.{Trip, book}
+import std.io.write_line
+
+fn main() {
+    var trips = [Trip("Oslo", 0), Trip("Lima", 3), Trip("Porto", 4)]
+    for group in [2, 1] {
+        match book(mut trips, group) {
+            InvalidGroup => write_line("Invalid group")?
+            NoFit => write_line("No fit")?
+            Booked(sale) => write_line(sale.city, ": ", sale.left, " left")?
+        }
+    }
+}
+```
+
+For one sale, call `book(mut trips, 2)` and omit the loop. For two,
+the first match ends before the next call. No saved string, lookup by
+city or second search. The proposed checker must be able to trace a
+read of a stored field through direct array iteration back to `trips`.
+The loop variable isn't the owner. This doesn't let a [generic
+callback](first-success.md) lend an arbitrary temporary.
+
+**Try one output call with several parts.** Write text verbatim and
+integers in decimal, with no implied spaces, then one LF. Reject an
+unsupported part at the argument. No format string to check and no
+intermediate owned message required. Hold the output lock across the
+line; that doesn't make a partial I/O failure atomic. Stop on the first
+error. A successful call needn't imply durable delivery.
+
+The existing one-text call alone can't express that interface. This is
+a proposed standard operation for printable arguments, not evidence that
+the language already has heterogeneous variadic functions. Compare it
+with Rust's `writeln!(out, "{city}: {left} left")` and Go's
+`fmt.Fprintf(out, "%s: %d left\\n", sale.City, sale.Left)`. Both show
+the final sentence more directly. If the same sentence also needs to
+become a value, test a shared formatting facility before committing to
+a special rule just for printing.
+
+### Save before booking again
+
+Try keeping the first result and reading its city after the second call:
+
+```text
+import timetable.{Trip, book}
+import std.io.write_line
+
+fn main() {
+    var trips = [Trip("Lima", 3)]
+    let first = book(mut trips, 2)
+    let second = book(mut trips, 1)
+    if let Booked(sale) = first {
+        write_line(sale.city, ": ", sale.left, " left")?
+    }
+}
+```
+
+Reject the second `mut trips`: “The first receipt still reads a city
+from this timetable. Print it before booking again or save an independent
+copy.” Today's implementation only changes seat counts, but another
+implementation could replace the city. The signature grants exclusive
+access to the entire timetable.
+
+For a caller that needs independent storage, add this operation to the
+timetable module. Call it in the first success arm before the next sale.
+
+```text
+import std.memory.AllocError
+
+pub struct Saved { city: Text, left: Int }
+
+pub fn save(self: Receipt) -> Result[Saved, AllocError] {
+    Ok(Saved(self.city.to_text()?, self.left))
+}
+```
+
+This copies the city, not the timetable. **It can fail after the sale.**
+Report that distinction; don't call `book` again. Go's immutable strings
+let its receipt keep the old name without an explicit byte copy, at the
+cost of retaining its backing storage. Rust's borrowed result needs the
+same deliberate ownership change as this proposal. [Both commands](../comparisons.md#can-the-counter-print-two-receipts)
+handled the same partial writes. Keep the borrowed receipt for immediate
+output; it isn't yet a good default for a whole day's sales.
+
+### A saved statement
+
 Now give the operator a day's requests on standard input, one decimal
 group size per line. Print a statement at the end instead of printing
 each receipt immediately. For the same initial inventory:

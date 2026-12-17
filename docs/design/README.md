@@ -170,9 +170,9 @@ for the proposed core.
 
 ### What would change the decision?
 
-- **Ordinary code pays too much.** The [booking example](trips.md#when-the-counter-needs-an-answer)
-  prints a fixed message. It doesn't compose a city, a count and a line
-  of text. If a routine receipt needs an error hierarchy, hand-managed
+- **Ordinary code pays too much.** The [receipt](trips.md#print-before-the-next-sale)
+  prints borrowed text and a number. If saving the same line for later
+  requires a second formatting convention, an error hierarchy, hand-managed
   temporary buffers or pervasive ownership annotations, revise the text
   and output APIs before accepting this as an everyday language.
 - **A helper changes the answer.** A named intermediate can require
