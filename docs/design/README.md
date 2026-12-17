@@ -88,8 +88,9 @@ on changing iteration.
 read again. To [share one report](iteration.md#share-the-report-not-the-reader),
 pass the reader's `next` operation. When a second library also needs it,
 [compare a named constraint](lines.md) with repeating that argument.
-A decoder that can only call a visitor keeps that explicit
-interface: the visitor's type cannot guarantee an immediate stop.
+[Searching twice](iteration.md#search-twice-without-losing-the-next-record)
+shows when a match can borrow the cursor. A callback-only decoder keeps
+its explicit visitor: the visitor's type cannot guarantee an immediate stop.
 
 ## Follow one operation through an edit
 

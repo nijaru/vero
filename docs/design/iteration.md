@@ -160,6 +160,116 @@ algorithms keep spelling this contract or need several related operations.
 Don't put generic parameters on the command or require it to choose
 dispatch or storage.
 
+## Search twice without losing the next record
+
+A log inspector compares the first two warnings. It needs the first
+line after the next search, but only reads the second during comparison.
+A cursor that retains its current line can offer this operation:
+
+```text
+fn find(mut self: Lines, matches: fn(Str) -> Bool) -> Result[Str?, ReadError] from(self)
+```
+
+```text
+import std.io.{stdin, find}
+import display.compare
+
+fn warning(line: Str) -> Bool {
+    line.starts_with("WARN ")
+}
+
+fn main() {
+    var input = stdin().lines()
+    if let Some(line) = find(mut input, warning)? {
+        let first = line.to_text()?
+        if let Some(second) = find(mut input, warning)? {
+            compare(first, second)
+        }
+    }
+}
+```
+
+The first search stops immediately after the match. The second starts
+at the next logical record, including bytes already buffered. Only the
+first match needs an independent copy. If that copy fails, the command
+exits before requesting another line. Comparing is synchronous. There is
+no output for fewer than two matches and no claim to have checked the
+suffix after the second.
+
+Delete the copy and write `compare(line, second)`. Reject the **second**
+`find`: **This search can overwrite the first match, still used by
+`compare`. Save the first match before searching again.** If the display
+needs only the first line's length, save that integer instead.
+
+The [original gate](../design-witnesses.md#gate-1-refillable-each-visits)
+rejects a returning search on a refillable *visit*. Keep that rejection.
+A visitor might destroy its temporary as it returns. A retaining cursor
+can instead finish testing the predicate, then lend **its own** current
+storage with `from(self)`. The predicate never returns a view. No general
+rule lets callback inputs escape. The [provider control](../comparisons.md#can-the-next-search-reuse-the-buffer)
+illustrates why the distinction matters.
+
+### Extract a projection instead
+
+A generic helper doesn't have access to the cursor's private storage.
+It can return an independent result supplied by the caller:
+
+```text
+// search
+import std.lines.LineSource
+import std.io.ReadError
+
+pub fn find_map[S: LineSource, R](mut input: S, mut project: fn(Str) -> R?)
+    -> Result[R?, ReadError] {
+    while let Some(line) = next(mut input)? {
+        if let Some(value) = project(line) {
+            return Ok(Some(take value))
+        }
+    }
+    Ok(None)
+}
+```
+
+```text
+import search.find_map
+import std.io.stdin
+import display.show_size
+
+fn warning_size(line: Str) -> Int? {
+    if line.starts_with("WARN ") { return Some(line.byte_len()) }
+    None
+}
+
+fn main() {
+    var input = stdin().lines()
+    while let Some(size) = find_map(mut input, warning_size)? {
+        show_size(size)
+    }
+}
+```
+
+The callback receives a fresh loan per invocation. `R` is fixed outside
+that loan. It may carry pre-existing dependencies but cannot acquire a
+new one on this line. A callback returning `Some(line.to_text())` copies
+only matches and makes `R` a result: the caller must handle the copy
+failure **inside** the match. It isn't EOF or a read error. Prefer the
+first command for this ordinary two-match job.
+
+| Edit at the callback boundary | Required response |
+| --- | --- |
+| Return `Some(line)` | Reject the callback result. A later use could follow a refill. |
+| Return `Some(Err(line))` | Reject for the same reason, even when success would own its data. |
+| Assign the line to a captured outer slot | Reject the assignment. Exclusive capture access doesn't extend the line's lifetime. |
+| Read the same cursor inside the callback | Reject overlapping access at the call. The search has exclusive use until it returns. |
+| Return a scalar, report the line synchronously or save an owned copy | Accept. No new loan escapes. |
+
+**Gate decision:** keep caller-driven reads and independent projections.
+Allow a dependent search only on a cursor with retained storage and a
+declared loan. Don't expose it on a visit-only source, and don't promise
+lexical early exit through an arbitrary visitor. This narrows the original
+gate to the [working loop](#from-a-file-filter-to-a-compressed-stream);
+the following result-valued loop remains an alternative.
+
 ## Alternative: make the loop return a result
 
 The following sketches test whether removing the named cursor and

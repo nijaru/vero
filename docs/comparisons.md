@@ -332,6 +332,30 @@ the cursor before a later use of the line. This tests a pull-capable
 decoder, not arbitrary callback sources, physical input offsets or the
 error timing of every gzip implementation.
 
+### Can the next search reuse the buffer?
+
+Rust 1.100.1 on macOS arm64 compiled the cursor, search and caller
+separately at opt 0 and 3. At 1-, 8- and 4,096-byte buffer widths, a
+projection copied just the first matching line. A second search read
+the immediately following warning. A third observed invalid UTF-8.
+Other checks covered a failed projection carrying an owned scalar,
+an unterminated final record, EOF, logical requests and one release per
+cursor. The saved string survived disposal.
+
+Both builds rejected returning a callback line directly or inside an
+error, saving it through a capture (E0521), re-entering the search's
+cursor and using an earlier loan across refill (E0499). A one-read
+forwarder compiled, but a generic loop returning the selected borrow
+directly failed E0499 on the next iteration. A concrete provider instead
+finished the predicate call and reborrowed its retained slot, validating
+the selected UTF-8 again. It compiled, resumed correctly and rejected a
+refill before the last use of that match.
+
+The extra validation is a cost of this implementation. Neither that cost
+nor the generic loop rejection is a proposed Vero requirement. The
+[search contract](design/iteration.md#search-twice-without-losing-the-next-record)
+distinguishes borrowing a cursor from exporting a visit's temporary.
+
 ### What does sharing a scan cost?
 
 Rust 1.100.1 on macOS arm64 compiled a report crate, an external reader

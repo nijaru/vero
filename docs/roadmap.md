@@ -96,16 +96,20 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Check refillable traversal across a module boundary.** Start with
-[the first gate](design-witnesses.md#gate-1-refillable-each-visits).
-Save an owned projection, stop and resume from the next logical record.
-Then retain borrowed bytes across the same refill. Show where the second
-program must fail and how to fix it without copying every record.
+**Check early exit through a mutable entry.** Start with [the second
+gate](design-witnesses.md#gate-2-early-exit-through-a-yielded-map-entry).
+Compare the counter's [replacement update](design/names.md#give-one-rule-to-the-whole-table)
+with scoped access to one value. On a hit, fail after the increment.
+Check which value survives and the order of body, accessor and caller
+cleanup. On a miss, check that the body doesn't run. Try growing the
+table or exporting a borrowed error while the entry is live.
 
-Distinguish what a cursor guarantees from what a [visitor](design/iteration.md#who-controls-the-next-read)
-can promise. Check the nearest bad edit after extracting the callback,
-not only in the local loop. Use existing controls where they already
-cover a case. A reference compiler's rejection isn't a Vero diagnostic.
+**Refill decision:** [search twice](design/iteration.md#search-twice-without-losing-the-next-record)
+with caller-driven reads. A concrete cursor can lend its retained match.
+An extracted projection cannot export its visit's temporary, even through
+an error. The [controls](comparisons.md#can-the-next-search-reuse-the-buffer)
+distinguish these cases. Defer the proposed result-valued loop and its
+producer protocol. No general visitor stop guarantee is assumed.
 
 ### Recovering a transfer
 
