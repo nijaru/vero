@@ -9,8 +9,8 @@ uncertainty. Never send a second copy just because an I/O operation failed.
 ## Client
 
 ```text
-import jobs.{read_batch, save, Batch, ReadError, IoError}
-import primary.{submit, Outcome}
+import jobs.{read_batch, save, ReadError, IoError}
+import primary.submit
 
 enum Problem { Input(ReadError), Unconfirmed(IoError), Local(IoError) }
 
@@ -23,6 +23,10 @@ fn main() -> Result[Unit, Problem] {
     }
 }
 ```
+
+This command needs to distinguish an unconfirmed print from a local save
+failure, even when both carry `IoError`. That is why it names stages.
+The queue limit is an admission rule, not a buffer size.
 
 `read_batch` returns one owned `Batch` or fails before submission. `save`
 consumes a batch and returns `Result[Unit, IoError]`. Even a local failure
@@ -94,7 +98,7 @@ caller with a draft editor could instead put it back in the editor.
 
 ```text
 import jobs.{Batch, IoError, save}
-import primary.{submit, Outcome}
+import primary.submit
 import std.task.Stop
 
 enum Failure { Cancelled, Unconfirmed(IoError), Local(IoError) }

@@ -131,13 +131,19 @@ fn amplify(mut sample: F32, factor: F32) {
 pub fn scale_gpu(device: Device, mut speeds: [F32], factor: F32)
     -> Result[Unit, DeviceError] {
     let data = device.upload(speeds)?
-    let job = device.submit(take data, amplify, factor, group: 256)?
+    let job = device.submit(take data, amplify, factor)?
     let done = wait(take job)?
     download(mut speeds, take done)
 }
 ```
 
-The caller chooses the device. `submit` specializes a one-dimensional
+The caller chooses the device, not a workgroup width. These samples
+are independent. Let the backend choose a legal width. To request a
+specific launch use `device.submit(take data, amplify, factor, group: 256)?`.
+Reject an unsupported request before dispatch rather than silently
+changing it. Neither form authorizes a CPU fallback.
+
+`submit` specializes a one-dimensional
 kernel from the named function. Give each active invocation one exclusive
 sample and a copied scalar. A padded invocation must never form an invalid
 reference. Empty input needs no dispatch. Device code must be checked for

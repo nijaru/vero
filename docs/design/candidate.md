@@ -17,7 +17,7 @@ iteration as booking when the original is no longer needed.
 ## A command that reports the longest warning
 
 ```text
-import std.io.{stdin, lines, write_line}
+import std.io.{stdin, write_line}
 
 fn main() {
     let best = stdin().lines()
@@ -39,6 +39,10 @@ is to report the error on stderr, clean up and exit unsuccessfully. Reaching
 the end succeeds. No error enum or `Ok(())` is needed just to do that.
 Leaving off `?` does **not** ignore an error or propagate it silently.
 `write_line(line)` alone leaves an unhandled result and is rejected.
+
+For the longest line regardless of prefix, use
+`stdin().lines().max_by(byte_len)?`. Leave out `where:` rather than
+supplying a predicate that always returns true.
 
 `lines()` takes the input. It grows storage as needed for a record, not
 for the whole stream. A single long line can still exhaust memory. `max_by` consumes
@@ -254,17 +258,21 @@ pub fn logged(req: Request, run: Handler) -> Result[Response, AuditError] from(r
 ```text
 // main
 import middleware.logged
-import std.http.{Request, Response, OneShot, serve}
+import std.http.{Request, Response}
+import fixture.local
 
 fn echo(req: Request) -> Response from(req) {
     Response(200, .Borrowed(req.path))
 }
 
 fn main() {
-    let policy = OneShot(slots: 2, head_bytes: 8192, timeout: 5.s)
-    serve("127.0.0.1:8080", policy, 30.s, |req| logged(req, echo))?
+    local(|req| logged(req, echo))?
 }
 ```
+
+[`local`](callback-edits.md#extract-the-server-policy) is the application's
+loopback test fixture. It sets the address, admission limits and deadlines
+once, then calls `serve`. It isn't a production server default.
 
 `serve` expects a handler returning `Result[Response, E]` backed at most by
 that invocation's request. The inline callback is checked against that
@@ -368,17 +376,17 @@ import select.keep
 
 pub fn finalist(a: Queue, b: Queue, c: Queue, d: Queue)
     -> view Queue from(a, b, c, d) {
-    let left = shorter(a, b)
-    let right = shorter(c, d)
-    keep(take left, take right, |x, y| x.depth < y.depth)
+    keep(shorter(a, b), shorter(c, d), |x, y| x.depth < y.depth)
 }
 ```
 
 Replace `shorter(a, b)` in the original caller with `finalist(a, b, c, d)`
 for two additional live queues. Four equal depths still print `east`.
 There are three comparisons, no queue copies and no closes during selection.
-The caller protects all four possible sources until the last use, not the
-`left` and `right` locals that have already gone away.
+Both results are fresh. If you name them `left` and `right` to inspect
+them first, pass `keep(take left, take right, |x, y| x.depth < y.depth)`.
+Either way, the caller protects all four possible queues until last use.
+The local bindings need not survive.
 
 - `keep` transfers whichever `T` wins and drops the loser. For `T = view
   Queue`, dropping the loser drops a descriptor, not a queue. With actual
@@ -440,6 +448,21 @@ For exclusive access or transfer, put the place inside the argument list:
 Both call forms use the same operation and signature. The declaration's
 `self` is an ordinary first parameter. Changing a library operation from
 read to exclusive cannot silently grant it more access at a dot call.
+
+For lookup, a public operation declared with `self` in the type's defining
+module is available through the receiver. Importing `Trip` suffices for
+`trip.fits(group)`. Calling `fits(trip, group)` by name requires that name
+in scope. Likewise `stdin().lines()` needs no separate import of `lines`,
+but `lines(take input)` does. Don't search unrelated modules or let an
+incidental import redirect a dot call. The standard read projection from
+`Text` to `Str` still supplies string operations. A conflict needs an
+explicit ordinary call.
+
+A closure literal is fresh too. In `twice(|s| { count += 1 })`, the
+parameter of `twice` must allow a mutable environment and the body must
+have exclusive access to `count`. Naming that closure changes the call to
+`twice(mut step)`. The binding can be used again after the call. This is
+the same rule as for any other argument, not a second closure syntax.
 
 The distinction is between a place and a fresh value, not a short and a
 long expression. `job.input` is still a place. `shorter(a, b).name` is
@@ -519,6 +542,7 @@ callback modes.
 | Extract `write_line(line)?` into an ordinary function with no result | The helper has no error return. Give it `-> Result[Unit, IoError]` and return `write_line(line)` directly. Put `?` at the call in `main`. |
 | Make `a` mutable and replace it before printing | `selected.name` still reads a possible result of `shorter(a, b)`. Print before replacing `a`, or copy the name first and handle allocation failure. |
 | Return a view of a local queue | The local dies when `better` returns. Return a place backed by `a` or `b`, or change the API to return an owner. |
+| Pass `mut` before a closure literal | A literal has no named binding to borrow. Pass it directly. A named callback instead needs `twice(mut step)` for exclusive access. |
 | Update `count` in a callback passed to a read-only parameter | The caller lends read access to the callback. Use an exclusive visitor if supported, or return the update to the caller. Adding `mut` only at the call cannot change the imported signature. |
 | Return a captured fallback from `Handler` | `from(r)` permits a loan of this request, not the fallback. Return an owned body or publish a separate source. |
 

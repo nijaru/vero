@@ -8,15 +8,14 @@ spelling and position. Other deployments still need three distinct rows.
 ## One decision at construction
 
 ```text
-import std.io.{stdin, read_line}
+import std.io.{stdin, next}
 import warnings.service_name
 import tally.{Counts, record, print_rows}
 
 fn main() {
     var counts = Counts.new()
-    var input = stdin()
-    var line = Text.empty()
-    while read_line(mut input, mut line)? {
+    var input = stdin().lines()
+    while let Some(line) = next(mut input)? {
         if let Some(name) = service_name(line)? {
             record(mut counts, name)?
         }
@@ -34,7 +33,10 @@ var counts = Counts.ascii_insensitive()
 `service_name(line: Str) -> Result[Str?, ParseError] from(line)` returns
 a view into the line, `None` for other records and
 an error for a malformed warning. `record` must finish with that view
-before the next read. `print_rows` walks first appearances without sorting.
+before the next read. The cursor owns the reusable line storage. Saving
+`name` for use after `next(mut input)` must fail at that next call. A
+caller needing independent text can copy the name, not the entire line.
+`print_rows` walks first appearances without sorting.
 As in the [single winner](candidate.md#when-the-caller-wants-the-buffers),
 there is no output until scanning succeeds. Direct `?` reports failures.
 
@@ -48,7 +50,7 @@ Both constructors start empty and grow on demand. There is no implicit
 | Reject a 4,097th distinct name | `Counts.new(limit: 4096)` |
 | Apply that rule to folded names | `Counts.ascii_insensitive(limit: 4096)` |
 | Expect about 4,096 names but accept more | After construction, `reserve(mut counts, capacity: 4096)?` |
-| Reject lines over 65,536 bytes | `read_line(mut input, mut line, limit: 65536)?` |
+| Reject lines over 65,536 bytes | `var input = stdin().lines(limit: 65536)` |
 
 The [bounded workload](collection.md#start-with-the-caller) uses the first
 and last controls together. A name limit counts distinct entries, not

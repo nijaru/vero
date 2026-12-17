@@ -55,7 +55,7 @@ pub fn reserve(mut trips: [Trip], group: Int) -> Bool {
 
 ```text
 // main
-import timetable.{Trip, fits, reserve}
+import timetable.{Trip, reserve}
 import std.io.write_line
 
 fn main() {
@@ -77,7 +77,8 @@ fn main() {
 ```
 
 Lima now has one seat. Only `Oslo` prints. The display checks the same
-rule as booking, and `trip.fits(group)` is just `fits(trip, group)`.
+rule as booking. `trip.fits(group)` calls the operation declared with
+`self` in `timetable`. To write `fits(trip, group)`, import `fits` too.
 A nonpositive group, an empty timetable or no fit returns `false` without
 changing anything. That is a deliberate policy for this example. A counter
 that needs to distinguish invalid requests from full trips should return
@@ -120,7 +121,7 @@ pub fn book(mut trips: [Trip], group: Int) -> Booking {
 
 ```text
 // main
-import timetable.{Trip, book, Booking}
+import timetable.{Trip, book}
 import std.io.write_line
 
 fn main() {
@@ -135,7 +136,8 @@ fn main() {
 }
 ```
 
-The `match` produces the message. The only output operation comes after
+The result of `book` supplies the enum type, so its arms need neither
+an import of `Booking` nor a repeated type prefix. The `match` produces the message. The only output operation comes after
 it. `Booked(0)` tests the count; `Booked(_)` covers every remaining count.
 Putting the general arm first would make the zero case unreachable. Reject
 that ordering and a missing outcome at the match. An integer pattern alone

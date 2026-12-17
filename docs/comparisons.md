@@ -164,6 +164,12 @@ combinations of initial capacity, byte limit and record length. A 65,537-byte
 line passed without a limit and failed with a 65,536-byte limit even in a
 larger buffer. Omitting the limit did not disable UTF-8 validation.
 
+A Rust cursor control read `API`, `db`, then `api` from three warnings at
+the same buffer address. An ordered vector copied only new names. After
+dropping the cursor, the rows were still `API 2` and `db 1`. The separate
+stale-line edit failed with E0499. This tests the lifetime of a query,
+not the C++ table or automatic memory bounds.
+
 The [counter design](design/names.md) proposes a public update, not this
 table layout. The control reserves order storage before committing a new key and updates
 through an iterator on hits. It does not measure the draft's second

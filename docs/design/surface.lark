@@ -38,7 +38,7 @@ arm: NAME ["(" (NAME | INT | "(" ")") ")"] "=>" value
 ?atom: NAME | FLOAT | INT | STRING | "." NAME | "(" [expr] ")"
      | "[" _nl? value ("," _nl? value)* _nl? "]"
 suffix: ("." | _CHAIN_DOT) (NAME | "view") | "(" [arg ("," arg)*] ")" | "?"
-arg: (NAME ":")? ("mut" expr | value)
+arg: (NAME ":")? ("mut" NAME ("." NAME)* | value)
 
 // Continue only a receiver expression. After a loop, .Case starts a result.
 _CHAIN_DOT.2: /\r?\n[ \t]*\./

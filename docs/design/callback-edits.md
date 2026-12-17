@@ -5,8 +5,9 @@ Try the [reader sheet](reader.md) first. These are predictions for the
 
 ## Proposed answers
 
-- **A: yes, 2. B: no.** `mut` at the call lends exclusive access to the
-  callback's environment. The body tells the caller which local it changes.
+- **A: yes, 2. B: no.** Only `twice` grants its callback a mutable
+  environment. The literal is fresh. Its body shows which local changes.
+  A wrapper taking `mut step: fn(Str) -> Unit` writes `twice(mut step)`.
   The callee has to forward `mut` through any helper that needs that access.
   Neither declaration guarantees two calls by type. That is a library
   promise. Calling an otherwise legal comparison twice violates `better`'s
@@ -144,7 +145,7 @@ enum Problem { Input(ReadError), Storage(StorageError), Output(IoError) }
 fn main() -> Result[Unit, Problem] {
     var input = decoder(stdin())
     var best = Text.empty()
-    while let Some(step) = with_next(mut input, mut |line| {
+    while let Some(step) = with_next(mut input, |line| {
         if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {
             return replace(mut best, line)
         }
@@ -170,7 +171,7 @@ fn main() {
 }
 ```
 
-For the service, pass `handle` to `serve`. Returning `logged(local, echo)`
+For the service, pass `handle` to `local`. Returning `logged(local, echo)`
 directly could lend `local` after destruction. Detach the body before the
 local dies. A storage failure here occurs **after** a successful audit.
 
@@ -235,11 +236,14 @@ tests this loss of context, not Vero's ownership rules.
 
 ## Extract the server policy
 
-Keep the service defaults in one module and let applications supply their
+Keep the loopback test settings in one module and let applications supply their
 own handler. The wrapper must preserve both promises: invocations may
 overlap, and a borrowed response depends on its own request.
 
 ```text
+// fixture
+import std.http.{Request, Response, OneShot, serve, ServeError}
+
 pub fn local[E](run: shared fn(r: Request) -> Result[Response, E] from(r))
     -> Result[Unit, ServeError] {
     let policy = OneShot(slots: 2, head_bytes: 8192, timeout: 5.s)
@@ -271,6 +275,7 @@ pub fn status(config: Config) -> Int {
 
 ```text
 // application, using the local wrapper above
+import fixture.local
 import settings.{Config, status}
 import middleware.logged
 import std.http.{Response, ServeError}
@@ -320,8 +325,8 @@ while let Some(step) = with_next(mut input, |line| {
 }
 ```
 
-The second spelling assumes the alternative read-only visitor signature,
-not an overload chosen by inspecting the body. It can need a fresh allocation
+This read-only literal also works with the same exclusive visitor parameter.
+It can need a fresh allocation
 while the old winner still owns adequate capacity. Returning just a decision
 is too late for a visit-only line. A third option needs no mutation of captured state:
 

@@ -41,6 +41,24 @@ one program across languages. None of these sketches settles the full
 language. In particular, sharing, fallible allocation and generic effects
 must survive harder edits before any claim about simplicity or cost.
 
+## Follow one operation through an edit
+
+| Start here | Change only when needed | What should stay the same |
+| --- | --- | --- |
+| [Pick a line](candidate.md#a-command-that-reports-the-longest-warning) with `lines().max_by(byte_len)` | Add `where:` to restrict candidates, or [borrow one line at a time](names.md) to count groups. | One input pass. No caller buffer unless the caller asks to manage it. |
+| [Pass a literal](first-success.md) | Give the callback a name and lend it with `mut` if the library needs exclusive access. | The body has exactly the same capture and escape restrictions. |
+| [Select two winners](candidate.md#what-moves-when-the-winner-is-a-view) | Name the intermediate views for inspection, then transfer them with `take`. | No queue copy or change to the result's backing. |
+| [Match a booking](trips.md#when-the-counter-needs-an-answer) | [Match a submission](spool.md) that returns a resource. | The scrutinee determines the variant names. Only a named owner needs an explicit transfer. |
+| [Run a local handler](candidate.md#a-service-that-records-a-decision-before-writing) | Inspect or change the [test fixture](callback-edits.md#extract-the-server-policy). | The wrapper must still publish overlap and response lifetime. |
+| [Scale samples](compute.md) | Supply a chunk or group size after measuring. Use [explicit tiles](transpose.md) only when lanes exchange data. | Choosing the execution device doesn't require choosing its launch geometry. |
+
+The most awkward remaining edit is [switching to a visit-only decoder](callback-edits.md#repairs-for-the-three-programs).
+Its nested result distinguishes the reader failing from the visitor failing.
+Don't make an ordinary cursor user unpack both. Another cost is that
+[naming an intermediate](candidate.md#one-rule-for-the-first-argument)
+can change a dot call into an ordinary call. Keep that distinction visible
+where the name would otherwise appear usable after a move.
+
 ## Design 10 review
 
 **Keep the candidate for review. Do not treat it as a complete language.**

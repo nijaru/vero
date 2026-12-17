@@ -24,9 +24,9 @@ argument. `relay_again` invokes once like `relay`.
 
 | Edit | Predict acceptance, final value and any storage held live |
 | --- | --- |
-| A | `twice(mut \|s\| { count += 1 })` |
+| A | `twice(\|s\| { count += 1 })` |
 | B | `inspect(\|s\| { count += 1 })` |
-| C | `twice(mut \|s\| { drop(take label) })` |
+| C | `twice(\|s\| { drop(take label) })` |
 | D | Change the body of `twice` to save `step` in a global queue. |
 | E | `relay("input", \|s\| s)` |
 | F | `relay("input", \|s\| prior)` |
@@ -42,13 +42,15 @@ argument. `relay_again` invokes once like `relay`.
 borrow of its current bytes, including at a dot call. This is the same
 loan as `text.view()`, with no allocation or byte copy. A returned view
 still needs a declared source. This convention cannot supply `mut Text`
-or `take Text` from a `Str`. Write `mut` on an exclusive callback argument
-even when passing a closure literal.
+or `take Text` from a `Str`. Mark an exclusive loan of a named callback
+with `mut`. A fresh literal needs no access marker.
 
 ```text
 fn stdin() -> Stdin
 fn lines(take self: Stdin) -> Lines
 fn lines(take self: Stdin, limit: Int) -> Lines
+fn next(mut self: Lines) -> Result[Str?, ReadError] from(self)
+fn max_by(take self: Lines, key: fn(Str) -> Int) -> Result[Text?, ReadError]
 fn max_by(take self: Lines, key: fn(Str) -> Int, where: fn(Str) -> Bool) -> Result[Text?, ReadError]
 fn read_line(mut input: Stdin, mut line: Text) -> Result[Bool, ReadError]
 fn read_line(mut input: Stdin, mut line: Text, limit: Int) -> Result[Bool, ReadError]
@@ -73,6 +75,11 @@ fn serve[E](address: Str, policy: OneShot, duration: Duration, run: shared fn(r:
 These are supported call forms, not a choice of an overloading mechanism.
 Omitting `limit` allows a line to grow as storage permits. An explicit
 limit counts bytes excluding LF; zero accepts only empty lines.
+
+`next(mut lines)?` lends a line until its last use. The cursor cannot
+advance while that line will still be read. It owns its reusable storage.
+A decoder with only temporary callback storage cannot implement this
+contract just by changing its signature.
 
 `with_next` delivers one validated line, returns `Ok(None)` at EOF or
 fails before a visit. The decoder honors the same optional byte limit as `lines`.
@@ -114,7 +121,8 @@ changes the order of any fallible work.
 
 ## Select two winners
 
-In `finalist`, what is `T` at the call to `keep`? Can the caller close
+In `finalist`, bind the results of `shorter` to `left` and `right` before
+calling `keep`. What markers are needed? What is `T` at that call? Can the caller close
 one of the four queues before reading the winner? What would the loser
 lose if the caller passed queue owners to `keep` instead? Would replacing
 `keep` with `better` on the two local views return the same type?
