@@ -149,5 +149,6 @@ This experiment needs neither runtime interface values nor inheritance,
 default methods or automatic structural matching. It also doesn't make
 `max_by` a method on every conforming type: the viewer imports a free
 function, while the standard reader can keep its familiar dot call.
-Before adopting general constraints, test a non-reader abstraction where
-two operations must agree and a borrowed result isn't the only issue.
+The [tenant counter](names.md#an-external-naming-rule-for-tenant-reports)
+tests a different limit: two well-typed operations can disagree about
+which keys are equal.

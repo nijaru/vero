@@ -356,6 +356,27 @@ from the consumed source failed in the query crate (E0515). These controls
 inform the [static constraint experiment](design/lines.md), not a Vero
 implementation or a claim that all generic queries must copy.
 
+### Can two well-typed key operations disagree?
+
+Apple Clang 21 on macOS arm64 compiled a C++20 policy separately from a
+tenant counter at `-O0` and `-O3`. Twelve combinations per build crossed
+three seeds, ordinary or single-bucket lookup, and a projected key or
+separate hash and equality operations. Both correct designs retained
+tenant separation, first spelling and order through scratch overwrite and
+rehash. Each handled 10,000 long-name hits after setup without intercepted
+scalar allocations. Rebuilding exact rows under the suffix rule merged
+only the intended counts. The test used small counts and didn't inject
+overflow or failure during rebuild.
+
+A broken provider hashed raw names while comparing shortened names. Both
+signatures still matched. At all three seeds ordinary lookup admitted
+duplicates. A single bucket concealed the disagreement by comparing every
+candidate. A separate bucket calculation showed that consulting mutable
+configuration can invalidate a previously correct insertion even with
+one projection. The [tenant report](design/names.md#an-external-naming-rule-for-tenant-reports)
+instead owns its settings. This is a controlled bucket model, not a map
+benchmark or proof of a production hash's distribution.
+
 ### Can a borrowed query preserve first spelling?
 
 A C++20 counter kept owned strings in an unordered map and first-seen

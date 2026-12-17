@@ -129,9 +129,103 @@ every generic function a new bound, or make callers spell a policy type.
 The tradeoff is that `Map[Text, Int]` alone doesn't promise exact matching.
 An API that requires exact matching must own that choice, as the counter
 owns its construction, or expose a narrower type. Don't infer it from the
-key type. Revisit user-defined key contracts with an actual non-text key,
-not another spelling of this example.
+key type.
 
 The [reference implementation](../comparisons.md#can-a-borrowed-query-preserve-first-spelling)
 checks the storage and identity rules. It does not settle whether a second
 lookup is worth avoiding or how to specialize a general map.
+
+## An external naming rule for tenant reports
+
+A hosted deployment now receives warnings from several tenants. Its
+gateway sometimes appends `.svc` to a service name. For tenant 7, count
+`api.svc` and `api` together. Tenant 8's `api` must never join that row.
+Keep the first submitted spelling, not the shortened one. Other reports
+still use `Counts.new()`.
+
+```text
+import gateway.names
+import hosted.{Services, record, print_rows}
+
+fn main() {
+    var counts = Services.new(names())
+    record(mut counts, 7, "api.svc")?
+    record(mut counts, 8, "api")?
+    record(mut counts, 7, "api")?
+    print_rows(counts)?
+}
+```
+
+Print `7 api.svc 2` then `8 api 1`. The input deployment chooses its
+policy once. It never supplies a seed, a comparator or an owned key on
+each lookup. The hosted table, **not the extension**, supplies the tenant
+part of the key. No spelling rule gets to weaken that boundary.
+
+### Give the provider less power
+
+An interface with `equal(a, b)` and `hash(a, seed)` would let the gateway
+strip the suffix in comparisons but forget it in hashing. Both methods
+would type-check. Instead, try the [static constraint](lines.md) with
+a single operation that returns the bytes to compare:
+
+```text
+// hosted
+pub trait ServiceNames {
+    fn stem(self: Self, name: Str) -> Str from(name)
+}
+```
+
+```text
+// gateway
+import hosted.ServiceNames
+import spelling.strip_nonempty_suffix
+
+pub struct Gateway: ServiceNames { suffix: Text }
+
+pub fn stem(self: Gateway, name: Str) -> Str from(name) {
+    strip_nonempty_suffix(name, self.suffix)
+}
+```
+
+Here `names()` supplies a fresh gateway value configured with `.svc`.
+The proposed `Services.new` takes the policy by value. A named owner
+would need `take`. This is stored data, not a borrowed callback smuggled
+out of the constructor. The provider reads its suffix but may lend bytes
+only from the supplied name. A return borrowing the policy's own text
+would violate `from(name)`.
+
+The table hashes the tenant and the projected bytes under its own seed.
+For candidates in that bucket it compares both tenants and the same
+projected bytes. It derives this pair from the **original** spelling on
+insertion, lookup and rebuild. Never project the result again: stripping
+one nonempty suffix maps `api.svc.svc` to `api.svc`, whereas `api.svc`
+maps to `api`. These are distinct rows. Storing only the shortened key
+and stripping again on rehash could merge them.
+
+The lookup can borrow a slice without allocating. The table still has
+to store an independent spelling on a miss. This particular interface
+can't express arbitrary Unicode normalization or even synthesizing
+lowercase bytes. Keep the streaming ASCII constructor above. Don't
+promise every identity rule can return a slice.
+
+### Change the rule after insertion
+
+Start with exact rows `7 api.svc 2`, `7 api 3`, `8 api 1`. To adopt the
+gateway policy, build a new table from the old rows in order. Checked
+addition gives `7 api.svc 5`, `8 api 1`. Publish only on success. On
+overflow or allocation failure keep the old table. Changing back cannot
+reconstruct the two original counts without the events.
+
+Taking a policy by value keeps an owned suffix stable when the caller
+changes its own settings. It doesn't prevent an implementation consulting
+a live alias list or the clock. A read parameter and `from(name)` constrain
+access and lifetime, **not determinism**. Require stable projections for
+the lifetime of the table. Keep memory safety independent of that promise:
+a bad policy can produce wrong counts, never permission to skip a bounds
+check or assume a bucket exists.
+
+The [separate-module comparison](../comparisons.md#can-two-well-typed-key-operations-disagree)
+caught duplicate rows under ordinary hashing that disappeared under
+forced collisions. Use both checks. For this table, prefer a single
+projection over a pair of methods whose agreement the caller can't see.
+That is a decision about the hosted report, not a universal hash trait.

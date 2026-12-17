@@ -94,18 +94,16 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Test a shared contract where two operations must agree.** The
-[reader experiment](design/lines.md) favors a static constraint for two
-independent consumers. A [borrowed line](comparisons.md#what-can-a-line-source-lend)
-doesn't give a generic algorithm permission to swap the reader's buffer.
-Now test the idea outside iteration.
+**Decide what belongs in the generic language.** The [reader](design/lines.md)
+uses one lending operation across libraries. The [tenant report](design/names.md#an-external-naming-rule-for-tenant-reports)
+stores an identity policy across updates. [Matching signatures](comparisons.md#can-two-well-typed-key-operations-disagree)
+alone can't guarantee that two operations agree.
 
-Extend [service-name identity](design/names.md) with an external policy.
-Compare a single canonical representation with a policy that supplies
-matching equality and hashing. Check a change after insertion, collision
-behavior, retention of the first spelling and the cost of borrowed lookup.
-Keep the ordinary constructor simple. Decide what belongs in an interface
-and what only the table or its tests can enforce.
+Compare the working callback rules with the proposed static constraint
+across both programs. Include a downstream adapter for a provider the
+application can't change. Choose a common declaration and lookup rule or
+keep the smaller design. Check the resulting public API, error locations
+and cost of carrying state. Don't add runtime dispatch by default.
 
 ### Recovering a transfer
 
