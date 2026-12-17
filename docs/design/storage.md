@@ -118,9 +118,8 @@ alignment padding and remaining space before invoking the transform. Charge
 the reservation before the first callback, so a nested allocation cannot
 claim the same space. Refusal consumes no bytes and runs no callback.
 
-Keep this projection limited to plain numeric storage. It does not answer
-who destroys an open file stored in an arena or who gets it back after
-refusal. The [existing request arena](../specimens/request-arena/README.md)
+Keep this projection limited to plain numeric storage. For an open file,
+[reserve the buffer before moving the owner](owners.md). The [existing request arena](../specimens/request-arena/README.md)
 is the counterexample to generalizing cheap reset to arbitrary owners.
 
 ## Pick layout separately

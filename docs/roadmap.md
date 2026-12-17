@@ -100,9 +100,11 @@ temporary columns into a bounded arena. Require refusal before any writes
 on a length mismatch, and reuse after a failed frame. Verify that reset
 cannot invalidate a live result. The [CPU controls](comparisons.md#is-the-allocator-or-the-layout-doing-the-work)
 measure one pass and four consumers, including the cost of packing.
-Keep the proposal limited to numeric snapshots. Before extending it to
-resource owners, test who cleans up on refusal and on early exit against
-the [request arena](specimens/request-arena/README.md).
+For [resource owners](design/owners.md), reserve scratch before moving
+the job. The [file and socket controls](comparisons.md#does-reclaiming-memory-close-the-socket)
+distinguish scope exit from bulk reclamation. Keep the arena limited to
+plain data unless an application requires stable placement of the owner
+itself.
 
 ### Recovering a transfer
 

@@ -132,6 +132,31 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### Does reclaiming memory close the socket?
+
+A Rust client opened a file containing `_ab`, skipped the header and sent
+the rest over a Unix socket pair. A separate crate owned the transfer.
+The peer checked bytes and EOF **before** arena reset. An injected error
+after the first byte left exactly `a`, not a replayed `aab`. The success
+path delivered `ab`. One job destructor ran in either case, still one
+after reset and arena destruction.
+
+We compared a local job, a 64 KiB scratch reservation with local fallback,
+and a job moved into a scoped handle over a bump-allocated slot. Refusing
+the slot returned the same open descriptors at file offset one. Putting
+an admitted handle into an error kept the peer open with no data until
+the error was dropped. A separate raw allocation held only a counting
+probe: reset and arena destruction together ran its destructor **zero**
+times. No real descriptor was entrusted to that path.
+
+Rust 1.100.1, bumpalo 3.19.0, macOS arm64, opt 0 and 3. Both builds rejected
+reset while handle cleanup was pending or retained by an error (E0502)
+and reuse of the moved job (E0382). The scratch test uses a one-byte slice
+to force an observable prefix, not to measure throughput. The fault was
+injected, not an OS write failure. Peer EOF shows local closure here, not
+durable delivery. The [proposed upload](design/owners.md) needs no arena
+destructor registry.
+
 ### Is the allocator or the layout doing the work?
 
 The [frame exercise](design/storage.md) scales one float per particle.
