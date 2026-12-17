@@ -41,6 +41,13 @@ one program across languages. None of these sketches settles the full
 language. In particular, sharing, fallible allocation and generic effects
 must survive harder edits before any claim about simplicity or cost.
 
+## Which failures should reach the caller?
+
+[The print desk](dispatch.md) combines refusal, an outage, lost
+acknowledgement and a failed close. The queue knows whether it can give
+the job back. The desk decides what to do with it. Compare the same
+program with both call models before choosing a propagation rule.
+
 ## What if calls just returned values?
 
 [Direct calls](direct.md) challenge the need for both per-call `?` and

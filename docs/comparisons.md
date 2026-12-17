@@ -132,6 +132,31 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### Can a repeatable function consume a job?
+
+A Swift 6.4.4 provider and importing client on macOS arm64 ran at
+`-Onone` and `-O`. A successful read produced a noncopyable job. A generic
+transform consumed the result and passed the job to a nonthrowing function.
+The function captured no job. A failed read bypassed it. The client
+closed the channel before consuming the stored submission outcome.
+
+Each build checked 12 histories: read failure, full queue, outage before
+reservation, partial send, lost acknowledgement and receipt 73, each with
+successful and failing close. Assertions covered event order, notices,
+identity of the job returned for local fallback or draft storage, one
+channel release and exactly one destruction per issued job. The trace
+used scripted events, not actual printing or durable storage.
+
+Four edits failed at both optimization settings. A moved job could not be
+used again. Adding a stopped case broke the importing switch. Changing
+submission to throw the same error as the reader invalidated the function
+argument. Finally, Swift's standard `Result.map` required a copyable success
+on this toolchain. The generic control instead switched on the consumed
+result and passed its payload by value. That distinction matters for the
+[proposed transform](design/dispatch.md#a-smaller-interface-than-a-new-callback-kind):
+the test exercises a library contract, not a Swift language limitation or
+Vero implementation.
+
 ### Can a close error erase a receipt?
 
 Swift 6.4.4 on macOS arm64 compiled a transport module separately from

@@ -94,41 +94,24 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Audit ordinary calls before extending the language.** Follow a [working
-program through each edit](design/README.md#follow-one-operation-through-an-edit).
-Check that callers can omit storage, scheduling and test settings, that
-the same access rule covers fresh callbacks and ordinary results, and
-that moving a helper across modules preserves its obligations. Keep the
-[generic scan](design/first-success.md) and [table identity](design/names.md)
-as controls for one-call versus persistent choices.
+**Choose one failure model for ordinary calls.** Compare the [warning
+counter](design/returning.md), where most failures simply stop the program,
+with the [print desk](design/dispatch.md), where the caller needs several
+independent outcomes. Keep ordinary results as the working baseline.
+[Direct calls](design/direct.md) remove per-call markers but require a way
+to capture individual failures before their causes merge.
 
-The [streaming loop alternative](design/iteration.md) keeps one body for
-a cursor and a visit-only decoder. A [broken producer](comparisons.md#can-two-producers-share-one-loop-body)
-compiled while replacing a caller's early error. Before adopting this form,
-decide how a producer can guarantee immediate exit across modules. Compare
-the cost against keeping the explicit visitor. The grammar checks the
-alternative's shape, not its control flow.
+The deciding edit is to add recovery to an existing helper without
+changing an unrelated caller. Check the public type, which operations
+still run, whether a moved owner comes back, and which diagnostic a
+caller can actually display. A [failed close](design/completion.md) must
+not erase a receipt. A [new submission error](comparisons.md#can-a-repeatable-function-consume-a-job)
+must not masquerade as a failed read. Don't require both conventions for
+the same operation.
 
-[Private error inference](design/propagation.md) tests a separate edit:
-extracting a helper when every failure gets reported the same way. Keep
-public recovery contracts explicit. The [reference controls](comparisons.md#what-can-inferred-errors-preserve)
-expose changing error sets and stored payload costs. Check whether a
-caller can still locate the source of a new failure through several
-helpers without publishing the inferred set.
-
-The [combined counter](design/returning.md) changes who owns the source,
-the partial table and the failure. Its [nested-result counterexample](comparisons.md#what-does-returning-a-local-do)
-rules out unrestricted success conversion. Compare the narrower direct
-return with explicit `Ok(take value)` in generic code before adopting it.
-
-The [direct-call alternative](design/direct.md) tests the opposite
-default: mark the failure boundary, not every call. The [provider edits](comparisons.md#which-provider-edits-reach-the-caller)
-separate permission to mutate from visibility of a write. A repeatable
-closure couldn't save a consuming submission. With [fallible close](design/completion.md)
-the public client can be identical. The [completion controls](comparisons.md#can-a-close-error-erase-a-receipt)
-show why catching around both calls is insufficient. Retain explicit
-results as the baseline while comparing the whole program, not just the
-shortest success path.
+Keep [private inference](design/propagation.md) and [streaming iteration](design/iteration.md)
+separate from this comparison. Changing all three at once would obscure
+which rule made the application simpler.
 
 ### Recovering a transfer
 

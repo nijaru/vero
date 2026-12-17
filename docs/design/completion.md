@@ -102,6 +102,10 @@ destructor ran can replace the receipt. A [Swift control](../comparisons.md#can-
 distinguished checked close from release even when both owners were
 destroyed exactly once in every history.
 
+Now [add refusal and an offline queue](dispatch.md). The caller must
+recover an owner as well as display the status. This changes the public
+submission type, not the obligation to check close.
+
 ## Design consequence
 
 **Choose the public result by what the caller must know, not by how many
