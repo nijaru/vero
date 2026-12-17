@@ -51,33 +51,32 @@ would prefer to keep using Vero as an application grows.
    keeps one access and failure model across the counter, service, report
    and display. Keep the [advanced application edits](design/README.md#which-capabilities-still-need-designs)
    in scope before adoption. No compiler migration.
-4. **Retention across modules — proposed.** The [two statements](design/retention.md)
-   put `from` on the destination. [Separate-module controls](comparisons.md#can-a-status-only-helper-retain-a-receipt)
-   distinguish retention from inspection even on failure. The borrowing
-   client still owns the layout.
-5. **Hide the timetable layout — compared.** A scoped session permits
-   reordering. [An owning receipt](design/routes.md) also permits renaming
-   and closing before printing. [Repeated names](comparisons.md#what-does-a-stable-city-cost)
+4. **Keep historical values — compared.** The [two statements](design/retention.md)
+   put `from` on the destination. A scoped session permits reordering.
+   [Owning receipts](design/routes.md) survive rename and close without
+   exposing the layout. [Repeated names](comparisons.md#what-does-a-stable-city-cost)
    favor a local immutable handle, not a blanket sharing rule.
-6. **Stop a producer across modules — compared.** [Archive search](design/archive.md)
-   keeps the stop branch next to a cooperative decoder. A loop or pull
-   adapter alone [doesn't prevent another read](comparisons.md#does-break-stop-the-decoder).
-   Keep arbitrary visitors out of the loop protocol.
-7. **Make ordinary application errors easier to handle — active.** The
-   archive command stays short, but the library manually combines search
-   and close outcomes. Check the cost of that pattern in a real tool.
+5. **Search archives and publish one report — compared.** [First match](design/archive.md)
+   needs a cooperative decoder. A loop alone [can't stop it](comparisons.md#does-break-stop-the-decoder).
+   [The report](design/archive-report.md) combines failures when both
+   steps must succeed. [Keep both outcomes](design/completion.md) when
+   the value still matters after close fails.
+6. **Parallel work behind a simple interface — active.** The report
+   has independent inputs but one ordered output. Test what concurrency
+   changes for the application, not just the worker.
 
 ### Active sprint · days
 
-**Search several archives and write one report.** Continue after a bad
-archive, identify the failed input, stop on a broken report and check
-the final output close. Keep simultaneous failures without requiring
-every caller to invent a combined error type. Compare a small library
-operation with the explicit version before adding language machinery.
+**Search archives concurrently without scrambling the report.** Move a
+search that captures a caller's filter through a library helper. Keep
+output ordered with a slow first input. Break the writer while later
+searches are running. Distinguish work already admitted from work the
+sequential command would never start.
 
-Finish with a complete command, a reusable library boundary and checks
-for partial output, cleanup order and both primary and secondary errors.
-Keep first-match semantics distinct from full validation.
+Finish with a complete client, a provider contract for the captured
+filter through cancellation and drain, and evidence for retained results,
+open files and cleanup. Compare against the sequential command on small
+and large inputs. Don't require tuning knobs or assume parallel is faster.
 
 ### Safety decisions for the candidate
 

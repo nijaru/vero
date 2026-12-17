@@ -5,7 +5,7 @@ start: _nl? declaration (_nl declaration)* _nl?
             | "pub"? "type" NAME "=" callable
             | "pub"? "trait" NAME "{" _nl? requirement (_nl requirement)* _nl? "}"
             | "pub"? "struct" NAME parameters? (constructor | "private")? [":" NAME] "{" _nl? field ("," _nl? field)* _nl? "}"
-            | "pub"? "enum" NAME [":" NAME] "{" variant ("," variant)* "}"
+            | "pub"? "enum" NAME parameters? [":" NAME] "{" variant ("," variant)* "}"
             | "pub"? signature block
 constructor: "(" [input ("," input)*] ")"
 input: mode? NAME ":" type ["=" value]

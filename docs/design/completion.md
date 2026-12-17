@@ -117,4 +117,6 @@ failed. Neither shorthand for propagation repairs a wrong result type.
 
 The [working decision](direct.md#decision-one-return-convention) keeps
 ordinary results for both propagation and recovery. The two calls above
-need no special block to preserve their outcomes.
+need no special block to preserve their outcomes. The [archive report](archive-report.md)
+can use a stricter rule: publish a line only if both search and close
+succeeded. Don't apply that helper to an acknowledged submission.

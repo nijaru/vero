@@ -130,6 +130,10 @@ cleanup. A failed close discards a successful answer by policy; when
 both operations fail the caller gets both causes. An output failure
 occurs later and never triggers a second search.
 
+The [multi-file report](archive-report.md) factors the two matches in
+`first` into a reusable result operation. Keep this explicit version
+as the comparison: both must preserve the same error order.
+
 The driver needs one current member, decoder state and at most one saved
 match, not a list of prior lines. A single member can still be large.
 The promise is about logical decoding, not the raw stream offset after

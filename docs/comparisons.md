@@ -298,6 +298,38 @@ The [private result proposal](design/propagation.md) would have to keep
 both the payload and its dependencies without publishing a changing
 inferred error set. Neither control implements that combination.
 
+### What survives a broken multi-file report?
+
+[The report](design/archive-report.md) has two different recovery rules:
+skip a bad input, but stop on broken output. Go 1.27.5 and Python 3.15.3
+on macOS arm64 each matched **322 histories** against a separate table
+of expected events, not just each other. Both used real files, one
+UTF-8 line per gzip member, and stopped decoding on the first warning.
+Go used a buffered byte reader and the [same member decoder](#does-break-stop-the-decoder);
+Python drove zlib a byte at a time. This isn't a throughput comparison.
+
+- In order: a warning followed by bad CRC, a missing file, bad CRC
+  before a warning, a miss, then two good inputs. Cross all 40 report
+  byte cutoffs with independent close faults on the corrupt input, the
+  next matching input and the output. Also run a clean pair with and
+  without output close failure.
+- Check exact output bytes, input opens, release order, ordered diagnostics
+  and status. A failed input close suppressed even a successful match.
+  A failed write prevented the next open. At an exact row boundary the
+  writer learned of failure only on a later nonempty write.
+- File opens, reads and CRC errors were real. The harness wrote the
+  permitted prefix and injected a write error on overflow. It injected
+  close errors after actual release. This doesn't simulate delayed disk
+  failures, stderr failure or durability.
+
+Go's `errors.Join` kept non-nil errors in operation, close order.
+Python's context manager ran cleanup even on return. When cleanup raised
+during another failure, the new exception became primary. The reporter
+walked the application failures in `__context__` oldest first; printing
+only the final exception would lose the earlier diagnostic. Neither
+mechanism alone decided whether to publish a value after failed close.
+The proposed typed helper makes that choice explicit; it wasn't executed.
+
 ### Does break stop the decoder?
 
 Only with cooperation. The [archive search](design/archive.md) used
