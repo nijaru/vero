@@ -9,8 +9,10 @@ These are alternative paper implementations. `Particle` exposes `vx: F32`.
 ## Start with an independent result
 
 ```text
-pub fn frame(rows: [Particle], gain: F32) -> Result[List[F32], StorageError] {
-    rows.map(|p| p.vx * gain)
+import motion.gain
+
+pub fn frame(rows: [Particle], factor: F32) -> Result[List[F32], StorageError] {
+    rows.map(|p| gain(p.vx, factor))
 }
 ```
 
@@ -22,13 +24,15 @@ any element. This is the default when the lifetime is not otherwise known.
 ## The display already has storage
 
 ```text
-pub fn draw(rows: [Particle], gain: F32, mut pixels: [F32])
+import motion.gain
+
+pub fn draw(rows: [Particle], factor: F32, mut pixels: [F32])
     -> Result[Unit, LengthError] {
-    rows.map_into(mut pixels, |p| p.vx * gain)
+    rows.map_into(mut pixels, |p| gain(p.vx, factor))
 }
 ```
 
-`draw(rows, gain, mut pixels)?` reuses initialized storage. A length mismatch
+`draw(rows, factor, mut pixels)?` reuses initialized storage. A length mismatch
 must leave **all** of `pixels` unchanged and call the transform zero times.
 Check both lengths before the first write. A zip that silently stops at the
 shorter input fails this contract. On success each element is overwritten
@@ -62,14 +66,15 @@ pub fn velocities(rows: [Particle], scratch: Arena)
 ```text
 // display
 import projection.velocities
+import motion.gain
 
 pub type Show = fn([F32], [F32]) -> Unit
 
 pub fn layers(rows: [Particle], scratch: Arena, low: F32, high: F32, show: Show)
     -> Result[Unit, StorageError] {
     let speeds = velocities(rows, scratch)?
-    let dim = speeds.map_in(scratch, |v| v * low)?
-    let bright = speeds.map_in(scratch, |v| v * high)?
+    let dim = speeds.map_in(scratch, |v| gain(v, low))?
+    let bright = speeds.map_in(scratch, |v| gain(v, high))?
     show(dim, bright)
     Ok(())
 }

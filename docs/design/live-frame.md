@@ -53,11 +53,12 @@ out of the simulation and the display's drawing interface.
 ```text
 // projection
 import simulation.Particle
+import motion.gain
 import display.{FramePool, Frame, TooLarge}
 
-pub fn prepare(rows: [Particle], gain: F32, pool: FramePool)
+pub fn prepare(rows: [Particle], factor: F32, pool: FramePool)
     -> Result[Frame?, TooLarge] from(pool) {
-    pool.try_map(rows, |p| p.vx * gain)
+    pool.try_map(rows, |p| gain(p.vx, factor))
 }
 ```
 
@@ -94,6 +95,48 @@ The annotation on `current` supplies what `None` alone can't tell the
 reader: which owner will be retained between ticks. The two `if let` expressions mean different things for a reason. The
 first receives a fresh owner. The second reads an existing one. Rendering
 never passes the pool to `present`.
+
+Both versions use [the same calculation](compute.md#change-the-calculation-once).
+If a five-pixel picture occupies the only five-pixel slot, an incoming
+five-pixel step cannot use a free four-pixel slot. Keep presenting the
+old frame, even if all five velocities changed. A device job adds a
+second reason to wait: losing interest in a frame doesn't retire device
+access. Don't publish an unfinished frame or recycle an in-flight slot.
+Keeping a picture through a fatal error also requires the owner to
+outlive the fallible update. The commands above exit on `?`; they
+don't promise to keep a window alive on failure.
+
+### Keep displaying after a rejected update
+
+Move the fallible part into the projection module. The owner stays
+in the driver. A new frame can keep the pool alive, never the step.
+
+```text
+pub fn update(rows: [Particle], factor: F32, pool: FramePool,
+              mut current: Frame? from(pool)) -> Result[Unit, TooLarge] {
+    if let Some(frame) = prepare(rows, factor, pool)? {
+        current = Some(take frame)
+    }
+    Ok(())
+}
+```
+
+Replace the driver's `prepare` branch with this one, importing `update`
+instead. Keep retirement before it and presentation after it.
+
+```text
+if let Err(problem) = update(step.rows, 1.5, pool, mut current) {
+    report(problem)
+}
+```
+
+A busy pool skips silently. An oversized picture reports an error and
+the loop still presents the old frame unless explicitly retired.
+The command eventually exits unsuccessfully. The signature tells a
+caller what storage can be retained, not whether an error leaves the
+picture unchanged. That guarantee comes from assigning only after
+successful preparation. The [same rule](retention.md) applies to a
+receipt list. No display-specific lifetime mechanism is needed.
 
 ### What the library has to guarantee
 

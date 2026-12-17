@@ -39,7 +39,7 @@ fn map[T, U](self: [T], apply: fn(T) -> U) -> Result[List[U], StorageError]
 
 ```text
 // motion
-fn gain(v: F32, factor: F32) -> F32 {
+pub fn gain(v: F32, factor: F32) -> F32 {
     v * factor
 }
 
@@ -74,7 +74,8 @@ pub fn scale(mut speeds: [F32], factor: F32) {
 The caller writes `scale(mut speeds, 1.5)`. The one-line loop in a
 standalone program can simply use `v *= factor`. Here the library
 shares `gain` with the allocating version and `amplify` with the device
-version below. Neither helper is part of the public API. This is the [booking loop](trips.md)
+version below. Export `gain` because [the display](live-frame.md) projects
+the same value from a record. Keep `amplify` private. This is the [booking loop](trips.md)
 on numbers. No new output, allocation failure or alignment obligation.
 A caller with a live read of the same region cannot make this call. A
 separate position column may still be read. A table must not grow while
@@ -105,6 +106,33 @@ read past the end, no vector alignment precondition. Multiplication by a
 scalar applies independently to each lane. With five elements the first
 four go through the pack and the last through `scale`. This is an option
 for a measured need, not the recommended spelling of this operation.
+
+### Change the calculation once
+
+Now damp negative velocities. Insert this line before the multiplication
+in `motion.gain`: `if v < 0.0 { return v * factor * 0.5 }`. Test with
+a factor of 1.5:
+
+| Five inputs | −4 | 2 | 0 | 4 | −4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Required | −3 | 3 | 0 | 6 | −3 |
+| Old pack, updated tail | −6 | 3 | 0 | 6 | −3 |
+
+The same input gets two answers in one call. The four-lane multiply
+duplicated the formula. It still type-checks. A Rust control reproduced
+both rows at opt 0 and 3 by grouping four scalars and a tail. It also
+checked independent and pooled outputs, a busy slot and reuse after
+release. This tests the partition, not SIMD code generation.
+
+**Keep the scalar loop as the default.** A compiler can vectorize it
+when equivalent. Don't ship `scale4` as another public implementation
+of this algorithm. Explicit lanes remain useful when the algorithm
+itself exchanges lanes or requires a particular layout. Such a version
+needs its own equivalence checks, including the tail.
+
+The parallel and device paths below still call the scalar definition.
+That is a source-level prediction. Device support for the branch and
+agreement on floating-point behavior still need target checks.
 
 ## 5. Use more CPU workers
 

@@ -56,21 +56,26 @@ existing loans; only the operation that borrows the request needs to
 say so. A shared callback permits overlap. A local comparator doesn't
 need that promise.
 
-**Active: check the transition to explicit control.** The [same scalar
-operation](design/README.md#choose-where-the-work-happens) now serves
-the allocating, in-place, parallel and device paths. The signatures
-distinguish ownership and failure; the library still owes guarantees
-about publication and completion.
+**Explicit control — share the scalar operation.** The [negative
+velocity edit](design/compute.md#change-the-calculation-once) exposes a
+stale hand-written pack. Keep explicit lanes for algorithms that need
+them. The [display](design/live-frame.md#keep-displaying-after-a-rejected-update)
+can change storage and recovery without changing the calculation.
+Device equivalence remains unverified.
+
+**Ordinary reference — revise before adoption.** The [pocket reference](design/candidate.md#pocket-reference)
+collects the candidate rules. The [applications](design/README.md)
+show how they interact. Grammar coverage isn't a safety argument.
 
 ### Active sprint · days
 
-**Keep one calculation across layouts.** Use the existing [motion
-example](design/compute.md) and [live display](design/live-frame.md).
-Change the calculation once, then trace the caller that must keep the
-previous frame visible through failure. Check where the scalar operation
-stops working unchanged, especially explicit vector lanes and a device
-job that outlives the call. Decide which differences need a separate
-interface. Don't add knobs to the ordinary loop.
+**Resolve the boundary between moved values and new loans.** Use the
+existing [receipt recorder](design/retention.md) and [audit wrapper](design/candidate.md#a-service-that-records-a-decision-before-writing).
+Check what a caller can release after passing in a borrowed value and
+getting an independent result or an error. Decide whether an imported
+signature can express detachment without tying unrelated values together.
+Keep the [other obligations](design/README.md#which-capabilities-still-need-designs)
+visible. No compiler changes.
 
 ### Safety decisions for the candidate
 

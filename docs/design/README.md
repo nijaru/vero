@@ -153,7 +153,7 @@ arithmetic in one place and change who supplies the storage:
 
 ```text
 // motion
-fn gain(v: F32, factor: F32) -> F32 {
+pub fn gain(v: F32, factor: F32) -> F32 {
     v * factor
 }
 
@@ -175,6 +175,12 @@ pub fn scale(mut speeds: [F32], factor: F32) {
 }
 ```
 
+The [display](live-frame.md#keep-displaying-after-a-rejected-update)
+imports `gain` to fill an independent list or a reusable frame. Only the
+latter needs a pool. To [dampen negative velocities](compute.md#change-the-calculation-once),
+edit `gain` once. A hand-written pack multiply would miss the edit,
+giving different answers for the same input in a lane and in the tail.
+
 The caller changes `let faster = scaled(speeds, 1.5)?` to
 `scale(mut speeds, 1.5)` only if overwriting the input is acceptable.
 The allocation and its failure disappear together. A later read that
@@ -189,19 +195,22 @@ enters the interface only if the caller wants to overlap work.
 
 ## What stays the same?
 
-| Question | Rule | Check it outside the booking program |
-| --- | --- | --- |
-| What can this call do to my variable? | Read by default. At calls mark a named exclusive loan with `mut` and a transfer with `take`. A dot supplies an unmarked first argument. A fresh value needs no marker. | [Refill a line](candidate.md#one-rule-for-the-first-argument) or [hand off a job](spool.md). |
-| What will still be usable? | Copy scalar values, not arbitrary owners. A view preserves its dependencies even when moved inside an enum. A new result loan names its possible sources. | [Choose a live queue](candidate.md#what-did-the-caller-keep) rather than copying its name. |
-| What if the operation failed? | Inspect an ordinary result or consume it with `?` to propagate the same error. `map_error` converts it explicitly. Check completion separately from destruction. | [Keep a receipt and a close error](completion.md). |
-| How do I share an algorithm? | Pass a function for one choice. Use a static trait for operations a type supplies across libraries. Check a generic body against its bounds. | [Use the same reader twice](lines.md#what-the-libraries-promise). |
-| Can two calls overlap? | Ordinary callbacks stay within the accepting call. `shared fn` permits overlap until drain. `Send` checks handoff; `Share` checks concurrent reads. | [Discover more jobs](tasks.md) without letting a worker outlive its input. |
-| When do I pay for storage? | Start with an independent result. Reuse a destination or reserve a pool only when the application needs that control. | [Keep displaying a frame](live-frame.md). A pixel view depends on the frame, not merely the pool. |
-| Where does computation run? | A loop doesn't request a device transfer. Choose parallelism or placement explicitly. Completion determines when host access resumes. | [Scale a column](compute.md) and [transpose a matrix](transpose.md). |
+Read a call in three steps:
 
-See the [pocket reference](candidate.md#pocket-reference) for declarations
-and the [diagnostics](candidate.md#diagnostics-the-candidate-owes-the-reader)
-for rejected edits.
+1. **What changes?** `book(mut trips, group)` can change the table.
+   `audited(take reply)` consumes the reply. An unmarked named argument
+   gives read access, not a promise of purity.
+2. **What survives?** A receipt may borrow a city from the timetable.
+   Moving that receipt doesn't save the city. A finished report owns its
+   keys. A frame may still depend on a pool.
+3. **What happens on failure?** `?` stops the current function, not the
+   effects of earlier calls. A sale stands after a write failure. A
+   replacement built before assignment leaves the old frame intact on
+   refusal. An accepted device job may still be using its buffer.
+
+The [pocket reference](candidate.md#pocket-reference) gives the forms
+for these rules. The [diagnostics](candidate.md#diagnostics-the-candidate-owes-the-reader)
+show what should happen when an edit breaks a contract.
 
 ## Text and output
 

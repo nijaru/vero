@@ -1,20 +1,52 @@
 # Design 10 · Reference programs and rules
 
-Start with the [unified proposal](README.md). This companion checks it
-against the [three original jobs](README.md#same-work-same-observations).
-Each block is a proposed source file, not a program for today's compiler.
-The [scope decision](README.md#what-belongs-in-the-language) distinguishes
-language rules from library and runtime responsibilities. The [surface
-grammar](surface.lark) checks syntax only. Use the [interface sheet](reader.md)
-to compare the proposed diagnostics against the declarations.
+This is a paper proposal. The [grammar](surface.lark) checks syntax,
+not types or execution. Start with the [booking application](README.md#sell-two-groups-of-tickets)
+or look up the rule you need below. The worked programs cover a
+[command](#a-command-that-reports-the-longest-warning), a [generic library](#a-library-that-selects-without-copying)
+and a [service](#a-service-that-records-a-decision-before-writing).
 
-For a simpler starting point, [list departures and book a trip](trips.md).
-The first program reads records in order. The edit changes one entry in
-place without replacing the loop with an index calculation.
+## Pocket reference
 
-For numerical code, [scale a column of velocities](compute.md). Start with
-`speeds.map(|v| v * 1.5)?` for a new result, or use the same mutable
-iteration as booking when the original is no longer needed.
+| Form | Meaning |
+| --- | --- |
+| `import timetable.{Trip, book}` | Bring public names into this file. Import the operations and types you use, not their private dependencies. |
+| `let x`, `var x` | Bind once or allow mutation. Give an [empty initial state](live-frame.md) a type when needed: `var current: Frame? = None`. |
+| `Desk(seats: 1)` | [Construct a value](construction.md) from public inputs. A separate input list hides the stored fields; `private` hides the field constructor too. |
+| `f"{city}: {left} left"` | [Format](formatting.md) with borrowed text and copied integers. Use `write_line` to print or `text` for a [snapshot](README.md#text-and-output) that doesn't pin unrelated input. |
+| `for x in items`, `for x in mut items` | Read each entry or lend it exclusively for one iteration. Neither form takes the collection. |
+| `pub fn shorter(a: Queue, b: Queue) -> view Queue from(a, b)` | Publish the inputs, result and possible backing. Omit the result for `Unit`, not to infer public failures. |
+| `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. Mark an exclusive or consuming argument when passing a named place. A receiver is the first argument, not an exception. |
+| `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |
+| `mut rows: List[T] from(item)` | [The list](retention.md) may retain backing from the item on success or failure. Matching element types alone grant no such permission. |
+| `if let Some(x) = value` | Inspect a named value or receive a payload from a fresh one. Nest patterns to select one case, as in `Err(Format(reason))`. |
+| `match take outcome` | Consume a named enum and bind the active payload by value. Match fresh results directly. Handle every variant. |
+| `Result[T, E]` | A value to return, store or match. `pending?` consumes it and forwards exactly `E` at the nearest result boundary; it never crosses a closure. `map_error` changes the error and forwards the successful value with existing dependencies. |
+| `fn main()` | Direct `?` reports failure and exits after cleanup. Fall through for success unless [a problem was reported](statement.md). A typed `main` instead returns its declared result to the launcher. |
+| `fn better[T](...)` | Write one algorithm for any `T`. Use only operations the signature promises. |
+| `[S: LineSource]` | Require a [static promise](#when-a-generic-needs-a-trait) from the type, not a runtime interface object. |
+| `fn(T) -> R` | Borrow a repeatable callable for this call. Its environment is read-only. `mut step: fn(T) -> R` instead grants exclusive access to that environment. Neither permits storing the callable after return or moving a capture out. |
+| `shared fn(T) -> R` | Allow concurrent invocations during this call. All must finish before return. The environment must support concurrent access. |
+
+### Which loans survive a call?
+
+Check each return boundary separately, including the return from a closure.
+A result may keep borrowed storage through two routes:
+
+- A `from` list names parameters that may back the result. For a callback
+  those names belong to that invocation, not its environment.
+- A `take` parameter can pass on dependencies already carried by the
+  transferred value. No repeated source annotation is needed for a
+  return. This applies to concrete and generic types. Without inspecting
+  the body, preserve possible incoming loans in either result arm that
+  can carry them. This doesn't permit storing the value in another
+  argument: a surviving writable destination still needs `from(item)`.
+
+A capture is neither route. The rule applies to existing views as well as
+new loans, including views nested in errors. A generic caller cannot repair
+an invalid callback return. This restriction costs expressivity; it does
+not mean the backing always dies at return. See the [fallback lookup](callback-edits.md#is-rejecting-f-worth-it)
+for two ways to keep the result without copying its bytes.
 
 ## A command that reports the longest warning
 
@@ -574,43 +606,7 @@ search or default implementations. This paper grammar covers one bound
 per parameter. Multiple bounds, runtime choice among unrelated types
 and associated types aren't established by these programs.
 
-## Pocket reference
-
-| Form | Meaning |
-| --- | --- |
-| `f"{city}: {left} left"` | [Format](formatting.md) with borrowed text and copied integers. Use `write_line` to print or `text` for a [snapshot](README.md#text-and-output) that doesn't pin unrelated input. |
-| `Desk(seats: 1)` | [Construct a value](construction.md) from public inputs. A separate input list hides the stored fields; `private` hides the field constructor too. |
-| `let x`, `var x` | Bind once or allow mutation. Give an [empty initial state](live-frame.md) a type when needed: `var current: Frame? = None`. |
-| `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. Mark an exclusive or consuming argument when passing a named place. A receiver is the first argument, not an exception. |
-| `for x in items`, `for x in mut items` | Read each entry or lend it exclusively for one iteration. Neither form takes the collection. |
-| `fn(T) -> R` | Borrow a repeatable callable for this call. Its environment is read-only. `mut step: fn(T) -> R` instead grants exclusive access to that environment. Neither permits storing the callable after return or moving a capture out. |
-| `shared fn(T) -> R` | Allow concurrent invocations during this call. All must finish before return. The environment must support concurrent access. |
-| `[S: LineSource]` | Require a [static promise](#when-a-generic-needs-a-trait) from the type, not a runtime interface object. |
-| `mut rows: List[T] from(item)` | [The list](retention.md) may retain backing from the item on success or failure. Matching element types alone grant no such permission. |
-| `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |
-| `match take outcome` | Consume a named enum and bind the active payload by value. Match fresh results directly. Handle every variant. |
-| `Result[T, E]` | A value to return, store or match. `pending?` consumes it and forwards exactly `E` at the nearest result boundary; it never crosses a closure. `map_error` changes the error and forwards the successful value with existing dependencies. |
-| `fn main()` | Direct `?` reports failure and exits after cleanup. Fall through for success unless [a problem was reported](statement.md). A typed `main` instead returns its declared result to the launcher. |
-
-Check each return boundary separately, including the return from a closure.
-A result may keep borrowed storage through two routes:
-
-- A `from` list names parameters that may back the result. For a callback
-  those names belong to that invocation, not its environment.
-- A `take` parameter can pass on dependencies already carried by the
-  transferred value. No repeated source annotation is needed for a
-  return. This applies to concrete and generic types. Without inspecting
-  the body, preserve possible incoming loans in either result arm that
-  can carry them. This doesn't permit storing the value in another
-  argument: a surviving writable destination still needs `from(item)`.
-
-A capture is neither route. The rule applies to existing views as well as
-new loans, including views nested in errors. A generic caller cannot repair
-an invalid callback return. This restriction costs expressivity; it does
-not mean the backing always dies at return. See the [fallback lookup](callback-edits.md#is-rejecting-f-worth-it)
-for two ways to keep the result without copying its bytes.
-
-### Read a nested signature
+## Read a nested signature
 
 ```text
 fn apply(req: Request, run: fn(r: Request) -> Response from(r), tag: Int)
