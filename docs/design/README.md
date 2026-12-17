@@ -271,9 +271,11 @@ old rows needs no source. Matching types alone [can't distinguish the
 two operations](../comparisons.md#can-a-status-only-helper-retain-a-receipt).
 
 The [two structured statements](retention.md) show the trade-off. Saving
-the city needs no annotation in the application. Borrowing names avoids
-the copy but currently exposes the split between names and seats. Can a
-library hide that split while allowing another sale?
+the city needs no annotation in the application. Borrowing stable names lets a library hide the split behind a session,
+but those names must outlive the statement. For [renames and printing
+after close](routes.md), return an owning receipt instead. A local
+immutable name handle can keep the old spelling without copying city
+bytes on every sale.
 
 ### What would change the decision?
 

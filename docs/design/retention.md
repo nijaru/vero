@@ -225,5 +225,5 @@ pixels before releasing it.
 Prefer this rule for ordinary collections. It doesn't solve the
 [private regions problem](../spec/02-ownership-and-borrowing.md#regional-writeback-sources):
 a single destination for both names and counts can protect too much.
-The split command shows why a reusable timetable should be able to
-hide that layout without losing independent access.
+The [route edit](routes.md) tests hiding that split behind a session
+and shows where an owning receipt does more.

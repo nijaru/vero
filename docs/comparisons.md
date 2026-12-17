@@ -983,6 +983,41 @@ writing, not by dropping IP packets. Refusal is injected, not actual
 memory exhaustion. These are observable histories, not a race proof,
 a load benchmark, an authentication test or evidence of durable recovery.
 
+### What does a stable city cost?
+
+The [route command](design/routes.md) keeps the name sold, even after
+a rename. Separate Rust 1.100.1 crates on macOS arm64 (M3 Max, `-O`)
+printed the same three lines into a string with owned `String`, a small
+string and local `Rc<str>`. Each checked both a stop after an injected
+post-append failure and resumption with a different request. A session
+borrowing fixed names and exclusively editing inventory could reorder
+and sell again. Renaming via the parent before the last receipt read
+failed to compile (E0499). This session borrows the parent exclusively;
+it doesn't prove every rename requires such a conflict.
+
+For scale, alternate two departures for 65,536 sales. Rename the first
+halfway through. Close the desk, compare **every** city and count against
+the expected history, then destroy the rows. Include building the desk
+and reserving one exact-size row vector, exclude the three source strings,
+formatting, audit and I/O. Median microseconds of 15 batches after one
+warmup; separate counting builds measured peak live requested heap bytes
+above baseline. Times include validation, including UTF-8 checks on the
+inline path. They are not isolated string operation costs.
+
+| Name bytes | Copy µs | Inline µs | Local shared µs | Peak bytes: copy / inline / shared |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 1,359 | 643 | 400 | 2,359,304 / 2,621,440 / 1,572,936 |
+| 22 | 1,610 | 749 | 370 | 3,538,988 / 2,621,440 / 1,572,984 |
+| 23 | 1,632 | 1,693 | 363 | 3,604,526 / 4,128,814 / 1,572,984 |
+| 128 | 1,536 | 1,618 | 498 | 10,486,016 / 11,010,304 / 1,573,296 |
+
+Copy made 65,540 allocations. The illustrative 22-byte inline enum made
+one through 22 bytes, then 65,540. Its larger rows cost more peak space
+than copying four-byte names despite eliminating per-name allocations.
+Sharing made four allocations: three name versions and the vector.
+This workload strongly favors reuse. It says nothing about unique labels,
+atomic sharing, allocator overhead outside requested bytes or Vero speed.
+
 ### Can a status-only helper retain a receipt?
 
 Yes. The [statement](design/statement.md) deliberately saves independent

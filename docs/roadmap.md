@@ -55,21 +55,26 @@ would prefer to keep using Vero as an application grows.
    put `from` on the destination. [Separate-module controls](comparisons.md#can-a-status-only-helper-retain-a-receipt)
    distinguish retention from inspection even on failure. The borrowing
    client still owns the layout.
-5. **Hide the timetable layout — active.** Keep the same booking interface
-   useful for immediate output and a late statement without requiring
-   callers to keep parallel arrays aligned.
+5. **Hide the timetable layout — compared.** A scoped session permits
+   reordering. [An owning receipt](design/routes.md) also permits renaming
+   and closing before printing. [Repeated names](comparisons.md#what-does-a-stable-city-cost)
+   favor a local immutable handle, not a blanket sharing rule.
+6. **Stop a producer across modules — active.** Make early exit as
+   predictable in a library callback as in the ordinary reader loop.
 
 ### Active sprint · days
 
-**Change the route order between sales.** Put names and inventory behind
-one library boundary. Keep the first receipt, reorder routes, then book
-and print both. Compare a stable name owner with an independent receipt
-and a scoped exclusive projection. Include a city rename and failed
-recording. Identify which edits invalidate the first receipt and why.
+**Find the first warning inside an archive.** Start with a command that
+prints one matching line and a caller that keeps it after closing the
+archive. Replace the line cursor with a push-only decoder behind a
+library helper. Keep the stream bounded by what the search needs, not
+the archive size. No mandatory tuning knobs.
 
-Finish with a complete client and an imported interface that explains
-access, cost and failure without publishing the layout. If the simplest
-answer is to own the city, quantify the cost before adding syntax.
+Compare an ordinary short-circuit result with a scoped exit. Distinguish
+a match, exhaustion, failure before the match, corrupt data after it and
+failed cleanup. Check which bytes were actually visited and whether a
+forwarding adapter can accidentally resume the search. Decide what the
+library can guarantee before adding control-flow syntax.
 
 ### Safety decisions for the candidate
 
