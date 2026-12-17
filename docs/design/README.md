@@ -41,6 +41,14 @@ one program across languages. None of these sketches settles the full
 language. In particular, sharing, fallible allocation and generic effects
 must survive harder edits before any claim about simplicity or cost.
 
+## Read the whole counter first
+
+[From a command to a reusable counter](returning.md) puts the alternatives
+together. Start with a program that prints only after successful input.
+Then lend it a caller's cursor and finally keep partial counts on failure.
+Compare what changes in `main`, not just the last line of the helper.
+This tests a shorter return rule, not a revision to the working language.
+
 ## What changes when a command grows a helper?
 
 [Extract the warning scan](propagation.md) without naming every error.

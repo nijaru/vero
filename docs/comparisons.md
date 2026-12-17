@@ -132,6 +132,31 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### What does returning a local do?
+
+Two C++23 translation units (Apple Clang 21, macOS arm64) built a warning
+counter with a move-only table backed by a unique pointer. At opt 0 and
+3, `return counts;` constructed a successful `std::expected` with one
+owner move and the same table address. Forwarding a named result added
+no table move in these builds. Both paths checked empty input, repeated
+names, a malformed warning, a simulated read failure and a full table.
+Failures destroyed the private table before returning. A successful table
+survived clearing the input. Each table was destroyed exactly once.
+
+A caller-owned table retained its prefix on malformed input. Four
+combinations of scan and simulated output success or failure preserved
+both statuses, including a write stopping after the first service name.
+These are in-memory operations, not file or network fault tests.
+
+Returning a borrowed table, a field of a borrowed cache or a conditional
+expression selecting between local tables failed to compile. More
+surprisingly, the same `return pending;` that propagated a read failure
+also compiled with a nested result destination. That caller saw **outer
+success containing an inner failure**. The [return experiment](design/returning.md)
+requires explicit wrapping in that case. This is a counterexample to
+general implicit conversion, not a Vero implementation or a performance
+claim for arbitrary inline values.
+
 ### What can inferred errors preserve?
 
 Zig 0.17.1 compiled a producer module and an importing test in Debug and

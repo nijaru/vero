@@ -116,6 +116,11 @@ expose changing error sets and stored payload costs. Check whether a
 caller can still locate the source of a new failure through several
 helpers without publishing the inferred set.
 
+The [combined counter](design/returning.md) changes who owns the source,
+the partial table and the failure. Its [nested-result counterexample](comparisons.md#what-does-returning-a-local-do)
+rules out unrestricted success conversion. Compare the narrower direct
+return with explicit `Ok(take value)` in generic code before adopting it.
+
 ### Recovering a transfer
 
 The [spooler](design/spool.md) distinguishes refusal with the original

@@ -6,6 +6,10 @@ scan out of `main`. Both commands still need the same behavior: stop at
 the first failure, explain it once and print no rows after a failed scan.
 No caller is asking whether the parser or the counter failed.
 
+For the combined application, [compare returning the table with filling
+one the caller already owns](returning.md). This experiment keeps
+`Ok(take counts)` explicit to isolate the error inference decision.
+
 ## One application, two functions
 
 ```text
