@@ -28,7 +28,7 @@ sources: "from" "(" names ")"
 type: "view"? (NAME ("[" type ("," type)* "]")? | "[" type "]") "?"?
 
 block: "{" _nl? [statement (_nl statement)* _nl?] "}"
-?statement: ("let" | "var") NAME "=" value
+?statement: ("let" | "var") NAME [":" type] "=" value
           | atom suffix* "=" value
           | atom suffix* ("+=" | "-=" | "*=") expr
           | "return" value

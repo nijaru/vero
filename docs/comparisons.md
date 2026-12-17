@@ -682,6 +682,45 @@ injected, not an OS write failure. Peer EOF shows local closure here, not
 durable delivery. The [proposed upload](design/owners.md) needs no arena
 destructor registry.
 
+### Does reusing slots make the display faster?
+
+Not clearly on this workload. Rust 1.100.1 on an M3 Max (macOS arm64)
+processed [five ticks](design/live-frame.md#the-five-ticks-that-decide-the-policy)
+from prepared 16-byte particle records. Each successful projection
+multiplied velocity by 1.5 and the consumer summed all output bit patterns.
+The harness checked publication masks and checksums. A reader can still
+use the old picture during production. Timing includes admission, filling,
+consuming each new picture once and release, not simulation, redrawing a
+held picture, display hardware or thread scheduling.
+
+| Strategy | Published | Peak pixel bytes | Peak extra heap bytes requested, including pixels | Allocation calls, first sequence | µs per sequence, p10 / median / p90 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Independent | ABCDE | 524,288 | 524,288 | 5 | 63.7 / 66.7 / 78.2 |
+| Independent with live-length cap | ABCE | 393,216 | 393,216 | 4 | 49.5 / 52.0 / 60.2 |
+| Two reusable slots | ABCE | 393,216 | 393,344 | 4 | 49.2 / 51.6 / 60.2 |
+
+Only the last two did the same work. Timings used opt 3 without counting,
+six warmup rounds then 60 rotating rounds, eight sequences per sample.
+Pool setup was outside timing. In separate counting builds at opt 0 and 3,
+setup through release included two pixel allocations and the same two
+extra calls (128 bytes) seen with zero-length slots. A warmed pool requested
+no further heap storage. These are global allocator requests above the
+prepared baseline, not RSS, stack usage or allocator overhead.
+
+At each optimization level 32 additional histories put a frame on another
+thread behind a barrier. Its values survived source mutation, a refused
+large request and a successful small one. After release the producer reused
+the original address with fresh values. Tests also separated oversize from
+busy, checked a short result's visible length and forced fragmentation.
+Early reset (E0502), dropping the frame before a pixel read (E0505) and
+returning it from a local pool (E0515) failed to compile.
+
+Swift 6.4.4 at `-O` supplied a different control: two 65,536-float arrays
+initially shared an address. Mutating one while reading the other produced
+distinct simultaneous buffers and preserved the old value. That's at least
+524,288 bytes of live float payload. Value semantics preserved the picture
+but didn't enforce the 393,216-byte limit. No Swift latency comparison.
+
 ### Is the allocator or the layout doing the work?
 
 The [frame exercise](design/storage.md) scales one float per particle.

@@ -41,32 +41,34 @@ would prefer to keep using Vero as an application grows.
    [statement](design/statement.md) preserves earlier sales and both
    failures. Swift still makes late layout changes easier. The controls
    don't measure a Vero implementation.
-2. **Operational constraints — active.** The [booking service](design/booking-service.md)
+2. **Operational constraints — compared.** The [booking service](design/booking-service.md)
    separates a serialized decision from a slow writer. [Both concurrency
-   models](comparisons.md#who-got-the-last-seat) handled a lost reply with
-   the same application rule. Now test a [compute application](design/storage.md)
-   under a storage budget. Show what ordinary callers have to change.
-   Resolve the [open capabilities](design/README.md#which-capabilities-still-need-designs)
-   against these programs or a concrete counterexample before adoption.
-3. **Decide on the whole proposal.** Consolidate the surviving rules and
-   standard interfaces into one account. Check earlier programs still
-   work under it. State where another language remains preferable, what
-   the paper design cannot establish and whether to revise or reject it
-   or seek approval to implement it.
+   models](comparisons.md#who-got-the-last-seat) handled a lost reply.
+   The [live display](design/live-frame.md) keeps ordinary ownership by
+   default. Explicit reuse avoids steady-state pixel allocation but can
+   reject updates a byte cap would admit.
+3. **Decide on the whole proposal — active.** Consolidate the surviving
+   rules and standard interfaces into one account. Check earlier programs
+   still work under it. State where another language remains preferable,
+   what the paper design cannot establish and whether to revise or reject
+   it or seek approval to implement it. Resolve the [open capabilities](design/README.md#which-capabilities-still-need-designs)
+   against concrete applications before adoption.
 
 ### Active sprint · days
 
-**Keep displaying the previous frame.** Start with the [simulation display](design/storage.md).
-Let the display hold the current frame while the simulation produces
-the next one. Change the particle count so the new frame won't fit the
-remaining storage. Keep the old frame readable and let the simulation
-continue. Then release the old frame and retry with fresh input.
+**Read the language as one proposal.** Start with the booking command,
+its saved statement and its concurrent service side by side. Can their
+construction, copying, formatting, state changes and failures be explained
+from one set of declarations? Compare that explanation with the warning
+report and live frame. Identify conflicting assumptions and costs hidden
+in library names. Remove rules that don't change what these programs
+can safely express.
 
-Compare independently owned frames with a bounded reusable pool. Show the
-producer and consumer, the edit that would reuse live storage, and the
-actual peak payload, allocations and latency on the same frame sequence.
-Distinguish a skipped update from a partially published one. Decide how
-much of the storage policy needs to cross the application interface.
+Produce a single entry point for the candidate, a consistent set of
+interfaces for those edits, and a decision on the largest remaining
+obstacle to adoption. Separate unsupported predictions from measured
+results. Don't start another isolated mechanism study or migrate the
+compiler as part of this review.
 
 ### Safety decisions for the candidate
 

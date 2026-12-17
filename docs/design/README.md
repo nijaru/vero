@@ -23,6 +23,8 @@ sets the order of work. The open questions below are not a sequence of assignmen
 
 [Construction](construction.md) tests the same edit from the caller's
 side: adding a private retry table shouldn't change `Desk(seats: 1)`.
+The [live display](live-frame.md) tests the opposite pressure: when
+does a caller need to know exactly how storage gets reused?
 
 ## What belongs in the language?
 

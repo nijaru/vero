@@ -41,6 +41,10 @@ loop order happens to work. To update a velocity column in place, use the
 second name for the same exclusive storage. A display still reading last
 frame's buffer must finish first or provide a different buffer.
 
+If the display must keep reading the previous picture, [compare owned
+frames with a bounded pool](live-frame.md). A held frame can prevent
+reuse of a single slot without preventing the simulation from advancing.
+
 ## Several intermediates die together
 
 Now a compositor needs two layers with different gains at once. Keep one
