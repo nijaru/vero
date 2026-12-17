@@ -1,7 +1,8 @@
 # Group warnings without keeping the log
 
 Earlier paper designs, not compiler examples. For the working syntax and
-a change to service identity, see [the two deployments](names.md). This changes the [report](report.md)
+a change to service identity, see [the two deployments](names.md). For a
+noncopyable value, see the [working entry operation](names.md#when-a-write-survives-failure). This changes the [report](report.md)
 from one retained line to one counter per service. The central question is
 whether a library can make a cheap update easy without teaching every caller
 how a hash table lends its storage.

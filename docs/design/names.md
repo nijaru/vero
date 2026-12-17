@@ -108,6 +108,109 @@ of the table. Switching an existing table requires rebuilding and deciding
 how to merge counts, handle overflow and choose spelling. An exact table
 cannot recover distinctions already discarded by a folded one.
 
+## When a write survives failure
+
+Now each service owns a histogram as well as a count. Updating a live
+service must increment the count **before** auditing the new total.
+A failed audit must not undo the increment. Don't copy a histogram or
+teach the application how a table lends its storage.
+
+```text
+// monitoring
+import catalog.{Catalog, edit}
+import stats.{Stats, Problem, increment, audit}
+
+fn bump(mut stats: Stats) -> Result[Unit, Problem] {
+    increment(mut stats.total)?
+    audit(stats.total)
+}
+
+pub fn update(mut services: Catalog[Stats], name: Str) -> Result[Bool, Problem] {
+    edit(mut services, name, bump)
+}
+```
+
+`increment` checks overflow before writing. `audit` returns an independent
+diagnostic with the attempted total. `Ok(false)` means no service was
+present. `Ok(true)` means both operations completed. An overflow error
+leaves the old count. An audit error leaves the new one. A caller must
+not retry the whole update merely because it received an error.
+
+The [ordinary counter](#give-one-rule-to-the-whole-table) computes a
+replacement before committing. It promises unchanged rows on failure.
+That remains the simpler contract for a copyable count. The monitoring
+operation has a different promise, not a faster spelling of `record`.
+
+### Cross the catalog boundary
+
+```text
+// catalog
+import std.map.{Map, visit}
+
+pub struct Catalog[V] { data: Map[Text, V] }
+
+pub fn edit[V, E](mut catalog: Catalog[V], key: Str, mut apply: fn(mut V) -> Result[Unit, E])
+    -> Result[Bool, E] {
+    visit(mut catalog.data, key, mut apply)
+}
+```
+
+```text
+fn visit[V, E](mut self: Map[Text, V], key: Str, mut apply: fn(mut V) -> Result[Unit, E])
+    -> Result[Bool, E]
+```
+
+The library looks up the key once. On a miss it returns `Ok(false)`
+without entering the body. On a hit it calls the body once, then releases
+access before returning success or the body's error. No insertion or
+retry. The catalog forwards a named callback with `mut` because its
+environment may change. The caller passes the plain function `bump`
+without a marker. The map and catalog need no knowledge of `Stats`.
+
+Start at 6. Instrument the end of the body with a read of the total, the
+end of the visit with a release event, and the end of the caller with an
+attempt event. The observations below include cleanup, not extra calls
+the application must write.
+
+| Path | Trace in order | Next lookup |
+| --- | --- | --- |
+| Absent | attempt | Absent |
+| Hit, audit succeeds | audit 7, total 7, release, attempt | 7 |
+| Hit, audit fails | audit 7, total 7, release, attempt | 7 |
+
+On failure the owned error must survive all three cleanups. No error
+may borrow the entry. The caller can use the table again, even to grow
+it, before inspecting the saved error. That would be invalid if the error
+could still refer to a displaced value.
+
+### What must fail
+
+- Capture `services` to insert another row inside the visit. Reject the
+  capture: **The catalog is already lent to `edit`. Insert after it
+  returns.** Spare capacity doesn't make overlapping access legal.
+- Save a view of the entry in an outer variable or return it inside
+  `Err`. Reject the assignment or error construction. `E` is fixed by
+  the caller, not chosen afresh for each entry loan. Copy the scalar or
+  transfer an independent diagnostic instead.
+- Replace the catalog with an enabled-or-disabled slot. The same callback
+  works. An unconditional slot can instead return `Result[Unit, E]`.
+  Changing it to optional access breaks a wrapper forwarding that result:
+  **Expected completion, found a presence flag. Handle absence.** Neither
+  signature proves that the provider actually called the body.
+
+The [reference controls](../comparisons.md#does-an-entry-error-undo-a-write)
+caught a provider that incremented twice. A one-shot callable rejected
+that edit but still admitted a provider that returned success without
+calling it. Exactly once on a hit is a **library obligation**, not a
+property inferred from a callback type.
+
+For [the second safety gate](../design-witnesses.md#gate-2-early-exit-through-a-yielded-map-entry),
+keep this scoped operation. Defer user-defined yielding accessors,
+including their all-path yield guarantee. This example doesn't justify
+adding a second way to lend a value, a new callback mode or a general
+`defer` syntax. A program requiring compiler proof that every successful
+path yielded exactly once is outside this choice.
+
 ## What belongs in a generic interface?
 
 The [first-result scan](first-success.md) can accept a different callback

@@ -401,6 +401,29 @@ from the consumed source failed in the query crate (E0515). These controls
 inform the [static constraint experiment](design/lines.md), not a Vero
 implementation or a claim that all generic queries must copy.
 
+### Does an entry error undo a write?
+
+Rust 1.100.1 on macOS arm64 compiled an access library and client
+separately at opt 0 and 3. Ten histories per build crossed audit success
+and failure with a map hit or miss, an enabled or disabled slot and an
+unconditional slot. On a hit, a body guard observed 7, then the provider
+recorded release, then the caller recorded its attempt. The owned error
+still reported 7. A miss recorded only the attempt. The map accepted
+another insertion before result inspection and retained the original
+boxed histogram address.
+
+The client couldn't insert through the borrowed map, mutate an overlapping
+slot, save the entry or return a borrowed error. Changing unconditional
+access to return a presence flag broke the forwarding caller. A provider
+calling a repeatable callback twice compiled but produced 8 instead of 7.
+The same histories passed with a consuming callable. That version rejected
+the second call (E0382), but skipping the call and returning success still
+compiled and left 6.
+
+The trace uses Rust drop guards and a scripted audit, not a Vero accessor
+implementation. It checks the [scoped edit](design/names.md#when-a-write-survives-failure)
+and illustrates the difference between at most once and exactly once.
+
 ### Can two well-typed key operations disagree?
 
 Apple Clang 21 on macOS arm64 compiled a C++20 policy separately from a

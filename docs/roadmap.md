@@ -96,13 +96,18 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Check early exit through a mutable entry.** Start with [the second
-gate](design-witnesses.md#gate-2-early-exit-through-a-yielded-map-entry).
-Compare the counter's [replacement update](design/names.md#give-one-rule-to-the-whole-table)
-with scoped access to one value. On a hit, fail after the increment.
-Check which value survives and the order of body, accessor and caller
-cleanup. On a miss, check that the body doesn't run. Try growing the
-table or exporting a borrowed error while the entry is live.
+**Check task lifetimes through drain.** Start with [the third gate](design-witnesses.md#gate-3-regional-access-through-task-drain).
+Run a ledger charge and an audit update concurrently. Compare explicit
+disjoint fields with a whole-receiver operation. Refuse the second task
+after the first starts. Track cancellation, cleanup and the earliest safe
+parent reuse. Check what happens if a helper forwards a scoped callback
+or a caller discards a handle. Do not assume that cancellation means the
+task stopped.
+
+**Entry decision:** [a scoped callback](design/names.md#when-a-write-survives-failure)
+is sufficient for the monitoring update. [The negative controls](comparisons.md#does-an-entry-error-undo-a-write)
+separate exclusive access from invocation count. Defer general yielding
+accessors and compile-time all-path yield guarantees.
 
 **Refill decision:** [search twice](design/iteration.md#search-twice-without-losing-the-next-record)
 with caller-driven reads. A concrete cursor can lend its retained match.
