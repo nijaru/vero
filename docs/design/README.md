@@ -111,9 +111,8 @@ automatic error conversion and implicit copying to make a loan escape.
 This doesn't mean every function returns an owner. The
 [selector](candidate.md#a-library-that-selects-without-copying) returns
 a view because neither queue belongs to it. The [audit wrapper](candidate.md#a-service-that-records-a-decision-before-writing)
-takes a function because it must run the chosen handler once before
-recording the reply. Neither report client needs to supply a callback
-just to receive rows.
+takes the reply itself: `local(|req| audited(echo(req)))?`. Only the
+server decides when to invoke application code.
 
 ## Let two customers compete
 
@@ -222,6 +221,20 @@ caller. Use [the selector](candidate.md#a-library-that-selects-without-copying)
 and [the reader](lines.md#what-the-libraries-promise) to distinguish a
 caller-supplied choice from an operation a type must provide.
 
+### When does a caller need a callback?
+
+| Operation | Who chooses when to run the code? | What the wrapper must preserve |
+| --- | --- | --- |
+| `shorter(a, b)` | `better` asks the comparator about two candidates. | The comparator is local. Publish both possible sources of the selected queue, not the comparison function. |
+| `summarize(mut input)` or `build(take stream)` | The caller asks for a value. No visitor. | Return an independent table or snapshot. Keep the vendor adapter inside the dashboard. |
+| `audited(echo(req))` | The caller produces the reply before recording. | Transfer the body and preserve its existing backing. |
+| `local(run)` | The server invokes the handler for admitted requests. | Preserve `shared fn`, per-request backing and drain. |
+
+A shared function works in a sequential helper, not vice versa. Don't
+infer overlap from today's slot count or the first caller's captures.
+[Changing a private cache](callback-edits.md#cache-a-setting-behind-a-read)
+can invalidate a public sharing promise without changing any call.
+
 ## What belongs outside the core?
 
 | Owner | Responsibility | What the language still owes |
@@ -298,7 +311,7 @@ new example.
 | --- | --- | --- |
 | [Filter](candidate.md#when-the-caller-wants-the-buffers): keep a warning across refill | Read with `next(mut input)?`; save the winner with `text(line)?` before the next read. | Fill a caller buffer and swap it with the winner. No winner copy if the decoder can fill either buffer. A scratch-only decoder needs a visit or a copy. |
 | [Selector](candidate.md#a-library-that-selects-without-copying): print the original name after replacing a queue | Read `shorter(a, b).name`; save just that name before replacement. The selector doesn't change. | Let a consumer inspect the winner. To keep the name, the consumer must return an independent value or store one in caller state. Forwarding wrappers must support that escape. |
-| [Service](candidate.md#a-service-that-records-a-decision-before-writing): write a request path after the handler returns | `Response from(req)` lets middleware forward the reply. Keep the request until the write ends. | An echo instruction works if the dispatcher pairs it with the right request. A new kind of borrowed body requires another instruction, independent storage or transfer of the request owner. |
+| [Service](candidate.md#a-service-that-records-a-decision-before-writing): write a request path after the handler returns | `from(reply)` forwards the body's request loan. Keep the request until the write ends. | An echo instruction works if the dispatcher pairs it with the right request. A new kind of borrowed body requires another instruction, independent storage or transfer of the request owner. |
 
 **Retain returned loans as an option for reusable libraries.** They
 let a caller choose what to keep without teaching the selector about

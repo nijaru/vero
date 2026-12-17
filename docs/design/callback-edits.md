@@ -171,7 +171,7 @@ fn main() {
 }
 ```
 
-For the service, pass `handle` to `local`. Returning `logged(local, echo)`
+For the service, pass `handle` to `local`. Returning `audited(echo(local))`
 directly could lend `local` after destruction. Detach the body before the
 local dies. A storage failure here occurs **after** a successful audit.
 
@@ -180,7 +180,7 @@ enum Failure { Normalize(NormalizeError), Audit(AuditError), Storage(StorageErro
 
 fn handle(req: Request) -> Result[Response, Failure] {
     let local = normalize(req).map_error(.Normalize)?
-    let reply = logged(local, echo).map_error(.Audit)?
+    let reply = audited(echo(local)).map_error(.Audit)?
     let owned = into_owned(take reply).map_error(.Storage)?
     Ok(respond(take owned))
 }
@@ -190,7 +190,7 @@ fn handle(req: Request) -> Result[Response, Failure] {
 errors are independent. A callback allowed to borrow from its request may
 return less than that allowance. Keep the names here to show both transfers.
 Inlining `reply` into `into_owned` would remove a marker, not the possible
-copy. Returning `logged(local, echo)` still fails even with `from(req)`:
+copy. Returning `audited(echo(local))` still fails even with `from(req)`:
 `local` is a different owner.
 
 For the combined extraction, `let pending = normalize(req).map_error(.Normalize)`
@@ -207,7 +207,9 @@ loan of `pending` at the move.
 
 ## Two failures, one error type
 
-Change the imported router and recorder so both can fail with `IoError`.
+Here the library accepts a caller-supplied router and decides when to
+invoke it. Unlike [auditing a reply](candidate.md#a-service-that-records-a-decision-before-writing),
+this interface needs a callback. Both operations can fail with `IoError`.
 The recorder still runs only after a successful route. It must succeed
 before the server writes anything.
 
@@ -277,17 +279,17 @@ pub fn status(config: Config) -> Int {
 // application, using the local wrapper above
 import fixture.local
 import settings.{Config, status}
-import middleware.logged
+import middleware.audited
 import std.http.{Response, ServeError}
 
 fn run(config: Config) -> Result[Unit, ServeError] {
-    local(|req| logged(req, |r| Response(status(config), .Borrowed(r.path))))
+    local(|req| audited(Response(status(config), .Borrowed(req.path))))
 }
 ```
 
-The outer callback needs `Share` for `Config`. The inner callback is called
-sequentially within one request. Nesting it must not hide the capture from
-the outer check. There is no reference count, lock or per-request copy
+The server callback needs `Share` for `Config`. Moving the status lookup
+into a nested sequential helper must not hide the capture from the
+server check. There is no reference count, lock or per-request copy
 implied by the declaration.
 
 - **Add a private unsynchronized lazy cache.** Reject the field in `settings`:

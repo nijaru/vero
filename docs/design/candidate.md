@@ -246,13 +246,10 @@ not promises that reading a queue freezes its external state.
 
 ```text
 // middleware
-import std.http.{Request, Response}
+import std.http.Response
 import std.audit.{record, AuditError}
 
-pub type Handler = fn(r: Request) -> Response from(r)
-
-pub fn logged(req: Request, run: Handler) -> Result[Response, AuditError] from(req) {
-    let reply = run(req)
+pub fn audited(take reply: Response) -> Result[Response, AuditError] from(reply) {
     record(reply.status)?
     Ok(take reply)
 }
@@ -260,7 +257,7 @@ pub fn logged(req: Request, run: Handler) -> Result[Response, AuditError] from(r
 
 ```text
 // main
-import middleware.logged
+import middleware.audited
 import std.http.{Request, Response}
 import fixture.local
 
@@ -269,7 +266,7 @@ fn echo(req: Request) -> Response from(req) {
 }
 
 fn main() {
-    local(|req| logged(req, echo))?
+    local(|req| audited(echo(req)))?
 }
 ```
 
@@ -281,8 +278,14 @@ once, then calls `serve`. It isn't a production server default.
 that invocation's request. The inline callback is checked against that
 contract. It needs no named forwarding function or repeated `AuditError`
 import. Extracting it into a public function requires publishing the result
-and its source again. `Handler` names the infallible inner operation, not
-the outer server callback.
+and its source again.
+
+The recorder needs a status, not permission to run a handler. Taking
+the finished reply removes the inner callback and the middleware's
+dependency on `Request`. An owned body moves through unchanged. For a
+borrowed body, `from(reply)` forwards the incoming loan, not a reference
+to a local variable. Here that loan leads through `echo` to this request.
+If the caller saves the reply first, write `audited(take reply)`.
 
 The path is the raw bytes before the query. A response body borrows bytes
 or owns them. The server keeps the request alive through writing **after**
@@ -293,8 +296,10 @@ The server finishes reporting or discarding it before releasing the
 request, even on expiry. It cannot enqueue borrowed bytes for later or
 return them in `ServeError`. This restricts lifetime, not how long the
 server should wait for a stalled reporter.
-For one request, `logged` calls `run` once and attempts one record. The
-recorder gets a status, not a continuation or a socket. Only the server
+For one request, the application calls `echo` once and `audited` attempts
+one record. The recorder gets a status, not a continuation or a socket.
+A different route could omit `audited`: this is a choice at the call
+site, not a server-wide guarantee. Only the server
 starts the response, at most once. This is a library promise, not a
 consequence of `Result`. See the [double-resume comparison](../comparisons.md#can-one-audit-lead-to-two-writes).
 A client can see no response even when the audit succeeded: the connection
@@ -636,7 +641,7 @@ callback modes.
 | Return a view of a local queue | The local dies when `better` returns. Return a place backed by `a` or `b`, or change the API to return an owner. |
 | Pass `mut` before a closure literal | A literal has no named binding to borrow. Pass it directly. A named callback instead needs `twice(mut step)` for exclusive access. |
 | Update `count` in a callback passed to a read-only parameter | The caller lends read access to the callback. Use an exclusive visitor if supported, or return the update to the caller. Adding `mut` only at the call cannot change the imported signature. |
-| Return a captured fallback from `Handler` | `from(r)` permits a loan of this request, not the fallback. Return an owned body or publish a separate source. |
+| Return a captured fallback from the server callback | `from(r)` permits a loan of this request, not the fallback. Return an owned body or publish a separate source. |
 
 ## Limits of this draft
 

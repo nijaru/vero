@@ -49,16 +49,21 @@ result supply a destination. [Inspecting a saved result](design/candidate.md#ins
 doesn't consume it; propagation does. Keep explicit transfers at calls
 and exact error types. These are paper decisions, not compiler support.
 
+**Public interfaces — keep two invocation promises.** A [comparator](design/README.md#when-does-a-caller-need-a-callback)
+can be local. Only an operation that permits overlap needs a shared
+callback. Auditing a finished reply needs neither. The application
+still decides whether every route goes through the recorder.
+
 ### Active sprint · days
 
-**Review the public interfaces together.** In the existing selector,
-audit service and dashboard, trace which types a caller must name to
-wrap an operation. Keep access, backing and failure visible across the
-wrapper. Decide whether the same callback contract works for local and
-concurrent callers without forcing local code to promise thread safety.
-Use the [existing edits](design/callback-edits.md), not a new workload.
-The [advanced obligations](design/README.md#which-capabilities-still-need-designs)
-still block adoption.
+**Separate application policy from enforced guarantees.** In the
+[service](design/candidate.md#a-service-that-records-a-decision-before-writing),
+change “this route records its reply” to “every reply must be recorded.”
+Check whether a wrapper can enforce that across modules, including a
+fallback response, without giving the recorder control over dispatch.
+Compare the public surface with the ordinary route. Keep this a library
+decision unless the [existing contracts](design/README.md#which-capabilities-still-need-designs)
+cannot express it.
 
 ### Safety decisions for the candidate
 
