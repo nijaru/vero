@@ -1,13 +1,91 @@
 # Change the reader, keep the application
 
-A candidate change to the meaning of `for`, not a compiler feature. The
-[service counter](names.md) reads warnings, ignores other records and
-prints one row per service in first-seen order. No report should appear
-if the last record is invalid. The input team now wants to decode a
-compressed stream with a temporary buffer that disappears when the
-consumer gives control back.
+**Working choice: pull one line at a time.** Keep `for` for ordinary
+traversal. When getting the next item can fail, put the check beside the
+read. A compressed stream doesn't by itself require callbacks, a new
+kind of loop or a suspended function.
 
-## Write the command first
+## From a file filter to a compressed stream
+
+```text
+import std.io.{stdin, next}
+import warnings.service_name
+import tally.{Counts, record, print_rows}
+
+fn main() {
+    var input = stdin().lines()
+    var counts = Counts.new()
+    while let Some(line) = next(mut input)? {
+        if let Some(name) = service_name(line)? {
+            record(mut counts, name)?
+        }
+    }
+    print_rows(counts)?
+}
+```
+
+For gzip, keep `std.io.stdin`, import `gzip.{lines, next}` instead of
+`std.io.next` and change just the initializer to
+`var input = lines(stdin())`. This proposed adapter starts decoding on
+demand. Opening a file would be a separate fallible operation. The
+[service counter](names.md) and its reporting policy don't change.
+
+The read returns a result containing an optional line. The `?` handles
+failure, including a bad compressed trailer. `None` means clean end of
+input. An empty line is still `Some`. The cursor owns the decoder state
+and reusable line storage. It can grow that storage for a long record.
+It doesn't need to retain the file, allocate a new string for each visit,
+or keep a producer's call stack alive. This isn't a zero-copy guarantee.
+
+## Extract the compressed scan
+
+```text
+// gzip_report
+import gzip.{Lines, next, ReadError}
+import warnings.{service_name, ParseError}
+import tally.{Counts, record, Problem}
+
+pub enum Failure { Input(ReadError), Format(ParseError), Count(Problem) }
+
+pub fn accumulate(mut input: Lines, mut counts: Counts) -> Result[Unit, Failure] {
+    while let Some(line) = next(mut input).map_error(.Input)? {
+        if let Some(name) = service_name(line).map_error(.Format)? {
+            record(mut counts, name).map_error(.Count)?
+        }
+    }
+    Ok(())
+}
+```
+
+The gzip module supplies its own cursor and `next`; change the import
+when changing the concrete reader. No common erased cursor type is
+assumed. As in the [ordinary counter](returning.md#let-the-caller-keep-partial-work),
+the caller keeps the cursor and the accepted prefix. The line is valid
+only until the next exclusive use or disposal of the cursor. An edit
+that saves a line for use after the next read should point to both uses:
+**The next read reuses this line's storage. Save an owned copy or finish
+using the line before advancing.** Returning an error that borrows this
+temporary line would also violate the declared result contract.
+
+A body failure leaves the function before another call to `next`.
+The cursor may already have buffered bytes. It hasn't promised to verify
+the suffix. A malformed warning followed by a bad gzip checksum therefore
+reports the warning if it was delivered first. On a complete scan, a bad
+checksum prevents printing. A consumer that needs a verified file before
+acting must wait for clean completion. Dropping a cursor is not validation.
+
+The [gzip control](../comparisons.md#can-two-producers-share-one-loop-body)
+also caught an important edge case: a newline can finish a record before
+the checksum is checked. An unterminated final record needs clean EOF.
+Don't publish that partial line on a failed read.
+
+## Alternative: make the loop return a result
+
+The following sketches test whether removing the named cursor and
+`Some` pattern earns a second loop contract. Here `decoder` is a
+hypothetical suspendable producer, **not** the pull adapter above.
+
+### Write the command first
 
 ```text
 import std.io.stdin
@@ -133,8 +211,7 @@ An existing push-only library that invokes a callback and cannot suspend
 is the hard case. Don't silently collect its output, create a worker or
 pretend a request to stop is enforced. Keep its explicit visitor unless
 an adapter can establish the same exit guarantee. The Rust experiment
-models cooperative delivery, not suspension. Whether a new public producer
-facility earns its implementation and language cost is still open.
+models cooperative delivery, not suspension. The working design doesn't add a public suspension mechanism for this case.
 
 ## When the explicit forms are better
 
@@ -155,5 +232,5 @@ second propagation form. Putting `?` on `lines()` would check construction,
 not later reads. Implicit propagation would make a fallible source look
 infallible. The [separate-module control](../comparisons.md#can-two-producers-share-one-loop-body)
 tests the exit protocol, not whether a trailing marker is the best syntax.
-Keep this alternative separate from the working cursor until the producer
-obligation and failure boundary are convincing.
+For now, the shorter header doesn't justify moving the read check to the
+closing brace or giving callback producers control over lexical exits.

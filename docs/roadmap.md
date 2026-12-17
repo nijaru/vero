@@ -94,18 +94,18 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Make an everyday streaming loop safe to extract.** The [failure
-decision](design/direct.md#decision-one-return-convention) keeps ordinary
-results and explicit `?`. Hold that fixed. Take the [same loop](design/iteration.md)
-from a cursor to a decoder in another module. On a body error, the
-caller must stop before the next record. An arbitrary callback producer
-can [swallow the exit](comparisons.md#can-two-producers-share-one-loop-body).
+**Extract one reusable scan without hiding its costs.** The [plain and
+gzip readers](design/iteration.md) use the same loop body. Each puts
+`?` beside the read, and [only the caller advances](comparisons.md#can-two-producers-share-one-loop-body).
+They still name different concrete cursor types. Compare one generic
+report module with a shared library cursor and two concrete readers.
 
-Compare a consumer-driven loop with the explicit visitor. Account for
-producer state between records, how long each line lives, and cleanup on
-early exit. Choose the simplest interface that can actually honor those
-promises. Don't require a new producer protocol just to make the two
-examples look alike.
+Keep the application call simple. Check whether a new reader can live
+outside the report module, whether a borrowed line can escape, and what
+state, allocation and dispatch the common interface requires. Keep
+callback-only sources separate unless the adapter can actually stop on
+a body error. Hold [failure handling](design/direct.md#decision-one-return-convention)
+fixed during this comparison.
 
 ### Recovering a transfer
 

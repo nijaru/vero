@@ -293,7 +293,23 @@ A deliberately incorrect producer ignored the stop request. It compiled
 but turned a full-table error into a later UTF-8 failure. The callback
 type constrains loans, not obedience to control flow. A [result-valued
 loop](design/iteration.md) needs a stronger guarantee. This experiment
-does not test Vero lowering, throughput or a compressed format.
+does not test Vero lowering or throughput.
+
+A second Rust control fed the **same cursor** from plain bytes and a
+single gzip member through flate2 1.1.5. Debug and release each passed
+39 histories across 1-, 7- and 8,192-byte output buffers. Inputs included
+an empty stream, empty lines, a 65,537-byte record, invalid UTF-8 and
+an early format error. With a damaged CRC, stopping on a malformed
+newline-terminated record preserved the format error. Dropping the cursor
+made no further decoder read. Continuing over valid records exposed the
+CRC failure. The last record reached the body if newline-terminated but
+not if it needed EOF to complete.
+
+Checks covered delivered line lengths, logical requests, outcome and one
+source release. Both builds rejected refilling (E0499) or dropping (E0505)
+the cursor before a later use of the line. This tests a pull-capable
+decoder, not arbitrary callback sources, physical input offsets or the
+error timing of every gzip implementation.
 
 ### Can a borrowed query preserve first spelling?
 

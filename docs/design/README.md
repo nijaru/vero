@@ -77,11 +77,10 @@ on changing iteration.
 
 ## Can one loop cover streaming input?
 
-[Change the reader, keep the application](iteration.md) compares a cursor
-with a visit-only decoder. It tries a result-valued loop so the report can
-change producers without becoming a callback. The proposal is separate
-from the working cursor: an ordinary visitor signature cannot enforce
-the early-exit behavior the loop needs.
+[Change the reader, keep the application](iteration.md) uses the same
+`while let` loop for plain text and gzip. The caller decides when to
+read again. A decoder that can only call a visitor keeps that explicit
+interface: the visitor's type cannot guarantee an immediate stop.
 
 ## Follow one operation through an edit
 
