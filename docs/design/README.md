@@ -52,12 +52,27 @@ single-write policy; the checker prevents an invalid loan, not a duplicate
 audit. Likewise a [naming projection](names.md#give-the-provider-less-power)
 can change its answer. Keep memory safety independent of its honesty.
 
-**Leave out for now:** implicit throwing calls and capture blocks,
-unrestricted success conversion, result-valued traversal, general
-yielding accessors, named regions, escaping task registrars and raw
-per-lane kernel contracts. The [four safety decisions](../roadmap.md#safety-decisions-for-the-candidate)
-say what replaces each relevant capability. This defers workloads that
-need those exact guarantees; it doesn't declare them solved.
+## Which capabilities still need designs?
+
+**Reject duplicate conventions.** Keep one propagation rule instead of
+implicit throwing calls plus capture blocks. Don't silently wrap arbitrary
+returns as success: [nested results](returning.md#where-to-stop-inferring)
+can turn failure into success.
+
+**Keep advanced workloads in scope.** A library solution to one program
+doesn't settle every version of that problem. Resolve these edits during
+the redesign, before freezing the corresponding language boundary.
+
+| Capability | What works on paper | Deciding edit |
+| --- | --- | --- |
+| Structured concurrency | [Joined fields](compute.md#when-refusal-matters-charge-and-record-an-attempt) and [dynamic child jobs](tasks.md) | Let a helper schedule different borrowing closures that survive its return. Establish who joins them and when their loans end. |
+| Mutable projections | [Scoped entry updates](names.md#when-a-write-survives-failure) | Forward a mandatory exclusive place with cleanup on early exit. A callback alone doesn't prove it ran. |
+| Custom iteration | [Cursors and temporary visits](iteration.md) | Stop a push-only producer through a helper without collecting its stream or swallowing the exit. |
+| Storage control | [Bounded storage](storage.md) with [resource owners](owners.md) | Keep a result past reset. Decide which layouts can lend and which must transfer an owner. |
+| Low-level compute | [Device retirement](compute.md#who-can-recycle-the-buffer) and [tile exchange](transpose.md) | Express a kernel outside a known permutation. Protect neighboring reads and full-group participation across modules. |
+
+The [safety decisions](../roadmap.md#safety-decisions-for-the-candidate)
+record evidence and limits, not a feature cut.
 
 The [working grammar](surface.lark) covers the reviewed syntax. Separate
 overlays retain [direct calls](direct.lark), [result-valued loops](iteration.lark)

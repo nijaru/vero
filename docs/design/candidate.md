@@ -338,7 +338,10 @@ its published `Share` promise, never its private layout. A public type
 such as `pub struct Config: Share { code: Int }` must satisfy the check
 in its defining module. Check all variants, not just the current one.
 Generic code must require the promise for any unknown type it shares.
-Skipping the promise keeps the type usable sequentially.
+Skipping the promise keeps the type usable sequentially. The same declaration position works
+on an enum. For example, `pub enum Failure: Send` must permit exclusive
+handoff of every payload, even when the current caller expects only a
+scalar error.
 
 `Share` permits concurrent reads while the owner stays live. It does not
 authorize moving the owner to another worker, keeping a loan after drain,
@@ -352,7 +355,8 @@ argument across workers. It neither transfers ownership nor requires heap
 allocation. The [Pony comparison](../comparisons.md#can-two-workers-read-the-same-batch)
 explains why read-only access alone is insufficient.
 
-For [two joined workers](compute.md#when-refusal-matters-charge-and-record-an-attempt),
+For [two joined workers](compute.md#when-refusal-matters-charge-and-record-an-attempt)
+or [a dynamically growing work group](tasks.md),
 distinguish the ability to hand an exclusive input to another worker
 (`Send`) from sharing the callback's environment (`Share`). Both loans
 last through drain, including when the second admission fails.

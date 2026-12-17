@@ -205,8 +205,8 @@ calling it. Exactly once on a hit is a **library obligation**, not a
 property inferred from a callback type.
 
 For [the second safety gate](../design-witnesses.md#gate-2-early-exit-through-a-yielded-map-entry),
-keep this scoped operation. Defer user-defined yielding accessors,
-including their all-path yield guarantee. This example doesn't justify
+keep this scoped operation. A mandatory projection needs a separate
+test of its all-path yield guarantee. This example doesn't justify
 adding a second way to lend a value, a new callback mode or a general
 `defer` syntax. A program requiring compiler proof that every successful
 path yielded exactly once is outside this choice.

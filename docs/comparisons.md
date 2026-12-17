@@ -401,6 +401,26 @@ from the consumed source failed in the query crate (E0515). These controls
 inform the [static constraint experiment](design/lines.md), not a Vero
 implementation or a claim that all generic queries must copy.
 
+### Can a worker add children without escaping?
+
+Rust 1.100.1 on macOS arm64 compiled a queue and client separately at
+opt 0 and 3. At each setting 16 repetitions visited all 31 nodes of a
+binary tree with a single caller and again with an extra worker. Each
+job ran and dropped once. The shared callback borrowed configuration.
+A barrier forced 16 refusal histories with a running child and one queued
+sibling. The first refusal returned the identical boxed token. The active
+child observed closure, recovered its own refused item and finished before
+return. The queued sibling never ran. All five owners were released once,
+including the one returned in the selected error.
+
+Both builds rejected reuse of a moved job, queuing a reference to a
+visitor local, saving the admission reference, returning an error borrowing
+a consumed item, and sharing an unsynchronized mutable capture. This tests
+a [dynamic work group](design/tasks.md), not directory I/O. The harness
+uses an in-memory tree, a preloaded root and scripted capacity. It doesn't
+model allocator failure, thread creation failure, panics or arbitrary
+borrowed closures in a task registrar.
+
 ### When can the parent reuse a ledger?
 
 Rust 1.100.1 on macOS arm64 compiled a scoped worker library and a

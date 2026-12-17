@@ -206,11 +206,10 @@ deadline on return.
 The [separate-module control](../comparisons.md#when-can-the-parent-reuse-a-ledger)
 uses real threads and scripted admission. It checks these traces, not
 scheduler performance. The working design keeps the join boundary.
-Defer general registrars, descendant admission, detached work, transferable
-task handles and handle-delivered views. The pair borrows its arguments;
-it doesn't promise recovery of a moved request. [Refusal with owner
-return](spool.md) needs an explicit outcome. This example doesn't
-establish a general named-region or task API.
+The pair borrows its arguments. It doesn't support a changing number
+of jobs or promise recovery of a moved request. For [work discovered
+during a run](tasks.md), keep the join but pass owned jobs to a shared
+worker. A job's refusal can then return that specific owner.
 
 ## 6. Put the work on a GPU
 

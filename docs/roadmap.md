@@ -90,28 +90,29 @@ implementation it tests.
    questions about capture restrictions, cleanup and parallel work.
 3. **Review safety boundaries — scoped decisions recorded.** Each
    [cross-module gate](#language-design-review) has a working boundary
-   and deferred capabilities below. These are not compiler guarantees.
+   and open questions below. These are not compiler guarantees.
 4. **Core scope — revise before adoption.** Keep the [proposed core](design/README.md#what-belongs-in-the-language).
    Separate [library and runtime obligations](design/README.md#what-belongs-outside-the-core)
    from language guarantees. The program comparisons justify continuing
    with one design, not freezing its syntax or beginning a migration.
-5. **Check everyday use beyond the initial jobs — active.** The examples
-   spend more time on resource boundaries than on building and presenting
-   ordinary data. Test the [remaining risks](design/README.md#what-would-change-the-decision)
-   before the Stage III decision.
+5. **Resolve advanced capabilities alongside everyday use — active.**
+   The [open design cases](design/README.md#which-capabilities-still-need-designs)
+   belong to the redesign, not an implementation backlog. For each, show
+   the direct call and the edit that needs stronger control. Retain the
+   simple path. A [booking receipt](design/trips.md#when-the-counter-needs-an-answer)
+   that shows city and remaining seats immediately or after the timetable
+   changes remains a check on everyday formatting and ownership.
 
 ### Active sprint · days
 
-**Print a useful booking receipt.** The [departure board](design/trips.md#when-the-counter-needs-an-answer)
-currently prints a fixed string. Include the chosen city and the number
-of remaining seats. Then save the receipt for display after the timetable
-changes. Compare the simplest direct output with a reusable owned message.
-Account for formatting, allocation, stale data and partial output. A
-printing failure must never cause another booking.
-
-Show the application and its module interface before adding formatting
-syntax or a new conversion rule. Use the current booking controls for
-the inventory decision; test what they don't cover about the receipt.
+**Can a helper start work that safely outlives the helper?** A
+[dynamic group](design/tasks.md) handles descendants by transferring
+jobs to one shared function. Now start different operations over separate
+borrowed buffers, return from the scheduling helper and consume a result
+in the enclosing scope. Compare a joined library plan with an explicit
+registrar. Force refusal after admission, drop an unused handle and test
+the earliest safe buffer reuse. Don't extend ordinary callback lifetimes
+implicitly. Decide which facts the helper must publish.
 
 ### Safety decisions for the candidate
 
@@ -119,25 +120,26 @@ the inventory decision; test what they don't cover about the receipt.
 Explicit submission must return an unchanged owner on refusal and keep
 accepted uses protected [through retirement](comparisons.md#when-can-a-device-buffer-be-recycled).
 Keep [shape and lane checks](design/transpose.md#which-device-contracts-are-in-scope)
-independent of completion. Defer arbitrary grid kernels and unverified
-failure recovery.
+independent of completion. Arbitrary grid access and recovery after
+device loss still need separate contracts.
 
 **Task decision:** [joined disjoint inputs](design/compute.md#when-refusal-matters-charge-and-record-an-attempt)
 keep loans until drain, even on second refusal. The [worker controls](comparisons.md#when-can-the-parent-reuse-a-ledger)
-distinguish exclusive handoff from sharing. Defer named regions, general
-task registrars, descendants, and results delivered through handles.
+distinguish exclusive handoff from sharing. [Owned children](comparisons.md#can-a-worker-add-children-without-escaping)
+can join the same drain. That doesn't settle borrowed children, named
+regions or results delivered by handles.
 
 **Entry decision:** [a scoped callback](design/names.md#when-a-write-survives-failure)
 is sufficient for the monitoring update. [The negative controls](comparisons.md#does-an-entry-error-undo-a-write)
-separate exclusive access from invocation count. Defer general yielding
-accessors and compile-time all-path yield guarantees.
+separate exclusive access from invocation count. Check mandatory
+projection and all-path yield guarantees separately.
 
 **Refill decision:** [search twice](design/iteration.md#search-twice-without-losing-the-next-record)
 with caller-driven reads. A concrete cursor can lend its retained match.
 An extracted projection cannot export its visit's temporary, even through
 an error. The [controls](comparisons.md#can-the-next-search-reuse-the-buffer)
-distinguish these cases. Defer the proposed result-valued loop and its
-producer protocol. No general visitor stop guarantee is assumed.
+distinguish these cases. A result-valued loop alone cannot establish a
+stop guarantee for push-only producers.
 
 ### Recovering a transfer
 
