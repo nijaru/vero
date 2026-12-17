@@ -155,6 +155,42 @@ For a second use of the same traversal, [extract the first successful
 result](first-success.md). The shorter concrete loop remains the default
 here.
 
+## The counter on a busy day
+
+The fixed messages above hide the most important omission: `Booked(0)`
+doesn't say **which trip** sold out. Looking for a trip with zero seats
+after the sale can find one that was full before the customer arrived.
+
+Start with Oslo 0, Lima 3 and Porto 4, in that order. Sell two seats.
+The command should write `Lima: 1 left` followed by a newline. Sell one
+more and it should write `Lima: 0 left`. Neither sale should name Oslo.
+If the first write fails after `Lim`, the first sale still happened.
+Stop before the next request. Test the inventory in the running process;
+this exercise doesn't promise durable storage after a crash.
+
+Now give the operator a day's requests on standard input, one decimal
+group size per line. Print a statement at the end instead of printing
+each receipt immediately. For the same initial inventory:
+
+| Request | Statement line | Remaining seats (Oslo, Lima, Porto) |
+| --- | --- | --- |
+| 2 | Lima: 1 left | 0, 1, 4 |
+| 1 | Lima: 0 left | 0, 0, 4 |
+| 0 | Invalid group | 0, 0, 4 |
+| 5 | No fit | 0, 0, 4 |
+| 3 | Porto: 1 left | 0, 0, 1 |
+
+The first receipt must still say **1**, even after the second sale.
+A malformed line stops input with its line number. Keep earlier sales
+and include their rows in the statement. An output error must never
+replay a sale. If both input and output fail, account for both.
+
+Compare a receipt that borrows a city with a snapshot that can survive
+the next booking. Also try separating the stable timetable from changing
+seat counts. Show the complete cost of each choice, including formatting,
+storage and any lookup. Don't prescribe a new formatting syntax or a copy
+on every sale before writing the clients.
+
 ## What the extra words buy
 
 - `var trips` permits changes to this binding's storage. A later read loop

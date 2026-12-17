@@ -1,54 +1,8 @@
 # Vero roadmap
 
-Vero v0.0.1 is experimental and unreleased. The [specification](spec/README.md)
-defines the language and the [standard library](stdlib.md) defines API
-behavior and cost. This page tracks what the compiler implements, what
-the tests cover and where the two still differ.
-
-For active work, see [current priorities](#current-priorities). The checks
-below describe release qualification, not a decision to ship this design.
-
-## What would make v0.0.1 ready?
-
-After installing Vero from source, a developer should be able to put the
-compiler checkout aside, build a native program and change it across modules.
-The initial targets are macOS arm64 and Linux x86-64 with LLVM 23.
-Aim for a coherent, reasonably settled language and standard library by
-release. Resolve known design problems before asking users to adopt them.
-
-Before tagging a candidate:
-
-- Verify the [source install](../tests/README.md#verify-a-checkout) on both
-  hosts. Check, format and run a single file, then create and test a package
-  that imports the standard library.
-- Follow the [guide](guide/README.md) and change a working application.
-  Extract a helper, introduce a rejected edit, repair it and compare the
-  result with a fresh build. Check that the diagnostic explains the repair
-  and that the public interface explains the accepted edit.
-- Run the full host, sanitizer, executable documentation and editor checks.
-  Review skipped checks against the [support table](#implementation-and-qualification).
-  A known safe-code soundness bug, wrong result, stale build or lost cleanup
-  on a supported path blocks the release.
-- Compare build time, execution time and memory use against a recorded
-  baseline on the same inputs. Investigate regressions before making performance
-  claims. Document required tools, known limitations and unverified targets.
-
-Additional device backends, a package registry and a stable ABI are not
-prerequisites for trying the native language.
-
-## Compatibility
-
-There is no compatibility baseline before the first release. Change the
-language, library and tools together with their callers, tests and
-documentation. Remove superseded designs rather than keeping aliases or
-workarounds for unreleased revisions.
-
-The first published release sets the starting point for compatibility.
-For subsequent 0.0.x updates, aim to preserve valid source, documented
-library behavior, CLI usage and versioned tool output. Check [released
-callers](../tests/README.md#compatibility-check) and explain any necessary
-breaks and migrations. Fix soundness issues even if that rejects previously
-accepted programs. Rebuild native artifacts after a compiler update.
+Vero is experimental and unreleased. Start with the [active sprint](#active-sprint--days).
+For today's compiler, see [implementation and qualification](#implementation-and-qualification)
+and [release criteria](#what-would-make-v001-ready).
 
 ## Current priorities
 
@@ -75,43 +29,43 @@ implementation it tests.
 
 ### Validation milestones · weeks
 
-1. **Check behavior against alternatives — complete for the initial jobs.**
-   The [CLI](comparisons.md#bound-a-line-on-an-open-pipe) exposed a missing
-   rejection boundary. The [selector](comparisons.md#select-a-value-or-its-slot)
-   distinguished endpoint identity from a storage slot. The
-   [service](comparisons.md#count-accepted-connections-through-close)
-   separated admission, audit and delivery. These are reference executions.
-2. **Review coherence — advance to safety review, not adoption.**
-   The [combined report](design/lines.md) keeps a single return convention,
-   a lending cursor and a static reader constraint. The [application
-   control](comparisons.md#does-extraction-change-the-report) checks both
-   clients after extraction. Keep explicit access on named owners. The
-   [whole-language review](design/README.md#design-10-review) still leaves
-   questions about capture restrictions, cleanup and parallel work.
-3. **Review safety boundaries — scoped decisions recorded.** Each
-   [cross-module gate](#language-design-review) has a working boundary
-   and open questions below. These are not compiler guarantees.
-4. **Core scope — revise before adoption.** Keep the [proposed core](design/README.md#what-belongs-in-the-language).
-   Separate [library and runtime obligations](design/README.md#what-belongs-outside-the-core)
-   from language guarantees. The program comparisons justify continuing
-   with one design, not freezing its syntax or beginning a migration.
-5. **Resolve advanced capabilities alongside everyday use — active.**
-   The [open design cases](design/README.md#which-capabilities-still-need-designs)
-   belong to the redesign, not an implementation backlog. For each, show
-   the direct call and the edit that needs stronger control. Retain the
-   simple path. A [booking receipt](design/trips.md#when-the-counter-needs-an-answer)
-   that shows city and remaining seats immediately or after the timetable
-   changes remains a check on everyday formatting and ownership.
+The first comparisons exposed [real differences in behavior](comparisons.md)
+and led to [one proposed core](design/README.md). The [combined report](design/lines.md)
+tested extraction. The [safety decisions](#safety-decisions-for-the-candidate)
+establish limits on individual proposals. None tells us whether a team
+would prefer to keep using Vero as an application grows.
+
+1. **A command grows into a batch application — active.** Follow the
+   [booking counter](design/trips.md#the-counter-on-a-busy-day) from one sale
+   to a day's requests and a saved statement. Compare the complete Vero,
+   Go and Rust programs before and after the edit. Decide which interface
+   to keep, what was harder in Vero and which rules or APIs to remove or
+   revise. A shorter client that hides work in an unwritten helper loses.
+2. **Test the same design under operational constraints.** Change a
+   [service](design/candidate.md#which-calls-may-overlap) under load and a
+   [compute application](design/compute.md) under a storage budget. Show
+   the cost of gaining control and what ordinary callers have to change.
+   Resolve the [open capabilities](design/README.md#which-capabilities-still-need-designs)
+   against these programs or a concrete counterexample before adoption.
+3. **Decide on the whole proposal.** Consolidate the surviving rules and
+   standard interfaces into one account. Check earlier programs still
+   work under it. State where another language remains preferable, what
+   the paper design cannot establish and whether to revise or reject it
+   or seek approval to implement it.
 
 ### Active sprint · days
 
-**What can a registered closure capture?** The [printer driver](design/registration.md)
-hands separate buffers to a group. Now let a caller supply a normalization
-policy borrowing a local table and forward it through the preparation
-module. Compare a separate explicit input with lending the callable itself
-through drain. Reject a short-lived capture, distinguish a shared table
-from a mutable counter, and show the simplest safe call. Keep the joined
-version free of registration syntax.
+**Print the first real receipt.** Start by writing the shortest complete
+command for the [counter example](design/trips.md#the-counter-on-a-busy-day),
+including the timetable module. Then print two sales in succession.
+Use the same inputs and expected output in idiomatic Go and Rust. Show
+where the city comes from, when the timetable can change, and what a
+partial write leaves behind. Include the rejected edit and a repair.
+
+Finish with the three listings or runnable references, observed reference
+outputs and a decision on the receipt interface. Distinguish predicted
+Vero behavior from executed results. Don't require a saved message on
+the direct path. The batch edit tests that choice next.
 
 ### Safety decisions for the candidate
 
@@ -201,6 +155,48 @@ candidate designs. Neither is a prerequisite for starting the redesign.
 2. **Reduction reproducibility.** Decide whether `.FixedTree` requires
    identical grouping across backends or only independence from worker
    count. Use non-associative inputs that distinguish the two.
+
+## What would make v0.0.1 ready?
+
+After installing Vero from source, a developer should be able to put the
+compiler checkout aside, build a native program and change it across modules.
+The initial targets are macOS arm64 and Linux x86-64 with LLVM 23.
+Aim for a coherent, reasonably settled language and standard library by
+release. Resolve known design problems before asking users to adopt them.
+
+Before tagging a candidate:
+
+- Verify the [source install](../tests/README.md#verify-a-checkout) on both
+  hosts. Check, format and run a single file, then create and test a package
+  that imports the standard library.
+- Follow the [guide](guide/README.md) and change a working application.
+  Extract a helper, introduce a rejected edit, repair it and compare the
+  result with a fresh build. Check that the diagnostic explains the repair
+  and that the public interface explains the accepted edit.
+- Run the full host, sanitizer, executable documentation and editor checks.
+  Review skipped checks against the [support table](#implementation-and-qualification).
+  A known safe-code soundness bug, wrong result, stale build or lost cleanup
+  on a supported path blocks the release.
+- Compare build time, execution time and memory use against a recorded
+  baseline on the same inputs. Investigate regressions before making performance
+  claims. Document required tools, known limitations and unverified targets.
+
+Additional device backends, a package registry and a stable ABI are not
+prerequisites for trying the native language.
+
+## Compatibility
+
+There is no compatibility baseline before the first release. Change the
+language, library and tools together with their callers, tests and
+documentation. Remove superseded designs rather than keeping aliases or
+workarounds for unreleased revisions.
+
+The first published release sets the starting point for compatibility.
+For subsequent 0.0.x updates, aim to preserve valid source, documented
+library behavior, CLI usage and versioned tool output. Check [released
+callers](../tests/README.md#compatibility-check) and explain any necessary
+breaks and migrations. Fix soundness issues even if that rejects previously
+accepted programs. Rebuild native artifacts after a compiler update.
 
 ## Implementation and qualification
 

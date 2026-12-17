@@ -9,18 +9,14 @@ Read the [constitution](../../../docs/constitution.md), [contract owners](../../
 and [review gates](../../../docs/roadmap.md#language-design-review). The specification
 defines current semantics, not the current compiler's acceptance or a roadmap entry.
 
-For the [redesign](../../../docs/design/README.md), write the desired caller
-before consulting current solutions. Apply the same edit across the candidate
-languages. Revise the candidate as a whole, not a checklist of specimens.
-Compare a version without the disputed language mechanism. Explain rejected code,
-cost and recovery as predictions. Keep candidates in `docs/design/` with
-`text` fences. Step 5's specification and caller migration applies only after
-adoption. Do not treat a sketch as authorization to change the compiler.
+For the [redesign](../../../docs/design/README.md), keep sketches in
+`docs/design/` with `text` fences. Label predicted behavior and costs.
+Step 5's specification and caller migration applies only after adoption.
 
-1. Pick a [complete program](../../../docs/specimens/README.md) and a change
-   that could invalidate the design: extract a module, retain a result,
-   replace storage, introduce a callback or recover from refusal. Write the
-   caller before choosing a mechanism. Show which edit must still fail and why.
+1. Start with the application and change in the request or [active sprint](../../../docs/roadmap.md#active-sprint--days).
+   Write the desired caller before consulting current solutions. Compare
+   the same edit without the disputed mechanism. Use [existing specimens](../../../docs/specimens/README.md)
+   as counterexamples, not assignments. Show what must still fail and why.
 2. Compare idiomatic solutions using the [reference map](../../../docs/comparisons.md#select-reference-models).
    For a broad review, start from the strengths of each model rather than
    translating Vero syntax. Check consequential claims against pinned primary

@@ -2,7 +2,7 @@
 
 Vero is experimental and unreleased. Work on `main` and preserve concurrent changes.
 
-- For open-ended work, continue the first unfinished [milestone](docs/roadmap.md#current-priorities).
+- For open-ended work, follow the [active sprint](docs/roadmap.md#active-sprint--days).
   The active [redesign](docs/design/README.md) starts from complete programs.
   Current semantics are evidence, not requirements for candidates. Keep
   sketches separate from the specification and compiler until approval.

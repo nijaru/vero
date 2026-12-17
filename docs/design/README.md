@@ -13,6 +13,11 @@ dashboard keep the first ten good records when the eleventh is bad?
 The [same report](lines.md) supports both clients. Only the client
 that keeps partial work needs to decide which failures permit a preview.
 
+To judge the proposal, follow [one booking through a day of sales](trips.md#the-counter-on-a-busy-day).
+Can the first command print a useful receipt without copying the timetable?
+Can the same booking operation support a saved statement? The [roadmap](../roadmap.md#current-priorities)
+sets the order of work. The open questions below are not a sequence of assignments.
+
 ## What belongs in the language?
 
 Keep a rule in the language when a separately compiled caller needs the
