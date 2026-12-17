@@ -206,6 +206,27 @@ direct calls generally. The [competing model](design/direct.md) tries a
 lexical block for that edit. These controls do not establish Vero's
 lowering, error costs or a preference for either syntax.
 
+### Does extraction change the report?
+
+Rust 1.100.1 on macOS arm64 compiled the line contract, vendor reader,
+report, dashboard and test client as separate crates at opt 0 and 3.
+At each setting, 625 four-record streams crossed three storage conditions:
+no refusal, refusal on the first new name or refusal on the second.
+Records ranged over two service names, a skipped line, a malformed
+warning and a read fault. The refusal points are test injections.
+
+All 1,875 histories per build agreed on the original and extracted
+scans' result, unread suffix and partial counts. A separate expectation
+checked the command's output string and the dashboard's state. A format
+error kept its byte offset after the vendor scratch was destroyed.
+Only that case showed a partial report. A read or count error left the
+previous display unchanged. The command printed nothing on a failed scan.
+
+The [application](design/lines.md) uses synchronous rendering. The
+control substitutes a display snapshot and an in-memory output string,
+not fallible terminal I/O. It uses a small parser, linear rows and a
+shared Rust error enum, not Vero's stage conversions or allocator.
+
 ### Which caller gets the prefix?
 
 Two C++23 clients linked against the same separately compiled counter at

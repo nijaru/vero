@@ -81,12 +81,14 @@ implementation it tests.
    distinguished endpoint identity from a storage slot. The
    [service](comparisons.md#count-accepted-connections-through-close)
    separated admission, audit and delivery. These are reference executions.
-2. **Decide whether Design 10 is coherent enough to adopt — active.**
-   Compare concrete edits against the [whole-language review](design/README.md#design-10-review).
-   Identify where ordinary code pays for advanced features. For each
-   disputed rule, show a simpler alternative and the first edit where
-   it changes behavior, cost or safety. Record what to keep or revise.
-3. **Review the remaining safety boundaries — next.** For each
+2. **Review coherence — advance to safety review, not adoption.**
+   The [combined report](design/lines.md) keeps a single return convention,
+   a lending cursor and a static reader constraint. The [application
+   control](comparisons.md#does-extraction-change-the-report) checks both
+   clients after extraction. Keep explicit access on named owners. The
+   [whole-language review](design/README.md#design-10-review) still leaves
+   questions about capture restrictions, cleanup and parallel work.
+3. **Review the remaining safety boundaries — active.** For each
    [cross-module gate](#language-design-review), show the accepted program
    and the nearest invalid edit, or explicitly defer that capability and
    its dependent workloads. Review the resulting scope before Stage IV.
@@ -94,17 +96,16 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Review one complete application after the design changes.** Take the
-[warning counter](design/names.md) from a small command to an independent
-library, a dashboard and a third-party input source. Use the [working
-generic rules](design/candidate.md#when-a-generic-needs-a-trait) and
-[one failure convention](design/direct.md#decision-one-return-convention)
-together, not separate examples with different assumptions.
+**Check refillable traversal across a module boundary.** Start with
+[the first gate](design-witnesses.md#gate-1-refillable-each-visits).
+Save an owned projection, stop and resume from the next logical record.
+Then retain borrowed bytes across the same refill. Show where the second
+program must fail and how to fix it without copying every record.
 
-Check what an application author must learn at each edit. Count the
-declarations, adapters and conversions that survive in the full program.
-Remove avoidable ones. Reconcile the error and storage contracts across
-the modules before deciding whether to advance to the safety review.
+Distinguish what a cursor guarantees from what a [visitor](design/iteration.md#who-controls-the-next-read)
+can promise. Check the nearest bad edit after extracting the callback,
+not only in the local loop. Use existing controls where they already
+cover a case. A reference compiler's rejection isn't a Vero diagnostic.
 
 ### Recovering a transfer
 

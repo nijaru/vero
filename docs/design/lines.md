@@ -1,40 +1,99 @@
-# One reader, two algorithms
+# One warning report, two applications
 
-The [shared report](iteration.md#share-the-report-not-the-reader) takes a
-reader and its `next` function. Now a log viewer also needs the longest
-warning from a third-party reader. Each operation starts a fresh scan.
-Neither should know how the reader decompresses or stores a line.
+Start with the [standalone counter](names.md#one-decision-at-construction).
+It reads standard input, ignores unrelated records and prints service counts
+in first-seen order. A dashboard now needs the same report from a vendor
+stream. On malformed data it should show a marked preview of the accepted
+prefix. The command must still print nothing on a failed scan.
 
-## What the viewer writes
+## What the command writes
 
 ```text
-import vendor.{open_log, OpenError}
-import report.{accumulate, Failure}
-import query.max_by
+import std.io.stdin
+import report.accumulate
 import tally.{Counts, print_rows}
-import std.io.{write_line, IoError}
-
-pub enum Problem { Open(OpenError), Scan(Failure), Output(IoError) }
-
-pub fn summary() -> Result[Unit, Problem] {
-    var counts = Counts.new()
-    accumulate(open_log().map_error(.Open)?, mut counts).map_error(.Scan)?
-    print_rows(counts).map_error(.Output)
-}
 
 fn main() {
-    let best = max_by(open_log()?, byte_len, where: |line| line.starts_with("WARN "))?
-    if let Some(line) = best { write_line(line)? }
+    var counts = Counts.new()
+    accumulate(stdin().lines(), mut counts)?
+    print_rows(counts)?
 }
 ```
 
-These are two entry paths, not a recommendation to read a file twice.
-`summary` is an exported operation of the viewer in this sketch. `Problem`
-labels opening, scanning and printing for its caller. The command only
-reports the first error. Both calls infer the source type. Neither passes
-`next`. A fresh source can be borrowed exclusively by `accumulate` or
-consumed by `max_by`. For an existing cursor write `accumulate(mut log,
-mut counts)` or `max_by(take log, byte_len, where: warning)`.
+The command owns its table and lends it to the report. It doesn't name
+a trait, an adapter or an error type. The fresh cursor lasts for the scan.
+An output failure can leave partial output. The promise of no output on
+a failed **scan** is narrower and enforceable.
+
+## What the viewer writes
+
+The host hands the dashboard an open stream. It owns acquisition errors.
+The dashboard consumes that stream and renders synchronously. Neither
+display operation retains references or fails.
+
+```text
+import vendor.Stream
+import adapter.Log
+import report.{accumulate, Failure}
+import tally.Counts
+import display.{show_complete, show_partial}
+
+pub fn refresh(take stream: Stream) -> Result[Unit, Failure] {
+    var counts = Counts.new()
+    let scan = accumulate(Log(take stream), mut counts)
+    if let Err(error) = scan {
+        if let Format(reason) = error {
+            show_partial(counts, reason)
+            return Ok(())
+        }
+        return take scan
+    }
+    show_complete(counts)
+    Ok(())
+}
+```
+
+Before adding previews, the dashboard wrote
+`accumulate(Log(take stream), mut counts)?` and showed the complete table.
+Now it keeps that result. The two patterns read the diagnostic. Once the
+reads end, the dashboard can return the original failure unchanged. Only
+`Format` authorizes a preview. A new failure defaults to leaving the
+previous display alone. No second error enum or reconstructed diagnostic.
+
+The temporary `Log` owns the stream and can be released immediately after
+`accumulate`. Consequently neither the service names in the table nor
+the diagnostic in `scan` may borrow its line buffer. The parser can report
+a byte offset by value. If it returns the offending text, it must own it.
+The table [copies a new spelling only on a miss](names.md#give-one-rule-to-the-whole-table).
+
+| Stream in order | Command | Dashboard |
+| --- | --- | --- |
+| No warnings | No rows | Replace the previous display with an empty report |
+| `WARN api first`, `WARN db ok`, `WARN api again` | Print `api 2`, then `db 1` | Show both rows as complete |
+| `WARN bad` first | Report format failure | Show an empty **incomplete** preview and the diagnostic |
+| `WARN api first`, `WARN bad`, then a read fault | Report format failure | Preview `api 1`. Never request the faulting record. |
+| Read or counting failure after a hit | Report failure, no rows | Keep the previous display and return the error |
+
+## What extraction costs
+
+Compared with the standalone command, the shared report introduces one
+bounded function and one three-case error type. The three conversions
+belong at the read, parse and count operations, where their meaning is
+known. They replace three unlabelled exits in the original loop. The
+command adds no conversions. The dashboard introduces one recovery
+branch. The unmodifiable vendor needs [one adapter](#when-the-vendor-cant-change),
+shared by every consumer, not one per algorithm. `LineSource` belongs to
+the library, not either application.
+
+Don't add an `Open | Scan | Output` wrapper to either client. The command
+reports all uncaught failures and the dashboard neither opens the stream
+nor prints rows. Such a wrapper would make sense for a public operation
+that owned all three stages and whose caller had to distinguish them.
+
+The [combined control](../comparisons.md#does-extraction-change-the-report)
+compares the original and extracted scans and checks the dashboard using
+the vendor's reusable scratch. This is the working application; earlier
+[return](returning.md) and [direct-call](direct.md) sketches are alternatives.
 
 ## What the libraries promise
 
@@ -130,10 +189,23 @@ pub fn next(mut self: Log) -> Result[Str?, ReadError] from(self) {
 }
 ```
 
-With `adapter.Log` imported, change `open_log()?` in the query to
-`Log(open_stream()?)`. In the report wrap the already stage-tagged
-acquisition. For a named stream use `Log(take stream)`. Neither library
-changes. The new owner contains the stream, not a copy of its bytes.
+The same adapter also supports the independent longest-warning command.
+This is a different executable, not a second pass over a consumed stream.
+
+```text
+import vendor.open_stream
+import adapter.Log
+import query.max_by
+import std.io.write_line
+
+fn main() {
+    let input = Log(open_stream()?)
+    let best = max_by(take input, byte_len, where: |line| line.starts_with("WARN "))?
+    if let Some(line) = best { write_line(line)? }
+}
+```
+
+Neither library changes. The new owner contains the stream, not a copy of its bytes.
 Each loan passes through the wrapper and still prevents refill while live.
 
 A local wrapper also lets another application give the same vendor type

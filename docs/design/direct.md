@@ -195,60 +195,12 @@ discard of a result is an error, not permission to continue silently.
 
 ### Change one caller
 
-Use the [same public counter](returning.md#let-the-caller-keep-partial-work)
-for two applications. It adds each accepted name to a caller-owned table
-and reports `Read`, `Format` or `Count`. Neither application may resume the
-scan after failure. The command prints only complete results:
-
-```text
-import std.io.stdin
-import report.accumulate
-import tally.{Counts, print_rows}
-
-fn main() {
-    var counts = Counts.new()
-    accumulate(stdin().lines(), mut counts)?
-    print_rows(counts)?
-}
-```
-
-The dashboard used to stop on the same failures. Now a malformed record
-should show the accepted prefix with a warning. On a read or counting
-failure leave the previous display alone and return the original error.
-Only the dashboard changes:
-
-```text
-import std.io.Lines
-import report.{accumulate, Failure}
-import tally.Counts
-import display.{show_complete, show_partial}
-
-pub fn refresh(mut input: Lines) -> Result[Unit, Failure] {
-    var counts = Counts.new()
-    let scan = accumulate(mut input, mut counts)
-    if let Err(error) = scan {
-        if let Format(reason) = error {
-            show_partial(counts, reason)
-            return Ok(())
-        }
-        return take scan
-    }
-    show_complete(counts)
-    Ok(())
-}
-```
-
-Both display operations render synchronously without retaining the table
-or failing. The partial display includes the parse diagnostic even when
-the first record failed and the table is empty. The two tests borrow the
-error. Once the last read ends, `return take scan` forwards it intact.
-The new policy handles just one case. A future failure goes back to the
-caller by default, not down the preview path.
-
-Before the edit, the dashboard used `accumulate(mut input, mut counts)?`
-and went straight to `show_complete`. Removing the marker lets the same
-call produce a value to inspect. The [separate client control](../comparisons.md#which-caller-gets-the-prefix)
-checks the distinct policies against one unchanged provider.
+The [command and dashboard](lines.md) share one report. The command
+propagates a failed scan before printing. The dashboard removes the
+`?` on that call, keeps the result and recovers only a malformed record.
+The report's signature and command don't change. The [separate client
+control](../comparisons.md#which-caller-gets-the-prefix) checks both
+policies, including a malformed first record.
 
 ### Why pay for the marker?
 

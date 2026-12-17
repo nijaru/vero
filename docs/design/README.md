@@ -68,11 +68,10 @@ keep the receipt and the close failure in either model.
 
 ## Read the whole counter first
 
-[From a command to a reusable counter](returning.md) puts the alternatives
-together. Start with a program that prints only after successful input.
-Then lend it a caller's cursor and finally keep partial counts on failure.
-Compare what changes in `main`, not just the last line of the helper.
-This tests a shorter return rule, not a revision to the working language.
+[One report, two applications](lines.md) is the working example. The
+command prints only after a successful scan. The dashboard can show an
+incomplete report without weakening the command. The [earlier return
+experiment](returning.md) separately tests a shorter success path.
 
 ## What changes when a command grows a helper?
 
