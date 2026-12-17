@@ -47,7 +47,9 @@ must survive harder edits before any claim about simplicity or cost.
 explicit receiver mutation. Compare the first command with the same model
 after a consuming submission has to be stored. This is a competing
 language, not another way to spell each operation in the working design.
-Its [grammar overlay](direct.lark) is checked separately.
+Its [grammar overlay](direct.lark) is checked separately. Then [make
+close fail after acknowledgement](completion.md). The same client must
+keep the receipt and the close failure in either model.
 
 ## Read the whole counter first
 

@@ -132,6 +132,28 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### Can a close error erase a receipt?
+
+Swift 6.4.4 on macOS arm64 compiled a transport module separately from
+three clients at `-Onone` and `-O`. A noncopyable job delivered two
+simulated bytes and receipt 73, failed after the first byte, or delivered
+both bytes but lost the acknowledgement. For each case checked close
+could succeed or fail. Both operations used the identical error value.
+
+A result-returning client and a client with two separate `do`/`catch`
+regions each preserved both statuses in all six histories. Each invoked
+checked close once after submission. A third client caught around the
+whole sequence. It skipped close on all four unconfirmed paths. After
+acknowledgement followed by close failure it returned only the error.
+All three clients released both owners once, even on paths missing the
+checked close. Both builds rejected a second consumption of the same job
+and unconditional consumption after a conditional move.
+
+This is a deterministic trace of calls, bytes and releases, not a live
+printer or a failing OS close. Swift handlers stand in for the [proposed
+capture boundary](design/completion.md); the experiment does not establish
+Vero code generation or the runtime cost of either convention.
+
 ### Which provider edits reach the caller?
 
 A Java counter (OpenJDK 25.0.5.1) used direct calls with checked exceptions.

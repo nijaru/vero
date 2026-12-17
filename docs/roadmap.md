@@ -124,9 +124,11 @@ return with explicit `Ok(take value)` in generic code before adopting it.
 The [direct-call alternative](design/direct.md) tests the opposite
 default: mark the failure boundary, not every call. The [provider edits](comparisons.md#which-provider-edits-reach-the-caller)
 separate permission to mutate from visibility of a write. A repeatable
-closure couldn't save a consuming submission. Compare the proposed
-lexical capture with an ordinary stored result under partial failure
-before choosing one model.
+closure couldn't save a consuming submission. With [fallible close](design/completion.md)
+the public client can be identical. The [completion controls](comparisons.md#can-a-close-error-erase-a-receipt)
+show why catching around both calls is insufficient. Retain explicit
+results as the baseline while comparing the whole program, not just the
+shortest success path.
 
 ### Recovering a transfer
 

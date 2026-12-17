@@ -151,6 +151,10 @@ requires a new boundary in the language, including rules for nonlocal
 exits and cleanup. In the existing result model, the exact same client
 writes `let saved = submit(take job)`. No conversion at all.
 
+[Make close fallible](completion.md) and the two models need the same
+public client. The direct version needs two narrow captures internally.
+One large capture loses evidence of progress.
+
 ## Change a dependency without editing the client
 
 | Provider edit | Direct calls | Design 10 |
