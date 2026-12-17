@@ -132,6 +132,32 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### What can inferred errors preserve?
+
+Zig 0.17.1 compiled a producer module and an importing test in Debug and
+ReleaseFast. Each ran success, read failure, malformed input, full counter
+and output failure through two interfaces. The inferred error set exposed
+one `Io` code for both transport failures. The caller saw zero output on
+one and a simulated byte on the other. Explicit `Input` and `Output`
+labels preserved the distinction. Adding `Expired` inside the inferred
+provider broke the importing exhaustive switch even though the written
+signature didn't change. Zig error codes do not model borrowed payloads.
+
+Rust 1.100.1 on macOS arm64 carried a line number and borrowed name through
+an explicit error enum. Both opt 0 and 3 preserved the original address
+and rejected returning a reference to a local line (E0515) or clearing
+the caller's line before inspecting the stored error (E0502). On this
+build an eight-byte success and 24-byte detail produced a 32-byte inline
+result versus 16 bytes for a result with a boxed error. The latter
+measurement excludes the separate payload. Adding an alternative with
+4,096 inline bytes grew the result to 4,104 bytes. Boxing only that new
+detail kept the result at 32 bytes. This is stored layout, not a timing,
+stack use or allocation benchmark.
+
+The [private result proposal](design/propagation.md) would have to keep
+both the payload and its dependencies without publishing a changing
+inferred error set. Neither control implements that combination.
+
 ### Can two producers share one loop body?
 
 A Rust client used one counting operation with two separate-crate sources.

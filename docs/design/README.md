@@ -41,6 +41,14 @@ one program across languages. None of these sketches settles the full
 language. In particular, sharing, fallible allocation and generic effects
 must survive harder edits before any claim about simplicity or cost.
 
+## What changes when a command grows a helper?
+
+[Extract the warning scan](propagation.md) without naming every error.
+This alternative keeps `?` at fallible calls and infers only a private
+result's error type. Compare it with the public version when a caller
+must distinguish input failure from partial output. It doesn't depend
+on changing iteration.
+
 ## Can one loop cover streaming input?
 
 [Change the reader, keep the application](iteration.md) compares a cursor

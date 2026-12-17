@@ -91,6 +91,10 @@ an effect. A `Record` failure may have written a prefix. A successful record
 can precede a failed socket write. The type identifies the operation; its
 contract must explain progress and whether repeating it is safe.
 
+A later [private helper experiment](propagation.md) keeps explicit
+propagation but tests whether only the error type can be inferred. The
+distinction between equal causes and different stages still applies.
+
 ## Remove one mechanism
 
 [Design 3](design-3.md) tries A with a single early-return operator from B.

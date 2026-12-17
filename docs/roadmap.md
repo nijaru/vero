@@ -109,6 +109,13 @@ decide how a producer can guarantee immediate exit across modules. Compare
 the cost against keeping the explicit visitor. The grammar checks the
 alternative's shape, not its control flow.
 
+[Private error inference](design/propagation.md) tests a separate edit:
+extracting a helper when every failure gets reported the same way. Keep
+public recovery contracts explicit. The [reference controls](comparisons.md#what-can-inferred-errors-preserve)
+expose changing error sets and stored payload costs. Check whether a
+caller can still locate the source of a new failure through several
+helpers without publishing the inferred set.
+
 ### Recovering a transfer
 
 The [spooler](design/spool.md) distinguishes refusal with the original
