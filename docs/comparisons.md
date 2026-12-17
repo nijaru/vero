@@ -132,6 +132,32 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### Does extracting the loop force an indirect call?
+
+Rust 1.100.1 on macOS arm64 compiled a scan library and a booking client
+as separate crates. We compared a direct loop, a generic `FnMut` accepting
+a closure over group size, and a library function accepting `&mut dyn FnMut`.
+For lengths zero through four, each seat count zero through three and
+group sizes −1 through five, all three agreed with an independent index
+search on the receipt and every final seat count (2,387 inputs per path
+at opt 0 and 3). This control reduces invalid requests and no fit to the
+same absent receipt; [the counter](design/trips.md#when-the-counter-needs-an-answer)
+keeps their messages distinct.
+
+A second generic call moved an owned string from the first pending job,
+stopped after two visits and preserved the label after queue destruction.
+A callback returning only absence still changed every visited item. Both
+builds rejected an escaping element borrow, an overlapping capture (E0502)
+and an unconstrained field read in generic code (E0609).
+
+At opt 3 with one codegen unit per crate and LTO off, the generic booking
+function had 54 arm64 instructions and the direct one 55, neither with
+a call instruction. The dynamic client called the library, where the
+loop used an indirect `blr`. These are static instruction counts for this
+build, not speed measurements, a code size survey or Vero lowering.
+The [proposal](design/first-success.md) keeps the callable's type out of
+the caller's way without requiring type erasure at runtime.
+
 ### When does the writer see the first failure?
 
 With an eight-byte buffer and a single append, a scripted sink accepted

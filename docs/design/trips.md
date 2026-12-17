@@ -149,6 +149,10 @@ second search, city copy or result allocation. A failed `write_line` must
 not trigger another booking. If the product later needs cancellation, the
 count alone will not identify which reservation to cancel.
 
+For a second use of the same traversal, [extract the first successful
+result](first-success.md). The shorter concrete loop remains the default
+here.
+
 ## What the extra words buy
 
 - `var trips` permits changes to this binding's storage. A later read loop

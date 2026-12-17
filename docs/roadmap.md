@@ -94,19 +94,14 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Separate storage lifetime from data layout.** Start with [one frame](design/storage.md)
-and compare owning the result, filling an existing buffer and packing
-temporary columns into a bounded arena. Require refusal before any writes
-on a length mismatch, and reuse after a failed frame. Verify that reset
-cannot invalidate a live result. The [CPU controls](comparisons.md#is-the-allocator-or-the-layout-doing-the-work)
-measure one pass and four consumers, including the cost of packing.
-For [resource owners](design/owners.md), reserve scratch before moving
-the job. The [file and socket controls](comparisons.md#does-reclaiming-memory-close-the-socket)
-distinguish scope exit from bulk reclamation. Keep the arena limited to
-plain data unless an application requires stable placement of the owner
-itself. For [buffered output](design/owners.md#what-if-the-last-write-fails),
-check completion separately from release. The [fault controls](comparisons.md#can-cleanup-write-after-an-error)
-show why cleanup must not silently resume a failed transfer.
+**Find the smallest useful generic contract.** Compare the booking loop
+with [a reusable scan](design/first-success.md) and a dispatcher that
+transfers an owned label. Check inference, callback effects and escaping
+loans. The [separate-crate comparison](comparisons.md#does-extracting-the-loop-force-an-indirect-call)
+distinguishes a known callable from runtime dispatch. Keep the direct
+loop when extraction adds ceremony. Next test where passing a single
+operation stops being enough: two operations must agree on a key's
+identity, even when the caller changes its representation.
 
 ### Recovering a transfer
 
