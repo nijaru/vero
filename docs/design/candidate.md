@@ -6,6 +6,10 @@ The [surface grammar](surface.lark) covers this slice only. The reader's
 question is whether the signatures explain what survives a call. Try the
 [reader sheet](reader.md) before checking the proposed diagnostics.
 
+For a simpler starting point, [list departures and book a trip](trips.md).
+The first program reads records in order. The edit changes one entry in
+place without replacing the loop with an index calculation.
+
 ## A command that reports the longest warning
 
 ```text
@@ -441,6 +445,7 @@ or use a synchronized cache.
 | --- | --- |
 | `let x`, `var x` | Bind once or allow mutation. No hidden sharing. |
 | `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. Mark an exclusive or consuming argument when passing a named place. A receiver is the first argument, not an exception. |
+| `for x in items`, `for x in mut items` | Read each entry or lend it exclusively for one iteration. Neither form takes the collection. |
 | `fn(T) -> R` | Borrow a repeatable callable for this call. Its environment is read-only. `mut step: fn(T) -> R` instead grants exclusive access to that environment. Neither permits storing the callable after return or moving a capture out. |
 | `shared fn(T) -> R` | Allow concurrent invocations during this call. All must finish before return. The environment must support concurrent access. |
 | `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |

@@ -132,6 +132,28 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### Did the booking change the timetable?
+
+Start with one, three and four seats. List eligible trips, then subtract
+the group size from the first trip that fits. A group of two must leave
+one, one and four seats. A success flag alone misses two plausible bugs.
+
+| Model | Update that reaches the caller | Nearby edit |
+| --- | --- | --- |
+| Python 3.15.3 | Assign a field on the object reached by the loop variable. | Rebinding the variable to a replacement record returned success but left the list unchanged. |
+| Go 1.27.5 | Update the slice element by index. | Updating the ranged struct value returned success but changed only the copy. |
+| Rust 1.100.1 | Iterate the mutable slice and change the borrowed field. | Iterating a shared slice rejected the write (E0594). Reading a prior loan after reservation rejected the exclusive call (E0502). |
+
+The three corrected programs agreed on eligible cities, results and all
+seat counts for groups 2, 1, 4 and 2 in sequence. They also checked empty,
+nonpositive and oversized requests. Rust used separate crates at opt 0
+and 3. These macOS arm64 runs check state changes, not performance.
+
+[The Vero draft](design/trips.md) keeps the read loop short and marks
+exclusive access on the collection. Changing a field then means changing
+the entry. The programmer need not remember whether a record happens to
+contain references to other objects.
+
 ### Bound a line on an open pipe
 
 The [candidate CLI](design/candidate.md#a-command-that-reports-the-longest-warning)

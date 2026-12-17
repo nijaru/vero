@@ -17,12 +17,13 @@ callable: "shared"? "fn" "(" [slot ("," slot)*] ")" result
 slot: mode? (NAME ":")? type
 result: "->" type sources?
 sources: "from" "(" names ")"
-type: "view"? NAME ("[" type ("," type)* "]")? "?"?
+type: "view"? (NAME ("[" type ("," type)* "]")? | "[" type "]") "?"?
 
 block: "{" _nl? [statement (_nl statement)* _nl?] "}"
 ?statement: ("let" | "var") NAME "=" value
           | NAME "=" value
-          | NAME "+=" expr
+          | atom suffix* ("+=" | "-=") expr
+          | "for" NAME "in" "mut"? expr block
           | "return" value
           | ("if" | "while") ["let" NAME "(" NAME ")" "="] expr block
           | value
@@ -31,9 +32,10 @@ arm: NAME ["(" (NAME | "(" ")") ")"] "=>" value
 ?expr: "match" value "{" _nl? arm (_nl arm)* _nl? "}"
      | "|" names "|" (value | block)
      | comparison ("and" comparison)*
-?comparison: unary (("<" | ">") unary)?
+?comparison: unary (("<" | ">" | ">=") unary)?
 ?unary: "not" unary | atom suffix*
 ?atom: NAME | INT | STRING | "." NAME | "(" [expr] ")"
+     | "[" _nl? value ("," _nl? value)* _nl? "]"
 suffix: "." (NAME | "view") | "(" [arg ("," arg)*] ")" | "?"
 arg: (NAME ":")? ("mut" expr | value)
 
@@ -42,7 +44,7 @@ _CONTINUE.2: /\r?\n[ \t]*(?=\.[A-Za-z_])/
 %ignore _CONTINUE
 // A newline otherwise separates statements except before a signature result.
 // This slice uses ASCII identifiers and decimal integer literals.
-NAME: /(?!(?:fn|shared|pub|import|struct|type|enum|mut|take|view|from|let|var|return|if|while|match|not|and)\b)[A-Za-z_][A-Za-z_0-9]*/
+NAME: /(?!(?:fn|shared|pub|import|struct|type|enum|mut|take|view|from|let|var|return|if|while|for|in|match|not|and)\b)[A-Za-z_][A-Za-z_0-9]*/
 INT: /[0-9]+/
 STRING: /"([^"\\\n]|\\.)*"/
 _nl: /(\r?\n[ \t]*)+/

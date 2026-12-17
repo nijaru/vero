@@ -94,13 +94,13 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Make the ordinary filter easy to read without weakening the bounded version.**
-Start with [the same command at two levels of control](design/candidate.md#a-command-that-reports-the-longest-warning).
-Keep limit, ranking, ties and failure behavior identical. The [reference
-checks](comparisons.md#bound-a-line-on-an-open-pipe) cover both versions.
-Retain the library operation only if it also works with a different key
-and needs neither a collected list nor an escaping callback. This is a
-paper API decision, not a request to implement a query language.
+**Make the first collection edit predictable.** Start with a [departure
+board](design/trips.md), then move booking into a second module. Reading
+records should require no copy policy or index. A successful reservation
+must change the first eligible entry in the caller's collection. Check the
+remaining seats, not just the return value. The [reference programs](comparisons.md#did-the-booking-change-the-timetable)
+show which edits can silently change a copy. Keep this decision about
+ordinary sequences separate from designing a general iterator protocol.
 
 ### Recovering a transfer
 

@@ -1,7 +1,8 @@
 # Which Vero would you want to change?
 
 The [constitution](../constitution.md) asks for complexity proportional to
-the problem. Start with [the working candidate](candidate.md). Read its
+the problem. Start with [a departure board](trips.md) for a first look at
+records, loops and a small library. Then read [the working candidate](candidate.md) and its
 three programs and try the [callback edits](reader.md)
 before comparing earlier drafts. These are paper languages, not compiler examples.
 Use the [guide](../guide/README.md) for runnable Vero.
