@@ -101,6 +101,9 @@ must change the first eligible entry in the caller's collection. Check the
 remaining seats, not just the return value. The [reference programs](comparisons.md#did-the-booking-change-the-timetable)
 show which edits can silently change a copy. Keep this decision about
 ordinary sequences separate from designing a general iterator protocol.
+The [counter edit](design/trips.md#when-the-counter-needs-an-answer) adds
+one more check: distinguish selling the last seat from refusing the next
+request without reading the timetable again.
 
 ### Recovering a transfer
 

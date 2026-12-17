@@ -85,6 +85,70 @@ distinct outcomes. Silence alone cannot tell you which happened.
 A failed display does not undo a booking. This is an in-memory operation,
 not a durable reservation protocol.
 
+## When the counter needs an answer
+
+A customer books the last two seats. The next customer asks for two more.
+The board looks identical after both requests. The first customer needs a
+confirmation and the second needs to hear that no trip fits. A group of
+zero should prompt a correction, not a search for more capacity.
+
+Choose the smallest return type that answers the caller's question:
+
+| What does the caller need? | Return | Last seats booked | No trip fits |
+| --- | --- | --- | --- |
+| Did it work? | `Bool` | `true` | `false` |
+| How many seats remain on the booked trip? | `Int?` | `Some(0)` | `None` |
+| Should I correct the request, offer alternatives or confirm? | `Booking` | `Booked(0)` | `NoFit` |
+
+For the last case, replace `reserve` in `timetable` with this operation.
+Keep `Trip` and `fits` unchanged.
+
+```text
+pub enum Booking { InvalidGroup, NoFit, Booked(Int) }
+
+pub fn book(mut trips: [Trip], group: Int) -> Booking {
+    if group < 1 { return .InvalidGroup }
+    for trip in mut trips {
+        if trip.fits(group) {
+            trip.seats -= group
+            return .Booked(trip.seats)
+        }
+    }
+    .NoFit
+}
+```
+
+```text
+// main
+import timetable.{Trip, book, Booking}
+import std.io.write_line
+
+fn main() {
+    var trips = [Trip("Lima", seats: 2)]
+    let message = match book(mut trips, 2) {
+        InvalidGroup => "Enter a positive group size"
+        NoFit => "No trip fits"
+        Booked(0) => "Booked the last seats"
+        Booked(_) => "Booked"
+    }
+    write_line(message)?
+}
+```
+
+The `match` produces the message. The only output operation comes after
+it. `Booked(0)` tests the count; `Booked(_)` covers every remaining count.
+Putting the general arm first would make the zero case unreachable. Reject
+that ordering and a missing outcome at the match. An integer pattern alone
+cannot cover every booked count, even if today's only trip has two seats.
+
+The count is a snapshot, not a live view or a reservation identifier.
+The caller can save the outcome, change the timetable and still report
+what happened. The operation checks the group before scanning, stops at
+the first fit and returns a tag with at most one integer. It needs no
+second search, city copy or result allocation. A failed `write_line` must
+not trigger another booking. If the product later needs cancellation, the
+count alone will not identify which reservation to cancel.
+
 ## What the extra words buy
 
 - `var trips` permits changes to this binding's storage. A later read loop

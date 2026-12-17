@@ -27,7 +27,7 @@ block: "{" _nl? [statement (_nl statement)* _nl?] "}"
           | "return" value
           | ("if" | "while") ["let" NAME "(" NAME ")" "="] expr block
           | value
-arm: NAME ["(" (NAME | "(" ")") ")"] "=>" value
+arm: NAME ["(" (NAME | INT | "(" ")") ")"] "=>" value
 ?value: "take" NAME | expr
 ?expr: "match" value "{" _nl? arm (_nl arm)* _nl? "}"
      | "|" names "|" (value | block)
@@ -36,12 +36,11 @@ arm: NAME ["(" (NAME | "(" ")") ")"] "=>" value
 ?unary: "not" unary | atom suffix*
 ?atom: NAME | INT | STRING | "." NAME | "(" [expr] ")"
      | "[" _nl? value ("," _nl? value)* _nl? "]"
-suffix: "." (NAME | "view") | "(" [arg ("," arg)*] ")" | "?"
+suffix: ("." | _CHAIN_DOT) (NAME | "view") | "(" [arg ("," arg)*] ")" | "?"
 arg: (NAME ":")? ("mut" expr | value)
 
-// A leading dot continues the preceding expression across a line break.
-_CONTINUE.2: /\r?\n[ \t]*(?=\.[A-Za-z_])/
-%ignore _CONTINUE
+// Continue only a receiver expression. After a loop, .Case starts a result.
+_CHAIN_DOT.2: /\r?\n[ \t]*\./
 // A newline otherwise separates statements except before a signature result.
 // This slice uses ASCII identifiers and decimal integer literals.
 NAME: /(?!(?:fn|shared|pub|import|struct|type|enum|mut|take|view|from|let|var|return|if|while|for|in|match|not|and)\b)[A-Za-z_][A-Za-z_0-9]*/

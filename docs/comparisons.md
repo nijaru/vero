@@ -154,6 +154,17 @@ exclusive access on the collection. Changing a field then means changing
 the entry. The programmer need not remember whether a record happens to
 contain references to other objects.
 
+The [counter edit](design/trips.md#when-the-counter-needs-an-answer)
+returned an outcome instead of a flag. In Rust, all 64 three-trip
+timetables with zero through three seats per trip and seven group sizes
+from −1 through 5 gave the expected outcome and final seat counts. Both
+optimization levels rejected a client missing the booked case or handling
+only zero (E0004). Reversing the general and zero arms compiled with an
+unreachable-pattern warning. The draft would reject that ordering.
+A saved confirmation of the last seats survived the next refusal and
+destruction of the timetable. The test checked in-memory state, not
+persistence or real ticket issuance.
+
 ### Bound a line on an open pipe
 
 The [candidate CLI](design/candidate.md#a-command-that-reports-the-longest-warning)
