@@ -147,6 +147,39 @@ The command reporter displays both. Neither error borrows the writer.
 The library consumes the socket even on failure. It cannot promise peer
 processing, and flushing a file would not promise durable storage either.
 
+### Can the callback recover by writing a fallback?
+
+A protocol helper might try to replace a failed line on the same socket:
+
+```text
+import io.{Writer, IoError, append_line}
+
+fn label(mut out: Writer, name: Str) -> Result[Unit, IoError] {
+    match append_line(mut out, name) {
+        Ok(()) => Ok(())
+        Err(e) => append_line(mut out, "unknown")
+    }
+}
+```
+
+This parses, but it is not a recovery strategy. If the first append
+reaches the sink and fails, the second returns the original writer error
+without sending `unknown`. If the line fits in memory, the append may
+succeed and the failure may surface only after the callback returns.
+Choose a replacement for invalid input **before** writing. A writer error
+does not establish that the peer received nothing.
+
+Keep the first sink error on the writer, not in a flag the caller must
+remember to return. The callback gets no operation to clear it or access
+the underlying socket. Returning success cannot erase that error.
+Propagating the same failure through `?` reports it once. If the callback
+returns a distinct failure after the writer failed, keep it as additional
+context before any close error. Record when the library observed the
+failure, but do not promise which append triggered it. The [boundary
+controls](../comparisons.md#when-does-the-writer-see-the-first-failure)
+show why even a known buffer size cannot provide that promise across
+implementations.
+
 A manual `finish(take writer)?` is tempting, but an earlier `?` can skip
 it. Flushing from a destructor can hide an error or send data after the
 caller decided to stop. The [buffered output controls](../comparisons.md#can-cleanup-write-after-an-error)

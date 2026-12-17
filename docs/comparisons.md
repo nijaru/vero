@@ -132,6 +132,36 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### When does the writer see the first failure?
+
+With an eight-byte buffer and a single append, a scripted sink accepted
+one byte, failed, then would accept any subsequent writes. Rust 1.100.1
+reported the error on a separate write after the short write. Go 1.27.5
+returned the count and error together. Both ran on macOS arm64.
+
+| Payload | Rust `BufWriter` first exposed it | Go `bufio.Writer` first exposed it |
+| --- | --- | --- |
+| 7 bytes | Final flush | Final flush |
+| 8 bytes | Append | Final flush |
+| 9 or 17 bytes | Append | Append |
+
+In Rust, a callback that caught the append error and wrote `retry` left
+`aretry` at the sink and a successful flush. This happened even with
+drop-time flushing disabled. Remembering the first error and refusing
+further writes left only `a` and preserved failure at opt 0 and 3.
+
+A Go wrapper checked 270 histories: every two-part split including empty
+ends, healthy or failing sink, and three callback policies (propagate,
+catch and retry, or retry and return another error). The failing sink
+also failed close. Every fault left exactly one byte, one sink write and
+one close. The original failure came first, followed by any distinct
+callback error and the close failure. No healthy case lost bytes.
+
+The [writer proposal](design/owners.md#can-the-callback-recover-by-writing-a-fallback)
+guarantees the enclosing result remains a failure, not that an error
+arrives at a particular append. These are reference tests, not a portable
+rule about buffer thresholds.
+
 ### Can cleanup write after an error?
 
 We put `abc` into an eight-byte buffer over a scripted sink. No write was
