@@ -59,22 +59,25 @@ would prefer to keep using Vero as an application grows.
    reordering. [An owning receipt](design/routes.md) also permits renaming
    and closing before printing. [Repeated names](comparisons.md#what-does-a-stable-city-cost)
    favor a local immutable handle, not a blanket sharing rule.
-6. **Stop a producer across modules — active.** Make early exit as
-   predictable in a library callback as in the ordinary reader loop.
+6. **Stop a producer across modules — compared.** [Archive search](design/archive.md)
+   keeps the stop branch next to a cooperative decoder. A loop or pull
+   adapter alone [doesn't prevent another read](comparisons.md#does-break-stop-the-decoder).
+   Keep arbitrary visitors out of the loop protocol.
+7. **Make ordinary application errors easier to handle — active.** The
+   archive command stays short, but the library manually combines search
+   and close outcomes. Check the cost of that pattern in a real tool.
 
 ### Active sprint · days
 
-**Find the first warning inside an archive.** Start with a command that
-prints one matching line and a caller that keeps it after closing the
-archive. Replace the line cursor with a push-only decoder behind a
-library helper. Keep the stream bounded by what the search needs, not
-the archive size. No mandatory tuning knobs.
+**Search several archives and write one report.** Continue after a bad
+archive, identify the failed input, stop on a broken report and check
+the final output close. Keep simultaneous failures without requiring
+every caller to invent a combined error type. Compare a small library
+operation with the explicit version before adding language machinery.
 
-Compare an ordinary short-circuit result with a scoped exit. Distinguish
-a match, exhaustion, failure before the match, corrupt data after it and
-failed cleanup. Check which bytes were actually visited and whether a
-forwarding adapter can accidentally resume the search. Decide what the
-library can guarantee before adding control-flow syntax.
+Finish with a complete command, a reusable library boundary and checks
+for partial output, cleanup order and both primary and secondary errors.
+Keep first-match semantics distinct from full validation.
 
 ### Safety decisions for the candidate
 

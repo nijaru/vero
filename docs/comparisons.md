@@ -298,6 +298,41 @@ The [private result proposal](design/propagation.md) would have to keep
 both the payload and its dependencies without publishing a changing
 inferred error set. Neither control implements that combination.
 
+### Does break stop the decoder?
+
+Only with cooperation. The [archive search](design/archive.md) used
+separate Go 1.27.5 packages on macOS arm64, with normal builds and
+again with optimization and inlining disabled. Each gzip member held
+one UTF-8 line. The driver used a byte reader over an in-memory fixture,
+disabled gzip multistream mode, checked each member through EOF and
+reused one output buffer. Tests asserted compressed bytes consumed,
+members started, deliveries, predicate calls, saved text, errors and
+close count. Byte boundaries here don't predict OS read-ahead.
+
+A direct Boolean callback and a Go range-over-function loop with
+`break` passed the same 28 cases in total: seven inputs or faults,
+two search forms, with and without injected close failure. Empty input,
+a miss, a second-line hit, bad CRC before or after a hit, failed save
+and truncation all closed once. Saving and outer close failures were
+scripted, not allocator or device failures. The probe exposed the
+saved text and both error slots for inspection; the proposed command
+would suppress output on close failure.
+
+Change just the forwarding helper to discard the stop decision:
+
+| Control | Observation after the first warning |
+| --- | --- |
+| Direct callback, second warning | The second warning replaced the first. |
+| Range loop, second warning | Go panicked on the second yield, after the driver decoded that member. |
+| Range loop with a guard around yield | Only one predicate call, but two members decoded. |
+| Either form, corrupt second member | Checksum error before another yield. No second callback for the loop to reject. |
+| `iter.Pull`, corrupt second member | `next` paused at the first boundary. `stop` resumed the driver, which consumed the corrupt member. Forwarding the stop instead left it unread. |
+| Private panic sentinel caught at the search boundary | Unwinding bypassed the discarded return and preserved a failed close. Recovering inside the adapter instead allowed another decode. |
+
+A full scan of the same warning plus corrupt suffix failed as expected.
+The panic experiment tests an exit path, not a proposed exception API.
+None of these controls prove a general guarantee for foreign callbacks.
+
 ### Can two producers share one loop body?
 
 A Rust client used one counting operation with two separate-crate sources.

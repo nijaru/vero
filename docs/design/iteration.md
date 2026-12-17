@@ -403,8 +403,9 @@ copy should be required by the protocol itself.
 An existing push-only library that invokes a callback and cannot suspend
 is the hard case. Don't silently collect its output, create a worker or
 pretend a request to stop is enforced. Keep its explicit visitor unless
-an adapter can establish the same exit guarantee. The Rust experiment
-models cooperative delivery, not suspension. The working design doesn't add a public suspension mechanism for this case.
+an adapter can establish the same exit guarantee. The [archive experiment](archive.md) shows why even a pull adapter
+can read again during cleanup. The Rust experiment models cooperative
+delivery, not suspension. The working design doesn't add a public suspension mechanism for this case.
 
 ## When the explicit forms are better
 
