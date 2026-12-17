@@ -100,12 +100,14 @@ storage, choosing lanes, partitioning work and controlling device transfers.
 Compare all elements at empty, odd and boundary sizes. Then add a second
 pass and include completion in the [measurements](comparisons.md#what-did-explicit-vectorization-buy).
 
-For this operation keep the ordinary loop and direct output builder as
-defaults. The measurements support explicit control of device residency,
-not automatic offload. Before extending that conclusion to general kernels,
-test an operation that really needs communication between lanes, such as
-[tiled transpose](specimens/gpu-transpose/README.md). The existing compiler
-specimen does not validate the new design.
+Keep the ordinary loop and direct output builder as defaults for scaling.
+For [matrix transpose](design/transpose.md), the [Metal comparison](comparisons.md#does-a-tile-earn-its-barrier)
+found no consistent win for explicit staging or padding. Keep the common
+call independent of tile geometry. The remaining design question is how a
+library can publish a group participation requirement through an imported
+helper without imposing it on ordinary scalar code. The existing
+[compiler specimen](specimens/gpu-transpose/README.md) does not validate
+the new design.
 
 ### Recovering a transfer
 

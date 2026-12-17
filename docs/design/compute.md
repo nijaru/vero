@@ -146,6 +146,10 @@ make its storage reusable early. `download` consumes the completed buffer,
 stages the result and publishes it to the host only on success. On failure
 the caller's column is unchanged. No implicit transfer at a field read.
 
+For a workload that exchanges values between lanes, see [matrix
+transpose](transpose.md). An edge lane without a source value can still
+be responsible for a valid destination.
+
 ## Change the workload before changing the default
 
 Run a second transform before reading back. Pass `done` to the next

@@ -6,7 +6,8 @@ records, loops and a small library. Then read [the working candidate](candidate.
 three programs and try the [callback edits](reader.md)
 before comparing earlier drafts. For lower-level work, follow [one velocity
 transform](compute.md) from a collection operation to explicit CPU lanes,
-worker partitions and GPU transfers. These are paper languages, not compiler examples.
+worker partitions and GPU transfers. [Matrix transpose](transpose.md) adds
+cooperation between lanes and partial tiles. These are paper languages, not compiler examples.
 Use the [guide](../guide/README.md) for runnable Vero.
 
 | Design history | What carries information across a call? |

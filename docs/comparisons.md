@@ -132,6 +132,45 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### Does a tile earn its barrier?
+
+The [transpose exercise](design/transpose.md) squares a rectangular matrix
+and writes a dense transpose. A direct Metal kernel reads and writes one
+element per active lane. The tiled version stages 16 × 16 floats, executes
+one group barrier and reads the tile with exchanged coordinates. A padded
+variant uses a physical row stride of 17. All three square during the copy.
+A fourth path squares the input in place first, then transposes it with an
+unpadded tile in a second encoder. Only that path consumes the original
+contents, so it is an alternative only for disposable input.
+
+| Input columns × rows | Direct | Tile | Padded tile | Two passes |
+| --- | ---: | ---: | ---: | ---: |
+| 1024 × 1024 | 200 | 209 | 204 | 251 |
+| 2048 × 1024 | 255 | 271 | 266 | 317 |
+| 2049 × 1023 | 295 | 277 | 276 | 331 |
+| 4096 × 2048 | 805 | 909 | 902 | 1114 |
+
+Median microseconds on an Apple M3 Max, macOS 26.7.3, Apple Clang 21.
+One warm-up and 32 rotating-order trials per shape and path. Timing
+includes encoding, submission and waiting for completion on preallocated
+shared Metal buffers. It excludes pipeline setup, initialization and
+validation. This is not the private-buffer round trip measured for
+[velocity scaling](#what-did-explicit-vectorization-buy).
+
+Differences between the fused paths were noisy. At 2049 × 1023 the
+10th–90th percentile ranges were 248–605, 261–618 and 265–323 µs.
+Padding did not consistently improve the median. Keep it a tuning choice,
+not a default. The two-pass median was higher on each size shown, but the
+comparison changes both memory traffic and dispatch count.
+
+All paths checked every destination value, expected source contents and
+64 trailing guard floats per buffer on 16 shapes, including two empty
+shapes with no dispatch. An independent coordinate model checked 3,468
+shape and tile combinations and caught a divergent early exit and an
+overlapping stride. Neither broken kernel ran on hardware. The model
+does not establish a compiler's ability to reject arbitrary divergent
+control flow or the runtime's handling of abandoned jobs.
+
 ### What did explicit vectorization buy?
 
 The [velocity exercise](design/compute.md) scales contiguous 32-bit floats
