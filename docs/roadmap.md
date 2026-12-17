@@ -94,18 +94,17 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Extract one reusable scan without hiding its costs.** The [plain and
-gzip readers](design/iteration.md) use the same loop body. Each puts
-`?` beside the read, and [only the caller advances](comparisons.md#can-two-producers-share-one-loop-body).
-They still name different concrete cursor types. Compare one generic
-report module with a shared library cursor and two concrete readers.
+**Find where an interface earns its name.** A [shared report](design/iteration.md#share-the-report-not-the-reader)
+can take a single lending function. The [external reader control](comparisons.md#what-does-sharing-a-scan-cost)
+found no required allocation for either static or borrowed runtime
+dispatch. That leaves a design question: how much of the reader's
+contract should each algorithm repeat?
 
-Keep the application call simple. Check whether a new reader can live
-outside the report module, whether a borrowed line can escape, and what
-state, allocation and dispatch the common interface requires. Keep
-callback-only sources separate unless the adapter can actually stop on
-a body error. Hold [failure handling](design/direct.md#decision-one-return-convention)
-fixed during this comparison.
+Use the same source for the warning report and [longest-line query](design/candidate.md#a-command-that-reports-the-longest-warning).
+Change the reader in a separate module. Compare the public signatures,
+the calls, and where an incompatible reader is diagnosed. Don't require
+every provider to implement a large interface or expose buffer reuse
+just to support the ordinary query.
 
 ### Recovering a transfer
 

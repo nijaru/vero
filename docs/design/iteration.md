@@ -79,6 +79,87 @@ also caught an important edge case: a newline can finish a record before
 the checksum is checked. An unterminated final record needs clean EOF.
 Don't publish that partial line on a failed read.
 
+## Share the report, not the reader
+
+Now a second application needs the same report on plain text. Don't
+duplicate the scan or require both readers to store their state the same
+way. Pass the operation the report needs:
+
+```text
+// report
+import std.io.ReadError
+import warnings.{service_name, ParseError}
+import tally.{Counts, record, Problem}
+
+pub enum Failure { Input(ReadError), Format(ParseError), Count(Problem) }
+
+pub fn accumulate[S](mut input: S, next: fn(mut source: S) -> Result[Str?, ReadError] from(source), mut counts: Counts)
+    -> Result[Unit, Failure] {
+    while let Some(line) = next(mut input).map_error(.Input)? {
+        if let Some(name) = service_name(line).map_error(.Format)? {
+            record(mut counts, name).map_error(.Count)?
+        }
+    }
+    Ok(())
+}
+```
+
+```text
+import std.io.{stdin, next}
+import report.accumulate
+import tally.{Counts, print_rows}
+
+fn main() {
+    var input = stdin().lines()
+    var counts = Counts.new()
+    accumulate(mut input, next, mut counts)?
+    print_rows(counts)?
+}
+```
+
+For the gzip client, change the imports and initializer as before.
+The gzip module re-exports the same `ReadError` here. A reader with a
+different error type needs an adapter that preserves the diagnostic or a
+different report contract. Don't silently erase the difference.
+
+The long part is the declaration, not the loop. `S` is inferred from the
+cursor. The function reads its argument exclusively and can lend a line
+from that argument for this call. The callback itself needs no mutable
+capture. The same `from` rule as for [other callbacks](callback-edits.md)
+applies inside the optional success. The generic body can use only that
+contract, not facts about a particular buffer. Replacing the reader with
+one that hands out storage from an unrelated captured scratch variable
+must fail at the callback argument, not in a later specialization.
+
+### What the extra argument buys
+
+An external module can supply `read_event` instead of `next` without
+renaming its operation, modifying the report, or declaring conformance.
+It still owes the same line, end and failure semantics. In particular,
+a valid type doesn't prove the reader will make progress.
+
+| Design | What a new reader needs | What the report knows |
+| --- | --- | --- |
+| Separate concrete scans | Another copy of the body | Exact reader and operation |
+| Pass `next` | A compatible function | One lending operation on an inferred type |
+| Static cursor interface | Conformance, possibly via an adapter | A named set of operations; no separate `next` argument |
+| Borrowed runtime cursor | A compatible implementation and a dispatch mechanism | One fixed parameter type even when the reader is chosen at runtime |
+
+A [separate-module control](../comparisons.md#what-does-sharing-a-scan-cost)
+found no call instructions in the optimized concrete, function-argument
+or statically constrained scan for a small external reader. The borrowed
+runtime interface kept indirect calls but didn't require a heap allocation.
+This is not a speed ranking. In particular, a shared runtime body may save
+code when there are many reader types.
+
+**Working choice:** keep the concrete version for one reader. When the
+second arrives, pass `next`. That uses the existing callback rules rather
+than adding a language feature for one operation. The repeated source
+name and long type are real costs. Revisit a named interface if independent
+algorithms keep spelling this contract or need several related operations.
+Don't put generic parameters on the command or require it to choose
+dispatch or storage.
+
 ## Alternative: make the loop return a result
 
 The following sketches test whether removing the named cursor and

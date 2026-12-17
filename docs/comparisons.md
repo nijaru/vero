@@ -311,6 +311,30 @@ the cursor before a later use of the line. This tests a pull-capable
 decoder, not arbitrary callback sources, physical input offsets or the
 error timing of every gzip implementation.
 
+### What does sharing a scan cost?
+
+Rust 1.100.1 on macOS arm64 compiled a report crate, an external reader
+crate and a client separately. The report counted warning prefixes until
+EOF, a malformed record or a reader error. The external reader advanced
+over pre-existing strings. A second reader reused a string in the client.
+The scan didn't build a table or decompress bytes.
+
+At opt 0 and 3, four histories on seven reader/implementation pairs
+checked results and unread suffixes. None of the 28 scans per build
+called the counting allocator during traversal. Input setup and scratch
+reservation were outside the measurement. On the external reader at opt
+3 the concrete, generic function-argument and static trait versions
+contained no calls. The separately compiled borrowed trait-object version
+contained indirect calls (`blr`). These are code-generation observations,
+not timings or guarantees about Vero.
+
+Both builds rejected a refill while an older line remained live (E0499)
+and a callback returning a short unrelated capture for a reader backed
+by static data. Rust also **accepted** a captured string whose lifetime
+was tied to the reader's data lifetime. Lifetime compatibility needn't
+prove origin. The [report sketch](design/iteration.md#share-the-report-not-the-reader)
+deliberately restricts dependencies to those visible in the signature.
+
 ### Can a borrowed query preserve first spelling?
 
 A C++20 counter kept owned strings in an unordered map and first-seen
