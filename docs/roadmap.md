@@ -105,14 +105,13 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Can a helper start work that safely outlives the helper?** A
-[dynamic group](design/tasks.md) handles descendants by transferring
-jobs to one shared function. Now start different operations over separate
-borrowed buffers, return from the scheduling helper and consume a result
-in the enclosing scope. Compare a joined library plan with an explicit
-registrar. Force refusal after admission, drop an unused handle and test
-the earliest safe buffer reuse. Don't extend ordinary callback lifetimes
-implicitly. Decide which facts the helper must publish.
+**What can a registered closure capture?** The [printer driver](design/registration.md)
+hands separate buffers to a group. Now let a caller supply a normalization
+policy borrowing a local table and forward it through the preparation
+module. Compare a separate explicit input with lending the callable itself
+through drain. Reject a short-lived capture, distinguish a shared table
+from a mutable counter, and show the simplest safe call. Keep the joined
+version free of registration syntax.
 
 ### Safety decisions for the candidate
 
@@ -126,8 +125,9 @@ device loss still need separate contracts.
 **Task decision:** [joined disjoint inputs](design/compute.md#when-refusal-matters-charge-and-record-an-attempt)
 keep loans until drain, even on second refusal. The [worker controls](comparisons.md#when-can-the-parent-reuse-a-ledger)
 distinguish exclusive handoff from sharing. [Owned children](comparisons.md#can-a-worker-add-children-without-escaping)
-can join the same drain. That doesn't settle borrowed children, named
-regions or results delivered by handles.
+can join the same drain. For [registration](design/registration.md),
+publish the group duration on each retained operand. Receiving a count
+doesn't end a group loan; a retained view can outlast drain.
 
 **Entry decision:** [a scoped callback](design/names.md#when-a-write-survives-failure)
 is sufficient for the monitoring update. [The negative controls](comparisons.md#does-an-entry-error-undo-a-write)

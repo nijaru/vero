@@ -65,7 +65,7 @@ the redesign, before freezing the corresponding language boundary.
 
 | Capability | What works on paper | Deciding edit |
 | --- | --- | --- |
-| Structured concurrency | [Joined fields](compute.md#when-refusal-matters-charge-and-record-an-attempt) and [dynamic child jobs](tasks.md) | Let a helper schedule different borrowing closures that survive its return. Establish who joins them and when their loans end. |
+| Structured concurrency | [Joined fields](compute.md#when-refusal-matters-charge-and-record-an-attempt), [dynamic jobs](tasks.md) and [borrowed operands](registration.md) | Forward a capturing operation through a helper. Check the environment's duration independently of the operands. |
 | Mutable projections | [Scoped entry updates](names.md#when-a-write-survives-failure) | Forward a mandatory exclusive place with cleanup on early exit. A callback alone doesn't prove it ran. |
 | Custom iteration | [Cursors and temporary visits](iteration.md) | Stop a push-only producer through a helper without collecting its stream or swallowing the exit. |
 | Storage control | [Bounded storage](storage.md) with [resource owners](owners.md) | Keep a result past reset. Decide which layouts can lend and which must transfer an owner. |

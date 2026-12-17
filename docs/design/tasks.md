@@ -135,8 +135,6 @@ different closures borrowing different local buffers would have to package
 those borrows into a common job type. That can obscure both disjointness
 and the point where a result becomes available.
 
-Don't loosen the lifetime of an ordinary function argument to fake that
-capability. The deciding edit for a registrar is to enqueue a borrowed
-child from a helper, return from the helper, then join or cancel the child
-without allowing its captured storage to disappear. Compare that program
-with the owned queue before deciding whether it needs a new language rule.
+The [printer driver](registration.md) tests that edit. It gives each
+buffer to the enclosing group, not to a handle. The helper can return
+an error without releasing the first worker's access.

@@ -421,6 +421,24 @@ uses an in-memory tree, a preloaded root and scripted capacity. It doesn't
 model allocator failure, thread creation failure, panics or arbitrary
 borrowed closures in a task registrar.
 
+### Does waiting return the buffer?
+
+Not with Rust 1.100.1 scoped threads. A separate library exposed a
+joined operation and a helper borrowing two buffers for the caller's
+thread scope. On macOS arm64 at opt 0 and 3, each build ran 16 joined
+calls and 48 registered calls. A gate kept normalization pending until
+after helper return. The caller waited for the count, dropped the handle,
+or received a scripted second refusal. Reversal ran only on admission.
+After drain, both buffers had the expected bytes and were reusable.
+
+The caller couldn't write the first buffer after dropping **or joining**
+the handle (E0506). A helper-local second buffer failed (E0597), as did
+omitting the group lifetime on the first input (E0621) and returning a
+task past its scope. In 16 additional cases a borrowed prefix survived
+drain; clearing its source before last use failed (E0502). These are
+[registration](design/registration.md) controls, not printer I/O,
+real thread exhaustion or a performance comparison.
+
 ### When can the parent reuse a ledger?
 
 Rust 1.100.1 on macOS arm64 compiled a scoped worker library and a
