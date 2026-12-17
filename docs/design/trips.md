@@ -303,11 +303,9 @@ A malformed line stops input with its line number. Keep earlier sales
 and include their rows in the statement. An output error must never
 replay a sale. If both input and output fail, account for both.
 
-Compare a receipt that borrows a city with a snapshot that can survive
-the next booking. Also try separating the stable timetable from changing
-seat counts. Show the complete cost of each choice, including formatting,
-storage and any lookup. Don't prescribe a new formatting syntax or a copy
-on every sale before writing the clients.
+The [statement command](statement.md) compares storing rendered lines,
+keeping value receipts and separating stable names from changing seats.
+The choice affects what can fail after the sale, not just memory use.
 
 ## What the extra words buy
 

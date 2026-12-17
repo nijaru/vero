@@ -55,21 +55,20 @@ would prefer to keep using Vero as an application grows.
 
 ### Active sprint · days
 
-**Save a day's statement.** The [direct receipt](design/trips.md#print-before-the-next-sale)
-borrows the city until printing. [Reference runs](comparisons.md#can-the-counter-print-two-receipts)
-agree on partial writes, but keeping a receipt changes the ownership
-trade-off. Use the [five requests](design/trips.md#a-saved-statement) as
-the first end-to-end input. Compare copying each city with keeping a
-stable timetable and changing only inventory. Show the complete command,
-not just the booking module. Extend the four existing controls: Python
-for text construction, Swift for value receipts and exhaustive outcomes,
-Go for retained strings and Rust for explicit borrowing. These choices
-belong to this experiment, not every application.
+**Make the receipt read like the printed line.** The [statement](design/statement.md)
+keeps the direct booking operation. [Five implementations](comparisons.md#what-survives-a-failed-statement)
+agree on the inventory and both failures. But the Vero draft spells
+one sentence as four arguments, and storing a row introduces several
+new failure paths.
 
-Exercise malformed input followed by a failing statement write. Preserve
-both failures and show exactly which sales stand. Decide whether one
-receipt and formatting interface serves both commands, what changed for
-the first caller and where Vero loses to either alternative.
+Write both clients with a single interpolation design and compare them
+with the parts calls. Try an edit that changes the wording after booking.
+Decide when expressions run, when a string is allocated and how to
+diagnose a failed field conversion or partial write. Compare a language
+with direct formatting into a destination against one that always builds
+a value. Keep the simplest design that explains both clients. Close this
+milestone with a revised command and an explicit account of remaining
+trade-offs, not a general formatting framework.
 
 ### Safety decisions for the candidate
 

@@ -856,6 +856,33 @@ reusable Metal buffer allocation. CPU input was freshly reset and GPU
 resources warm. This is one machine and a low-arithmetic workload, not a
 ranking of devices or evidence of Vero code generation.
 
+### What survives a failed statement?
+
+The [day's statement](design/statement.md) changes when the command
+writes, not just how it formats. Python 3.15.3, Swift 6.4.4 (`-O`),
+Go 1.27.5 and two Rust 1.100.1 (`-O`) versions ran on macOS arm64.
+Each program read stdin and wrote a regular file. The harness limited
+the child process's file size and ignored the file-size signal so that
+the writer saw an error. It compared exact bytes, stderr, exit status
+and an instrumented final inventory with independent expectations.
+
+All five passed 120 histories each. Empty input, negative and zero-padded
+requests, an empty first line and integer overflow were individual cases.
+For a full day, a two-sale file without final LF and two sales followed
+by a bad line, the limit covered every output prefix through success.
+The bad third line stopped input before a fourth request for Porto.
+At a three-byte cutoff the file held `Lim`, stderr reported input line
+3 **and** output failure, and remaining seats were 0, 0, 4. The direct
+counter would still have one Lima seat at that cutoff.
+
+Swift kept the original enum values. Go kept each receipt and error;
+Python kept receipts, absence or a message. Rust used the same rendering
+loop with owned names or names borrowed from a separate fixed-size
+array. Splitting the arrays changed which fields could be mutated, not
+the statement. No timing, allocation counts or general parser equivalence
+follow. The corpus used ASCII and LF; it didn't test malformed UTF-8,
+read faults, durability, allocator exhaustion or failed diagnostics.
+
 ### Can the counter print two receipts?
 
 Python 3.15.3, Swift 6.4.4 (`-Onone` and `-O`), Go 1.27.5 and
