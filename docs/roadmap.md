@@ -104,7 +104,9 @@ For [resource owners](design/owners.md), reserve scratch before moving
 the job. The [file and socket controls](comparisons.md#does-reclaiming-memory-close-the-socket)
 distinguish scope exit from bulk reclamation. Keep the arena limited to
 plain data unless an application requires stable placement of the owner
-itself.
+itself. For [buffered output](design/owners.md#what-if-the-last-write-fails),
+check completion separately from release. The [fault controls](comparisons.md#can-cleanup-write-after-an-error)
+show why cleanup must not silently resume a failed transfer.
 
 ### Recovering a transfer
 

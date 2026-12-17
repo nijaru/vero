@@ -97,6 +97,62 @@ Reject `stream(take job)` in that arm: **`attempt` consumed `job`. Use
 `Failed` may mean a prefix escaped. Closing the connection cannot undo it.
 `Sent` means local completion, not remote processing.
 
+## What if the last write fails?
+
+Change the upload protocol to send a header and a payload on a dedicated
+connection. The caller needs one result for the whole operation, not a
+successful return from each append to a memory buffer.
+
+```text
+// protocol
+import io.{Socket, OutputError, write_buffered, append_line}
+
+pub fn reply(take socket: Socket, label: Str, payload: Str)
+    -> Result[Unit, OutputError] {
+    write_buffered(take socket, |out| {
+        append_line(mut out, label)?
+        append_line(mut out, payload)
+    })
+}
+```
+
+Here `append_line` accepts bytes into a writer. It does not promise a
+flush. Keep [the command's `write_line`](candidate.md#when-the-caller-needs-to-recover)
+for the common case where a single call should also check completion.
+
+The proposed library call takes ownership of the connection. Its callback
+has type `fn(mut Writer) -> Result[Unit, IoError]`. It runs once after
+setup, synchronously. The writer cannot escape. A `?` in the callback
+returns to the library, which still owns the final result.
+
+| First failure | Remaining work | What the caller learns |
+| --- | --- | --- |
+| Buffer setup | Release the socket without invoking the callback | No output attempted. |
+| Callback or writer | Discard unsent bytes and close | A prefix may already have escaped. |
+| Final drain or flush | Close without retrying the suffix | Even the entire message may have arrived. |
+| Close alone | No second close | Local completion failed after flush. |
+| None | Nothing | Output passed the local flush and close checks. |
+
+On callback success, drain the remaining bytes and check the underlying
+flush before closing. A failed writer stays failed: catching an append
+error cannot turn a later append or the enclosing operation into success.
+An ordinary short write with a count and **no error** can advance the
+cursor and continue. Once a failure is reported, cleanup must never write
+more. This is not rollback. A buffer can fill long before the callback
+returns.
+
+`OutputError` keeps the first failure and its stage. If close also fails,
+attach that error as secondary information rather than replacing the first.
+The command reporter displays both. Neither error borrows the writer.
+The library consumes the socket even on failure. It cannot promise peer
+processing, and flushing a file would not promise durable storage either.
+
+A manual `finish(take writer)?` is tempting, but an earlier `?` can skip
+it. Flushing from a destructor can hide an error or send data after the
+caller decided to stop. The [buffered output controls](../comparisons.md#can-cleanup-write-after-an-error)
+show both problems. This case only needs an ordinary scoped callback,
+not a new language construct for cleanup.
+
 ## Who releases what?
 
 For this draft, a live owner is released once at scope exit, including

@@ -109,7 +109,9 @@ of `Text`, not a promise that swapping arbitrary inline arrays is cheap.
 [Goose's two-slot alternative](../comparisons.md#two-growing-buffers-without-a-heap-allocator)
 avoids swapping the values at all. Equal lengths keep the first match.
 Empty text cannot be a warning. `write_line` checks the final flush. Failure
-may leave partial output and never triggers automatic replay.
+may leave partial output and never triggers automatic replay. For several
+writes, [check completion once](owners.md#what-if-the-last-write-fails)
+without flushing on an early error.
 
 ### When the caller needs to recover
 

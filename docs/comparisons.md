@@ -132,6 +132,34 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### Can cleanup write after an error?
+
+We put `abc` into an eight-byte buffer over a scripted sink. No write was
+needed to accept the bytes. The sink recorded bytes, calls and release.
+The Rust sink accepted `a`, failed the next write, then accepted further
+writes. The Go sink returned a count of one and an error together.
+
+| Policy under that fault | Reported | Final bytes |
+| --- | --- | --- |
+| Rust: let `BufWriter` drop | Success | `a` |
+| Rust: return the explicit flush result, then drop | Write error | `abc` |
+| Rust: flush, then disarm with `into_parts` on either result | Write error | `a` |
+| Go: defer flush and close, ignore results | Success | `a` |
+| Go: check flush and join the close result | Write error | `a` |
+
+The second Rust control performed a third write from drop. It continued
+the suffix, not a second copy of the prefix. In a separate body failure
+before flushing, both default Rust drop and unconditional Go deferred
+flush sent all three bytes. The checked alternatives discarded them.
+Rust also exposed a failing underlying flush after all bytes arrived.
+Go preserved both errors when close failed after a body or write failure.
+
+Rust 1.100.1 at opt 0 and 3, Go 1.27.5, macOS arm64. These are injected
+writer histories, not claims about specific operating system failures.
+The [proposed output boundary](design/owners.md#what-if-the-last-write-fails)
+separates local completion from resource release. The probes test different
+parts of that contract, not a Vero implementation.
+
 ### Does reclaiming memory close the socket?
 
 A Rust client opened a file containing `_ab`, skipped the header and sent
