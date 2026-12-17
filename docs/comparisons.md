@@ -8,6 +8,11 @@ The [specification](spec/README.md) defines the rules; the
 
 ## Select reference models
 
+Choose languages for what they might teach us, not from a fixed shortlist.
+For a whole application, include a model that challenges our everyday
+defaults as well as one that exposes low-level costs. For a narrower
+question, prefer the comparison most likely to change the answer.
+
 | Design question | Useful comparison |
 | --- | --- |
 | Who may change a value while part of it is on loan? | [Rust borrowing](https://doc.rust-lang.org/book/ch04-02-references-and-borrowing.html), [Hylo subscripts](https://hylo-lang.org/docs/user/language-tour/subscripts/), [Mojo origins](https://mojolang.org/docs/manual/values/lifetimes/) and [Swift spans](https://www.swift.org/blog/swift-6.2-released/). |
@@ -853,15 +858,24 @@ ranking of devices or evidence of Vero code generation.
 
 ### Can the counter print two receipts?
 
-Go 1.27.5 and Rust 1.100.1 (opt 0 and 3) on macOS arm64 ran the
-[receipt command](design/trips.md#print-before-the-next-sale) with a
-separate timetable package or crate. Both wrote exactly `Lima: 1 left`
+Python 3.15.3, Swift 6.4.4 (`-Onone` and `-O`), Go 1.27.5 and
+Rust 1.100.1 (opt 0 and 3) ran the [receipt command](design/trips.md#print-before-the-next-sale)
+on macOS arm64 with separate timetable modules. All four wrote exactly `Lima: 1 left`
 then `Lima: 0 left`, each with LF. In each build a test writer accepted
 every prefix length from 0 through 26 bytes. The first 13 cutoffs left
 one Lima seat. At 13 the first line succeeded, so the **second sale**
 happened even though none of its line got through. Only 26 succeeded.
 Oslo and Porto were unchanged. Requests 0, 5 and 4 separately produced
 `Invalid group`, `No fit` and `Porto: 0 left`.
+
+Swift returned a string value in an enum. Its exhaustive switch produced
+an interpolated line, passed to a throwing writer. Python returned a
+frozen receipt, used `None` for no fit and raised `ValueError` for an
+invalid group. Both kept the original name and count after another sale
+and city replacement. Python's injected writer counts characters; these
+ASCII lines make its cutoffs equivalent to byte offsets, not a test of
+split UTF-8. Swift used a throwing sink because ordinary `print` wouldn't
+expose the required write error.
 
 Rust rejected a borrowed receipt read after another booking (E0499).
 Copying just the city preserved the first count and name through another

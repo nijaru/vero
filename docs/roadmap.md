@@ -37,8 +37,8 @@ would prefer to keep using Vero as an application grows.
 
 1. **A command grows into a batch application — active.** Follow the
    [booking counter](design/trips.md#the-counter-on-a-busy-day) from one sale
-   to a day's requests and a saved statement. Compare the complete Vero,
-   Go and Rust programs before and after the edit. Decide which interface
+   to a day's requests and a saved statement. Compare complete programs
+   before and after the edit using [contrasting models](comparisons.md#select-reference-models). Decide which interface
    to keep, what was harder in Vero and which rules or APIs to remove or
    revise. A shorter client that hides work in an unwritten helper loses.
 2. **Test the same design under operational constraints.** Change a
@@ -61,7 +61,10 @@ agree on partial writes, but keeping a receipt changes the ownership
 trade-off. Use the [five requests](design/trips.md#a-saved-statement) as
 the first end-to-end input. Compare copying each city with keeping a
 stable timetable and changing only inventory. Show the complete command,
-not just the booking module, in the candidate and idiomatic Go and Rust.
+not just the booking module. Extend the four existing controls: Python
+for text construction, Swift for value receipts and exhaustive outcomes,
+Go for retained strings and Rust for explicit borrowing. These choices
+belong to this experiment, not every application.
 
 Exercise malformed input followed by a failing statement write. Preserve
 both failures and show exactly which sales stand. Decide whether one
@@ -130,7 +133,7 @@ soundness bug, wrong result or lost cleanup still warrants immediate repair.
 | --- | --- |
 | [Cross-module contracts](#open-contracts) | Each decision below has a documented guarantee or explicit limit, an executable caller and a counterexample. |
 | [Edit latency at scale](#editing-a-dependency) | Measure cold build, warm check, peak memory and median/p90 diagnostics as dependency counts grow. Keep three-package p90 below 16 ms and match fresh results after body edits, inferred effect changes and undo. Compare rust-analyzer and gopls with delivery and debounce recorded. |
-| Library usability | Trace parsing, indexing, output and recovery across an imported helper. Compare copies, annotations and error conversions with Rust and Go. Fix recurring friction without weakening the [review gates](#language-design-review). |
+| Library usability | Trace parsing, indexing, output and recovery across an imported helper. Compare copies, annotations and error conversions across [contrasting models](comparisons.md#select-reference-models). Fix recurring friction without weakening the [review gates](#language-design-review). |
 | Native cost | Measure CLI time, allocation and peak memory on valid and late-failing input against Rust and Go. For services measure throughput, tail latency and cancellation; for compute compare with Mojo and C++ under equivalent arithmetic rules. Explain material gaps or verify fixes in the application. |
 | Independent use | Complete the [release checks](#what-would-make-v001-ready) on clean hosts, including missing-tool recovery and an editor change, without undocumented steps. |
 

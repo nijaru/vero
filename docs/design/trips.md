@@ -272,9 +272,17 @@ This copies the city, not the timetable. **It can fail after the sale.**
 Report that distinction; don't call `book` again. Go's immutable strings
 let its receipt keep the old name without an explicit byte copy, at the
 cost of retaining its backing storage. Rust's borrowed result needs the
-same deliberate ownership change as this proposal. [Both commands](../comparisons.md#can-the-counter-print-two-receipts)
-handled the same partial writes. Keep the borrowed receipt for immediate
-output; it isn't yet a good default for a whole day's sales.
+same deliberate ownership change as this proposal. [All four reference commands](../comparisons.md#can-the-counter-print-two-receipts)
+handled the same partial writes.
+
+Swift challenges a stronger assumption: an exhaustive booking result
+can carry a string value that survives the next sale **without a separate
+save operation**. Python's `f"{sale.city}: {sale.left} left"` also makes
+the message an ordinary value, usable for either printing or saving.
+Neither observation proves that retaining or constructing text is free.
+Keep borrowing as an option for immediate output. Before making it the
+default, compare a value receipt and one expression for both destinations
+against the two-step Vero design.
 
 ### A saved statement
 
