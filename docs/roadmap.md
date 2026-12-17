@@ -91,19 +91,27 @@ implementation it tests.
 3. **Review safety boundaries — scoped decisions recorded.** Each
    [cross-module gate](#language-design-review) has a working boundary
    and deferred capabilities below. These are not compiler guarantees.
-4. **Decide the scope of the proposed core — active.** Consolidate the
-   results into one design recommendation. Identify what needs revision
-   before adoption and which changes would invalidate that recommendation.
-   Finishing validation does not authorize compiler migration.
+4. **Core scope — revise before adoption.** Keep the [proposed core](design/README.md#what-belongs-in-the-language).
+   Separate [library and runtime obligations](design/README.md#what-belongs-outside-the-core)
+   from language guarantees. The program comparisons justify continuing
+   with one design, not freezing its syntax or beginning a migration.
+5. **Check everyday use beyond the initial jobs — active.** The examples
+   spend more time on resource boundaries than on building and presenting
+   ordinary data. Test the [remaining risks](design/README.md#what-would-change-the-decision)
+   before the Stage III decision.
 
 ### Active sprint · days
 
-**Distinguish language rules from library choices.** Follow the ordinary
-command, the generic selector and the service through the [design
-review](design/README.md#design-10-review). For each special rule, name
-the program that needs it and what the simpler alternative loses. Keep
-experimental APIs out of the required core. Record remaining risks
-without turning the implementation stage into a second design process.
+**Print a useful booking receipt.** The [departure board](design/trips.md#when-the-counter-needs-an-answer)
+currently prints a fixed string. Include the chosen city and the number
+of remaining seats. Then save the receipt for display after the timetable
+changes. Compare the simplest direct output with a reusable owned message.
+Account for formatting, allocation, stale data and partial output. A
+printing failure must never cause another booking.
+
+Show the application and its module interface before adding formatting
+syntax or a new conversion rule. Use the current booking controls for
+the inventory decision; test what they don't cover about the receipt.
 
 ### Safety decisions for the candidate
 

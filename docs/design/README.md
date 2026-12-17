@@ -1,45 +1,69 @@
-# Which Vero would you want to change?
+# The proposed Vero core
 
-The [constitution](../constitution.md) asks for complexity proportional to
-the problem. Start with [a departure board](trips.md) for a first look at
-records, loops and a small library. Then read [the working candidate](candidate.md) and its
-three programs and try the [callback edits](reader.md)
-before comparing earlier drafts. For lower-level work, choose [where a frame lives](storage.md) or follow [one velocity
-transform](compute.md) from a collection operation to explicit CPU lanes,
-worker partitions and GPU transfers. [Matrix transpose](transpose.md) adds
-cooperation between lanes and partial tiles. These are paper languages, not compiler examples.
-Use the [guide](../guide/README.md) for runnable Vero.
+**Keep Design 10 as the working design. Revise it before adoption.**
+The [departure board](trips.md) shows what a first program should look
+like. The [three complete programs](candidate.md) show what changes when
+a command grows into a library or service. These are paper programs.
+Use the [guide](../guide/README.md) for the compiler available today.
 
-For a test of coherence, compare [extracting a scan](first-success.md)
-with [changing how a counter groups names](names.md). A choice that lasts
-one call belongs at that call. A choice that must stay consistent across
-calls belongs to the value that lives through them. Neither edit should
-change how callers borrow input, request mutation or propagate errors.
+A programmer counting warnings should have to decide which records to
+count. They shouldn't have to choose buffer capacity, a scheduler or
+a lifetime for every line. The harder question comes later: can a
+dashboard keep the first ten good records when the eleventh is bad?
+The [same report](lines.md) supports both clients. Only the client
+that keeps partial work needs to decide which failures permit a preview.
 
-| Design history | What carries information across a call? |
+## What belongs in the language?
+
+Keep a rule in the language when a separately compiled caller needs the
+checker to enforce it. Leave decisions about what to do with a valid
+value to the library or application.
+
+| Keep in the core | Why not use the simpler alternative? |
 | --- | --- |
-| [A · Small core](a.md) | Plain values, explicit results, scoped library operations |
-| [B · Immutable values](b.md) | Persistent values, inferred effects, structured expressions |
-| [C · Explicit access](c.md) | Owned storage, temporary access and published dependencies |
-| [Design 1](synthesis.md) | Combine the three models and test selections that outlive a call |
-| [Remove returned views](without-views.md) | Caller buffers, scoped consumers and reply plans |
-| [Design 2](design-2.md) | Borrow parameters by default, name the sources of a returned view |
-| [Compare failure models](failure.md) | Distinguish identical errors at different stages |
-| [Design 3](design-3.md) | Preserve error origin and existing loans through ordinary result values |
-| [Design 4](design-4.md) | Share traversal without forcing plain predicates to invent errors |
-| [Design 5](design-5.md) | Distinguish retained cursor storage from a temporary visit |
-| [Design 6](design-6.md) | Read the same call, access and failure rules across all three programs |
-| [Callback edits](callback-edits.md) | Predict what a wrapper can invoke, mutate, return or retain |
-| Design 7 | Check the consolidated programs against one [review grammar](surface.lark) |
-| Design 8 | Apply one access rule to receivers and ordinary arguments |
-| Design 9 | Keep stage names explicit without repeating the destination enum |
-| [Design 10](candidate.md) | Distinguish transferring a view from borrowing its local binding |
+| Values, records, enums, ordinary functions, modules and local inference | [Booking](trips.md#when-the-counter-needs-an-answer) can start with a boolean. Once the caller must distinguish an invalid request, no fit and success, exhaustive matching catches a missing decision. |
+| Read by default, `mut` for exclusive use and `take` for transfer | [Updating a trip](trips.md) must change the live entry, not a copy. A [submitted batch](spool.md) must not remain usable just because the call failed. A mutable binding alone says neither. |
+| Last-use checking, `view` and declared `from` sources | [Choosing a queue](candidate.md#a-library-that-selects-without-copying) must preserve its identity. A copy of its name isn't a queue. A callback-only selector forces the rest of the operation inside the callback. |
+| Ordinary results, exhaustive handling and explicit `?` | [The command and dashboard](lines.md) can stop or inspect the same call. An implicit exit can skip [checked close](completion.md). No second throwing convention. |
+| Generic functions, scoped callbacks and small static traits | [One search](first-success.md) can take a function. [Two independent libraries](lines.md#what-the-libraries-promise) shouldn't require callers to pair every reader with its operation, and a table can't store a borrowed callback as its [identity policy](names.md#store-the-policy-not-a-callback). |
+| A distinction between a borrowed callback and one safe for overlapping calls | The [server](candidate.md#which-calls-may-overlap) must reject a private unsynchronized cache. Read access alone can't guarantee safety. Only concurrent APIs need the checked sharing and handoff promises. |
 
-Read one candidate at a time: a programmer should be able
-to learn one set of rules and use it in all three programs. Then compare
-one program across languages. None of these sketches settles the full
-language. In particular, sharing, fallible allocation and generic effects
-must survive harder edits before any claim about simplicity or cost.
+Ordinary `for` reads entries. `for item in mut items` lends each one
+exclusively. Fallible cursors use [an explicit read](iteration.md).
+A named place needs an access marker when lent exclusively or transferred;
+a fresh expression doesn't. Dot calls supply an unmarked first argument.
+These rules cost a few characters at a mutation and can change the spelling
+when a chain is split. They let a reader see where a named owner is lost
+or exposed to a write without opening another file.
+
+## What belongs outside the core?
+
+| Owner | Responsibility | What the language still owes |
+| --- | --- | --- |
+| Standard library | Line readers, `max_by`, table updates, `map_error`, owned text and checked finalization | Preserve loans through containers and errors. Don't silently discard a result. Neither `?` nor destruction performs a checked flush. |
+| Application | Admission limits, deadlines, retries, deduplication, whether to show partial work | Keep distinct outcomes representable. [Confirmation and close](completion.md) can both matter. A test limit is not a default. |
+| Concurrency library and runtime | Task admission, stopping, waiting, scheduling and resource retirement | Enforce disjoint access and checked `Send` versus `Share`. [Joined work](compute.md#when-refusal-matters-charge-and-record-an-attempt) must not return while workers can still use borrowed data. |
+| Optional compute support | Buffer placement, device eligibility, launch checks and completion | A host function isn't automatically device-safe. [Device claims](compute.md#who-can-recycle-the-buffer) can outlive the observer. Keep workgroup participation out of host-only code. |
+
+A library promise isn't necessarily a type guarantee. A scoped callback
+can still be invoked twice. The [entry tests](../comparisons.md#does-an-entry-error-undo-a-write)
+even show a consuming callable being skipped. The server owns the
+single-write policy; the checker prevents an invalid loan, not a duplicate
+audit. Likewise a [naming projection](names.md#give-the-provider-less-power)
+can change its answer. Keep memory safety independent of its honesty.
+
+**Leave out for now:** implicit throwing calls and capture blocks,
+unrestricted success conversion, result-valued traversal, general
+yielding accessors, named regions, escaping task registrars and raw
+per-lane kernel contracts. The [four safety decisions](../roadmap.md#safety-decisions-for-the-candidate)
+say what replaces each relevant capability. This defers workloads that
+need those exact guarantees; it doesn't declare them solved.
+
+The [working grammar](surface.lark) covers the reviewed syntax. Separate
+overlays retain [direct calls](direct.lark), [result-valued loops](iteration.lark)
+and [collective helpers](transpose.lark) for comparison. An overlay can
+test a spelling, not a semantic rule. For example, recognizing the type
+name `Result[Counts]` doesn't grant a function inferred errors.
 
 ## What makes code reusable?
 
@@ -112,10 +136,10 @@ where the name would otherwise appear usable after a move.
 
 ## Design 10 review
 
-**Keep the candidate for review. Do not treat it as a complete language.**
-The same distinction recurs in each program: a call can finish while
-someone still needs the storage. The simplest caller should pay attention
-to that distinction only when it keeps something.
+**Decision: retain the access and failure model, not every proposed API.**
+The [constitution](../constitution.md) asks what the simpler version loses
+once somebody changes the program. These edits are the strongest cases
+for the proposed core.
 
 | Job | First useful version | Maintenance edit | What the interface must reveal |
 | --- | --- | --- | --- |
@@ -124,36 +148,29 @@ to that distinction only when it keeps something.
 | [Service](candidate.md#a-service-that-records-a-decision-before-writing) | Borrow the path, audit, then write. | Normalize into local storage before forwarding. | Returning a response can outlive the local request. Detaching the body can fail after audit. An absent response is not permission to replay. |
 | [Spooler](spool.md) | Transfer one batch. | Stop while awaiting confirmation. | Only a settled outcome can return the batch. A returned owner permits reuse but does not decide whether reuse is appropriate. |
 
-Two gaps surfaced when reading the calls against the declarations. The
-filter used `Str` operations on `Text` without saying whether they copy.
-The service described the successful response's lifetime but left the
-error reporter implicit. The [interface sheet](reader.md#interfaces-for-the-edits)
-now spells out both contracts. Try its [maintenance checks](reader.md#maintenance-checks)
-before reading the [answers](callback-edits.md#maintenance-checks).
+### What would change the decision?
 
-The [combined reporting edit](../comparisons.md#when-is-immediate-reporting-too-late)
-also exposed a limit to the second repair. Keeping a request alive through
-reporting helps only when that request owns the borrowed bytes. A handler's
-normalized buffer may already be gone. Keep both contracts in the exercise
-and ask readers to distinguish the two owners.
-
-The [entry point](candidate.md#a-command-that-reports-the-longest-warning)
-now reports failure by default at an explicit `?`. Supplying buffers does
-not force the programmer to design an error type. Conversely, the
-[recoverable operation](candidate.md#when-the-caller-needs-to-recover)
-keeps the high-level scan. These are separate choices.
-
-The hardest part to learn may be extraction. Naming a fresh result can
-require a transfer marker, storing a mapped error can require the enum
-name, and extracting a callback can require a source list. Each has a
-reason, but a reader faces them together. Test that combination before
-adding more shorthand. If readers cannot predict the changes from the
-signatures, revisit the rules rather than expanding the answer key.
-
-This is a desk review. It does not establish learnability, checker quality
-or runtime cost. The programs do not exercise the full
-[cross-module review](../roadmap.md#language-design-review), especially
-yielded mutation, regional work and device completion.
+- **Ordinary code pays too much.** The [booking example](trips.md#when-the-counter-needs-an-answer)
+  prints a fixed message. It doesn't compose a city, a count and a line
+  of text. If a routine receipt needs an error hierarchy, hand-managed
+  temporary buffers or pervasive ownership annotations, revise the text
+  and output APIs before accepting this as an everyday language.
+- **A helper changes the answer.** A named intermediate can require
+  `take`, a mapped error can need a qualified constructor and a callback
+  can need a source list. Keep those costs only where they reveal a
+  change in access or resolve a real ambiguity. The [captured fallback](callback-edits.md#is-rejecting-f-worth-it)
+  is a known conservative rejection, not evidence that all such programs
+  are unsafe. A simpler sound rule that survives extraction would win.
+- **A public contract hides an obligation.** A [normalized request](../comparisons.md#when-is-immediate-reporting-too-late)
+  can die before its diagnostic is printed. A [worker](../comparisons.md#when-can-the-parent-reuse-a-ledger)
+  can finish a write after cancellation. If these cases require looking
+  into an imported body to recover safety, revise the contract or narrow
+  the supported operation.
+- **The implementation can't afford the model.** The [reference controls](../comparisons.md)
+  test specific mechanisms in other languages. They don't establish
+  Vero's diagnostics, compilation latency, allocation behavior or
+  throughput. The grammar isn't a borrow checker. No compiler migration
+  or specification change follows from this recommendation.
 
 ## Same work, same observations
 
@@ -226,6 +243,25 @@ capacity. Separately refuse dispatch after acceptance. Who closes the
 socket? Can a third connection slip through before cleanup finishes?
 
 ## Reading the sketches
+
+| Design history | What carries information across a call? |
+| --- | --- |
+| [A · Small core](a.md) | Plain values, explicit results, scoped library operations |
+| [B · Immutable values](b.md) | Persistent values, inferred effects, structured expressions |
+| [C · Explicit access](c.md) | Owned storage, temporary access and published dependencies |
+| [Design 1](synthesis.md) | Combine the three models and test selections that outlive a call |
+| [Remove returned views](without-views.md) | Caller buffers, scoped consumers and reply plans |
+| [Design 2](design-2.md) | Borrow parameters by default, name the sources of a returned view |
+| [Compare failure models](failure.md) | Distinguish identical errors at different stages |
+| [Design 3](design-3.md) | Preserve error origin and existing loans through ordinary result values |
+| [Design 4](design-4.md) | Share traversal without forcing plain predicates to invent errors |
+| [Design 5](design-5.md) | Distinguish retained cursor storage from a temporary visit |
+| [Design 6](design-6.md) | Read the same call, access and failure rules across all three programs |
+| [Callback edits](callback-edits.md) | Predict what a wrapper can invoke, mutate, return or retain |
+| Design 7 | Check the consolidated programs against one [review grammar](surface.lark) |
+| Design 8 | Apply one access rule to receivers and ordinary arguments |
+| Design 9 | Keep stage names explicit without repeating the destination enum |
+| [Design 10](candidate.md) | Distinguish transferring a view from borrowing its local binding |
 
 The consolidated candidate uses a file per block. Earlier explorations and
 edit exercises also include fragments. `std` names

@@ -2,9 +2,10 @@
 
 A paper candidate for the [three jobs](README.md#same-work-same-observations).
 Each block is a proposed source file, not a program for today's compiler.
-The [surface grammar](surface.lark) covers this slice only. The reader's
-question is whether the signatures explain what survives a call. Try the
-[reader sheet](reader.md) before checking the proposed diagnostics.
+The [scope decision](README.md#what-belongs-in-the-language) distinguishes
+language rules from library and runtime responsibilities. The [surface
+grammar](surface.lark) checks syntax only. Use the [interface sheet](reader.md)
+to compare the proposed diagnostics against the declarations.
 
 For a simpler starting point, [list departures and book a trip](trips.md).
 The first program reads records in order. The edit changes one entry in
@@ -550,7 +551,7 @@ and associated types aren't established by these programs.
 | `for x in items`, `for x in mut items` | Read each entry or lend it exclusively for one iteration. Neither form takes the collection. |
 | `fn(T) -> R` | Borrow a repeatable callable for this call. Its environment is read-only. `mut step: fn(T) -> R` instead grants exclusive access to that environment. Neither permits storing the callable after return or moving a capture out. |
 | `shared fn(T) -> R` | Allow concurrent invocations during this call. All must finish before return. The environment must support concurrent access. |
-| `collective fn(T) -> R` | A [device helper](transpose.md#extract-the-exchange) that needs participation by the entire workgroup at one call site. Arguments may differ. |
+| `[S: LineSource]` | Require a [static promise](#when-a-generic-needs-a-trait) from the type, not a runtime interface object. |
 | `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |
 | `match take outcome` | Consume a named enum and bind the active payload by value. Match fresh results directly. Handle every variant. |
 | `Result[T, E]` | A value to return, store or match. `?` forwards exactly `E` at the nearest result boundary; it never crosses a closure. `map_error` changes the error and forwards the successful value with existing dependencies. |
@@ -614,5 +615,7 @@ This is a reviewable slice, not a complete specification. The grammar does
 not implement name resolution, access checking, inference or cost guarantees.
 It omits constructs not needed to read these programs. In particular,
 explicit operations on nested views and a generic method returning a
-callback still need tests before extending the surface. No independent reader
-results or execution measurements are implied.
+callback still need tests before extending the surface. The [collective
+device callback](transpose.md#extract-the-exchange) is an optional experiment,
+not a fourth host callback mode. See [what would change the decision](README.md#what-would-change-the-decision)
+for the open questions.

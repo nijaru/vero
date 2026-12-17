@@ -1,0 +1,4 @@
+// Alternative only: a consuming traversal can produce a result.
+%override expression_statement: value
+%override traversal: "for" NAME "in" ("take" NAME | "mut"? expr) block
+%extend atom: traversal

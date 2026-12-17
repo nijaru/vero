@@ -103,6 +103,9 @@ Reusing scratch for a second tile would require all readers to finish first.
 
 ## Extract the exchange
 
+This experiment uses a [separate grammar overlay](transpose.lark).
+Ordinary callbacks don't need a workgroup participation rule.
+
 Move the tile access into another module. A caller should know whether it
 can call a helper inside `if lane.has_input` without opening that module.
 Try one marker on the function that requires everyone to participate:

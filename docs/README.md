@@ -8,8 +8,9 @@ The specification defines what programs mean; the
 [roadmap](roadmap.md#implementation-and-qualification) records which features
 and targets have been tested.
 
-For the next language design, start with [candidate programs](design/README.md).
-They are not part of the specification or instructions for today's compiler.
+For the redesign, start with the [core recommendation](design/README.md)
+and [candidate programs](design/candidate.md). These are proposals, not
+part of the specification or instructions for today's compiler.
 
 ## Document owners
 

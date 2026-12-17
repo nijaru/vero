@@ -272,6 +272,7 @@ the following result-valued loop remains an alternative.
 
 ## Alternative: make the loop return a result
 
+The [loop overlay](iteration.lark) is separate from the working grammar.
 The following sketches test whether removing the named cursor and
 `Some` pattern earns a second loop contract. Here `decoder` is a
 hypothetical suspendable producer, **not** the pull adapter above.

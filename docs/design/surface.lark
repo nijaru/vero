@@ -14,10 +14,12 @@ names: NAME ("," NAME)*
 parameters: "[" bound ("," bound)* "]"
 bound: NAME [":" NAME]
 requirement: "fn" NAME "(" [param ("," param)*] ")" _nl? result
-signature: "collective"? "fn" NAME parameters? "(" [param ("," _nl? param)*] ")" (_nl? result)?
+function_head: "fn"
+signature: function_head NAME parameters? "(" [param ("," _nl? param)*] ")" (_nl? result)?
 param: mode? NAME ":" (type | callable)
 mode: "mut" | "take"
-callable: ("shared" | "collective")? "fn" "(" [slot ("," slot)*] ")" result
+callable_head: "shared"? "fn"
+callable: callable_head "(" [slot ("," slot)*] ")" result
 slot: mode? (NAME ":")? type
 result: "->" type sources?
 sources: "from" "(" names ")"
@@ -29,7 +31,9 @@ block: "{" _nl? [statement (_nl statement)* _nl?] "}"
           | atom suffix* ("+=" | "-=" | "*=") expr
           | "return" value
           | ("if" | "while") ["let" NAME "(" NAME ")" "="] expr block
-          | value
+          | expression_statement
+?expression_statement: value | traversal
+traversal: "for" NAME "in" "mut"? expr block
 arm: NAME ["(" (NAME | INT | "(" ")") ")"] "=>" value
 ?value: "take" NAME | expr
 ?expr: "match" value "{" _nl? arm (_nl arm)* _nl? "}"
@@ -39,7 +43,6 @@ arm: NAME ["(" (NAME | INT | "(" ")") ")"] "=>" value
 ?product: unary ("*" unary)*
 ?unary: "not" unary | atom suffix*
 ?atom: NAME | FLOAT | INT | STRING | "." NAME | "(" [expr] ")"
-     | "for" NAME "in" ("take" NAME | "mut"? expr) block
      | "[" _nl? value ("," _nl? value)* _nl? "]"
 suffix: ("." | _CHAIN_DOT) (NAME | "view") | "(" [arg ("," _nl? arg)*] ")" | "?"
 arg: (NAME ":")? ("mut" NAME ("." NAME)* | value)
@@ -48,7 +51,7 @@ arg: (NAME ":")? ("mut" NAME ("." NAME)* | value)
 _CHAIN_DOT.2: /\r?\n[ \t]*\./
 // A newline otherwise separates statements except before a signature result.
 // This slice uses ASCII identifiers and decimal integer literals.
-NAME: /(?!(?:fn|shared|collective|pub|import|trait|struct|type|enum|mut|take|view|from|let|var|return|if|while|for|in|match|not|and)\b)[A-Za-z_][A-Za-z_0-9]*/
+NAME: /(?!(?:fn|shared|pub|import|trait|struct|type|enum|mut|take|view|from|let|var|return|if|while|for|in|match|not|and)\b)[A-Za-z_][A-Za-z_0-9]*/
 FLOAT.2: /[0-9]+\.[0-9]+/
 INT: /[0-9]+/
 STRING: /"([^"\\\n]|\\.)*"/
