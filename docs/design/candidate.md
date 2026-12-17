@@ -452,6 +452,7 @@ or use a synchronized cache.
 | `for x in items`, `for x in mut items` | Read each entry or lend it exclusively for one iteration. Neither form takes the collection. |
 | `fn(T) -> R` | Borrow a repeatable callable for this call. Its environment is read-only. `mut step: fn(T) -> R` instead grants exclusive access to that environment. Neither permits storing the callable after return or moving a capture out. |
 | `shared fn(T) -> R` | Allow concurrent invocations during this call. All must finish before return. The environment must support concurrent access. |
+| `collective fn(T) -> R` | A [device helper](transpose.md#extract-the-exchange) that needs participation by the entire workgroup at one call site. Arguments may differ. |
 | `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |
 | `match take outcome` | Consume a named enum and bind the active payload by value. Match fresh results directly. Handle every variant. |
 | `Result[T, E]` | A value to return, store or match. `?` forwards exactly `E` at the nearest result boundary; it never crosses a closure. `map_error` changes the error and forwards the successful value with existing dependencies. |

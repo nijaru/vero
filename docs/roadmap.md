@@ -103,11 +103,13 @@ pass and include completion in the [measurements](comparisons.md#what-did-explic
 Keep the ordinary loop and direct output builder as defaults for scaling.
 For [matrix transpose](design/transpose.md), the [Metal comparison](comparisons.md#does-a-tile-earn-its-barrier)
 found no consistent win for explicit staging or padding. Keep the common
-call independent of tile geometry. The remaining design question is how a
-library can publish a group participation requirement through an imported
-helper without imposing it on ordinary scalar code. The existing
-[compiler specimen](specimens/gpu-transpose/README.md) does not validate
-the new design.
+call independent of tile geometry. The [extracted exchange](design/transpose.md#extract-the-exchange)
+puts the participation requirement on the helper and callback type, not
+on scalar arithmetic. The [WGSL control](comparisons.md#can-a-helper-hide-a-barrier)
+exposes a tradeoff: the draft cannot express a helper that requires one
+particular argument to be uniform. Keep the decision at its caller for
+now. Neither the control nor the [compiler specimen](specimens/gpu-transpose/README.md)
+validates separate checking of the proposed interfaces.
 
 ### Recovering a transfer
 

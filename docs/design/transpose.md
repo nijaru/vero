@@ -101,6 +101,80 @@ the reversed coordinates. No second barrier is needed here: the tile is
 read-only after publication, never reused, and separate from the output.
 Reusing scratch for a second tile would require all readers to finish first.
 
+## Extract the exchange
+
+Move the tile access into another module. A caller should know whether it
+can call a helper inside `if lane.has_input` without opening that module.
+Try one marker on the function that requires everyone to participate:
+
+```text
+// exchange
+import std.compute.Lane
+
+pub fn square(x: F32) -> F32 { x * x }
+
+pub collective fn across(lane: Lane, x: F32) -> F32 {
+    let tile = lane.stage(x)
+    tile.at(lane.col, lane.row)
+}
+```
+
+```text
+// caller
+import exchange.{square, across}
+import std.compute.{DeviceMatrix, DeviceError, transpose_tiles, store}
+
+pub fn run(src: DeviceMatrix[F32], mut dst: DeviceMatrix[F32])
+    -> Result[Unit, DeviceError] {
+    transpose_tiles(src, mut dst, side: 16, padding: 1, run: |lane, out| {
+        var value = 0.0
+        if lane.has_input {
+            value = square(lane.load_or(0.0))
+        }
+        let result = across(lane, value)
+        store(mut out, result)
+    })
+}
+```
+
+`collective` means **every lane in this workgroup must reach this call
+together**. It does not require equal arguments, synchronize different
+groups or by itself insert a barrier. `across` returns one scalar per lane,
+not a view into scratch. The launch still happens once on the host. `run`
+is an ordinary function because the traversal supplies group participation
+inside its callback, not at the host call site.
+
+| Edit | Proposed behavior |
+| --- | --- |
+| Compute `square` only for valid inputs, as above | Accept. All lanes rejoin before `across`. |
+| Move `across` into that `if`, or return early from individual lanes | Reject at the call: **`across` needs the whole group; `lane.has_input` can differ. Choose the value inside the branch and exchange it afterward.** |
+| Put a separate call to `across` in each arm | Reject. Equal call counts do not make two call sites one rendezvous. |
+| Guard the call with a decision known to be identical across the group | Accept for participation. The caller must still meet the output contract. |
+| Hide `across` in a plain wrapper | Reject in the wrapper. Mark the wrapper `collective` or move the exchange back to its caller. |
+| Add staging to an ordinary exported helper | Reject in the defining module. Adding `collective` changes what existing callers may do. |
+
+The traversal's `run` parameter expects a `collective fn(Lane, mut Slot) -> Unit`.
+The literal gets that context. A plain device function can run there, but a
+collective function cannot be passed as an ordinary `fn` or `shared fn`:
+repeatability and concurrent safety do not promise that every lane calls it.
+The callback still needs a device-safe environment and disjoint output slots.
+The same check applies through generic forwarding. Neither a lane-dependent
+loop count nor a possible lane-local failure may skip a required exchange.
+
+**What this leaves out.** A wrapper taking `enabled: Bool` cannot assume
+all lanes received the same flag, even when one caller passes a constant.
+Keep that decision at the call site where the group-wide fact is known.
+The [WGSL control](../comparisons.md#can-a-helper-hide-a-barrier) accepts
+more programs by tracking which parameters must agree. Revisit an explicit
+parameter contract if real helpers repeatedly force callers to duplicate
+the branch. Do not add one to every boolean parameter.
+
+Inferring everything from bodies would make a private edit change an
+importer's obligations. Requiring every helper with a `Lane` parameter to
+be collective would forbid a simple lane-local load in a branch. The
+marker distinguishes those cases without changing the syntax of `square`.
+This is a proposed boundary, not a uniformity checker.
+
 ## What earns a place?
 
 Keep the shape-changing view separate from physical materialization. Prefer

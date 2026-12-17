@@ -132,6 +132,32 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### Can a helper hide a barrier?
+
+A WGSL shader passed a lane index and a float through a wrapper to a
+tile exchange containing `workgroupBarrier()`. We compiled ten variants
+using Node 26.15.0 and Dawn (`webgpu` 0.6.2, Metal backend on macOS arm64).
+No shader was dispatched.
+
+| Accepted | Rejected for nonuniform control flow |
+| --- | --- |
+| Vary data at one exchange site | Guard the exchange by input validity |
+| Guard the scalar calculation and rejoin | Guard the wrapper instead |
+| Return early for an entire group | Return early for individual lanes |
+| Guard a purely scalar helper | Call the wrapper at separate sites in the two arms |
+| Pass a flag derived from the group ID to a conditional helper | Pass lane validity to that same helper |
+
+The last pair separates a uniform **decision** from a uniform **value being
+exchanged**. Only the decision must agree. The validator could follow all
+helpers within one shader module. This does not demonstrate separate
+compilation, cross-module diagnostics or safe memory accesses.
+
+[Vero's proposed extraction](design/transpose.md#extract-the-exchange)
+publishes the participation requirement and conservatively treats ordinary
+parameters as potentially varying. This gives up the conditional-helper
+case with a known uniform argument until there is a way to state that
+requirement in the helper's public interface.
+
 ### Does a tile earn its barrier?
 
 The [transpose exercise](design/transpose.md) squares a rectangular matrix
