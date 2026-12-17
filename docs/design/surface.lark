@@ -27,7 +27,7 @@ type: "view"? (NAME ("[" type ("," type)* "]")? | "[" type "]") "?"?
 
 block: "{" _nl? [statement (_nl statement)* _nl?] "}"
 ?statement: ("let" | "var") NAME "=" value
-          | NAME "=" value
+          | atom suffix* "=" value
           | atom suffix* ("+=" | "-=" | "*=") expr
           | "return" value
           | ("if" | "while") ["let" NAME "(" NAME ")" "="] expr block

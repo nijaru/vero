@@ -323,7 +323,9 @@ it to `serve` must fail at the forwarding call: **the server may invoke
 fine: a sequential helper can use a shared callback. See the [extracted
 wrapper](callback-edits.md#extract-the-server-policy).
 
-The example captures nothing. Now capture a read-only configuration.
+The example captures nothing. For shared mutable inventory, see the
+[booking service](booking-service.md#put-the-socket-outside-the-decision).
+Now capture a read-only configuration.
 Lending it until drain is enough if the reachable data permits simultaneous
 reads. A private unsynchronized cache updated on a read breaks that promise.
 Reject the capture unless the cache is isolated per request or synchronized.

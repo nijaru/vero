@@ -880,6 +880,27 @@ calls writing to the prepared buffer versus two building the owned
 cost guarantee. The [proposed literal](design/formatting.md) permits
 only field reads with built-in formatting, not deferred user code.
 
+### Who got the last seat?
+
+Python 3.15.3 with a lock and Erlang/OTP 29 with one process owning
+the inventory served real loopback TCP connections on macOS arm64.
+Each ran 16 repetitions of four [booking histories](design/booking-service.md).
+Two clients reached a barrier before racing; the harness alternated
+which client it released first. It didn't assume which would win.
+
+| Change | Required client observation in both implementations |
+| --- | --- |
+| Two IDs, one seat. Suppress the winning reply after the decision. | One EOF without bytes and one `full`. Retrying the winner gives `booked 0`. A different size on that ID conflicts. A new buyer gets `full`. |
+| Same ID and size race for one seat. | Both receive `booked 0`; the next ID gets `full`. |
+| Two seats. Pause the first writer after one byte. | Another buyer gets `booked 0` before release. The first buyer's retry and resumed reply both say `booked 1`, even though no seats remain. |
+| Refuse a new record. | `busy` binds no key and takes no seat. A different size on that ID can get `full`; a fresh buyer can still book. Known IDs replay even under refusal. Cached invalid and full decisions reject changed requests. |
+
+The transport fixture gates writes with an explicit acknowledgement,
+not a saturated kernel buffer. It closes the winning connection before
+writing, not by dropping IP packets. Refusal is injected, not actual
+memory exhaustion. These are observable histories, not a race proof,
+a load benchmark, an authentication test or evidence of durable recovery.
+
 ### What survives a failed statement?
 
 The [day's statement](design/statement.md) changes when the command

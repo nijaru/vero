@@ -41,10 +41,11 @@ would prefer to keep using Vero as an application grows.
    [statement](design/statement.md) preserves earlier sales and both
    failures. Swift still makes late layout changes easier. The controls
    don't measure a Vero implementation.
-2. **Operational constraints — active.** Change a
-   [service](design/candidate.md#which-calls-may-overlap) under load and a
-   [compute application](design/compute.md) under a storage budget. Show
-   the cost of gaining control and what ordinary callers have to change.
+2. **Operational constraints — active.** The [booking service](design/booking-service.md)
+   separates a serialized decision from a slow writer. [Both concurrency
+   models](comparisons.md#who-got-the-last-seat) handled a lost reply with
+   the same application rule. Now test a [compute application](design/storage.md)
+   under a storage budget. Show what ordinary callers have to change.
    Resolve the [open capabilities](design/README.md#which-capabilities-still-need-designs)
    against these programs or a concrete counterexample before adoption.
 3. **Decide on the whole proposal.** Consolidate the surviving rules and
@@ -55,18 +56,17 @@ would prefer to keep using Vero as an application grows.
 
 ### Active sprint · days
 
-**Two customers want the last seat.** Move the existing counter behind
-the [service boundary](design/candidate.md#which-calls-may-overlap).
-Start with a single request. Then race two distinct requests and lose the
-winner's reply after committing its sale. Retry with the same request ID.
-Show the handler, shared inventory, receipt lifetime and retry result.
-State the process lifetime and storage cost of any duplicate protection;
-don't promise crash recovery.
+**Keep displaying the previous frame.** Start with the [simulation display](design/storage.md).
+Let the display hold the current frame while the simulation produces
+the next one. Change the particle count so the new frame won't fit the
+remaining storage. Keep the old frame readable and let the simulation
+continue. Then release the old frame and retry with fresh input.
 
-Compare serialized ownership with a locked update. Test the actual client
-observations, including a slow writer, and show when other customers can
-proceed. Decide what belongs in the application, service library and
-language. Don't introduce a scheduling feature unless the program needs it.
+Compare independently owned frames with a bounded reusable pool. Show the
+producer and consumer, the edit that would reuse live storage, and the
+actual peak payload, allocations and latency on the same frame sequence.
+Distinguish a skipped update from a partially published one. Decide how
+much of the storage policy needs to cross the application interface.
 
 ### Safety decisions for the candidate
 

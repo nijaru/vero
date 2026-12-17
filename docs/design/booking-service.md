@@ -1,0 +1,160 @@
+# Two customers want the last seat
+
+The [counter](trips.md#print-before-the-next-sale) now serves one
+advertised departure. It can stop searching the timetable. What it
+can't do is call `book` again just because somebody missed the reply.
+
+Start with one seat. Alice requests one seat and the service commits
+her sale. Her connection closes before a reply arrives. Bob asks for
+one seat and gets `full`. When Alice retries, she should see `booked 0`,
+not `full`. The number means seats left **at her sale**.
+
+## Give a request an identity
+
+The client chooses an ID before sending. A retry repeats the ID and group
+size. A different purchase needs a new ID. This example has one trusted
+ID space per departure. In a multi-tenant service, scope the key to the
+authenticated customer and departure; don't expose another customer's
+result to anyone who guesses a number.
+
+Here is the whole decision module. There are no threads or sockets in it.
+
+```text
+// sales
+import std.map.{Map, set_copy}
+
+pub struct Order { id: Int, group: Int }
+pub enum Reply { Invalid, Full, Booked(Int), Conflict, Busy }
+struct Record { group: Int, reply: Reply }
+pub struct Desk: Send { free: Int, seen: Map[Int, Record] }
+
+pub fn open(seats: Int) -> Desk {
+    Desk(seats, Map.new())
+}
+
+fn decide(free: Int, group: Int) -> Reply {
+    if group < 1 { return .Invalid }
+    if free < group { return .Full }
+    var left = free
+    left -= group
+    .Booked(left)
+}
+
+pub fn book(mut desk: Desk, order: Order) -> Reply {
+    if let Some(old) = desk.seen.get_copy(order.id) {
+        if old.group == order.group { return old.reply }
+        return .Conflict
+    }
+
+    let reply = decide(desk.free, order.group)
+    if let Err(error) = set_copy(mut desk.seen, order.id, Record(order.group, reply)) {
+        return .Busy
+    }
+    if let Booked(left) = reply { desk.free = left }
+    reply
+}
+```
+
+`open` takes a nonnegative initial count from configuration. `Reply` and
+`Record` contain only copyable scalar data. The [table update](names.md#give-one-rule-to-the-whole-table)
+can refuse storage without changing the table. **Compute the new count
+locally, save the decision, then assign the count.** That last assignment
+cannot fail or suspend. The whole operation needs exclusive access. Using
+the old mutating sale first and then trying to save its receipt could
+lose the only evidence needed to answer a retry.
+
+Save negative decisions too. Reusing a key with a different size returns
+`Conflict` and leaves the original intact. `Busy` means this attempt
+couldn't record a new key and sold nothing. Check for duplicates *before*
+trying to allocate. Losing a network reply is different from receiving
+`Busy`: repeat the **same** request to learn the outcome.
+
+## Put the socket outside the decision
+
+For a single owner the call is `book(mut desk, order)`. For overlapping
+handlers the server needs one synchronized owner, not a shared mutable
+closure. This paper client uses a line server instead of the [HTTP
+fixture](candidate.md#which-calls-may-overlap) so the wire result is visible.
+
+```text
+// main
+import sales.{Reply, open, book}
+import std.sync.{Mutex, with_lock}
+import std.text.text
+import std.memory.AllocError
+import fixture.serve_orders
+
+fn render(reply: Reply) -> Result[Text, AllocError] {
+    match reply {
+        Invalid => text("invalid")
+        Full => text("full")
+        Booked(left) => text(f"booked {left}")
+        Conflict => text("conflict")
+        Busy => text("busy")
+    }
+}
+
+fn main() {
+    let desk = Mutex.new(open(1))
+    serve_orders(|order| {
+        let reply = with_lock(desk, |state| book(mut state, order))
+        render(reply)
+    })?
+}
+```
+
+```text
+fn with_lock[T: Send, R](self: Mutex[T], body: fn(mut T) -> R) -> R
+```
+
+`with_lock` takes a shared read of the mutex. It lends the protected
+value exclusively to one synchronous call, then releases the lock before
+returning the result. No `from` grants a loan of the protected state.
+The desk's fields must be private to the sales module; its `Send`
+promise covers the table too. A mutex may be shared because callers
+cannot reach its contents without synchronization. The callback can
+read this invocation's `order`; the server never stores that callback
+for another request. Reject `book(mut desk, order)` on a
+bare captured desk in a shared handler. Also reject returning a view of
+`state.seen` from the locked call. Copy the small decision instead.
+
+`serve_orders` supplies the transport only: read one decimal ID and group
+per connection, reject malformed input before calling the handler, invoke
+a shared handler once and send its successful text plus LF. An allocation
+error in `render` closes this connection without a reply. It **cannot**
+be converted to `Busy` because the sale may already stand. The server
+owns the response through the write, never retries the handler and drains
+handlers before returning. Production connection limits and deadlines
+are [separate policies](candidate.md#a-service-that-records-a-decision-before-writing).
+
+## What changes if one process owns the desk?
+
+An Erlang owner receives an order and a private reply address. It looks
+up the ID, constructs its next state, sends the decision to the connection
+worker and processes the next message with that state. Only the worker
+writes to the socket. A reply address distinguishes pending calls; it is
+**not** the purchase ID. A retry from a new connection has a new address
+but the same purchase ID.
+
+[Both implementations](../comparisons.md#who-got-the-last-seat) let a
+second sale complete while the first writer was paused. A lock around
+lookup alone would permit two winners. A lock around the socket write
+would let a slow client stall unrelated buyers. An owner that writes
+each reply itself would have the same problem. The type checker can
+protect the data; it doesn't choose the right critical section.
+
+**Keep the synchronous decision and scoped lock for this application.**
+It needs no mailbox, second failure boundary for dispatch, or new task
+syntax. An owner can be a better fit if requests must pass through a
+single ordered queue. Neither comparison establishes fairness, higher
+throughput or a bound on waiting requests.
+
+## How long does the promise last?
+
+For the life of this desk, keep one record per distinct accepted ID,
+including invalid groups and full departures. Space grows with attempts,
+not seats sold. A deployment that must bound this state can close new
+admission and still answer known IDs. Silently evicting old keys breaks
+the promise. Restart loses both inventory and history. Durable bookings
+would need a recoverable commit of both together. This is not an
+exactly-once network or crash-recovery guarantee.
