@@ -298,6 +298,52 @@ The [private result proposal](design/propagation.md) would have to keep
 both the payload and its dependencies without publishing a changing
 inferred error set. Neither control implements that combination.
 
+### Can searches overlap without reordering the report?
+
+Yes, but [searching ahead](design/ordered-report.md) changes which
+inputs may fail. Go 1.27.5 on macOS arm64 used the same streaming gzip
+decoder and serial output callback for a sequential search and a
+four-slot search. Each slot accepted its next path only after the caller
+processed its previous result. No worker wrote the report.
+
+- Hold the first of six inputs and keep the fourth using the filter.
+  In a gated control with real file handles and scripted searches, all
+  four files opened simultaneously. Two later searches closed and
+  finished before the first was released. No fifth admission while
+  blocked. Fail the first write: only four searches ran, the fourth's
+  injected close error reached the caller and no second write ran.
+  On success all six ran in order of admission, not necessarily start.
+  Both paths joined before the caller mutated the captured prefix.
+- With real gzip searches, omit path 1 and truncate path 4 of eight
+  zero-based paths. Check all 49 byte cutoffs of the 48-byte report in
+  each mode. Both wrote identical prefixes. At cutoff zero the parallel
+  search also diagnosed the missing file. After one full row it could
+  also diagnose path 4. The sequential search didn't encounter that
+  error until three rows fit. A separate empty match still emitted a
+  row. The race detector passed 32 repetitions; that isn't a proof.
+- Separate Rust 1.100.1 crates at opt 0 and 3 forwarded a filter borrowing
+  a local string to two scoped workers. A wrapper lacking `Sync` and a
+  client capturing a `Cell` failed separately (E0277). Clearing the
+  prefix after the joined call worked unless the closure was used again
+  (E0502). This isolates the lifetime and sharing checks, not Go's scheduler.
+
+For time, each file had one compressible nonmatch of the indicated
+uncompressed length, then a short warning. Include open, decode, close,
+worker setup and join, and formatting into memory. Verify the whole
+report outside the timer. Alternate order, two warmups then 15 samples
+per mode on an M3 Max with warm files. Median microseconds:
+
+| Files × nonmatch bytes | Sequential | Up to four slots |
+| --- | ---: | ---: |
+| 1 × 64 | 17 | 21 |
+| 4 × 64 | 58 | 41 |
+| 32 × 1,048,576 | 14,798 | 7,535 |
+
+These are reference timings, not a threshold for choosing concurrency.
+They exclude terminal output, cold storage and contention with other
+clients. A slot limits the number of outstanding results, not the bytes
+inside one result.
+
 ### What survives a broken multi-file report?
 
 [The report](design/archive-report.md) has two different recovery rules:

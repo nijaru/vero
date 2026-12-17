@@ -61,22 +61,26 @@ would prefer to keep using Vero as an application grows.
    [The report](design/archive-report.md) combines failures when both
    steps must succeed. [Keep both outcomes](design/completion.md) when
    the value still matters after close fails.
-6. **Parallel work behind a simple interface — active.** The report
-   has independent inputs but one ordered output. Test what concurrency
-   changes for the application, not just the worker.
+6. **Parallel work behind a simple interface — compared.** [Ordered
+   search](design/ordered-report.md) borrows a shared filter until join.
+   A bounded window kept output in order but [changed which inputs could
+   fail](comparisons.md#can-searches-overlap-without-reordering-the-report).
+   Keep speculative reads opt-in.
+7. **Work that outlives a helper — active.** A joined operation protects
+   a captured filter. A background preview that returns to its caller
+   before the work finishes needs a longer guarantee.
 
 ### Active sprint · days
 
-**Search archives concurrently without scrambling the report.** Move a
-search that captures a caller's filter through a library helper. Keep
-output ordered with a slow first input. Break the writer while later
-searches are running. Distinguish work already admitted from work the
-sequential command would never start.
+**Replace a running dashboard search.** Start a preview with a caller's
+filter, edit the filter before the old search drains, then close the panel.
+Prevent stale results from replacing the new preview. Compare an owned
+snapshot with borrowing through a specific enclosing group. Include a
+helper-local capture, cancellation during I/O and a dropped handle.
 
-Finish with a complete client, a provider contract for the captured
-filter through cancellation and drain, and evidence for retained results,
-open files and cleanup. Compare against the sequential command on small
-and large inputs. Don't require tuning knobs or assume parallel is faster.
+Finish with a complete client, a cross-module rejection and repair, and
+evidence for when the filter can be edited and which work can still
+reach the display. Don't require every UI edit to wait for a slow read.
 
 ### Safety decisions for the candidate
 

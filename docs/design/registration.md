@@ -81,6 +81,8 @@ types `fn(mut Bytes) -> Int` and `fn(mut Bytes) -> Unit`.
 `mut labels: Bytes until(group)` as “give this group exclusive access to
 labels through its drain.” The caller still writes `mut batch.labels`.
 Only a helper that leaves work behind has to name the longer duration.
+The [ordered archive search](ordered-report.md) can borrow a caller's
+filter without registration because the helper itself joins the work.
 `from(group)` separately prevents a returned task from escaping the group.
 Deleting the returned handle, or returning only an error, cannot shorten
 either buffer loan.

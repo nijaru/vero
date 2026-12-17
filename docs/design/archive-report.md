@@ -168,3 +168,6 @@ error required inspecting the exception chain. This design keeps the
 order and types in one reusable operation. It removes the repeated
 branching, not the responsibility to choose what counts as success.
 No new propagation form or implicit cleanup rule.
+
+The [parallel edit](ordered-report.md) keeps this output contract but
+can discover failures in inputs the sequential command would never open.

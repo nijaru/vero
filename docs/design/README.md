@@ -222,7 +222,7 @@ the redesign, before freezing the corresponding language boundary.
 
 | Capability | What works on paper | Deciding edit |
 | --- | --- | --- |
-| Structured concurrency | [Joined fields](compute.md#when-refusal-matters-charge-and-record-an-attempt), [dynamic jobs](tasks.md) and [borrowed operands](registration.md) | Forward a capturing operation through a helper. Check the environment's duration independently of the operands. |
+| Structured concurrency | [Joined fields](compute.md#when-refusal-matters-charge-and-record-an-attempt), [dynamic jobs](tasks.md) and [borrowed operands](registration.md) | [Ordered search](ordered-report.md) joins before returning. Test a captured operation registered by a helper that returns **before** drain. |
 | Mutable projections | [Scoped entry updates](names.md#when-a-write-survives-failure) | Forward a mandatory exclusive place with cleanup on early exit. A callback alone doesn't prove it ran. |
 | Custom iteration | [Cursors](iteration.md) and [push-only archive search](archive.md) | End a suspended visit without resuming ordinary producer code during cleanup. |
 | Storage control | [Bounded storage](storage.md) with [resource owners](owners.md) | Keep a result past reset. Decide which layouts can lend and which must transfer an owner. |
