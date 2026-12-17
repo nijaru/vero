@@ -18,7 +18,7 @@ bound: NAME [":" NAME]
 requirement: "fn" NAME "(" [param ("," param)*] ")" _nl? result
 function_head: "fn"
 signature: function_head NAME parameters? "(" [param ("," _nl? param)*] ")" (_nl? result)?
-param: mode? NAME ":" (type | callable)
+param: mode? NAME ":" (type sources? | callable)
 mode: "mut" | "take"
 callable_head: "shared"? "fn"
 callable: callable_head "(" [slot ("," slot)*] ")" result

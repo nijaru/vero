@@ -256,33 +256,24 @@ string an ordinary value. Rust already checks many of the proposed
 lifetime errors. The [frame measurements](../comparisons.md#does-reusing-slots-make-the-display-faster)
 compare reference implementations, not Vero.
 
-### The largest gap: what stays in a mutable argument?
+### What stays in a mutable argument?
 
-Consider this change to the statement. Instead of saving text, let an
-imported helper put the first borrowed receipt in a list. It returns
-only a status. Then book again and show the first row.
+When a helper appends a receipt, the **list**, not the returned status,
+may borrow the city. Put the source where the dependency survives:
 
 ```text
-fn remember(mut rows: List[Receipt], take sale: Receipt) -> Result[Unit, StorageError]
+fn remember(mut rows: List[Receipt] from(sale), take sale: Receipt) -> Result[Unit, StorageError]
 ```
 
-No result source list can explain this edit. Even an error with no
-borrowed payload could follow a successful append. The second booking
-can invalidate a city reached **through the list**. Yet forbidding every
-later booking after any helper call would reject the actual statement,
-which stores only independent `Text`.
+Call it as `remember(mut rows, take sale)`. The list may keep dependencies
+the receipt already carries, even on error. A helper that merely reorders
+old rows needs no source. Matching types alone [can't distinguish the
+two operations](../comparisons.md#can-a-status-only-helper-retain-a-receipt).
 
-The proposed minimum is to preserve backing dependencies when a generic
-container takes an item, on every exit where the item may have been
-stored. Reject a wrapper that can't express that relationship; never
-infer it by opening an imported body. This is a requirement, not a
-finished signature rule. The [separate-module control](../comparisons.md#can-a-status-only-helper-retain-a-receipt)
-distinguishes an owned snapshot, a short-lived borrowed list and a
-stale read. The same question applies to storing a line from a cursor
-or a pixel view from a frame. The [current language](../spec/02-ownership-and-borrowing.md#regional-writeback-sources)
-has explicit writeback contracts. The open issue is how much information
-the new design must expose, not whether the problem has ever been solved. **Don't freeze the ownership model until
-these edits work consistently.**
+The [two structured statements](retention.md) show the trade-off. Saving
+the city needs no annotation in the application. Borrowing names avoids
+the copy but currently exposes the split between names and seats. Can a
+library hide that split while allowing another sale?
 
 ### What would change the decision?
 

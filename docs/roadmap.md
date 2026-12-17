@@ -49,30 +49,27 @@ would prefer to keep using Vero as an application grows.
    reject updates a byte cap would admit.
 3. **Whole proposal — revise before adoption.** The [unified design](design/README.md)
    keeps one access and failure model across the counter, service, report
-   and display. It [doesn't yet explain retention through mutation](design/README.md#the-largest-gap-what-stays-in-a-mutable-argument).
-   That gap changes which ordinary programs are safe to accept. Keep the
-   [advanced application edits](design/README.md#which-capabilities-still-need-designs)
+   and display. Keep the [advanced application edits](design/README.md#which-capabilities-still-need-designs)
    in scope before adoption. No compiler migration.
-4. **Make retention predictable across modules — active.** A caller
-   needs to know what an imported function can leave in its arguments
-   as well as what it returns. Find the simplest rule that works for
-   both concrete and generic collections without making an independent
-   statement or the ordinary display pay for unused flexibility.
+4. **Retention across modules — proposed.** The [two statements](design/retention.md)
+   put `from` on the destination. [Separate-module controls](comparisons.md#can-a-status-only-helper-retain-a-receipt)
+   distinguish retention from inspection even on failure. The borrowing
+   client still owns the layout.
+5. **Hide the timetable layout — active.** Keep the same booking interface
+   useful for immediate output and a late statement without requiring
+   callers to keep parallel arrays aligned.
 
 ### Active sprint · days
 
-**Keep a structured receipt, then book again.** The [reference control](comparisons.md#can-a-status-only-helper-retain-a-receipt)
-distinguishes an independent row from one borrowing the timetable. Write
-the complete statement both ways. Move the append behind a library call,
-then fail after it stored the row. Compare tracking dependencies through
-the element type with publishing a destination on the helper. Include a
-repair that doesn't require copying the entire input.
+**Change the route order between sales.** Put names and inventory behind
+one library boundary. Keep the first receipt, reorder routes, then book
+and print both. Compare a stable name owner with an independent receipt
+and a scoped exclusive projection. Include a city rename and failed
+recording. Identify which edits invalidate the first receipt and why.
 
-Finish with a proposed interface, the earliest safe next booking on each
-exit and a check against storing a cursor line or frame view. Reuse the
-[existing language's writeback evidence](spec/02-ownership-and-borrowing.md#regional-writeback-sources)
-as a counterexample, not required syntax. Reject any rule that depends on
-reading an imported implementation.
+Finish with a complete client and an imported interface that explains
+access, cost and failure without publishing the layout. If the simplest
+answer is to own the city, quantify the cost before adding syntax.
 
 ### Safety decisions for the candidate
 

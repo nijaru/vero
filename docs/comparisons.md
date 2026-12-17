@@ -1000,11 +1000,21 @@ a scripted error **after** appending. Its result contained no reference.
   and incoming city failed in its own body: the input might not live as
   long as the destination requires.
 
-The error here is an injected **post-append** failure, not a claim that
-the candidate's `push` changes the list when storage is refused. The
-[design gap](design/README.md#the-largest-gap-what-stays-in-a-mutable-argument)
-is how an importer can distinguish the two retention policies without
-rechecking the implementation.
+A second edit reversed the old rows when the incoming sale succeeded.
+It stored **nothing** from that sale. With `&mut Vec<Booking<T>>` and
+`Booking<T>`, Rust still rejected rebooking before reading the old Oslo
+row (E0499). With independently elided `&str` fields in the two parameter
+types, the same body compiled and the client read Oslo after rebooking.
+Both outcomes held at opt 0 and 3. This is a cost of that shared type
+parameter, not an inability to express the distinction in Rust.
+
+The optimized Rust batch clients also used the separate recorder. Both
+passed the 120 histories below plus 27 output cutoffs for input
+`2, 1, 4` on separate lines with an injected error **after** appending
+row two. Both Lima rows were available for printing, Porto stayed at
+four, and a short write reported a second error. This exercises neither
+allocator exhaustion nor a real audit sink. The [proposed destination
+contract](design/retention.md) is paper syntax, not an executed Vero test.
 
 ### What survives a failed statement?
 

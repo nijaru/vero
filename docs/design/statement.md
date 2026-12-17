@@ -108,7 +108,8 @@ The direct command deliberately has [different behavior](trips.md#the-counter-on
 | A reference to a stable city and a count | Split immutable names from mutable inventory. Rust's second version borrows from the names only. No per-sale city copy, but the names must outlive the statement and both arrays must stay aligned. |
 | Just the booked position | Cheap to store, wrong if the operator reorders or replaces the timetable before printing. An index alone doesn't identify a trip. |
 
-For the split layout the alternative Vero header would be:
+The [structured statements](retention.md) implement both the copy and
+split choices on paper. The split version uses this private header:
 
 ```text
 fn book(cities: [Text], mut seats: [Int], group: Int) -> Booking from(cities)
