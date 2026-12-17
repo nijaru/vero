@@ -39,8 +39,12 @@ fn map[T, U](self: [T], apply: fn(T) -> U) -> Result[List[U], StorageError]
 
 ```text
 // motion
+fn gain(v: F32, factor: F32) -> F32 {
+    v * factor
+}
+
 pub fn scaled(speeds: [F32], factor: F32) -> Result[List[F32], StorageError] {
-    speeds.map(|v| v * factor)
+    speeds.map(|v| gain(v, factor))
 }
 ```
 
@@ -56,14 +60,21 @@ in the sample reads the final scalar by value, or returns `None`.
 
 ```text
 // motion
+fn amplify(mut sample: F32, factor: F32) {
+    sample = gain(sample, factor)
+}
+
 pub fn scale(mut speeds: [F32], factor: F32) {
     for v in mut speeds {
-        v *= factor
+        amplify(mut v, factor)
     }
 }
 ```
 
-The caller writes `scale(mut speeds, 1.5)`. This is the [booking loop](trips.md)
+The caller writes `scale(mut speeds, 1.5)`. The one-line loop in a
+standalone program can simply use `v *= factor`. Here the library
+shares `gain` with the allocating version and `amplify` with the device
+version below. Neither helper is part of the public API. This is the [booking loop](trips.md)
 on numbers. No new output, allocation failure or alignment obligation.
 A caller with a live read of the same region cannot make this call. A
 separate position column may still be read. A table must not grow while
@@ -214,11 +225,8 @@ worker. A job's refusal can then return that specific owner.
 ## 6. Put the work on a GPU
 
 ```text
+// motion
 import std.compute.{Device, DeviceError, download}
-
-fn amplify(mut sample: F32, factor: F32) {
-    sample *= factor
-}
 
 pub fn scale_gpu(device: Device, mut speeds: [F32], factor: F32)
     -> Result[Unit, DeviceError] {
@@ -238,8 +246,8 @@ changing it. Neither form authorizes a CPU fallback.
 kernel from the named function. Give each active invocation one exclusive
 sample and a copied scalar. A padded invocation must never form an invalid
 reference. Empty input needs no dispatch. Device code must be checked for
-target support before launch. A host-only call such as `write_line` in
-`amplify` must fail at the device use, not silently switch to a CPU loop.
+target support before launch, including the call from `amplify` to
+`gain`. A host-only call such as `write_line` in either must fail at the device use, not silently switch to a CPU loop.
 This interface does not cover the barriers and shared tiles needed by
 [transpose](../specimens/gpu-transpose/README.md).
 

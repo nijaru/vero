@@ -249,7 +249,7 @@ not promises that reading a queue freezes its external state.
 import std.http.Response
 import std.audit.{record, AuditError}
 
-pub fn audited(take reply: Response) -> Result[Response, AuditError] from(reply) {
+pub fn audited(take reply: Response) -> Result[Response, AuditError] {
     record(reply.status)?
     Ok(take reply)
 }
@@ -283,8 +283,10 @@ and its source again.
 The recorder needs a status, not permission to run a handler. Taking
 the finished reply removes the inner callback and the middleware's
 dependency on `Request`. An owned body moves through unchanged. For a
-borrowed body, `from(reply)` forwards the incoming loan, not a reference
-to a local variable. Here that loan leads through `echo` to this request.
+borrowed body, moving the reply preserves the loan that `echo` already
+made. No second `from` is needed. The distinction is visible even across
+modules: `echo` borrows a path from a request; `audited` receives a
+response by value and cannot lend its own local storage.
 If the caller saves the reply first, write `audited(take reply)`.
 
 The path is the raw bytes before the query. A response body borrows bytes
@@ -299,8 +301,8 @@ server should wait for a stalled reporter.
 For one request, the application calls `echo` once and `audited` attempts
 one record. The recorder gets a status, not a continuation or a socket.
 A different route could omit `audited`: this is a choice at the call
-site, not a server-wide guarantee. Only the server
-starts the response, at most once. This is a library promise, not a
+site. To cover every route, [put recording at the server boundary](callback-edits.md#record-every-reply).
+Only the server starts the response, at most once. This is a library promise, not a
 consequence of `Result`. See the [double-resume comparison](../comparisons.md#can-one-audit-lead-to-two-writes).
 A client can see no response even when the audit succeeded: the connection
 can expire between recording and writing. The server must not call the
@@ -596,8 +598,11 @@ A result may keep borrowed storage through two routes:
 - A `from` list names parameters that may back the result. For a callback
   those names belong to that invocation, not its environment.
 - A `take` parameter can pass on dependencies already carried by the
-  transferred value. A generic wrapper must preserve them. Consuming a
-  container does not turn its views into owners.
+  transferred value. No repeated source annotation is needed for a
+  return. This applies to concrete and generic types. Without inspecting
+  the body, preserve possible incoming loans in either result arm that
+  can carry them. This doesn't permit storing the value in another
+  argument: a surviving writable destination still needs `from(item)`.
 
 A capture is neither route. The rule applies to existing views as well as
 new loans, including views nested in errors. A generic caller cannot repair

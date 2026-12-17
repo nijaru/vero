@@ -49,21 +49,28 @@ result supply a destination. [Inspecting a saved result](design/candidate.md#ins
 doesn't consume it; propagation does. Keep explicit transfers at calls
 and exact error types. These are paper decisions, not compiler support.
 
-**Public interfaces — keep two invocation promises.** A [comparator](design/README.md#when-does-a-caller-need-a-callback)
-can be local. Only an operation that permits overlap needs a shared
-callback. Auditing a finished reply needs neither. The application
-still decides whether every route goes through the recorder.
+**Public interfaces — put policy at the point of control.** An
+[audit gateway](design/callback-edits.md#record-every-reply) can cover
+every application reply on one listener. Moving a reply preserves its
+existing loans; only the operation that borrows the request needs to
+say so. A shared callback permits overlap. A local comparator doesn't
+need that promise.
+
+**Active: check the transition to explicit control.** The [same scalar
+operation](design/README.md#choose-where-the-work-happens) now serves
+the allocating, in-place, parallel and device paths. The signatures
+distinguish ownership and failure; the library still owes guarantees
+about publication and completion.
 
 ### Active sprint · days
 
-**Separate application policy from enforced guarantees.** In the
-[service](design/candidate.md#a-service-that-records-a-decision-before-writing),
-change “this route records its reply” to “every reply must be recorded.”
-Check whether a wrapper can enforce that across modules, including a
-fallback response, without giving the recorder control over dispatch.
-Compare the public surface with the ordinary route. Keep this a library
-decision unless the [existing contracts](design/README.md#which-capabilities-still-need-designs)
-cannot express it.
+**Keep one calculation across layouts.** Use the existing [motion
+example](design/compute.md) and [live display](design/live-frame.md).
+Change the calculation once, then trace the caller that must keep the
+previous frame visible through failure. Check where the scalar operation
+stops working unchanged, especially explicit vector lanes and a device
+job that outlives the call. Decide which differences need a separate
+interface. Don't add knobs to the ordinary loop.
 
 ### Safety decisions for the candidate
 

@@ -259,6 +259,62 @@ calls not overlapping. Changing the slot count to one does not change the
 imported signature. A serial server could instead accept a plain callback
 and never dispatch concurrent invocations.
 
+## Record every reply
+
+A route used to call `audited` itself. Now a separate module adds a
+fallback. Make recording mandatory for application responses on this
+listener by wrapping the **one place** that hands a reply to the server.
+
+```text
+// gateway
+import fixture.local
+import middleware.audited
+import std.http.{Request, Response, ServeError}
+
+pub fn recorded(route: shared fn(r: Request) -> Response from(r))
+    -> Result[Unit, ServeError] {
+    local(|req| audited(route(req)))
+}
+```
+
+```text
+// main
+import gateway.recorded
+import std.http.{Request, Response}
+
+fn route(req: Request) -> Response from(req) {
+    if req.path == "/health" {
+        return Response(200, .Borrowed(req.path))
+    }
+    Response(404, .Borrowed(req.path))
+}
+
+fn main() {
+    recorded(route)?
+}
+```
+
+The edit changes routing: both replies echo the path, but only the
+health path succeeds. Neither branch imports the recorder or names
+`AuditError`. A new early return still goes through the gateway. The
+outer closure needs a shared route because requests may overlap.
+`audited` is still a plain function. A moved response carries the
+request loan through the gateway until the server finishes writing.
+
+| Event | Required history |
+| --- | --- |
+| Health or fallback | Choose once, record 200 or 404 respectively, then attempt the write if still connected. |
+| Recording fails | Withhold the reply. Don't manufacture an unaudited error page. |
+| Write fails after recording | Keep the record. Don't route or record again. |
+
+This is a library guarantee for this listener, not a type-level proof
+that a process can't send other traffic. The route gets no socket or
+write continuation. The server must not synthesize a response on a
+handler error. Parser-generated replies, if any, would need a lower
+hook. A route can still perform unrelated effects, including its own
+logging. If the requirement is *exactly one durable record* across
+retries, this interface alone cannot deliver it.
+
 ## Cache a setting behind a read
 
 Now let the server choose its response status from configuration. It borrows

@@ -112,7 +112,9 @@ This doesn't mean every function returns an owner. The
 [selector](candidate.md#a-library-that-selects-without-copying) returns
 a view because neither queue belongs to it. The [audit wrapper](candidate.md#a-service-that-records-a-decision-before-writing)
 takes the reply itself: `local(|req| audited(echo(req)))?`. Only the
-server decides when to invoke application code.
+server decides when to invoke application code. To [record every reply](callback-edits.md#record-every-reply),
+put that composition in the gateway. The application then just calls
+`recorded(route)?`, even when the route has several exits.
 
 ## Let two customers compete
 
@@ -142,6 +144,48 @@ survive a restart.
 The public [constructor](construction.md) takes initial seats, not a
 retry table. The server chooses synchronization. A local caller can still
 use `var desk = Desk(seats: 1)`. Neither caller builds a scheduler.
+
+## Choose where the work happens
+
+Start with `let faster = speeds.map(|v| v * 1.5)?`. This keeps the
+original column. If a library needs several execution modes, keep the
+arithmetic in one place and change who supplies the storage:
+
+```text
+// motion
+fn gain(v: F32, factor: F32) -> F32 {
+    v * factor
+}
+
+pub fn scaled(speeds: [F32], factor: F32) -> Result[List[F32], StorageError] {
+    speeds.map(|v| gain(v, factor))
+}
+```
+
+```text
+// motion
+fn amplify(mut sample: F32, factor: F32) {
+    sample = gain(sample, factor)
+}
+
+pub fn scale(mut speeds: [F32], factor: F32) {
+    for v in mut speeds {
+        amplify(mut v, factor)
+    }
+}
+```
+
+The caller changes `let faster = scaled(speeds, 1.5)?` to
+`scale(mut speeds, 1.5)` only if overwriting the input is acceptable.
+The allocation and its failure disappear together. A later read that
+needs the original values makes that edit wrong even if it compiles.
+
+[Parallel chunks](compute.md#5-use-more-cpu-workers) call the same
+`scale` on disjoint regions and join before returning. A [device](compute.md#6-put-the-work-on-a-gpu)
+runs the same `amplify` on each sample. Only the device wrapper has to
+upload, launch and download. It publishes the host result on success;
+a failed kernel can still damage its private device buffer. A [job](compute.md#when-the-host-has-other-work)
+enters the interface only if the caller wants to overlap work.
 
 ## What stays the same?
 
@@ -311,7 +355,7 @@ new example.
 | --- | --- | --- |
 | [Filter](candidate.md#when-the-caller-wants-the-buffers): keep a warning across refill | Read with `next(mut input)?`; save the winner with `text(line)?` before the next read. | Fill a caller buffer and swap it with the winner. No winner copy if the decoder can fill either buffer. A scratch-only decoder needs a visit or a copy. |
 | [Selector](candidate.md#a-library-that-selects-without-copying): print the original name after replacing a queue | Read `shorter(a, b).name`; save just that name before replacement. The selector doesn't change. | Let a consumer inspect the winner. To keep the name, the consumer must return an independent value or store one in caller state. Forwarding wrappers must support that escape. |
-| [Service](candidate.md#a-service-that-records-a-decision-before-writing): write a request path after the handler returns | `from(reply)` forwards the body's request loan. Keep the request until the write ends. | An echo instruction works if the dispatcher pairs it with the right request. A new kind of borrowed body requires another instruction, independent storage or transfer of the request owner. |
+| [Service](candidate.md#a-service-that-records-a-decision-before-writing): write a request path after the handler returns | Moving the response preserves the path loan made by `echo`. Keep the request until the write ends. | An echo instruction works if the dispatcher pairs it with the right request. A new kind of borrowed body requires another instruction, independent storage or transfer of the request owner. |
 
 **Retain returned loans as an option for reusable libraries.** They
 let a caller choose what to keep without teaching the selector about
