@@ -153,6 +153,19 @@ dot call. A literal in a `Text` position starts with static bytes. Later
 growth or replacement must account for any storage it needs. There is
 no implicit copy from a runtime `Str` into an owner.
 
+**A snapshot keeps the selected text, not the source allocation.**
+For `text(source)?`, retained dynamic storage must be bounded by the
+selected byte length plus representation overhead, independently of
+the input's length and spare capacity. Inline bytes, static literals and
+sharing an already compact immutable owner can all satisfy that bound.
+Sharing is only valid if the owner supports it without weakening the
+result's transfer or mutation guarantees. An arbitrary `Str` doesn't
+grant a retain operation. Budget for a copy when saving a view.
+
+Moving an existing owner with `take` is different: it keeps the storage
+as it stands. Neither operation promises to shrink a reusable buffer
+in place.
+
 | Input | `write_line(input)?` | `text(input)?` |
 | --- | --- | --- |
 | Plain text (`Str`, including a read of `Text`) | Write its bytes then LF. | Produce independent text without adding LF. |
@@ -282,9 +295,21 @@ loan, not which version the application needs.
 
 [Immutable values](b.md) suggest a narrower alternative: give ordinary
 text snapshot semantics without treating a queue's unique endpoint as
-copyable. [Repeated route names](routes.md) are favorable to sharing;
-they don't tell us the cost of retaining one short name from a large
-buffer. That distinction matters before choosing a default.
+copyable. [The same names in different storage](../comparisons.md#how-much-input-does-a-saved-name-keep-alive)
+favor sharing a prepared catalog entry but not a slice of a refill buffer.
+Keep `Str` for reads and `Text` for owners. Don't introduce a separate
+buffer type or make every text read acquire a shared owner.
+
+That choice leaves a visible `text(name)?` when a borrowed name must
+survive replacement. For a filter, pay only for a winner. For a queue,
+save the name without retaining its endpoint. For the service, lend
+the path through the write and snapshot it only for longer retention.
+For [receipts](routes.md#keep-a-name-not-its-input-buffer), the library
+can instead prepare names once and return an owner. The strongest case
+against this split is an application dominated by immutable values:
+a single value type could remove repeated saves. The remaining question
+there is how much convenience it buys once construction failures and
+cross-thread sharing are included.
 
 ### What stays in a mutable argument?
 

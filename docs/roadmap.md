@@ -29,39 +29,32 @@ implementation it tests.
 
 ### Validation milestones · weeks
 
-**Active: decide what keeping an ordinary value should cost.**
-The [three-program comparison](design/README.md#do-ordinary-programs-need-returned-loans)
-supports loans for generic selection. It doesn't settle whether a caller
-should have to manage backing storage to keep a string. This affects
-everyday commands, libraries and services. Resolve it before another
-specialized concurrency or callback experiment.
+**Ordinary values — recommendation.** Keep read views and independent
+owners. [Saving text](design/README.md#text-and-output) must not pin an
+unrelated source allocation. [Retained bytes](comparisons.md#how-much-input-does-a-saved-name-keep-alive)
+favor sharing compact catalog names but not arbitrary slices. A library
+can return an owning receipt without making all reads retain storage.
+This is a proposed contract, not a measured Vero implementation.
 
-Compare Design 10 with a value-oriented alternative on the same programs.
-Keep unique resources unique. Account for what moves into the library
-and runtime as well as what disappears from source. End with one
-recommendation, its strongest counterexample and any remaining blocker.
-The [advanced cases](design/README.md#which-capabilities-still-need-designs)
-still need designs before adoption. Add a workload only if the existing
-ones can't distinguish the choices.
+**Active: check the boundary between ordinary ownership and explicit
+storage control.** A value that survives its producer must also survive
+the producer's storage being reused. Test the same public promise under
+[reset and owner transfer](design/storage.md). A fast path isn't a reason
+to weaken the ordinary interface. Keep the [other open capabilities](design/README.md#which-capabilities-still-need-designs)
+in scope before adoption.
 
 ### Active sprint · days
 
-**Keep a short name without keeping a large input alive.** Start with
-the [route measurements](comparisons.md#what-does-a-stable-city-cost).
-They reuse three names and exclude their source strings. They do not
-measure a small slice that pins a large owner.
+**Keep the report after resetting request storage.** Use the existing
+[warning report](design/lines.md) and its dashboard client. Replace
+temporary allocations inside the provider with reusable storage. Return
+the report through a wrapper and start the next request before displaying
+the first. Include a failed build and a held reader.
 
-Run both policies on identical inputs and verify identical output.
-Include repeated names and distinct short names from large refillable
-inputs. Compare explicit copies with immutable text values. Measure
-live bytes after the reader releases its buffers but before dropping
-the names, plus allocations and elapsed time. Show
-the public interface and the caller edit for both. Check that old names
-survive refill and rename and that failure doesn't repeat a sale.
-
-Decide whether the text default should change, stay explicit or depend
-on a distinct buffer type. Record the result with the existing comparison.
-Don't infer a general ownership rule from one string benchmark.
+Compare copying just the retained output with transferring its backing
+owner. Check live storage, reuse, failure and cleanup. Show which caller
+can stay unchanged and where reset must be rejected. Decide whether the
+existing access and result rules suffice before proposing another one.
 
 ### Safety decisions for the candidate
 

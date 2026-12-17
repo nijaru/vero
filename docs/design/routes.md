@@ -121,6 +121,31 @@ retry. In a long-running desk, a later independent request can proceed
 on either exit. The [controls](../comparisons.md#what-does-a-stable-city-cost)
 exercise that continuation as well as normal recording.
 
+## Keep a name, not its input buffer
+
+An importer reads a city from a large record. The view is twelve bytes
+long. The record may occupy 64 KiB. Should the caller need to know the
+size of the record before keeping the city?
+
+| Public operation | Caller edit | Who pays? |
+| --- | --- | --- |
+| `fn city(self: Receipt) -> Str from(self)` | Print `sale.city()` immediately. To keep only the name, use `let old = text(sale.city())?`. | Reading is free of copies. The snapshot may allocate and copy the selected bytes. |
+| Alternative: `fn city(self: Receipt) -> Text` with immutable value semantics | `let old = sale.city()` survives dropping the receipt. | The provider must already have an independently retainable name or expose a possible failure. Even an immediate read gets an owner unless optimized away. |
+| Existing `fn book(mut desk: Desk) -> Receipt?` | Keep the receipt itself with `append(mut rows, take sale, number)`. | The desk prepares the immutable name at open or rename. The sale retains that name once. No second snapshot for the statement. |
+
+**Keep the third path for tickets and the first for arbitrary text.**
+Prepare a compact name when it enters the timetable, not once per sale.
+If the input is a temporary view, the provider copies its bytes before
+publishing the route. If storage is refused during rename, the old
+route stays intact. A later reporting error never restarts the sale.
+
+The second interface is attractive for a catalog of already independent
+names. It isn't a universal replacement for the first. A decoder would
+have to prepare an owner even for lines that the filter rejects, or let a
+small result keep a potentially large input alive. A whole string also
+needn't be compact: the [truncation control](../comparisons.md#how-much-input-does-a-saved-name-keep-alive)
+kept nearly the same memory as a slice of the original page.
+
 ## What earned its cost?
 
 | Representation | Reorder while a receipt lives | Rename while it lives | Close before printing |

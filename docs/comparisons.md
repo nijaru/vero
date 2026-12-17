@@ -1185,6 +1185,53 @@ Sharing made four allocations: three name versions and the vector.
 This workload strongly favors reuse. It says nothing about unique labels,
 atomic sharing, allocator overhead outside requested bytes or Vero speed.
 
+### How much input does a saved name keep alive?
+
+The [route decision](design/routes.md#keep-a-name-not-its-input-buffer)
+depends on the source, not just the number of names. Rust 1.100.1
+on macOS arm64 (M3 Max, `-O`) kept 1,024 twelve-byte names. The catalog
+started with four or 1,024 independent names and replaced its first
+entry after saving. The refill case wrote a name and padding into a
+64 KiB page each time, reusing the allocation only when unshared.
+A third case truncated each page to the name **without** shrinking it.
+
+Compare a copied `String`, a range retaining its `Rc<String>` base, a
+compact value (share a whole exact-capacity name, otherwise copy into
+a new `Rc<String>`) and the 22-byte inline enum above. All include
+source construction, not just the cost of adding a handle to a list.
+Each cell is **live requested heap bytes / allocation calls / median µs**.
+Live bytes include the result vector and backing after the reader or
+catalog dropped its owners, before dropping the saved names. Calls count
+the entire build. Neither measure is process RSS.
+
+| Source | Copy | Retain range | Compact value | Inline |
+| --- | ---: | ---: | ---: | ---: |
+| Four catalog names | 36,864 / 1,036 / 12.5 | 24,784 / 12 / 2.0 | 8,400 / 12 / 1.5 | 32,768 / 12 / 5.4 |
+| 1,024 catalog names | 36,864 / 3,076 / 64.7 | 77,824 / 2,052 / 35.0 | 61,440 / 2,052 / 34.6 | 32,768 / 2,052 / 59.8 |
+| 1,024 distinct names from pages | 36,864 / 1,027 / 594 | 67,174,400 / 2,049 / 789 | 61,440 / 2,051 / 615 | 32,768 / 3 / 598 |
+
+Repeating four spellings in separate pages left the same live bytes
+as distinct names. Sharing an existing owner isn't interning equal
+strings. Truncation defeated a tempting optimization: sharing when
+the requested text was the **whole current string** kept 67,158,016
+bytes live. Checking capacity as well kept 61,440. Exact capacity is a
+control, not a proposed allocator rule. A representation that guarantees
+compact backing by construction wouldn't need this check on every save.
+
+Separate timing builds took 15 samples after two warmups per case,
+through source release but excluding final verification and result
+destruction. Each run checked every saved name against the expected
+sequence. Counting builds checked return to baseline. The static padding
+template, allocator overhead and stack aren't counted. Page filling is
+in memory, not file I/O. Don't infer a meaningful speed difference from
+the close refill timings.
+
+Swift 6.4.4 (`-O`) retained both `Substring` and `String` snapshots
+through source replacement. Each substring still exposed a 65,536-byte
+`base`; each converted name compared equal after dropping the slices.
+That checks observable contents, not the Swift allocator or whether
+conversion physically copied bytes. Neither experiment measured Vero.
+
 ### Can a status-only helper retain a receipt?
 
 Yes. The [statement](design/statement.md) deliberately saves independent
