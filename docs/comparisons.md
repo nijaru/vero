@@ -335,6 +335,27 @@ was tied to the reader's data lifetime. Lifetime compatibility needn't
 prove origin. The [report sketch](design/iteration.md#share-the-report-not-the-reader)
 deliberately restricts dependencies to those visible in the signature.
 
+### What can a line source lend?
+
+Rust 1.100.1 on macOS arm64 compiled five crates: the cursor contract,
+report, query, external provider and client. At opt 0 and 3 the same
+scratch reader supported a warning count and an owned maximum via an
+explicit operation or a static bound. Five inputs checked empty and
+unmatched streams, first-on-tie, successive improvements and late failure.
+A concrete buffer-swap implementation agreed. Additional explicit
+operation cases distinguished an empty winner from absence and counted
+524,800 bytes passed to the winner's string append across 1,024 improving
+records. This counts payload, not allocator traffic, elapsed time or
+copies into the reader's own scratch. Rust allocation failure wasn't
+modeled as a read error.
+
+At both settings the provider's changed return type failed there (E0053).
+Removing its conformance broke bounded callers (E0277), while both
+explicit-operation algorithms still worked. Returning a line borrowed
+from the consumed source failed in the query crate (E0515). These controls
+inform the [static constraint experiment](design/lines.md), not a Vero
+implementation or a claim that all generic queries must copy.
+
 ### Can a borrowed query preserve first spelling?
 
 A C++20 counter kept owned strings in an unordered map and first-seen

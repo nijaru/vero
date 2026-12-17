@@ -94,17 +94,18 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Find where an interface earns its name.** A [shared report](design/iteration.md#share-the-report-not-the-reader)
-can take a single lending function. The [external reader control](comparisons.md#what-does-sharing-a-scan-cost)
-found no required allocation for either static or borrowed runtime
-dispatch. That leaves a design question: how much of the reader's
-contract should each algorithm repeat?
+**Test a shared contract where two operations must agree.** The
+[reader experiment](design/lines.md) favors a static constraint for two
+independent consumers. A [borrowed line](comparisons.md#what-can-a-line-source-lend)
+doesn't give a generic algorithm permission to swap the reader's buffer.
+Now test the idea outside iteration.
 
-Use the same source for the warning report and [longest-line query](design/candidate.md#a-command-that-reports-the-longest-warning).
-Change the reader in a separate module. Compare the public signatures,
-the calls, and where an incompatible reader is diagnosed. Don't require
-every provider to implement a large interface or expose buffer reuse
-just to support the ordinary query.
+Extend [service-name identity](design/names.md) with an external policy.
+Compare a single canonical representation with a policy that supplies
+matching equality and hashing. Check a change after insertion, collision
+behavior, retention of the first spelling and the cost of borrowed lookup.
+Keep the ordinary constructor simple. Decide what belongs in an interface
+and what only the table or its tests can enforce.
 
 ### Recovering a transfer
 

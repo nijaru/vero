@@ -80,7 +80,9 @@ on changing iteration.
 [Change the reader, keep the application](iteration.md) uses the same
 `while let` loop for plain text and gzip. The caller decides when to
 read again. To [share one report](iteration.md#share-the-report-not-the-reader),
-pass the reader's `next` operation. A decoder that can only call a visitor keeps that explicit
+pass the reader's `next` operation. When a second library also needs it,
+[compare a named constraint](lines.md) with repeating that argument.
+A decoder that can only call a visitor keeps that explicit
 interface: the visitor's type cannot guarantee an immediate stop.
 
 ## Follow one operation through an edit
