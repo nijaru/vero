@@ -1,2 +1,0 @@
-// Design 11 trial: transfer a directly owned field, not an arbitrary expression.
-%override ?value: "take" NAME ("." NAME)* | expr

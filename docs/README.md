@@ -8,10 +8,10 @@ The specification defines what programs mean; the
 [roadmap](roadmap.md#implementation-and-qualification) records which features
 and targets have been tested.
 
-For the redesign, start with [the next edit](design/edit.md). Compare it
-with the [Design 10 applications](design/README.md) and their
-[pocket reference](design/candidate.md#pocket-reference). Neither sketch
-describes the compiler available today.
+For the redesign, start with the [design overview](design/README.md)
+and [active comparison](roadmap.md#active-sprint--days). The
+[pocket reference](design/candidate.md#pocket-reference) describes the
+paper baseline, not the compiler available today.
 
 ## Document owners
 

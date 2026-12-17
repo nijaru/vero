@@ -29,96 +29,54 @@ implementation it tests.
 
 ### Validation milestones · weeks
 
-**Active: reconsider the whole language through software changes.**
-Assume an agent may write most of a patch and a person needs to review
-it, or the other way around. Use [write, read, change](constitution.md#judge-the-whole-edit)
-to compare complete designs. [Design 11](design/edit.md) starts with a
-shared report destination and a real compiler repair. It isn't adopted.
-The [Design 10 baseline](design/README.md) and its grammar are controls,
-not requirements.
+**Active: decide what keeping an ordinary value should cost.**
+The [three-program comparison](design/README.md#do-ordinary-programs-need-returned-loans)
+supports loans for generic selection. It doesn't settle whether a caller
+should have to manage backing storage to keep a string. This affects
+everyday commands, libraries and services. Resolve it before another
+specialized concurrency or callback experiment.
 
-Keep the evidence that changed the decision:
-
-- [Booking](design/trips.md), [historical values](design/routes.md) and
-  [retention](design/retention.md) distinguish a loan from a snapshot
-  and a sale from its receipt. The [service](design/booking-service.md)
-  also has to survive lost replies.
-- [Archive search](design/archive.md), [reporting](design/archive-report.md)
-  and [parallel delivery](design/ordered-report.md) distinguish first
-  match, successful close, ordered output and speculative work.
-- [Live display](design/live-frame.md) and [compute](design/compute.md)
-  test whether ordinary ownership extends to explicit resource control.
-  Keep the [open capabilities](design/README.md#which-capabilities-still-need-designs)
-  in scope before adoption, including a background preview that must
-  retire a captured filter after its initiating helper returns.
+Compare Design 10 with a value-oriented alternative on the same programs.
+Keep unique resources unique. Account for what moves into the library
+and runtime as well as what disappears from source. End with one
+recommendation, its strongest counterexample and any remaining blocker.
+The [advanced cases](design/README.md#which-capabilities-still-need-designs)
+still need designs before adoption. Add a workload only if the existing
+ones can't distinguish the choices.
 
 ### Active sprint · days
 
-**Change a borrowed result into history without losing the original
-meaning.** Use a booking command and a dashboard that both import the
-same timetable. First show the current count, then keep the original
-name and count across another sale and a rename. Compare a default
-owning result with an explicit snapshot. Include an edit that type-checks
-but reports today's value instead.
+**Keep a short name without keeping a large input alive.** Start with
+the [route measurements](comparisons.md#what-does-a-stable-city-cost).
+They reuse three names and exclude their source strings. They do not
+measure a small slice that pins a large owner.
 
-Deliver both clients, the exact public facts needed to change them,
-and the diagnostic and behavioral test that distinguish unsafe reuse
-from a valid but wrong repair. Compare source, structured answers and
-actual storage costs. Decide which obligations belong at the provider,
-which must remain visible at the call and which can disappear. No
-compiler migration or separate language for agents.
+Run both policies on identical inputs and verify identical output.
+Include repeated names and distinct short names from large refillable
+inputs. Compare explicit copies with immutable text values. Measure
+live bytes after the reader releases its buffers but before dropping
+the names, plus allocations and elapsed time. Show
+the public interface and the caller edit for both. Check that old names
+survive refill and rename and that failure doesn't repeat a sale.
+
+Decide whether the text default should change, stay explicit or depend
+on a distinct buffer type. Record the result with the existing comparison.
+Don't infer a general ownership rule from one string benchmark.
 
 ### Safety decisions for the candidate
 
-**Device decision:** default to [joined device access](design/compute.md#6-put-the-work-on-a-gpu).
-Explicit submission must return an unchanged owner on refusal and keep
-accepted uses protected [through retirement](comparisons.md#when-can-a-device-buffer-be-recycled).
-Keep [shape and lane checks](design/transpose.md#which-device-contracts-are-in-scope)
-independent of completion. Arbitrary grid access and recovery after
-device loss still need separate contracts.
+These are constraints on comparisons, not approved syntax:
 
-**Task decision:** [joined disjoint inputs](design/compute.md#when-refusal-matters-charge-and-record-an-attempt)
-keep loans until drain, even on second refusal. The [worker controls](comparisons.md#when-can-the-parent-reuse-a-ledger)
-distinguish exclusive handoff from sharing. [Owned children](comparisons.md#can-a-worker-add-children-without-escaping)
-can join the same drain. For [registration](design/registration.md),
-publish the group duration on each retained operand. Receiving a count
-doesn't end a group loan; a retained view can outlast drain.
-
-**Entry decision:** [a scoped callback](design/names.md#when-a-write-survives-failure)
-is sufficient for the monitoring update. [The negative controls](comparisons.md#does-an-entry-error-undo-a-write)
-separate exclusive access from invocation count. Check mandatory
-projection and all-path yield guarantees separately.
-
-**Refill decision:** [search twice](design/iteration.md#search-twice-without-losing-the-next-record)
-with caller-driven reads. A concrete cursor can lend its retained match.
-An extracted projection cannot export its visit's temporary, even through
-an error. The [controls](comparisons.md#can-the-next-search-reuse-the-buffer)
-distinguish these cases. A result-valued loop alone cannot establish a
-stop guarantee for push-only producers.
-
-### Recovering a transfer
-
-The [spooler](design/spool.md) distinguishes refusal with the original
-batch from a lost acknowledgement after handoff. The draft uses exhaustive
-matching rather than automatic retry. [Swift and C++ controls](comparisons.md#cancel-a-queue-submission) show why a stop
-request alone cannot return ownership. The client must await the outcome.
-
-### Reading a callback contract
-
-Before the Design 8 receiver change, two fresh coding agents saw the programs, pocket reference and [reader
-questions](design/reader.md) without the answers. Both matched eight of
-nine expected decisions. Both accepted returning an existing captured view
-through a generic callback, but rejected creating a new view of a capture.
-The [revised rule](design/candidate.md#pocket-reference) distinguishes what
-the callback may return from what a generic wrapper can forward.
-
-A fresh agent given the revision matched all eleven decisions, including
-two new transfer cases. Its decoder edit still lacked a consuming call
-marker for a method whose signature was absent. The sheet now supplies
-that signature. The [proposed repairs](design/callback-edits.md#repairs-for-the-three-programs)
-parse under the review grammar. No human usability or semantic validation
-follows from these results. The working rule still rejects a captured view even when an implementation
-could prove the backing survives.
+- [Refilling a cursor](design/iteration.md#search-twice-without-losing-the-next-record)
+  can invalidate a line. Ending a callback doesn't make its argument
+  safe to retain.
+- [Exclusive access](design/names.md#when-a-write-survives-failure)
+  doesn't promise a callback ran, or that failure undoes a write.
+- [Stopping admission](design/ordered-report.md) isn't drain. A
+  [helper that returns early](design/registration.md) must still account
+  for every captured dependency.
+- [Losing an acknowledgement](design/spool.md) isn't refusal. Dropping
+  a handle isn't [device retirement](design/compute.md#6-put-the-work-on-a-gpu).
 
 ### Current compiler evidence to retain
 

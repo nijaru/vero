@@ -298,10 +298,27 @@ The [private result proposal](design/propagation.md) would have to keep
 both the payload and its dependencies without publishing a changing
 inferred error set. Neither control implements that combination.
 
+### Earlier callback predictions (before Design 10)
+
+Before the Design 8 receiver change, two fresh coding agents saw the programs, pocket reference and [reader
+questions](design/reader.md) without the answers. Both matched eight of
+nine expected decisions. Both accepted returning an existing captured view
+through a generic callback, but rejected creating a new view of a capture.
+The [revised rule](design/candidate.md#pocket-reference) distinguishes what
+the callback may return from what a generic wrapper can forward.
+
+A fresh agent given the revision matched all eleven decisions, including
+two new transfer cases. Its decoder edit still lacked a consuming call
+marker for a method whose signature was absent. The sheet now supplies
+that signature. The [proposed repairs](design/callback-edits.md#repairs-for-the-three-programs)
+parse under the review grammar. No human usability or semantic validation
+follows from these results. The working rule still rejects a captured view even when an implementation
+could prove the backing survives.
+
 ### Can a tool repair a loan from the public interface?
 
 It can locate the conflict. It can't decide which version the user
-wanted to read. [Design 11](design/edit.md) separates those questions.
+wanted to read. The [report edit](design/edit.md) separates those questions.
 
 In a temporary copy of [Ledger](../examples/ledger/README.md), current
 Vero at `6a13362` exposed `Ledger.entries` as borrowing its receiver in
@@ -328,8 +345,10 @@ its importer at opt 0 and 3. Two closures mutating the same log failed
 at the second capture (E0499), even with a serial provider. One mutable
 report receiver accepted the same log. With scripted events it recorded
 a match, input problem, another attempted row and late close problem in
-order, whether the second write succeeded or failed. This checks the
-ownership distinction, not the parallel scheduler. The [Go control](#can-searches-overlap-without-reordering-the-report)
+order, whether the second write succeeded or failed. Passing one counter
+by exclusive access to each callback in turn also worked: rows got 1
+and 3, diagnostics 2 and 4. Both repairs change the provider interface.
+This checks the ownership distinction, not the parallel scheduler. The [Go control](#can-searches-overlap-without-reordering-the-report)
 checks ordering and drain separately. None measures how often an agent
 or person would choose the right repair.
 

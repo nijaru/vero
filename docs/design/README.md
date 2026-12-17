@@ -5,15 +5,11 @@ to reason about. Start with ordinary values and functions. Ask about
 storage when something must survive, about synchronization when work
 overlaps, and about recovery when a failure changes what to do next.
 
-**Start with [Design 11: what does the next edit cost?](edit.md)** It
-reconsiders this design from the perspective of both the author and the
-reviewer. The programs below are the Design 10 baseline, not constraints
-on its replacement.
-
-**Working proposal, not the installed language.** Use the [guide](../guide/README.md)
-for today's compiler. The [decision](#design-10-review) is to revise
-before adoption. The [roadmap](../roadmap.md#current-priorities) owns
-the next step.
+**Design 10 is a paper baseline, not the installed language.** The
+[review](#design-10-review) recommends revision before adoption. The
+[active comparison](../roadmap.md#active-sprint--days) asks when ordinary
+callers need returned loans rather than owned values. For today's
+compiler use the [guide](../guide/README.md).
 
 ## Sell two groups of tickets
 
@@ -233,8 +229,10 @@ the redesign, before freezing the corresponding language boundary.
 | Storage control | [Bounded storage](storage.md) with [resource owners](owners.md) | Keep a result past reset. Decide which layouts can lend and which must transfer an owner. |
 | Low-level compute | [Device retirement](compute.md#who-can-recycle-the-buffer) and [tile exchange](transpose.md) | Express a kernel outside a known permutation. Protect neighboring reads and full-group participation across modules. |
 
-The [safety decisions](../roadmap.md#safety-decisions-for-the-candidate)
-record evidence and limits, not a feature cut.
+The [numbered report](edit.md) illustrates a different kind of problem:
+two callbacks need one counter. Changing the library interface works
+without changing the language. The [safety distinctions](../roadmap.md#safety-decisions-for-the-candidate)
+apply to both the baseline and its alternatives.
 
 The [working grammar](surface.lark) covers the reviewed syntax. Separate
 overlays retain [direct calls](direct.lark), [result-valued loops](iteration.lark),
@@ -261,6 +259,33 @@ string an ordinary value. Rust already checks many of the proposed
 lifetime errors. The [frame measurements](../comparisons.md#does-reusing-slots-make-the-display-faster)
 compare reference implementations, not Vero.
 
+### Do ordinary programs need returned loans?
+
+[Removing returned views](without-views.md) worked on paper for all
+three original jobs. The difference appears when a caller changes.
+Keep the comparison in one place rather than reopening it for each
+new example.
+
+| Job and edit | Return a loan | Without a returned loan |
+| --- | --- | --- |
+| [Filter](candidate.md#when-the-caller-wants-the-buffers): keep a warning across refill | Read with `next(mut input)?`; save the winner with `text(line)?` before the next read. | Fill a caller buffer and swap it with the winner. No winner copy if the decoder can fill either buffer. A scratch-only decoder needs a visit or a copy. |
+| [Selector](candidate.md#a-library-that-selects-without-copying): print the original name after replacing a queue | Read `shorter(a, b).name`; save just that name before replacement. The selector doesn't change. | Let a consumer inspect the winner. To keep the name, the consumer must return an independent value or store one in caller state. Forwarding wrappers must support that escape. |
+| [Service](candidate.md#a-service-that-records-a-decision-before-writing): write a request path after the handler returns | `Response from(req)` lets middleware forward the reply. Keep the request until the write ends. | An echo instruction works if the dispatcher pairs it with the right request. A new kind of borrowed body requires another instruction, independent storage or transfer of the request owner. |
+
+**Retain returned loans as an option for reusable libraries.** They
+let a caller choose what to keep without teaching the selector about
+its consumers. They needn't be the default for history. Looking up the
+winning queue again after replacement can type-check and print the
+wrong name, just as [moving a ledger read](../comparisons.md#can-a-tool-repair-a-loan-from-the-public-interface)
+changed which count it observed. The public source list explains the
+loan, not which version the application needs.
+
+[Immutable values](b.md) suggest a narrower alternative: give ordinary
+text snapshot semantics without treating a queue's unique endpoint as
+copyable. [Repeated route names](routes.md) are favorable to sharing;
+they don't tell us the cost of retaining one short name from a large
+buffer. That distinction matters before choosing a default.
+
 ### What stays in a mutable argument?
 
 When a helper appends a receipt, the **list**, not the returned status,
@@ -276,7 +301,8 @@ old rows needs no source. Matching types alone [can't distinguish the
 two operations](../comparisons.md#can-a-status-only-helper-retain-a-receipt).
 
 The [two structured statements](retention.md) show the trade-off. Saving
-the city needs no annotation in the application. Borrowing stable names lets a library hide the split behind a session,
+the city needs no annotation in the application. Borrowing stable names lets a
+library hide the split behind a session,
 but those names must outlive the statement. For [renames and printing
 after close](routes.md), return an owning receipt instead. A local
 immutable name handle can keep the old spelling without copying city

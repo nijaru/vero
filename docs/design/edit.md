@@ -1,9 +1,8 @@
-# Design 11 · What does the next edit cost?
+# Number the rows and the errors
 
-**Paper alternative, not a decision to adopt Design 10.** Suppose an
-agent writes most of the patch. A maintainer still has to decide whether
-it does the right thing. Both need to find the same answers: what changed,
-which assumptions still hold, and what happens if the operation fails?
+This is an [ordered report](ordered-report.md) API experiment, not a
+new language candidate. Can two callbacks share a counter without a
+lock, a new lifetime rule or a change to worker scheduling?
 
 Start with a support engineer who wants the first warning in an archive.
 
@@ -84,93 +83,60 @@ The caller sees this contract with the declaration:
   not a byte bound. Use the [sequential command](archive-report.md) if
   speculative opens themselves would be wrong.
 
-Here is the entire client. `report` accepts a formatted diagnostic label
-by immediate read, just as `write_line` accepts a format. The two streams
-needn't reach the terminal in the order they were numbered.
+One receiver works for a destination with several related invariants.
+It also requires a type and two methods, and fixes the output error to
+`IoError`. For a console that owns a writer, we still need to explain
+how to extract that writer for checked close. This edit alone doesn't
+justify new field-transfer syntax.
+
+### Pass the counter once
+
+Instead, keep the original callbacks and pass their common state to
+the provider once. Only the caller thread borrows it. Each invocation
+gets fresh exclusive access that ends before the next one starts.
 
 ```text
-import archives.{Report, Input, ordered}
-import std.io.{Writer, stdout, write_line, close, IoError}
+fn deliver[S, E](paths: [Text], matches: shared fn(Str) -> Bool, mut state: S,
+    mut emit: fn(mut S, Str, Str) -> Result[Unit, E],
+    mut problem: fn(mut S, Str, Input) -> Unit) -> Result[Unit, E]
+```
+
+```text
+import archives.deliver
+import std.io.{stdout, write_line, close}
 import std.process.{args, report}
 import std.result.after_close
 
-pub struct Console: Report { out: Writer, number: Int }
-
-pub fn line(mut self: Console, path: Str, text: Str) -> Result[Unit, IoError] {
-    self.number += 1
-    write_line(mut self.out, f"{self.number} {path}: {text}")
-}
-
-pub fn problem(mut self: Console, path: Str, error: Input) -> Unit {
-    self.number += 1
-    report(f"{self.number} {path}", error)
-}
-
 fn main() {
-    let prefix: Text = "WARN "
-    var console = Console(stdout(), 0)
-    let written = ordered(args(), |line| line.starts_with(prefix), mut console)
-    after_close(take written, close(take console.out))?
+    var number = 0
+    var out = stdout()
+    let written = deliver(args(), |line| line.starts_with("WARN "), mut number,
+        |n, path, line| {
+            n += 1
+            write_line(mut out, f"{n} {path}: {line}")
+        },
+        |n, path, error| {
+            n += 1
+            report(f"{n} {path}", error)
+        })
+    after_close(take written, close(take out))?
 }
 ```
 
-Use a counter wide enough for the argument list; there is at most one
-numbered event per path. A write failure itself is reported by `main`,
-not sent back through `problem`. For a match in `a`, an input error in
-`b`, a failed row in `c` and a late close error in `d`, expect attempts
-`1 a`, `2 b`, `3 c`, `4 d`. Don't expect a complete third line. If `d`
-was never admitted, there is no fourth event.
+The callback parameters get their access from the signature. The two
+closures don't capture `number`. Only the first captures `out`. Here
+`report` accepts a formatted label by immediate read. A miss invokes
+neither callback. For a match in `a`, a bad input in `b`, a failed row
+in `c` and a late close problem in an admitted `d`, expect attempts
+`1 a`, `2 b`, `3 c`, `4 d`, not necessarily a complete third line.
+The two streams needn't reach the terminal in that order.
 
-This version costs a type and two methods. It also fixes the output error
-to `IoError` instead of the original generic `E`. That is a real loss for
-a destination with a different failure protocol. **Don't replace every
-pair of callbacks with a trait.** Use a single predicate for independent
-choices. Prefer one destination when the operations maintain one state
-and have different failure rules. A single event callback would share the
-counter too, but a single `Result` would then permit the diagnostic arm
-to fail during drain. What happens to the first error? The two methods
-rule out that ambiguity without another control-flow convention.
-
-### A language question the edit exposed
-
-`take console.out` is an [isolated syntax trial](edit.lark). A named
-owner should be able to give up a field it owns directly, just as it
-can lend that field exclusively. The alternative is a bespoke consuming
-`finish` method on every wrapper. Moving the field inside that method
-still needs an explanation.
-
-For this trial allow a visible field of a local owned record with no
-whole-record destruction obligation. Mark the field unavailable, drop
-only remaining live fields, and reject any whole-record use until it is
-reinitialized. Reject the move through a read view, across a live loan,
-from an indexed element, or through a type with private invariants. This
-isn't permission to extract the city from a borrowed receipt. Existing
-[partial-move rules](../spec/02-ownership-and-borrowing.md#partial-field-moves-and-readiness)
-are evidence of the obligations, not automatic adoption. Compare a
-scoped writer that owns close before expanding the rule further.
-
-## A whole-language direction
-
-Start with values, ordinary functions and exhaustive choices. Put a
-consequential decision at the point that makes it, and publish enough
-for an independent caller to check it. Don't make each caller restate
-the provider's reasoning. These are choices for a new candidate, not a
-requirement to carry over every feature in the [previous sketch](README.md).
-
-| Decision | Start here | What makes the more powerful form necessary? |
-| --- | --- | --- |
-| Data and construction | Records, enums, named inputs and private representation. A missing value is not a sentinel. | A fallible factory for acquisition or validation. Don't expose a retry table to construct a desk. |
-| Access and cost | Read by default. `mut` and `take` at named changes of access or ownership. Return independent values for history. | Lend with `from` when the caller really can reuse storage. Track [what survives in a destination](retention.md), not just the result. Never repair an edit with a silent deep copy. |
-| Failure | Ordinary `Result`, local `?`, one way to convert an error. Let a command report without inventing a type. | Distinguish failure before commit, uncertain completion and [a value that survives failure](completion.md). A generic close helper can't choose for the domain. |
-| Abstraction | Concrete functions, a predicate for a choice, a named destination for a shared invariant. Check generic bodies once. | Static bounds for interchangeable providers. Don't require a framework, dynamic dispatch or a callback type alias just to make a signature look short. |
-| Execution | Straight-line code and caller-driven iteration. Parallel reads are a different operation. | Shared captures, exclusive partitions and drain must be checked. A [device submission](compute.md) can outlive observation; dropping a handle isn't retirement. |
-| Tooling | One checked meaning for a declaration and each use. Render it for a person or return structured facts for an edit. | Cross-module rename, extraction and change-impact queries must distinguish verified facts from stale or missing ones. |
-
-This direction deliberately leaves ordinary local computation terse and
-public effects visible. It doesn't assume that more annotations make a
-program easier for an agent to change. A callback type can be exact about
-access yet say nothing about admission order or retry. Conversely, a
-beautifully named `save` can't establish which storage a result borrows.
+**Keep the counter local for this edit.** Passing state once preserves
+the generic output error and doesn't require moving a field out of a
+wrapper. The price is a more complicated provider signature. Neither
+this shape nor a new trait belongs in the standard library on the
+strength of one counter. Both alternatives require a provider change;
+neither is a caller-only fix for the old interface.
 
 ## What a reviewer and an editing tool need
 
@@ -204,12 +170,6 @@ It shouldn't choose between them without the requested behavior. Recheck
 the patch and the relevant observable outcome. That's the same question
 a human reviewer must answer.
 
-## Decision
-
-Keep this alternative in competition with the direct callbacks. The
-[reference control](../comparisons.md#can-a-tool-repair-a-loan-from-the-public-interface)
-exposes a real ownership difference, not a measured preference or an
-agent success rate. The next test is whether someone changing the
-application can preserve its meaning using just the client, public
-contracts and diagnostic. If the change requires inspecting private
-bodies, identify the missing fact before adding syntax.
+The [reference control](../comparisons.md#can-a-tool-repair-a-loan-from-the-public-interface)
+checks the two state arrangements in Rust. It doesn't measure agent
+success, human preference or the behavior of the paper language.
