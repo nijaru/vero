@@ -99,9 +99,11 @@ with [a reusable scan](design/first-success.md) and a dispatcher that
 transfers an owned label. Check inference, callback effects and escaping
 loans. The [separate-crate comparison](comparisons.md#does-extracting-the-loop-force-an-indirect-call)
 distinguishes a known callable from runtime dispatch. Keep the direct
-loop when extraction adds ceremony. Next test where passing a single
-operation stops being enough: two operations must agree on a key's
-identity, even when the caller changes its representation.
+loop when extraction adds ceremony. For [service names](design/names.md),
+choose identity at construction so lookup, insertion and growth agree.
+The [collision and refusal controls](comparisons.md#can-a-borrowed-query-preserve-first-spelling)
+check first spelling and borrowed hits. Before adding generic bounds,
+try a non-text key with a different borrowed representation.
 
 ### Recovering a transfer
 

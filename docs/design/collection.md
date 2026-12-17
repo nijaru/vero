@@ -1,6 +1,7 @@
 # Group warnings without keeping the log
 
-Paper designs, not compiler examples. This changes the [report](report.md)
+Earlier paper designs, not compiler examples. For the working syntax and
+a change to service identity, see [the two deployments](names.md). This changes the [report](report.md)
 from one retained line to one counter per service. The central question is
 whether a library can make a cheap update easy without teaching every caller
 how a hash table lends its storage.
@@ -260,10 +261,9 @@ library. The operation name and contract must make that cost discoverable.
 
 **Working choice:** expose `record` to the application. Use A as the
 ordinary library baseline and B when the stored value cannot reasonably be
-copied. C is not yet worth a third standard operation. If repeated lookup
-is material, test the two forms of B with unfamiliar readers before
-choosing how to expose a projected entry. Measure hits and misses separately, including long names,
-refused growth and retained bytes. These are predictions, not benchmarks.
+copied. C is not yet worth a third standard operation. If repeated lookup matters, compare the two forms of B on hits and misses
+separately, including long names, refused growth and retained bytes.
+These are predictions, not benchmarks.
 
 The [text alternatives](config.md) matter here. A cheap substring retaining
 an entire log buffer violates the storage budget. A fixed-size key changes

@@ -10,6 +10,12 @@ worker partitions and GPU transfers. [Matrix transpose](transpose.md) adds
 cooperation between lanes and partial tiles. These are paper languages, not compiler examples.
 Use the [guide](../guide/README.md) for runnable Vero.
 
+For a test of coherence, compare [extracting a scan](first-success.md)
+with [changing how a counter groups names](names.md). A choice that lasts
+one call belongs at that call. A choice that must stay consistent across
+calls belongs to the value that lives through them. Neither edit should
+change how callers borrow input, request mutation or propagate errors.
+
 | Design history | What carries information across a call? |
 | --- | --- |
 | [A · Small core](a.md) | Plain values, explicit results, scoped library operations |

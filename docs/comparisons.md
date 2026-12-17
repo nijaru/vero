@@ -132,6 +132,34 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### Can a borrowed query preserve first spelling?
+
+A C++20 counter kept owned strings in an unordered map and first-seen
+order in a separate vector of entry pointers. Transparent lookup accepted
+a string view. The hash and equality objects each received the same
+immutable byte rule. A linear oracle used a separate alphabet lookup.
+Apple Clang 21 on macOS arm64 compiled the provider and client in separate
+translation units at opt 0 and 3.
+
+Each build checked all 4,096 four-name inputs over eight tokens in exact
+and ASCII-insensitive tables, with normal hashing and again with every
+hash forced to zero. The 16,384 histories included case pairs, non-ASCII
+letters and embedded zero bytes. After every call, the client overwrote
+the query and checked the outcome, spelling, order and counts. Two slots
+and a count ceiling of two forced refusal and overflow.
+
+Across the four configurations, 40,000 hits on 128-byte names made no
+calls to the intercepted scalar allocation operator. An eager owned copy
+failed on the next allocation. Failing the first and then the second
+allocation of a missing long key left earlier entries intact; retry
+succeeded. At capacity, refusing another name and updating a known name
+also needed no such allocation.
+
+The [counter design](design/names.md) proposes a public update, not this
+table layout. The control reserves order storage up front and updates
+through an iterator on hits. It does not measure the draft's second
+search, exhaust all allocation sites or test a production hash.
+
 ### Does extracting the loop force an indirect call?
 
 Rust 1.100.1 on macOS arm64 compiled a scan library and a booking client

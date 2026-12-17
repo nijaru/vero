@@ -96,6 +96,10 @@ Splitting it would duplicate that decision or require another intermediate
 contract. Conversely, this one operation does not justify a `Bookable`
 trait, a generic field-access rule or a new closure syntax.
 
+When multiple operations must agree over time, compare [how a table
+chooses key identity](names.md). One callback per operation no longer
+suffices.
+
 The [Rust control](../comparisons.md#does-extracting-the-loop-force-an-indirect-call)
 shows that a known callback can disappear across a library boundary.
 Check the generic body against its declaration once. A backend can
