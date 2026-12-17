@@ -36,25 +36,34 @@ favor sharing compact catalog names but not arbitrary slices. A library
 can return an owning receipt without making all reads retain storage.
 This is a proposed contract, not a measured Vero implementation.
 
-**Active: check the boundary between ordinary ownership and explicit
-storage control.** A value that survives its producer must also survive
-the producer's storage being reused. Test the same public promise under
-[reset and owner transfer](design/storage.md). A fast path isn't a reason
-to weaken the ordinary interface. Keep the [other open capabilities](design/README.md#which-capabilities-still-need-designs)
-in scope before adoption.
+**Keeping a report — recommendation.** Move the table that already
+owns the result. [Held readers](comparisons.md#what-survives-the-next-refresh)
+show when retaining spare capacity matters and when moving individual
+rows merely shifts memory back to the producer. No new reset syntax.
+[Clearing owners](design/storage.md#what-does-a-limit-buy) and reclaiming
+plain bytes remain distinct.
+
+**Active: review the ordinary language as one proposal.** The individual
+[application edits](design/README.md) now have enough evidence to ask
+which conventions earn their cost across applications. Don't treat each
+completed experiment as a reason to design another API. Keep the
+[advanced obligations](design/README.md#which-capabilities-still-need-designs)
+visible; unresolved safety questions still block adoption.
 
 ### Active sprint · days
 
-**Keep the report after resetting request storage.** Use the existing
-[warning report](design/lines.md) and its dashboard client. Replace
-temporary allocations inside the provider with reusable storage. Return
-the report through a wrapper and start the next request before displaying
-the first. Include a failed build and a held reader.
+**Trace one change through the command, library and dashboard.** Use
+the existing [report](design/lines.md). Compare the complete source
+before and after keeping a preview. Separate the real policy choices
+from repeated imports, exposure of private types and reconstruction of
+unchanged errors. Check the selector and service before recommending
+any general simplification.
 
-Compare copying just the retained output with transferring its backing
-owner. Check live storage, reuse, failure and cleanup. Show which caller
-can stay unchanged and where reset must be rejected. Decide whether the
-existing access and result rules suffice before proposing another one.
+Update the existing overview and pocket reference with a consistent
+answer for callers and authors. State which friction a library can fix,
+which needs a language change and which is necessary. Finish with an
+explicit keep, revise or reject decision for the ordinary core. No new
+workload, language version or compiler migration.
 
 ### Safety decisions for the candidate
 

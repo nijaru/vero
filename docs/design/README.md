@@ -239,7 +239,7 @@ the redesign, before freezing the corresponding language boundary.
 | Structured concurrency | [Joined fields](compute.md#when-refusal-matters-charge-and-record-an-attempt), [dynamic jobs](tasks.md) and [borrowed operands](registration.md) | [Ordered search](ordered-report.md) joins before returning. Test a captured operation registered by a helper that returns **before** drain. |
 | Mutable projections | [Scoped entry updates](names.md#when-a-write-survives-failure) | Forward a mandatory exclusive place with cleanup on early exit. A callback alone doesn't prove it ran. |
 | Custom iteration | [Cursors](iteration.md) and [push-only archive search](archive.md) | End a suspended visit without resuming ordinary producer code during cleanup. |
-| Storage control | [Bounded storage](storage.md) with [resource owners](owners.md) | Keep a result past reset. Decide which layouts can lend and which must transfer an owner. |
+| Storage control | [Held reports](lines.md#keep-the-first-report-during-the-next-refresh) transfer owned rows; [numeric scratch](storage.md) lends until reset. | A table of owners needs cleanup. Don't assume rewinding an arena runs destructors. |
 | Low-level compute | [Device retirement](compute.md#who-can-recycle-the-buffer) and [tile exchange](transpose.md) | Express a kernel outside a known permutation. Protect neighboring reads and full-group participation across modules. |
 
 The [numbered report](edit.md) illustrates a different kind of problem:
@@ -305,7 +305,10 @@ survive replacement. For a filter, pay only for a winner. For a queue,
 save the name without retaining its endpoint. For the service, lend
 the path through the write and snapshot it only for longer retention.
 For [receipts](routes.md#keep-a-name-not-its-input-buffer), the library
-can instead prepare names once and return an owner. The strongest case
+can instead prepare names once and return an owner. If an entire
+[report](lines.md#keep-the-first-report-during-the-next-refresh) already
+owns its data, move that table. This can retain spare capacity, unlike
+saving just a small piece of its text. The strongest case
 against this split is an application dominated by immutable values:
 a single value type could remove repeated saves. The remaining question
 there is how much convenience it buys once construction failures and

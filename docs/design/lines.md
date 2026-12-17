@@ -74,6 +74,103 @@ The table [copies a new spelling only on a miss](names.md#give-one-rule-to-the-w
 | `WARN api first`, `WARN bad`, then a read fault | Report format failure | Preview `api 1`. Never request the faulting record. |
 | Read or counting failure after a hit | Report failure, no rows | Keep the previous display and return the error |
 
+## Keep the first report during the next refresh
+
+The dashboard now starts a second request before displaying the first.
+The command is unchanged. For this edit the simplest snapshot is the
+table we already built. It owns its keys. Move it once instead of
+copying it into a display model.
+
+```text
+import vendor.Stream
+import adapter.Log
+import report.{accumulate, Failure}
+import warnings.ParseError
+import tally.Counts
+
+pub struct Snapshot { counts: Counts, incomplete: ParseError? }
+
+pub fn build(take stream: Stream) -> Result[Snapshot, Failure] {
+    var counts = Counts()
+    let scan = accumulate(Log(take stream), mut counts)
+    match take scan {
+        Ok(()) => Ok(Snapshot(take counts, None))
+        Err(error) => match take error {
+            Format(reason) => Ok(Snapshot(take counts, Some(take reason)))
+            Input(cause) => Err(.Input(take cause))
+            Count(cause) => Err(.Count(take cause))
+        }
+    }
+}
+```
+
+```text
+import vendor.Stream
+import report.Failure
+import history.build
+import display.show
+
+pub fn compare(take first: Stream, take second: Stream) -> Result[Unit, Failure] {
+    let previous = build(take first)?
+    let pending = build(take second)
+    show(previous)
+    match take pending {
+        Ok(current) => Ok(show(current))
+        Err(error) => Err(take error)
+    }
+}
+```
+
+Here `show` reads a snapshot synchronously, marks a preview with its
+offset and returns `Unit`. Keep the second result until after showing
+the first, even if the second scan failed. In a long-lived panel,
+build the replacement before changing the current owner. An input or count failure leaves the previous display intact.
+
+The absence of `from` matters. The returned rows and diagnostic cannot
+borrow the decoder, a request arena or a local table. This relies on
+`ParseError` carrying an offset by value and the other errors owning
+any details they need. The cursor's line
+buffer can be reused immediately. The table allocation now belongs to
+the display. It **cannot also** be the next request's scratch.
+
+### If the provider reuses storage
+
+Suppose the provider maintains a large table between requests. Keep the
+public output independent. Compare three implementations:
+
+| Publication | What can be reused immediately? | What can fail after scanning? |
+| --- | --- | --- |
+| Transfer the table and leave an empty replacement | The decoder and any separate scratch, not the old table's capacity | Nothing if the empty replacement needs no allocation. Growth belongs to the next request. |
+| Reserve room for the live rows, then move their owned names and counts | The cleared table including its capacity | Reserving the destination. Do this before moving the first entry. |
+| Copy the retained output | All request storage after the copy | Reserving rows and copying names. Drop a partial destination on failure. |
+
+The second option needs independently movable names. A map implementation
+also has to detach its lookup index from those entries. The reference
+uses a vector and doesn't establish this cost for a map. If names are
+offsets into a shared slab, moving their descriptors does **not** free
+the slab for reset. Transfer its owner as well or copy the live bytes.
+An independently owned report may keep spare capacity; it doesn't make
+the [compact text snapshot](README.md#text-and-output) promise for an
+entire table.
+
+On scan failure, release owned entries before reusing the workspace.
+On malformed input, first preserve the offset. If publishing that
+preview can also fail, keep both causes, as in [checked completion](archive-report.md).
+That's a change to the error contract, not a transparent optimization
+of `build`. With reusable storage, put cleanup outside the fallible
+helper so an early `?` doesn't skip it.
+
+A lending alternative would have to say `-> view Counts from(work)`.
+A wrapper must preserve that source. Reject the **next reset** if
+`show(previous)` still needs those rows: “The earlier report reads
+this workspace. Display it before reset or return an owner.” This is
+the same [reset rule as for frames](storage.md), not a new kind of loan.
+
+**Default to transfer.** The [held-reader comparison](../comparisons.md#what-survives-the-next-refresh)
+found a reason to move individual rows when a small report retains a
+large reservation. It didn't establish a general speed advantage or
+justify a storage policy argument on every refresh.
+
 ## What extraction costs
 
 Compared with the standalone command, the shared report introduces one

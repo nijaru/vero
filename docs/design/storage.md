@@ -125,6 +125,9 @@ claim the same space. Refusal consumes no bytes and runs no callback.
 Keep this projection limited to plain numeric storage. For an open file,
 [reserve the buffer before moving the owner](owners.md). The [existing request arena](../specimens/request-arena/README.md)
 is the counterexample to generalizing cheap reset to arbitrary owners.
+The [dashboard](lines.md#keep-the-first-report-during-the-next-refresh)
+clears a collection of owning strings, not a raw arena. Clearing drops
+the keys or first transfers them out. Rewinding a cursor would do neither.
 
 ## Pick layout separately
 

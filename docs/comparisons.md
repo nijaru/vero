@@ -211,6 +211,56 @@ direct calls generally. The [competing model](design/direct.md) tries a
 lexical block for that edit. These controls do not establish Vero's
 lowering, error costs or a preference for either syntax.
 
+### What survives the next refresh?
+
+The [dashboard edit](design/lines.md#keep-the-first-report-during-the-next-refresh)
+reused the existing Rust reader and tally in separate crates. The
+vendor overwrites its line buffer. The tally owns each distinct name
+in an ordered vector with linear lookup, **not** the proposed map.
+A wrapper returned the first report, built the next one, then read
+both after disposing of the workspace. Rust 1.100.1 at opt 0 and 3
+rejected resetting through the same workspace before a later read of a
+borrowed result (E0499). Reset after the last read worked.
+
+All three owning paths preserved first appearance and duplicate counts,
+including across read failure, scripted count refusal, an incomplete
+preview, an empty refresh and another successful build. A malformed line
+left the following read fault unvisited. Copy and row move also forced
+a destination reservation error with an impossible capacity, not actual
+memory exhaustion. Both cleared the table and kept the offset when the
+failed publication was a preview. Name allocation failure wasn't tested.
+
+Start with a workspace reserved for 512 entries, build two reports with
+disjoint eight-byte names and hold both. **Live** includes the workspace;
+**held** is after releasing it, before releasing either report. Peak
+and live sizes are requested heap bytes above baseline, not RSS.
+
+| Rows | Publish | Allocation calls | Peak | Live | Held | Median µs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 4 then 4 | Copy | 21 | 16,752 | 16,704 | 320 | 0.50 |
+| | Transfer vector | 12 | 16,592 | 16,576 | 16,576 | 0.29 |
+| | Move rows | 13 | 16,720 | 16,704 | 320 | 0.33 |
+| 4 then 512 | Copy | 1,037 | 41,136 | 37,024 | 20,640 | 261 |
+| | Transfer vector | 527 | 43,064 | 36,896 | 36,896 | 255 |
+| | Move rows | 521 | 37,040 | 37,024 | 20,640 | 253 |
+| 512 then 512 | Copy | 2,053 | 61,456 | 57,344 | 40,960 | 534 |
+| | Transfer vector | 1,035 | 47,128 | 40,960 | 40,960 | 516 |
+| | Move rows | 1,029 | 57,360 | 57,344 | 40,960 | 506 |
+
+The reservation changes the answer. Starting empty, two four-row
+reports held **320 bytes in all three cases**. With the reservation,
+moving rows shifted the spare space back to the workspace; it didn't
+reduce total live memory while that workspace remained. For two full
+reports, moving rows kept a third table allocation for future work.
+
+Separate optimized timing runs on an M3 Max, macOS arm64: median of 15
+pairs after two warmups, including workspace construction, scans and
+publication. Inputs were generated beforehand. Verification and final
+destruction were outside the timer. Linear search dominates large scans;
+don't use these small timing differences to rank map implementations.
+The allocation build checked return to baseline. These are reference
+controls, not Vero execution.
+
 ### Does extraction change the report?
 
 Rust 1.100.1 on macOS arm64 compiled the line contract, vendor reader,
