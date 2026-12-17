@@ -40,7 +40,7 @@ fn save(mut rows: List[Text], result: Booking) -> Result[Unit, AllocError] {
     let row = match result {
         InvalidGroup => text("Invalid group")?
         NoFit => text("No fit")?
-        Booked(sale) => text(sale.city, ": ", sale.left, " left")?
+        Booked(sale) => text(f"{sale.city}: {sale.left} left")?
     }
     push(mut rows, take row)
 }
@@ -117,23 +117,17 @@ in the public API of a simple counter just to save short string copies.
 ## What to keep
 
 **Keep one booking operation for both commands.** Leave presentation
-with the caller. The current proposal uses the same sequence of parts
-in `write_line` for immediate output and `text` for storage. Only `text`
-must produce an owned string. These are proposed library operations, not
-a proven implementation of generic formatting. An explicit storage error
-after mutation is real, not a reason to make every sale transactional.
-A product requiring a statement for every completed sale would need to
-secure storage before committing the sale.
+with the caller. Use the [same format literal](formatting.md) with
+`write_line` for immediate output and `text` for storage. Only the latter
+must produce an owned string. Saving after mutation can fail. A product
+requiring a statement for every completed sale would need to secure
+storage before committing it.
 
-**Vero loses on two ordinary edits.** The Swift client can append the
-original result, then change the layout in one switch. Here we either
-commit to presentation early or design another stored type. And the
-Python, Swift and Rust clients all spell the receipt in reading order
-inside one string. The proposed parts list is more punctuation for a
-worse preview of the line. Test one interpolated expression both as
-direct output and as stored text. Require a clear answer about when
-formatting runs, who owns the result and where an allocation can fail.
-Don't add a second error convention to get there.
+**Swift still has the simpler late edit.** Its client can append the
+original result and change the layout in one switch at print time. Here
+we either commit to presentation early or save a separate receipt. The
+extra storage diagnostics are worth keeping when the application promises
+recovery, but they're not a formatting requirement.
 
 [Executed comparisons](../comparisons.md#what-survives-a-failed-statement)
 check observable behavior, not the candidate's syntax or memory use.

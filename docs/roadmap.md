@@ -35,13 +35,13 @@ tested extraction. The [safety decisions](#safety-decisions-for-the-candidate)
 establish limits on individual proposals. None tells us whether a team
 would prefer to keep using Vero as an application grows.
 
-1. **A command grows into a batch application — active.** Follow the
-   [booking counter](design/trips.md#the-counter-on-a-busy-day) from one sale
-   to a day's requests and a saved statement. Compare complete programs
-   before and after the edit using [contrasting models](comparisons.md#select-reference-models). Decide which interface
-   to keep, what was harder in Vero and which rules or APIs to remove or
-   revise. A shorter client that hides work in an unwritten helper loses.
-2. **Test the same design under operational constraints.** Change a
+1. **Command to batch application — compared.** Keep the [booking
+   interface](design/trips.md#print-before-the-next-sale) and one
+   [format literal](design/formatting.md) for printing and saving. The
+   [statement](design/statement.md) preserves earlier sales and both
+   failures. Swift still makes late layout changes easier. The controls
+   don't measure a Vero implementation.
+2. **Operational constraints — active.** Change a
    [service](design/candidate.md#which-calls-may-overlap) under load and a
    [compute application](design/compute.md) under a storage budget. Show
    the cost of gaining control and what ordinary callers have to change.
@@ -55,20 +55,18 @@ would prefer to keep using Vero as an application grows.
 
 ### Active sprint · days
 
-**Make the receipt read like the printed line.** The [statement](design/statement.md)
-keeps the direct booking operation. [Five implementations](comparisons.md#what-survives-a-failed-statement)
-agree on the inventory and both failures. But the Vero draft spells
-one sentence as four arguments, and storing a row introduces several
-new failure paths.
+**Two customers want the last seat.** Move the existing counter behind
+the [service boundary](design/candidate.md#which-calls-may-overlap).
+Start with a single request. Then race two distinct requests and lose the
+winner's reply after committing its sale. Retry with the same request ID.
+Show the handler, shared inventory, receipt lifetime and retry result.
+State the process lifetime and storage cost of any duplicate protection;
+don't promise crash recovery.
 
-Write both clients with a single interpolation design and compare them
-with the parts calls. Try an edit that changes the wording after booking.
-Decide when expressions run, when a string is allocated and how to
-diagnose a failed field conversion or partial write. Compare a language
-with direct formatting into a destination against one that always builds
-a value. Keep the simplest design that explains both clients. Close this
-milestone with a revised command and an explicit account of remaining
-trade-offs, not a general formatting framework.
+Compare serialized ownership with a locked update. Test the actual client
+observations, including a slow writer, and show when other customers can
+proceed. Decide what belongs in the application, service library and
+language. Don't introduce a scheduling feature unless the program needs it.
 
 ### Safety decisions for the candidate
 

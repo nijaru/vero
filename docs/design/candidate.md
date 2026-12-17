@@ -550,6 +550,7 @@ and associated types aren't established by these programs.
 
 | Form | Meaning |
 | --- | --- |
+| `f"{city}: {left} left"` | [Format](formatting.md) with borrowed text and copied integers. Use `write_line` to print or `text` to build independent storage. |
 | `let x`, `var x` | Bind once or allow mutation. No hidden sharing. |
 | `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. Mark an exclusive or consuming argument when passing a named place. A receiver is the first argument, not an exception. |
 | `for x in items`, `for x in mut items` | Read each entry or lend it exclusively for one iteration. Neither form takes the collection. |
@@ -559,7 +560,7 @@ and associated types aren't established by these programs.
 | `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |
 | `match take outcome` | Consume a named enum and bind the active payload by value. Match fresh results directly. Handle every variant. |
 | `Result[T, E]` | A value to return, store or match. `?` forwards exactly `E` at the nearest result boundary; it never crosses a closure. `map_error` changes the error and forwards the successful value with existing dependencies. |
-| `fn main()` | Direct `?` reports failure and exits after cleanup. Fall through for success. A typed `main` instead returns its declared result to the launcher. |
+| `fn main()` | Direct `?` reports failure and exits after cleanup. Fall through for success unless [a problem was reported](statement.md). A typed `main` instead returns its declared result to the launcher. |
 
 Check each return boundary separately, including the return from a closure.
 A result may keep borrowed storage through two routes:

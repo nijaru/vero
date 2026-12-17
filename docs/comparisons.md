@@ -856,6 +856,30 @@ reusable Metal buffer allocation. CPU input was freshly reset and GPU
 resources warm. This is one machine and a low-arithmetic workload, not a
 ranking of devices or evidence of Vero code generation.
 
+### Can a conversion fail after output starts?
+
+Yes. On macOS arm64, Apple Clang 21 with libc++ in C++23 mode at O0
+and O3 formatted a city and then invoked a custom formatter that threw
+on a negative count. With a four-byte city, `format_to` through a string
+back inserter left the destination empty. With 8,192 bytes, **7,936
+bytes had already been appended**. Building with `format` before appending
+left it empty in both cases. The prefix length is implementation evidence,
+not a portable boundary or a socket measurement.
+
+In Python 3.15.3 the f-string formatted city then count before calling
+`print`. A conversion exception left the text writer empty. Printing
+a saved string twice didn't invoke either conversion again. In Rust
+1.100.1 at opt 0 and 3, a named `format_args!` delayed a custom display
+until rendering and invoked it twice on two renders. Clearing the borrowed
+city before use failed with E0502. Checking a count with `?` in the argument
+before writing left a fixed buffer untouched on failure. For a valid
+13-byte line, all 14 destination capacities produced the expected prefix
+and status. The instrumented global allocator observed zero allocation
+calls writing to the prepared buffer versus two building the owned
+12-byte line without LF. The counts describe these calls, not a general
+cost guarantee. The [proposed literal](design/formatting.md) permits
+only field reads with built-in formatting, not deferred user code.
+
 ### What survives a failed statement?
 
 The [day's statement](design/statement.md) changes when the command

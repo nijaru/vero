@@ -202,7 +202,7 @@ fn main() {
         match book(mut trips, group) {
             InvalidGroup => write_line("Invalid group")?
             NoFit => write_line("No fit")?
-            Booked(sale) => write_line(sale.city, ": ", sale.left, " left")?
+            Booked(sale) => write_line(f"{sale.city}: {sale.left} left")?
         }
     }
 }
@@ -215,21 +215,10 @@ read of a stored field through direct array iteration back to `trips`.
 The loop variable isn't the owner. This doesn't let a [generic
 callback](first-success.md) lend an arbitrary temporary.
 
-**Try one output call with several parts.** Write text verbatim and
-integers in decimal, with no implied spaces, then one LF. Reject an
-unsupported part at the argument. No format string to check and no
-intermediate owned message required. Hold the output lock across the
-line; that doesn't make a partial I/O failure atomic. Stop on the first
-error. A successful call needn't imply durable delivery.
-
-The existing one-text call alone can't express that interface. This is
-a proposed standard operation for printable arguments, not evidence that
-the language already has heterogeneous variadic functions. Compare it
-with Rust's `writeln!(out, "{city}: {left} left")` and Go's
-`fmt.Fprintf(out, "%s: %d left\\n", sale.City, sale.Left)`. Both show
-the final sentence more directly. If the same sentence also needs to
-become a value, test a shared formatting facility before committing to
-a special rule just for printing.
+The [format literal](formatting.md) reads the fields once. The writer
+can emit the receipt without building an owned line. It holds the output
+lock across the line, not across sales. A partial I/O failure still leaves
+the sale committed. A successful call needn't imply durable delivery.
 
 ### Save before booking again
 
@@ -244,7 +233,7 @@ fn main() {
     let first = book(mut trips, 2)
     let second = book(mut trips, 1)
     if let Booked(sale) = first {
-        write_line(sale.city, ": ", sale.left, " left")?
+        write_line(f"{sale.city}: {sale.left} left")?
     }
 }
 ```
@@ -280,9 +269,9 @@ can carry a string value that survives the next sale **without a separate
 save operation**. Python's `f"{sale.city}: {sale.left} left"` also makes
 the message an ordinary value, usable for either printing or saving.
 Neither observation proves that retaining or constructing text is free.
-Keep borrowing as an option for immediate output. Before making it the
-default, compare a value receipt and one expression for both destinations
-against the two-step Vero design.
+Keep borrowing as an option for immediate output. When wording can change later, compare the
+[value receipt](formatting.md#change-the-wording-after-booking) with
+the cost of keeping an already rendered line.
 
 ### A saved statement
 

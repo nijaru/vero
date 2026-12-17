@@ -42,7 +42,7 @@ arm: NAME ["(" (NAME | INT | "(" ")") ")"] "=>" value
 ?comparison: product (("<" | ">" | ">=" | "==") product)?
 ?product: unary ("*" unary)*
 ?unary: "not" unary | atom suffix*
-?atom: NAME | FLOAT | INT | STRING | "." NAME | "(" [expr] ")"
+?atom: NAME | FLOAT | INT | STRING | INTERPOLATED | "." NAME | "(" [expr] ")"
      | "[" _nl? value ("," _nl? value)* _nl? "]"
 suffix: ("." | _CHAIN_DOT) (NAME | "view") | "(" [arg ("," _nl? arg)*] ")" | "?"
 arg: (NAME ":")? ("mut" NAME ("." NAME)* | value)
@@ -54,6 +54,8 @@ _CHAIN_DOT.2: /\r?\n[ \t]*\./
 NAME: /(?!(?:fn|shared|pub|import|trait|struct|type|enum|mut|take|view|from|let|var|return|if|while|for|in|match|not|and)\b)[A-Za-z_][A-Za-z_0-9]*/
 FLOAT.2: /[0-9]+\.[0-9]+/
 INT: /[0-9]+/
+// A format literal permits only dotted reads. Resolution and type checks are semantic.
+INTERPOLATED.2: /f"([^"\\{}\n]|\\["\\nrt]|\{\{|\}\}|\{[A-Za-z_][A-Za-z_0-9]*(\.[A-Za-z_][A-Za-z_0-9]*)*\})*"/
 STRING: /"([^"\\\n]|\\.)*"/
 _nl: /(\r?\n[ \t]*)+/
 %ignore /[ \t]+/

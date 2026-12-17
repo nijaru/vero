@@ -16,7 +16,8 @@ that keeps partial work needs to decide which failures permit a preview.
 To judge the proposal, follow [one booking through a day of sales](trips.md#the-counter-on-a-busy-day).
 Can the first command print a useful receipt without copying the timetable?
 The [saved statement](statement.md) keeps that operation but exposes
-the cost of retaining a result and reporting two failures. The [roadmap](../roadmap.md#current-priorities)
+the cost of retaining a result and reporting two failures. [Formatting](formatting.md)
+now uses one sentence for both destinations. The [roadmap](../roadmap.md#current-priorities)
 sets the order of work. The open questions below are not a sequence of assignments.
 
 ## What belongs in the language?
