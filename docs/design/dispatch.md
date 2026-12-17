@@ -140,6 +140,6 @@ exercises these distinctions. For this workload, prefer the ordinary
 result model. It needs no new error syntax, one-shot function type or
 special forwarding rule. The important decision in **both** designs is
 that `submit` returns a domain value, even though it performs fallible I/O.
-That keeps the handoff decision in one module. It doesn't settle whether
-[commands that only propagate](direct.md#the-whole-command) should need
-an explicit marker on every operation.
+That keeps the handoff decision in one module. The [counter and
+dashboard](direct.md#change-one-caller) show why the working design
+keeps the same return convention even for commands that only propagate.

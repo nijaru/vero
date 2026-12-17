@@ -43,10 +43,11 @@ must survive harder edits before any claim about simplicity or cost.
 
 ## Which failures should reach the caller?
 
-[The print desk](dispatch.md) combines refusal, an outage, lost
-acknowledgement and a failed close. The queue knows whether it can give
-the job back. The desk decides what to do with it. Compare the same
-program with both call models before choosing a propagation rule.
+The working design uses [one return convention](direct.md#decision-one-return-convention).
+A call returns a value. Add `?` to stop on failure. Keep the value to
+recover here. The command and dashboard use the same counter, but only
+the dashboard displays partial results. At the [print desk](dispatch.md)
+the queue returns the job only when it knows handoff never happened.
 
 ## What if calls just returned values?
 

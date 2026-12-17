@@ -94,24 +94,18 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Choose one failure model for ordinary calls.** Compare the [warning
-counter](design/returning.md), where most failures simply stop the program,
-with the [print desk](design/dispatch.md), where the caller needs several
-independent outcomes. Keep ordinary results as the working baseline.
-[Direct calls](design/direct.md) remove per-call markers but require a way
-to capture individual failures before their causes merge.
+**Make an everyday streaming loop safe to extract.** The [failure
+decision](design/direct.md#decision-one-return-convention) keeps ordinary
+results and explicit `?`. Hold that fixed. Take the [same loop](design/iteration.md)
+from a cursor to a decoder in another module. On a body error, the
+caller must stop before the next record. An arbitrary callback producer
+can [swallow the exit](comparisons.md#can-two-producers-share-one-loop-body).
 
-The deciding edit is to add recovery to an existing helper without
-changing an unrelated caller. Check the public type, which operations
-still run, whether a moved owner comes back, and which diagnostic a
-caller can actually display. A [failed close](design/completion.md) must
-not erase a receipt. A [new submission error](comparisons.md#can-a-repeatable-function-consume-a-job)
-must not masquerade as a failed read. Don't require both conventions for
-the same operation.
-
-Keep [private inference](design/propagation.md) and [streaming iteration](design/iteration.md)
-separate from this comparison. Changing all three at once would obscure
-which rule made the application simpler.
+Compare a consumer-driven loop with the explicit visitor. Account for
+producer state between records, how long each line lives, and cleanup on
+early exit. Choose the simplest interface that can actually honor those
+promises. Don't require a new producer protocol just to make the two
+examples look alike.
 
 ### Recovering a transfer
 

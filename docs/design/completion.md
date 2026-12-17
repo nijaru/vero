@@ -115,9 +115,6 @@ already changed the world should expose a value describing what happened.
 Don't turn an acknowledged job into an exception because unrelated cleanup
 failed. Neither shorthand for propagation repairs a wrong result type.
 
-For the working candidate, keep ordinary results and `?` as the baseline.
-The direct alternative can serve this client without another callable type,
-but only with lexical capture or explicit handlers. This exercise gives no
-reason to add both failure conventions to every library. The remaining
-question is which default makes the **whole application** easier to evolve,
-including callers that don't need recovery.
+The [working decision](direct.md#decision-one-return-convention) keeps
+ordinary results for both propagation and recovery. The two calls above
+need no special block to preserve their outcomes.

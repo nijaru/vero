@@ -206,6 +206,21 @@ direct calls generally. The [competing model](design/direct.md) tries a
 lexical block for that edit. These controls do not establish Vero's
 lowering, error costs or a preference for either syntax.
 
+### Which caller gets the prefix?
+
+Two C++23 clients linked against the same separately compiled counter at
+`-O0` and `-O3`. Each ran a complete input, malformed first and second
+records, a read failure and a table refusal. The strict client updated
+its display only on success. The preview client additionally displayed
+zero or one accepted row on malformed input, always marked incomplete.
+Both returned read and capacity errors without updating the display.
+Checks covered cursor position, no table moves and one destruction per
+table. The test capacity forces refusal, not a required caller setting.
+
+This checks the [policy change](design/direct.md#change-one-caller) with
+ordinary values. It doesn't measure the relative speed of exceptions
+and results or establish Vero's borrow checking.
+
 ### What does returning a local do?
 
 Two C++23 translation units (Apple Clang 21, macOS arm64) built a warning

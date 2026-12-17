@@ -34,7 +34,8 @@ length. Print nothing if none matched. A later input error still prevents
 all output. `if let` reads the present value without taking it out of
 `best`. Even an empty winning line is distinct from no winner.
 
-`?` means stop here on failure. At the program entry point, the default
+`?` means stop here on failure. [The same call without the marker](direct.md#change-one-caller)
+can instead supply a result to inspect here. At the program entry point, the default
 is to report the error on stderr, clean up and exit unsuccessfully. Reaching
 the end succeeds. No error enum or `Ok(())` is needed just to do that.
 Leaving off `?` does **not** ignore an error or propagate it silently.

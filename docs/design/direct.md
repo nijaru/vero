@@ -185,8 +185,88 @@ keeps explicit failure without spelling the exclusive loan. Compare the
 first version against both before giving every `var` receiver permission
 to call mutating methods unmarked.
 
-**No adoption yet.** The command reads more directly. The consuming
-caller rules out the repeatable library wrapper as a general solution.
-Prefer testing the lexical block against plain results over adding both
-it and a capture API. A design that needs both complete call models
-would make every library user learn which one they got.
+## Decision: one return convention
+
+Keep **ordinary results and explicit `?`** in the working design. Don't
+add `throws`, `attempt` or a capture API. A call always returns its
+declared value. Use `?` when the current function should stop on failure.
+Without it the result stays here to inspect, store or return. A bare
+discard of a result is an error, not permission to continue silently.
+
+### Change one caller
+
+Use the [same public counter](returning.md#let-the-caller-keep-partial-work)
+for two applications. It adds each accepted name to a caller-owned table
+and reports `Read`, `Format` or `Count`. Neither application may resume the
+scan after failure. The command prints only complete results:
+
+```text
+import std.io.stdin
+import report.accumulate
+import tally.{Counts, print_rows}
+
+fn main() {
+    var counts = Counts.new()
+    accumulate(stdin().lines(), mut counts)?
+    print_rows(counts)?
+}
+```
+
+The dashboard used to stop on the same failures. Now a malformed record
+should show the accepted prefix with a warning. On a read or counting
+failure leave the previous display alone and return the original error.
+Only the dashboard changes:
+
+```text
+import std.io.Lines
+import report.{accumulate, Failure}
+import tally.Counts
+import display.{show_complete, show_partial}
+
+pub fn refresh(mut input: Lines) -> Result[Unit, Failure] {
+    var counts = Counts.new()
+    let scan = accumulate(mut input, mut counts)
+    if let Err(error) = scan {
+        if let Format(reason) = error {
+            show_partial(counts, reason)
+            return Ok(())
+        }
+        return take scan
+    }
+    show_complete(counts)
+    Ok(())
+}
+```
+
+Both display operations render synchronously without retaining the table
+or failing. The partial display includes the parse diagnostic even when
+the first record failed and the table is empty. The two tests borrow the
+error. Once the last read ends, `return take scan` forwards it intact.
+The new policy handles just one case. A future failure goes back to the
+caller by default, not down the preview path.
+
+Before the edit, the dashboard used `accumulate(mut input, mut counts)?`
+and went straight to `show_complete`. Removing the marker lets the same
+call produce a value to inspect. The [separate client control](../comparisons.md#which-caller-gets-the-prefix)
+checks the distinct policies against one unchanged provider.
+
+### Why pay for the marker?
+
+The direct command saves two question marks. Its dashboard can recover
+too, but must introduce a handler or a capture boundary around exactly
+the call it wants to inspect. A wider boundary can catch a new operation
+with the same error type. The [print desk](dispatch.md) shows the cost:
+an outage after handoff can look like an input failure. And a [single
+early exit](completion.md) can skip checked close in **either** model.
+
+The deciding advantage is that an ordinary value works at all three
+scales: stop here with `?`, inspect the same call locally, or pass its
+result to another module. No caller needs to convert between a throwing
+function and a result-returning one. Keep the command short with the
+[entry-point reporter](candidate.md) rather than inventing a public
+error type for every script.
+
+This choice doesn't make every failure visible. A provider can still add
+a failure under an existing type. Where that changes what a caller may
+do, return a domain outcome such as `Full(Job)` or `Unconfirmed(IoError)`.
+Neither is permission to infer rollback from an error code.
