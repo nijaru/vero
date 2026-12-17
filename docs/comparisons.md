@@ -132,6 +132,50 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### What did explicit vectorization buy?
+
+The [velocity exercise](design/compute.md) scales contiguous 32-bit floats
+by 1.5. A C++20 and Metal control checked every output against an independent
+integer-derived reference for 13 lengths, including zero, tails around
+four lanes, 256 threads and 16,384-element chunks. Inputs are small exact
+multiples of one quarter. This does not test arbitrary floating-point
+rounding, NaNs, subnormals or fast math.
+
+Apple M3 Max, macOS 26.7.3, Apple Clang 21, `-O3`. Times in microseconds
+for 1,048,579 samples, median [10th, 90th percentile] of 36 rotating-order
+runs per path after one warm-up. Each single-pass path starts with host
+data and ends with host data. Compare paths with the same output ownership.
+
+| One pass | Time (µs) | What the caller gets |
+| --- | ---: | --- |
+| Reserve and append | 283 [278, 294] | Independent result |
+| Allocate and transform directly into final slots | 77 [74, 87] | Independent result |
+| Ordinary mutable loop | 65 [65, 70] | Updated input |
+| Explicit four-lane NEON with scalar tail | 70 [70, 78] | Updated input |
+| Dispatch over disjoint chunks, including join | 70 [57, 82] | Updated input |
+| Metal with private buffer and full round trip | 776 [732, 888] | Updated host input |
+
+Clang reported four-lane vectorization for the ordinary loop and the
+direct transform. Reserving enough capacity did not make repeated appends
+equivalent to direct initialization here. The two builders also differ in
+their library code and storage representation; the timings do not isolate
+a single cause. Neither hand vectorization nor parallel scheduling earned
+a default for this job.
+
+For **two passes**, two Metal round trips took 910 [868, 1253] µs. Two
+ordered dispatches in one command buffer with one round trip took
+552 [534, 593] µs. Two ordinary CPU loops took 132 [130, 144] µs. Batching
+changed both transfers and synchronization. These were separate trials,
+not subtraction of kernel times. The single-command control does not test
+the draft's asynchronous handle lifecycle.
+
+The timed region includes result allocation where applicable, host staging,
+device copies, encoding, dispatch, completion and publication. It excludes
+input reset, validation, result destruction, GPU pipeline creation and
+reusable Metal buffer allocation. CPU input was freshly reset and GPU
+resources warm. This is one machine and a low-arithmetic workload, not a
+ranking of devices or evidence of Vero code generation.
+
 ### Did the booking change the timetable?
 
 Start with one, three and four seats. List eligible trips, then subtract

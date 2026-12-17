@@ -94,16 +94,18 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Make the first collection edit predictable.** Start with a [departure
-board](design/trips.md), then move booking into a second module. Reading
-records should require no copy policy or index. A successful reservation
-must change the first eligible entry in the caller's collection. Check the
-remaining seats, not just the return value. The [reference programs](comparisons.md#did-the-booking-change-the-timetable)
-show which edits can silently change a copy. Keep this decision about
-ordinary sequences separate from designing a general iterator protocol.
-The [counter edit](design/trips.md#when-the-counter-needs-an-answer) adds
-one more check: distinguish selling the last seat from refusing the next
-request without reading the timetable again.
+**Test how much control a numerical operation needs.** Follow the
+[velocity transform](design/compute.md) from allocating a result to reusing
+storage, choosing lanes, partitioning work and controlling device transfers.
+Compare all elements at empty, odd and boundary sizes. Then add a second
+pass and include completion in the [measurements](comparisons.md#what-did-explicit-vectorization-buy).
+
+For this operation keep the ordinary loop and direct output builder as
+defaults. The measurements support explicit control of device residency,
+not automatic offload. Before extending that conclusion to general kernels,
+test an operation that really needs communication between lanes, such as
+[tiled transpose](specimens/gpu-transpose/README.md). The existing compiler
+specimen does not validate the new design.
 
 ### Recovering a transfer
 

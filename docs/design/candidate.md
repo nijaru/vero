@@ -10,6 +10,10 @@ For a simpler starting point, [list departures and book a trip](trips.md).
 The first program reads records in order. The edit changes one entry in
 place without replacing the loop with an index calculation.
 
+For numerical code, [scale a column of velocities](compute.md). Start with
+`speeds.map(|v| v * 1.5)?` for a new result, or use the same mutable
+iteration as booking when the original is no longer needed.
+
 ## A command that reports the longest warning
 
 ```text
