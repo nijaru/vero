@@ -425,6 +425,24 @@ containing a loan, such as `Response from(req)`. Removing `from` would
 leave the caller guessing whether the routing key must also stay live.
 Keep both distinctions, without an extra rule for views passed by value.
 
+## Inspect first, propagate once
+
+In the [dashboard](lines.md#what-the-viewer-writes), `if let Err(Format(reason)) = scan`
+reads through both variants without consuming the result. Each constructor
+must belong to the type at that depth. A miss leaves the value intact.
+A binding reads the payload; saving a copyable offset is fine, moving
+an owned message through that binding isn't. Use `match take scan` for
+exhaustive recovery by value.
+
+`scan?` consumes the result on **both** paths. It yields the success
+payload or returns the original error. This is an operator, not an
+unmarked argument to a consuming function. A borrowed result or a field
+behind a read receiver isn't available to consume. Neither path erases
+payload loans or permits an error to escape an undeclared source.
+`show(pending?)` can therefore display an owned snapshot without copying
+its table. Moving the question mark to the earlier build call would
+skip displaying the previous report on failure.
+
 ## Name the stage, not the enum twice
 
 `report` already names `Problem`. In `max_by(...).map_error(.Input)?`,
@@ -564,7 +582,7 @@ and associated types aren't established by these programs.
 | `mut rows: List[T] from(item)` | [The list](retention.md) may retain backing from the item on success or failure. Matching element types alone grant no such permission. |
 | `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |
 | `match take outcome` | Consume a named enum and bind the active payload by value. Match fresh results directly. Handle every variant. |
-| `Result[T, E]` | A value to return, store or match. `?` forwards exactly `E` at the nearest result boundary; it never crosses a closure. `map_error` changes the error and forwards the successful value with existing dependencies. |
+| `Result[T, E]` | A value to return, store or match. `pending?` consumes it and forwards exactly `E` at the nearest result boundary; it never crosses a closure. `map_error` changes the error and forwards the successful value with existing dependencies. |
 | `fn main()` | Direct `?` reports failure and exits after cleanup. Fall through for success unless [a problem was reported](statement.md). A typed `main` instead returns its declared result to the launcher. |
 
 Check each return boundary separately, including the return from a closure.
@@ -608,6 +626,7 @@ callback modes.
 | Edit | Proposed diagnostic and repair |
 | --- | --- |
 | Call `input.read_line(mut line, ...)` | Reading advances `input`. Use `read_line(mut input, mut line, ...)`. |
+| Read `pending` after `show(pending?)` | The question mark consumed this result. Inspect it first or bind the successful value once and reuse that value. |
 | Call `step.map_error(tag)` | `map_error` consumes the named result. Use `map_error(take step, tag)`; `step` is unavailable afterward. |
 | Pass `read_line(mut input, line, ...)` | `read_line` replaces `line`. Pass `mut line`; the binding is already mutable. |
 | Store `let pending = read().map_error(.Input)` | No destination enum is known here. Qualify the constructor, for example `Problem.Input`. |

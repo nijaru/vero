@@ -32,10 +32,11 @@ block: "{" _nl? [statement (_nl statement)* _nl?] "}"
           | atom suffix* "=" value
           | atom suffix* ("+=" | "-=" | "*=") expr
           | "return" value
-          | ("if" | "while") ["let" NAME "(" NAME ")" "="] expr block
+          | ("if" | "while") ["let" variant_pattern "="] expr block
           | expression_statement
 ?expression_statement: value | traversal
 traversal: "for" NAME "in" "mut"? expr block
+variant_pattern: NAME "(" (NAME | variant_pattern) ")"
 arm: NAME ["(" (NAME | INT | "(" ")") ")"] "=>" value
 ?value: "take" NAME | expr
 ?expr: "match" value "{" _nl? arm (_nl arm)* _nl? "}"

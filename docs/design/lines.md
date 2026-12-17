@@ -10,26 +10,38 @@ prefix. The command must still print nothing on a failed scan.
 
 ```text
 import std.io.stdin
-import report.accumulate
-import tally.{Counts, print_rows}
+import report.summarize
+import tally.print_rows
 
 fn main() {
-    var counts = Counts()
-    accumulate(stdin().lines(), mut counts)?
-    print_rows(counts)?
+    print_rows(summarize(stdin().lines())?)?
 }
 ```
 
-The command owns its table and lends it to the report. It doesn't name
-a trait, an adapter or an error type. The fresh cursor lasts for the scan.
+The command asks for a finished table. It doesn't create a destination,
+choose a recovery policy or name a trait, adapter or error type.
 An output failure can leave partial output. The promise of no output on
 a failed **scan** is narrower and enforceable.
 
 ## What the viewer writes
 
 The host hands the dashboard an open stream. It owns acquisition errors.
-The dashboard consumes that stream and renders synchronously. Neither
-display operation retains references or fails.
+The dashboard consumes the stream. The display operations cannot fail.
+Before previews it uses the same finished-value API as the command:
+
+```text
+import vendor.Stream
+import adapter.Log
+import report.{summarize, Failure}
+import display.show_complete
+
+pub fn refresh(take stream: Stream) -> Result[Unit, Failure] {
+    show_complete(summarize(Log(take stream))?)
+    Ok(())
+}
+```
+
+To show a preview, keep the table even when scanning fails:
 
 ```text
 import vendor.Stream
@@ -41,24 +53,20 @@ import display.{show_complete, show_partial}
 pub fn refresh(take stream: Stream) -> Result[Unit, Failure] {
     var counts = Counts()
     let scan = accumulate(Log(take stream), mut counts)
-    if let Err(error) = scan {
-        if let Format(reason) = error {
-            show_partial(counts, reason)
-            return Ok(())
-        }
-        return take scan
+    if let Err(Format(reason)) = scan {
+        show_partial(counts, reason)
+        return Ok(())
     }
+    scan?
     show_complete(counts)
     Ok(())
 }
 ```
 
-Before adding previews, the dashboard wrote
-`accumulate(Log(take stream), mut counts)?` and showed the complete table.
-Now it keeps that result. The two patterns read the diagnostic. Once the
-reads end, the dashboard can return the original failure unchanged. Only
-`Format` authorizes a preview. A new failure defaults to leaving the
-previous display alone. No second error enum or reconstructed diagnostic.
+Only this client adds the table import and the partial display operation.
+The vendor adapter stays here, outside the shared report. The nested
+pattern reads one particular failure. Everything
+else, including a future failure, follows ordinary propagation.
 
 The temporary `Log` owns the stream and can be released immediately after
 `accumulate`. Consequently neither the service names in the table nor
@@ -93,14 +101,11 @@ pub struct Snapshot { counts: Counts, incomplete: ParseError? }
 pub fn build(take stream: Stream) -> Result[Snapshot, Failure] {
     var counts = Counts()
     let scan = accumulate(Log(take stream), mut counts)
-    match take scan {
-        Ok(()) => Ok(Snapshot(take counts, None))
-        Err(error) => match take error {
-            Format(reason) => Ok(Snapshot(take counts, Some(take reason)))
-            Input(cause) => Err(.Input(take cause))
-            Count(cause) => Err(.Count(take cause))
-        }
+    if let Err(Format(reason)) = scan {
+        return Ok(Snapshot(take counts, Some(reason)))
     }
+    scan?
+    Ok(Snapshot(take counts, None))
 }
 ```
 
@@ -114,12 +119,16 @@ pub fn compare(take first: Stream, take second: Stream) -> Result[Unit, Failure]
     let previous = build(take first)?
     let pending = build(take second)
     show(previous)
-    match take pending {
-        Ok(current) => Ok(show(current))
-        Err(error) => Err(take error)
-    }
+    show(pending?)
+    Ok(())
 }
 ```
+
+The history module replaces the synchronous recovery branch, not the
+scanner. Here `ParseError` is a copyable byte offset. A borrowed pattern
+cannot transfer an owned diagnostic: if it grows an owned excerpt, use
+an exhaustive consuming match instead. `Snapshot` and `Failure` expose
+public domain types, not the adapter or the table's internal map.
 
 Here `show` reads a snapshot synchronously, marks a preview with its
 offset and returns `Unit`. Keep the second result until after showing
@@ -174,7 +183,7 @@ justify a storage policy argument on every refresh.
 ## What extraction costs
 
 Compared with the standalone command, the shared report introduces one
-bounded function and one three-case error type. The three conversions
+bounded scan, a finished-value wrapper and one three-case error type. The three conversions
 belong at the read, parse and count operations, where their meaning is
 known. They replace three unlabelled exits in the original loop. The
 command adds no conversions. The dashboard introduces one recovery
@@ -188,7 +197,7 @@ nor prints rows. Such a wrapper would make sense for a public operation
 that owned all three stages and whose caller had to distinguish them.
 
 The [combined control](../comparisons.md#does-extraction-change-the-report)
-compares the original and extracted scans and checks the dashboard using
+tests the scan and output policy, not the proposed wrapper or patterns. It compares the original and extracted scans and checks the dashboard using
 the vendor's reusable scratch. This is the working application; earlier
 [return](returning.md) and [direct-call](direct.md) sketches are alternatives.
 
@@ -216,6 +225,12 @@ import warnings.{service_name, ParseError}
 import tally.{Counts, record, Problem}
 
 pub enum Failure { Input(ReadError), Format(ParseError), Count(Problem) }
+
+pub fn summarize[S: LineSource](mut input: S) -> Result[Counts, Failure] {
+    var counts = Counts()
+    accumulate(mut input, mut counts)?
+    Ok(take counts)
+}
 
 pub fn accumulate[S: LineSource](mut input: S, mut counts: Counts)
     -> Result[Unit, Failure] {

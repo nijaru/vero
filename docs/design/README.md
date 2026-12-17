@@ -95,10 +95,25 @@ If storage fails after a sale, the caller must know that sale stands.
 is a second error, not a replacement for the first.
 
 Contrast the [warning report](lines.md). Its command prints **nothing**
-on bad input, so it uses `accumulate(stdin().lines(), mut counts)?`.
-Its dashboard inspects the same result before showing a preview.
-Which work survives is an application decision. No second calling
-convention is needed.
+on bad input. It asks for a finished value:
+`print_rows(summarize(stdin().lines())?)?`. Only the dashboard needs
+a partial table. It calls `accumulate` with its own destination, reads
+`Err(Format(reason))` to recover a preview, then uses `scan?` on the
+remaining paths. A new error passes through unchanged.
+
+**Keep** ordinary functions, explicit access at calls and one result
+type. **Revise** the default library interface: return the useful value
+first. Offer a writable destination when the caller needs partial work
+or storage reuse. Let patterns inspect nested variants and let `?`
+consume a saved result just as it consumes a fresh one. **Reject**
+automatic error conversion and implicit copying to make a loan escape.
+
+This doesn't mean every function returns an owner. The
+[selector](candidate.md#a-library-that-selects-without-copying) returns
+a view because neither queue belongs to it. The [audit wrapper](candidate.md#a-service-that-records-a-decision-before-writing)
+takes a function because it must run the chosen handler once before
+recording the reply. Neither report client needs to supply a callback
+just to receive rows.
 
 ## Let two customers compete
 
@@ -133,9 +148,9 @@ use `var desk = Desk(seats: 1)`. Neither caller builds a scheduler.
 
 | Question | Rule | Check it outside the booking program |
 | --- | --- | --- |
-| What can this call do to my variable? | Read by default. Mark a named exclusive loan with `mut` and a transfer with `take`. A dot supplies an unmarked first argument. A fresh value needs no marker. | [Refill a line](candidate.md#one-rule-for-the-first-argument) or [hand off a job](spool.md). |
+| What can this call do to my variable? | Read by default. At calls mark a named exclusive loan with `mut` and a transfer with `take`. A dot supplies an unmarked first argument. A fresh value needs no marker. | [Refill a line](candidate.md#one-rule-for-the-first-argument) or [hand off a job](spool.md). |
 | What will still be usable? | Copy scalar values, not arbitrary owners. A view preserves its dependencies even when moved inside an enum. A new result loan names its possible sources. | [Choose a live queue](candidate.md#what-did-the-caller-keep) rather than copying its name. |
-| What if the operation failed? | Match an ordinary result or use `?` to propagate the same error. `map_error` converts it explicitly. Check completion separately from destruction. | [Keep a receipt and a close error](completion.md). |
+| What if the operation failed? | Inspect an ordinary result or consume it with `?` to propagate the same error. `map_error` converts it explicitly. Check completion separately from destruction. | [Keep a receipt and a close error](completion.md). |
 | How do I share an algorithm? | Pass a function for one choice. Use a static trait for operations a type supplies across libraries. Check a generic body against its bounds. | [Use the same reader twice](lines.md#what-the-libraries-promise). |
 | Can two calls overlap? | Ordinary callbacks stay within the accepting call. `shared fn` permits overlap until drain. `Send` checks handoff; `Share` checks concurrent reads. | [Discover more jobs](tasks.md) without letting a worker outlive its input. |
 | When do I pay for storage? | Start with an independent result. Reuse a destination or reserve a pool only when the application needs that control. | [Keep displaying a frame](live-frame.md). A pixel view depends on the frame, not merely the pool. |

@@ -43,27 +43,22 @@ rows merely shifts memory back to the producer. No new reset syntax.
 [Clearing owners](design/storage.md#what-does-a-limit-buy) and reclaiming
 plain bytes remain distinct.
 
-**Active: review the ordinary language as one proposal.** The individual
-[application edits](design/README.md) now have enough evidence to ask
-which conventions earn their cost across applications. Don't treat each
-completed experiment as a reason to design another API. Keep the
-[advanced obligations](design/README.md#which-capabilities-still-need-designs)
-visible; unresolved safety questions still block adoption.
+**Ordinary core — revise before adoption.** The [report](design/lines.md)
+returns a finished table by default. Only callers that need a partial
+result supply a destination. [Inspecting a saved result](design/candidate.md#inspect-first-propagate-once)
+doesn't consume it; propagation does. Keep explicit transfers at calls
+and exact error types. These are paper decisions, not compiler support.
 
 ### Active sprint · days
 
-**Trace one change through the command, library and dashboard.** Use
-the existing [report](design/lines.md). Compare the complete source
-before and after keeping a preview. Separate the real policy choices
-from repeated imports, exposure of private types and reconstruction of
-unchanged errors. Check the selector and service before recommending
-any general simplification.
-
-Update the existing overview and pocket reference with a consistent
-answer for callers and authors. State which friction a library can fix,
-which needs a language change and which is necessary. Finish with an
-explicit keep, revise or reject decision for the ordinary core. No new
-workload, language version or compiler migration.
+**Review the public interfaces together.** In the existing selector,
+audit service and dashboard, trace which types a caller must name to
+wrap an operation. Keep access, backing and failure visible across the
+wrapper. Decide whether the same callback contract works for local and
+concurrent callers without forcing local code to promise thread safety.
+Use the [existing edits](design/callback-edits.md), not a new workload.
+The [advanced obligations](design/README.md#which-capabilities-still-need-designs)
+still block adoption.
 
 ### Safety decisions for the candidate
 
