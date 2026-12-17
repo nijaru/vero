@@ -94,22 +94,15 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Test how much control a numerical operation needs.** Follow the
-[velocity transform](design/compute.md) from allocating a result to reusing
-storage, choosing lanes, partitioning work and controlling device transfers.
-Compare all elements at empty, odd and boundary sizes. Then add a second
-pass and include completion in the [measurements](comparisons.md#what-did-explicit-vectorization-buy).
-
-Keep the ordinary loop and direct output builder as defaults for scaling.
-For [matrix transpose](design/transpose.md), the [Metal comparison](comparisons.md#does-a-tile-earn-its-barrier)
-found no consistent win for explicit staging or padding. Keep the common
-call independent of tile geometry. The [extracted exchange](design/transpose.md#extract-the-exchange)
-puts the participation requirement on the helper and callback type, not
-on scalar arithmetic. The [WGSL control](comparisons.md#can-a-helper-hide-a-barrier)
-exposes a tradeoff: the draft cannot express a helper that requires one
-particular argument to be uniform. Keep the decision at its caller for
-now. Neither the control nor the [compiler specimen](specimens/gpu-transpose/README.md)
-validates separate checking of the proposed interfaces.
+**Separate storage lifetime from data layout.** Start with [one frame](design/storage.md)
+and compare owning the result, filling an existing buffer and packing
+temporary columns into a bounded arena. Require refusal before any writes
+on a length mismatch, and reuse after a failed frame. Verify that reset
+cannot invalidate a live result. The [CPU controls](comparisons.md#is-the-allocator-or-the-layout-doing-the-work)
+measure one pass and four consumers, including the cost of packing.
+Keep the proposal limited to numeric snapshots. Before extending it to
+resource owners, test who cleans up on refusal and on early exit against
+the [request arena](specimens/request-arena/README.md).
 
 ### Recovering a transfer
 

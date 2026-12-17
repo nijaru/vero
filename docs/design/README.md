@@ -4,7 +4,7 @@ The [constitution](../constitution.md) asks for complexity proportional to
 the problem. Start with [a departure board](trips.md) for a first look at
 records, loops and a small library. Then read [the working candidate](candidate.md) and its
 three programs and try the [callback edits](reader.md)
-before comparing earlier drafts. For lower-level work, follow [one velocity
+before comparing earlier drafts. For lower-level work, choose [where a frame lives](storage.md) or follow [one velocity
 transform](compute.md) from a collection operation to explicit CPU lanes,
 worker partitions and GPU transfers. [Matrix transpose](transpose.md) adds
 cooperation between lanes and partial tiles. These are paper languages, not compiler examples.

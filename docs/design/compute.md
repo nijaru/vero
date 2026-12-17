@@ -69,6 +69,10 @@ A caller with a live read of the same region cannot make this call. A
 separate position column may still be read. A table must not grow while
 an active column loan could be invalidated.
 
+When the source must survive but the output can reuse storage, see
+[frame allocation and layout](storage.md). In-place mutation is not the
+only way to avoid fresh allocation.
+
 ## 4. Choose the lanes
 
 A tempting interface would return the unprocessed tail from `packs4`.

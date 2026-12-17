@@ -132,6 +132,48 @@ independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
 
+### Is the allocator or the layout doing the work?
+
+The [frame exercise](design/storage.md) scales one float per particle.
+Rust 1.100.1 on an M3 Max read either an existing contiguous column or one
+field in a 32-byte record. A third option packed that field into reusable
+storage first. All outputs were checked against integer-derived values.
+
+| 1,048,579 particles | Median µs [p10, p90] |
+| --- | ---: |
+| Existing column → new vector | 77 [76, 80] |
+| Existing column → reused destination | 75 [75, 77] |
+| Existing column → reset bump arena | 75 [75, 82] |
+| Records → reused destination | 380 [373, 402] |
+| Pack then scale once | 448 [429, 471] |
+| Scan records four times | 1,511 [1,477, 1,599] |
+| Pack once then scale four times | 704 [685, 763] |
+
+One warm-up and 35 measured runs in rotating order at opt 3. The four
+passes used four gains and separate outputs. Packing time is included,
+not allocation of reusable buffers. The owned path includes allocation
+but not destruction. The arena path includes reset, not setup. Input
+construction, poisoning reusable buffers and checking outputs were outside
+the timings. These are warm single-thread measurements, not a universal
+threshold. In a second run a single fused row loop produced all four
+outputs in 994 µs [880, 1,139] without a scratch column. In that same run
+packing once took 834 µs [677, 869] and four row scans took 1,725 µs
+[1,479, 1,845]. Fusion saves temporary storage when consumers can run
+together. It did not give the lowest median here.
+
+The strongest reason for a bounded arena here is predictable refusal.
+Requesting 256 bytes from bumpalo 3.19.0 provided 448 usable bytes on this
+host. A separate payload budget admitted 64 floats but refused 65 without
+calling the transform. Three columns of 22 failed before display; after
+reset, three columns of 21 succeeded twice. Both short and long destination
+mismatches left sentinel values intact.
+
+Separate Rust crates at opt 0 and 3 rejected reset before a later read,
+overlapping source and destination loans (E0502), and returning a view of
+a local arena (E0515). Reusing the source while a packed snapshot remained
+live worked. These tests cover scalar storage, not arbitrary destructors,
+thread safety or Vero code generation.
+
 ### Can a helper hide a barrier?
 
 A WGSL shader passed a lane index and a float through a wrapper to a
