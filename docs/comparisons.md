@@ -298,6 +298,41 @@ The [private result proposal](design/propagation.md) would have to keep
 both the payload and its dependencies without publishing a changing
 inferred error set. Neither control implements that combination.
 
+### Can a tool repair a loan from the public interface?
+
+It can locate the conflict. It can't decide which version the user
+wanted to read. [Design 11](design/edit.md) separates those questions.
+
+In a temporary copy of [Ledger](../examples/ledger/README.md), current
+Vero at `6a13362` exposed `Ledger.entries` as borrowing its receiver in
+both `inspect --public` and `inspect --api`. The API named parameter zero;
+`inspect --at` on the call reported a read from `book`. The public
+`post_batch` receiver requires exclusive access.
+
+Extract the span before posting and use it in the print loop afterward.
+Both human and JSON diagnostics reported V1004 on the conflicting post,
+with matching locations for the earlier loan and the later use keeping
+it live. Moving the binding below the post passed checking. Inspecting
+the operation in the **invalid** version returned V1004 instead of a
+new operation record. That distinction matters for tools caching answers.
+
+Now request the entry count **before** posting, displayed only after
+success. Save `book.entries().len()` either before or after posting.
+Both edits passed checking. Running the two programs on `deposit:1250`
+and `lunch:-475` printed `before: 0` and `before: 2` respectively with
+the same entries and final balance of 775 cents. Only the first satisfies
+the request. These runs used Linux amd64 and LLVM 23, not the paper syntax.
+
+A separate Rust 1.100.1 test on macOS arm64 compiled a provider before
+its importer at opt 0 and 3. Two closures mutating the same log failed
+at the second capture (E0499), even with a serial provider. One mutable
+report receiver accepted the same log. With scripted events it recorded
+a match, input problem, another attempted row and late close problem in
+order, whether the second write succeeded or failed. This checks the
+ownership distinction, not the parallel scheduler. The [Go control](#can-searches-overlap-without-reordering-the-report)
+checks ordering and drain separately. None measures how often an agent
+or person would choose the right repair.
+
 ### Can searches overlap without reordering the report?
 
 Yes, but [searching ahead](design/ordered-report.md) changes which

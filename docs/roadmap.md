@@ -29,58 +29,44 @@ implementation it tests.
 
 ### Validation milestones · weeks
 
-The first comparisons exposed [real differences in behavior](comparisons.md)
-and led to [one proposed core](design/README.md). The [combined report](design/lines.md)
-tested extraction. The [safety decisions](#safety-decisions-for-the-candidate)
-establish limits on individual proposals. None tells us whether a team
-would prefer to keep using Vero as an application grows.
+**Active: reconsider the whole language through software changes.**
+Assume an agent may write most of a patch and a person needs to review
+it, or the other way around. Use [write, read, change](constitution.md#judge-the-whole-edit)
+to compare complete designs. [Design 11](design/edit.md) starts with a
+shared report destination and a real compiler repair. It isn't adopted.
+The [Design 10 baseline](design/README.md) and its grammar are controls,
+not requirements.
 
-1. **Command to batch application — compared.** Keep the [booking
-   interface](design/trips.md#print-before-the-next-sale) and one
-   [format literal](design/formatting.md) for printing and saving. The
-   [statement](design/statement.md) preserves earlier sales and both
-   failures. Swift still makes late layout changes easier. The controls
-   don't measure a Vero implementation.
-2. **Operational constraints — compared.** The [booking service](design/booking-service.md)
-   separates a serialized decision from a slow writer. [Both concurrency
-   models](comparisons.md#who-got-the-last-seat) handled a lost reply.
-   The [live display](design/live-frame.md) keeps ordinary ownership by
-   default. Explicit reuse avoids steady-state pixel allocation but can
-   reject updates a byte cap would admit.
-3. **Whole proposal — revise before adoption.** The [unified design](design/README.md)
-   keeps one access and failure model across the counter, service, report
-   and display. Keep the [advanced application edits](design/README.md#which-capabilities-still-need-designs)
-   in scope before adoption. No compiler migration.
-4. **Keep historical values — compared.** The [two statements](design/retention.md)
-   put `from` on the destination. A scoped session permits reordering.
-   [Owning receipts](design/routes.md) survive rename and close without
-   exposing the layout. [Repeated names](comparisons.md#what-does-a-stable-city-cost)
-   favor a local immutable handle, not a blanket sharing rule.
-5. **Search archives and publish one report — compared.** [First match](design/archive.md)
-   needs a cooperative decoder. A loop alone [can't stop it](comparisons.md#does-break-stop-the-decoder).
-   [The report](design/archive-report.md) combines failures when both
-   steps must succeed. [Keep both outcomes](design/completion.md) when
-   the value still matters after close fails.
-6. **Parallel work behind a simple interface — compared.** [Ordered
-   search](design/ordered-report.md) borrows a shared filter until join.
-   A bounded window kept output in order but [changed which inputs could
-   fail](comparisons.md#can-searches-overlap-without-reordering-the-report).
-   Keep speculative reads opt-in.
-7. **Work that outlives a helper — active.** A joined operation protects
-   a captured filter. A background preview that returns to its caller
-   before the work finishes needs a longer guarantee.
+Keep the evidence that changed the decision:
+
+- [Booking](design/trips.md), [historical values](design/routes.md) and
+  [retention](design/retention.md) distinguish a loan from a snapshot
+  and a sale from its receipt. The [service](design/booking-service.md)
+  also has to survive lost replies.
+- [Archive search](design/archive.md), [reporting](design/archive-report.md)
+  and [parallel delivery](design/ordered-report.md) distinguish first
+  match, successful close, ordered output and speculative work.
+- [Live display](design/live-frame.md) and [compute](design/compute.md)
+  test whether ordinary ownership extends to explicit resource control.
+  Keep the [open capabilities](design/README.md#which-capabilities-still-need-designs)
+  in scope before adoption, including a background preview that must
+  retire a captured filter after its initiating helper returns.
 
 ### Active sprint · days
 
-**Replace a running dashboard search.** Start a preview with a caller's
-filter, edit the filter before the old search drains, then close the panel.
-Prevent stale results from replacing the new preview. Compare an owned
-snapshot with borrowing through a specific enclosing group. Include a
-helper-local capture, cancellation during I/O and a dropped handle.
+**Change a borrowed result into history without losing the original
+meaning.** Use a booking command and a dashboard that both import the
+same timetable. First show the current count, then keep the original
+name and count across another sale and a rename. Compare a default
+owning result with an explicit snapshot. Include an edit that type-checks
+but reports today's value instead.
 
-Finish with a complete client, a cross-module rejection and repair, and
-evidence for when the filter can be edited and which work can still
-reach the display. Don't require every UI edit to wait for a slow read.
+Deliver both clients, the exact public facts needed to change them,
+and the diagnostic and behavioral test that distinguish unsafe reuse
+from a valid but wrong repair. Compare source, structured answers and
+actual storage costs. Decide which obligations belong at the provider,
+which must remain visible at the call and which can disappear. No
+compiler migration or separate language for agents.
 
 ### Safety decisions for the candidate
 

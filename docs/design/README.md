@@ -5,6 +5,11 @@ to reason about. Start with ordinary values and functions. Ask about
 storage when something must survive, about synchronization when work
 overlaps, and about recovery when a failure changes what to do next.
 
+**Start with [Design 11: what does the next edit cost?](edit.md)** It
+reconsiders this design from the perspective of both the author and the
+reviewer. The programs below are the Design 10 baseline, not constraints
+on its replacement.
+
 **Working proposal, not the installed language.** Use the [guide](../guide/README.md)
 for today's compiler. The [decision](#design-10-review) is to revise
 before adoption. The [roadmap](../roadmap.md#current-priorities) owns

@@ -24,6 +24,14 @@ program without rewriting it in a second language or giving up the ability
 to explain a failure. A maintainer or coding agent should be able to change
 one module using the published contracts of the others.
 
+Design for software that agents may write and people must be able to
+direct, review and change. Either may be the author of the next patch.
+Use one language and one checked account of what it means. A machine
+interface should expose the facts behind a diagnostic; the source and
+human rendering should make the consequential choice understandable
+without consulting a tool trace. Neither audience should have to infer
+a public guarantee from private implementation details.
+
 The test is a decision to keep using Vero as the work changes. Compare the
 first useful program, a later cross-module edit and recovery from a real
 failure against strong alternatives. Look for where people get stuck, what
@@ -57,6 +65,22 @@ The [engineering roadmap](roadmap.md#current-priorities) orders that work.
 - **Get prompt, dependable feedback.** People and coding agents should be
   able to predict unfamiliar code, inspect the same public facts and get a
   useful diagnostic at the edit. Measure the time and memory that takes.
+
+## Judge the whole edit
+
+- **Write:** Start from the requested behavior. What declarations, policy
+  decisions and failure cases must the author supply? Include the library
+  code needed to make the first call easy.
+- **Read:** From the patch and published interface, identify what changes,
+  what survives failure and what work can still happen. Separate checked
+  facts, documented promises and measurements.
+- **Change:** Exercise a plausible wrong edit as well as the intended one.
+  Compare the human diagnostic with the structured answer. Recheck the
+  repaired program's observable behavior, not just whether it builds.
+
+A shorter patch can change the wrong behavior. A longer interface can
+still omit the one fact needed to change a caller. Use [the report and
+ledger edits](design/edit.md) as examples, not a fixed scoring formula.
 
 ## How to choose between designs
 
