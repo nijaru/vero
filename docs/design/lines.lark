@@ -1,5 +1,0 @@
-// Isolated static interface experiment. No runtime interface values.
-%extend declaration: "pub" "trait" NAME "{" _nl? requirement (_nl requirement)* _nl? "}"
-%override signature: "fn" NAME ("[" bound ("," bound)* "]")? "(" [param ("," param)*] ")" (_nl? result)?
-requirement: "fn" NAME "(" [param ("," param)*] ")" (_nl? result)
-bound: NAME [":" NAME]

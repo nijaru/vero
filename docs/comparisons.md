@@ -377,6 +377,24 @@ one projection. The [tenant report](design/names.md#an-external-naming-rule-for-
 instead owns its settings. This is a controlled bucket model, not a map
 benchmark or proof of a production hash's distribution.
 
+### What does a local adapter store?
+
+The same Rust reader control rebuilt the vendor without conformance.
+A downstream wrapper restored both the count and the owned query without
+changing either library. A direct foreign implementation failed in the
+client (E0117). Rust's coherence rules aren't identical to the [proposed
+owner rule](design/candidate.md#one-declaration-and-lookup-rule).
+
+At opt 0 and 3 the vendor reader and its wrapper each occupied 40 bytes
+on macOS arm64. A second generic library stored a naming policy alongside
+a vector of rows. The vector and the table with a stateless exact policy
+each occupied 24 bytes. A gateway policy owning a string added 24 bytes,
+the size of the string descriptor. These are inline sizes only, excluding
+the backing storage. The table used linear lookup to isolate ownership
+from hashing. Both policies preserved tenant separation. An edit returning
+the policy's suffix instead of a slice of the supplied name failed the
+lifetime check in the provider.
+
 ### Can a borrowed query preserve first spelling?
 
 A C++20 counter kept owned strings in an unordered map and first-seen

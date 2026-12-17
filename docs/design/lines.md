@@ -38,9 +38,10 @@ mut counts)` or `max_by(take log, byte_len, where: warning)`.
 
 ## What the libraries promise
 
-Try a **static constraint**. It names the one operation both algorithms
-need, not an object representation. This is a paper experiment with a
-[separate grammar](lines.lark), not a compiler feature.
+The [working generic rule](candidate.md#when-a-generic-needs-a-trait)
+uses a static constraint. It names the operation both algorithms need,
+not an object representation. This is a paper design, not a compiler
+feature.
 
 ```text
 // std.lines
@@ -110,6 +111,36 @@ should instead point at both importing calls. A compatible spelling alone
 doesn't certify the reader's intent. Neither can a declaration prove that
 the implementation doesn't swallow errors or repeat records.
 
+## When the vendor can't change
+
+Suppose the vendor supplies only `Stream` and `read_event`. The application
+can't add a conformance to that type by importing a module. It can make
+the conversion explicit at the point where it acquires the stream:
+
+```text
+// adapter
+import std.lines.LineSource
+import std.io.ReadError
+import vendor.{Stream, read_event}
+
+pub struct Log: LineSource { stream: Stream }
+
+pub fn next(mut self: Log) -> Result[Str?, ReadError] from(self) {
+    read_event(mut self.stream)
+}
+```
+
+With `adapter.Log` imported, change `open_log()?` in the query to
+`Log(open_stream()?)`. In the report wrap the already stage-tagged
+acquisition. For a named stream use `Log(take stream)`. Neither library
+changes. The new owner contains the stream, not a copy of its bytes.
+Each loan passes through the wrapper and still prevents refill while live.
+
+A local wrapper also lets another application give the same vendor type
+a different interpretation. Two incompatible meanings never compete for
+one global implementation. For a single local scan it can still be
+shorter to [pass the function](iteration.md#share-the-report-not-the-reader).
+
 ## What the constraint doesn't buy
 
 The report reads names during the loan. The query must own its winner
@@ -145,7 +176,7 @@ promise and gets the diagnostic. The cost is a declaration and sometimes
 a forwarding adapter. A type with two different ways to read should use
 distinct adapters or pass a function, not rely on ambiguous lookup.
 
-This experiment needs neither runtime interface values nor inheritance,
+The working design needs neither runtime interface values nor inheritance,
 default methods or automatic structural matching. It also doesn't make
 `max_by` a method on every conforming type: the viewer imports a free
 function, while the standard reader can keep its familiar dot call.

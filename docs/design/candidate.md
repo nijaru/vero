@@ -480,6 +480,62 @@ on fresh results. Keep those chains, not a separate receiver access rule.
 This describes access to the argument, not purity: a read can perform I/O
 or use a synchronized cache.
 
+## When a generic needs a trait
+
+**Pass a function for a choice at this call. Name a trait for a promise
+the type makes across calls.** The [queue selector](#a-library-that-selects-without-copying) can
+choose a different ordering on each invocation. It shouldn't require a
+queue to declare its one true ordering. In contrast, the [report and
+query](lines.md) both need to advance the same kind of reader, and the
+[tenant counter](names.md#an-external-naming-rule-for-tenant-reports)
+must keep one naming rule for the life of the table.
+
+| Caller writes | Who supplies the behavior? |
+| --- | --- |
+| `better(a, b, shorter)` | The caller lends a comparison for this call. |
+| `accumulate(mut log, mut counts)?` | The type of `log` provides the required read operation. |
+| `Services.new(take policy)` | The table owns this policy value. Its type supplies the operation. |
+
+### One declaration and lookup rule
+
+A trait lists required function signatures. Inside a requirement, `Self`
+means the implementing type. The type's defining module declares the
+promise, as in `struct Log: LineSource`, and supplies its operations as
+ordinary functions with a first parameter named `self`. A public promise
+needs public operations. Check each against the requirement there,
+including parameter access, result type, failure and permitted loans.
+A matching name in another module never adds a conformance. To adapt a
+foreign reader, define a [local wrapper](lines.md#when-the-vendor-cant-change).
+
+A bound such as `[S: LineSource]` brings its requirements into scope
+in that generic body, just as an import brings in ordinary functions. Resolve `next(mut input)` from the declared bound
+on the first argument, not the concrete type eventually passed by a
+client. If an ordinary declaration of the same name is also in scope,
+reject the ambiguous call. Write `LineSource.next(mut input)` to choose
+the requirement or qualify the other function by its module. Adding an
+import must never silently change which implementation runs.
+
+Check a generic body once. Its callers supply a conforming type, not a
+second opportunity to resolve names or inspect private fields. A bound
+doesn't make a generic value copyable, storable beyond its loans or safe
+for concurrent use. [Share](#which-calls-may-overlap) is a separate safety promise;
+a user-defined trait with a similar name can't establish it.
+
+### What gets stored
+
+A bound constrains a type parameter. It isn't a field or a runtime
+interface value. A table holding `P` owns the actual `P`, including any
+configuration and dependencies. A scoped function parameter still
+cannot be saved by that table. The [adapter controls](../comparisons.md#what-does-a-local-adapter-store)
+measure one implementation, not a layout guarantee. No heap allocation,
+type erasure or virtual dispatch is required by the declaration.
+
+Keep this first design small: explicit conformance, inferred type
+arguments and static requirements. No inheritance, global extension
+search or default implementations. This paper grammar covers one bound
+per parameter. Multiple bounds, runtime choice among unrelated types
+and associated types aren't established by these programs.
+
 ## Pocket reference
 
 | Form | Meaning |

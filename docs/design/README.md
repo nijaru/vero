@@ -41,6 +41,13 @@ one program across languages. None of these sketches settles the full
 language. In particular, sharing, fallible allocation and generic effects
 must survive harder edits before any claim about simplicity or cost.
 
+## What makes code reusable?
+
+[Pass a function or name a trait](candidate.md#when-a-generic-needs-a-trait).
+The caller chooses how to compare two queues. A reader provides one
+operation to two libraries. A table owns its naming policy across calls.
+Only the latter two use a bound.
+
 ## Which failures should reach the caller?
 
 The working design uses [one return convention](direct.md#decision-one-return-convention).

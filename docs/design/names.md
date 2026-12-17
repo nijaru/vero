@@ -165,7 +165,7 @@ part of the key. No spelling rule gets to weaken that boundary.
 
 An interface with `equal(a, b)` and `hash(a, seed)` would let the gateway
 strip the suffix in comparisons but forget it in hashing. Both methods
-would type-check. Instead, try the [static constraint](lines.md) with
+would type-check. Instead, use the [same static rule](candidate.md#when-a-generic-needs-a-trait) with
 a single operation that returns the bytes to compare:
 
 ```text
@@ -193,6 +193,25 @@ would need `take`. This is stored data, not a borrowed callback smuggled
 out of the constructor. The provider reads its suffix but may lend bytes
 only from the supplied name. A return borrowing the policy's own text
 would violate `from(name)`.
+
+### Store the policy, not a callback
+
+```text
+// inside hosted
+pub struct Services[P: ServiceNames] { policy: P, rows: Rows }
+
+fn matches[P: ServiceNames](policy: P, stored: Str, query: Str) -> Bool {
+    stem(policy, stored) == stem(policy, query)
+}
+```
+
+`Services.new(names())` infers `Services[Gateway]`. `Rows` is private
+table storage. After checking the tenant, the table can call
+`matches(self.policy, row.name, query)`. The two loans are independent
+and neither survives the comparison. Replacing `P` with a scoped
+`fn(Str) -> Str` would lose both the right to retain the callable and
+the source of the returned bytes. Passing a projection on every update
+would let callers accidentally switch rules halfway through a report.
 
 The table hashes the tenant and the projected bytes under its own seed.
 For candidates in that bucket it compares both tenants and the same

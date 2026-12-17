@@ -94,16 +94,17 @@ implementation it tests.
 
 ### Active sprint · days
 
-**Decide what belongs in the generic language.** The [reader](design/lines.md)
-uses one lending operation across libraries. The [tenant report](design/names.md#an-external-naming-rule-for-tenant-reports)
-stores an identity policy across updates. [Matching signatures](comparisons.md#can-two-well-typed-key-operations-disagree)
-alone can't guarantee that two operations agree.
+**Review one complete application after the design changes.** Take the
+[warning counter](design/names.md) from a small command to an independent
+library, a dashboard and a third-party input source. Use the [working
+generic rules](design/candidate.md#when-a-generic-needs-a-trait) and
+[one failure convention](design/direct.md#decision-one-return-convention)
+together, not separate examples with different assumptions.
 
-Compare the working callback rules with the proposed static constraint
-across both programs. Include a downstream adapter for a provider the
-application can't change. Choose a common declaration and lookup rule or
-keep the smaller design. Check the resulting public API, error locations
-and cost of carrying state. Don't add runtime dispatch by default.
+Check what an application author must learn at each edit. Count the
+declarations, adapters and conversions that survive in the full program.
+Remove avoidable ones. Reconcile the error and storage contracts across
+the modules before deciding whether to advance to the safety review.
 
 ### Recovering a transfer
 

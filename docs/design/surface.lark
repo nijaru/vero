@@ -3,14 +3,18 @@
 start: _nl? declaration (_nl declaration)* _nl?
 ?declaration: "import" NAME ("." NAME)* ("." "{" names "}")?
             | "pub"? "type" NAME "=" callable
-            | "pub"? "struct" NAME [":" NAME] "{" field ("," field)* "}"
+            | "pub"? "trait" NAME "{" _nl? requirement (_nl requirement)* _nl? "}"
+            | "pub"? "struct" NAME parameters? [":" NAME] "{" field ("," field)* "}"
             | "pub"? "enum" NAME "{" variant ("," variant)* "}"
             | "pub"? signature block
 field: NAME ":" type
 variant: NAME ("(" type ")")?
 names: NAME ("," NAME)*
 
-signature: "collective"? "fn" NAME ("[" names "]")? "(" [param ("," param)*] ")" (_nl? result)?
+parameters: "[" bound ("," bound)* "]"
+bound: NAME [":" NAME]
+requirement: "fn" NAME "(" [param ("," param)*] ")" _nl? result
+signature: "collective"? "fn" NAME parameters? "(" [param ("," param)*] ")" (_nl? result)?
 param: mode? NAME ":" (type | callable)
 mode: "mut" | "take"
 callable: ("shared" | "collective")? "fn" "(" [slot ("," slot)*] ")" result
@@ -44,7 +48,7 @@ arg: (NAME ":")? ("mut" NAME ("." NAME)* | value)
 _CHAIN_DOT.2: /\r?\n[ \t]*\./
 // A newline otherwise separates statements except before a signature result.
 // This slice uses ASCII identifiers and decimal integer literals.
-NAME: /(?!(?:fn|shared|collective|pub|import|struct|type|enum|mut|take|view|from|let|var|return|if|while|for|in|match|not|and)\b)[A-Za-z_][A-Za-z_0-9]*/
+NAME: /(?!(?:fn|shared|collective|pub|import|trait|struct|type|enum|mut|take|view|from|let|var|return|if|while|for|in|match|not|and)\b)[A-Za-z_][A-Za-z_0-9]*/
 FLOAT.2: /[0-9]+\.[0-9]+/
 INT: /[0-9]+/
 STRING: /"([^"\\\n]|\\.)*"/
