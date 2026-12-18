@@ -2,7 +2,7 @@
 
 Earlier paper designs, not compiler examples. For the working syntax and
 a change to service identity, see [the two deployments](names.md). For a
-noncopyable value, see the [working entry operation](names.md#when-a-write-survives-failure). This changes the [report](report.md)
+noncopyable value, see the [working entry operation](names.md#when-a-write-survives-failure). This changes the [warning command](candidate.md#a-command-that-reports-the-longest-warning)
 from one retained line to one counter per service. The central question is
 whether a library can make a cheap update easy without teaching every caller
 how a hash table lends its storage.
@@ -268,7 +268,7 @@ copied. C is not yet worth a third standard operation. If repeated lookup matter
 separately, including long names, refused growth and retained bytes.
 These are predictions, not benchmarks.
 
-The [text alternatives](config.md) matter here. A cheap substring retaining
-an entire log buffer violates the storage budget. A fixed-size key changes
+A substring that retains an entire log buffer violates the storage budget.
+A fixed-size key changes
 which logs are valid. An explicit copy of just the name on a miss satisfies
 the job without imposing a storage policy on every caller.

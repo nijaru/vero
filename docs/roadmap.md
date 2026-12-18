@@ -44,13 +44,10 @@ need different recovery promises, not general rollback or retry.
 
 ### Active sprint · days
 
-**Review the [everyday core](design/everyday.md#what-makes-the-cut) before
-migration.** Compare the calculator and word counter with booking, queue
-selection and the audited reply. Can someone change the caller using only
-the imported declarations? Which rules can be removed without changing
-the output, recovery options or storage required?
-
-Next, audit the compiler, standard library and tools against those programs.
+**Audit the compiler, standard library and tools before migration.**
+Use the [column sum, word counter, warning command, queue library and
+audited reply](design/candidate.md) alongside [booking](design/README.md).
+Check what callers need to know when an operation moves to another module.
 For each facility, identify the workflow that would suffer without it or
 recommend simplifying, replacing or deleting it. Include the cost of tests,
 diagnostics and documentation. Do this before choosing an implementation

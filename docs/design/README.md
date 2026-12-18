@@ -7,10 +7,9 @@ overlaps, and about recovery when a failure changes what to do next.
 
 **Design 10 is a paper baseline, not the installed language.** The
 [review](#design-10-review) recommends revision before adoption.
-Start with [everyday Vero](everyday.md): write a line, total a column,
-then count words on a stream. Follow the booking example through a service and
+Start with [a column sum and a word counter](candidate.md#sum-a-column),
+or follow the booking example from a command to a service. Then
 compare [storage and execution choices](#choose-where-the-work-happens).
-For exact declarations, use the [reference programs](candidate.md).
 For today's compiler, use the [guide](../guide/README.md).
 
 ## Sell two groups of tickets
@@ -627,6 +626,4 @@ failure. An application may report failure on stderr. No candidate gets
 credit for omitted work: distinguish source obligations, library obligations
 and costs that still need measurement.
 
-The [earlier cases](cases.md) are a bank of edits, not a queue. Bring one
-back when it separates alternatives. The [roadmap](../roadmap.md#current-priorities)
-tracks the active design question.
+The [roadmap](../roadmap.md#current-priorities) tracks the active design question.

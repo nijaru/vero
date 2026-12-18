@@ -566,7 +566,7 @@ regional method the declared portions of the receiver and checks every
 direct and transitive access against that grant.
 
 `mut(accounting) self` can read and write the accounting region. Reading
-another region requires a corresponding `read(region)` declaration.
+another region requires a separate grant, here `read(policy)`.
 Actual disjoint regional accesses can coexist. A shared regional read
 conflicts with mutation of that region. Whole-receiver access requires
 all regions to be available for the requested intent. Whole-value

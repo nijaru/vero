@@ -20,38 +20,15 @@ open [Ledger](../examples/ledger/README.md) and go to the definition of
 
 ## Zed
 
-With Zed 1.31 or newer, Python 3 and Rust:
-
-```sh
-rustup target add wasm32-wasip2
-python3 editors/zed-vero/prepare-dev.py "$(mktemp -d)/zed-vero"
-```
-
-Run **zed: install dev extension** in the command palette. Select the printed
-directory and keep it and the checkout in place. Zed builds the local parser
-and looks for `vero` on the worktree's `PATH`. Restage after changing the
-queries or adapter. See [Zed setup](zed-vero/README.md) for syntax-only use,
-the HTTPS grammar source and release pinning.
+Follow the [Zed setup](zed-vero/README.md) to stage a local extension.
+Keep the staged directory and checkout in place. Restage after changing
+the queries or adapter.
 
 ## VS Code, Cursor and VSCodium
 
-With Node.js 22 or newer and npm:
-
-```sh
-cd editors/vscode-vero
-npm ci
-npm run build
-cp ../../LICENSE .
-npx @vscode/vsce package
-rm LICENSE
-```
-
-Choose **Extensions: Install from VSIX…** and select `vero-0.0.1.vsix`.
-The client starts in trusted workspaces. If `vero` isn't on `PATH`, set
-`vero.server.path` to its absolute path in user settings and reload the
-window. Set `vero.server.enable` to `false` to disable the client. The
-[extension guide](vscode-vero/README.md) also covers Bun and packaging a
-grammar-only VSIX without compiling TypeScript.
+Follow the [extension guide](vscode-vero/README.md) to build and install
+a VSIX. The language client starts only in trusted workspaces. Set
+`vero.server.path` if the editor can't find `vero` on `PATH`.
 
 ## Neovim
 
@@ -210,5 +187,7 @@ not casts. Boolean negation is `not`, not prefix `!`.
 
 TextMate uses lexical context for names such as `read` and `value`.
 Tree-sitter keeps trees for incomplete edits and some compiler rejections,
-such as misplaced attributes or invalid decoded text. The compiler resolves
-ambiguous names and bracket arguments and reports authoritative diagnostics.
+including misplaced attributes, invalid decoded text and `read(region)`
+where the compiler requires a name such as `policy` in `read(policy)`.
+The compiler resolves ambiguous names and bracket arguments and reports
+authoritative diagnostics.

@@ -101,8 +101,8 @@ rule would make a harmless change of default alter visibility.
   private fields happen to match. A [counter](names.md#one-decision-at-construction)
   can start as `Counts()` or `Counts(identity: .AsciiInsensitive)`;
   `reserve` remains a separate, fallible operation.
-- `UInt` rules out negative initial stock. Reject `Desk(seats: -1)` at
-  the argument. A signed application input must be checked; don't change
+- `UInt` rules out negative initial stock. If `n` is an `Int`, reject
+  `Desk(seats: n)`. Check the conversion explicitly; don't change
   the result type of `Desk` depending on whether the value is a literal.
   `book` still accepts a signed request so it can distinguish invalid
   groups from sold-out trips. That conversion is a cost of this design.

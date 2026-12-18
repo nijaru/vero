@@ -139,8 +139,9 @@ Only this client needs the extra cases. No form rewinds the input.
 
 ## Where to stop inferring
 
-Two independent decisions are hiding in `Ok(take counts)`. Keep them
-separate, even if the common case needs neither word.
+The [baseline](candidate.md#pocket-reference) spells out both success
+and transfer in `Ok(take counts)`. The following rules and predictions
+apply only to this alternative.
 
 1. **Transfer at a function exit.** A whole owned local or an owned
    parameter can supply the returned value directly at `return` or the

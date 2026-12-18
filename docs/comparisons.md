@@ -1689,7 +1689,7 @@ persistence or real ticket issuance.
 
 ### Bound a line on an open pipe
 
-The [candidate CLI](design/candidate.md#a-command-that-reports-the-longest-warning)
+The [bounded CLI comparison](design/README.md#1-cli-retain-the-longest-warning)
 needs two independent limits: how much storage a record can consume and
 how much input the reader waits for before rejecting it. Send 65,537 bytes
 without LF and keep the pipe open. A loop accumulating 4 KiB fragments

@@ -211,7 +211,7 @@ all modules in the package.
 | `vero test [TARGET] [--filter TEXT] [--list] [--opt LEVEL]` | Discovers private `test` blocks, including in `*_test.vro`, and runs tests in isolated processes. |
 | `vero fmt [PATH...] [--check]` | Applies canonical, idempotent formatting or checks for drift. |
 | `vero lsp` | Serves the Language Server Protocol over standard input and output. |
-| `vero inspect [TARGET] [--decl NAME] [--json \| --api]` | Inspects the checked module or a named declaration. `--api` selects the public interface. |
+| `vero inspect [TARGET] [--decl NAME] [--json \| --api \| --public]` | Inspects the checked module or a named declaration. `--api` selects the public interface. |
 | `vero inspect FILE --at LINE:COL [--json]` | Inspects the operation at a one-based line and Unicode-scalar column. |
 
 `vero init` defaults to the current directory and uses the directory name

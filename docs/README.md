@@ -9,7 +9,7 @@ The specification defines what programs mean; the
 and targets have been tested.
 
 For the redesign, start with the [design overview](design/README.md)
-and [active comparison](roadmap.md#active-sprint--days). The
+and [active sprint](roadmap.md#active-sprint--days). The
 [pocket reference](design/candidate.md#pocket-reference) describes the
 paper baseline, not the compiler available today.
 

@@ -81,7 +81,9 @@ without a valid source. Direct propagation doesn't extend lifetimes.
 
 A caller wants to save the outcome rather than leave immediately. Keep
 `Result` as ordinary data. Try one library operation that runs a borrowed
-function once and returns its outcome without reporting or retrying:
+function once and returns its outcome without reporting or retrying.
+The `||` below also needs the [alternative grammar](direct.lark):
+the baseline requires at least one closure parameter.
 
 ```text
 fn capture[T, E](run: fn() -> T throws E) -> Result[T, E]

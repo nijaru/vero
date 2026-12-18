@@ -6,6 +6,8 @@ closest to your edit:
 
 | Program | Change | Rule to check |
 | --- | --- | --- |
+| [Column sum](#sum-a-column) | Reuse the calculation in a spreadsheet | Separate invalid input from overflow |
+| [Word frequencies](#count-words-on-a-stream) | Switch from whole input to line storage | Keep keys without retaining the input |
 | [Warning command](#a-command-that-reports-the-longest-warning) | Reuse buffers or distinguish partial output | [Inspect or propagate a result](#inspect-first-propagate-once) |
 | [Dashboard](collections.md#keep-the-last-successful-display) | Keep history through a refresh | [Which loans survive a call?](#which-loans-survive-a-call) |
 | [Booking statement](statement.md) | Save a row after a sale | [What survives a failed save?](README.md#what-survives-a-failed-save) |
@@ -37,6 +39,84 @@ closest to your edit:
 | `[S: LineSource]` | Require a [static promise](#when-a-generic-needs-a-trait) from the type, not a runtime interface object. |
 | `fn(T) -> R` | Borrow a repeatable callable for this call. Its environment is read-only. `mut step: fn(T) -> R` instead grants exclusive access to that environment. Neither permits storing the callable after return or moving a capture out. |
 | `shared fn(T) -> R` | Allow concurrent invocations during this call. All must finish before return. The environment must support concurrent access. |
+
+## Sum a column
+
+Read one signed decimal amount in cents per line. Print a total only
+after every row succeeds.
+
+```text
+// main
+import amounts.add
+import std.io.{stdin, next, write_line}
+
+fn main() {
+    var input = stdin().lines()
+    var total = 0
+    while let Some(line) = next(mut input)? {
+        total = add(total, line)?
+    }
+    write_line(f"{total}")?
+}
+```
+
+A spreadsheet can use the same function and mark a bad cell instead
+of stopping. The assignment happens only on success, so the previous
+total survives without a rollback rule.
+
+```text
+// amounts
+import std.num.{parse_int, NumberError}
+
+pub enum Problem { Invalid(NumberError), Overflow }
+
+pub fn add(total: Int, cell: Str) -> Result[Int, Problem] {
+    let amount = parse_int(cell).map_error(.Invalid)?
+    if let Some(sum) = total.checked_add(amount) {
+        return Ok(sum)
+    }
+    Err(.Overflow)
+}
+```
+
+`-2` followed by `5` prints `3`. Empty input prints `0`. A blank or
+out-of-range cell is invalid. Adding one to the largest `Int` is
+`Overflow`. Neither error borrows the row. The application names the
+failure of `checked_add` because it knows what that absence means.
+
+## Count words on a stream
+
+Print counts in order of first appearance. Use the same [table](names.md#give-one-rule-to-the-whole-table)
+as the log counter. Words are maximal runs separated by Unicode
+whitespace, so a line boundary can't split a word.
+
+```text
+import std.io.{stdin, next}
+import std.text.words
+import tally.{Counts, record, print_rows}
+
+fn main() {
+    var counts = Counts()
+    var input = stdin().lines()
+    while let Some(line) = next(mut input)? {
+        for word in line.words() {
+            record(mut counts, word)?
+        }
+    }
+    print_rows(counts)?
+}
+```
+
+For `red blue` then `red`, print `red 2` then `blue 1`. A late decoding
+error prints nothing. A failed write can leave a prefix. The longest
+line and the table must fit, not the whole document. A new key costs
+a copy; a repeated one doesn't. Saving a slice of the line instead
+would break `record`'s public promise not to retain its argument.
+
+The two loops do different work. `next(mut input)?` can fail or refill
+storage. `for` reads stable bytes until the next refill. Keep that
+distinction visible without adding a second propagation operator or
+a special fallible loop.
 
 ## A command that reports the longest warning
 

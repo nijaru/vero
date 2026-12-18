@@ -35,12 +35,16 @@ functions and methods and `UpperCamelCase` for types.
 
 Use `get` for an optional value or view. For scoped access to a stored
 place, use `inspect` to yield a read loan and `entry` to yield an exclusive
-loan. Use `take` or `into_*` to acquire ownership. Use `as_*` for views,
-`to_*` for owned conversions, and `try_*` when offering recoverable
+loan. Use a verb such as `remove` or `into_*` to acquire ownership.
+Use `as_*` for views, `to_*` for owned conversions, and `try_*` for recoverable
 failure alongside a plain convenience. Operations that are naturally
 fallible, such as opening a file, may use a plain name and a typed error.
 Document units, allocation, effect order, refusal state, and completion
 where callers depend on them.
+
+Signatures here qualify methods with their receiver type for lookup.
+For example, `fn Items.next(...)` denotes a method declared as
+`fn next(...)` inside an `impl` block, not a dotted declaration in source.
 
 The parameter names in these signatures are also argument labels, including
 on compiler intrinsics. For example, `int.parse(s: "3")`,
