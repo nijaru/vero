@@ -631,6 +631,14 @@ fn declaration(
                     .map(|default| match default {
                         ParameterDefault::Scalar(term) => term.display(program, g),
                         ParameterDefault::Absent => "None".into(),
+                        ParameterDefault::Callback(shape) => {
+                            let name = &program.functions[shape.function.0].name;
+                            if name.starts_with("closure@") {
+                                "<closure>".into()
+                            } else {
+                                name.clone()
+                            }
+                        }
                         ParameterDefault::Present(term) => {
                             format!("Some({})", term.display(program, g))
                         }

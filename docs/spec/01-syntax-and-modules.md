@@ -5,7 +5,7 @@
 Source is UTF-8. Identifiers are case-sensitive ASCII letters, digits, and
 underscores. The first character must be a letter or underscore. Reserved
 keywords and primitive type spellings cannot name ordinary identifiers.
-Contextual keywords (`from`, `value`, `read`, `test`, `accessor`, `always`,
+Contextual keywords (`where`, `from`, `value`, `read`, `test`, `accessor`, `always`,
 `with`, `yield` and `requires`) have special meaning only in their
 grammatical positions. For example, `from` introduces a dependency clause
 after a return type. In a `from` or `<=` clause, `value` followed by a

@@ -167,6 +167,7 @@ impl BuiltinContext {
             validate_bounds: false,
             pending_type_bounds: Vec::new(),
             pending_maps: Vec::new(),
+            pending_callbacks: BTreeMap::new(),
             pending_dyn: Vec::new(),
             pending_tables: Vec::new(),
             compute_callbacks: Vec::new(),
@@ -1134,6 +1135,11 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
 
     // Pass 6: Check every function, impl method, default trait method, and test body ONCE!
     ffi::validate_symbols(&checker.checked)?;
+    // A default's body can call functions declared later in the module.
+    // Check even defaults that no call site uses.
+    while let Some(&key) = checker.pending_callbacks.keys().next() {
+        checker.prepare_callback_default(key)?;
+    }
     checker.check_search_defaults()?;
     for pending in functions {
         if checker.const_sources.contains_key(&pending.id) {
@@ -1521,6 +1527,7 @@ pub(super) struct Checker<'a> {
     pending_c_signatures: Option<Vec<(CallableSignature, Span)>>,
     pending_type_bounds: Vec<(GenericParams, Vec<Type>, TypeEnv, Span)>,
     pending_maps: Vec<(Type, Type, GenericParams, Span)>,
+    pending_callbacks: BTreeMap<(FnId, usize), (ast::Expr, TypeEnv)>,
     pending_dyn: Vec<(DynTrait, GenericParams, Span)>,
     pending_tables: Vec<(Type, GenericParams, Span)>,
     compute_callbacks: Vec<compute::Callback>,

@@ -39,6 +39,23 @@ omitting `limit: int? = None` passes no limit; supplying `limit: 0` or
 `limit: Some(0)` passes zero. Only a call through a resolved declaration can omit that
 argument.
 
+A scoped read callback can default to a plain function or a capture-free
+closure. The defining module checks it against the parameter signature,
+even if every caller supplies an override. The default cannot refer to
+another parameter or infer a missing type argument. Its body runs only
+when the callee invokes it.
+
+```vero
+fn accepts(line: Str, where: (Str) -> bool = |_| true) -> bool {
+    where(line)
+}
+
+fn main() {
+    assert(accepts("INFO"))
+    assert(not accepts("INFO", where: |s| s.starts_with("WARN ")))
+}
+```
+
 A callback signature can supply local constraints. In this example,
 `widen` fixes `T` to `u8` and `R` to `int`, so the caller need not
 repeat either type. A closure can supply the same information. Conversely,

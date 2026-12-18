@@ -497,7 +497,13 @@ impl Checker<'_> {
                         "mutable parameters and receivers cannot have defaults",
                     ));
                 }
-                Some(self.parameter_default(source, &param.ty, &env)?)
+                if matches!(&param.ty, Type::Callable(sig) if !sig.owned) {
+                    self.pending_callbacks
+                        .insert((pending.id, defaults.len()), (source.clone(), env.clone()));
+                    None
+                } else {
+                    Some(self.parameter_default(source, &param.ty, &env)?)
+                }
             } else {
                 None
             };

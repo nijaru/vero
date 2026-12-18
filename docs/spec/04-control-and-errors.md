@@ -309,8 +309,9 @@ options, assignments or returns.
 A call can supply positional arguments followed by unique `name: expr`
 arguments, matched against the declaration's public labels. Evaluation
 and acquisition follow written order even when the names reorder the
-parameter positions. Omitted parameters can use constant defaults on
-statically resolved declarations. Defaults add no runtime argument
+parameter positions. Statically resolved declarations can supply
+[constant values or capture-free callbacks](05-generics-and-traits.md)
+for omitted parameters in declaration order. Defaults add no runtime argument
 effects. Failed argument preparation follows
 [the call acquisition rules](02-ownership-and-borrowing.md#three-parameter-intents).
 

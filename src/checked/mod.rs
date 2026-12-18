@@ -204,6 +204,7 @@ pub enum ParameterDefault {
     Scalar(ConstExpr),
     Absent,
     Present(ConstExpr),
+    Callback(Box<ClosureShape>),
 }
 
 #[derive(Clone, Debug, Default)]

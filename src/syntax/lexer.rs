@@ -89,7 +89,6 @@ const KEYWORDS: &[&str] = &[
     "unsafe",
     "var",
     "view",
-    "where",
     "while",
     "bool",
     "void",

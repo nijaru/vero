@@ -150,7 +150,7 @@ pub(super) fn check(
     Ok((body.locals, block))
 }
 
-pub(super) fn const_expression(
+pub(super) fn declaration_expression(
     checker: &mut Checker<'_>,
     env: TypeEnv,
     source: &ast::Expr,

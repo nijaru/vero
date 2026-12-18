@@ -11497,10 +11497,6 @@
       },
       {
         "type": "STRING",
-        "value": "where"
-      },
-      {
-        "type": "STRING",
         "value": "while"
       },
       {

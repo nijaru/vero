@@ -107,6 +107,49 @@ impl Feed { pub fn count(self) -> int { self.data.len() } }
 }
 
 #[test]
+fn imported_callback_defaults_use_the_provider_scope_and_specialize_once_checked() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname='alerts'\nentry='src/main'\n",
+    );
+    write(
+        root,
+        "src/main/main.vro",
+        r#"import .query.{accepts, keep}
+fn warning(line: Str) -> bool { false }
+fn main() {
+    let prefix = "INFO"
+    print(accepts("WARN a"), accepts("INFO", where: |s| s.starts_with(prefix)))
+    assert(keep(7) and keep("ok"))
+}
+"#,
+    );
+    let query = r#"pub fn accepts(line: Str, where: (Str) -> bool = |line| warning(line)) -> bool {
+    where(line)
+}
+fn warning(line: Str) -> bool { line.starts_with("WARN") }
+pub fn keep[T](item: T, test: (T) -> bool = |_| true) -> bool { test(item) }
+"#;
+    let file = write(root, "src/main/query/lib.vro", query);
+    for (default, expected) in [
+        ("|line| warning(line)", "true true\n"),
+        ("warning", "true true\n"),
+        ("|_| false", "false true\n"),
+    ] {
+        fs::write(&file, query.replace("|line| warning(line)", default)).unwrap();
+        assert_eq!(success(root, &["run"]), expected.as_bytes());
+        assert_eq!(success(root, &["run", "--no-cache"]), expected.as_bytes());
+    }
+    for bad in ["|s| warning(line)", "|s| s.len()"] {
+        fs::write(&file, query.replace("|line| warning(line)", bad)).unwrap();
+        same_error(root, &["check"], &file);
+    }
+}
+
+#[test]
 fn imported_optional_default_distinguishes_absence_from_zero() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();

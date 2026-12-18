@@ -137,7 +137,7 @@ impl Checker<'_> {
         env: &TypeEnv,
     ) -> Result<CheckedExpr> {
         self.enter_const_context(source.span)?;
-        let result = body::const_expression(self, env.clone(), source, hint);
+        let result = body::declaration_expression(self, env.clone(), source, hint);
         self.const_context -= 1;
         result
     }
@@ -203,6 +203,40 @@ impl Checker<'_> {
             },
             span,
         )
+    }
+
+    pub(in crate::checked) fn prepare_callback_default(
+        &mut self,
+        key: (FnId, usize),
+    ) -> Result<()> {
+        let Some((source, env)) = self.pending_callbacks.remove(&key) else {
+            return Ok(());
+        };
+        let (id, index) = key;
+        let function = &self.checked.functions[id.0];
+        let arity = function.params.len();
+        let ty = function.params[index].ty.clone();
+        // An empty declaration scope excludes parameters and caller locals.
+        // Only formation is constant; invocation is ordinary runtime code.
+        let value = body::declaration_expression(self, env, &source, Some(&ty))?;
+        let (Type::Closure(shape), CheckedExprKind::Closure(captures)) = (value.ty, value.kind)
+        else {
+            return Err(invalid(
+                source.span,
+                "callback default requires a function or capture-free closure",
+            ));
+        };
+        if !captures.is_empty() {
+            return Err(invalid(
+                source.span,
+                "callback default cannot capture local values",
+            ));
+        }
+        self.checked
+            .parameter_defaults
+            .entry(id)
+            .or_insert_with(|| vec![None; arity])[index] = Some(ParameterDefault::Callback(shape));
+        Ok(())
     }
 
     pub(super) fn parameter_default(

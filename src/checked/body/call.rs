@@ -1065,36 +1065,43 @@ impl Body<'_, '_> {
             type_args.push(ty);
         }
         if atomic.is_none() {
-            let defaults = self
-                .program()
-                .parameter_defaults
-                .get(&id)
-                .cloned()
-                .unwrap_or_default();
             for (i, param) in f
                 .params
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| !used.contains(i))
             {
-                let default = defaults.get(i).and_then(Option::as_ref).ok_or_else(|| {
-                    with_related(
-                        invalid(
-                            span,
-                            if pack.is_some_and(|(index, _)| i > index) {
-                                format!(
-                                    "missing required named-only argument {} after pack",
-                                    param.name
-                                )
-                            } else {
-                                format!("missing required argument {}", param.name)
-                            },
-                        ),
-                        param.span,
-                        format!("parameter '{}' is declared here", param.name),
-                    )
-                })?;
+                if matches!(param.ty, Type::Callable(_)) {
+                    self.checker.prepare_callback_default((id, i))?;
+                }
+                let default = self
+                    .program()
+                    .parameter_defaults
+                    .get(&id)
+                    .and_then(|defaults| defaults.get(i)?.as_ref())
+                    .ok_or_else(|| {
+                        with_related(
+                            invalid(
+                                span,
+                                if pack.is_some_and(|(index, _)| i > index) {
+                                    format!(
+                                        "missing required named-only argument {} after pack",
+                                        param.name
+                                    )
+                                } else {
+                                    format!("missing required argument {}", param.name)
+                                },
+                            ),
+                            param.span,
+                            format!("parameter '{}' is declared here", param.name),
+                        )
+                    })?;
                 let value = match default {
+                    ParameterDefault::Callback(shape) => {
+                        let ty =
+                            self.normalize(&Type::Closure(shape.clone()).substitute(&type_args));
+                        self.node(span, ty, C::Closure(vec![]))
+                    }
                     ParameterDefault::Absent => {
                         let ty = self.normalize(&param.ty.substitute(&type_args));
                         self.node(span, ty, C::Variant(VariantId::None, vec![]))
@@ -1110,8 +1117,9 @@ impl Body<'_, '_> {
                             Some(value) => C::Literal(value),
                             None => C::ConstValue(term),
                         };
+                        let present = matches!(default, ParameterDefault::Present(_));
                         let payload = self.node(span, ty, kind);
-                        if matches!(default, ParameterDefault::Present(_)) {
+                        if present {
                             let ty = Type::Option(Box::new(payload.ty.clone()));
                             self.node(span, ty, C::Variant(VariantId::Some, vec![(0, payload)]))
                         } else {

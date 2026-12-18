@@ -120,7 +120,7 @@ module.exports = grammar({
       'enum', 'extern', 'fail', 'false', 'fn', 'for', 'if', 'impl', 'implements', 'import', 'in',
       'kernel', 'let', 'loop', 'match', 'mut', 'not', 'once', 'opaque', 'or', 'own', 'portable',
       'pub', 'region', 'return', 'scope', 'self', 'Self', 'some', 'struct', 'take',
-      'trait', 'true', 'type', 'unsafe', 'var', 'view', 'where', 'while', 'bool', 'void', 'never',
+      'trait', 'true', 'type', 'unsafe', 'var', 'view', 'while', 'bool', 'void', 'never',
       'int', 'uint', 'i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64', 'f32', 'f64',
     ],
   },
