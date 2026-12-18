@@ -13,7 +13,7 @@ test "merge weights means by request and keeps the first peak" -> ! TestError {
     first.add(LogRecord.parse("12 WARN api 503 12 busy")?)?
     var second = LogIndex.new()
     second.add(LogRecord.parse("1 INFO api 200 12 ok")?)?
-    let report = first.summarize().merge(second.summarize())?.report()
+    let report = (take first).summarize().merge((take second).summarize())?.report()
     assert(report.service_width() == 3)
     assert(report.fold(0, |n, row| n + row.requests) == 4)
     for row in report {
@@ -31,7 +31,7 @@ test "failed add leaves the previous sample intact" -> ! TestError {
         assert(false)
         return
     }
-    let report = index.summarize().report()
+    let report = (take index).summarize().report()
     assert(report.fold(0, |n, row| n + row.errors) == 1)
 }
 

@@ -150,7 +150,7 @@ against that declaration; don't choose an overload by count or type.
 | `stdin().lines()` | Read without a preset byte limit. |
 | `stdin().lines(limit: 0)` | Reject the first nonempty line. |
 | `(take input).lines(limit: 65536)` | Transfer a named stream without adding an import. |
-| `(mut cursor).next()?` | Advance a named cursor without importing `next`. |
+| `cursor.next()?` | Advance a named cursor without importing `next`. |
 | `max_by(mut input, byte_len)` | Rank every line. |
 | `max_by(mut input, byte_len, where: is_warning)` | Rank only warnings. The predicate can borrow local state for the call. |
 

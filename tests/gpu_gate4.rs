@@ -132,7 +132,7 @@ fn main() -> ! gpu.Error {
     let data = d.allocate_zeroed[u8](1)?
     var host = [7u8]
     let ticket = d.download_async(data.span(), mut host)?
-    let Err(e) = ticket.wait() else { assert(false); return }
+    let Err(e) = (take ticket).wait() else { assert(false); return }
     assert(e == .Execution and host[0] == 7)
     {
         let discarded = d.download_async(data.span(), mut host)?
@@ -179,11 +179,14 @@ fn readback_loans_survive_ticket_discard_until_lexical_retirement() {
     let main = MAIN.replace("    host[0] = 0.0\n", "");
     let fixture = Fixture::new(&main, KERNELS);
     for early in [
-        "    host[0] = 0.0\n    downloaded.wait()?",
+        "    host[0] = 0.0\n    (take downloaded).wait()?",
         "    drop(take downloaded)\n    host[0] = 0.0",
         "    host[0] = 0.0",
     ] {
-        fixture.write("main.vro", &main.replace("    downloaded.wait()?", early));
+        fixture.write(
+            "main.vro",
+            &main.replace("    (take downloaded).wait()?", early),
+        );
         fixture.reject(
             "main.vro",
             "host[0] = 0.0",
@@ -191,7 +194,7 @@ fn readback_loans_survive_ticket_discard_until_lexical_retirement() {
         );
     }
     let early = MAIN.replace(
-        "    squared.wait()?",
+        "    (take squared).wait()?",
         "    drop(take squared)\n    let _ = source.span_mut()",
     );
     fixture.write("main.vro", &early);
@@ -202,7 +205,7 @@ fn readback_loans_survive_ticket_discard_until_lexical_retirement() {
     );
 
     let discard = main.replace(
-        "    let downloaded = device.download_async(output.span(), mut host)?\n    downloaded.wait()?",
+        "    let downloaded = device.download_async(output.span(), mut host)?\n    (take downloaded).wait()?",
         "    {\n        let downloaded = device.download_async(output.span(), mut host)?\n        drop(take downloaded)\n    }",
     );
     for retired in [
@@ -216,8 +219,8 @@ fn readback_loans_survive_ticket_discard_until_lexical_retirement() {
         }
     }
     let escaped = main.replace(
-        "    let downloaded = device.download_async(output.span(), mut host)?\n    downloaded.wait()?",
-        "    let downloaded = { device.download_async(output.span(), mut host)? }\n    downloaded.wait()?",
+        "    let downloaded = device.download_async(output.span(), mut host)?\n    (take downloaded).wait()?",
+        "    let downloaded = { device.download_async(output.span(), mut host)? }\n    (take downloaded).wait()?",
     );
     fixture.write("main.vro", &escaped);
     fixture.reject(
@@ -457,11 +460,11 @@ fn main() -> ! gpu.Error {
     var empty = d.allocate_zeroed[u8](0)?
     var xs = data.span_mut()
     match d.submit(reject_overflow, gpu.linear(1), mut xs) {
-        Ok(h) => { h.wait()?; assert(false) },
+        Ok(h) => { (take h).wait()?; assert(false) },
         Err(e) => assert(e == .Admission),
     }
     match d.submit(bump, gpu.linear(0), mut xs) {
-        Ok(h) => { h.wait()?; assert(false) },
+        Ok(h) => { (take h).wait()?; assert(false) },
         Err(e) => assert(e == .Admission),
     }
     var none = empty.span_mut()
@@ -469,13 +472,13 @@ fn main() -> ! gpu.Error {
     d.submit(bump, gpu.linear(5), mut xs)?.wait()?
     var short = [4u8; 2]
     match d.download_async(data.span(), mut short) {
-        Ok(h) => { h.wait()?; assert(false) },
+        Ok(h) => { (take h).wait()?; assert(false) },
         Err(e) => { assert(e == .Admission); short[0] = 7 },
     }
     assert(short[0] == 7 and short[1] == 4)
     var host = [0u8; 3]
     match other.download_async(data.span(), mut host) {
-        Ok(h) => { h.wait()?; assert(false) },
+        Ok(h) => { (take h).wait()?; assert(false) },
         Err(e) => assert(e == .Admission),
     }
     d.download_async(data.span(), mut host)?.wait()?
@@ -618,7 +621,7 @@ fn ticket_carriers_and_same_site_retirement_are_discriminating() {
         ),
         (
             gpu_main(
-                "    var downloaded = device.download_async(output.span(), mut host)?\n    var pair = (downloaded, 0)\n    pair.0.wait()?\n    host[0] = 1.0\n",
+                "    var downloaded = device.download_async(output.span(), mut host)?\n    var pair = (downloaded, 0)\n    (take pair.0).wait()?\n    host[0] = 1.0\n",
                 "",
             ),
             true,
@@ -636,7 +639,7 @@ fn ticket_carriers_and_same_site_retirement_are_discriminating() {
         ),
         (
             gpu_main(
-                "    var downloaded = device.download_async(output.span(), mut host)?\n    var holder = Holder2 { ticket: downloaded }\n    holder.ticket.wait()?\n    host[0] = 1.0\n",
+                "    var downloaded = device.download_async(output.span(), mut host)?\n    var holder = Holder2 { ticket: downloaded }\n    (take holder.ticket).wait()?\n    host[0] = 1.0\n",
                 VIEW,
             ),
             true,
@@ -654,7 +657,7 @@ fn ticket_carriers_and_same_site_retirement_are_discriminating() {
         ),
         (
             gpu_main(
-                "    var downloaded = device.download_async(output.span(), mut host)?\n    var holder = OwnHolder { ticket: downloaded }\n    holder.ticket.wait()?\n    host[0] = 1.0\n",
+                "    var downloaded = device.download_async(output.span(), mut host)?\n    var holder = OwnHolder { ticket: downloaded }\n    (take holder.ticket).wait()?\n    host[0] = 1.0\n",
                 OWNING,
             ),
             false,
@@ -663,7 +666,7 @@ fn ticket_carriers_and_same_site_retirement_are_discriminating() {
         ),
         (
             gpu_main(
-                "    var ticket = device.download_async(output.span(), mut host)?\n    ticket = device.download_async(output.span(), mut host2)?\n    ticket.wait()?\n    host[0] = 1.0\n",
+                "    var ticket = device.download_async(output.span(), mut host)?\n    ticket = device.download_async(output.span(), mut host2)?\n    (take ticket).wait()?\n    host[0] = 1.0\n",
                 "",
             ),
             false,
@@ -672,7 +675,7 @@ fn ticket_carriers_and_same_site_retirement_are_discriminating() {
         ),
         (
             gpu_main(
-                "    var ticket = device.download_async(output.span(), mut host)?\n    ticket = device.download_async(output.span(), mut host2)?\n    ticket.wait()?\n    host2[0] = 1.0\n",
+                "    var ticket = device.download_async(output.span(), mut host)?\n    ticket = device.download_async(output.span(), mut host2)?\n    (take ticket).wait()?\n    host2[0] = 1.0\n",
                 "",
             ),
             true,
@@ -681,7 +684,7 @@ fn ticket_carriers_and_same_site_retirement_are_discriminating() {
         ),
         (
             gpu_main(
-                "    var i = 0\n    while i < 2 {\n        let t = device.download_async(output.span(), mut host)?\n        t.wait()?\n        i += 1\n    }\n    host[0] = 1.0\n",
+                "    var i = 0\n    while i < 2 {\n        let t = device.download_async(output.span(), mut host)?\n        (take t).wait()?\n        i += 1\n    }\n    host[0] = 1.0\n",
                 "",
             ),
             true,
@@ -690,7 +693,7 @@ fn ticket_carriers_and_same_site_retirement_are_discriminating() {
         ),
         (
             gpu_main(
-                "    var ticket = device.download_async(output.span(), mut host)?\n    var i = 0\n    while i < 2 {\n        ticket.wait()?\n        ticket = device.download_async(output.span(), mut host2)?\n        i += 1\n    }\n    ticket.wait()?\n    host[0] = 1.0\n",
+                "    var ticket = device.download_async(output.span(), mut host)?\n    var i = 0\n    while i < 2 {\n        (take ticket).wait()?\n        ticket = device.download_async(output.span(), mut host2)?\n        i += 1\n    }\n    (take ticket).wait()?\n    host[0] = 1.0\n",
                 "",
             ),
             false,

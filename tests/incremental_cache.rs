@@ -31,6 +31,10 @@ fn success(root: &Path, args: &[&str]) -> Vec<u8> {
 }
 
 fn same_error(root: &Path, args: &[&str], file: &Path) {
+    same_diagnostic(root, args, file, "V1010");
+}
+
+fn same_diagnostic(root: &Path, args: &[&str], file: &Path, code: &str) {
     let mut args = args.to_vec();
     args.extend(["--message-format", "json"]);
     let cached = vero(root, &args);
@@ -42,7 +46,7 @@ fn same_error(root: &Path, args: &[&str], file: &Path) {
     }
     assert_eq!(cached.stderr, fresh.stderr);
     let diagnostic: Value = serde_json::from_slice(&cached.stderr).unwrap();
-    assert_eq!(diagnostic["code"], "V1010", "{diagnostic}");
+    assert_eq!(diagnostic["code"], code, "{diagnostic}");
     assert_eq!(
         diagnostic["primary"]["file"],
         file.canonicalize().unwrap().to_str().unwrap()
@@ -70,6 +74,36 @@ fn age(path: &Path) {
 
 fn reused(path: &Path) -> bool {
     path.metadata().unwrap().modified().unwrap() == SystemTime::UNIX_EPOCH
+}
+
+#[test]
+fn changing_a_borrow_to_a_move_requires_a_caller_edit() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname='reader'\nentry='src/main'\n",
+    );
+    let code = "import .feed.open\nfn main() { var feed = open(); print(feed.count()) }\n";
+    let caller = write(root, "src/main/main.vro", code);
+    let api = r#"pub struct Feed { data: Text }
+pub fn open() -> Feed { Feed { data: Text.from("abc") } }
+impl Feed { pub fn count(self) -> int { self.data.len() } }
+"#;
+    let provider = write(root, "src/main/feed/lib.vro", api);
+    for receiver in ["self", "mut self", "take self"] {
+        fs::write(
+            &provider,
+            api.replace("count(self)", &format!("count({receiver})")),
+        )
+        .unwrap();
+        if receiver == "take self" {
+            same_diagnostic(root, &["check"], &caller, "V1002");
+            fs::write(&caller, code.replace("feed.count()", "(take feed).count()")).unwrap();
+        }
+        assert_eq!(success(root, &["run"]), b"3\n");
+    }
 }
 
 #[test]

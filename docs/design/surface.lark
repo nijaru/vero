@@ -56,7 +56,7 @@ arm: NAME ["(" (NAME | INT | "(" ")") ")"] "=>" value
 ?unary: "not" unary | atom suffix*
 ?atom: NAME | FLOAT | INT | STRING | INTERPOLATED | "." NAME | "(" [expr] ")"
      | "[" _nl? value ("," _nl? value)* _nl? "]"
-     | "(" mode NAME ("." NAME)* ")" "." NAME "(" [arg ("," _nl? arg)*] ")"
+     | "(" "take" NAME ("." NAME)* ")" "." NAME "(" [arg ("," _nl? arg)*] ")"
 suffix: ("." | _CHAIN_DOT) (NAME | "view") | "(" [arg ("," _nl? arg)*] ")" | "?"
 arg: (NAME ":")? ("mut" NAME ("." NAME)* | value)
 

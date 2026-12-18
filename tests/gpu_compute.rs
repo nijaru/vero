@@ -245,7 +245,7 @@ fn main() -> ! gpu.Error {
     var output = d.allocate_zeroed[u8](4)?
     var dst = output.span_mut()
     match d.submit(tile_copy[u8, 3], gpu.tiled[3, 3]((1, 1)), input.span(), mut dst, 0) {
-        Ok(ticket) => { ticket.wait()?; assert(false) },
+        Ok(ticket) => { (take ticket).wait()?; assert(false) },
         Err(e) => assert(e == .Admission),
     }
     d.submit(tile_copy[u8, 2], gpu.tiled[2, 2]((1, 1)), input.span(), mut dst, 0)?.wait()?

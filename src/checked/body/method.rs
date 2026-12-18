@@ -541,7 +541,7 @@ impl Body<'_, '_> {
             }
             ParamIntent::Take if self.is_copy(&base.ty) => Acquisition::Copy,
             ParamIntent::Take => {
-                base = self.take_box_receiver(base)?;
+                base = self.consume_receiver(base)?;
                 Acquisition::Move
             }
         };

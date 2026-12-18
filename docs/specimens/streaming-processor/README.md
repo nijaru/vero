@@ -37,10 +37,10 @@ return successfully.
 
 `scan` mutates private `input`, `charge` mutates private `accounting`, and
 both read private `policy`. The caller checks disjointness through those
-public receiver footprints. Replace `(mut processor).charge(7)` in the second task.
+public receiver footprints. Replace `processor.charge(7)` in the second task.
 
 ```vero
-let _ = (mut processor).scan("stream.log")
+let _ = processor.scan("stream.log")
 ```
 
 Both tasks would acquire exclusive access to the same private input

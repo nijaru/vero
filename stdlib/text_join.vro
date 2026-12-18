@@ -17,5 +17,5 @@ fn body() {
         out.push_str(parts[i])
         i += 1
     }
-    out.finish()
+    (take out).finish()
 }

@@ -420,7 +420,7 @@ test "recover the designated input, not the closure" -> ! SpawnError {
             attempts += 1
             take x
         }) catch (e, _) => fail e
-        let result = h.join()
+        let result = (take h).join()
         assert_drops(input, 0)
         drop(take result)
     }
@@ -462,7 +462,7 @@ pub fn transfer[T: Send + Storable](take item: T, cancel: bool) -> T ! (SpawnErr
     scope s {
         if cancel { s.cancel() }
         let h = s.spawn_with(take item, |x| take x)?
-        h.join()
+        (take h).join()
     }
 }
 "#,
@@ -707,7 +707,7 @@ fn main() -> ! SpawnError {
                 s.spawn(|| { scratch = 7 }) catch _ => fail 0;
                 attempt(input, cleaned)?
             })?
-            let Err(code) = parent.join() else { assert(false); return }
+            let Err(code) = (take parent).join() else { assert(false); return }
             assert(code == i and cleaned.load(order: .Relaxed) == 42)
         }
         assert(scratch == 7)
@@ -748,7 +748,7 @@ fn main() -> void ! SpawnError {
     var answer = 0
     scope s {
         let h = s.spawn(|| { (42, backing.span()) })?
-        let (value, bytes) = h.join()
+        let (value, bytes) = (take h).join()
         answer = value
         view_result = bytes
     }
@@ -777,9 +777,9 @@ fn join_delivers_a_value_and_its_view_outlives_the_registrar() {
         dir.path(),
         &JOIN_VIEW.replace(
             "        view_result = bytes",
-            "        view_result = bytes\n        let duplicate = h.join()",
+            "        view_result = bytes\n        let duplicate = (take h).join()",
         ),
-        "let duplicate = h.join()",
+        "let duplicate = (take h).join()",
         &["use of moved", "already joined"],
     );
 }
@@ -793,7 +793,7 @@ fn generic_task_delivers_a_moved_view_with_the_published_dependency() {
 fn through[T: Send](take item: T) -> T ! SpawnError from item {
     scope s {
         let handle = s.spawn(|| take item)?
-        handle.join()
+        (take handle).join()
     }
 }
 fn main() -> void ! SpawnError {
@@ -832,7 +832,7 @@ fn bad() -> void ! SpawnError {
             let local = [42]
             local.span()
         })?
-        let v = h.join()
+        let v = (take h).join()
         assert(v[0] == 42)
     }
 }
@@ -848,7 +848,7 @@ fn bad() -> void ! SpawnError {
     let descriptors = [backing.span()]
     scope s {
         let h = s.spawn(own || descriptors.span())?
-        drop(h.join())
+        drop((take h).join())
     }
 }
 "#,
@@ -935,7 +935,7 @@ fn exercise() -> void ! SpawnError {
             assert(inner.is_cancelled() and outer.is_cancelled())
             assert(Instant.now() >= outer_deadline)
         }
-        h.join()
+        (take h).join()
     }
     assert(cleaned.load())
     scope parent {
@@ -1049,7 +1049,7 @@ import std.sync.Shared
 fn bad() -> void ! SpawnError {
     scope s {
         let handle = s.spawn(|| Shared.new(1))?
-        drop(handle.join())
+        drop((take handle).join())
     }
 }
 "#,
@@ -1117,15 +1117,15 @@ fn full_streaming_processor_and_readme_controls() {
 
     write(root, "processor/lib.vro", STREAM_PROCESSOR);
     let overlap = STREAM_MAIN.replace(
-        "(mut processor).charge(7)",
-        "let _ = (mut processor).scan(\"stream.log\")",
+        "processor.charge(7)",
+        "let _ = processor.scan(\"stream.log\")",
     );
     write(root, "main.vro", &overlap);
     reject(
         root,
         &[],
         "main.vro",
-        "let _ = (mut processor).scan",
+        "let _ = processor.scan",
         &["conflicts with a live loan"],
     );
 }

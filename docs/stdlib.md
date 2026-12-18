@@ -1497,7 +1497,7 @@ out.begin_object()?
 out.key("name")?
 out.str(name)?
 out.end_object()?
-let text = out.finish()?.finish()
+let text = (take out).finish()?.finish()
 ```
 
 The writer owns the sink and emits one compact JSON text. It inserts
@@ -1657,7 +1657,7 @@ fn lines(take self, limit: uint? = None) -> opaque EachStream[Str, IoError]
 
 Use `for line? in stdin().lines() { ... }` to propagate read errors.
 `lines` consumes the input handle. To pause or recover, bind
-`var cursor = stdin().lines()` and call `(mut cursor).next()` directly.
+`var cursor = stdin().lines()` and call `cursor.next()` directly.
 The cursor has the same pull and visit operations as a file cursor.
 
 These handles refer to the existing process streams; dropping them does

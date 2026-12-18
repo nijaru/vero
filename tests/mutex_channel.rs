@@ -110,7 +110,7 @@ fn main() {
     with value = g.inspect() {
         let Err(.Closed(42)) = send(tx, value) else { assert(false); return }
     }
-    g.unlock()
+    (take g).unlock()
 }
 "#,
     )
@@ -178,7 +178,7 @@ fn main() {}
             r#"fn main() -> ! SpawnError {
     let m = Mutex.new(1)
     let g = m.lock()
-    scope s { s.spawn(own || g.unlock())?; }
+    scope s { s.spawn(own || (take g).unlock())?; }
 }
 "#,
             "scope s",
@@ -206,7 +206,7 @@ fn main() {}
         reject(root, source, site, message);
     }
     for (access, release) in [
-        ("mut value = g.access()", "g.unlock()"),
+        ("mut value = g.access()", "(take g).unlock()"),
         ("value = g.inspect()", "drop(take g)"),
     ] {
         reject(
@@ -349,7 +349,7 @@ pub fn blocking_lock(m: Mutex[int]) {{ let g = m.lock() }}
 pub fn blocking_send(tx: Sender[int]) {{ tx.send(1) catch _ => {{}} }}
 pub fn blocking_recv(mut rx: Receiver[int]) {{ let _ = rx.recv() }}
 pub fn nonblocking(m: Mutex[int], take tx: Sender[int], rx: Receiver[int]) {{
-    if let Some(g) = m.try_lock() {{ g.unlock() }}
+    if let Some(g) = m.try_lock() {{ (take g).unlock() }}
     tx.clone().close()
     rx.close()
 }}

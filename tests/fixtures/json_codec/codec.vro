@@ -129,5 +129,5 @@ pub fn encode(route: Route) -> Text ! AllocationError {
         },
     }
     out.try_push_str("}}")?
-    out.finish()
+    (take out).finish()
 }

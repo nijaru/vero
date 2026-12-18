@@ -72,10 +72,10 @@ fn main() -> ! RunError {
     var scanned: Result[void, IoError] = Ok(())
     scope workers {
         workers.spawn(|| {
-            scanned = (mut processor).scan("stream.log")
+            scanned = processor.scan("stream.log")
         }) catch _ => fail .Spawn
         workers.spawn(|| {
-            (mut processor).charge(7)
+            processor.charge(7)
         }) catch _ => fail .Spawn;
     }
     take scanned catch e => fail .Scan(e)

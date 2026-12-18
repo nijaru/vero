@@ -444,7 +444,7 @@ fn write_escape[S: TextSink](mut sink: S, byte: u8) -> ! S.Error {
 pub fn quote(input: Str) -> Text ! AllocationError {
     var sink = TextBuilder.new()
     write_string(mut sink, input)?
-    sink.finish()
+    (take sink).finish()
 }
 
 @derive(Debug)
@@ -792,7 +792,7 @@ impl Value {
             }
         }
         output.try_push_str(self.source.slice(start..end))?
-        output.finish()
+        (take output).finish()
     }
 }
 

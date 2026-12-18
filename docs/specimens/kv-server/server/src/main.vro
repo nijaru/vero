@@ -45,7 +45,7 @@ fn run_flow() -> void ! FlowError {
         }) catch e => fail .Send(take e)
         cmd_tx.send(.Get { key: Text.from("city") }) catch e => fail .Send(take e)
         cmd_tx.send(.Get { key: Text.from("missing") }) catch e => fail .Send(take e)
-        cmd_tx.close()
+        (take cmd_tx).close()
         let Some(.Stored(count)) = rep_rx.recv() catch e => fail .Receive(e) else {
             fail .UnexpectedReply
         }
@@ -58,7 +58,7 @@ fn run_flow() -> void ! FlowError {
         let Some(.Value(None)) = rep_rx.recv() catch e => fail .Receive(e) else {
             fail .UnexpectedReply
         }
-        worker.join()
+        (take worker).join()
         assert(count == 1 and value.str() == val)
     }
 }

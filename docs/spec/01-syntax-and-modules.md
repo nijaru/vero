@@ -299,8 +299,8 @@ Use `Type.name(value, ...)`, `Trait.name(value, ...)` or
 `(value.name)(...)` to select the intended operation. A private inherent
 member cannot cause lookup to fall back to another candidate. Generic
 calls use only the declared bounds, never methods discovered at
-specialization. Only dot-call syntax applies the receiver intent
-automatically. A qualified call treats the receiver as a written
+specialization. A dot call infers read or exclusive access, never
+a move of a named owner. A qualified call treats the receiver as a written
 argument, as in `Finish.finish(take x)` for a consuming method and a
 named affine place. Callers may carry
 inferred values of private nominal types and use their public interfaces.

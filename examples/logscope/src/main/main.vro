@@ -83,7 +83,7 @@ impl Batch {
     fn merge(take self, take other: Batch) -> Batch ! CliError {
         self.matches.append(mut other.matches)
         Batch {
-            summary: self.summary.merge(take other.summary)?,
+            summary: (take self.summary).merge(take other.summary)?,
             matches: take self.matches,
         }
     }
@@ -110,9 +110,9 @@ fn analyze(path: Str, input: Str, command: Query) -> Batch ! CliError {
     }
     var matches = List[Text].new()
     if not selected.is_empty() {
-        matches.push(selected.finish())
+        matches.push((take selected).finish())
     }
-    Batch { summary: index.summarize(), matches: take matches }
+    Batch { summary: (take index).summarize(), matches: take matches }
 }
 
 fn scan(path: Str, command: Query) -> Batch ! CliError {
@@ -133,11 +133,11 @@ fn collect(argv: Args, command: Query) -> Batch ! CliError {
             # Bound input memory to two files. Merge in argv order even if the second finishes first.
             scope jobs {
                 let pending = jobs.spawn(|| scan(second, command))?
-                result = result.merge(scan(first, command)?)?
-                result = result.merge(pending.join()?)?
+                result = (take result).merge(scan(first, command)?)?
+                result = (take result).merge((take pending).join()?)?
             }
         } else {
-            result = result.merge(scan(first, command)?)?
+            result = (take result).merge(scan(first, command)?)?
         }
         i += 2
     }
@@ -153,10 +153,10 @@ fn main() -> ! CliError {
     var out = Writer.with_capacity(stdout(), 8192)
     match command {
         .Table => {
-            logscope.write_table(mut out, batch.summary.report())?
+            logscope.write_table(mut out, (take batch.summary).report())?
         },
         .Json => {
-            out = logscope.write_json(take out, batch.summary.report())?
+            out = logscope.write_json(take out, (take batch.summary).report())?
             out.write_str("\n")?
         },
         .Filter(_) => {

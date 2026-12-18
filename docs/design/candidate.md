@@ -168,7 +168,7 @@ a token is not evidence that C has stopped reading.
 | `for x in items`, `for x in mut items` | Read each entry or lend it exclusively for one iteration. Neither form takes the collection. [Saving a view](#what-can-a-loop-keep) depends on its backing. |
 | `pub fn shorter(a: Queue, b: Queue) -> view Queue from(a, b)` | Publish the inputs, result and possible backing. Omit the result for `Unit`, not to infer public failures. |
 | `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. An unmarked name can supply a read or a proven copy, never a move. |
-| `stdin().lines()`, `(take input).lines()` | A [dot call](#one-rule-for-the-first-argument) supplies the first argument. A fresh owner can move. A named place, including a field, needs an explicit marker to move or change. |
+| `stdin().lines()`, `(take input).lines()` | A [dot call](#one-rule-for-the-first-argument) supplies the first argument. A fresh owner can move. A method can mutate a writable receiver. Moving a named owner, including a field, requires `take`. |
 | `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |
 | `mut rows: List[T] from(item)` | [Proposed retention contract](retention.md): the list may keep backing from the item on success or failure. Today's compiler requires independent list elements. |
 | `Text`, `Str`, `text(name)?` | Owned text, a read of existing bytes, an independent snapshot. A `Str` parameter can read a `Text` without copying. |
@@ -1002,12 +1002,13 @@ like any other argument. A read parameter borrows. A `take` parameter
 can receive an unmarked named place only by [copying its value](collections.md#does-insertion-need-take).
 The caller must know the type permits that copy. Neither last use
 nor a particular generic instantiation supplies that proof.
-Mark a named receiver just as you would an ordinary argument:
-`(take input).lines()` transfers the stream, and `(mut cursor).next()?`
-advances the cursor. The parentheses bind the marker to the receiver,
-not the result. Neither marker creates a stored reference. The call
-uses the same signature as `lines(take input)` or `next(mut cursor)?`.
-Changing a read to an exclusive operation still requires a caller edit.
+Dot calls borrow as declared. `cursor.next()?` needs a writable cursor
+because `next` declares `mut self`. The ordinary call is `next(mut cursor)?`.
+Both protect the cursor until the last use of the line.
+
+Moving an owner is different: `(take input).lines()` transfers a named
+stream, just like `lines(take input)`. The parentheses bind `take` to
+the input, not the result. A fresh `stdin().lines()` needs no marker.
 
 For dot lookup, a public operation declared with `self` in the type's defining
 module is available through the receiver. Importing `Trip` suffices for
@@ -1034,10 +1035,11 @@ moving it must be explicit. A wholly copyable result could supply a
 copy to the same method. `step?` still consumes the original. The [spooler](spool.md) makes the same
 distinction between matching a fresh submission and `match take outcome`.
 
-The cost is an extra `mut` when advancing a named cursor. Inferring all receiver
-modes would keep the chain short but hide which call invalidates a name.
-Requiring ordinary calls for every operation would also lose useful chains
-on fresh results. Keep those chains, not a separate receiver access rule.
+Changing a read to a mutation can leave a writable caller unchanged.
+That is the trade-off for keeping ordinary updates like `desk.charge(7)`
+direct. A read-only caller or one still using an overlapping loan must
+fail to check. Changing a borrow to a move requires an explicit transfer
+of a named affine receiver, even on its last use.
 This describes access to the argument, not purity: a read can perform I/O
 or use a synchronized cache.
 

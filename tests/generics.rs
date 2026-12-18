@@ -1098,7 +1098,7 @@ fn main() {
     assert(second.id == 1)
 
     let p = Pair.new(take first, 99)
-    let flipped = p.flip()
+    let flipped = (take p).flip()
     assert(flipped.first == 99)
     assert(flipped.second.id == 2)
 

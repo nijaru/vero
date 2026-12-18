@@ -82,7 +82,7 @@ pub fn append(path: Str, message: Str, limit: int, sync: bool) -> ! Error {
     var out = Writer.try_with_capacity(take log, record.len() + 1) catch (err, _) => fail .Alloc(err)
     out.write_all(record.bytes())?
     out.write_all(b"\n")?
-    var log = out.into_inner() catch (err, _) => fail .File(err)
+    var log = (take out).into_inner() catch (err, _) => fail .File(err)
     if sync {
         log.sync_all()?
     }

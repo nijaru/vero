@@ -239,13 +239,13 @@ fn main() {
     let Ok(saved) = Text.try_from(b.str()) else { assert(false); return }
     let Ok(empty) = Text.try_from("") else { assert(false); return }
     assert(saved.str() == "café!" and empty.is_empty())
-    let text = b.finish()
+    let text = (take b).finish()
     let copy = text.clone()
     let third = text.share()
     assert(copy == third and copy.len() == 6 and not copy.is_empty())
-    let Ok(bytes) = text.try_into_bytes() else { assert(false); return }
+    let Ok(bytes) = (take text).try_into_bytes() else { assert(false); return }
     assert(bytes.len() == 6 and bytes[0] == b'c')
-    let compact = copy.compact()
+    let compact = (take copy).compact()
     assert(compact.str() == "café!")
     let str = f"{compact} {true}:{42}"
     assert(str.str() == "café! true:42")

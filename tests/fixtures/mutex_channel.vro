@@ -24,7 +24,7 @@ fn mutex_operations() {
         if let value = guard.inspect() { assert(value == 1) }
         # A failed try_lock must neither release the lock nor change pin depth.
         if let Some(_) = m.try_lock() { assert(false) }
-        guard.unlock()
+        (take guard).unlock()
     }
     add(m, 2)
     assert(read_value(m) == 3)
@@ -50,7 +50,7 @@ fn contention() {
             assert(not acquired.load())
             s.cancel()
             published.store(42, order: .Relaxed)
-            guard.unlock()
+            (take guard).unlock()
         }) catch _ => { assert(false); return };
     }
     assert(acquired.load() and read_value(m) == 1)
@@ -146,7 +146,7 @@ fn fiber_waits() {
         }) catch _ => { assert(false); return };
         pause()
         tx.send(42) catch _ => assert(false)
-        tx.close()
+        (take tx).close()
         s.spawn(|| deadline_cancels_blocked_send()) catch _ => { assert(false); return };
         s.spawn(|| deadline_cancels_blocked_receive()) catch _ => { assert(false); return };
     }
@@ -209,7 +209,7 @@ fn receiver_drop_destroys_buffer_and_wakes_sender() {
 fn last_sender_drop_wakes_receiver() {
     var (tx, rx) = Channel[int].bounded(1) catch _ => { assert(false); return }
     let other = tx.clone()
-    tx.close()
+    (take tx).close()
     scope s {
         s.spawn(own || {
             pause()
@@ -344,7 +344,7 @@ fn natural_eof() {
         s.spawn(own || {
             tx.send(1) catch _ => assert(false)
             if let m = a.inspect() { m.store(1, order: .Relaxed) }
-            tx.close()
+            (take tx).close()
         }) catch _ => { assert(false); return };
         s.spawn(own || {
             other.send(2) catch _ => assert(false)
@@ -372,7 +372,7 @@ fn eof_before_completion(local: bool) {
                 let Ok(Some(1)) = start.recv() else { assert(false); return }
                 let Err(.Closed(43)) = tx.send(43) else { assert(false); return }
             } else {
-                tx.close()
+                (take tx).close()
                 let Ok(Some(1)) = start.recv() else { assert(false); return }
             }
             if let m = worker.inspect() { m.store(1, order: .Relaxed) }
@@ -382,7 +382,7 @@ fn eof_before_completion(local: bool) {
         let Ok(None) = rx.recv() else { assert(false); return }
         assert(marker(done) == 0)
         open.send(1) catch _ => assert(false)
-        producer.join()
+        (take producer).join()
         assert(marker(done) == 1)
     }
 }

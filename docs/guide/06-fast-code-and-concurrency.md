@@ -204,7 +204,7 @@ fn total(take batch: List[int]) -> int ! (SpawnError, List[int]) {
             }
             sum
         })?
-        worker.join()
+        (take worker).join()
     }
 }
 

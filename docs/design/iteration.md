@@ -31,7 +31,7 @@ fn main() {
 
 The binding means “read the next item or propagate its error.” It
 doesn't unwrap optional items. For a named cursor, `for line? in mut input`
-calls `(mut input).next()?` at each step, including the final EOF check.
+calls `input.next()?` at each step, including the final EOF check.
 Resolve that method on the cursor or its declared bound. It must return
 `Result[T?, E]`. Bind the payload of `Some` as `T`, stop on `None` and
 propagate exactly `E` on failure. A fresh cursor lives through the loop;

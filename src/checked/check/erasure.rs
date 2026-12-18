@@ -574,7 +574,14 @@ impl Body<'_, '_> {
         self.project(base, Projection::BoxPayload, *elem, span, None)
     }
 
-    pub(super) fn take_box_receiver(&mut self, value: CheckedExpr) -> Result<CheckedExpr> {
+    pub(super) fn consume_receiver(&mut self, value: CheckedExpr) -> Result<CheckedExpr> {
+        if value.place().is_some() && value.acquisition != Some(Acquisition::Move) {
+            return Err(Diagnostic::invalid(
+                "V1002",
+                "consuming a named receiver requires take; write (take receiver).method(...)",
+            )
+            .at(value.span));
+        }
         let (base, elem) = match &value.kind {
             C::Project(base, Projection::BoxPayload) => (base.as_ref().clone(), value.ty.clone()),
             C::Place(place) if matches!(place.projections.last(), Some(Projection::BoxPayload)) => {
@@ -807,7 +814,7 @@ impl Body<'_, '_> {
                 Acquisition::Mut
             }
             ParamIntent::Take if owned => {
-                base = self.own(base)?;
+                base = self.consume_receiver(base)?;
                 Acquisition::Move
             }
             ParamIntent::Take => {

@@ -473,19 +473,12 @@ impl Body<'_, '_> {
                         ) {
                             return Err(invalid(callee.span, "unresolved callable"));
                         } else {
-                            let (operand, intent) = argument_intent(base);
-                            let marker = (intent == Some(ParamIntent::Mut)).then_some(base.span);
-                            let base = if marker.is_some() {
-                                self.expr_with_access(operand, None, true)?
-                            } else {
-                                self.expr(base, None)?
-                            };
+                            let base = self.expr(base, None)?;
                             let base = self.forward_text_method(base, name);
                             let recv_ty = self.normalize(&base.ty);
                             if matches!(recv_ty, Type::Dyn(_)) || erased_box(&recv_ty).is_some() {
                                 let (ty, kind) =
                                     self.dyn_method(base, name, explicit_presence, args, span)?;
-                                check_mut_receiver(marker, &kind)?;
                                 self.note_callee(inner_callee, &kind);
                                 return self.finish_expr(span, ty, kind, expected);
                             }
@@ -497,7 +490,7 @@ impl Body<'_, '_> {
                             } else {
                                 (base, recv_ty)
                             };
-                            let result = if matches!(recv_ty, Type::Scope | Type::TaskHandle(_)) {
+                            if matches!(recv_ty, Type::Scope | Type::TaskHandle(_)) {
                                 self.scope_method(
                                     base,
                                     recv_ty,
@@ -539,7 +532,6 @@ impl Body<'_, '_> {
                                     )?;
                                     let (ty, kind) = self
                                         .projection_call(id, type_args, args, span, projection)?;
-                                    check_mut_receiver(marker, &kind)?;
                                     self.note_callee(inner_callee, &kind);
                                     return Ok(self.node(span, ty, kind));
                                 }
@@ -564,13 +556,6 @@ impl Body<'_, '_> {
                                 self.field(&base.ty, name, span)
                             {
                                 self.check_dot_collision(&recv_ty, name, None, true, span)?;
-                                if let Some(receiver_span) = marker {
-                                    return Err(Diagnostic::invalid(
-                                        "V1003",
-                                        "a function field has no receiver",
-                                    )
-                                    .at(receiver_span));
-                                }
                                 let callee =
                                     self.project(base, Projection::Field(index), ty, span, None)?;
                                 return self.invoke(callee, args, expected, span);
@@ -631,9 +616,7 @@ impl Body<'_, '_> {
                                 res
                             } else {
                                 self.dot_trait_method(base, name, written, args, expected, span)?
-                            };
-                            check_mut_receiver(marker, &result.1)?;
-                            result
+                            }
                         }
                     }
                     E::Name(name)
@@ -912,7 +895,7 @@ impl Body<'_, '_> {
                 }
                 ParamIntent::Take if self.is_copy(&value.ty) => Acquisition::Copy,
                 ParamIntent::Take => {
-                    value = self.take_box_receiver(value)?;
+                    value = self.consume_receiver(value)?;
                     Acquisition::Move
                 }
             };
@@ -2297,26 +2280,6 @@ pub(super) fn argument_intent(source: &ast::Expr) -> (&ast::Expr, Option<ParamIn
             _ => return (operand, intent),
         }
     }
-}
-
-// Check the selected operation's actual acquisition. The same marker
-// applies to declared methods, intrinsic views and yielding accessors.
-fn check_mut_receiver(marker: Option<Span>, kind: &C) -> Result<()> {
-    let Some(span) = marker else { return Ok(()) };
-    if let C::Call(_, args) | C::WithProjection { args, .. } = kind
-        && let Some(CheckedArgument {
-            parameter: 0,
-            acquisition: Acquisition::Mut | Acquisition::MutSpan,
-            ..
-        }) = args.first()
-    {
-        return Ok(());
-    }
-    Err(Diagnostic::invalid(
-        "V1003",
-        "mut receiver requires a method with exclusive access",
-    )
-    .at(span))
 }
 
 fn with_related(mut error: Diagnostic, span: Span, label: String) -> Diagnostic {

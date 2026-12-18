@@ -384,16 +384,6 @@ fn affine_move_and_lazy_join_report_the_move_site() {
 }
 
 #[test]
-fn explicit_mut_receiver_requires_exclusive_access() {
-    for source in [
-        "fn main() { var xs = List.of(1)\n    let _ = (mut xs).len() }",
-        "import std.io.stdin\nfn main() { var input = stdin(); var cursor = (mut input).lines() }",
-    ] {
-        reject("receiver intent", source, "V1003", "mut receiver", 2, None);
-    }
-}
-
-#[test]
 fn acquired_values_no_longer_designate_the_source_place() {
     for (name, source) in [
         (
@@ -403,10 +393,6 @@ fn acquired_values_no_longer_designate_the_source_place() {
         (
             "move",
             "fn touch(mut x: Text) {}\nfn main() { var x = Text.from(\"a\"); touch(mut (take x)) }",
-        ),
-        (
-            "receiver",
-            "fn main() { var xs = List.of(1)\n    (mut (take xs)).clear() }",
         ),
         ("assignment", "fn main() { var x = 0\n    (take x) = 2 }"),
     ] {
@@ -667,7 +653,7 @@ fn forward(take bytes: MutSpan[u8]) -> MutSpan[u8] { bytes }
 
 fn main() {
     var pair = Pair { left: Part { value: 1 }, right: Part { value: 2 } }
-    assert(pair.left.finish() == 1)
+    assert((take pair.left).finish() == 1)
     assert(pair.right.value == 2)
     pair.left = Part { value: 3 }
     finish(take pair)
@@ -4712,14 +4698,14 @@ fn match_and_escape_diagnostics_point_to_declarations() {
         (
             "task handle escapes scope drain",
             "V1005",
-            "import std.sync.SpawnError\nfn bad() -> void ! SpawnError {\n    var leaked: TaskHandle[int]? = None\n    scope s {\n        let h = s.spawn(|| 1)?\n        leaked = Some(h)\n    }\n    if let Some(h) = leaked { let _ = h.join() }\n}\nfn main() { assert(true) }\n",
+            "import std.sync.SpawnError\nfn bad() -> void ! SpawnError {\n    var leaked: TaskHandle[int]? = None\n    scope s {\n        let h = s.spawn(|| 1)?\n        leaked = Some(h)\n    }\n    if let Some(h) = leaked { let _ = (take h).join() }\n}\nfn main() { assert(true) }\n",
             "s.spawn(|| 1)",
             &[("scope s", "Scope registrar is declared here")],
         ),
         (
             "temporary GPU backing",
             "V1005",
-            "import std.gpu\nfn bad() -> ! gpu.Error {\n    let device = gpu.open()?\n    var host = [0.0f32]\n    let t = device.download_async(device.allocate_zeroed[f32](1)?.span(), mut host)?\n    t.wait()?\n}\nfn main() { assert(true) }\n",
+            "import std.gpu\nfn bad() -> ! gpu.Error {\n    let device = gpu.open()?\n    var host = [0.0f32]\n    let t = device.download_async(device.allocate_zeroed[f32](1)?.span(), mut host)?\n    (take t).wait()?\n}\nfn main() { assert(true) }\n",
             "device.download_async(",
             &[(
                 "device.download_async(",
@@ -4729,7 +4715,7 @@ fn match_and_escape_diagnostics_point_to_declarations() {
         (
             "GPU completion outlives lexical scope",
             "V1005",
-            "import std.gpu\nfn bad() -> ! gpu.Error {\n    let device = gpu.open()?\n    var dst = device.allocate_zeroed[f32](1)?\n    var host = [0.0f32]\n    var host2 = [0.0f32]\n    var ticket = device.download_async(dst.span(), mut host)?\n    var i = 0\n    while i < 1 {\n        ticket.wait()?\n        ticket = device.download_async(dst.span(), mut host2)?\n        i += 1\n    }\n    ticket.wait()?\n}\nfn main() { assert(true) }\n",
+            "import std.gpu\nfn bad() -> ! gpu.Error {\n    let device = gpu.open()?\n    var dst = device.allocate_zeroed[f32](1)?\n    var host = [0.0f32]\n    var host2 = [0.0f32]\n    var ticket = device.download_async(dst.span(), mut host)?\n    var i = 0\n    while i < 1 {\n        (take ticket).wait()?\n        ticket = device.download_async(dst.span(), mut host2)?\n        i += 1\n    }\n    (take ticket).wait()?\n}\nfn main() { assert(true) }\n",
             "while i < 1",
             &[(
                 "ticket = device.download_async(dst.span(), mut host2)?",

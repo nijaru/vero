@@ -603,7 +603,7 @@ impl Checker<'_> {
             r#"fn body() {
                 var out = TextBuilder.new()
                 out.try_push_str(s)?
-                out.finish()
+                (take out).finish()
             }"#,
         );
         self.push_io_function(copy);
@@ -627,7 +627,7 @@ impl Checker<'_> {
             r#"fn body() {
             var out = TextBuilder.new()
             f(mut out)?
-            out.finish()
+            (take out).finish()
         }"#,
         );
         let id = self.push_io_function(build);

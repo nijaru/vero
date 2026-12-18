@@ -62,7 +62,7 @@ fn main() -> ! int {
     scan(3)?
     let Err(30) = scan(4) else { assert(false); return }
     var cursor = open()
-    assert(((mut cursor).next()? ?? 0) == 1)
+    assert((cursor.next()? ?? 0) == 1)
     for n? in mut cursor { assert(n == 2); break }
 }
 "#,

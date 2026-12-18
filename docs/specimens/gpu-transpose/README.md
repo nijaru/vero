@@ -15,7 +15,7 @@ failure. It does not fall back to a CPU transpose.
 The readback job holds exclusive access to the host buffer until its
 consuming `wait` establishes quiescence. The host can then read and
 overwrite the buffer. Move this existing line immediately before
-`downloaded.wait()?`.
+`(take downloaded).wait()?`.
 
 ```vero
 host[0] = 0.0

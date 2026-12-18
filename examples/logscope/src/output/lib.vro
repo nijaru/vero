@@ -63,5 +63,5 @@ pub fn write_json[S: TextSink + Storable](take sink: S, report: Report) -> S ! j
         out.end_object()?
     }
     out.end_array()?
-    out.finish()?
+    (take out).finish()?
 }

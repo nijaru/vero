@@ -54,7 +54,7 @@ pub fn join(base: Str, part: Str) -> Text {
         out.push_str("/")
     }
     out.push_str(part)
-    out.finish()
+    (take out).finish()
 }
 
 # Keep source offsets rather than copying names or storing dependent views.
@@ -105,7 +105,7 @@ pub fn clean(path: Str) -> Text {
     if out.is_empty() {
         out.push_str(".")
     }
-    out.finish()
+    (take out).finish()
 }
 
 pub fn with_extension(path: Str, ext: Str) -> Text {
@@ -128,7 +128,7 @@ pub fn with_extension(path: Str, ext: Str) -> Text {
         out.push_str(ext)
     }
     out.push_str(path.slice(end..))
-    out.finish()
+    (take out).finish()
 }
 
 pub fn parent(p: Str) -> Str? from p {

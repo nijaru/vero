@@ -127,7 +127,7 @@ fn main() -> ! AllocationError {
     b.clear()
     assert(b.is_empty() and b.capacity() == cap)
     b.push_str("again")
-    let text = b.finish()
+    let text = (take b).finish()
     assert(text.str() == "again")
 }
 "#);
@@ -233,7 +233,7 @@ fn main() {
 fn invalidated_owners_and_mask_coordinates_are_rejected() {
     for (source, cause) in [
         (
-            r#"fn bad() { let x = Some(Text.from("hi")); let y = x.map(|s| s.len()); assert(x.is_some()) }"#,
+            r#"fn bad() { let x = Some(Text.from("hi")); let y = (take x).map(|s| s.len()); assert(x.is_some()) }"#,
             "moved",
         ),
         (
@@ -299,27 +299,27 @@ fn main() {
     var calls = 0
     let item = Some(token(1, drops))
     assert(item.is_some())
-    let mapped = item.map(|take x| { calls += 1; take x })
-    let result = mapped.ok_or(token(2, drops))
+    let mapped = (take item).map(|take x| { calls += 1; take x })
+    let result = (take mapped).ok_or(token(2, drops))
     assert(result.is_ok())
     with count = drops.inspect() { assert(count.load() == 1) }
-    let next: Result[Token, Token] = result.and_then(|take x| { calls += x.id; Err(take x) })
-    let error = next.map(|take x| { calls += 100; take x })
-    let converted = error.map_err(|take x| { calls += 1; x.id })
+    let next: Result[Token, Token] = (take result).and_then(|take x| { calls += x.id; Err(take x) })
+    let error = (take next).map(|take x| { calls += 100; take x })
+    let converted = (take error).map_err(|take x| { calls += 1; x.id })
     let Err(1) = converted else { assert(false); return }
     let empty: Token? = None
-    let failure = empty.ok_or(token(3, drops))
+    let failure = (take empty).ok_or(token(3, drops))
     assert(failure.is_err())
     drop(take failure)
     let another: Token? = Some(token(4, drops))
-    let done: Token? = another.and_then(|take x| { calls += x.id; None })
+    let done: Token? = (take another).and_then(|take x| { calls += x.id; None })
     assert(done.is_none() and calls == 7)
     let source: Result[Token, Token] = Ok(token(5, drops))
-    let kept = source.map_err(|take e| { calls += 100; take e })
-    let count = kept.map(|take x| x.id)
+    let kept = (take source).map_err(|take e| { calls += 100; take e })
+    let count = (take kept).map(|take x| x.id)
     let Ok(5) = count else { assert(false); return }
     let absent: Token? = None
-    let missed = absent.map(|take x| { calls += 100; take x })
+    let missed = (take absent).map(|take x| { calls += 100; take x })
     assert(missed.is_none() and calls == 7)
     with n = drops.inspect() { assert(n.load() == 5) }
 }

@@ -63,5 +63,5 @@ pub fn diff(old: List[Entry], new: List[Entry]) -> Text ! AllocationError {
         }
     }
     out.try_push_str("]")?
-    out.finish()
+    (take out).finish()
 }

@@ -225,9 +225,9 @@ fn exercise() -> ! IoError {
     file.close()?
 
     var tail = File.open("tail.log")?
-    var cursor = (mut tail).lines()
+    var cursor = tail.lines()
     assert(measure(mut cursor, 4)? == 9)
-    let Some(third) = (mut cursor).next()? else { assert(false); return }
+    let Some(third) = cursor.next()? else { assert(false); return }
     assert(third == "third")
     for _? in mut cursor { assert(false) }
 

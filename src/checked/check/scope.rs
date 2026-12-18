@@ -131,7 +131,7 @@ impl Body<'_, '_> {
                 *result,
                 BuiltinOp::TaskJoin,
                 Acquisition::Move,
-                self.own(receiver)?,
+                self.consume_receiver(receiver)?,
             ),
             _ => return Err(invalid(span, "invalid task method or argument list")),
         };

@@ -414,7 +414,7 @@ fn descendants() -> void ! SpawnError {
 On successful descendant admission, cancellation leaves the descendant
 in the same drain. The scope waits for both tasks on exit.
 
-- **Accept** `handle.join()` within its registrar's scope. A view
+- **Accept** `(take handle).join()` within its registrar's scope. A view
   in the delivered result keeps its backing dependency through last use.
   **Reject** joining the same handle again, letting the handle escape
   the registrar, or invalidating storage while the returned view is live.

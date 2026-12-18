@@ -322,9 +322,9 @@ fn flow() -> void ! StoreError {
                 var b = take b
                 let Ok(result) = handle(mut b, 4) else { assert(false); return }
                 assert(result == 10)
-                assert(b.close() == 8)
+                assert((take b).close() == 8)
             }) catch _ => { assert(false); loop {} }
-            task.join()
+            (take task).join()
         }
         if let count = drops.inspect() { assert(count.load() == 1) }
     }

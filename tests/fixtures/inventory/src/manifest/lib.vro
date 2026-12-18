@@ -79,5 +79,5 @@ pub fn encode(rows: List[Entry]) -> Text ! AllocationError {
         out.try_push_str("}")?
     }
     out.try_push_str("]")?
-    out.finish()
+    (take out).finish()
 }

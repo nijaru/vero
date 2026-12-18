@@ -61,14 +61,11 @@ child loan is carried by a returned view. A `mut` parameter must be fully
 initialized on every ordinary exit, including failure. Replacing a value
 leaves its new value in the original place.
 
-Write `(mut cursor).next()` to require exclusive receiver access. The
-receiver must be writable and the selected operation must acquire it
-exclusively. The marker cannot turn a read into a write or change method
-selection. Use `(take input).lines()` to transfer an owned input.
-
-During migration, unmarked dot calls still apply the receiver's intent
-automatically. A consuming dot call such as `x.finish()`
-moves an affine receiver place, which is unusable until reinitialized.
+Dot calls borrow as declared. `cursor.next()?` needs a writable cursor
+when the method declares `mut self`. The same exclusivity and lifetime
+checks apply as for a written `mut` argument. A method cannot implicitly
+move a named affine receiver. Use `(take input).lines()` to transfer
+a named stream or `stdin().lines()` to transfer a fresh one.
 A proved `Copy` receiver is copied and remains available. A named affine
 place requires explicit `take` in any written consuming argument,
 including the receiver of a qualified call (`Finish.finish(take x)`),

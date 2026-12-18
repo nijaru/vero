@@ -50,7 +50,7 @@ fn main() -> ! Fault {
         assert(read_exact(mut r, mut pair).is_ok() and pair.span() == b"d\n")
         assert(r.read_line(mut buf)? == 1 and buf[0] == b'e')
         assert(r.read_line(mut buf)? == 0 and r.read(mut buf)? == 0)
-        let inner = r.into_inner()
+        let inner = (take r).into_inner()
         assert(inner.at == 7)
     }
     let Err((_, back)) = Reader.try_with_capacity(Source { at: 2, stop: -1 }, int.max) else { assert(false); return }
@@ -189,7 +189,7 @@ fn main() -> ! IoError {
     var line: Array[u8, 8] = [0; 8]
     assert(buffered.read_line(mut line)? == 4 and line.span().slice(0..4) == b"aBc\n")
     assert(buffered.read(mut pair)? == 2 and pair.span() == b"de")
-    var inner = buffered.into_inner()
+    var inner = (take buffered).into_inner()
     assert(inner.seek(.Current(0))? == 7)
 }
 "#,
@@ -333,7 +333,7 @@ fn emit[S: TextSink + Storable](take sink: S) -> S ! json.WriteError[S.Error] {
     w.end_array()?
     w.end_object()?
     let Err(.State) = w.null() else { assert(false); fail .State }
-    w.finish()?
+    (take w).finish()?
 }
 struct Limited { n: int }
 impl TextSink for Limited {
@@ -345,7 +345,7 @@ impl TextSink for Limited {
 }
 fn main() {
     let Ok(builder) = emit(TextBuilder.new()) else { assert(false); return }
-    let text = builder.finish()
+    let text = (take builder).finish()
     # Rendering borrows the temporary; parsing still needs the original owner.
     print(f"{text}")
     let Ok(doc) = json.parse(text) else { assert(false); return }
@@ -356,15 +356,15 @@ fn main() {
     assert(name.str() == "a\"\n" and array.kind() == .Array)
     let Ok(file) = File.create("out.json") else { assert(false); return }
     let Ok(out) = emit(buffer.Writer.with_capacity(take file, 3)) else { assert(false); return }
-    assert(out.into_inner().is_ok())
+    assert((take out).into_inner().is_ok())
     var w = json.Writer.new(Limited { n: 0 })
     let Err(.Sink(1)) = w.str("hello") else { assert(false); return }
     let Err(.State) = w.null() else { assert(false); return }
-    assert(w.into_inner().n == 1)
+    assert((take w).into_inner().n == 1)
     var deep = json.Writer.new(TextBuilder.new())
     for _ in 0..64 { assert(deep.begin_array().is_ok()) }
     let Err(.Depth) = deep.begin_array() else { assert(false); return }
-    let Err(.State) = deep.finish() else { assert(false); return }
+    let Err(.State) = (take deep).finish() else { assert(false); return }
 }
 "#,
     );
