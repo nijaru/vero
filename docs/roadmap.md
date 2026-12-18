@@ -42,15 +42,16 @@ the current independence restriction in force.
 
 ### Active sprint · days
 
-**Can the dashboard keep its ordinary loop?** The [isolated list
-experiment](design/collections.md#smallest-useful-prototype) got generic
-extraction working for owned and borrowed text. Saving each name still
-required indexing. Compare the two loops over the same stable batch.
-Trace what the visitor can prove about an item's source. Require that
-the loop reject a refresh before the last use and that a producer
-lending scratch storage still reject retention. Check when dropping
-the result actually releases the input. Keep independent lists in the
-compiler; don't broaden storage or change the specification.
+**Which sources can lend an item beyond a visit?** The [dashboard
+experiment](design/collections.md#can-the-dashboard-keep-its-ordinary-loop)
+kept ordinary iteration over a stable span and rejected retention from
+a refillable stream. Now replace the named span with a helper call
+returning a slice. Check single evaluation, source lifetime on early
+exit and rejection of a temporary owner that dies too soon. Compare
+with indexing and a producer that reuses scratch storage. Decide
+whether a stable sequence view suffices without adding a new loop
+form or a promise every producer must make. Keep independent lists
+in the compiler; no migration or specification change.
 
 ### Safety decisions for the candidate
 

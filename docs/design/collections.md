@@ -205,22 +205,43 @@ both result sources still let the owned client check, but pinned the
 borrowed client's list. The inferred element requirement answers what
 can go **in**. It doesn't tell the caller what can come **out**.
 
-**The dashboard still needed an index.** With a stable span of 512
-owned lines, saving `lines[i].str()` worked. The equivalent
-`for line in lines` failed at `rows.push(line.str())` (V1005).
-The [traversal checker](../../src/checked/body/traversal.rs) checks the
-body as a visitor. Its parameter might refer to a temporary that dies
-when the visitor returns. A read-only producer alone doesn't rule that
-out. For a stable sequence, the checker needs evidence that the item
-comes from the source, just as it has for indexing. Keep the visitor
-restriction for arbitrary producers and refillable streams.
+### Can the dashboard keep its ordinary loop?
 
-This was a feasibility test, not a safe feature flag. Other list
-operations weren't gated. The batch client scoped the result before
-refreshing its source; last-use release before destruction remains
-open. Require checks for failed growth, cleanup, implicit views and
-escape through other owners before expanding to nested receipts,
-borrowed keys or exclusive elements.
+**Yes for a stable input span in a second disposable build** based on
+`fc455c1`. The first build accepted `lines[i].str()` but rejected
+`for line in lines` at the push. The [traversal checker](../../src/checked/body/traversal.rs)
+checks a visitor whose parameter might refer to a temporary. A
+read-only receiver alone doesn't prove where that item came from.
+
+The second build checked a simple read binding over an immutable
+`Span[Text]` local as a projection of that span at the current index.
+The loop didn't copy the text. Both spellings ran through the same
+helper returning a borrowed string. The caller counted 256 Lima
+matches among 512 alternating lines. A separate run refused
+`try_reserve(int.max)` and preserved the length and count. This
+exercised an impossible size, not allocator exhaustion.
+
+| Edit | Result in that build |
+| --- | --- |
+| Clear the input before displaying the names | V1004 at clear |
+| Save a view of a loop-local text copy instead | V1004 at the local whose storage would expire |
+| Change the source to a stream that replaces its buffer between visits | V1005 at push; saving owned text instead preserved both records |
+| Clear after display, but defer another use of the list | V1004 at clear |
+
+**Freeing slots needn't read borrowed bytes.** Initially the input
+stayed pinned until the list left scope. The [cleanup plan](../../src/checked/ownership/flow.rs)
+counts destruction of a dependent owner as a use. The experiment kept
+the drop step but stopped treating it as a read of element backing
+when the list elements needed no destruction. The caller could then
+refresh immediately after display, without a nested block. Don't apply
+that reasoning to destructors that can inspect a borrowed value.
+
+All 27 traversal tests passed in that build. This wasn't a safe
+feature flag: other list operations weren't gated. The projection
+experiment didn't qualify arbitrary expressions, patterns or mutable
+traversal. Any general rule must evaluate the source once, preserve
+its identity through the loop and keep ordinary producers scoped to
+each visit. Test those constraints before expanding storage.
 
 ## Decision
 
