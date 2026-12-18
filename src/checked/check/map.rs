@@ -130,7 +130,6 @@ impl Checker<'_> {
         ] {
             for (name, op, intent, result) in [
                 ("contains", Contains, Read, Type::Bool),
-                ("get_copy", Get, Read, option.clone()),
                 ("inspect", Project, Read, Type::CaptureAddress),
                 ("entry", Project, Mut, Type::CaptureAddress),
                 ("remove", Remove, Mut, option.clone()),
@@ -146,12 +145,7 @@ impl Checker<'_> {
                     vec![],
                     BuiltinOp::Map(op, None),
                 );
-                if op == Get {
-                    self.checked.functions[id.0]
-                        .generics
-                        .predicates
-                        .push((value.clone(), vec![bound(b.copy_trait)]));
-                } else if op == Project {
+                if op == Project {
                     self.map_accessor(id);
                 }
             }
@@ -228,6 +222,42 @@ impl Checker<'_> {
                 visit: None,
             },
         );
+    }
+
+    // Register after indexing the source-defined Key trait. Its associated
+    // query is fixed by the receiver before checking the argument. Other
+    // hashable keys continue to accept a read of the key itself.
+    pub(super) fn register_map_lookup(&mut self, key_trait: TraitId) {
+        let key = Type::Param(0);
+        let value = Type::Param(1);
+        let map = Type::map(key.clone(), value.clone());
+        let mut exact = self.hash_generics(true);
+        exact
+            .predicates
+            .push((value.clone(), vec![bound(self.checked.builtins.copy_trait)]));
+        let mut borrowed = exact.clone();
+        borrowed.params[0].bounds.push(bound(key_trait));
+        let query = Type::AssocProj {
+            base: Box::new(key.clone()),
+            trait_ref: bound(key_trait),
+            assoc: "Query".into(),
+        };
+        for (generics, probe) in [(borrowed, query), (exact, key)] {
+            self.register_intrinsic(
+                "get_copy",
+                Some(map.clone()),
+                2,
+                generics,
+                vec![
+                    ("self", ParamIntent::Read, map.clone()),
+                    ("key", ParamIntent::Read, probe),
+                ],
+                Type::Option(Box::new(value.clone())),
+                None,
+                vec![],
+                BuiltinOp::Map(MapOp::Get, None),
+            );
+        }
     }
 
     fn map_accessor(&mut self, id: FnId) {

@@ -667,7 +667,8 @@ fn each_entry_mut(mut self, visit: (K, mut V) -> Control) -> void
 
 `Map[Text, V]` also accepts borrowed `Str` keys for `get_copy`, `contains`,
 `inspect`, `entry`, and `remove` without copying the key. `retain` keeps
-only entries for which `keep` returns `true`.
+only entries for which `keep` returns `true`. With the [`std.map.Key`](#stdmap)
+bound, `get_copy` takes `K.Query` rather than `K`.
 
 `len` counts entries. `get_copy` copies an existing `Copy` value or returns
 `None`. On a hit, `inspect` yields a read place and holds a shared loan
@@ -824,6 +825,29 @@ position. A text hit keeps the original key. A text miss copies the
 query into independent text before insertion. Neither key allocation
 nor table growth changes the map on refusal. The caller can reuse
 the input buffer after the call.
+
+A generic helper can read and update with the same query. The map
+determines `K` before the query is checked, so an integer literal in
+the second call below is checked as a `u64`.
+
+```vero
+import std.map.Key
+import std.mem.AllocationError
+
+fn replace[K: Key](mut rows: Map[K, int], id: K.Query, value: int) -> int? ! AllocationError {
+    let previous = rows.get_copy(id)
+    rows.set(id, value)?
+    previous
+}
+
+fn main() {
+    var names = Map[Text, int].new()
+    var orders = Map[u64, int].new()
+    assert(replace(mut names, "Lima", 4)? == None)
+    assert(replace(mut orders, 42, 3)? == None)
+    assert(replace(mut orders, 42, 5)? == Some(3))
+}
+```
 
 The [word counter](../examples/frequency/src/lib.vro) reads the old
 count with [`get_copy`](#map-entries), checks for overflow, then calls

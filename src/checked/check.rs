@@ -417,6 +417,13 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         }
     }
 
+    let map_module = crate::pkg::standard_module("map").unwrap();
+    let key = hir.modules[&map_module].declarations["Key"];
+    let Declaration::Trait(key_trait) = checker.declarations[&key] else {
+        unreachable!("std.map.Key must be a trait")
+    };
+    checker.register_map_lookup(key_trait);
+
     let declarations = checker.declarations.clone();
     // Pass 2a: Resolve generic parameter bounds on structs, enums, and traits.
     for (&id, &entry) in &declarations {

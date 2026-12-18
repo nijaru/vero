@@ -71,9 +71,11 @@ fn specialized_probes_and_folds_have_no_heap_copy_or_virtual_call() {
     let dir = project(
         r#"
 import std.collections.Each
+import std.map.Key
+fn lookup[K: Key](m: Map[K, int], key: K.Query) -> int? { m.get_copy(key) }
 fn sum(xs: some Each[int]) -> int { xs.fold(0, |a, x| a + x) }
 fn probe(mut m: Map[Text, int], mut s: Set[Text], k: Str) {
-    assert(not m.contains(k) and m.get_copy(k) == None)
+    assert(not m.contains(k) and lookup(m, k) == None)
     if let v = m.inspect(k) { assert(false) }
     if let mut v = m.entry(k) { assert(false) }
     assert(m.remove(k) == None and not s.contains(k))
@@ -115,24 +117,40 @@ fn main() {
 }
 
 #[test]
-fn set_uses_the_maps_query_type_and_preserves_order_on_replacement() {
-    exercise(
-        r#"
-import std.map.{Key, set}
+fn get_copy_and_set_share_the_maps_query_type_across_modules() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src/desk")).unwrap();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname='orders'\nentry='src'\n",
+    )
+    .unwrap();
+    fs::write(root.join("src/desk/lib.vro"), r#"
+import std.map.Key
 import std.mem.AllocationError
 
 @derive(Copy)
-struct Receipt { group: int, left: int }
+pub struct Receipt { pub group: int, pub left: int }
 
-fn save[K: Key](mut rows: Map[K, Receipt], id: K.Query, left: int) -> ! AllocationError {
+pub fn save[K: Key](mut rows: Map[K, Receipt], id: K.Query, left: int) -> Receipt? ! AllocationError {
+    let old = rows.get_copy(id)
     rows.set(id, Receipt { group: 3, left })?
+    old
 }
+"#).unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"
+import .desk.{Receipt, save}
+import std.map.set
 
 fn main() {
     var orders = Map[u64, Receipt].new()
-    save(mut orders, u64.max, 9)?
-    save(mut orders, 0, 6)?
-    save(mut orders, u64.max, 3)?
+    let None = save(mut orders, u64.max, 9)? else { assert(false); return }
+    let None = save(mut orders, 0, 6)? else { assert(false); return }
+    let Some(prior) = save(mut orders, u64.max, 3)? else { assert(false); return }
+    assert(prior.left == 9)
     let Some(first) = orders.get_copy(u64.max) else { assert(false); return }
     assert(first.group == 3 and first.left == 3)
     var digits = 0
@@ -141,10 +159,12 @@ fn main() {
 
     var names = Map[Text, Receipt].new()
     var name = Text.from("Lima")
-    save(mut names, name.str(), 4)?
+    let None = save(mut names, name.str(), 4)? else { assert(false); return }
+    let Some(before) = save(mut names, "Lima", 2)? else { assert(false); return }
+    assert(before.left == 4)
     name = Text.from("Rome")
     let Some(old) = names.get_copy("Lima") else { assert(false); return }
-    assert(old.left == 4 and not names.contains(name))
+    assert(old.left == 2 and not names.contains(name))
 
     var counts = Map[int, int].new()
     set(mut counts, -1, 6)?
@@ -152,7 +172,14 @@ fn main() {
     assert(counts.len() == 1 and counts.get_copy(-1) == Some(7))
 }
 "#,
-    );
+    )
+    .unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(root)
+        .arg("run")
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
 }
 
 #[test]
