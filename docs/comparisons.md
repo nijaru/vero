@@ -729,6 +729,30 @@ one projection. The [tenant report](design/names.md#an-external-naming-rule-for-
 instead owns its settings. This is a controlled bucket model, not a map
 benchmark or proof of a production hash's distribution.
 
+### Can the filter wait?
+
+The [prefix edit](design/lines.md#keep-a-prefix-for-later) changes a
+setting between constructing a query and running it. Rust 1.100.1 on
+macOS arm64, opt 0 and 3, separate reader, query and client crates.
+Five histories covered empty input, a tie, an improving match, no match
+and a fault after a winner. The immediate query, a named plan owning
+its prefix and delayed closures borrowing or owning the setting agreed
+on results and read counts when given the same prefix. The owned plans
+still chose warnings after the client replaced or cleared its setting.
+Dropping an unused plan made zero reads. An owned first-match query
+stopped after two reads, before a third faulting record.
+
+Clearing a borrowed prefix before the delayed call failed (E0502).
+Returning a closure borrowing the helper's local prefix failed (E0373).
+These closures store the reduction, not a general lending iterator.
+
+The distinction matters. The named plan could run a reduction returning
+an owned string. Implementing the generic lending cursor instead failed
+(E0499): returning a matching line borrowed the source for the result
+lifetime, conflicting with another iteration on a miss. This is a
+rejection of that loop by the tested checker, not evidence that a
+matching line must be copied or that Vero already accepts the loop.
+
 ### What does a local adapter store?
 
 The same Rust reader control rebuilt the vendor without conformance.

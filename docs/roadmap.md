@@ -42,16 +42,21 @@ remain usable. Decide whether ordinary ownership and existing library
 interfaces suffice. Keep [all four safety gates](design/README.md#which-capabilities-still-need-designs)
 open until their stronger cases have answers.
 
+The [prefix comparison](design/lines.md#keep-a-prefix-for-later) keeps
+the immediate query. A delayed scan can own a fixed setting. A lending
+adapter also needs to distinguish a returned match from a rejected
+line on the loop's back edge. Neither answers how to keep arbitrary
+caller behavior.
+
 ### Active sprint · days
 
-**Separate the filter from the reduction.** Use the [warning command](design/candidate.md#a-command-that-reports-the-longest-warning)
-with a caller-supplied prefix. Compare the existing immediate query
-with a named adapter holding its settings and a delayed predicate.
-Change the prefix after construction, abandon the scan early and
-forward it through an imported helper. Show what each client writes,
-which value it observes, what it retains and when it can release it.
-Don't assume a stored closure is necessary or silently copy its captures.
-Keep the ordinary one-pass command unchanged.
+**Decide how a library keeps behavior.** Compare a caller-defined policy
+value with the existing scoped function for the same delayed filter.
+Use the [service wrapper](design/callback-edits.md#extract-the-server-policy)
+as a cross-check: moving a setting into a filter must not silently grant
+overlapping invocation or permission to outlive a task group. Decide
+what a generic author and caller each have to write. Don't add a new
+callback mode unless the value-based alternative fails a concrete edit.
 
 ### Safety decisions for the candidate
 

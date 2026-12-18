@@ -342,14 +342,13 @@ the call that supplied it.
 | [Queue selector](#2-library-select-one-of-two-values) | `view T from(a, b)` protects both candidates. Saving a name doesn't save a unique socket. | Compare right against left once. On a tie send through the original left endpoint. Looking up the winner again after replacement can compile and reach the wrong peer. |
 | [Echo service](#3-service-echo-one-path-per-connection) | The reply may borrow its request. A shared handler allows overlap, not use of a request after release. | Keep the request through writing, close a refused socket, count it until close, stop admission before drain. A [gateway](callback-edits.md#record-every-reply) can audit all application replies, not arbitrary traffic. |
 
-The clearest cost is in the filter. `max_by(..., where: ...)` is easy
-because it finishes both callbacks before returning. Splitting it into
-a reusable lazy filter and a later reduction would store the predicate.
-The current callback contract rightly rejects that implementation, but
-adding a new combined operation for each pipeline would make library
-authors pay for the missing abstraction. A [named adapter](lines.md#when-the-vendor-cant-change)
-can own its settings, but that doesn't give an imported helper permission
-to store a caller's scoped function.
+The [prefix edit](lines.md#keep-a-prefix-for-later) separates two
+problems. A filter with a fixed rule can own a setting instead of a
+closure. Even then, lending the matching line requires distinguishing
+the return path from the next iteration. And accepting *arbitrary*
+caller behavior still requires a way to keep its environment. Adding a
+new combined query for every pipeline would push that cost onto library
+authors.
 
 Three superficially similar changes require different answers:
 

@@ -325,6 +325,110 @@ a different interpretation. Two incompatible meanings never compete for
 one global implementation. For a single local scan it can still be
 shorter to [pass the function](iteration.md#share-the-report-not-the-reader).
 
+## Keep a prefix for later
+
+Make the warning prefix a caller setting. The usual command still runs
+the query immediately. Extracting it into another module doesn't require
+a stored closure:
+
+```text
+// search
+import std.lines.LineSource
+import std.io.ReadError
+import query.max_by
+
+pub fn longest[S: LineSource](take source: S, prefix: Str) -> Result[Text?, ReadError] {
+    max_by(take source, byte_len, where: |line| line.starts_with(prefix))
+}
+```
+
+The caller writes `let best = longest(take input, prefix)?`. It can
+replace the prefix before displaying the winner. If the caller simply
+wants to run this later, keep the input and the setting and **move the
+call**. No adapter is needed.
+
+### Pass the filtered input to another consumer
+
+Now a helper must return a source that another module can read a line
+at a time, stop early or pass to the same reduction. Keep only the
+state needed for the next read:
+
+```text
+// search, alongside longest
+import std.memory.StorageError
+
+pub struct Prefixed[S: LineSource]: LineSource { source: S, prefix: Text }
+
+pub fn matching[S: LineSource](take source: S, prefix: Str)
+    -> Result[Prefixed[S], StorageError] {
+    Ok(Prefixed(take source, text(prefix)?))
+}
+
+pub fn next[S: LineSource](mut self: Prefixed[S]) -> Result[Str?, ReadError] from(self) {
+    while let Some(line) = LineSource.next(mut self.source)? {
+        if line.starts_with(self.prefix) { return Ok(Some(line)) }
+    }
+    Ok(None)
+}
+```
+
+```text
+// main
+import search.matching
+import query.max_by
+import std.io.{stdin, write_line}
+
+fn main() {
+    var prefix = text("WARN ")?
+    let selected = matching(stdin().lines(), prefix)?
+    prefix = text("INFO ")?
+    let best = max_by(take selected, byte_len)?
+    if let Some(line) = best { write_line(line)? }
+}
+```
+
+For `INFO longest`, `WARN aa`, `WARN bb`, print `WARN aa`. The filter
+owns the original spelling. Changing the caller's setting cannot change
+it. `matching` consumes the source even if copying the prefix fails.
+If the caller is finished with an owned setting, construct
+`Prefixed(take input, take prefix)` instead. That transfers both values
+without a new snapshot. Neither form copies the stream. Any loans
+already inside `S` still travel with it.
+
+Construction makes no read. Dropping an unused filter releases the
+source without calling `next`. Stopping after one match makes no further
+request; this says nothing about bytes the source already buffered.
+Scanning to completion still propagates a late read fault before output.
+The two-argument `max_by` accepts every line, as in the [original query](candidate.md#a-command-that-reports-the-longest-warning).
+
+**The difficult line is the loop, not the constructor.** On a miss the
+line loan must end before the back edge. On a hit it reaches the caller
+through `self`, and there is no back edge. The prefix and source are
+disjoint fields. Reject a later refill if the caller will still use the
+match. This requires path-sensitive checking of the generic body, not
+a peek inside the concrete decoder. If the checker can't distinguish
+the paths, the adapter above isn't available as written. An immediate
+reduction still works. [Rust rejected the analogous loop](../comparisons.md#can-the-filter-wait).
+
+### What if the caller supplies the test?
+
+Replacing the prefix field with a scoped `fn(Str) -> Bool` and storing
+`|line| line.starts_with(prefix)` would let a temporary callback escape.
+Reject the store in the helper, even for a caller using a literal.
+`shared fn` doesn't extend the loan.
+
+| Choice | What happens if the caller replaces the setting before the first read? |
+| --- | --- |
+| Delay the call, read the setting then | The test sees `INFO `. This is a different request. |
+| Snapshot or transfer the setting into the adapter | The test sees `WARN `. No dependency on the caller's binding. |
+| Keep a predicate borrowing the setting | A safe design must block replacement through the last use. The current scoped callback cannot be kept at all. |
+| Give a stored predicate its own snapshot | It could see `WARN ` without blocking replacement. The current callback type still doesn't express that ownership. |
+
+**Keep the immediate query and the named adapter for fixed rules.**
+A new struct for every caller-defined predicate isn't a general answer.
+The missing capability is storing behavior with a known environment,
+not a special `filter` keyword or a longer lifetime for every callback.
+
 ## What the constraint doesn't buy
 
 The report reads names during the loan. The query must own its winner

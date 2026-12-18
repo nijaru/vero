@@ -129,8 +129,9 @@ predicate after `filter` returned. The [borrowed callback](#pocket-reference)
 contract does not allow that. A `where:` argument is an ordinary named
 argument. Both callbacks finish during `max_by`. There is no new query
 syntax or special compiler fusion. This API handles a read-only test and
-an integer key. It doesn't settle [how to keep a predicate](README.md#design-10-review)
-for a later operation. The [reference run](../comparisons.md#bound-a-line-on-an-open-pipe)
+an integer key. For a [prefix supplied by the caller](lines.md#keep-a-prefix-for-later),
+store the setting if the scan must use today's value. Delaying the call
+instead reads whatever value is current then. The [reference run](../comparisons.md#bound-a-line-on-an-open-pipe)
 also ranks by a trailing digit to check that this is not a longest-line
 primitive in disguise.
 
