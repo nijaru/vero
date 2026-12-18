@@ -192,13 +192,16 @@ impl Body<'_, '_> {
             if f.params.first().is_none_or(|p| p.name != "self") {
                 continue;
             }
-            let mut bindings = vec![None; f.impl_generic_count];
+            let mut bindings = vec![None; f.generics.params.len()];
             if !unify_pattern(owner, ty, &mut bindings)
                 || receiver_pattern(f, owner)
                     .is_some_and(|pattern| !unify_pattern(pattern, ty, &mut bindings))
             {
                 continue;
             }
+            // A module receiver's generics belong to the function; ordinary
+            // argument inference binds them from self, as in a direct call.
+            bindings.truncate(f.impl_generic_count);
             // Check impl-level bounds if already solved.
             if let Some(subst) = bindings.iter().cloned().collect::<Option<Vec<_>>>() {
                 let mut bounds_ok = true;

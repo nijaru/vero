@@ -182,7 +182,13 @@ fn real_manifest_graphs_and_standalone_hir() {
         let mut sources = SourceMap::default();
         let program = hir::build(&graph, &mut sources)
             .unwrap_or_else(|e| panic!("{}", e.render_human(&sources)));
-        assert_eq!(program.modules.len(), module_count);
+        // The prelude also loads the source module that owns Map methods.
+        let package_modules = program
+            .modules
+            .values()
+            .filter(|module| graph.packages.contains_key(&module.package))
+            .count();
+        assert_eq!(package_modules, module_count);
         if relative == "kv-server/server" {
             let server = graph.root_package();
             assert_eq!(server.dependencies.len(), 2);

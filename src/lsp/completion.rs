@@ -658,7 +658,7 @@ fn members(
         {
             continue;
         }
-        let mut bindings = vec![None; f.impl_generic_count];
+        let mut bindings = vec![None; f.generics.params.len()];
         if !types::unify_pattern(owner, ty, &mut bindings) {
             continue;
         }

@@ -797,8 +797,13 @@ Use `Text.try_from(s)` first to handle that refusal too.
 ## `std.map`
 
 ```vero
-fn set[K: Key, V: Copy + Storable](mut map: Map[K, V], query: K.Query, item: V) -> ! AllocationError
+fn set[K: Key, V: Copy + Storable](mut self: Map[K, V], query: K.Query, item: V) -> ! AllocationError
 ```
+
+Call `orders.set(id, value)?` on a writable map. The prelude supplies
+`Map`, so no import is needed. An explicit `import std.map.set` also
+allows `set(mut orders, id, value)?`. These are [two calls to the same
+declaration](spec/01-syntax-and-modules.md#bindings-and-declarations).
 
 The map determines the query type. For every built-in integer key,
 `K.Query` is that same integer type. For `Text`, it is `Str`. The
@@ -806,12 +811,10 @@ The map determines the query type. For every built-in integer key,
 [map operations](#map-entries).
 
 ```vero
-import std.map.set
-
 fn main() {
     var orders = Map[u64, int].new()
-    set(mut orders, 42, 3)?
-    set(mut orders, 42, 5)?
+    orders.set(42, 3)?
+    orders.set(42, 5)?
     assert(orders.get_copy(42) == Some(5))
 }
 ```

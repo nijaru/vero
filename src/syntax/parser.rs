@@ -850,12 +850,11 @@ impl<'a> Parser<'a> {
         let generics = self.generics()?;
         self.newline();
         self.expect("(")?;
-        let parameters = self.list(")", |p| p.parameter(scope == DeclScope::TraitImpl))?;
-        if (scope == DeclScope::Module && parameters.first().is_some_and(|p| p.name == "self"))
-            || parameters
-                .iter()
-                .skip(1)
-                .any(|parameter| parameter.name == "self")
+        let parameters = self.list(")", |p| p.parameter(scope))?;
+        if parameters
+            .iter()
+            .skip(1)
+            .any(|parameter| parameter.name == "self")
         {
             return Err(self.error("self must be the first parameter of a method"));
         }
@@ -942,7 +941,7 @@ impl<'a> Parser<'a> {
         Some(intent)
     }
 
-    fn parameter(&mut self, can_inherit_type: bool) -> Result<Parameter> {
+    fn parameter(&mut self, scope: DeclScope) -> Result<Parameter> {
         let start = self.token().span;
         let mut accesses = Vec::new();
         while let Some(intent) = self.intent() {
@@ -972,12 +971,18 @@ impl<'a> Parser<'a> {
             });
         }
         let (name, ty) = if self.eat("self") {
-            ("self".into(), None)
+            let ty = if scope == DeclScope::Module {
+                self.expect(":")?;
+                Some(self.ty()?)
+            } else {
+                None
+            };
+            ("self".into(), ty)
         } else {
             let name = self.name()?;
             let ty = if self.eat_after_lines(":") {
                 Some(self.ty()?)
-            } else if can_inherit_type {
+            } else if scope == DeclScope::TraitImpl {
                 None
             } else {
                 return Err(self.error("expected a parameter type after its name"));

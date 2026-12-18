@@ -125,7 +125,7 @@ import std.mem.AllocationError
 struct Receipt { group: int, left: int }
 
 fn save[K: Key](mut rows: Map[K, Receipt], id: K.Query, left: int) -> ! AllocationError {
-    set(mut rows, id, Receipt { group: 3, left })?
+    rows.set(id, Receipt { group: 3, left })?
 }
 
 fn main() {
@@ -147,8 +147,9 @@ fn main() {
     assert(old.left == 4 and not names.contains(name))
 
     var counts = Map[int, int].new()
-    set(mut counts, -1, 7)?
-    assert(counts.get_copy(-1) == Some(7))
+    set(mut counts, -1, 6)?
+    counts.set(-1, 7)?
+    assert(counts.len() == 1 and counts.get_copy(-1) == Some(7))
 }
 "#,
     );
@@ -466,9 +467,9 @@ test "unequal lengths" { var x = [0, 0]; var s = x.span_mut(); s.copy_from([1]) 
 fn rejects_conflicting_loans_and_missing_bounds_at_the_operation() {
     for (prefix, operation, suffix, message) in [
         (
-            "import std.map.set",
-            "fn bad(mut m: Map[u64, int]) { let _ = set(mut m, \"7\", 1) }",
-            "",
+            "fn bad(mut m: Map[u64, int]) {",
+            "let _ = m.set(\"7\", 1)",
+            "}",
             "expected u64, found Str",
         ),
         (

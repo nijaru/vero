@@ -468,6 +468,18 @@ fn main() {
 }
 
 #[test]
+fn module_receiver_cannot_duplicate_an_impl_method() {
+    reject(
+        "duplicate receiver",
+        "struct C { n: int }\nfn inc(mut self: C) { self.n += 1 }\nimpl C { fn inc(mut self) { self.n += 2 } }",
+        "V1010",
+        "duplicate inherent method",
+        2,
+        None,
+    );
+}
+
+#[test]
 fn map_key_contract_is_closed_to_custom_hash_types() {
     reject(
         "custom map key",

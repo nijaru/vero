@@ -38,6 +38,11 @@ impl Supplier {
     pub fn report(self, visit: (int) -> void) { visit(self.next) }
 }
 
+pub fn advance(mut self: Supplier, amount: int) {
+    self.next += amount
+}
+pub fn sample(self: Supplier, visit: (int) -> void) { visit(self.next) }
+
 impl Visit[int] for Supplier {
     fn step(mut self, callback) {
         self.next += 1
@@ -72,6 +77,47 @@ fn project(main: &str) -> TempDir {
 }
 
 #[test]
+fn module_receivers_follow_the_type_not_the_imported_function_name() {
+    let dir = project(
+        r#"
+import .supply.advance as bump
+fn advance(mut supplier: Supplier, amount: int) { assert(false) }
+fn main() {
+    var source = Supplier.new()
+    source.advance(2)
+    bump(mut source, 3)
+    source.sample(|n| assert(n == 5))
+}
+"#,
+    );
+    success(vero(dir.path(), &["run"]));
+
+    for (body, reason) in [
+        ("fn extra(self: Supplier) {}", "declaring module"),
+        ("fn bad(s: Supplier) { s.advance(1) }", "cannot mutate"),
+        ("fn bad(mut s: Supplier) { bump(s, 1) }", "argument intent"),
+        (
+            "fn bad(s: Supplier) { sample(s, |_| {}) }",
+            "unresolved callable",
+        ),
+    ] {
+        fs::write(
+            dir.path().join("app/main.vro"),
+            format!(
+                "import .supply.Supplier\nimport .supply.advance as bump\n{body}\nfn main() {{}}"
+            ),
+        )
+        .unwrap();
+        let out = vero(dir.path(), &["check"]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success() && err.contains(reason),
+            "{body}: {err}"
+        );
+    }
+}
+
+#[test]
 fn scoped_methods_specialize_callbacks_through_imported_impls_and_defaults() {
     let dir = project(
         r#"
@@ -99,6 +145,7 @@ fn main() {
 fn scoped_method_captures_cannot_overlap_receivers() {
     for call in [
         "source.report(|_| { source = Supplier.new() })",
+        "source.sample(|_| { source = Supplier.new() })",
         "let _ = source.step(|_| { let _ = source.current(); Ok(.More) })",
         "let _ = Visit[int].step(mut source, |_| { let _ = source.current(); Ok(.More) })",
         "let _ = forward[int, Supplier](mut source, |_| { let _ = source.current(); Ok(.More) })",

@@ -166,6 +166,34 @@ kinds of access, as in `mut(accounting) read(policy) self`.
 A [regional writeback bound](02-ownership-and-borrowing.md#regional-writeback-sources)
 follows one region name inside `mut`, as in `mut(content <= value line) self`.
 
+A module function can declare a typed first parameter named `self`.
+It must be in the module that declares the receiver's struct or enum.
+This is one function with two call forms, not an extension discovered by
+searching imports. A plain first parameter, even of the same type, does
+not make a function a method.
+
+```vero
+struct Counter { n: int }
+
+fn add(mut self: Counter, amount: int) {
+    self.n += amount
+}
+
+fn main() {
+    var counter = Counter { n: 0 }
+    counter.add(2)
+    add(mut counter, 3)
+    assert(counter.n == 5)
+}
+```
+
+In another module, a public receiver function is available through the
+value without importing the function. An ordinary call still needs its
+name in scope. The receiver participates in the same visibility,
+overlap and ambiguity checks as an inherent method declared in an
+`impl`. The latter takes its receiver type from the block and does not
+introduce a module function.
+
 Declarations are private to their module by default. `pub` exposes a
 declaration through the module's accessible import paths. Fields have
 individual visibility. Enum cases and trait members inherit the visibility

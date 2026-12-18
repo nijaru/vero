@@ -77,7 +77,7 @@ for a small, copyable count.
 
 ```text
 // tally
-import std.map.{Map, TextIdentity, set}
+import std.map.{Map, TextIdentity}
 import std.memory.StorageError
 import std.io.{write_line, IoError}
 
@@ -91,12 +91,12 @@ pub enum Problem { TooManyNames, Overflow, Storage(StorageError) }
 pub fn record(mut counts: Counts, name: Str) -> Result[Unit, Problem] {
     if let Some(n) = counts.data.get_copy(name) {
         let next = n.checked_add(1).ok_or(Problem.Overflow)?
-        return set(mut counts.data, name, next).map_error(.Storage)
+        return counts.data.set(name, next).map_error(.Storage)
     }
     if let Some(limit) = counts.limit {
         if counts.data.len() == limit { return Err(.TooManyNames) }
     }
-    set(mut counts.data, name, 1).map_error(.Storage)
+    counts.data.set(name, 1).map_error(.Storage)
 }
 
 pub fn print_rows(counts: Counts) -> Result[Unit, IoError] {

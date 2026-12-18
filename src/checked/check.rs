@@ -101,6 +101,51 @@ pub fn standard_library() -> &'static StandardLibrary {
 }
 
 impl Checker<'_> {
+    fn require_method_owner(&self, ty: &Type, span: Span) -> Result<()> {
+        let owner = match ty {
+            Type::Struct(id, _) => self.checked.structs[id.0].span,
+            Type::Enum(id, _) if !self.checked.enums[id.0].is_builtin => {
+                self.checked.enums[id.0].span
+            }
+            Type::Map { .. }
+                if crate::pkg::standard_module("map").as_deref()
+                    == Some(self.module(span.file)) =>
+            {
+                return Ok(());
+            }
+            _ => {
+                return Err(invalid(
+                    span,
+                    "an inherent method requires a type declared in this module",
+                ));
+            }
+        };
+        if self.module(owner.file) != self.module(span.file) {
+            return Err(invalid(
+                span,
+                "an inherent method must be in the type's declaring module",
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_method_name(&self, name: &str, ty: &Type, arity: usize, span: Span) -> Result<()> {
+        for method in &self.checked.functions {
+            if method.name == name
+                && let Some(target) = &method.inherent_on
+                && types_overlap(
+                    std::slice::from_ref(ty),
+                    arity,
+                    std::slice::from_ref(target),
+                    method.impl_generic_count.max(method.generics.params.len()),
+                )
+            {
+                return Err(invalid(span, "duplicate inherent method"));
+            }
+        }
+        Ok(())
+    }
+
     // Callable contracts can select fields while resolving aliases or earlier
     // declarations. Resolve the same layout once, regardless of declaration order.
     fn resolve_struct_fields(&mut self, index: StructId, span: Span) -> Result<()> {
@@ -651,19 +696,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         env.infer_signature_constraints = true;
         let ty = checker.ty_in(target, &mut env)?;
         let impl_generics = env.generics;
-        let owner = match &ty {
-            Type::Struct(id, _) => checker.checked.structs[id.0].span,
-            Type::Enum(id, _) if !checker.checked.enums[id.0].is_builtin => {
-                checker.checked.enums[id.0].span
-            }
-            _ => return Err(invalid(span, "inherent impl requires a local nominal type")),
-        };
-        if checker.module(owner.file) != checker.module(span.file) {
-            return Err(invalid(
-                span,
-                "inherent impl must be in the type's declaring module",
-            ));
-        }
+        checker.require_method_owner(&ty, span)?;
         // Check all impl generic params are determined by target_ty.
         for (i, gp) in impl_generics.params.iter().enumerate() {
             if !ty.contains_param(i) {
@@ -682,24 +715,12 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             if !matches!(member.kind, DeclKind::Function(_)) {
                 return Err(unsupported(member.span, "inherent impl member"));
             }
-            let member_name = member.name().unwrap();
-            let overlaps = checker.checked.functions.iter().any(|method| {
-                if method.name != member_name {
-                    return false;
-                }
-                let Some(existing_target) = &method.inherent_on else {
-                    return false;
-                };
-                types_overlap(
-                    std::slice::from_ref(&ty),
-                    impl_generics.params.len(),
-                    std::slice::from_ref(existing_target),
-                    method.impl_generic_count,
-                )
-            });
-            if overlaps {
-                return Err(invalid(member.span, "duplicate inherent method"));
-            }
+            checker.check_method_name(
+                member.name().unwrap(),
+                &ty,
+                impl_generics.params.len(),
+                member.span,
+            )?;
             let index = checker.reserve_function(
                 member,
                 Some(ty.clone()),
@@ -1066,6 +1087,23 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         } else {
             checker.header(pending)?;
         }
+    }
+
+    // A typed first self parameter exposes the same module function to
+    // dot lookup. No import, wrapper or second body participates.
+    for pending in &functions {
+        if pending.self_ty.is_some() || pending.impl_trait.is_some() {
+            continue;
+        }
+        let f = &checker.checked.functions[pending.id.0];
+        let Some(receiver) = f.params.first().filter(|p| p.name == "self") else {
+            continue;
+        };
+        let ty = &receiver.ty;
+        checker.require_method_owner(ty, receiver.span)?;
+        checker.check_method_name(&f.name, ty, f.generics.params.len(), f.span)?;
+        let ty = ty.clone();
+        checker.checked.functions[pending.id.0].inherent_on = Some(ty);
     }
 
     let selected: BTreeSet<_> = graph.selected.iter().collect();
