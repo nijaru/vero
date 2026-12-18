@@ -6,10 +6,9 @@ storage when something must survive, about synchronization when work
 overlaps, and about recovery when a failure changes what to do next.
 
 **Design 10 is a paper baseline, not the installed language.** The
-[review](#design-10-review) recommends revision before adoption. The
-[active comparison](../roadmap.md#active-sprint--days) asks when ordinary
-callers need returned loans rather than owned values. For today's
-compiler use the [guide](../guide/README.md).
+[review](#design-10-review) recommends revision before adoption.
+Read the [pocket reference](candidate.md#pocket-reference) for the
+proposed rules and the [guide](../guide/README.md) for today's compiler.
 
 ## Sell two groups of tickets
 
@@ -306,27 +305,21 @@ can change its answer. Keep memory safety independent of its honesty.
 
 ## Which capabilities still need designs?
 
-**Reject duplicate conventions.** Keep one propagation rule instead of
-implicit throwing calls plus capture blocks. Don't silently wrap arbitrary
-returns as success: [nested results](returning.md#where-to-stop-inferring)
-can turn failure into success.
+The [four cross-module gates](../roadmap.md#language-design-review)
+describe behavior, not syntax to copy from the current compiler.
+Each row separates a useful design from a stronger claim it cannot make.
 
-**Keep advanced workloads in scope.** A library solution to one program
-doesn't settle every version of that problem. Resolve these edits during
-the redesign, before freezing the corresponding language boundary.
-
-| Capability | What works on paper | Deciding edit |
+| Gate | What the proposal can express | What still blocks adoption |
 | --- | --- | --- |
-| Structured concurrency | [Joined fields](compute.md#when-refusal-matters-charge-and-record-an-attempt), [dynamic jobs](tasks.md) and [borrowed operands](registration.md) | [Ordered search](ordered-report.md) joins before returning. Test a captured operation registered by a helper that returns **before** drain. |
-| Mutable projections | [Scoped entry updates](names.md#when-a-write-survives-failure) | Forward a mandatory exclusive place with cleanup on early exit. A callback alone doesn't prove it ran. |
-| Custom iteration | [Cursors](iteration.md) and [push-only archive search](archive.md) | End a suspended visit without resuming ordinary producer code during cleanup. |
-| Storage control | [Held reports](lines.md#keep-the-first-report-during-the-next-refresh) transfer owned rows; [numeric scratch](storage.md) lends until reset. | A table of owners needs cleanup. Don't assume rewinding an arena runs destructors. |
-| Low-level compute | [Device retirement](compute.md#who-can-recycle-the-buffer) and [tile exchange](transpose.md) | Express a kernel outside a known permutation. Protect neighboring reads and full-group participation across modules. |
+| Refillable traversal | A [cursor](iteration.md#search-twice-without-losing-the-next-record) can return a saved match and resume at the next record. Reject refill while an earlier line is still needed. | With a suspended producer, ending visits must not resume decoding during cleanup. [A pull adapter did exactly that](archive.md#is-lexical-exit-worth-adding). A cooperative stop branch solves one decoder, not the general exit contract. |
+| Yielded mutation | A [scoped entry callback](names.md#when-a-write-survives-failure) can update a count, observe it on failure and exclude reentry through the parent. | A provider can skip even a one-shot callback. A mandatory place needs exactly one yield on success and ordered cleanup on early exit, including through a wrapper. Ordinary callbacks need no such guarantee. |
+| Regional tasks | [Joined work](compute.md#when-refusal-matters-charge-and-record-an-attempt) can split fields and drain the first worker if the second is refused. | A [scheduling helper](registration.md#two-independent-promises) returns before drain. Captures as well as explicit operands must stay protected through that particular group, even if nobody keeps a handle. |
+| Device completion | A [device job](compute.md#who-can-recycle-the-buffer) can retain a buffer after its observer leaves. The [transpose](transpose.md) assigns destinations and accounts for padding. | Retirement doesn't prove lane accesses disjoint. An imported helper must not hide a neighboring read racing a write or a rendezvous skipped by edge lanes. The tile example isn't a general kernel contract. |
 
-The [numbered report](edit.md) illustrates a different kind of problem:
-two callbacks need one counter. Changing the library interface works
-without changing the language. The [safety distinctions](../roadmap.md#safety-decisions-for-the-candidate)
-apply to both the baseline and its alternatives.
+Storage crosses all four. An [owned report](lines.md#keep-the-first-report-during-the-next-refresh)
+can move its table out. [Rewinding numeric scratch](storage.md#what-does-a-limit-buy)
+doesn't explain how to release a collection of owners, let alone when a
+worker or device has finished using them.
 
 The [working grammar](surface.lark) covers the reviewed syntax. Separate
 overlays retain [direct calls](direct.lark), [result-valued loops](iteration.lark),
@@ -336,35 +329,54 @@ name `Result[Counts]` doesn't grant a function inferred errors.
 
 ## Design 10 review
 
-**Revise before adoption.** Keep the distinction between a read, an
-exclusive loan and a transfer, one result convention, and explicit
-ownership of expensive work. Drop the separate spellings for making
-independent text, the parts-list printing API and a second name for
-ordinary storage failure. Keep separate operations where they change
-the cost or the guarantee: printing versus retaining, replacing versus
-constructing, and releasing versus checking completion.
+**Revise Design 10. Don't freeze the language.** Keep read-by-default
+calls, explicit mutation and transfer, optional returned views and one
+`Result` convention. They let a caller change where a value lives without
+also choosing an allocator, scheduler or error policy. The proposal
+still lacks a general answer when a library keeps an operation after
+the call that supplied it.
 
-The strongest reason to try Vero is the continuity between the first
-program and the constrained one. The same visible access rules describe
-a line refill, a sale and a device buffer. That's a design goal, not a
-claim of novelty or measured superiority. [Swift](../comparisons.md#what-survives-a-failed-statement)
-still makes keeping a structured receipt easier. Python makes a formatted
-string an ordinary value. Rust already checks many of the proposed
-lifetime errors. The [frame measurements](../comparisons.md#does-reusing-slots-make-the-display-faster)
-compare reference implementations, not Vero.
+| Existing program | What a caller should know from declarations | What the library or application must establish |
+| --- | --- | --- |
+| [Warning filter](#1-cli-retain-the-longest-warning) | `max_by` consumes its source and returns independent text. A decoder's temporary line cannot escape as the winner. | For the bounded job use `lines(limit: 65536)`. Validate even nonmatches, keep the first byte-length tie, finish scanning before printing and don't retry a failed write. |
+| [Queue selector](#2-library-select-one-of-two-values) | `view T from(a, b)` protects both candidates. Saving a name doesn't save a unique socket. | Compare right against left once. On a tie send through the original left endpoint. Looking up the winner again after replacement can compile and reach the wrong peer. |
+| [Echo service](#3-service-echo-one-path-per-connection) | The reply may borrow its request. A shared handler allows overlap, not use of a request after release. | Keep the request through writing, close a refused socket, count it until close, stop admission before drain. A [gateway](callback-edits.md#record-every-reply) can audit all application replies, not arbitrary traffic. |
+
+The clearest cost is in the filter. `max_by(..., where: ...)` is easy
+because it finishes both callbacks before returning. Splitting it into
+a reusable lazy filter and a later reduction would store the predicate.
+The current callback contract rightly rejects that implementation, but
+adding a new combined operation for each pipeline would make library
+authors pay for the missing abstraction. A [named adapter](lines.md#when-the-vendor-cant-change)
+can own its settings, but that doesn't give an imported helper permission
+to store a caller's scoped function.
+
+Three superficially similar changes require different answers:
+
+- **Keep the result.** A [saved response](candidate.md#when-can-the-caller-reuse-the-request)
+  can detach its bytes. Its error must be independent too if the caller
+  wants to release the request before inspecting the outcome.
+- **Keep a view selected by a callback.** The callback can finish now.
+  [Passing the label table explicitly](callback-edits.md#is-rejecting-f-worth-it)
+  identifies the backing without extending the callback's lifetime.
+- **Keep the callback.** A lazy adapter needs its environment while it
+  can still call the predicate. A worker may need it even after the
+  caller drops the handle, until drain.
+  Neither `from` on the result nor `shared fn` alone establishes this.
+
+Reject implicit success wrapping: [nested results](returning.md#where-to-stop-inferring)
+can turn failure into success. Reject extra callback modes just to share
+a counter: [one state argument](edit.md) suffices. Neither rejection
+settles the lifetime of a stored operation.
 
 ### Do ordinary programs need returned loans?
 
-[Removing returned views](without-views.md) worked on paper for all
-three original jobs. The difference appears when a caller changes.
-Keep the comparison in one place rather than reopening it for each
-new example.
-
-| Job and edit | Return a loan | Without a returned loan |
-| --- | --- | --- |
-| [Filter](candidate.md#when-the-caller-wants-the-buffers): keep a warning across refill | Read with `next(mut input)?`; save the winner with `text(line)?` before the next read. | Fill a caller buffer and swap it with the winner. No winner copy if the decoder can fill either buffer. A scratch-only decoder needs a visit or a copy. |
-| [Selector](candidate.md#a-library-that-selects-without-copying): print the original name after replacing a queue | Read `shorter(a, b).name`; save just that name before replacement. The selector doesn't change. | Let a consumer inspect the winner. To keep the name, the consumer must return an independent value or store one in caller state. Forwarding wrappers must support that escape. |
-| [Service](candidate.md#a-service-that-records-a-decision-before-writing): write a request path after the handler returns | Moving the response preserves the path loan made by `echo`. Keep the request until the write ends. | An echo instruction works if the dispatcher pairs it with the right request. A new kind of borrowed body requires another instruction, independent storage or transfer of the request owner. |
+[Removing returned views](without-views.md) handled all three original
+jobs. A filter can swap buffers, a selector can call a consumer, and a
+dispatcher can interpret an echo instruction. The difference is who
+must change when the caller wants a new use of the result. A consumer
+must support returning or storing the chosen data. A new borrowed body
+can require a new instruction in the dispatcher.
 
 **Retain returned loans as an option for reusable libraries.** They
 let a caller choose what to keep without teaching the selector about
@@ -374,26 +386,12 @@ wrong name, just as [moving a ledger read](../comparisons.md#can-a-tool-repair-a
 changed which count it observed. The public source list explains the
 loan, not which version the application needs.
 
-[Immutable values](b.md) suggest a narrower alternative: give ordinary
-text snapshot semantics without treating a queue's unique endpoint as
-copyable. [The same names in different storage](../comparisons.md#how-much-input-does-a-saved-name-keep-alive)
-favor sharing a prepared catalog entry but not a slice of a refill buffer.
-Keep `Str` for reads and `Text` for owners. Don't introduce a separate
-buffer type or make every text read acquire a shared owner.
-
-That choice leaves a visible `text(name)?` when a borrowed name must
-survive replacement. For a filter, pay only for a winner. For a queue,
-save the name without retaining its endpoint. For the service, lend
-the path through the write and snapshot it only for longer retention.
-For [receipts](routes.md#keep-a-name-not-its-input-buffer), the library
-can instead prepare names once and return an owner. If an entire
-[report](lines.md#keep-the-first-report-during-the-next-refresh) already
-owns its data, move that table. This can retain spare capacity, unlike
-saving just a small piece of its text. The strongest case
-against this split is an application dominated by immutable values:
-a single value type could remove repeated saves. The remaining question
-there is how much convenience it buys once construction failures and
-cross-thread sharing are included.
+[Immutable values](b.md) remain the strongest alternative for names.
+[Swift's statement](../comparisons.md#what-survives-a-failed-statement)
+is easier to keep. Vero asks for `text(name)?` when a borrow must survive
+replacement, or a library can [prepare owned names](routes.md#keep-a-name-not-its-input-buffer)
+once. A simpler default must still avoid [pinning an unrelated input buffer](../comparisons.md#how-much-input-does-a-saved-name-keep-alive)
+and must not make a queue's endpoint copyable.
 
 ### What stays in a mutable argument?
 
@@ -409,27 +407,33 @@ the receipt already carries, even on error. A helper that merely reorders
 old rows needs no source. Matching types alone [can't distinguish the
 two operations](../comparisons.md#can-a-status-only-helper-retain-a-receipt).
 
-The [two structured statements](retention.md) show the trade-off. Saving
-the city needs no annotation in the application. Borrowing stable names lets a
-library hide the split behind a session,
-but those names must outlive the statement. For [renames and printing
-after close](routes.md), return an owning receipt instead. A local
-immutable name handle can keep the old spelling without copying city
-bytes on every sale.
+The [two structured statements](retention.md) show why this matters.
+Saving the city needs no annotation in the application. Borrowing stable
+names lets a library hide the split behind a session, but those names
+must outlive the statement. The unresolved case is a private aggregate:
+protecting all of it can unnecessarily block a change to an unrelated
+field. Inspecting its layout in each client would break modular checking.
 
 ### What would change the decision?
 
-- If an ordinary saved value routinely needs a second type, revisit text
-  and receipt ownership before adding annotations to callers.
-- If a signature can't explain what a helper retains on success and
-  failure, revise the contract. Don't rely on specialization to discover
-  whether a particular call was safe.
-- If a simpler model handles the [captured fallback](callback-edits.md#is-rejecting-f-worth-it)
-  and the collection edit safely, prefer it. A conservative rejection
-  isn't evidence that the operation is inherently unsafe.
-- Before claiming competitiveness, measure complete applications,
-  diagnostics and rebuilds in an implementation. [Earlier comparisons](../comparisons.md)
-  and the syntax grammar cannot do that.
+Reconsider the scoped-only callback model if a library can keep a
+predicate safely without exposing the producer's private representation
+or making immediate callers manage lifetimes. Check the negative cases:
+returning a view of a dead local, replacing borrowed settings before
+their last read and reusing a worker's input when only the handle has
+gone away.
+A design that accepts one of those edits for convenience is worse.
+
+Before adoption, resolve the [four gates](#which-capabilities-still-need-designs)
+and show that a caller can distinguish independent and loan-bearing
+opaque results, including errors and writes through aliases. A useful
+diagnostic names the conflicting operation and the later use. The
+structured answer should identify the same dependency. Neither can
+tell which historical value the caller meant to observe.
+
+This is a design judgment. [Reference measurements](../comparisons.md)
+and syntax checks don't establish soundness, usability or competitive
+build and execution times for Vero.
 
 ## Same work, same observations
 

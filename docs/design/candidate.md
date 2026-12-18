@@ -129,7 +129,8 @@ predicate after `filter` returned. The [borrowed callback](#pocket-reference)
 contract does not allow that. A `where:` argument is an ordinary named
 argument. Both callbacks finish during `max_by`. There is no new query
 syntax or special compiler fusion. This API handles a read-only test and
-an integer key, not every possible pipeline. The [reference run](../comparisons.md#bound-a-line-on-an-open-pipe)
+an integer key. It doesn't settle [how to keep a predicate](README.md#design-10-review)
+for a later operation. The [reference run](../comparisons.md#bound-a-line-on-an-open-pipe)
 also ranks by a trailing digit to check that this is not a longest-line
 primitive in disguise.
 
@@ -672,7 +673,8 @@ callback modes.
 | Return a view of a local queue | The local dies when `better` returns. Return a place backed by `a` or `b`, or change the API to return an owner. |
 | Pass `mut` before a closure literal | A literal has no named binding to borrow. Pass it directly. A named callback instead needs `twice(mut step)` for exclusive access. |
 | Update `count` in a callback passed to a read-only parameter | The caller lends read access to the callback. Use an exclusive visitor if supported, or return the update to the caller. Adding `mut` only at the call cannot change the imported signature. |
-| Return a captured fallback from the server callback | `from(r)` permits a loan of this request, not the fallback. Return an owned body or publish a separate source. |
+| Return a captured fallback from the server callback | `from(r)` permits a loan of this request, not the fallback. Return an owned body or change the interface to pass an explicit source. |
+| Save a scoped predicate in a returned filter | The predicate is available only during this call. Finish filtering here or return an adapter that owns the settings. Adding `shared` permits overlap, not retention. |
 
 ## Limits of this draft
 

@@ -29,59 +29,29 @@ implementation it tests.
 
 ### Validation milestones · weeks
 
-**Ordinary values — recommendation.** Keep read views and independent
-owners. [Saving text](design/README.md#text-and-output) must not pin an
-unrelated source allocation. [Retained bytes](comparisons.md#how-much-input-does-a-saved-name-keep-alive)
-favor sharing compact catalog names but not arbitrary slices. A library
-can return an owning receipt without making all reads retain storage.
-This is a proposed contract, not a measured Vero implementation.
+**Decision: revise, don't adopt.** The [whole-language review](design/README.md#design-10-review)
+keeps ordinary values, explicit access, returned views and one result
+convention. The programs separate the information a caller needs from
+the policy a provider must uphold. See the [pocket reference](design/candidate.md#pocket-reference)
+for proposed rules, not compiler support.
 
-**Keeping a report — recommendation.** Move the table that already
-owns the result. [Held readers](comparisons.md#what-survives-the-next-refresh)
-show when retaining spare capacity matters and when moving individual
-rows merely shifts memory back to the producer. No new reset syntax.
-[Clearing owners](design/storage.md#what-does-a-limit-buy) and reclaiming
-plain bytes remain distinct.
-
-**Ordinary core — revise before adoption.** The [report](design/lines.md)
-returns a finished table by default. Only callers that need a partial
-result supply a destination. [Inspecting a saved result](design/candidate.md#inspect-first-propagate-once)
-doesn't consume it; propagation does. Keep explicit transfers at calls
-and exact error types. These are paper decisions, not compiler support.
-
-**Public interfaces — put policy at the point of control.** An
-[audit gateway](design/callback-edits.md#record-every-reply) can cover
-every application reply on one listener. Moving a reply preserves its
-existing loans; only the operation that borrows the request needs to
-say so. A shared callback permits overlap. A local comparator doesn't
-need that promise.
-
-**Explicit control — share the scalar operation.** The [negative
-velocity edit](design/compute.md#change-the-calculation-once) exposes a
-stale hand-written pack. Keep explicit lanes for algorithms that need
-them. The [display](design/live-frame.md#keep-displaying-after-a-rejected-update)
-can change storage and recovery without changing the calculation.
-Device equivalence remains unverified.
-
-**Ordinary reference — revise before adoption.** The [pocket reference](design/candidate.md#pocket-reference)
-collects the candidate rules. The [applications](design/README.md)
-show how they interact. Grammar coverage isn't a safety argument.
-
-**Detachment — keep specific independent results.** The
-[reply and receipt](design/candidate.md#when-can-the-caller-reuse-the-request)
-can outlive their inputs only if neither the live output nor any other
-surviving destination retains a loan. A consuming call alone doesn't
-promise that. Opaque types still need a checked public contract.
+**Active milestone: operations that survive a call.** Immediate callbacks
+work for the selector, report and service. Retaining a predicate or
+scheduling a captured operation changes how long the environment must
+remain usable. Decide whether ordinary ownership and existing library
+interfaces suffice. Keep [all four safety gates](design/README.md#which-capabilities-still-need-designs)
+open until their stronger cases have answers.
 
 ### Active sprint · days
 
-**Review the whole proposal for adoption blockers.** Use the existing
-[three programs](design/README.md#same-work-same-observations) and the
-[cross-module gates](#language-design-review). Distinguish what can be
-decided from public declarations, what needs a library guarantee, and
-what cannot yet be expressed safely. Replace the current review with
-one decision and its strongest counterexamples. Don't add another
-workload, syntax variant or implementation plan.
+**Separate the filter from the reduction.** Use the [warning command](design/candidate.md#a-command-that-reports-the-longest-warning)
+with a caller-supplied prefix. Compare the existing immediate query
+with a named adapter holding its settings and a delayed predicate.
+Change the prefix after construction, abandon the scan early and
+forward it through an imported helper. Show what each client writes,
+which value it observes, what it retains and when it can release it.
+Don't assume a stored closure is necessary or silently copy its captures.
+Keep the ordinary one-pass command unchanged.
 
 ### Safety decisions for the candidate
 
