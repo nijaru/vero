@@ -35,28 +35,22 @@ and alternatives. Use the [reference](design/candidate.md) for proposed
 rules. The existing compiler and the reference languages provide
 evidence, not an implementation of those rules.
 
-The [application review](design/README.md#what-survives-a-failed-save)
-favors completed values for routine history and caller-owned state
-for partial progress. The [reference](design/candidate.md#what-can-a-loop-keep)
-separates the proposed loop rule from storage experiments. Keep the
-compiler's independent-list restriction.
-
-Keep [ordinary copies](design/collections.md#does-insertion-need-take)
-for the preview. For the [statement](design/statement.md#can-a-sale-require-a-saved-row),
-publish [which writes survive each error](design/retention.md#what-the-recorder-promises).
-Only the [service](design/booking-service.md#can-the-client-start-over-after-busy)
-promises replay by purchase ID. No general rollback or retry rule.
-These are paper decisions, not a migration plan.
+The [cross-program review](design/README.md#what-would-change-the-decision)
+keeps the ownership and failure rules. Stop expanding the surface for
+selectors, stored filters and ordinary history. Keep the compiler's
+independent-list restriction. The [statement](design/statement.md#can-a-sale-require-a-saved-row)
+and [service](design/booking-service.md#can-the-client-start-over-after-busy)
+need different recovery promises, not general rollback or retry.
 
 ### Active sprint · days
 
-**Review the core as a whole.** The [queue selector](design/candidate.md#what-moves-when-the-winner-is-a-view)
-reuses its typed operation. The [search library](design/lines.md#can-the-library-hide-the-rule)
-returns a private reader, not an escaping callback. Neither edit
-justifies another language feature. Before expanding the candidate,
-check the command, library and service against the same rules for
-copying, loans and failure. Decide which contracts still need revision
-and which experiments can stop. Keep adoption a separate decision.
+**Check an interface change without a signature change.** Start with
+the [independent error](design/lines.md#what-the-libraries-promise).
+Change a private diagnostic to retain an excerpt. Trace which provider,
+generic wrapper and importing client must be rechecked and what the
+caller should see. Compare restoring independence with publishing
+a loan. Use the existing checker and paper contracts as evidence;
+don't implement a migration.
 
 ### Safety decisions for the candidate
 

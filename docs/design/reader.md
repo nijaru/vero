@@ -54,7 +54,7 @@ fn max_by[S: LineSource](take input: S, key: fn(Str) -> Int) -> Result[Text?, Re
 fn max_by[S: LineSource](take input: S, key: fn(Str) -> Int, where: fn(Str) -> Bool) -> Result[Text?, ReadError]
 fn read_line(mut input: Stdin, mut line: Text) -> Result[Bool, ReadError]
 fn read_line(mut input: Stdin, mut line: Text, limit: Int) -> Result[Bool, ReadError]
-fn swap(mut a: Text, mut b: Text) -> Unit
+fn swap[T](mut a: T from(b), mut b: T from(a)) -> Unit
 fn is_empty(self: Str) -> Bool
 fn write_line[T: Renderable](line: T) -> Result[Unit, IoError]
 fn text[T: Renderable](source: T) -> Result[Text, StorageError]
@@ -84,7 +84,14 @@ limit counts bytes excluding LF; zero accepts only empty lines.
 `next(mut lines)?` lends a line until its last use. The cursor cannot
 advance while that line will still be read. It owns its reusable storage.
 A decoder with only temporary callback storage cannot implement this
-contract just by changing its signature.
+contract just by changing its signature. `ReadError` is independent of
+the buffer. A failure carrying the offending line would need the same
+protection as a successful read.
+
+`swap` exchanges two disjoint values. Its [two permissions](retention.md#what-an-importer-can-rely-on)
+refer to the incoming arguments, not the state halfway through the swap.
+Neither `Text` nor `List[Text]` carries external loans. Don't infer
+that exchanging two borrowed values detaches either one.
 
 `with_next` delivers one validated line, returns `Ok(None)` at EOF or
 fails before a visit. The decoder honors the same optional byte limit as `lines`.

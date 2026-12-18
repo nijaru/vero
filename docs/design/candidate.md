@@ -71,7 +71,9 @@ instead needs to store the source and its rule.
 
 The reader can reuse a line buffer. The query needs only a winner
 buffer and a score, but [every improvement may cost a copy](lines.md#what-the-constraint-doesnt-buy).
-Either buffer can fail to grow. To reject oversized records, even
+Either buffer can fail to grow. `ReadError` covers both failures and
+owns its diagnostic data. It can report a position, not a slice of
+the discarded line. To reject oversized records, even
 nonmatches, use `stdin().lines(limit: 65536)`. That's the [comparison
 limit](README.md#1-cli-retain-the-longest-warning), not a default.
 
@@ -84,6 +86,7 @@ for an optional result.
 
 ```text
 import std.io.{stdin, read_line, write_line}
+import std.memory.swap
 
 fn main() {
     var input = stdin()
@@ -300,18 +303,23 @@ fn local[E](run: shared fn(r: Request) -> Result[Response, E] from(r))
     -> Result[Unit, ServeError]
 ```
 
-Here `E` is `AuditError`. The outer `?` sees only `ServeError`. The
-handler's failure belongs to one connection. Extracting the closure
-into a public function requires naming its result and source again.
+Here `E` is `AuditError`, an independent error. The outer `?` sees only
+`ServeError`. The handler's failure belongs to one connection. A
+different `E` can borrow the path: the server must handle it there,
+not send it to a different worker or keep it after request cleanup.
+Extracting the closure into a public function requires naming its
+result and source again.
 
 `echo` lends the path before the query. `audited` takes the reply,
 not a callback or a request. It forwards any existing loan without a
 second `from`. Naming the intermediate value changes the call to
 `audited(take reply)`, not the lifetime of the request.
 
-The server must keep the request through writing or reporting a
-borrowed handler error. It cannot queue those bytes beyond the request
-or return them in `ServeError`. To do that, [detach the data](#when-can-the-caller-reuse-the-request).
+While the outcome is pending, keep the request for the possible
+response. On `Err(AuditError)` that loan ends if nothing else needs
+it. On success keep the request through writing, or [detach the data](#when-can-the-caller-reuse-the-request).
+A borrowed error instead keeps the request through reporting. Neither
+borrowed payload can escape in `ServeError`.
 
 An audit failure prevents writing. A failed write doesn't undo the
 audit. Never rerun the handler to repair a partial response. Starting
@@ -477,7 +485,7 @@ interface facts, not new source annotations or runtime tags.
 
 | Imported type | Can a value depend on external storage? |
 | --- | --- |
-| `Text`, `OwnedResponse`, `StorageError`, [saved `Row`](statement.md#hide-the-saved-row-without-hiding-its-loans) | No. They can still lend their own storage to a reader. |
+| `Text`, `OwnedResponse`, `ReadError`, `AuditError`, `StorageError`, [saved `Row`](statement.md#hide-the-saved-row-without-hiding-its-loans) | No. They can still lend their own storage to a reader. |
 | `Str`, `Response` | Yes, even with no type arguments. A particular value can be independent. |
 | A private `Stored[T]` containing a `T` | Only through `T`. Wrapping a reply doesn't detach it. Wrapping a saved row doesn't borrow the timetable. |
 | `Result[T, E]` | Through `T` on success and `E` on failure. Keep both possibilities until the caller rules one out. |

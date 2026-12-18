@@ -296,21 +296,31 @@ an entire private aggregate is safe but can reject unrelated edits.
 
 ### What would change the decision?
 
-**Keep the everyday rules. Reuse the existing ownership analysis.**
-[Today's checker](../comparisons.md#can-todays-vero-checker-lend-the-match)
-accepts a generic returning filter and protects a match, a borrowed
-error or a line written into a caller's slot before failure. It
-requires independent list elements. The command, saved history and
-statement can all meet that restriction.
+**Keep the core. Revise what an imported interface tells its caller.**
+For all three programs, a read can lend, a copy preserves existing
+loans and a move transfers them. Failure selects a payload. It doesn't
+revoke a loan or undo an earlier write.
 
-[The list experiments](collections.md#what-the-experiments-established)
-tested the more demanding live preview. They distinguished borrowing
-a slot from copying a descriptor stored there. They also exposed a
-real cost: an imported helper that promises only `from(lines)` can
-prevent reuse of a table that the caller no longer needs. Before
-adding another public annotation, compare that cost with keeping
-the table alive or returning owned names. Don't make the ordinary
-command pay for an optional optimization.
+| Client edit | What can the caller release? | What would break the edit? |
+| --- | --- | --- |
+| [Command](lines.md#what-the-libraries-promise): save a diagnostic and continue reading | The scratch line, if the error owns its detail or records an offset. | Keeping the rejected line in the error blocks refill. A consuming reduction can't return a loan of its own buffer. |
+| [Library](candidate.md#what-did-the-caller-keep): replace a queue after a failed comparison | Both queues after selecting an independent error. | A pending result can still contain the winner. Copying a view doesn't free the queue. |
+| [Service](candidate.md#a-service-that-records-a-decision-before-writing): report a handler failure | The request after the last dependent use. A status-only audit error doesn't need it. | Queueing an error that still reads the path outlives the request. Handle it there or save independent detail. |
+
+A caller needs both the possible sources **at the call** and the
+[dependencies of each payload](candidate.md#what-crosses-a-private-boundary).
+The spelling `Result[T, E]` alone supplies neither. Check a changed
+error representation at the provider and recheck the affected callers,
+even when the function header hasn't changed. Don't infer independence
+from an error's name.
+
+Stop adding selector, callable and source syntax for these programs.
+[Typed selection](candidate.md#what-moves-when-the-winner-is-a-view)
+and a [reader with private state](lines.md#can-the-library-hide-the-rule)
+solve the edits. Reopen narrower sources if a real client must reuse a
+descriptor table early and cannot afford an independent result.
+[Today's checker](../comparisons.md#can-todays-vero-checker-lend-the-match)
+is a useful starting point, not proof of the [borrowed-list experiments](collections.md#what-the-experiments-established).
 
 For the [same edit](../comparisons.md#can-a-tool-repair-a-loan-from-the-public-interface),
 a person and a coding agent should see the same conflict, source and

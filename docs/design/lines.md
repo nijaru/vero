@@ -256,6 +256,14 @@ through the bound, not a search through all functions named `next`.
 Conflicting requirements would need qualification. Check the body once
 against the declared constraint. Specialization cannot grant new access.
 
+The report relies on **independent errors**. `ReadError` keeps no
+line, `ParseError` records an offset, and the counter's error keeps
+no key. Adding a borrowed excerpt to `ReadError` would change this
+contract even with the same name. `next` could lend it under
+`from(self)`, but `accumulate` couldn't forward it without declaring
+`from(input)`. And `max_by` can't lend scratch storage it destroys.
+Keep an offset or save independent detail before returning.
+
 ```text
 // vendor
 import std.lines.LineSource

@@ -860,6 +860,14 @@ executing them:
 | Skip the first line, return the second, then read again | The client saw “keep”, then error 9, then EOF. It could inspect 9 after the final read. Advancing before using the match failed with V1004. |
 | Return the rejected line as a `Str` error through `?` | Reading the diagnostic before advancing worked. Advancing first failed with V1004. Refilling from a deferred action in the forwarding function also failed with V1004. |
 | Write the line to a caller's `Str` slot, then fail with 7 | After catching 7 the caller still read “keep” from the slot. Refilling before that read failed with V1004. Removing the wrapper's writeback source failed at its inner call with V1005. |
+
+A follow-up at `0c00eef` removed the successful line from the wrapper's
+result. Propagating only the borrowed error still blocked refill before
+reading it (V1004). Converting that failure to integer 9 let the caller
+refill first. Today's [source default](spec/02-ownership-and-borrowing.md)
+also accepted omitting `from source` with a single eligible input and
+protected it. The [paper contract](design/lines.md#what-the-libraries-promise)
+requires an explicit source for that borrowed error.
 | Replace the slot with independent text before refilling | Accepted. The replacement remained readable after the refill. Changing the storage interface to `List[Str]` instead failed at the type with V1006. |
 
 For the stale match, human and JSON diagnostics identified the same
