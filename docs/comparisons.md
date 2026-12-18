@@ -805,6 +805,34 @@ Moving a refill ahead of the last use of either the borrowed rejection
 or the successful match failed (E0499). These failures are desirable,
 unlike the rejection of the loop's miss path.
 
+### What does a hidden predicate hide?
+
+In the [search library edit](design/lines.md#can-the-library-hide-the-rule),
+the client must be able to resume a search but not reach the raw reader
+through it. A Rust 1.100.1 library returned an `impl Fn(&str) -> bool`
+owning its setting. Putting that predicate in a public filter still
+let the client read `INFO` directly from the source before asking for
+the longest warning. A named reader with private fields rejected that
+access (E0616).
+
+The named reader and a returned `impl Iterator` using the closure both
+made zero reads on construction. After the caller cleared its setting,
+prefix mode stopped at record two (`WARNING`), exact mode at record
+three (`WARN`). Both exposed a fault at four and resumed at five.
+These opt 0 and 3 checks used stable records for the two iterators,
+not a solution to Rust's lending loop above. Resuming after a fault
+is specific to this source.
+
+Today's Vero also ran a two-module version with a private generic
+reader, **reusing one scratch field**. The provider stored an owned
+pattern and a `Storable` source. Through a generic read helper, prefix
+mode returned `keeper`, then `keep`; exact mode returned just `keep`.
+Both reached error 9 after the caller replaced its setting. Reading
+the source field failed with V1010. Moving the first assertion past
+the next read failed at that read with V1004. This version put the
+loop in the wrapper. It didn't use the paper grammar or test arbitrary
+borrowed sources.
+
 ### Can today's Vero checker lend the match?
 
 **Yes for this loop.** At `bdbbc15` on macOS arm64, a two-module

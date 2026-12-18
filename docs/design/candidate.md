@@ -779,8 +779,9 @@ This is a reviewable slice, not a complete specification. The grammar does
 not implement name resolution, access checking, inference or cost guarantees.
 It omits constructs not needed to read these programs. In particular,
 the router needs no explicit nested-view operation. Revisit one only
-if a client needs to manipulate the descriptor itself. A generic method
-returning a callback still needs a concrete test. The [collective
+if a client needs to manipulate the descriptor itself. The [search library](lines.md#can-the-library-hide-the-rule)
+returns a reader rather than a callback. It doesn't settle how to
+return an arbitrary callable. The [collective
 device callback](transpose.md#extract-the-exchange) is an optional experiment,
 not a fourth host callback mode. See [what would change the decision](README.md#what-would-change-the-decision)
 for the open questions.

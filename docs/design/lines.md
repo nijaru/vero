@@ -383,6 +383,7 @@ A rule is an ordinary value; no closure has to escape.
 import filter.{Filtered, LineTest}
 import std.lines.LineSource
 import std.memory.StorageError
+import std.text.text
 
 pub struct StartsWith: LineTest { prefix: Text }
 
@@ -400,7 +401,7 @@ pub fn matching[S: LineSource](take source: S, prefix: Str)
 // main
 import search.matching
 import query.max_by
-import std.text.byte_len
+import std.text.{byte_len, text}
 import std.io.{stdin, write_line}
 
 fn main() {
@@ -514,7 +515,7 @@ Nothing in `filter`, `search` or the decoder changes.
 // main
 import filter.{Filtered, LineTest}
 import query.max_by
-import std.text.byte_len
+import std.text.{byte_len, text}
 import std.io.{stdin, write_line}
 
 struct Short: LineTest { prefix: Str, maximum: Int }
@@ -539,6 +540,86 @@ assignment above `max_by` must fail there: **the rule still reads this
 prefix during the later scan**. The result is independent, so replacing
 the prefix before printing is fine. Forwarding the filter through a
 generic helper preserves that distinction.
+
+### Can the library hide the rule?
+
+A log viewer adds an exact-match option. Show the first match now,
+then find the longest **remaining** one on the same reader. The viewer
+shouldn't know how the library implements either test or be able to
+skip it by reading `selected.source`. Returning a hidden predicate in
+the original public `Filtered` would still expose that field.
+
+Replace the search module. Keep the generic filter and consumers:
+
+```text
+// search
+import filter.{Filtered, LineTest}
+import std.lines.LineSource
+import std.io.ReadError
+import std.memory.StorageError
+import std.text.text
+
+struct Rule: LineTest { pattern: Text, exact: Bool }
+
+fn accepts(self: Rule, line: Str) -> Bool {
+    if self.exact { return line == self.pattern.view() }
+    line.starts_with(self.pattern)
+}
+
+pub struct Matches[S: LineSource] private: LineSource { inner: Filtered[S, Rule] }
+
+pub fn matching[S: LineSource](take source: S, prefix: Str)
+    -> Result[Matches[S], StorageError] {
+    matching(take source, prefix, exact: false)
+}
+
+pub fn matching[S: LineSource](take source: S, pattern: Str, exact: Bool)
+    -> Result[Matches[S], StorageError] {
+    let rule = Rule(text(pattern)?, exact)
+    Ok(Matches(Filtered(take source, take rule)))
+}
+
+pub fn next[S: LineSource](mut self: Matches[S]) -> Result[Str?, ReadError] from(self) {
+    LineSource.next(mut self.inner)
+}
+```
+
+```text
+// main
+import search.matching
+import inspect.read_one
+import query.max_by
+import std.text.byte_len
+import std.io.{stdin, write_line}
+
+fn main() {
+    var selected = matching(stdin().lines(), "WARN", exact: true)?
+    if let Some(first) = read_one(mut selected)? { write_line(first)? }
+    let best = max_by(take selected, byte_len)?
+    if let Some(line) = best { write_line(line)? }
+}
+```
+
+For `INFO`, `WARNING`, `WARN`, `WARN`, exact mode prints `WARN`
+twice. Omit `exact` and it prints `WARNING`, then `WARN`. A fault
+on the fourth read leaves the first line printed and stops the scan.
+Moving the first write below `max_by` must fail: the reader still
+backs `first`. Save independent text before advancing if needed.
+
+The two-argument declaration [forwards by arity](reader.md#which-declaration-runs).
+The original client still works. A client that named
+`Filtered[S, StartsWith]` or accessed its fields must change. Once
+`Matches[S]` is public, replacing the private rule needn't affect
+either client as long as the exported promises hold. The pattern is
+owned. The source still carries its own loans. Privacy hides the
+representation, not those dependencies or the cost of copying the pattern.
+
+A [returned closure](../comparisons.md#what-does-a-hidden-predicate-hide) can express
+the test more briefly. To hide the source too, return a reader with
+a hidden implementation or wrap it as above. A closure returning just
+the longest line would lose pause and resume. Use the named reader
+here. This is API encapsulation, not protection against a caller that
+already has another way to read the log.
 
 ### Is a rule value enough?
 

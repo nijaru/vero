@@ -50,12 +50,13 @@ These are paper decisions, not a migration plan.
 
 ### Active sprint · days
 
-**Test what a generic helper must return.** The [queue selector](design/candidate.md#what-moves-when-the-winner-is-a-view)
-can reuse its typed operation without lending a local descriptor.
-Apply the same test to a [stored filter](design/lines.md#is-a-rule-value-enough):
-can a library hide its choice of rule while the caller keeps using the
-reader? Compare a named value with returning a callback. Require a
-concrete client that loses something before adding callable syntax.
+**Review the core as a whole.** The [queue selector](design/candidate.md#what-moves-when-the-winner-is-a-view)
+reuses its typed operation. The [search library](design/lines.md#can-the-library-hide-the-rule)
+returns a private reader, not an escaping callback. Neither edit
+justifies another language feature. Before expanding the candidate,
+check the command, library and service against the same rules for
+copying, loans and failure. Decide which contracts still need revision
+and which experiments can stop. Keep adoption a separate decision.
 
 ### Safety decisions for the candidate
 
