@@ -238,8 +238,10 @@ in place.
 | [Format literal](formatting.md) | Stream fixed pieces, borrowed bytes and copied integers, then LF. | Render the same pieces into independent storage without LF. |
 
 Both operations take one [renderable input](reader.md#forward-plain-and-formatted-output).
-The bound includes plain text and literal layouts, not a heap object
-or a user-defined conversion hook. A write can fail with `IoError` after a prefix.
+An [ordinary trait](formatting.md#prepare-once-then-write-data) supplies
+plain bytes or a borrowed sequence of text and integer pieces. A custom
+input can run code when preparing that description, not while the
+writer renders it. A write can fail with `IoError` after a prefix.
 Building or growing storage can fail with `StorageError`. Use
 `replace(mut buffer, source)` when existing capacity matters. It leaves
 the old content intact on refusal.

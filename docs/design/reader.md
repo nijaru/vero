@@ -162,15 +162,14 @@ wrapper taking only `Str` cannot forward the second input: **expected
 text bytes, found a format. Accept a renderable input to stream it, or
 use text(...) and handle storage failure.**
 
-`Renderable` is the standard library's closed set of supported inputs:
-`Str`, `Text` and checked [format layouts](formatting.md). It authorizes
-the two standard consumers, not arbitrary string operations or user
-conversion code. A generic wrapper checks once under that bound.
-Different layouts can have different implementations without changing
-which public declaration the wrapper calls. Don't infer a snapshot,
-parse braces in ordinary text or retry with another declaration on error.
+[`Renderable`](formatting.md#prepare-once-then-write-data) is an
+ordinary library trait. A plain string, a format literal or an imported
+type can supply a borrowed description. Only the destination requests
+it. No user formatter runs as the writer walks its pieces. A wrapper
+checks once under the bound; no extra conversion, dispatch by argument
+type or snapshot appears when forwarding.
 
-This costs a standard bound. Distinct names such as `write_format`
+This costs a library trait and a data representation. Distinct names such as `write_format`
 would avoid it but force the wrapper to split or allocate. Ranking a
 more specific overload can make a direct call and the same call inside
 a [generic wrapper](../comparisons.md#can-extraction-change-which-function-runs)

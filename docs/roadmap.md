@@ -44,15 +44,14 @@ mode. Keep the stronger guarantees in the [adoption review](design/README.md#whi
 
 ### Active sprint · days
 
-**Check the cost of the standard output bound.** [Call resolution](design/reader.md#which-declaration-runs)
-now uses name and argument count. That keeps direct and forwarded calls
-consistent, but introduces a closed `Renderable` bound. Use the
-[receipt and statement](design/formatting.md) to decide whether an
-ordinary library interface can replace it without requiring an owned
-string, hiding failure or duplicating the caller. Account for a saved
-format across mutation and a writer failing after a prefix. Decide
-what the compiler must know about a format literal and what stays in
-the library.
+**Read the exported interface without the implementation.** Use the
+[service reply](design/candidate.md#when-can-the-caller-reuse-the-request)
+and [saved statement](design/statement.md) to decide how a private type
+publishes independence from its inputs. Change one private field from
+owned text to a view. Show what an importing caller can keep, which
+module must report a broken promise, and what changes for a generic
+wrapper or an error payload. Prefer existing type and source rules over
+another annotation. Keep thread safety a separate question.
 
 ### Safety decisions for the candidate
 

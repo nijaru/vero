@@ -1201,6 +1201,17 @@ calls writing to the prepared buffer versus two building the owned
 cost guarantee. The [proposed literal](design/formatting.md) permits
 only field reads with built-in formatting, not deferred user code.
 
+A second Rust path used an [ordinary trait returning data](design/formatting.md#prepare-once-then-write-data).
+One generic writer accepted plain text and a receipt with four inline
+pieces. At both optimization levels all 14 capacities preserved the
+same prefixes and statuses. The receipt counted one description per
+attempt, even for zero capacity. The allocator observed zero calls
+across those writes and the plain line into fixed buffers. Changing
+the count after construction left the saved value at 1. Clearing the
+city before rendering failed (E0502); clearing it after rendering into
+an owned vector left that vector intact. This tests neither a real
+output lock nor arbitrary trait implementations.
+
 ### Does a default protect the retry table?
 
 No. The question for [construction](design/construction.md) isn't whether

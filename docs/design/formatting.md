@@ -60,6 +60,63 @@ first.” A failing lookup then writes nothing. A failed writer can leave
 any prefix. The [conversion controls](../comparisons.md#can-a-conversion-fail-after-output-starts)
 show why tests with short inputs can obscure this distinction.
 
+## Prepare once, then write data
+
+Keep the spelling of both calls. Replace the special list of permitted
+input types with an ordinary [static trait](candidate.md#one-declaration-and-lookup-rule)
+in the text library. Close the set of **pieces**, not the set of callers:
+
+```text
+pub enum Piece { Bytes(Str), Number(Int) }
+pub enum Line { Plain(Str), Parts(view [Piece]) }
+
+pub trait Renderable {
+    fn describe(self: Self) -> Line from(self)
+}
+```
+
+A string supplies `Plain` without an array. For the receipt, the literal
+owns four pieces: a read of the city, the static bytes `": "`, the
+copied count and the static bytes `" left"`. Its `describe` lends that
+sequence, not a temporary array built in the method. Returning a view
+of such a local must fail there. An imported wrapper can forward either
+form without knowing the number of pieces.
+
+```text
+import std.text.Renderable
+import std.io.{write_line, IoError}
+
+pub fn announce[T: Renderable](line: T) -> Result[Unit, IoError] {
+    write_line(line)
+}
+```
+
+The wrapper forwards the value, not a call to `describe`. The destination
+asks for the description **once**. For `write_line`, do that before
+acquiring the output lock. Pass only `Line` to the locked writer. It
+writes bytes and decimal integers in order, then LF, stopping at the
+first error. It never asks the input to resume, measure or retry.
+For `text`, use the same description without LF and return independent
+storage or a storage error. Even a sizing pass must reuse that description.
+
+This is weaker than promising that all preparation is pure. A user
+implementation can change a synchronized counter or even perform I/O
+before returning its description. A read parameter doesn't forbid that.
+It has no failure channel here: do fallible preparation explicitly before
+the call. The no-user-code guarantee concerns **rendering the pieces**,
+not evaluation of arbitrary inputs. In particular, implementing this
+trait doesn't make `f"{sale}"` legal. Otherwise an innocent-looking hole
+could introduce precisely the effect the literal rules exclude.
+
+**Compiler boundary.** Check the literal's fields, order and backing.
+Construct a value with inline piece storage and the ordinary library
+conformance. The library owns `Line`, the two destinations, decimal
+conversion, locking and failure. No general trait sealing, erased
+formatter or implicit allocation is needed. The trade is a descriptor
+per piece and a branch while rendering. A specialized layout could be
+smaller; the [fixed-buffer control](../comparisons.md#can-a-conversion-fail-after-output-starts)
+doesn't establish layout size or throughput for Vero.
+
 ## Change the wording after booking
 
 The operator now chooses the short layout at the end of the shift.
