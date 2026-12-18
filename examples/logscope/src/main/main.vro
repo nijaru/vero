@@ -99,8 +99,8 @@ fn analyze(path: Str, input: Str, command: Query) -> Batch ! CliError {
         match command {
             .Filter(name) => {
                 if record.service == name {
-                    selected.push_str(line)
-                    selected.push_str("\n")
+                    selected.append(line)
+                    selected.append("\n")
                 }
             },
             _ => {

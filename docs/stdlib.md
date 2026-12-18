@@ -1263,8 +1263,8 @@ fn capacity(self) -> int
 fn reserve(mut self, additional: int) -> void
 fn try_reserve(mut self, additional: int) -> void ! AllocationError
 fn clear(mut self) -> void
-fn push_str(mut self, s: Str) -> void
-fn try_push_str(mut self, s: Str) -> void ! AllocationError
+fn append(mut self, text: Str) -> void
+fn try_append(mut self, text: Str) -> void ! AllocationError
 fn str(self) -> Str from self
 fn finish(take self) -> Text
 
@@ -1280,7 +1280,10 @@ makes room for at least `n` bytes; `reserve` makes room for `additional`
 bytes beyond the current length. Negative counts always trap. On overflow
 or allocation refusal, the plain operations trap and `try_with_capacity`
 and `try_reserve` return `AllocationError.Refused` without changing an
-existing builder. `push_str` traps on refusal. `try_push_str` and `write_str`
+existing builder.
+
+`append` copies the supplied text into the builder without consuming the
+source. It traps on allocation refusal. `try_append` and `write_str`
 leave the builder unchanged when the offered fragment cannot be appended.
 A fallible formatting operation can leave earlier fragments in place.
 `str` borrows the current contents. `finish` transfers the buffer in

@@ -589,7 +589,7 @@ impl<'p> Function<'_, 'p> {
                 self.require(&accepted, span, "text allocation refused");
                 buffer
             }
-            BuilderPush | BuilderTryPush | From => {
+            BuilderAppend | BuilderTryAppend | From => {
                 let (slot, str) = if op == From {
                     let null = self.zero(PTR);
                     (self.spill(&null), self.expr(arg(0))?)
@@ -598,7 +598,7 @@ impl<'p> Function<'_, 'p> {
                 };
                 let (ptr, len) = self.view_parts(&str);
                 let status = self.call("__vero_builder_push", &[slot.clone(), ptr, len], "i32");
-                if op == BuilderTryPush {
+                if op == BuilderTryAppend {
                     return self.text_result(ty, &status, |_| None);
                 }
                 self.require_text_success(&status, span);

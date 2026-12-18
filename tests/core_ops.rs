@@ -115,7 +115,7 @@ fn main() -> ! AllocationError {
     assert(empty.capacity() >= 3 and empty.len() == 0)
     var b = TextBuilder.try_with_capacity(5)?
     assert(b.capacity() >= 5 and b.is_empty())
-    b.push_str("café")
+    b.append("café")
     assert(b.len() == 5 and not b.is_empty())
     b.try_reserve(100)?
     let cap = b.capacity()
@@ -126,7 +126,7 @@ fn main() -> ! AllocationError {
     assert(b.str() == "café" and b.capacity() == cap)
     b.clear()
     assert(b.is_empty() and b.capacity() == cap)
-    b.push_str("again")
+    b.append("again")
     let text = (take b).finish()
     assert(text.str() == "again")
 }

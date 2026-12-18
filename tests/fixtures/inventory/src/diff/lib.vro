@@ -4,13 +4,13 @@ import std.json.write_string
 fn write_size(mut out: TextBuilder, size: int?) -> ! AllocationError {
     match size {
         .Some(bytes) => bytes.display(mut out)?,
-        .None => out.try_push_str("null")?,
+        .None => out.try_append("null")?,
     }
 }
 
 fn write_change(mut out: TextBuilder, name: Str, old: int?, new: int?) -> ! AllocationError {
     if out.str().len() > 1 {
-        out.try_push_str(",")?
+        out.try_append(",")?
     }
     let kind = if old == None {
         "added"
@@ -19,21 +19,21 @@ fn write_change(mut out: TextBuilder, name: Str, old: int?, new: int?) -> ! Allo
     } else {
         "size-changed"
     }
-    out.try_push_str("{\"change\":")?
+    out.try_append("{\"change\":")?
     write_string(mut out, kind)?
-    out.try_push_str(",\"name\":")?
+    out.try_append(",\"name\":")?
     write_string(mut out, name)?
-    out.try_push_str(",\"old\":")?
+    out.try_append(",\"old\":")?
     write_size(mut out, old)?
-    out.try_push_str(",\"new\":")?
+    out.try_append(",\"new\":")?
     write_size(mut out, new)?
-    out.try_push_str("}")?
+    out.try_append("}")?
 }
 
 # Merge two validated, sorted manifests. An absent side is null, not zero.
 pub fn diff(old: List[Entry], new: List[Entry]) -> Text ! AllocationError {
     var out = TextBuilder.new()
-    out.try_push_str("[")?
+    out.try_append("[")?
     var i = 0
     var j = 0
     while i < old.len() or j < new.len() {
@@ -62,6 +62,6 @@ pub fn diff(old: List[Entry], new: List[Entry]) -> Text ! AllocationError {
             },
         }
     }
-    out.try_push_str("]")?
+    out.try_append("]")?
     (take out).finish()
 }

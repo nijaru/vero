@@ -12,9 +12,9 @@ fn body() {
     i = 0
     while i < parts.len() {
         if i != 0 {
-            out.push_str(sep)
+            out.append(sep)
         }
-        out.push_str(parts[i])
+        out.append(parts[i])
         i += 1
     }
     (take out).finish()

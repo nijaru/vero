@@ -67,7 +67,7 @@ impl Write for Buffer {
     type Error = Error
     fn write_all(mut self, bytes: Span[u8]) -> void ! Error {
         let Ok(text) = Str.try_from_bytes(bytes) else { fail .Full }
-        self.text.push_str(text)
+        self.text.append(text)
     }
 }
 fn main() {

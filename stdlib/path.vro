@@ -49,11 +49,11 @@ pub fn join(base: Str, part: Str) -> Text {
         capacity += 1
     }
     var out = TextBuilder.with_capacity(capacity)
-    out.push_str(base)
+    out.append(base)
     if separator {
-        out.push_str("/")
+        out.append("/")
     }
-    out.push_str(part)
+    out.append(part)
     (take out).finish()
 }
 
@@ -86,24 +86,24 @@ pub fn clean(path: Str) -> Text {
     }
     var out = TextBuilder.with_capacity(max(1, path.len()))
     if absolute {
-        out.push_str("/")
+        out.append("/")
     }
     for i in 0..parents {
         if i > 0 {
-            out.push_str("/")
+            out.append("/")
         }
-        out.push_str("..")
+        out.append("..")
     }
     var separator = parents > 0
     for part in parts {
         if separator {
-            out.push_str("/")
+            out.append("/")
         }
-        out.push_str(path.slice(part.0..part.1))
+        out.append(path.slice(part.0..part.1))
         separator = true
     }
     if out.is_empty() {
-        out.push_str(".")
+        out.append(".")
     }
     (take out).finish()
 }
@@ -122,12 +122,12 @@ pub fn with_extension(path: Str, ext: Str) -> Text {
         capacity += 1 + ext.len()
     }
     var out = TextBuilder.with_capacity(capacity)
-    out.push_str(path.slice(0..stop))
+    out.append(path.slice(0..stop))
     if not ext.is_empty() {
-        out.push_str(".")
-        out.push_str(ext)
+        out.append(".")
+        out.append(ext)
     }
-    out.push_str(path.slice(end..))
+    out.append(path.slice(end..))
     (take out).finish()
 }
 

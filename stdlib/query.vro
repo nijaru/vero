@@ -21,7 +21,7 @@ pub fn max_by[S: LineSource](mut input: S, key: (Str) -> int, where: (Str) -> bo
             }
         }
         best.clear()
-        best.try_push_str(line) catch e => fail .Save(take e)
+        best.try_append(line) catch e => fail .Save(take e)
         score = Some(rank)
     }
     if score.is_some() {

@@ -124,9 +124,9 @@ fn main() -> ! AllocationError {
     let boxed = Box.new(take words)
     let again = copy(boxed)?
     assert(again == boxed)
-    let built = text.try_build(|mut b| b.try_push_str("ok"))?
+    let built = text.try_build(|mut b| b.try_append("ok"))?
     assert(built.str() == "ok")
-    let Err(.Refused) = text.try_build(|mut b| { b.push_str("partial"); Err(.Refused) }) else { assert(false); return }
+    let Err(.Refused) = text.try_build(|mut b| { b.append("partial"); Err(.Refused) }) else { assert(false); return }
 }
 "#,
     );

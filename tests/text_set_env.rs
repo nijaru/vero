@@ -233,8 +233,8 @@ fn main() {
     for part in "0x1x".bytes().split(b'x') { assert(part.len() <= 1); count += 1 }
     assert(count == 11)
     var b = TextBuilder.with_capacity(64)
-    b.push_str("café")
-    let Ok(()) = b.try_push_str("!") else { assert(false); return }
+    b.append("café")
+    let Ok(()) = b.try_append("!") else { assert(false); return }
     assert(b.str() == "café!")
     let Ok(saved) = Text.try_from(b.str()) else { assert(false); return }
     let Ok(empty) = Text.try_from("") else { assert(false); return }
@@ -434,7 +434,7 @@ impl Write for Writer {
         self.calls += 1
         if self.calls > 2 { fail .Full }
         let Ok(text) = Str.try_from_bytes(bytes) else { assert(false); return }
-        self.seen.push_str(text)
+        self.seen.append(text)
     }
 }
 fn main() {
@@ -471,7 +471,7 @@ fn dependent_views_cannot_escape() {
         ),
         (
             "builder",
-            "fn escape() -> Str { var b = TextBuilder.new(); b.push_str(\"ephemeral\"); b.str() }",
+            "fn escape() -> Str { var b = TextBuilder.new(); b.append(\"ephemeral\"); b.str() }",
         ),
         (
             "split",

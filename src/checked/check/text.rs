@@ -140,7 +140,7 @@ impl Checker<'_> {
             (
                 Type::TextBuilder,
                 Type::Enum(b.allocation_error_enum, vec![]),
-                BuiltinOp::Text(TextOp::BuilderTryPush),
+                BuiltinOp::Text(TextOp::BuilderTryAppend),
                 GenericParams::default(),
             ),
             (
@@ -311,7 +311,7 @@ impl Checker<'_> {
         let read_text = [("self", Read, text.clone())];
         let take_text = [("self", Take, text.clone())];
         let read_builder = [("self", Read, builder.clone())];
-        let push = [("self", Mut, builder.clone()), ("s", Read, str.clone())];
+        let append = [("self", Mut, builder.clone()), ("text", Read, str.clone())];
         let mut make = |name, op, owner, ps: &[(&str, ParamIntent, Type)], ret, err, from| {
             self.primitive(
                 BuiltinOp::Text(op),
@@ -461,19 +461,19 @@ impl Checker<'_> {
             );
         }
         make(
-            "push_str",
-            BuilderPush,
+            "append",
+            BuilderAppend,
             Some(builder.clone()),
-            &push,
+            &append,
             Type::Void,
             None,
             None,
         );
         make(
-            "try_push_str",
-            BuilderTryPush,
+            "try_append",
+            BuilderTryAppend,
             Some(builder.clone()),
-            &push,
+            &append,
             Type::Void,
             Some(alloc.clone()),
             None,
@@ -665,7 +665,7 @@ impl Checker<'_> {
             &mut copy,
             r#"fn body() {
                 var out = TextBuilder.new()
-                out.try_push_str(s)?
+                out.try_append(s)?
                 (take out).finish()
             }"#,
         );

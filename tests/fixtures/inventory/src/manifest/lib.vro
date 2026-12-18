@@ -67,17 +67,17 @@ pub fn load(path: Str) -> List[Entry] ! Failure {
 
 pub fn encode(rows: List[Entry]) -> Text ! AllocationError {
     var out = TextBuilder.new()
-    out.try_push_str("[")?
+    out.try_append("[")?
     for i in 0..rows.len() {
         if i > 0 {
-            out.try_push_str(",")?
+            out.try_append(",")?
         }
-        out.try_push_str("{\"name\":")?
+        out.try_append("{\"name\":")?
         write_string(mut out, rows[i].name)?
-        out.try_push_str(",\"size\":")?
+        out.try_append(",\"size\":")?
         rows[i].size.display(mut out)?
-        out.try_push_str("}")?
+        out.try_append("}")?
     }
-    out.try_push_str("]")?
+    out.try_append("]")?
     (take out).finish()
 }

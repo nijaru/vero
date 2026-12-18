@@ -526,7 +526,7 @@ fn main() {
     let field: Str = tuple.0
     assert(field == "field")
     var builder = TextBuilder.new()
-    builder.push_str("xx")
+    builder.append("xx")
     let xs: Str = builder
     assert(xs == "xx" and builder.str() == "xx")
     assert(text.str() == read_owner(text))
@@ -568,7 +568,7 @@ fn main() {
         r#"fn main() {
         var b = TextBuilder.new()
         let s: Str = b
-        b.push_str("x")
+        b.append("x")
         assert(s == "")
     }"#,
     );

@@ -148,11 +148,11 @@ impl TextSink for Limited {
         assert(not self.refused)
         let n = self.accepted.str().len()
         if fragment.len() > self.capacity - n {
-            self.accepted.push_str(fragment.slice(0..self.capacity - n))
+            self.accepted.append(fragment.slice(0..self.capacity - n))
             self.refused = true
             fail .Full(self.capacity)
         }
-        self.accepted.push_str(fragment)
+        self.accepted.append(fragment)
     }
 }
 fn main() {
