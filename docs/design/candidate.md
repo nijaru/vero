@@ -1,10 +1,14 @@
 # Design 10 · Reference programs and rules
 
-This is a paper proposal. The [grammar](surface.lark) checks syntax,
-not types or execution. Start with the [booking application](README.md#sell-two-groups-of-tickets)
-or look up the rule you need below. The worked programs cover a
-[command](#a-command-that-reports-the-longest-warning), a [generic library](#a-library-that-selects-without-copying)
-and a [service](#a-service-that-records-a-decision-before-writing).
+Paper proposal, not compiler support. The [overview](README.md)
+follows one application as it grows. Here, start with the program
+closest to your edit:
+
+| Program | Change | Rule to check |
+| --- | --- | --- |
+| [Warning command](#a-command-that-reports-the-longest-warning) | Reuse buffers or distinguish partial output | [Inspect or propagate a result](#inspect-first-propagate-once) |
+| [Queue selector](#a-library-that-selects-without-copying) | Replace a queue before printing | [When an owner can change](#when-is-an-owner-free-to-change) |
+| [Echo service](#a-service-that-records-a-decision-before-writing) | Overlap handlers or keep a reply | [Sharing](#which-calls-may-overlap) and [detachment](#when-can-the-caller-reuse-the-request) |
 
 ## Pocket reference
 
@@ -31,20 +35,345 @@ and a [service](#a-service-that-records-a-decision-before-writing).
 | `fn(T) -> R` | Borrow a repeatable callable for this call. Its environment is read-only. `mut step: fn(T) -> R` instead grants exclusive access to that environment. Neither permits storing the callable after return or moving a capture out. |
 | `shared fn(T) -> R` | Allow concurrent invocations during this call. All must finish before return. The environment must support concurrent access. |
 
-### Read the three calls before opening a body
+## A command that reports the longest warning
 
-| Call | What the imported declarations settle | What still needs a library promise |
-| --- | --- | --- |
-| `max_by(stdin().lines(), byte_len, where: test)?` | The source moves. The optional winner owns its text. The test can't escape. | First on ties, one pass, growth and copy costs. |
-| `shorter(a, b)` | Both queues stay readable but neither may be replaced through the last use of the view. | Which queue wins a tie. |
-| `local(\|req\| audited(echo(req)))?` | Calls may overlap. Each reply may borrow only from its own request here. Handler errors and server errors have different destinations. | Whether a failed write retries the handler or a failed audit prevents output. |
+```text
+import query.max_by
+import std.io.{stdin, write_line}
+import std.text.byte_len
 
-The first question when editing any of them is what must survive.
-Keeping a winner needs no extra code. Keeping a queue **name** rather
-than access to the queue needs a snapshot. Keeping a **reply** beyond
-the request needs a result type that rules out borrowed bytes. None of
-these choices follows from how long the current implementation happens
-to keep a buffer alive.
+fn main() {
+    let best = max_by(stdin().lines(), byte_len, where: |line| line.starts_with("WARN "))?
+
+    if let Some(line) = best {
+        write_line(line)?
+    }
+}
+```
+
+Print the first longest warning by byte length, or nothing if none
+matched. Read to EOF before printing: a late input error means no
+output. Omit `where:` to rank every line. `if let` inspects the
+optional winner without moving it.
+
+Both calls can fail. Here `?` reports the error and stops the command.
+Removing it leaves a result to handle, not permission to discard it.
+The [library version](#when-the-caller-needs-to-recover) below tells
+a caller which operation failed.
+
+`lines()` takes the stream. `max_by` consumes the reader and returns
+`Result[Text?, ReadError]`. The test runs once per validated line,
+the key once per match. Both finish during the call. A [delayed filter](lines.md#keep-a-prefix-for-later)
+instead needs to store the source and its rule.
+
+The reader can reuse a line buffer. The query needs only a winner
+buffer and a score, but [every improvement may cost a copy](lines.md#what-the-constraint-doesnt-buy).
+Either buffer can fail to grow. To reject oversized records, even
+nonmatches, use `stdin().lines(limit: 65536)`. That's the [comparison
+limit](README.md#1-cli-retain-the-longest-warning), not a default.
+
+### When the caller wants the buffers
+
+Use the same input contract directly to supply reusable storage or make
+additional decisions on each line. This version exploits one fact about
+this predicate: an empty line cannot win. It is not a general substitute
+for an optional result.
+
+```text
+import std.io.{stdin, read_line, write_line}
+
+fn main() {
+    var input = stdin()
+    var line = Text()
+    var best = Text()
+
+    while read_line(mut input, mut line)? {
+        if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {
+            swap(mut best, mut line)
+        }
+    }
+
+    if not best.is_empty() { write_line(best)? }
+}
+```
+
+`line.starts_with(...)` reads `Text` through the [standard `Str` parameter](reader.md#interfaces-for-the-edits).
+It borrows the bytes exactly as `line.view().starts_with(...)` would.
+The boolean keeps no loan, so `swap` can immediately use both buffers.
+Only this read projection is implicit here. A generic `T` does not change
+from an owner to a view just because a function reads it.
+
+`read_line` replaces the destination with one validated UTF-8 line. Only LF
+is a delimiter. CR counts as data, including immediately before LF. An empty
+line succeeds; EOF before another line returns `false`. A final line needs
+no LF. Choosing reusable storage imposes no length limit.
+
+With `read_line(mut input, mut line, limit: 65536)?`, count bytes,
+not characters or capacity. Reject the first excess byte even when
+the [sender leaves the pipe open](../comparisons.md#bound-a-line-on-an-open-pipe).
+This bounds record storage, not the raw stream offset after buffering.
+
+A failed read may change `line`, but cannot touch `best`. `swap` exchanges
+two `Text` owners in constant time without allocation or failure. Capacity
+travels with the contents. A winner's external buffer stays in place; a
+bounded inline representation may move with its owner. This is a contract
+of `Text`, not a promise that swapping arbitrary inline arrays is cheap.
+[Goose's two-slot alternative](../comparisons.md#two-growing-buffers-without-a-heap-allocator)
+avoids swapping the values at all. Equal lengths keep the first match.
+Empty text cannot be a warning. `write_line` checks the final flush. Failure
+may leave partial output and never triggers automatic replay. For several
+writes, [check completion once](owners.md#what-if-the-last-write-fails)
+without flushing on an early error.
+
+### When the caller needs to recover
+
+Changing buffer policy did not change error handling. Now make a different
+edit: expose the command as a library operation. A caller needs to know
+whether output might already have started. Keep the high-level scan.
+
+```text
+import query.max_by
+import std.io.{Stdin, lines, write_line, ReadError, IoError}
+import std.text.byte_len
+
+pub enum Problem { Input(ReadError), Output(IoError) }
+
+pub fn report(take input: Stdin) -> Result[Unit, Problem] {
+    let best = max_by(lines(take input), byte_len, where: |line| line.starts_with("WARN "))
+        .map_error(.Input)?
+
+    if let Some(line) = best {
+        return write_line(line).map_error(.Output)
+    }
+    Ok(())
+}
+```
+
+`Input` guarantees no output was attempted. `Output` does not. A caller
+can now store the outcome or match those cases. The default command does
+neither. It reports each operation's own diagnostic, not an inferred stage
+or a stable machine-readable label. If the label matters, use `report`.
+A thin command can call `report(stdin())?` without repeating its enum.
+
+Only the designated entry point gets this default. Omitting a result on
+an ordinary function means `Unit`, not an inferred set of errors. A `?`
+inside a closure cannot escape to `main`. The entry point is not a helper
+other code can call to terminate the process. Its direct `?` sites each
+need a reportable error, not a common type. Report while borrowed details
+are live, then unwind ordinary scopes once in reverse order. A diagnostic
+write failure still means failure; do not recursively report it or retry
+the original operation. An explicit `main() -> Result[Unit, E]` keeps
+ordinary exact propagation and reports only the returned error.
+
+## A library that selects without copying
+
+```text
+// select
+pub fn better[T](a: T, b: T, before: fn(T, T) -> Bool) -> view T from(a, b) {
+    if before(b, a) { return b }
+    a
+}
+```
+
+```text
+// routing
+import select.better
+
+pub struct Queue { name: Text, depth: Int }
+
+pub fn shorter(a: Queue, b: Queue) -> view Queue from(a, b) {
+    better(a, b, |x, y| x.depth < y.depth)
+}
+```
+
+```text
+// main
+import routing.{Queue, shorter}
+import std.io.write_line
+
+fn main() {
+    let a = Queue("east", 4)
+    let b = Queue("west", 4)
+    let selected = shorter(a, b)
+    write_line(selected.name)?
+}
+```
+
+`Queue` uses field order. Literal `Text` starts with static bytes. `better` tests
+right against left once. A tie prints `east`. Adding a socket to each queue
+changes construction, not selection. Neither owner moves.
+
+When the declared result is `view T`, returning a readable place of
+type `T` supplies the view. An existing view forwards unchanged. There is no general conversion
+from a temporary to a view. Changing the return type to owned `T` must not
+silently move or clone a borrowed noncopyable queue. The two declared
+sources still matter: `shorter` cannot promise only `from(b)`.
+
+### What did the caller keep?
+
+A view preserves access to the **selected value**, not a slot to look up
+again later. While `selected` is live, neither possible source may be
+replaced, moved or closed by consuming it. This remains true if the caller
+can tell from the depths that the right queue won. A comparison is not a
+proof that narrows the public source list.
+
+Now add a routing key. With `choose(key: Str, a: Queue, b: Queue) -> view
+Queue from(a, b)`, the caller may refill the separate key buffer as soon
+as the call returns, before reading the winner. If the candidates are
+disjoint fields, an unrelated counter remains writable. Passing a key that
+aliases a protected field does not exempt that field. The call cannot
+defer a final read of the key until the view dies. This is where naming
+sources buys more than a [suspended projection](../comparisons.md#does-a-lookup-keep-its-key).
+
+**Print the original name after replacement.** If the snapshot fails,
+neither queue has changed. Keeping `selected` and reading `selected.name`
+after the assignment instead must fail at the assignment, even when
+today's winner is `b`.
+
+```text
+import routing.{Queue, shorter}
+import std.io.write_line
+import std.text.text
+
+fn main() {
+    var a = Queue("east", 4)
+    let b = Queue("west", 4)
+    let saved = text(shorter(a, b).name)?
+    a = Queue("north", 2)
+    write_line(saved)?
+}
+```
+
+- **Use the original endpoint after changing the active queue:** keep the
+  original owner live. Redirect a separate binding to another queue instead
+  of overwriting the owner. A saved name cannot keep an endpoint open.
+- **Recover after a failed comparison:** an unexamined `Result[view Queue,
+  RankError] from(a, b)` may still carry a winner. Once a consuming match
+  selects `Err` with an independent `RankError`, neither queue is held by
+  the discarded success alternative. An error carrying a view must still
+  protect its own backing. Failure alone does not release a loan.
+
+These are [cross-module checks](../comparisons.md#select-a-value-or-its-slot),
+not promises that reading a queue freezes its external state.
+
+## A service that records a decision before writing
+
+```text
+// middleware
+import std.http.Response
+import std.audit.{record, AuditError}
+
+pub fn audited(take reply: Response) -> Result[Response, AuditError] {
+    record(reply.status)?
+    Ok(take reply)
+}
+```
+
+```text
+// main
+import middleware.audited
+import std.http.{Request, Response}
+import fixture.local
+
+fn echo(req: Request) -> Response from(req) {
+    Response(200, .Borrowed(req.path))
+}
+
+fn main() {
+    local(|req| audited(echo(req)))?
+}
+```
+
+[`local`](callback-edits.md#extract-the-server-policy) is the application's
+loopback test fixture. It sets the address, admission limits and deadlines
+once, then calls `serve`. It isn't a production server default.
+
+`serve` expects a handler returning `Result[Response, E]` backed at most by
+that invocation's request. The [imported fixture](callback-edits.md#extract-the-server-policy)
+publishes the same requirement:
+
+```text
+fn local[E](run: shared fn(r: Request) -> Result[Response, E] from(r))
+    -> Result[Unit, ServeError]
+```
+
+Here `E` is `AuditError`. The outer `?` sees only `ServeError`. The
+handler's failure belongs to one connection. Extracting the closure
+into a public function requires naming its result and source again.
+
+`echo` lends the path before the query. `audited` takes the reply,
+not a callback or a request. It forwards any existing loan without a
+second `from`. Naming the intermediate value changes the call to
+`audited(take reply)`, not the lifetime of the request.
+
+The server must keep the request through writing or reporting a
+borrowed handler error. It cannot queue those bytes beyond the request
+or return them in `ServeError`. To do that, [detach the data](#when-can-the-caller-reuse-the-request).
+
+An audit failure prevents writing. A failed write doesn't undo the
+audit. Never rerun the handler to repair a partial response. Starting
+a response at most once is a [server promise](../comparisons.md#can-one-audit-lead-to-two-writes),
+not a property of `Result`. To include routes that might omit `audited`,
+[record at the gateway](callback-edits.md#record-every-reply).
+
+The [fixture](README.md#3-service-echo-one-path-per-connection) reserves
+capacity before accepting. On dispatch refusal the acceptor closes
+the socket. A slot stays occupied until close. Stop admission before
+drain, including on expiry. The [loopback checks](../comparisons.md#count-accepted-connections-through-close)
+distinguish handler return, write completion and socket release.
+
+### Which calls may overlap?
+
+The server takes `run: shared fn(r: Request) -> Result[Response, E] from(r)`.
+Here `shared` permits overlapping invocations during the call, not retention
+after return. The server drains even on failure. Ordinary `fn` makes no
+promise of concurrent safety. A wrapper that takes plain `fn` and forwards
+it to `serve` must fail at the forwarding call: **the server may invoke
+`run` concurrently; require `shared fn` on the wrapper**. The reverse is
+fine: a sequential helper can use a shared callback. See the [extracted
+wrapper](callback-edits.md#extract-the-server-policy).
+
+The example captures nothing. For shared mutable inventory, see the
+[booking service](booking-service.md#put-the-socket-outside-the-decision).
+Now capture a read-only configuration.
+Lending it until drain is enough if the reachable data permits simultaneous
+reads. A private unsynchronized cache updated on a read breaks that promise.
+Reject the capture unless the cache is isolated per request or synchronized.
+Check the promise at the defining module as well as the use: a private
+representation change cannot silently make a shared callback unsafe.
+An exclusive `mut` callback cannot also be shared.
+
+**Who proves a capture safe?** Infer concurrent-read safety for local
+aggregates and closures from every reachable field and capture, including
+those used by nested closures. Stop at an imported nominal type: rely on
+its published `Share` promise, never its private layout. A public type
+such as `pub struct Config: Share { code: Int }` must satisfy the check
+in its defining module. Check all variants, not just the current one.
+Generic code must require the promise for any unknown type it shares.
+Skipping the promise keeps the type usable sequentially. The same declaration position works
+on an enum. For example, `pub enum Failure: Send` must permit exclusive
+handoff of every payload, even when the current caller expects only a
+scalar error.
+
+`Share` permits concurrent reads while the owner stays live. It does not
+authorize moving the owner to another worker, keeping a loan after drain,
+or mutating the owner through an ordinary alias. Synchronized primitives
+must establish safety at their own boundary. The marker says nothing
+about contention or whether two reads return the same value. See the
+[private cache edit](callback-edits.md#cache-a-setting-behind-a-read).
+
+This is a property of the callable, not a blanket permission to send every
+argument across workers. It neither transfers ownership nor requires heap
+allocation. The [Pony comparison](../comparisons.md#can-two-workers-read-the-same-batch)
+explains why read-only access alone is insufficient.
+
+For [two joined workers](compute.md#when-refusal-matters-charge-and-record-an-attempt)
+or [a dynamically growing work group](tasks.md),
+distinguish the ability to hand an exclusive input to another worker
+(`Send`) from sharing the callback's environment (`Share`). Both loans
+last through drain, including when the second admission fails.
+
+## Ownership across calls
 
 ### Which loans survive a call?
 
@@ -157,395 +486,6 @@ is invalid in the provider even on a clean build. The [separate-crate
 controls](../comparisons.md#when-is-immediate-reporting-too-late) test the
 distinction with explicit Rust lifetimes, not inferred Vero summaries.
 
-## A command that reports the longest warning
-
-```text
-import query.max_by
-import std.io.{stdin, write_line}
-import std.text.byte_len
-
-fn main() {
-    let best = max_by(stdin().lines(), byte_len, where: |line| line.starts_with("WARN "))?
-
-    if let Some(line) = best {
-        write_line(line)?
-    }
-}
-```
-
-Read every line. Among warnings, keep the first with the greatest byte
-length. Print nothing if none matched. A later input error still prevents
-all output. `if let` reads the present value without taking it out of
-`best`. Even an empty winning line is distinct from no winner.
-
-`?` means stop here on failure. [The same call without the marker](direct.md#change-one-caller)
-can instead supply a result to inspect here. At the program entry point, the default
-is to report the error on stderr, clean up and exit unsuccessfully. Reaching
-the end succeeds unless the command explicitly reported a failure. No error enum or `Ok(())` is needed just to do that.
-Leaving off `?` does **not** ignore an error or propagate it silently.
-`write_line(line)` alone leaves an unhandled result and is rejected.
-
-For the longest line regardless of prefix, use
-`max_by(stdin().lines(), byte_len)?`. Leave out `where:` rather than
-supplying a predicate that always returns true.
-
-`lines()` takes the input. It grows storage as needed for a record, not
-for the whole stream. A single long line can still exhaust memory. `max_by` consumes
-that source in one pass and returns `Result[Text?, ReadError]`. The caller
-gets an independent winner. No list of lines, retained input stream or
-borrow of a decoder survives the scan. The predicate sees each validated
-line once. Only matches reach the key function, once each. Ties keep the
-earlier line. The reader can reuse its line buffer and the query can
-reuse one winner buffer and a score. Either buffer can fail to grow.
-The [generic query](lines.md#what-the-constraint-doesnt-buy) must be
-prepared to copy every improvement: a borrowed line isn't permission
-to take its storage. The explicit loop below can swap instead.
-
-For a source with a record budget, change only the source to
-`stdin().lines(limit: 65536)`. This is the [bounded comparison](README.md#1-cli-retain-the-longest-warning),
-not a default cutoff. It rejects oversized lines even when they would
-not match. Use it when a producer must not dictate memory use.
-
-Why not `filter(...).max_by(...)`? A lazy filter would have to keep its
-predicate after `filter` returned. The [borrowed callback](#pocket-reference)
-contract does not allow that. A `where:` argument is an ordinary named
-argument. Both callbacks finish during `max_by`. There is no new query
-syntax or special compiler fusion. This API handles a read-only test and
-an integer key. For a [prefix supplied by the caller](lines.md#keep-a-prefix-for-later),
-store the setting if the scan must use today's value. Delaying the call
-instead reads whatever value is current then. The [reference run](../comparisons.md#bound-a-line-on-an-open-pipe)
-also ranks by a trailing digit to check that this is not a longest-line
-primitive in disguise.
-
-### When the caller wants the buffers
-
-Use the same input contract directly to supply reusable storage or make
-additional decisions on each line. This version exploits one fact about
-this predicate: an empty line cannot win. It is not a general substitute
-for an optional result.
-
-```text
-import std.io.{stdin, read_line, write_line}
-
-fn main() {
-    var input = stdin()
-    var line = Text()
-    var best = Text()
-
-    while read_line(mut input, mut line)? {
-        if line.starts_with("WARN ") and line.byte_len() > best.byte_len() {
-            swap(mut best, mut line)
-        }
-    }
-
-    if not best.is_empty() { write_line(best)? }
-}
-```
-
-`line.starts_with(...)` reads `Text` through the [standard `Str` parameter](reader.md#interfaces-for-the-edits).
-It borrows the bytes exactly as `line.view().starts_with(...)` would.
-The boolean keeps no loan, so `swap` can immediately use both buffers.
-Only this read projection is implicit here. A generic `T` does not change
-from an owner to a view just because a function reads it.
-
-`read_line` replaces the destination with one validated UTF-8 line. Only LF
-is a delimiter. CR counts as data, including immediately before LF. An empty
-line succeeds; EOF before another line returns `false`. A final line needs
-no LF. Choosing reusable storage imposes no length limit.
-
-For the bounded version use `read_line(mut input, mut line, limit: 65536)?`.
-Count bytes, not characters or buffer capacity. After exactly 65,536 bytes,
-LF or EOF completes a valid record. Once the
-reader has another non-LF byte it must report an input error without waiting
-for a full buffer, the end of the line or EOF. It must not grow storage in
-proportion to an oversized record. A sender can leave the pipe open forever:
-bounded memory alone does not guarantee that the command reports the error.
-This says nothing about the raw stream offset after buffering or failure.
-
-A failed read may change `line`, but cannot touch `best`. `swap` exchanges
-two `Text` owners in constant time without allocation or failure. Capacity
-travels with the contents. A winner's external buffer stays in place; a
-bounded inline representation may move with its owner. This is a contract
-of `Text`, not a promise that swapping arbitrary inline arrays is cheap.
-[Goose's two-slot alternative](../comparisons.md#two-growing-buffers-without-a-heap-allocator)
-avoids swapping the values at all. Equal lengths keep the first match.
-Empty text cannot be a warning. `write_line` checks the final flush. Failure
-may leave partial output and never triggers automatic replay. For several
-writes, [check completion once](owners.md#what-if-the-last-write-fails)
-without flushing on an early error.
-
-### When the caller needs to recover
-
-Changing buffer policy did not change error handling. Now make a different
-edit: expose the command as a library operation. A caller needs to know
-whether output might already have started. Keep the high-level scan.
-
-```text
-import query.max_by
-import std.io.{Stdin, lines, write_line, ReadError, IoError}
-import std.text.byte_len
-
-pub enum Problem { Input(ReadError), Output(IoError) }
-
-pub fn report(take input: Stdin) -> Result[Unit, Problem] {
-    let best = max_by(lines(take input), byte_len, where: |line| line.starts_with("WARN "))
-        .map_error(.Input)?
-
-    if let Some(line) = best {
-        return write_line(line).map_error(.Output)
-    }
-    Ok(())
-}
-```
-
-`Input` guarantees no output was attempted. `Output` does not. A caller
-can now store the outcome or match those cases. The default command does
-neither. It reports each operation's own diagnostic, not an inferred stage
-or a stable machine-readable label. If the label matters, use `report`.
-A thin command can call `report(stdin())?` without repeating its enum.
-
-Only the designated entry point gets this default. Omitting a result on
-an ordinary function means `Unit`, not an inferred set of errors. A `?`
-inside a closure cannot escape to `main`. The entry point is not a helper
-other code can call to terminate the process. Its direct `?` sites each
-need a reportable error, not a common type. Report while borrowed details
-are live, then unwind ordinary scopes once in reverse order. A diagnostic
-write failure still means failure; do not recursively report it or retry
-the original operation. An explicit `main() -> Result[Unit, E]` keeps
-ordinary exact propagation and reports only the returned error.
-
-## A library that selects without copying
-
-```text
-// select
-pub fn better[T](a: T, b: T, before: fn(T, T) -> Bool) -> view T from(a, b) {
-    if before(b, a) { return b }
-    a
-}
-```
-
-```text
-// routing
-import select.better
-
-pub struct Queue { name: Text, depth: Int }
-
-pub fn shorter(a: Queue, b: Queue) -> view Queue from(a, b) {
-    better(a, b, |x, y| x.depth < y.depth)
-}
-```
-
-```text
-// main
-import routing.{Queue, shorter}
-import std.io.write_line
-
-fn main() {
-    let a = Queue("east", 4)
-    let b = Queue("west", 4)
-    let selected = shorter(a, b)
-    write_line(selected.name)?
-}
-```
-
-`Queue` uses field order. Literal `Text` starts with static bytes. `better` tests
-right against left once. A tie prints `east`. Adding a socket to each queue
-changes construction, not selection. Neither owner moves.
-
-**Removed:** `return view b` and the matching `view a`. At a return site
-whose declared result is `view T`, a readable place of type `T` supplies the
-view. An existing view forwards unchanged. There is no general conversion
-from a temporary to a view. Changing the return type to owned `T` must not
-silently move or clone a borrowed noncopyable queue. The two declared
-sources still matter: `shorter` cannot promise only `from(b)`.
-
-### What did the caller keep?
-
-A view preserves access to the **selected value**, not a slot to look up
-again later. While `selected` is live, neither possible source may be
-replaced, moved or closed by consuming it. This remains true if the caller
-can tell from the depths that the right queue won. A comparison is not a
-proof that narrows the public source list.
-
-Now add a routing key. With `choose(key: Str, a: Queue, b: Queue) -> view
-Queue from(a, b)`, the caller may refill the separate key buffer as soon
-as the call returns, before reading the winner. If the candidates are
-disjoint fields, an unrelated counter remains writable. Passing a key that
-aliases a protected field does not exempt that field. The call cannot
-defer a final read of the key until the view dies. This is where naming
-sources buys more than a [suspended projection](../comparisons.md#does-a-lookup-keep-its-key).
-
-**Print the original name after replacement.** If the snapshot fails,
-neither queue has changed. Keeping `selected` and reading `selected.name`
-after the assignment instead must fail at the assignment, even when
-today's winner is `b`.
-
-```text
-import routing.{Queue, shorter}
-import std.io.write_line
-import std.text.text
-
-fn main() {
-    var a = Queue("east", 4)
-    let b = Queue("west", 4)
-    let saved = text(shorter(a, b).name)?
-    a = Queue("north", 2)
-    write_line(saved)?
-}
-```
-
-- **Use the original endpoint after changing the active queue:** keep the
-  original owner live. Redirect a separate binding to another queue instead
-  of overwriting the owner. A saved name cannot keep an endpoint open.
-- **Recover after a failed comparison:** an unexamined `Result[view Queue,
-  RankError] from(a, b)` may still carry a winner. Once a consuming match
-  selects `Err` with an independent `RankError`, neither queue is held by
-  the discarded success alternative. An error carrying a view must still
-  protect its own backing. Failure alone does not release a loan.
-
-These are [cross-module checks](../comparisons.md#select-a-value-or-its-slot),
-not promises that reading a queue freezes its external state.
-
-## A service that records a decision before writing
-
-```text
-// middleware
-import std.http.Response
-import std.audit.{record, AuditError}
-
-pub fn audited(take reply: Response) -> Result[Response, AuditError] {
-    record(reply.status)?
-    Ok(take reply)
-}
-```
-
-```text
-// main
-import middleware.audited
-import std.http.{Request, Response}
-import fixture.local
-
-fn echo(req: Request) -> Response from(req) {
-    Response(200, .Borrowed(req.path))
-}
-
-fn main() {
-    local(|req| audited(echo(req)))?
-}
-```
-
-[`local`](callback-edits.md#extract-the-server-policy) is the application's
-loopback test fixture. It sets the address, admission limits and deadlines
-once, then calls `serve`. It isn't a production server default.
-
-`serve` expects a handler returning `Result[Response, E]` backed at most by
-that invocation's request. The [imported fixture](callback-edits.md#extract-the-server-policy)
-publishes the same requirement:
-
-```text
-fn local[E](run: shared fn(r: Request) -> Result[Response, E] from(r))
-    -> Result[Unit, ServeError]
-```
-
-Here `E` is `AuditError`. The outer `?` sees only `ServeError`, not
-an audit failure from one connection. Changing a sequential fixture to
-this signature forces a check of the captures at the call, even if the
-test happens to send only one request. The inline callback is checked
-against that contract. It needs no named forwarding function or repeated `AuditError`
-import. Extracting it into a public function requires publishing the result
-and its source again.
-
-The recorder needs a status, not permission to run a handler. Taking
-the finished reply removes the inner callback and the middleware's
-dependency on `Request`. An owned body moves through unchanged. For a
-borrowed body, moving the reply preserves the loan that `echo` already
-made. No second `from` is needed. The distinction is visible even across
-modules: `echo` borrows a path from a request; `audited` receives a
-response by value and cannot lend its own local storage.
-If the caller saves the reply first, write `audited(take reply)`.
-
-The path is the raw bytes before the query. A response body borrows bytes
-or owns them. The server keeps the request alive through writing **after**
-the handler returns. An audit failure drops the reply before any write.
-A failed write doesn't undo the audit. Both failures are connection-local.
-The same `from(r)` covers a handler error that borrows request bytes.
-The server finishes reporting or discarding it before releasing the
-request, even on expiry. It cannot enqueue borrowed bytes for later or
-return them in `ServeError`. This restricts lifetime, not how long the
-server should wait for a stalled reporter.
-For one request, the application calls `echo` once and `audited` attempts
-one record. The recorder gets a status, not a continuation or a socket.
-A different route could omit `audited`: this is a choice at the call
-site. To cover every route, [put recording at the server boundary](callback-edits.md#record-every-reply).
-Only the server starts the response, at most once. This is a library promise, not a
-consequence of `Result`. See the [double-resume comparison](../comparisons.md#can-one-audit-lead-to-two-writes).
-A client can see no response even when the audit succeeded: the connection
-can expire between recording and writing. The server must not call the
-handler again to repair a partial write.
-
-The [service exercise](README.md#3-service-echo-one-path-per-connection)
-tests overload and shutdown. That's why this server specifies two slots,
-a request bound, a timeout and a run duration. These are not proposed
-defaults for an HTTP server.
-Reserve before accepting. The acceptor owns the socket and slot until a
-worker takes both. On dispatch refusal the acceptor closes the socket itself.
-Only local close releases capacity, not handler return or the last write.
-The five seconds start at acceptance, not dispatch. Recording does not
-restart the clock. The earlier server deadline interrupts capacity waits
-and I/O. Stop admission before draining: a slot released during shutdown
-must not admit a queued client. Expiry is normal; listener or admission
-failure reaches `main` after drain. See the [loopback comparison](../comparisons.md#count-accepted-connections-through-close).
-### Which calls may overlap?
-
-The server takes `run: shared fn(r: Request) -> Result[Response, E] from(r)`.
-Here `shared` permits overlapping invocations during the call, not retention
-after return. The server drains even on failure. Ordinary `fn` makes no
-promise of concurrent safety. A wrapper that takes plain `fn` and forwards
-it to `serve` must fail at the forwarding call: **the server may invoke
-`run` concurrently; require `shared fn` on the wrapper**. The reverse is
-fine: a sequential helper can use a shared callback. See the [extracted
-wrapper](callback-edits.md#extract-the-server-policy).
-
-The example captures nothing. For shared mutable inventory, see the
-[booking service](booking-service.md#put-the-socket-outside-the-decision).
-Now capture a read-only configuration.
-Lending it until drain is enough if the reachable data permits simultaneous
-reads. A private unsynchronized cache updated on a read breaks that promise.
-Reject the capture unless the cache is isolated per request or synchronized.
-Check the promise at the defining module as well as the use: a private
-representation change cannot silently make a shared callback unsafe.
-An exclusive `mut` callback cannot also be shared.
-
-**Who proves a capture safe?** Infer concurrent-read safety for local
-aggregates and closures from every reachable field and capture, including
-those used by nested closures. Stop at an imported nominal type: rely on
-its published `Share` promise, never its private layout. A public type
-such as `pub struct Config: Share { code: Int }` must satisfy the check
-in its defining module. Check all variants, not just the current one.
-Generic code must require the promise for any unknown type it shares.
-Skipping the promise keeps the type usable sequentially. The same declaration position works
-on an enum. For example, `pub enum Failure: Send` must permit exclusive
-handoff of every payload, even when the current caller expects only a
-scalar error.
-
-`Share` permits concurrent reads while the owner stays live. It does not
-authorize moving the owner to another worker, keeping a loan after drain,
-or mutating the owner through an ordinary alias. Synchronized primitives
-must establish safety at their own boundary. The marker says nothing
-about contention or whether two reads return the same value. See the
-[private cache edit](callback-edits.md#cache-a-setting-behind-a-read).
-
-This is a property of the callable, not a blanket permission to send every
-argument across workers. It neither transfers ownership nor requires heap
-allocation. The [Pony comparison](../comparisons.md#can-two-workers-read-the-same-batch)
-explains why read-only access alone is insufficient.
-
-For [two joined workers](compute.md#when-refusal-matters-charge-and-record-an-attempt)
-or [a dynamically growing work group](tasks.md),
-distinguish the ability to hand an exclusive input to another worker
-(`Send`) from sharing the callback's environment (`Share`). Both loans
-last through drain, including when the second admission fails.
-
 ## When failure returns the input
 
 The [print spooler](spool.md) tests a transfer across modules. Only a full
@@ -651,11 +591,7 @@ converter, once. `?` alone never converts.
 
 ## One rule for the first argument
 
-Design 7 wrote `input.read_line(mut line, ...)`. Both the stream position
-and the buffer change, but only the second argument showed it. A consuming
-receiver needed its own spelling, `(take step).map_error(tag)`.
-
-In Design 8, **a dot call supplies an unmarked first argument**. Check it
+**A dot call supplies an unmarked first argument.** Check it
 like any other argument. A named place passed unmarked grants read access.
 For exclusive access or transfer, put the place inside the argument list:
 `read_line(mut input, mut line, ...)` or `map_error(take step, tag)`.

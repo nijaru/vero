@@ -29,29 +29,31 @@ implementation it tests.
 
 ### Validation milestones · weeks
 
-**Decision: revise, don't adopt.** The [whole-language review](design/README.md#design-10-review)
-keeps ordinary values, explicit access, returned views and one result
-convention. The programs separate the information a caller needs from
-the policy a provider must uphold. See the [pocket reference](design/candidate.md#pocket-reference)
-for proposed rules, not compiler support.
+**Decision: retain Design 10 for validation, not adoption.** The
+[review](design/README.md#design-10-review) compares the complete edits
+and alternatives. Use the [reference](design/candidate.md) for proposed
+rules. The existing compiler and the reference languages provide
+evidence, not an implementation of those rules.
 
-**Active milestone: consolidate the candidate for a decision.** The
-[ownership review](design/candidate.md#when-is-an-owner-free-to-change)
-now covers returned loans, private payloads and writes through helpers.
-It gives a proposed rule, not a verified checker. Keep the limits from
-the [four-gate review](design/README.md#which-capabilities-still-need-designs)
-visible. Don't expand the feature list to avoid making a decision.
+**Active milestone: establish whether the core is checkable.** Start
+with the ordinary reader, not an advanced feature. A checker must admit
+useful reuse without missing stale access or inspecting a dependency's
+body. Keep the [additional guarantees](design/README.md#which-capabilities-still-need-designs)
+for projections, longer-lived work and device code separate. Passing
+the reader case alone would not qualify them.
 
 ### Active sprint · days
 
-**Make the whole proposal readable in one pass.** Consolidate the
-[design overview](design/README.md) and [reference](design/candidate.md)
-around the complete programs and their edits. Remove superseded rules
-and duplicate explanations from the main reading path. Distinguish
-the proposed everyday core, library commitments, specialized contracts
-and unresolved blockers. Judge the result against the constitution
-and the strongest existing alternatives before recommending adoption,
-revision or rejection. No compiler migration without approval.
+**Review feasibility against the existing checker.** Trace the
+[returning filter](design/lines.md#when-can-the-filter-read-again) and
+[forwarded rejection](design/lines.md#forward-one-read-through-another-module)
+through the facts available at a call, a branch, a loop back edge and
+cleanup. Use the [recorder](design/retention.md#when-does-the-statement-release-the-timetable)
+as a counterexample to releasing all loans on failure. Identify what
+the current checked program can represent, what it loses and which
+change would be necessary. Recommend reuse, a bounded prototype or
+revision of the contract. Read-only with respect to the compiler and
+specification; a prototype or migration needs approval.
 
 ### Safety decisions for the candidate
 
