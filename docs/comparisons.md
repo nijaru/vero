@@ -860,6 +860,42 @@ The current language also has explicit view types and its own
 establish Design 10's [derived private summaries](design/candidate.md#what-crosses-a-private-boundary)
 or its source rules for arbitrary transfers. See the [storage decision](design/retention.md#what-an-importer-can-rely-on).
 
+### Can a removed value outlive its slot?
+
+Yes for fixed storage in current Vero. At `f92bc37` on macOS arm64,
+the CLI ran an importing client against two generic functions:
+
+```text
+pub fn pop[T](mut rows: Array[T?, 1]) -> T? from value rows {
+    replace(mut rows[0], None)
+}
+pub fn extract[T](mut rows: Array[T?, 1]) -> T? from value rows {
+    pop(mut rows)
+}
+```
+
+This consumes the old value, not just a copyable projection. With
+`T = Str`, the caller took Lima, checked the empty slot, stored Porto
+and still read Lima. Replacing Lima's backing text before that read
+failed with V1004. With `T = Text`, the same generic code transferred
+the owner and allowed slot reuse. The checker did not need a `Copy`
+bound.
+
+Changing only the wrapper's source to `from rows` blocked the empty-slot
+check (V1004). Through `MutSpan[T?]` both functions instead used
+`from value rows[*]`. The borrowed client ran again. Widening just
+the wrapper to `from value rows` blocked slot access (V1004): the
+span itself already carries a loan of the array. Inheriting the whole
+descriptor's dependencies is different from inheriting its elements'.
+
+A fourth run used actual `List[Text]` with a generic `T: Storable`
+wrapper around `rows.pop()`. The client pushed Porto before reading
+the removed Lima. Adding `from value rows[*]` to the wrapper failed
+with V1010: element selectors currently require arrays or spans.
+The [separate V1006 check](#can-todays-vero-checker-lend-the-match)
+rejects `List[Str]` itself. None of these runs placed borrowed text
+in a growable list. See the [prototype boundary](design/collections.md#what-can-the-current-checker-reuse).
+
 ### What does a local adapter store?
 
 The same Rust reader control rebuilt the vendor without conformance.

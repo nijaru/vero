@@ -164,6 +164,48 @@ prove that. Keep owned keys in the counter. Lookup never keeps the query.
 A scoped [entry edit](names.md#when-a-write-survives-failure) excludes
 structural changes until the visit ends.
 
+## What can the current checker reuse?
+
+The [native extraction check](../comparisons.md#can-a-removed-value-outlive-its-slot)
+removed an optional element through a generic function and wrapper.
+For an owning array, inheriting the value's dependencies was enough.
+For a span, inheriting everything also kept the underlying slots lent.
+The wrapper had to select the elements alone. Keep the proposed
+`from(value rows)` spelling limited to the owning-list experiment.
+Don't interpret it as “elements only” on arbitrary inputs.
+
+| Boundary | Reuse | Missing for borrowed lists |
+| --- | --- | --- |
+| Public interface | [Source resolution](../../src/checked/check/header.rs) and [call transfer](../../src/checked/ownership/expr.rs) distinguish fresh access, inherited values and selected components. | [List operations](../../src/checked/check/list.rs) currently register `pop` without a source. Insertion needs a destination that can retain the incoming element; extraction must forward existing backing into `Some`, not a loan of a slot. |
+| Storage | [Type classification](../../src/checked/types.rs) and [carrier paths](../../src/checked/ownership/loans.rs) already follow arrays, options and results. | [Container checking](../../src/checked/check/container.rs) requires independent elements. A list isn't classified as carrying its elements' loans. Simply accepting the type could lose them when the list moves or crosses a generic boundary. |
+| Execution | [Native lowering](../../src/backend/mlir/list.rs) prepares capacity, loads a popped value before shortening the live prefix, and drops the suffix on truncation. | These operations rely on checked access. They don't discover external backing or rescue an escaped slot address. A descriptor can move only if its referent stays valid. No new runtime representation has been demonstrated necessary. |
+
+### Smallest useful prototype
+
+If approved, test **one owner with shared text views** in the existing
+checked program, not a new collection or a second checker. Start with
+the stable warning batch above and the same generic extraction wrapper
+at `Text` and `Str`. Model possible element backing as one conservative
+set per list. A move transfers that set; insertion adds to it; growth
+keeps it; extraction passes it to the possible payload. Don't subtract
+a source on removal without proof that no remaining element uses it.
+
+Limit the experiment to construction, push, growth, iteration, pop,
+replacement and destruction. Reject unsupported paths rather than
+letting a dependent list satisfy `Storable`, hide inside an independent
+owner or cross an unchecked operation. In particular, account for
+generic wrappers and implicit views before trusting a positive run.
+Keep the [split statement](retention.md#keep-the-names-in-one-place)
+as the next test of nested elements, not a claim about this first cut.
+
+Stop if an escaped slot survives growth, if a removed name outlives
+its bytes, if a failed recorder loses a completed write, or if the
+checker needs private bodies or per-index histories. Also stop if
+returning an independent element pins the list or the ordinary owned
+program gains annotations. Require native checks for reuse, failed
+growth and cleanup before expanding the boundary. A successful
+experiment would still not qualify borrowed keys or exclusive elements.
+
 ## Decision
 
 **Prefer one list interface. Don't lift the storage restriction yet.**

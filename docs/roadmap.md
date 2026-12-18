@@ -35,24 +35,22 @@ and alternatives. Use the [reference](design/candidate.md) for proposed
 rules. The existing compiler and the reference languages provide
 evidence, not an implementation of those rules.
 
-**Active milestone: settle the storage boundary.** The [collections
-review](design/collections.md) favors one list interface. Ordinary owned
-elements need no new rules. The [current checker](comparisons.md#can-todays-vero-checker-lend-the-match)
-handles a borrowed slot but deliberately excludes dependent list
-elements. Keep that restriction until growth, extraction and cleanup
-can preserve the right dependencies.
+**Active milestone: settle the storage boundary.** [Native extraction](comparisons.md#can-a-removed-value-outlive-its-slot)
+supports reusing inherited sources for an owning array. A span needs
+an element selector. Neither result qualifies a growable list. Keep
+the current independence restriction in force.
 
 ### Active sprint · days
 
-**Decide whether the existing source model can support extraction.**
-Compare the [experimental removal contract](design/collections.md#what-must-the-removal-interface-say)
-with current inherited sources. Follow an element through the public
-generic operation and a forwarding wrapper. Locate where the checker
-distinguishes a loan of storage from a loan in a value, and where list
-storage or lowering assumes independence. Identify the smallest safe
-prototype boundary and its stop conditions, or recommend retaining the
-restriction. Use the existing statement and warning batch; no parallel
-container family, compiler change or specification change.
+**Decision pending: authorize a bounded borrowed-list prototype or
+retain independent lists.** The [proposed boundary](design/collections.md#smallest-useful-prototype)
+is one list of shared text views, not general dependent storage. Test
+the stable warning batch through the same generic extraction wrapper
+used for owned text. Require safe growth, removal, failure and cleanup
+without changing ordinary callers. If the cost or safety conditions
+fail, keep the [owned and indexed alternatives](design/collections.md#decision).
+No compiler experiment, specification change or migration is approved
+by this plan.
 
 ### Safety decisions for the candidate
 

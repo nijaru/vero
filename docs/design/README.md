@@ -268,8 +268,9 @@ a person and a coding agent should see the same conflict, source and
 later use. Two repairs can both compile and print different historical
 values. Check the resulting behavior, not just the diagnostic.
 
-**Recommendation:** keep the everyday rules. Decide the collection
-boundary before proposing migration. Keep the [stronger facilities](#which-capabilities-still-need-designs)
+**Recommendation:** keep the everyday rules. The [extraction check](../comparisons.md#can-a-removed-value-outlive-its-slot)
+supports a bounded experiment with borrowed text in a list, not lifting
+the storage restriction or starting migration. Keep the [stronger facilities](#which-capabilities-still-need-designs)
 separate until their own contracts hold. The paper grammar and
 [reference measurements](../comparisons.md) establish neither a sound
 Vero checker nor a performance or usability advantage.
