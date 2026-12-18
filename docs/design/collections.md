@@ -182,29 +182,45 @@ Don't interpret it as “elements only” on arbitrary inputs.
 
 ### Smallest useful prototype
 
-If approved, test **one owner with shared text views** in the existing
-checked program, not a new collection or a second checker. Start with
-the stable warning batch above and the same generic extraction wrapper
-at `Text` and `Str`. Model possible element backing as one conservative
-set per list. A move transfers that set; insertion adds to it; growth
-keeps it; extraction passes it to the possible payload. Don't subtract
-a source on removal without proof that no remaining element uses it.
+A disposable compiler experiment based on `4d6b432` tested a narrower
+question: can the same imported helper remove owned and borrowed text
+without declaring both independent? **Yes, in the cases tested.** The
+checkout's compiler still rejects `List[Str]`.
 
-Limit the experiment to construction, push, growth, iteration, pop,
-replacement and destruction. Reject unsupported paths rather than
-letting a dependent list satisfy `Storable`, hide inside an independent
-owner or cross an unchecked operation. In particular, account for
-generic wrappers and implicit views before trusting a positive run.
-Keep the [split statement](retention.md#keep-the-names-in-one-place)
-as the next test of nested elements, not a claim about this first cut.
+The experiment inferred an element requirement from `List[T]`:
+accept independent values or `Str`. It tracked backing through the
+list, gave push a writeback and gave pop an inherited source. Neither
+the caller nor the helper had to name a new trait. In current syntax:
 
-Stop if an escaped slot survives growth, if a removed name outlives
-its bytes, if a failed recorder loses a completed write, or if the
-checker needs private bodies or per-index histories. Also stop if
-returning an independent element pins the list or the ordinary owned
-program gains annotations. Require native checks for reuse, failed
-growth and cleanup before expanding the boundary. A successful
-experiment would still not qualify borrowed keys or exclusive elements.
+    pub fn extract[T](mut rows: List[T]) -> T? from value rows { rows.pop() }
+    pub fn forward[T](mut rows: List[T]) -> T? from value rows { extract(mut rows) }
+
+Both clients ran natively on macOS arm64. The borrowed client also
+ran with 512 insertions that each reported an error after the write.
+It removed Lima, inserted Porto, replaced the list and still read Lima.
+The checker rejected replacing Lima's backing too early, pushing with
+a live span of the slots, omitting the recorder's writeback and passing
+the generic list to a helper requiring independent storage. Omitting
+both result sources still let the owned client check, but pinned the
+borrowed client's list. The inferred element requirement answers what
+can go **in**. It doesn't tell the caller what can come **out**.
+
+**The dashboard still needed an index.** With a stable span of 512
+owned lines, saving `lines[i].str()` worked. The equivalent
+`for line in lines` failed at `rows.push(line.str())` (V1005).
+The [traversal checker](../../src/checked/body/traversal.rs) checks the
+body as a visitor. Its parameter might refer to a temporary that dies
+when the visitor returns. A read-only producer alone doesn't rule that
+out. For a stable sequence, the checker needs evidence that the item
+comes from the source, just as it has for indexing. Keep the visitor
+restriction for arbitrary producers and refillable streams.
+
+This was a feasibility test, not a safe feature flag. Other list
+operations weren't gated. The batch client scoped the result before
+refreshing its source; last-use release before destruction remains
+open. Require checks for failed growth, cleanup, implicit views and
+escape through other owners before expanding to nested receipts,
+borrowed keys or exclusive elements.
 
 ## Decision
 

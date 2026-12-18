@@ -42,15 +42,15 @@ the current independence restriction in force.
 
 ### Active sprint · days
 
-**Decision pending: authorize a bounded borrowed-list prototype or
-retain independent lists.** The [proposed boundary](design/collections.md#smallest-useful-prototype)
-is one list of shared text views, not general dependent storage. Test
-the stable warning batch through the same generic extraction wrapper
-used for owned text. Require safe growth, removal, failure and cleanup
-without changing ordinary callers. If the cost or safety conditions
-fail, keep the [owned and indexed alternatives](design/collections.md#decision).
-No compiler experiment, specification change or migration is approved
-by this plan.
+**Can the dashboard keep its ordinary loop?** The [isolated list
+experiment](design/collections.md#smallest-useful-prototype) got generic
+extraction working for owned and borrowed text. Saving each name still
+required indexing. Compare the two loops over the same stable batch.
+Trace what the visitor can prove about an item's source. Require that
+the loop reject a refresh before the last use and that a producer
+lending scratch storage still reject retention. Check when dropping
+the result actually releases the input. Keep independent lists in the
+compiler; don't broaden storage or change the specification.
 
 ### Safety decisions for the candidate
 
