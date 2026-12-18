@@ -1,14 +1,9 @@
 # Vero
 
-Vero is an experimental general-purpose language. The [language redesign](docs/design/README.md)
-starts from a simple goal: the complexity a programmer encounters should
-be proportional to the complexity of the problem. Design 10 is the implementation target.
-The examples and commands below use the current compiler.
-
-In today's Vero, a function can lend
-part of its input to the caller without copying the data or taking ownership.
-The compiler checks that the backing storage stays valid. Vero needs no
-named lifetime parameters, garbage collector or implicit reference counting.
+Vero is an experimental programming language with a native compiler.
+A function can return a view into its input without copying the data.
+The compiler checks that the underlying storage lives long enough,
+without requiring named lifetime parameters.
 
 In [hello.vro](examples/hello.vro), `heading` validates UTF-8 and returns
 a `Str` view, or `None` for empty input. `from bytes` tells the caller
@@ -35,6 +30,8 @@ input like empty input, so `??` supplies the same default in both cases.
 
 Vero v0.0.1 is unreleased. Until the first release, the language, library
 and tools can change without [backward compatibility](docs/roadmap.md#compatibility).
+
+The examples use the current compiler. The [language redesign](docs/design/README.md) describes proposed changes.
 
 ## Install and run
 
