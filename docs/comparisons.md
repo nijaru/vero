@@ -1453,6 +1453,16 @@ slice across replacement and rebooking. The clear really emptied the
 vector. This is evidence about the checked interface, not a dangling
 reference at runtime.
 
+The [extraction edit](design/collections.md#grow-the-list-remove-a-row-reuse-the-storage)
+used stable city strings independent of the vector. After the failed
+confirmation, the client forced capacity growth, removed Lima through
+a generic `pop<T>`, inserted Porto and dropped the vector. The removed
+receipt still read Lima with one seat left. Both builds rejected a live
+slot reference across growth and clearing Lima before using the removed
+receipt (E0502). Explicitly tying the removed city's lifetime to the
+mutable vector borrow blocked the next insertion (E0499). Capacity
+increased; the test didn't require a particular address change.
+
 A second edit reversed the old rows when the incoming sale succeeded.
 It stored **nothing** from that sale. With `&mut Vec<Booking<T>>` and
 `Booking<T>`, Rust still rejected rebooking before reading the old Oslo

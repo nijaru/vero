@@ -279,6 +279,12 @@ The sections below give the [text contract](#text-and-output),
 and [qualification cases](#same-work-same-observations). Earlier sketches
 are [design history](#reading-the-sketches), not additional rules.
 
+For [collections](collections.md), the source matters as much as the
+destination. A stream that overwrites its line needs an independent
+name for each saved match. A stable batch can instead lend names.
+The list owns the slots in either design. Borrowing a slot and removing
+a value that borrows external text are different operations.
+
 ## Text and output
 
 One empty owner: `Text()`. One operation for independent text:
@@ -462,7 +468,8 @@ specific to device code.
 
 The [working grammar](surface.lark) covers the reviewed syntax. Separate
 overlays retain [direct calls](direct.lark), [result-valued loops](iteration.lark),
-[registration](registration.lark) and [collective helpers](transpose.lark) for comparison. An overlay can
+[registration](registration.lark), [inherited sources](inherited.lark)
+and [collective helpers](transpose.lark) for comparison. An overlay can
 test a spelling, not a semantic rule. For example, recognizing the type
 name `Result[Counts]` doesn't grant a function inferred errors.
 

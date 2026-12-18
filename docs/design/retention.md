@@ -299,8 +299,8 @@ pixels before releasing it.
 The [current checker](../comparisons.md#can-todays-vero-checker-lend-the-match)
 already protects a borrowed line stored into a single writable slot
 before failure. It rejects `List[Str]` at its declaration. The borrowed
-list in this proposal needs a storage design, not just permission to
-use that type. The owned statement doesn't depend on that extension.
+list in this proposal needs [a contract for growth and removal](collections.md#grow-the-list-remove-a-row-reuse-the-storage),
+not just permission to use that type. The owned statement doesn't depend on that extension.
 
 The proposed rule doesn't solve the
 [private regions problem](../spec/02-ownership-and-borrowing.md#regional-writeback-sources):

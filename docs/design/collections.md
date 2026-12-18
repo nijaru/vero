@@ -1,0 +1,190 @@
+# Collections: what does the caller keep?
+
+Design 10 proposal. Use the same collection whether an element owns
+its data or reads it elsewhere. A list owns its slots. A slot containing
+`Text` owns the text; a slot containing `Str` holds a read of someone
+else's bytes. **The current compiler rejects the second list.** The
+[storage restriction](../spec/03-data-and-containers.md#independent-storage)
+stays in force while this design is under review.
+
+## Start with a stream
+
+Print the service names in input order, including duplicates. Print
+nothing if any warning is malformed. The reader can overwrite its line
+on the next call, so keep just the name, not the line or a view into it.
+
+```text
+import std.io.{stdin, next, write_line}
+import std.list.{List, push}
+import std.text.text
+import warnings.service_name
+
+fn main() {
+    var names: List[Text] = List()
+    var input = stdin().lines()
+    while let Some(line) = next(mut input)? {
+        if let Some(name) = service_name(line)? {
+            push(mut names, text(name)?)?
+        }
+    }
+    for name in names { write_line(name)? }
+}
+```
+
+`service_name` lends part of a validated line. The inner `?` handles
+saving its bytes; the outer one handles growing the list. If the second
+operation fails, the fresh text is discarded. Neither failure starts
+output. A later writer failure can leave a prefix. If partial output is
+acceptable, print inside the loop and remove the list entirely.
+
+### Change the question, not the ownership model
+
+| Requirement | Representation and operation | What it costs |
+| --- | --- | --- |
+| Preserve order and repetitions | Append to `List[Text]` as above. | One independent name per match and contiguous slots. |
+| Test whether a service has appeared | `Set[Text]` with a borrowed `Str` query. | Own one key per distinct name. No promise about display order. |
+| Count by service | The [counter](names.md#give-one-rule-to-the-whole-table) uses `Map[Text, Int]`. Lookup reads a `Str`; update the count on a hit and save the key on a miss. | Preserve the first spelling and order in the counter's contract, not by assuming hash iteration order. |
+| Keep only the longest warning | [Reduce the stream](candidate.md#a-command-that-reports-the-longest-warning) with `max_by`. | Keep a winner, not every match. A later read can still fail. |
+| Apply a calculation to every stored value | [Map into a new list](compute.md#1-keep-the-original) or use `for x in mut items` in place. | The new list needs storage. The in-place loop destroys the old values. |
+
+A fixed batch such as `[2, 1]` doesn't ask for growable storage. A
+parameter like `lines: [Text]` reads a sequence without taking the
+caller's array or list. `mut` permits changing elements, not growing
+that sequence. Ask for `mut rows: List[T]` only when the operation needs
+the list itself. Iteration borrows the collection; don't resize it from
+the body. A [delayed filter](lines.md#pass-the-filtered-input-to-another-consumer)
+keeps a source and rule rather than allocating an intermediate list.
+
+### Construction, access and failure
+
+Start empty with `List()`, `Map()` or `Set()` when the destination
+supplies the types. Use a fixed batch literal for known inputs. Don't
+silently grow a heap collection just because an array crosses a call.
+For the paper API, distinguish three operations:
+
+- **Read or edit an element.** Borrow it for the operation. Use a
+  checked lookup for a position or key that can be missing. Absence
+  isn't an allocation error. A copied scalar can outlive the lookup.
+- **Grow or insert.** `push(mut rows, take row)?` consumes the row.
+  On growth failure the list is unchanged and the consumed input is
+  dropped. An API for retry must instead [return the actual input on
+  refusal](spool.md); never promise recovery after successful insertion
+  followed by another failure.
+- **Plan storage.** `reserve(mut rows, capacity: 4096)?` requests room
+  for at least that many elements in total, not 4,096 additional ones.
+  It never shrinks the list. This proposal differs from the [current
+  API](../stdlib.md). Reservation neither caps growth nor allocates
+  storage for each name. A [hard entry limit](names.md#only-specify-a-budget-when-there-is-one)
+  is separate application policy.
+
+A library should expose the cheap path without requiring callers to
+predict the input size. A fixed-size array needs no growth policy.
+An owned list can retain capacity across a clear. Neither fact says
+when borrowed backing can be reused.
+
+## Change the source to a stable batch
+
+The dashboard already holds the input lines. It wants to show matches
+alongside them, not keep another copy of every name. Keep the parser
+and the output loop. Change the storage decision in the collector:
+
+```text
+import std.list.{List, push}
+import std.memory.StorageError
+import warnings.{service_name, ParseError}
+
+pub enum Problem { Format(ParseError), Storage(StorageError) }
+
+pub fn names(lines: [Text]) -> Result[List[Str], Problem] from(lines) {
+    var found: List[Str] = List()
+    for line in lines {
+        if let Some(name) = service_name(line).map_error(.Format)? {
+            push(mut found, take name).map_error(.Storage)?
+        }
+    }
+    Ok(take found)
+}
+```
+
+`Str` is a copyable descriptor. Passing it by value must preserve its
+backing. `take name` transfers the descriptor, not the service bytes.
+Returning the list transfers its storage,
+not the source bytes. The dashboard may release the lines after the
+last dependent use. It cannot refresh them before displaying the names.
+Changing the stream example to save descriptors instead must fail at
+`next(mut input)`: the list still needs a previous line. Reserving space
+for every descriptor doesn't fix that. Even a short name can keep a
+large batch live. Use [independent text](README.md#text-and-output) for
+history.
+
+## Grow the list, remove a row, reuse the storage
+
+Consider the [split statement](retention.md#keep-the-names-in-one-place).
+A receipt has a copied count and a read of a stable city. The operator
+wants to take the last receipt out for review, then reuse the list.
+
+| Operation | What stays protected? |
+| --- | --- |
+| Append Lima, then fail confirmation | The inserted row still needs Lima. `Err` doesn't undo the write. Failure before insertion leaves the list unchanged, but the generic recorder doesn't promise that for every error. |
+| Hold a view of the slot, then reserve or append | Reject if the slot will be used again. Growth can move it. Spare capacity isn't permission to overlap an exclusive list operation. |
+| Grow with no live slot view | Allow. Move the descriptors intact. The cities must still live. No implicit text copy. |
+| Remove the last receipt by value | Its city still lives outside the list. The removed value needn't keep the list alive. A second append may reuse that slot. |
+| Replace the list, then rename Lima | Reject if the removed receipt will still read Lima. Save the city first or finish using the receipt. |
+
+Removal transfers one element, without cloning it or dropping it twice.
+An empty pop returns `None`. Remaining elements are still owned by the
+list. Keep the union of possible external dependencies for a live list,
+not one lifetime per runtime index. This is conservative: popping the
+last row that mentions Lima needn't prove that all other rows are free
+of Lima. [Replacing the whole list](retention.md#when-does-the-statement-release-the-timetable)
+is stronger than calling an opaque mutation.
+
+### What must the removal interface say?
+
+`from(rows)` alone can permit a new loan **of** the list. Omitting a
+source entirely would lose dependencies **in** its elements. Compare a
+narrower contract, using the [existing language's inherited source](../spec/02-ownership-and-borrowing.md#dependent-views)
+as a paper [alternative](inherited.lark), not part of the working grammar:
+
+```text
+fn pop[T](mut rows: List[T]) -> T? from(value rows)
+```
+
+The result can carry dependencies already present in the input value,
+not a fresh address into its slots. This cannot authorize returning a
+view of an owner that removal destroys. A generic forwarding wrapper
+must preserve that restriction to allow immediate reuse. A broader
+wrapper is safe but less useful. `pop(mut rows)` stays ordinary.
+For independent `T`, no external loan survives either way.
+
+This distinction also applies when removing a map value or set member.
+It doesn't by itself solve retaining borrowed keys. Hashing and equality
+must remain stable throughout membership; a read-only view alone doesn't
+prove that. Keep owned keys in the counter. Lookup never keeps the query.
+A scoped [entry edit](names.md#when-a-write-survives-failure) excludes
+structural changes until the visit ends.
+
+## Decision
+
+**Prefer one list interface. Don't lift the storage restriction yet.**
+The [removal control](../comparisons.md#can-a-status-only-helper-retain-a-receipt)
+shows why a slot loan is too strong for an extracted descriptor. The
+current checker handles a single stored loan; a collection additionally
+needs checked propagation through growth, extraction, replacement,
+cleanup and generic forwarding. Reject self-referential insertion and
+loans that would escape through another owner. This isn't permission to
+store task handles, guards or exclusive loans in arbitrary collections.
+
+A narrower alternative works for the statement: store a city index and
+count, and keep an immutable city table paired with the rows inside one
+session. The dashboard can likewise store checked byte ranges with its
+batch. Neither needs a list of views. Both require a stable source and
+correct pairing; a bare index into a reordered timetable prints the
+wrong city. They don't generalize to an imported parser returning views
+without positions or to elements borrowed from unrelated owners.
+
+Keep owned lists as the ordinary default. Before adopting borrowed
+lists, require the same generic operations to preserve the distinction
+above without exposing per-element bookkeeping to callers. If that
+fails, retain the narrower representations rather than adding a second
+collection hierarchy or weakening the checker.
