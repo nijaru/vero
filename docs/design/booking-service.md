@@ -100,6 +100,50 @@ the caller without a complete decision. Retrying the same request can
 **make** the sale if the earlier attempt never did. It isn't a
 read-only status query.
 
+## Show one attempt to the buyer
+
+The checkout already holds the pending order. It sends one request
+at a time. The transport's `exchange(order: Order)` returns
+`Result[Reply, ContactError]`. It needs a complete, valid reply line
+for `Ok`. It doesn't create an ID or retry. The screen operations
+below update local state synchronously and cannot fail.
+
+```text
+import sales.{Order, Reply}
+import transport.{exchange, ContactError}
+import screen.{confirm, invalid, sold_out, check_order, busy}
+
+fn update(order: Order) -> Result[Unit, ContactError] {
+    match exchange(order)? {
+        Booked(left) => confirm(order, left)
+        Invalid => invalid(order)
+        Full => sold_out(order)
+        Conflict => check_order(order)
+        Busy => busy(order)
+    }
+    Ok(())
+}
+```
+
+Here `?` works because the client marked the purchase pending
+**before** calling `update`. A contact error leaves it pending. The
+host can show the error without clearing the order. `busy` keeps the
+same order available to retry. `check_order` stops retries until the
+ID mismatch is resolved. Only the first three arms settle the order.
+`Ok(())` means the screen handled a reply, not that a seat was sold.
+
+Change the requirement to overlapping attempts and this client needs
+another rule: a late `Busy` mustn't overwrite a settled decision. Don't
+add that state machine to the one-at-a-time caller.
+
+[Two loopback cases](../comparisons.md#who-got-the-last-seat) gave the
+client no complete line. One connection closed before the decision;
+the other sent `booked 1` without its LF. After another buyer took a
+seat, repeating the original ID either made the sale (`booked 0`) or
+replayed it (`booked 1`). The client didn't have to guess which.
+A [print job](spool.md#what-the-queue-controls-showed) has no such
+identity guarantee.
+
 ## Put the socket outside the decision
 
 For a single owner write `var desk = Desk(seats: 1)`, then

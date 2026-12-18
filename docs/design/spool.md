@@ -89,6 +89,18 @@ after success, even in a single thread. This is the reason to consume the
 batch, independent of scheduling. These were in-memory controls, not tests
 of disk durability, network failure or Vero execution.
 
+Now let the client reopen the invoice after `Unconfirmed`. In the
+Rust control the first submission occupied the only queue slot but
+lost its acknowledgement. A second submission of freshly read bytes
+returned `Full(back)`, so the fallback took them. The queue and the
+fallback now **both had the invoice**. No moved variable was reused.
+Both attempts individually obeyed the [fallback rule](../comparisons.md#can-the-client-prove-it-never-replays-a-job).
+
+This is why the command stops on `Unconfirmed`. The [booking client](booking-service.md#show-one-attempt-to-the-buyer)
+can repeat the same order because the desk remembers it. Adding a
+job number to the batch without an admission check that remembers
+earlier jobs wouldn't give the spooler that property.
+
 ## Cancel a pending submission
 
 Now let the operator stop the job. A full queue still permits local fallback.

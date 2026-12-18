@@ -41,15 +41,19 @@ Own routine [history](design/collections.md#keep-the-last-successful-display)
 and borrow live previews. No new collection family or rollback rule.
 Keep the independent storage restriction in the compiler.
 
+A result describes the operation that produced it. A [booking client](design/booking-service.md#show-one-attempt-to-the-buyer)
+can retry with the same purchase ID. A [spooler](design/spool.md#what-the-queue-controls-showed)
+can't infer safe replay from a fresh buffer. Keep retry policy in
+the application, not in `?`.
+
 ### Active sprint · days
 
-**Review failure from the caller's side.** A [failed statement](design/statement.md#can-the-operator-run-the-file-again)
-doesn't undo sales. A [busy retry](design/booking-service.md#can-the-client-start-over-after-busy)
-doesn't settle an earlier request. Compare the booking client with
-the [spooler](design/spool.md): can a caller distinguish an actual
-refusal, an unresolved outcome and a completed operation without
-reading the provider? Check the ordinary single-attempt caller before
-adding a retry abstraction. Keep this in the paper design.
+**Consolidate the candidate after the application reviews.** Check
+the public reference against the working command, dashboard, statement
+and service edits. Remove conflicting advice and distinguish supported
+operations from experiments. Identify the smallest remaining decision
+that could change ordinary caller code. Don't start a migration or
+another storage prototype by default.
 
 ### Safety decisions for the candidate
 

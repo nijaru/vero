@@ -1361,7 +1361,7 @@ These comparisons use language documentation, not local executions.
 
 Python 3.15.3 with a lock and Erlang/OTP 29 with one process owning
 the inventory served real loopback TCP connections on macOS arm64.
-Each ran 16 repetitions of six [booking histories](design/booking-service.md).
+Each ran 16 repetitions of eight [booking histories](design/booking-service.md).
 Two clients reached a barrier before racing; the harness alternated
 which client it released first. It didn't assume which would win.
 
@@ -1376,8 +1376,14 @@ Two more histories [delayed the original request](design/booking-service.md#can-
 before the decision. With two seats left, a duplicate received `busy`.
 A third attempt booked one seat. Reusing the original ID left a seat
 for another customer; switching IDs sold both seats to the first
-customer once the original resumed. Each implementation passed all
-96 histories.
+customer once the original resumed.
+
+The last pair compared closing before dispatch with closing after
+sending all of `booked 1` except the newline. The client required the
+terminator and treated both as incomplete. A second buyer then took
+one seat. Repeating the original order returned `booked 0` for the
+first case and `booked 1` for the second. A third buyer got `full` in
+both. Each implementation passed all 128 histories.
 
 The transport fixture gates writes with an explicit acknowledgement,
 not a saturated kernel buffer. It closes the winning connection before
