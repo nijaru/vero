@@ -5,8 +5,8 @@ to reason about. Start with ordinary values and functions. Ask about
 storage when something must survive, about synchronization when work
 overlaps, and about recovery when a failure changes what to do next.
 
-**Design 10 is a proposed language, not the installed compiler.** The
-[language boundary](candidate.md#language-boundary) defines the proposal.
+**Design 10 is the adopted implementation target.** The
+[language boundary](candidate.md#language-boundary) defines its scope.
 The [review](#design-10-review) explains the choices.
 Start with [a column sum and a word counter](candidate.md#sum-a-column),
 or follow the booking example from a command to a service. Then
@@ -608,7 +608,7 @@ socket? Can a third connection slip through before cleanup finishes?
 
 ## Reading the sketches
 
-Use [Design 10](candidate.md) for current proposals. The earlier
+Use [Design 10](candidate.md) for the adopted design. The earlier
 drafts compared the same three programs under different rules.
 Replacing a selected queue before printing exposed the difference:
 a position reads the **new** queue, an immutable snapshot keeps the

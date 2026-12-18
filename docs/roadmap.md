@@ -9,8 +9,9 @@ and [release criteria](#what-would-make-v001-ready).
 The [language redesign](design/README.md) is the active project. Start
 from the [constitution](constitution.md), not the compiler's grammar.
 The current specification still governs programs built with this checkout.
-**Implementation is paused pending adoption of the [language design](design/candidate.md#language-boundary).**
-The two host changes already in the compiler are evidence, not precedents.
+**[Design 10](design/candidate.md#language-boundary) is adopted.** Implement it
+across complete programs. Revise a rule when an actual program exposes
+a problem, not to accommodate the current compiler.
 
 ### Engineering roadmap · months
 
@@ -18,8 +19,8 @@ The two host changes already in the compiler are evidence, not precedents.
 | --- | --- |
 | I. Alternatives | Compare the same command, library and service across [three language designs](design/README.md). |
 | II. Synthesis | Choose one set of rules for ordinary code and explicit control. |
-| **III. Language finalization (active)** | Review the [language baseline](design/candidate.md#language-boundary) as a unit. Each public operation must explain access, failure, retention and cost without relying on its implementation. |
-| IV. Implementation | After adoption, migrate the compiler, specification, standard library and callers together. Qualify the [same programs](design/README.md#same-work-same-observations) and their failure paths. |
+| III. Language finalization | Review the [language baseline](design/candidate.md#language-boundary) as a unit. Each public operation must explain access, failure, retention and cost without relying on its implementation. |
+| **IV. Implementation (active)** | Migrate the compiler, specification, standard library and callers together. Qualify the [same programs](design/README.md#same-work-same-observations) and their failure paths. |
 
 ### Validation milestones · weeks
 
@@ -31,8 +32,11 @@ absent. Don't turn an excluded feature into a separate implementation queue.
 
 ### Active sprint · days
 
-**Recommendation: adopt [Design 10](design/candidate.md#language-boundary)
-as one implementation target**, including its [explicit exclusions](design/README.md#where-the-language-stops).
+**Migrate the warning command and counter through the same reader.**
+Start with the [input contract](design/reader.md#what-a-failed-read-leaves-behind):
+no preset cap, a checked optional byte limit, LF as the only delimiter
+and predictable recovery. Check explicit receiver access and defaults
+against named cursors and imported helpers.
 The [warning query](design/lines.md#what-the-libraries-promise) uses the
 same pull operation as the command. The [counter and booking desk](design/names.md#one-lookup-contract-for-names-and-order-ids)
 use the same map operations without converting a lookup into an owned
@@ -50,7 +54,7 @@ code until migration.
 
 ### Safety decisions for the candidate
 
-These are constraints on comparisons, not approved syntax:
+Preserve these guarantees during migration:
 
 - [Refilling a cursor](design/iteration.md#search-twice-without-losing-the-next-record)
   can invalidate a line. Ending a callback doesn't make its argument

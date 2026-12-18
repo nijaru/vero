@@ -1,6 +1,6 @@
 # Design 10 · Reference programs and rules
 
-Proposed language baseline for adoption. The [language boundary](#language-boundary)
+Adopted implementation target. The [language boundary](#language-boundary)
 states which rules go together and which experiments are excluded.
 The [overview](README.md)
 follows one application as it grows. Here, start with the program

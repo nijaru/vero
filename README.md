@@ -2,7 +2,7 @@
 
 Vero is an experimental general-purpose language. The [language redesign](docs/design/README.md)
 starts from a simple goal: the complexity a programmer encounters should
-be proportional to the complexity of the problem. Its sketches are proposals.
+be proportional to the complexity of the problem. Design 10 is the implementation target.
 The examples and commands below use the current compiler.
 
 In today's Vero, a function can lend
