@@ -296,7 +296,13 @@ while the list needs the line. Store `text(line)?` instead. With
 the frame must retain its slot. Transfer the frame itself or copy the
 pixels before releasing it.
 
-Prefer this rule for ordinary collections. It doesn't solve the
+The [current checker](../comparisons.md#can-todays-vero-checker-lend-the-match)
+already protects a borrowed line stored into a single writable slot
+before failure. It rejects `List[Str]` at its declaration. The borrowed
+list in this proposal needs a storage design, not just permission to
+use that type. The owned statement doesn't depend on that extension.
+
+The proposed rule doesn't solve the
 [private regions problem](../spec/02-ownership-and-borrowing.md#regional-writeback-sources):
 a single destination for both names and counts can protect too much.
 The [route edit](routes.md) tests hiding that split behind a session

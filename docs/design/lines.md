@@ -498,10 +498,11 @@ replace the line used by the later diagnostic**. Relate the first call's
 save independent text before advancing. Moving the diagnostic after a
 new read of the same slot would report the wrong record.
 
-The [separate-module control](../comparisons.md#can-the-filter-wait)
-checks forwarding and conflicting reads. The tested Rust checker still
-rejects the returning loop itself. The proposed rule explains why it
-should work, not that a Vero checker already implements it.
+The [Rust control](../comparisons.md#can-the-filter-wait) checks
+forwarding but rejects the returning loop itself. [Current Vero](../comparisons.md#can-todays-vero-checker-lend-the-match)
+ran the analogous generic loop and rejected stale matches, including
+through an imported wrapper. That is evidence for reusing its analysis,
+not support for the proposed syntax or every adapter.
 
 ### What if the caller supplies the test?
 

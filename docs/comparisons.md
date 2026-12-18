@@ -805,6 +805,61 @@ Moving a refill ahead of the last use of either the borrowed rejection
 or the successful match failed (E0499). These failures are desirable,
 unlike the rejection of the loop's miss path.
 
+### Can today's Vero checker lend the match?
+
+**Yes for this loop.** At `bdbbc15` on macOS arm64, a two-module
+package used the current compiler's trait, optional and fallible
+return syntax. The reader replaced its own `Text` on each successful
+read and lent a `Str`. The library returned a match through a second
+generic function. This is the operation that matters, not a translation
+of the proposed surface:
+
+```text
+pub fn select[S: Pull](mut source: S, accepts: (Str) -> bool) -> Str? ! int from source {
+    while let Some(item) = source.pull()? {
+        if accepts(item) { return Some(item) }
+    }
+    None
+}
+```
+
+`Pull.pull(mut self)` returned `Str? ! int from self`. The current CLI
+ran four clients natively and checked the negative edits without
+executing them:
+
+| Edit | Observation |
+| --- | --- |
+| Skip the first line, return the second, then read again | The client saw “keep”, then error 9, then EOF. It could inspect 9 after the final read. Advancing before using the match failed with V1004. |
+| Return the rejected line as a `Str` error through `?` | Reading the diagnostic before advancing worked. Advancing first failed with V1004. Refilling from a deferred action in the forwarding function also failed with V1004. |
+| Write the line to a caller's `Str` slot, then fail with 7 | After catching 7 the caller still read “keep” from the slot. Refilling before that read failed with V1004. Removing the wrapper's writeback source failed at its inner call with V1005. |
+| Replace the slot with independent text before refilling | Accepted. The replacement remained readable after the refill. Changing the storage interface to `List[Str]` instead failed at the type with V1006. |
+
+For the stale match, human and JSON diagnostics identified the same
+second call, first loan and later use. The probe used a scripted reader,
+not file I/O, and a single slot, not a working list of views. It didn't
+measure checker speed or establish the safety of all loops.
+
+**Why reuse the checker?** The [checked headers](../src/checked/mod.rs)
+carry result sources and writable parameter sources separately.
+[Call and loop events](../src/checked/ownership/expr.rs) apply declared
+writes before propagation splits control, protect outgoing payloads
+during cleanup and connect the continuing body to the loop head.
+[Variant refinement](../src/checked/ownership/loans.rs) filters payload
+dependencies. The [solver](../src/checked/ownership/analysis.rs)
+computes backward liveness and merges forward states at successors,
+retaining backing reachable through live aliases. A returned match
+never flows back to the next iteration. A write through an argument
+can survive either exit. No new loop analysis is indicated by this case.
+
+**Where reuse stops.** [Container checking](../src/checked/check/container.rs)
+requires storable elements. This is an intentional boundary, not a
+lost loan at a join. Removing the check wouldn't establish how element
+dependencies pass through growth, removal, replacement and destruction.
+The current language also has explicit view types and its own
+[source elision rules](../src/checked/check/header.rs). These runs don't
+establish Design 10's [derived private summaries](design/candidate.md#what-crosses-a-private-boundary)
+or its source rules for arbitrary transfers. See the [storage decision](design/retention.md#what-an-importer-can-rely-on).
+
 ### What does a local adapter store?
 
 The same Rust reader control rebuilt the vendor without conformance.

@@ -35,25 +35,24 @@ and alternatives. Use the [reference](design/candidate.md) for proposed
 rules. The existing compiler and the reference languages provide
 evidence, not an implementation of those rules.
 
-**Active milestone: establish whether the core is checkable.** Start
-with the ordinary reader, not an advanced feature. A checker must admit
-useful reuse without missing stale access or inspecting a dependency's
-body. Keep the [additional guarantees](design/README.md#which-capabilities-still-need-designs)
-for projections, longer-lived work and device code separate. Passing
-the reader case alone would not qualify them.
+**Active milestone: settle the storage boundary.** [Current compiler
+evidence](comparisons.md#can-todays-vero-checker-lend-the-match) favors
+reusing the existing control-flow and ownership analysis. A returning
+filter works. A writable slot retains its loan after failure. Owning
+collections deliberately exclude dependent elements. This is a design
+choice to review, not a guard to remove.
 
 ### Active sprint · days
 
-**Review feasibility against the existing checker.** Trace the
-[returning filter](design/lines.md#when-can-the-filter-read-again) and
-[forwarded rejection](design/lines.md#forward-one-read-through-another-module)
-through the facts available at a call, a branch, a loop back edge and
-cleanup. Use the [recorder](design/retention.md#when-does-the-statement-release-the-timetable)
-as a counterexample to releasing all loans on failure. Identify what
-the current checked program can represent, what it loses and which
-change would be necessary. Recommend reuse, a bounded prototype or
-revision of the contract. Read-only with respect to the compiler and
-specification; a prototype or migration needs approval.
+**Decide whether the ordinary list should hold borrowed elements.**
+Compare the [owned and split statements](design/retention.md) with
+the existing storage restrictions. Follow one borrowed row through
+growth, removal, failure after insertion and final reuse. Distinguish
+a view into the list from a view stored in it. Identify what the
+application loses if the list stays owner-only and whether a narrower
+library representation can meet the same requirement. Recommend a
+contract or a bounded prototype. No compiler or specification change
+without approval.
 
 ### Safety decisions for the candidate
 

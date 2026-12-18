@@ -255,21 +255,21 @@ an entire private aggregate is safe but can reject unrelated edits.
 
 ### What would change the decision?
 
-The [ownership rules](candidate.md#when-is-an-owner-free-to-change)
-must work together, not just in separate examples. The decisive test
-is whether an imported reader can lend a match, release a discarded
-miss and still protect a line kept in an error or a destination.
-An implementation that always copies, rejects the useful loop or
-consults private bodies would miss the design goal. Accepting a stale
-read would rule it out.
+**Reuse the existing ownership analysis.** [Today's checker](../comparisons.md#can-todays-vero-checker-lend-the-match)
+accepts a generic returning filter, releases the missed line and
+protects a match, a borrowed error or a line written into a caller's
+slot before failure. The paper design doesn't need a new loop checker.
+It does need to account for [borrowed elements in owning collections](retention.md#what-an-importer-can-rely-on).
+The current compiler excludes them. That leaves the ordinary owned
+statement intact, but not its storage-saving alternative.
 
 For the [same edit](../comparisons.md#can-a-tool-repair-a-loan-from-the-public-interface),
 a person and a coding agent should see the same conflict, source and
 later use. Two repairs can both compile and print different historical
 values. Check the resulting behavior, not just the diagnostic.
 
-**Recommendation:** retain the everyday rules for a focused feasibility
-check before migration. Keep the [stronger facilities](#which-capabilities-still-need-designs)
+**Recommendation:** keep the everyday rules. Decide the collection
+boundary before proposing migration. Keep the [stronger facilities](#which-capabilities-still-need-designs)
 separate until their own contracts hold. The paper grammar and
 [reference measurements](../comparisons.md) establish neither a sound
 Vero checker nor a performance or usability advantage.
