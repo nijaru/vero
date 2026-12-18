@@ -99,6 +99,23 @@ then prevent later sales. In this application **every valid request
 before the bad line has already run**, even when no output gets through.
 The direct command deliberately has [different behavior](trips.md#the-counter-on-a-busy-day).
 
+### Can the operator run the file again?
+
+Not safely against the same inventory. `AfterSale(2)` means the second
+sale **stands**, even if the statement contains only the first row.
+A writer failure tells the operator even less about the sales: it
+can happen on the first byte after all the bookings. Retrying delivery
+from the saved rows doesn't book again, but a partial write can still
+duplicate output. Missing rows can't be reconstructed from the final
+seat counts.
+
+The [service](booking-service.md#can-the-client-start-over-after-busy)
+makes a different promise. It reserves a decision under a purchase ID
+before changing inventory and can replay it after a broken connection.
+A file line number is useful in a diagnostic, not a purchase ID across
+edited or resubmitted files. Don't turn either command's `?` into an
+automatic retry.
+
 ## Hide the saved row without hiding its loans
 
 Suppose the statement needs to change its wording after booking.

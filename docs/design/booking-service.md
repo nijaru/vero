@@ -70,8 +70,35 @@ lose the only evidence needed to answer a retry.
 Save negative decisions too. Reusing a key with a different size returns
 `Conflict` and leaves the original intact. `Busy` means this attempt
 couldn't record a new key and sold nothing. Check for duplicates *before*
-trying to allocate. Losing a network reply is different from receiving
-`Busy`: repeat the **same** request to learn the outcome.
+trying to allocate.
+
+### Can the client start over after Busy?
+
+**No. Keep the purchase ID and group until the purchase is resolved.**
+`Busy` describes one attempt. It doesn't cancel another connection
+or prove that a previous attempt won't sell a seat.
+
+Start with two seats. Pause Alice's first request before it reaches
+the desk. A second connection repeats her ID and receives `busy`.
+Now let her third attempt book one seat, then release the first:
+
+| Third attempt | Third reply | Delayed first reply | Bob asks for one seat |
+| --- | --- | --- | --- |
+| Same ID | `booked 1` | `booked 1` | `booked 0` |
+| New ID | `booked 1` | `booked 0` | `full` |
+
+[Both servers](../comparisons.md#who-got-the-last-seat) reproduced
+the double purchase. Even a complete refusal on the second connection
+didn't settle the first. If the client stops waiting, keep the pending
+ID for reconciliation. Don't tell the user the purchase failed.
+
+A complete `booked`, `invalid` or `full` line settles the matching
+request for this desk. `conflict` means the ID already names a different
+request; resolve that mismatch rather than silently allocating a new
+ID. EOF before the terminating LF, a timeout or a failed render leaves
+the caller without a complete decision. Retrying the same request can
+**make** the sale if the earlier attempt never did. It isn't a
+read-only status query.
 
 ## Put the socket outside the decision
 

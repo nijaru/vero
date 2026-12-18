@@ -43,13 +43,13 @@ Keep the independent storage restriction in the compiler.
 
 ### Active sprint · days
 
-**Check the harder edit: retry after an ambiguous outcome.** Compare
-the [statement](design/statement.md) with the service that must
-[replay an earlier decision](design/booking-service.md#give-a-request-an-identity).
-Trace the same sale through a failed save, a failed reply and a retry.
-Identify which public result tells the caller whether another attempt
-can repeat the sale. Use existing controls before adding any mechanism.
-Keep experiments separate from the specification and compiler.
+**Review failure from the caller's side.** A [failed statement](design/statement.md#can-the-operator-run-the-file-again)
+doesn't undo sales. A [busy retry](design/booking-service.md#can-the-client-start-over-after-busy)
+doesn't settle an earlier request. Compare the booking client with
+the [spooler](design/spool.md): can a caller distinguish an actual
+refusal, an unresolved outcome and a completed operation without
+reading the provider? Check the ordinary single-attempt caller before
+adding a retry abstraction. Keep this in the paper design.
 
 ### Safety decisions for the candidate
 
