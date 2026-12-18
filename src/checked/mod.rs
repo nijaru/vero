@@ -199,6 +199,13 @@ impl CheckedProgram {
     }
 }
 
+#[derive(Clone, Debug)]
+pub enum ParameterDefault {
+    Scalar(ConstExpr),
+    Absent,
+    Present(ConstExpr),
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct CheckedProgram {
     pub modules: Vec<CheckedModule>,
@@ -213,7 +220,7 @@ pub struct CheckedProgram {
     pub(crate) portable_functions: std::collections::BTreeSet<FnId>,
     pub(crate) unsafe_blocks: std::collections::BTreeSet<ExprId>,
     pub(crate) pending_const_bodies: std::collections::BTreeSet<FnId>,
-    pub parameter_defaults: std::collections::BTreeMap<FnId, Vec<Option<ConstExpr>>>,
+    pub parameter_defaults: std::collections::BTreeMap<FnId, Vec<Option<ParameterDefault>>>,
     pub(crate) parameter_binders: std::collections::BTreeMap<(FileId, u32), ParameterBinder>,
     /// Only spread operands and comptime iteration can read a pack as a whole.
     pub(crate) pack_uses: std::collections::BTreeSet<ExprId>,

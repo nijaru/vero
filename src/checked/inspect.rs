@@ -628,7 +628,13 @@ fn declaration(
                     .get(&id)
                     .and_then(|defaults| defaults.get(p.local.0))
                     .and_then(Option::as_ref)
-                    .map(|default| default.display(program, g))
+                    .map(|default| match default {
+                        ParameterDefault::Scalar(term) => term.display(program, g),
+                        ParameterDefault::Absent => "None".into(),
+                        ParameterDefault::Present(term) => {
+                            format!("Some({})", term.display(program, g))
+                        }
+                    })
             };
             let writeback_names = |p: &CheckedParam| {
                 p.writeback_from

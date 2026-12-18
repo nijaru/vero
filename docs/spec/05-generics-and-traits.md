@@ -33,8 +33,11 @@ and NaN bit patterns out of type identity.
 
 Type and constant defaults apply after inference from explicit arguments and
 local constraints. A named parameter can also have a declaration-checked
-constant default such as `limit: int = 100`. Only a call through a resolved
-declaration can omit that argument.
+constant default such as `limit: int = 100`. An optional parameter can
+default to `None` or `Some` of a scalar constant expression. For example,
+omitting `limit: int? = None` passes no limit; supplying `limit: Some(0)`
+passes zero. Only a call through a resolved declaration can omit that
+argument.
 
 A callback signature can supply local constraints. In this example,
 `widen` fixes `T` to `u8` and `R` to `int`, so the caller need not

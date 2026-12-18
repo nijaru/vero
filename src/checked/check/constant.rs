@@ -125,12 +125,21 @@ impl Checker<'_> {
         hint: Option<&Type>,
         env: &TypeEnv,
     ) -> Result<CheckedExpr> {
+        let checked = self.typed_const_expression(source, hint, env)?;
+        crate::checked::const_eval::validate_scalar_expression(&self.checked, &checked)?;
+        Ok(checked)
+    }
+
+    fn typed_const_expression(
+        &mut self,
+        source: &ast::Expr,
+        hint: Option<&Type>,
+        env: &TypeEnv,
+    ) -> Result<CheckedExpr> {
         self.enter_const_context(source.span)?;
         let result = body::const_expression(self, env.clone(), source, hint);
         self.const_context -= 1;
-        let checked = result?;
-        crate::checked::const_eval::validate_scalar_expression(&self.checked, &checked)?;
-        Ok(checked)
+        result
     }
 
     pub(in crate::checked) fn const_argument(
@@ -201,11 +210,22 @@ impl Checker<'_> {
         source: &ast::Expr,
         expected: &Type,
         env: &TypeEnv,
-    ) -> Result<ConstExpr> {
-        let Type::Const(term) = self.const_expression_type(source, expected, env)? else {
-            unreachable!()
+    ) -> Result<ParameterDefault> {
+        let checked = self.typed_const_expression(source, Some(expected), env)?;
+        let scalar = |value: &CheckedExpr| -> Result<ConstExpr> {
+            crate::checked::const_eval::validate_scalar_expression(&self.checked, value)?;
+            let Type::Const(term) = self.expression_term(value)? else {
+                unreachable!()
+            };
+            Ok(*term)
         };
-        Ok(*term)
+        match &checked.kind {
+            CheckedExprKind::Variant(VariantId::None, _) => Ok(ParameterDefault::Absent),
+            CheckedExprKind::Variant(VariantId::Some, fields) => {
+                scalar(&fields[0].1).map(ParameterDefault::Present)
+            }
+            _ => scalar(&checked).map(ParameterDefault::Scalar),
+        }
     }
 
     fn expression_term(&self, checked: &CheckedExpr) -> Result<Type> {

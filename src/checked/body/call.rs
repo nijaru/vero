@@ -1091,17 +1091,31 @@ impl Body<'_, '_> {
                         format!("parameter '{}' is declared here", param.name),
                     )
                 })?;
-                let raw = Type::Const(Box::new(default.clone())).substitute(&type_args);
-                self.program().validate_const_type(&raw, span)?;
-                let Type::Const(default) = self.normalize(&raw) else {
-                    unreachable!()
+                let value = match default {
+                    ParameterDefault::Absent => {
+                        let ty = self.normalize(&param.ty.substitute(&type_args));
+                        self.node(span, ty, C::Variant(VariantId::None, vec![]))
+                    }
+                    ParameterDefault::Scalar(term) | ParameterDefault::Present(term) => {
+                        let raw = Type::Const(Box::new(term.clone())).substitute(&type_args);
+                        self.program().validate_const_type(&raw, span)?;
+                        let Type::Const(term) = self.normalize(&raw) else {
+                            unreachable!()
+                        };
+                        let ty = term.ty.clone();
+                        let kind = match term.literal() {
+                            Some(value) => C::Literal(value),
+                            None => C::ConstValue(term),
+                        };
+                        let payload = self.node(span, ty, kind);
+                        if matches!(default, ParameterDefault::Present(_)) {
+                            let ty = Type::Option(Box::new(payload.ty.clone()));
+                            self.node(span, ty, C::Variant(VariantId::Some, vec![(0, payload)]))
+                        } else {
+                            payload
+                        }
+                    }
                 };
-                let ty = default.ty.clone();
-                let kind = match default.literal() {
-                    Some(value) => C::Literal(value),
-                    None => C::ConstValue(default),
-                };
-                let value = self.node(span, ty, kind);
                 checked.push(CheckedArgument {
                     parameter: i,
                     acquisition: if param.intent == ParamIntent::Read {

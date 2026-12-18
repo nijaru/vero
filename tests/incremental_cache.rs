@@ -73,6 +73,46 @@ fn reused(path: &Path) -> bool {
 }
 
 #[test]
+fn imported_optional_default_distinguishes_absence_from_zero() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'alerts'\nentry = 'src/main'\n",
+    );
+    write(
+        root,
+        "src/main/main.vro",
+        r#"import .query.accepts
+fn main() {
+    let line = "WARN a"
+    print(accepts(line), accepts(line, limit: Some(0)), accepts(line, limit: None))
+}
+"#,
+    );
+    let query = r#"pub fn accepts(line: Str, limit: int? = None) -> bool {
+    if let Some(cap) = limit {
+        if line.len() > cap { return false }
+    }
+    line.starts_with("WARN ")
+}
+"#;
+    let file = write(root, "src/main/query/lib.vro", query);
+    for (default, expected) in [
+        ("None", "true false true\n"),
+        ("Some(0)", "false false true\n"),
+        ("Some(3 + 3)", "true false true\n"),
+    ] {
+        fs::write(&file, query.replace("None", default)).unwrap();
+        assert_eq!(success(root, &["run"]), expected.as_bytes());
+        assert_eq!(success(root, &["run", "--no-cache"]), expected.as_bytes());
+    }
+    fs::write(&file, query.replace("None", "Some(false)")).unwrap();
+    same_error(root, &["check"], &file);
+}
+
+#[test]
 fn large_package_reuses_only_the_selected_import_closure() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();

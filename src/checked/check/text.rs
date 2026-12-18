@@ -563,9 +563,10 @@ impl Checker<'_> {
             unreachable!()
         };
         for id in [read_bytes, read_text_file] {
-            self.checked
-                .parameter_defaults
-                .insert(id, vec![None, Some((*limit).clone())]);
+            self.checked.parameter_defaults.insert(
+                id,
+                vec![None, Some(ParameterDefault::Scalar((*limit).clone()))],
+            );
         }
         self.checked.builtins.env_args = env_args;
         self.register_join();

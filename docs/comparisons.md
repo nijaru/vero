@@ -1715,6 +1715,14 @@ against existing behavior, not candidate syntax or allocation recovery.
 | Change only the imported prefix default to `"INFO "` | Normal and uncached builds both printed `INFO b` instead of selecting the warning on mixed input. | Keep declaration-owned defaults. |
 | Add an omitted optional limit defaulting to `None` or a predicate defaulting to `\|line\| true` | Both declarations failed with V1010 at the default. An integer default worked. | Both defaults must work without adding overloads. |
 
+After the audit, the imported query could default `limit: int?` to
+`None`, `Some(6)` or `Some(0)`. With the caller unchanged, filtering
+warnings by length selected the longest, the first six-byte tie or no
+warning respectively. Invalid UTF-8 after a match still produced no
+output. This filters completed lines, not bytes read. The [cache test](../tests/incremental_cache.rs)
+checks omitted and explicit arguments across provider edits. Predicate
+defaults remain unsupported.
+
 Today's `source.lines()` borrows a mutable stream with a 64 MiB default
 limit. The [proposed reader](design/reader.md#which-declaration-runs)
 takes the stream and has no preset cap. Today `(mut source).lines()`

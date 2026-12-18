@@ -611,7 +611,7 @@ impl Checker<'_> {
         };
         self.checked
             .parameter_defaults
-            .insert(id, vec![None, Some(*limit)]);
+            .insert(id, vec![None, Some(ParameterDefault::Scalar(*limit))]);
     }
 
     pub(super) fn check_io_body(&mut self, f: &mut CheckedFunction, source: &str) {

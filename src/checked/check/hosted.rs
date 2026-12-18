@@ -525,7 +525,7 @@ impl Checker<'_> {
                         let Type::Const(value) = Type::const_integer(value) else {
                             unreachable!()
                         };
-                        *value
+                        ParameterDefault::Scalar(*value)
                     })
                 })
                 .collect(),

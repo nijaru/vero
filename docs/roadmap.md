@@ -9,8 +9,8 @@ and [release criteria](#what-would-make-v001-ready).
 The [language redesign](design/README.md) is the active project. Start
 from the [constitution](constitution.md), not the compiler's grammar.
 The current specification still governs programs built with this checkout.
-Keep the compiler usable, but do not implement candidate syntax or promote
-a proposal into the specification during the design pass.
+Implement the selected host slice incrementally. Keep other proposals
+separate from the specification and compiler.
 
 ### Engineering roadmap · months
 
@@ -24,12 +24,12 @@ implementation it tests.
 | --- | --- |
 | I. Alternatives | [Three paper languages](design/README.md) cover the same CLI, generic library and service. Their predictions differ under the same edits. |
 | II. Synthesis | [Design 10](design/candidate.md) covers the three programs with a [review grammar](design/surface.lark), proposed diagnostics and library contracts. Syntax checks do not establish semantic correctness. |
-| **III. Validation (active)** | Decide whether the programs and edits justify adopting the proposed core, revising a specific contract or rejecting the candidate. Record unresolved risks and what would change the decision. |
-| IV. Implementation | After approval, implement the selected core incrementally. Migrate callers, specification, diagnostics and tests with each accepted change. |
+| III. Validation | Decide whether the programs and edits justify adopting the proposed core, revising a specific contract or rejecting the candidate. Record unresolved risks and what would change the decision. |
+| **IV. Implementation (active)** | Qualify the host reader and its callers. Migrate callers, specification, diagnostics and tests with each accepted change. |
 
 ### Validation milestones · weeks
 
-**Decision: retain Design 10 for validation, not adoption.** The
+**Decision: test the host reader in Vero, not adopt Design 10 wholesale.** The
 [review](design/README.md#design-10-review) compares the complete edits
 and alternatives. Use the [reference](design/candidate.md) for proposed
 rules. The existing compiler and the reference languages provide
@@ -44,15 +44,15 @@ need different recovery promises, not general rollback or retry.
 
 ### Active sprint · days
 
-**Decision requested: adopt the [core proposal](design/README.md#core-decisions)
-for one host slice, not all of Design 10.** Start with the [imported
+**Implement one [host slice](design/README.md#core-decisions).** Start with the [imported
 warning query](comparisons.md#what-can-the-current-warning-command-reuse)
 and the [counter](design/names.md#one-decision-at-construction) on the
 existing compiler. The query tests cursor reuse, byte limits and output
 failure. The counter tests that [the short loop](design/iteration.md#from-a-file-filter-to-a-compressed-stream)
 and explicit reads agree on rows, error, cursor position and cleanup.
-Neither program requires a new frontend. The proposal remains separate
-from the specification until approval.
+[Optional parameter defaults](spec/05-generics-and-traits.md#check-once-generics-inference-and-defaults)
+now support `None` and `Some` of a scalar constant. The short loop and
+new reader contract remain unimplemented.
 
 | Area | Keep | Change for the proposed core |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ from the specification until approval.
 | Output | Checked writes, flush errors and integer conversion. | Replace [owned interpolation](../src/checked/body/text.rs) on the direct write path with [borrowed formatting](design/formatting.md). Don't route a plain line through a formatting allocation or require variadic packs. Keep independent pack users out of this migration. |
 | Tools | One semantic source for diagnostics, [editor queries](../src/lsp.rs) and [dependency summaries](../src/cache.rs). | Update formatting, editor grammar and call diagnostics together. Test changed defaults with cached and fresh clients. Internal reuse doesn't justify every CLI mode. Require a distinct user workflow before extending one. |
 
-### Proposed migration order · requires approval
+### Migration order
 
 1. **Run both commands through the same checked reader.** Start with
    reader ownership, defaults and access at the call. Keep the result
