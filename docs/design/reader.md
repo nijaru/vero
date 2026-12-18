@@ -54,6 +54,8 @@ fn read_line(mut input: Stdin, mut line: Text, limit: UInt? = None) -> Result[Bo
 fn swap[T](mut a: T from(b), mut b: T from(a)) -> Unit
 fn is_empty(self: Str) -> Bool
 fn write_line(line: Format) -> Result[Unit, IoError]
+fn append_line(mut out: Writer, line: Format) -> Result[Unit, IoError]
+fn report[E: Diagnostic](problem: E, context: Format = "") -> Unit
 fn text(source: Format) -> Result[Text, StorageError]
 fn decoder(take input: Stdin, limit: UInt? = None) -> Decoder
 fn starts_with(self: Str, prefix: Str) -> Bool
@@ -65,7 +67,7 @@ fn record(status: Int) -> Result[Unit, AuditError]
 fn normalize(req: Request) -> Result[Request, NormalizeError]
 fn into_owned(take self: Response) -> Result[OwnedResponse, StorageError]
 fn respond(take self: OwnedResponse) -> Response
-fn serve[E](address: Str, policy: OneShot, duration: Duration, run: shared fn(r: Request) -> Result[Response, E] from(r)) -> Result[Unit, ServeError]
+fn serve[E: Diagnostic](address: Str, policy: OneShot, duration: Duration, run: shared fn(r: Request) -> Result[Response, E] from(r)) -> Result[Unit, ServeError]
 ```
 
 Omit `where:` to rank every line. Omit `limit:` to allow growth as
@@ -99,8 +101,8 @@ result, `read().map_error(tag)` passes the temporary directly.
 In `fn main()`, use `?` to report and stop. A helper must handle the
 failure or return it. A callback has its own return boundary, even inside
 `main`. Use an explicit result when the caller needs to distinguish stages.
-Replace a mutable binding with `a = value`. Assume error enums in these
-exercises are reportable. Imports outside the examples may be omitted.
+Replace a mutable binding with `a = value`. Error enums used for reporting here satisfy the
+[diagnostic contract](candidate.md#what-can-a-command-report). Imports outside the examples may be omitted.
 The server may call `run` concurrently and drains those calls before it
 returns. Its error `E` must be reportable. `from(r)` covers both arms:
 `serve` finishes using a handler error before releasing that request.

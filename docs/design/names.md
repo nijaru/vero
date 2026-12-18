@@ -60,7 +60,8 @@ bytes. Zero accepts no new names. It does not preallocate anything.
 `Counts` keeps entries in first-seen order and indexes them by key. A
 rehash may change the index, never the order. A failed insertion must
 leave neither a row without an index entry nor an entry without a row.
-This is a promise of the counter, not a property of hash iteration.
+The counter uses the map's insertion-order traversal, never its
+bucket order.
 
 Reservation covers both rows and the index and can fail now, which is why
 it is a separate operation. It doesn't prepay the cost of copying strings,
@@ -69,13 +70,22 @@ doesn't authorize another name. Neither option sets a line length.
 
 ## Give one rule to the whole table
 
-Inside `tally`, both configurations store a `Map[Text, Int]`. The ordinary
-one builds `Map()`. The second builds `Map(identity: .AsciiInsensitive)`.
-The expected field type determines the value type. Both use the same
-update below. This paper API uses the [replacement approach](collection.md#a-compute-a-replacement-then-write-it)
+The counter owns its configuration. A caller can't replace the index
+or change its identity rule after inserting a name. Both modes use
+the same [replacement operation](collection.md#a-compute-a-replacement-then-write-it)
 for a small, copyable count.
 
 ```text
+// tally
+import std.map.{Map, TextIdentity, set_copy}
+import std.memory.StorageError
+import std.io.{write_line, IoError}
+
+pub struct Counts(identity: TextIdentity = .Exact, limit: UInt? = None) {
+    data: Map[Text, Int] = Map(identity: identity),
+    limit: UInt? = limit
+}
+
 pub enum Problem { TooManyNames, Overflow, Storage(StorageError) }
 
 pub fn record(mut counts: Counts, name: Str) -> Result[Unit, Problem] {
@@ -89,6 +99,13 @@ pub fn record(mut counts: Counts, name: Str) -> Result[Unit, Problem] {
         if counts.data.len() == limit { return Err(.TooManyNames) }
     }
     set_copy(mut counts.data, name, 1).map_error(.Storage)
+}
+
+pub fn print_rows(counts: Counts) -> Result[Unit, IoError] {
+    for row in counts.data {
+        write_line(f"{row.key} {row.value}")?
+    }
+    Ok(())
 }
 ```
 
@@ -110,6 +127,46 @@ A collision still needs a comparison. The rule is immutable for the life
 of the table. Switching an existing table requires rebuilding and deciding
 how to merge counts, handle overflow and choose spelling. An exact table
 cannot recover distinctions already discarded by a folded one.
+
+### One lookup contract for names and order IDs
+
+The [booking desk](booking-service.md#give-a-request-an-identity) uses
+the same two operations with integer keys. Their declarations in
+`std.map` are:
+
+```text
+fn get_copy[K: Key, V: Copy](self: Map[K, V], query: K.Query) -> V? from(value self)
+fn set_copy[K: Key, V: Copy](mut self: Map[K, V] from(value item), query: K.Query, item: V)
+    -> Result[Unit, StorageError]
+```
+
+The standard library supplies `Key` for integers and owned text.
+It guarantees a stable key, agreement between hashing and equality,
+and a checked way to make an independent key on a miss. Declaring
+two type members alone cannot establish these laws. User code can
+project a domain key to one of these representations, as in the
+[tenant table](#an-external-naming-rule-for-tenant-reports); arbitrary
+user-defined key implementations aren't part of this baseline.
+
+The map fixes `K` and `V` before the query is checked. The key's
+[associated types](candidate.md#types-chosen-by-a-conformance)
+fix both the lookup type and the optional constructor input
+`identity: K.Identity? = None`. Omission selects exact identity.
+For `Text`, the types are `Str` and `TextIdentity`; for `Int`, they
+are `Int` and `Unit`. Passing `.AsciiInsensitive` to an integer map
+is a type error, not an ignored setting. An identity rule is immutable
+and independent of caller storage.
+
+Neither operation retains the query. On a miss the map builds an
+independent key before publishing a new entry. A copied value can
+still carry dependencies: the [value source](candidate.md#which-loans-survive-a-call) on
+`set_copy` permits those in the stored item, and `get_copy` can return
+them without borrowing a slot. Replacing an
+existing value keeps its position. Remove and reinsert to put it last.
+Iteration lends the key and value until their last use and excludes a
+structural change while either is live. A copyable count is safe to save.
+`len()` counts entries as `UInt`; reaching the configured limit doesn't
+prevent updating one of them.
 
 ## When a write survives failure
 
@@ -159,7 +216,7 @@ pub fn edit[V, E](mut catalog: Catalog[V], key: Str, mut apply: fn(mut V) -> Res
 ```
 
 ```text
-fn visit[V, E](mut self: Map[Text, V], key: Str, mut apply: fn(mut V) -> Result[Unit, E])
+fn visit[K: Key, V, E](mut self: Map[K, V], key: K.Query, mut apply: fn(mut V) -> Result[Unit, E])
     -> Result[Bool, E]
 ```
 

@@ -166,7 +166,7 @@ fn collect(mut input: Lines, cities: [Text], mut seats: [Int],
 }
 
 fn main() {
-    let cities: [Text] = ["Oslo", "Lima", "Porto"]
+    let cities: Array[Text, 3] = ["Oslo", "Lima", "Porto"]
     var seats = [0, 3, 4]
     var rows: List[Booking] = List()
     var input = stdin().lines()
@@ -183,7 +183,9 @@ fn main() {
 }
 ```
 
-The source is `cities`, not the loop local `row`. A new sale is safe
+The local array owns the three names. Passing it to `collect` lends
+a slice; it doesn't create a second array or store a view of a
+temporary. The source is `cities`, not the loop local `row`. A new sale is safe
 as soon as `book` returns, even before recording. The list protects the
 names, not the seats. In the first version the corresponding point is
 when `snapshot` finishes, including a failed copy. Permission to make a
@@ -288,6 +290,9 @@ in the first place.
   argument's backing. A taken source passes on dependencies already
   carried inside it, never a loan of the disappearing owner. A read or
   exclusive source can also lend its backing where access permits.
+  Use `from(value item)` instead of `from(item)` on a destination
+  that can only keep dependencies the value already carried, as in
+  [copying into a map](names.md#one-lookup-contract-for-names-and-order-ids).
 - Snapshot incoming sources before applying effects. Keep old and
   permitted new dependencies on **every exit**. A refusal may actually
   leave the list unchanged; `from` alone doesn't prove that. Ending the

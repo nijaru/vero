@@ -39,10 +39,10 @@ fn run(mut out: Writer, paths: [Text], matches: shared fn(Str) -> Bool) -> Resul
     var number = 0
     ordered(paths, matches, |path, line| {
         number += 1
-        write_line(mut out, f"{number} {path}: {line}")
+        append_line(mut out, f"{number} {path}: {line}")
     }, |path, error| {
         number += 1
-        report(f"{number} {path}", error)
+        report(error, context: f"{number} {path}")
     })
 }
 ```
@@ -103,7 +103,7 @@ fn deliver[S, E](paths: [Text], matches: shared fn(Str) -> Bool, mut state: S,
 
 ```text
 import archives.deliver
-import std.io.{stdout, write_line, close}
+import std.io.{stdout, append_line, close}
 import std.process.{args, report}
 import std.result.after_close
 
@@ -113,11 +113,11 @@ fn main() {
     let written = deliver(args(), |line| line.starts_with("WARN "), mut number,
         |n, path, line| {
             n += 1
-            write_line(mut out, f"{n} {path}: {line}")
+            append_line(mut out, f"{n} {path}: {line}")
         },
         |n, path, error| {
             n += 1
-            report(f"{n} {path}", error)
+            report(error, context: f"{n} {path}")
         })
     after_close(take written, close(take out))?
 }

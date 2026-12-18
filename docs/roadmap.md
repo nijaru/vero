@@ -9,9 +9,8 @@ and [release criteria](#what-would-make-v001-ready).
 The [language redesign](design/README.md) is the active project. Start
 from the [constitution](constitution.md), not the compiler's grammar.
 The current specification still governs programs built with this checkout.
-**Implementation is paused.** Finalize the language as a whole before
-starting the implementation sprint. The two host changes already in the
-compiler are evidence, not precedents for the remaining decisions.
+**Implementation is paused pending adoption of the [language design](design/candidate.md#language-boundary).**
+The two host changes already in the compiler are evidence, not precedents.
 
 ### Engineering roadmap · months
 
@@ -32,12 +31,16 @@ absent. Don't turn an excluded feature into a separate implementation queue.
 
 ### Active sprint · days
 
-**Decide on the [language baseline](design/candidate.md#language-boundary),
-not another host feature.** Read the command, extracted library and
-service together. Can a caller change storage, recover from a partial
-failure and move work to a worker or device without changing the meaning
-of ordinary calls? A counterexample should change the common rule or
-narrow its guarantee, not add a spelling just for that program.
+**Recommendation: adopt [Design 10](design/candidate.md#language-boundary)
+as one implementation target**, including its [explicit exclusions](design/README.md#where-the-language-stops).
+The [warning query](design/lines.md#what-the-libraries-promise) uses the
+same pull operation as the command. The [counter and booking desk](design/names.md#one-lookup-contract-for-names-and-order-ids)
+use the same map operations without converting a lookup into an owned
+key. The [server wrapper](design/callback-edits.md#extract-the-server-policy)
+makes diagnostics and overlap explicit while keeping error handling
+local to each request. These are design contracts, not qualification
+results. Reopen a choice for a concrete conflicting program or safety
+requirement, not just because existing code takes a different route.
 
 The [host trial](comparisons.md#what-can-the-current-warning-command-reuse)
 implemented optional constant defaults and pull loops. It still infers

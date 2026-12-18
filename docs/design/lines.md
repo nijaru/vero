@@ -244,9 +244,36 @@ pub fn accumulate[S: LineSource](mut input: S, mut counts: Counts)
 ```
 
 ```text
-fn max_by[S: LineSource](mut input: S, key: fn(Str) -> Int, where: fn(Str) -> Bool = |line| true)
-    -> Result[Text?, ReadError]
+// query
+import std.lines.LineSource
+import std.io.ReadError
+import std.text.replace
+
+pub fn max_by[S: LineSource](mut input: S, key: fn(Str) -> Int,
+    where: fn(Str) -> Bool = |line| true) -> Result[Text?, ReadError] {
+    var best = Text()
+    var score: Int? = None
+    for line? in mut input {
+        if not where(line) { continue }
+        let rank = key(line)
+        if let Some(previous) = score {
+            if previous >= rank { continue }
+        }
+        replace(mut best, line).map_error(.Storage)?
+        score = Some(rank)
+    }
+    if let Some(_) = score { return Ok(Some(take best)) }
+    Ok(None)
+}
 ```
+
+The score, not the contents of `best`, records whether anything
+matched. With the default predicate a single empty line wins even at
+rank zero; a negative first rank wins too. Equal ranks never replace
+the first line. `ReadError.Storage` carries the independent storage
+failure from `replace`. It isn't a decoder error and doesn't poison the
+cursor: the caller can resume after the line it couldn't save. No
+second read happens on that path.
 
 `Self` is the implementing type. Its module opts in and supplies a public
 operation with that signature. A dependency on the reader is allowed;

@@ -22,13 +22,13 @@ not full validation. A valid archive without a warning contributes no row.
 
 ```text
 import std.process.{args, report}
-import std.io.{stdout, Writer, write_line, close, IoError}
+import std.io.{stdout, Writer, append_line, close, IoError}
 import std.result.after_close
 import warnings.warning
 
 fn emit(mut out: Writer, path: Str, found: Text?) -> Result[Unit, IoError] {
     if let Some(line) = found {
-        return write_line(mut out, f"{path}: {line}")
+        return append_line(mut out, f"{path}: {line}")
     }
     Ok(())
 }
@@ -37,7 +37,7 @@ fn run(mut out: Writer, paths: [Text]) -> Result[Unit, IoError] {
     for path in paths {
         match warning(path) {
             Ok(found) => emit(mut out, path, found)?
-            Err(problem) => report(path, problem)
+            Err(problem) => report(problem, context: path)
         }
     }
     Ok(())
@@ -52,7 +52,7 @@ fn main() {
 
 `args()` supplies the input names without the executable. This example
 uses UTF-8 names without line breaks; the report is human-readable, not
-a reversible filename encoding. `report(path, problem)` adds a display
+a reversible filename encoding. `report(problem, context: path)` adds a display
 label to [the existing command diagnostic](statement.md). It marks the
 command unsuccessful without leaving the loop. It reads both arguments
 now. It doesn't retain a path, retry stderr or write to the report.
@@ -115,7 +115,7 @@ pub struct Pair[E, C] { operation: E, close: C }
 pub enum Checked[E, C] { Operation(E), Close(C), Both(Pair[E, C]) }
 
 pub fn after_close[T, E, C](take work: Result[T, E], take end: Result[Unit, C])
-    -> Result[T, Checked[E, C]] from(work, end) {
+    -> Result[T, Checked[E, C]] {
     match take end {
         Ok(()) => match take work {
             Ok(value) => Ok(take value)
@@ -130,8 +130,9 @@ pub fn after_close[T, E, C](take work: Result[T, E], take end: Result[Unit, C])
 ```
 
 **Both operations have already happened.** The helper doesn't run a
-callback, catch an exit or schedule cleanup. `from(work, end)` preserves
-any existing dependencies inside the moved values. It can't make closing
+callback, catch an exit or schedule cleanup. Both arguments transfer
+their [existing dependencies](candidate.md#which-loans-survive-a-call);
+no `from` is needed on the result. It can't make closing
 a resource safe if the pending answer still borrows it. Returning a
 `Str` into the decoder would be rejected at `close(take source)`, not
 repaired by wrapping it in a result.

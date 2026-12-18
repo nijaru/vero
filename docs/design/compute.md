@@ -12,7 +12,7 @@ are from C++ and Metal, not Vero.
 import std.io.write_line
 
 fn main() {
-    let speeds = [2.0, 4.0, 6.0]
+    let speeds: Array[F32, 3] = [2.0, 4.0, 6.0]
     let faster = speeds.map(|v| v * 1.5)?
     if faster.last() == Some(9.0) {
         write_line("Scaled")?
@@ -20,7 +20,10 @@ fn main() {
 }
 ```
 
-The result contains `3.0, 6.0, 9.0`. Assume `F32` decimal literals in these examples. `speeds` is unchanged. `map` here is
+The result contains `3.0, 6.0, 9.0`. The array supplies the element
+type. The multiplication and comparison therefore check their literals
+as `F32` too. Without the annotation the same program uses `F64`.
+`speeds` is unchanged. `map` here is
 an eager sequence operation, not a lazy recipe. The `?` pays attention to
 allocation failure. Spelling this `speeds * 1.5` would leave an important
 question open: does the expression allocate, update the input or defer the

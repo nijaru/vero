@@ -447,6 +447,35 @@ write failure still means failure; do not recursively report it or retry
 the original operation. An explicit `main() -> Result[Unit, E]` keeps
 ordinary exact propagation and reports only the returned error.
 
+### What can a command report?
+
+`Diagnostic` is a prelude capability for a bounded description, not a
+requirement on `Result`. An enum supplies its case and the descriptions
+of its payloads. Transparent records supply their fields in declaration
+order. The built-in leaves are unit, Booleans, integers, redacted text
+and standard error descriptions. `Str` and `Text` contribute a fixed
+placeholder, never their bytes. For example, `AfterSale(2)` reports the case and
+line number. A private representation does not expose fields. An error
+such as `Rejected(Str)` can identify the rejection without logging
+untrusted input. To show the path, supply it explicitly as context.
+Map an unsuitable payload to a public code or handle it explicitly.
+A generic operation that reports an unknown error must require
+`E: Diagnostic`; one that only propagates it need not.
+
+In `std.process`, `fn report[E: Diagnostic](problem: E, context: Format = "")`
+reads its arguments now, marks the process unsuccessful and attempts
+one stderr diagnostic. It returns `Unit` and retains neither argument.
+The optional context is deliberate user-supplied text. A command can
+[continue after a failed input](archive-report.md#the-command) with
+`report(problem, context: path)`. A direct `?` in untyped `main` instead
+reports and exits. An HTTP handler's error is logged by the server
+under its own policy, not by calling the process reporter.
+
+Keep the [output guarantees](owners.md#what-if-the-last-write-fails)
+distinct. `write_line(line)` includes checked completion on standard
+output. `append_line(mut out, line)` leaves completion to the writer's
+owner. They are not two arities of one function.
+
 ## A library that selects without copying
 
 ```text
@@ -575,7 +604,7 @@ that invocation's request. The [imported fixture](callback-edits.md#extract-the-
 publishes the same requirement:
 
 ```text
-fn local[E](run: shared fn(r: Request) -> Result[Response, E] from(r))
+fn local[E: Diagnostic](run: shared fn(r: Request) -> Result[Response, E] from(r))
     -> Result[Unit, ServeError]
 ```
 
@@ -675,6 +704,17 @@ A result may keep borrowed storage through two routes:
   the body, preserve possible incoming loans in either result arm that
   can carry them. This doesn't permit storing the value in another
   argument: a surviving writable destination still needs `from(item)`.
+
+On either a result or a writable destination, `from(value x)` limits
+the permission to incoming dependencies **inside** `x`. It never
+permits a new loan of the argument's storage. Each source is independent:
+`from(value rows, fallback)` permits existing loans from the list and
+a fresh borrow of the fallback. The modifier is contextual:
+`from(value)` names a parameter called `value`. For example, a
+[map update](names.md#one-lookup-contract-for-names-and-order-ids) can
+keep the document named by a copied descriptor, not the local variable
+containing the descriptor. A result cannot name a consumed parameter as
+a fresh source; it already inherits that parameter's incoming loans.
 
 A capture is neither route. The rule applies to existing views as well as
 new loans, including views nested in errors. A generic caller cannot repair
@@ -914,6 +954,23 @@ payload loans or permits an error to escape an undeclared source.
 its table. Moving the question mark to the earlier build call would
 skip displaying the previous report on failure.
 
+Reject a bare result statement, a wildcard assignment of a result,
+and a result binding never used. For a fresh result, `if let Err(e)`
+handles **every** failure; the unmatched success is dropped. Reject
+`if let Ok(x) = read()` without an error branch and
+`if let Err(Format(e)) = read()` when other errors would fall through.
+Bind the result first to inspect one case and then propagate the rest,
+as above. A named inspection must not stand in for handling the
+unmatched error paths. An exhaustive match can explicitly choose to
+do nothing in an arm.
+
+This is not a proof of business-level completion. Passing an outcome
+to another operation or storing it in an aggregate is a use. A
+[completion record](completion.md#what-the-application-should-know)
+can carry both a delivery result and a close result; the language
+doesn't prove that a display shows both. A destructor never propagates
+a pending error.
+
 ## Name the stage, not the enum twice
 
 `report` already names `Problem`. In `max_by(...).map_error(.Input)?`,
@@ -1041,7 +1098,33 @@ reader. A provider may publish both promises with `: LineSource + Send`.
 Check every requirement; their order never resolves a collision.
 Infer type arguments from supplied values and expected results, not
 default expressions or a later specialization. Reject an unresolved
-parameter. No inherited or default implementations or associated types.
+parameter. No inheritance or default implementations.
+
+### Types chosen by a conformance
+
+A caller chooses a type argument. A conforming type chooses an
+associated type **once**. A map with owned text keys takes a borrowed
+string for lookup, while the [booking desk](booking-service.md#give-a-request-an-identity)
+looks up an integer. A second generic argument chosen at each call
+would let the query choose a different interpretation of the same
+stored key. Requiring the stored type would make a caller allocate
+text just to test membership.
+
+Declare a type requirement inside a trait as `type Query`. In the
+type's defining module, supply it beside the ordinary operations,
+for example `pub type Text.Query = Str`. Only a declared conformance
+can introduce a member. Publish one definition for every requirement;
+reject cycles, missing members and conflicting definitions. A public
+definition must name a public type. Changing the definition changes
+the public contract.
+
+In `[K: Key]`, `K.Query` is a fixed but otherwise unknown type. Use
+only its declared guarantees. Two requirements on the same parameter
+with the same member name must agree on a single type. Never invert a
+projection to guess `K`: `Str` needn't identify a unique key type.
+Resolve the [map operation](names.md#one-lookup-contract-for-names-and-order-ids)
+once and check the query against its expected type. Neither runtime
+dispatch nor a conversion from `Str` to `Text` is involved.
 
 ## Read a nested signature
 

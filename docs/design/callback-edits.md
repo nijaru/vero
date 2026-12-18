@@ -248,12 +248,17 @@ overlap, and a borrowed response depends on its own request.
 // fixture
 import std.http.{Request, Response, OneShot, serve, ServeError}
 
-pub fn local[E](run: shared fn(r: Request) -> Result[Response, E] from(r))
+pub fn local[E: Diagnostic](run: shared fn(r: Request) -> Result[Response, E] from(r))
     -> Result[Unit, ServeError] {
     let policy = OneShot(slots: 2, head_bytes: 8192, timeout: 5.s)
     serve("127.0.0.1:8080", policy, 30.s, run)
 }
 ```
+
+Remove `Diagnostic` and the wrapper cannot pass an arbitrary `E` to
+a server that reports it. No `Send` bound on `E` is needed: each worker
+handles its own outcome before releasing the request. Moving error
+reporting to a separate worker would change that contract.
 
 Remove `shared` and the wrapper must fail at `serve`, even if today's only
 caller passes a capture-free function. A plain callback can rely on its
