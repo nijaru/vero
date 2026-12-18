@@ -468,6 +468,35 @@ fn main() {
 }
 
 #[test]
+fn named_formats_cannot_outlive_their_fields() {
+    reject(
+        "retained city",
+        r#"import std.io.write_line
+fn main() {
+    var city = Text.from("Lima")
+    let line = f"{city}: {2} left"
+    city = Text.from("Rome")
+    write_line(line)?
+}"#,
+        "V1004",
+        "access conflicts with a live loan",
+        5,
+        Some(4),
+    );
+    reject(
+        "temporary field",
+        r#"fn main() {
+    let line = f"{Text.from("abc")}"
+    print(line)
+}"#,
+        "V1005",
+        "view of temporary storage",
+        2,
+        Some(2),
+    );
+}
+
+#[test]
 fn direct_line_fields_remain_borrowed_until_the_write() {
     reject(
         "later argument invalidates a captured text field",

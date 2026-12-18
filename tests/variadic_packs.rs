@@ -52,7 +52,7 @@ pub fn log[W: Write, ...T: Display](mut out: W, values: ...T, sep: Str) -> void 
     append_line(mut out, f"sep={sep}:", ...values)?
     line(mut out, "[", ...values, "]", separator: sep)?
     comptime for v in values {
-        let item = f"{v}"
+        let item: Text = f"{v}"
         print_to(mut out, item, end: ";")?
     }
     print(...values, sep: sep)

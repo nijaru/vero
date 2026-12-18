@@ -156,10 +156,39 @@ in `try_slice`. A successful slice keeps its source dependency and takes
 constant time without allocating or copying.
 
 `TextBuilder` owns a growable buffer and keeps it valid UTF-8. Freezing it
-produces `Text`. Hosted interpolation, such as `f"count={count}"`,
-builds owned `Text` except in direct line output (below). It evaluates and renders fields left to right
-through `Display` and traps on allocation refusal. Use the
-[standard text APIs](../stdlib.md#stdtext) for recoverable construction.
+produces `Text`.
+
+### Named formats
+
+An inferred format literal captures values instead:
+
+```vero
+import std.io.write_line
+
+fn main() {
+    var city = Text.from("Lima")
+    var left = 2
+    let line = f"{city}: {left} left"
+    left = 1
+    write_line(line)?
+    let saved: Text = f"{city}: {left} left"
+    city = Text.from("Rome")
+    write_line(saved)?
+}
+```
+
+The two lines show 2 and 1 respectively, both for Lima. A format value is
+a `Copy` view with an inferred layout. Field expressions run once from
+left to right. It borrows `Text` and `TextBuilder` as `Str` and copies
+other `Copy + Display` fields, preserving their backing dependencies.
+Moving the city assignment before the first write would invalidate
+`line`. No string buffer is allocated for the capture. Each use renders
+the fields again, so a custom `Display` can run more than once.
+
+A `Text` destination instead renders through `Display` immediately and
+traps on allocation refusal. A `Str` destination borrows that temporary
+owned rendering. Use the [standard text APIs](../stdlib.md#stdtext) for
+recoverable construction.
 
 ## I/O and formatting
 
@@ -185,8 +214,8 @@ A format literal passed directly to [`write_line` or `append_line`](../stdlib.md
 supplies its literal fragments and fields to the writer without building
 an intermediate `Text`. As with separate arguments, field expressions
 evaluate once, left to right, before the first write. Borrows last through
-the call. A write error stops rendering, not argument evaluation. Binding
-the literal to a local first still builds owned `Text`.
+the call. A write error stops rendering, not argument evaluation. Unlike a stored
+format, a direct field can borrow a non-`Copy` display value.
 
 ## Command diagnostics
 

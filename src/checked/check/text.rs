@@ -198,6 +198,69 @@ impl Checker<'_> {
                 self.text_body("to_text", ty, Type::Text, r#"fn body() { f"{self}" }"#);
             }
         }
+
+        // A format is a balanced tree of ordinary view records. The private
+        // representation uses the same loan tracking and Display dispatch as
+        // a user-defined adapter, without a heap buffer or deferred code.
+        for (arity, body) in [
+            "fn body() {}",
+            "fn body() { self.left.display(mut sink)? }",
+            "fn body() { self.left.display(mut sink)?; self.right.display(mut sink)? }",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut fields = GenericParams::default();
+            for name in ["L", "R"].into_iter().take(arity) {
+                let mut parameter = bound(name, display).params.pop().unwrap();
+                parameter
+                    .bounds
+                    .push(trait_ref(self.checked.builtins.copy_trait));
+                fields.params.push(parameter);
+            }
+            let pair = StructId(self.checked.structs.len());
+            self.checked.builtins.format_nodes[arity] = pair;
+            self.checked.structs.push(CheckedStruct {
+                name: "Format".into(),
+                is_pub: false,
+                is_view: true,
+                repr_c: false,
+                is_hash: false,
+                is_copy: true,
+                is_clone: false,
+                is_equal: false,
+                is_order: false,
+                is_debug: false,
+                generics: fields.clone(),
+                regions: vec![],
+                span,
+                fields: ["left", "right"]
+                    .into_iter()
+                    .take(arity)
+                    .enumerate()
+                    .map(|(i, name)| CheckedField {
+                        name: name.into(),
+                        ty: Type::Param(i),
+                        is_pub: false,
+                        span,
+                    })
+                    .collect(),
+            });
+            let target = Type::Struct(pair, (0..arity).map(Type::Param).collect());
+            let mut method = io_function(
+                "display",
+                display_method(target.clone(), Type::Param(arity)),
+                Type::Void,
+                Some(projection(Type::Param(arity), sink)),
+            );
+            method.impl_generic_count = arity;
+            method.generics = fields.clone();
+            method.generics.params.extend(bound("S", sink).params);
+            self.check_io_body(&mut method, body);
+            let id = self.push_io_function(method);
+            self.io_impl(target, trait_ref(display), vec![], id);
+            self.checked.impls.last_mut().unwrap().generics = fields;
+        }
     }
 
     fn text_error(&mut self, name: &str, variants: &[&str]) -> EnumId {

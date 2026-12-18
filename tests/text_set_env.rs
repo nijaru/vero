@@ -247,7 +247,7 @@ fn main() {
     assert(bytes.len() == 6 and bytes[0] == b'c')
     let compact = (take copy).compact()
     assert(compact.str() == "café!")
-    let str = f"{compact} {true}:{42}"
+    let str: Text = f"{compact} {true}:{42}"
     assert(str.str() == "café! true:42")
     let argv = args()
     assert(argv.len() == 2 and not argv.is_empty())
@@ -448,7 +448,7 @@ fn main() {
     w = Writer { seen: TextBuilder.new(), calls: 0 }
     let Err(.Full) = append_line(mut w, f"id={label}!") else { assert(false); return }
     assert(w.calls == 3 and w.seen.str() == "id=#")
-    let rendered = f"{label}"
+    let rendered: Text = f"{label}"
     assert(rendered.str() == "#83")
     write_line(label)?
 }

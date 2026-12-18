@@ -169,7 +169,8 @@ fn singleton(id: int) -> List[Tracked] {
 fn main() {
     let input = "retry 猫"
     # Streaming interpolation must leave the first text refusal pending.
-    write_line(f"reading: {input}")?
+    let line = f"reading: {input}"
+    write_line(line)?
     let Err(.Refused) = Text.try_from(input) else { assert(false); return }
     let Ok(saved) = Text.try_from(input) else { assert(false); return }
     assert(saved.str() == input)

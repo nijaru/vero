@@ -396,7 +396,7 @@ fn main() {
     assert(num % -1 == 0)
     let large: u64 = 18446744073709551615
     assert(large & 255 == 255)
-    let rendered = f"{num} {large} {tiny} {0} {false}"
+    let rendered: Text = f"{num} {large} {tiny} {0} {false}"
     assert(rendered.str() == "-9223372036854775808 18446744073709551615 -8 0 false")
     let real: f32 = 1.5
     assert(-real * 2.0 == -3.0)
@@ -645,6 +645,56 @@ fn main() {
     expect_code(&result, 1);
     assert_eq!(result.stderr, b"Bad(<text>, -42)\n");
     assert_eq!(result.stdout, b"1\nouter\n");
+}
+
+#[test]
+fn named_format_captures_once_and_borrows_through_an_imported_writer() {
+    let directory = temp();
+    let root = directory.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname='receipt'\nentry='src'\n",
+    );
+    write(
+        root,
+        "src/output/lib.vro",
+        r#"
+import std.io.{write_line, IoError}
+pub fn announce[T: Display](line: T) -> ! IoError {
+    write_line(line)?
+}
+"#,
+    );
+    write(
+        root,
+        "src/main.vro",
+        r#"
+import .output.announce
+fn count(n: int) -> int { print("capture"); n }
+fn main() {
+    var city = Text.from("Lima")
+    var left = 2
+    let line = f"{city}: {count(left)} left"
+    left = 1
+    announce(line)?
+    announce(line)?
+    let saved: Text = f"{city}: {left} left"
+    city = Text.from("Rome")
+    announce(saved)?
+    let next = f"{city}"
+    announce(next)?
+    let blank = f""
+    announce(blank)?
+}
+"#,
+    );
+    let result = output(&mut vero(root, &["run"]));
+    expect_code(&result, 0);
+    assert_eq!(
+        result.stdout,
+        b"capture\nLima: 2 left\nLima: 2 left\nLima: 1 left\nRome\n\n"
+    );
 }
 
 #[test]

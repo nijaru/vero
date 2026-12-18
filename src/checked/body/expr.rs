@@ -48,7 +48,7 @@ impl Body<'_, '_> {
                 let (ty, constant) = literal(lit, expected, false, span)?;
                 (ty, C::Literal(constant))
             }
-            E::Interpolated(parts) => self.interpolate(parts, span)?,
+            E::Interpolated(parts) => self.interpolate(parts, span, expected)?,
             E::Group(inner) => {
                 let mut resolved = self.expr_with_access(inner, expected, exclusive)?;
                 resolved.span = span;

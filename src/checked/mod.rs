@@ -108,6 +108,7 @@ pub struct Builtins {
     pub env_args: FnId,
     pub set_struct: StructId,
     pub display_trait: TraitId,
+    pub format_nodes: [StructId; 3],
     pub text_sink_trait: TraitId,
     pub stdout_sink: StructId,
     pub writer_sink: StructId,

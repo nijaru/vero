@@ -123,12 +123,55 @@ impl Body<'_, '_> {
         &mut self,
         parts: &[ast::Interpolation],
         span: Span,
+        expected: Option<&Type>,
     ) -> Result<(Type, C)> {
-        let args = self.display_fields(parts, span, None)?;
-        Ok((
-            Type::Text,
-            C::Call(CallTarget::Builtin(BuiltinOp::Interpolate(vec![])), args),
-        ))
+        if expected.is_some_and(|ty| matches!(self.normalize(ty), Type::Text | Type::Str)) {
+            let args = self.display_fields(parts, span, None)?;
+            return Ok((
+                Type::Text,
+                C::Call(CallTarget::Builtin(BuiltinOp::Interpolate(vec![])), args),
+            ));
+        }
+
+        let mut fields = Vec::with_capacity(parts.len());
+        for part in parts {
+            fields.push(match part {
+                ast::Interpolation::Text(text) => {
+                    self.node(span, Type::Str, C::Literal(Constant::Str(text.clone())))
+                }
+                ast::Interpolation::Expression(expr) => {
+                    let field = self.expr(expr, None)?;
+                    let field = self.borrow_str(field);
+                    if !self.is_copy(&field.ty) || !self.is_display(&field.ty) {
+                        return Err(invalid(
+                            expr.span,
+                            "a format field must be text or implement Copy and Display",
+                        )
+                        .hint("Use an explicit Text result to render an owned string now."));
+                    }
+                    self.own(field)?
+                }
+            });
+        }
+        let value = self.format_tree(fields, span);
+        Ok((value.ty, value.kind))
+    }
+
+    fn format_tree(&mut self, mut fields: Vec<CheckedExpr>, span: Span) -> CheckedExpr {
+        if fields.len() > 2 {
+            let right = fields.split_off(fields.len() / 2);
+            fields = vec![
+                self.format_tree(fields, span),
+                self.format_tree(right, span),
+            ];
+        }
+        let node = self.program().builtins.format_nodes[fields.len()];
+        let types = fields.iter().map(|field| field.ty.clone()).collect();
+        self.node(
+            span,
+            Type::Struct(node, types),
+            C::Record(node, fields.into_iter().enumerate().collect()),
+        )
     }
 
     fn display_fields(
