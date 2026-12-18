@@ -99,6 +99,67 @@ then prevent later sales. In this application **every valid request
 before the bad line has already run**, even when no output gets through.
 The direct command deliberately has [different behavior](trips.md#the-counter-on-a-busy-day).
 
+### Can a sale require a saved row?
+
+Change the policy: **no sale without a row, and no receipt for an
+unsold seat**. Keep earlier rows on failure. Reserving list capacity
+before `book` isn't enough: formatting the city can still fail. Checking
+the result of `book` is too late. Move the seat write instead.
+
+For a command that owns first-fit selection, import `Receipt` instead
+of `book`. Keep `save` unchanged and add this private operation:
+
+```text
+fn record_group(mut trips: [Trip], mut rows: List[Text], group: Int)
+    -> Result[Unit, StorageError] {
+    if group < 1 { return save(mut rows, Booking.InvalidGroup) }
+    for trip in mut trips {
+        if trip.seats >= group {
+            let left = trip.seats - group
+            save(mut rows, Booking.Booked(Receipt(trip.city.view(), left)))?
+            trip.seats = left
+            return Ok(())
+        }
+    }
+    save(mut rows, Booking.NoFit)
+}
+```
+
+Replace the booking and recovery block in `collect` with
+`record_group(mut trips, mut rows, group).map_error(.Storage)?`.
+Drop `AfterSale`. No other caller changes. The receipt is private
+until the statement is printed. The subtraction is safe because the
+group is positive and fits. After insertion only an assignment remains.
+This relies on [push leaving the list unchanged on refusal](collections.md#construction-access-and-failure)
+and on `save` doing nothing fallible after insertion.
+
+If only the timetable knows how to choose a trip, keep the loop there.
+It can take a scoped `mut save: fn(Booking) -> Result[Unit, E]` instead
+of the list. That keeps formatting out of the library, but gives the
+callee a *proposed* booking. A callback that emails the receipt or
+appends a row and then fails can publish a sale that never happens.
+Neither exclusive access nor calling exactly once prevents that.
+
+Start with three Lima seats. Sell two, then request the last one:
+
+| Second request | Lima seats left | Saved counts in order |
+| --- | ---: | --- |
+| Original command: refuse insertion after booking | 0 | 1 |
+| Save first: refuse insertion | 1 | 1 |
+| Save first: append, then fail an audit inside the callback | 1 | 1, 0 (false receipt) |
+| Append, assign seats, then fail the audit | 0 | 1, 0 |
+
+A Rust control using a separate recorder checked the callback order at
+optimization levels 0 and 3. Each build covered 16 combinations of
+success or failure stage with an invalid request, a sale on either
+route or no fit. Refusal used an impossible capacity, not heap exhaustion.
+The false receipt is a counterexample, not a passing business outcome.
+
+Keep the audit [after both writes](retention.md#what-the-recorder-promises)
+and report an unconfirmed audit separately. Prefer the direct operation
+when selection is local. Neither version makes two writes durable across
+a crash or guarantees that the printer received anything.
+
 ### Can the operator run the file again?
 
 Not safely against the same inventory. `AfterSale(2)` means the second

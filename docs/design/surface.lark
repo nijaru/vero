@@ -42,7 +42,8 @@ arm: NAME ["(" (NAME | INT | "(" ")") ")"] "=>" value
 ?expr: "match" value "{" _nl? arm (_nl arm)* _nl? "}"
      | "|" names "|" (value | block)
      | comparison ("and" comparison)*
-?comparison: product (("<" | ">" | ">=" | "==") product)?
+?comparison: difference (("<" | ">" | ">=" | "==") difference)?
+?difference: product ("-" product)*
 ?product: unary ("*" unary)*
 ?unary: "not" unary | atom suffix*
 ?atom: NAME | FLOAT | INT | STRING | INTERPOLATED | "." NAME | "(" [expr] ")"

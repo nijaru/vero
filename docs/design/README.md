@@ -257,6 +257,11 @@ the caller must see. Neither requires a new rule about ownership,
 implicit copying or rollback. The types alone don't say whether a
 sale has happened. That's why the statement names that outcome.
 
+If the operator requires [a row for every sale](statement.md#can-a-sale-require-a-saved-row),
+save the proposed receipt before assigning the new seat count.
+Keep a fallible audit outside that pair. Moving the whole recorder
+before the sale can leave a receipt for seats never sold.
+
 The [booking screen](booking-service.md#show-one-attempt-to-the-buyer)
 can use `exchange(order)?` because it keeps the order pending on a
 contact error. The [spooler](spool.md#what-the-queue-controls-showed)

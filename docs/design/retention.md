@@ -33,7 +33,23 @@ pub fn append[T](mut rows: List[T] from(item), take item: T, number: Int) -> Res
 }
 ```
 
-No new call notation. Removing `from(item)` must fail **at the push**:
+Publish these outcomes with `append`. The signature alone doesn't say
+which writes have completed. In every case the caller has given up
+the item it transferred.
+
+| Outcome | What the caller can rely on | Next action |
+| --- | --- | --- |
+| `Storage` | No row added, confirmation not attempted. | Deliver the earlier prefix. Check the booking outcome before deciding what is missing. |
+| `Unconfirmed` | One row added. The audit sink may have received the number. | Include the row. Reconcile the audit separately; don't append again. |
+| Success | One row added and confirmation succeeded. | Continue with the next request. |
+
+None of these outcomes describes inventory. Here the caller already
+ran `book`. A [save-first caller](statement.md#can-a-sale-require-a-saved-row)
+must split insertion from confirmation, not use this helper as its
+precondition. The [service](booking-service.md#can-the-client-start-over-after-busy)
+can replay a decision by purchase ID. A row number offers no such guarantee.
+
+Removing `from(item)` must fail **at the push**:
 “`rows` may keep a view carried by `item`. Declare `from(item)` on
 `rows` or store an independent value.” Check this once for arbitrary
 `T`, even if the only current client stores integers.
