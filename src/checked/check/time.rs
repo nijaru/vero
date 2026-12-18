@@ -579,7 +579,7 @@ impl Calls<'_> {
                 self.projection(p);
             }
             Repeat(e, _) | Unary(_, e) | Propagate { value: e, .. } => self.expr(e),
-            Binary(_, a, b) | Coalesce(a, b) => {
+            Binary(_, a, b) | Coalesce(a, b) | ReportOrReturn(a, b) => {
                 self.expr(a);
                 self.expr(b);
             }

@@ -591,6 +591,85 @@ fn build_default_library_and_executable_outputs() {
 }
 
 #[test]
+fn untyped_main_reports_before_cleanup_and_stops_the_enclosing_visit() {
+    let directory = temp();
+    let root = directory.path();
+    write(root, "vero.toml", "[package]\nname='report'\nentry='src'\n");
+    write(
+        root,
+        "src/service/lib.vro",
+        r#"
+pub view enum Rejected { Bad(Str, int) }
+pub fn check(input: Str) -> ! Rejected from input {
+    if not input.is_empty() { fail .Bad(input, -42) }
+}
+pub enum Problem { Refused(Text) }
+impl Drop for Problem { fn drop(mut self) { print("drop") } }
+pub fn save() -> ! Problem { fail .Refused(Text.from("sensitive")) }
+"#,
+    );
+    let main = r#"
+import .service.{check, save}
+fn main() {
+    defer print("outer")
+    check(Text.from("").str())?
+    for i in [1, 2] {
+        defer print(i)
+        save()?
+    }
+    print("unreachable")
+}
+"#;
+    write(root, "src/main.vro", main);
+    let result = output(&mut vero(root, &["run"]));
+    expect_code(&result, 1);
+    assert_eq!(result.stderr, b"Refused(<text>)\n");
+    assert_eq!(result.stdout, b"drop\n1\nouter\n");
+    write(
+        root,
+        "src/main.vro",
+        &main.replace("Text.from(\"\")", "Text.from(\"secret\")"),
+    );
+    let result = output(&mut vero(root, &["run"]));
+    expect_code(&result, 1);
+    assert_eq!(result.stderr, b"Bad(<text>, -42)\n");
+    assert_eq!(result.stdout, b"outer\n");
+
+    // A compiler-generated visitor must not extend the temporary to a local.
+    write(
+        root,
+        "src/main.vro",
+        &main.replace("save()?", "check(Text.from(\"secret\").str())?"),
+    );
+    let result = output(&mut vero(root, &["run"]));
+    expect_code(&result, 1);
+    assert_eq!(result.stderr, b"Bad(<text>, -42)\n");
+    assert_eq!(result.stdout, b"1\nouter\n");
+}
+
+#[test]
+fn untyped_main_bounds_diagnostics_and_fails_even_when_stderr_is_closed() {
+    let directory = temp();
+    let root = directory.path();
+    let case = "Long".repeat(300);
+    write(
+        root,
+        "main.vro",
+        &format!(
+            "enum E {{ {case} }}\nfn bad() -> ! E {{ fail .{case} }}\nfn main() {{ defer print(7); bad()? }}"
+        ),
+    );
+    silent_success(output(&mut vero(root, &["build", "main.vro", "-o", "app"])));
+    let result = output(&mut Command::new(root.join("app")));
+    expect_code(&result, 1);
+    assert_eq!(result.stderr, format!("{}\n", &case[..1023]).as_bytes());
+    let read_only = fs::File::open(root.join("main.vro")).unwrap();
+    let result = output(Command::new(root.join("app")).stderr(read_only));
+    expect_code(&result, 1);
+    assert_eq!(result.stdout, b"7\n");
+}
+
+#[test]
 fn native_main_exit_and_debug_error_reporting() {
     let directory = temp();
     let root = directory.path();

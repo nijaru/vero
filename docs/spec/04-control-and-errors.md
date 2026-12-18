@@ -113,8 +113,9 @@ on mismatch.
 `for line? in mut cursor { ... }` is a pull loop. It checks the same
 step as `while let Some(line) = cursor.next()? { ... }`. The method
 must take just a mutable receiver and return `T? ! E`. The loop propagates
-the same error type without conversion. Use an explicit read to recover
-or map errors. Only the outer option signals EOF: an optional item is
+the same error type without conversion, or reports it directly in an
+[untyped entry point](#errors-in-an-untyped-entry-point). Use an explicit
+read to recover or map errors. Only the outer option signals EOF: an optional item is
 still an item. The binding is a single name or `_`.
 
 A named cursor requires `mut`. A fresh call such as `stdin().lines()`
@@ -229,7 +230,8 @@ Extracting an affine payload as an owner requires a fresh wrapper or
 explicit `take`. Extracted views retain their backing dependencies.
 
 On `Ok`, `?` yields the acquired success payload.
-On `Err`, it returns the acquired error payload from the enclosing
+Except in an [untyped entry point](#errors-in-an-untyped-entry-point),
+on `Err` it returns the acquired error payload from the enclosing
 function, closure, or test as an outer `Err`. The enclosing return type must
 resolve to `Result[U, E]`. If the operand's error type is `E`, it
 propagates unchanged.
@@ -281,6 +283,34 @@ operand propagates before recovery can inspect an outcome.
 Assignments and external effects completed before a failure remain
 in effect. Operation-specific refusal guarantees apply to the state
 named by that operation.
+
+### Errors in an untyped entry point
+
+Only the designated `fn main()` with no written result can use `?` on
+unrelated result types without converting their errors:
+
+```vero
+import std.io.stdin
+
+fn main() {
+    for line? in stdin().lines() {
+        let value = int.parse(line)?
+        try_print(value)?
+    }
+}
+```
+
+On failure the command reports the error while its backing is live,
+runs normal exit cleanup and exits with status 1. Further loop iterations
+do not run. This also applies inside a collection loop implemented by a
+visitor. A closure written by the caller is a separate return boundary.
+An ordinary helper without a written result, or even `fn main() -> void`,
+still returns `void` and cannot propagate a fallible result. The untyped
+entry point cannot itself be called or used as a function value.
+
+The checker requires a [reportable error](07-numerics-and-text.md#command-diagnostics)
+at each site. This rule does not unwrap `None` or give `fail` an inferred
+error type.
 
 ## Discarding values
 

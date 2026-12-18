@@ -1728,11 +1728,11 @@ scan. Omit `where:` to consider every line.
 
 ```vero
 import std.io.stdin
-import std.query.{max_by, QueryError}
+import std.query.max_by
 
-fn main() -> ! QueryError {
+fn main() {
     let best = max_by(stdin().lines(), |line| line.len(), where: |line| line.starts_with("WARN "))?
-    if let Some(line) = best { print(line.str()) }
+    if let Some(line) = best { try_print(line.str())? }
 }
 ```
 

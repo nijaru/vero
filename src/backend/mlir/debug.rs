@@ -1,10 +1,17 @@
 use super::{FnId, Function, Module, Type, UNIT, Value, VariantId, layout, numeric};
 use crate::checked::{CheckedArgument, VariantPayload};
 
-// Both entry diagnostics and Debug.debug walk the same checked shape.
+// Reserve one byte for the final newline.
+const REPORT_BYTES: usize = 1024;
+
+// Entry diagnostics and Debug.debug walk the same checked shape.
 // A sink returns its first error directly, without buffering the whole value.
 enum Output {
     Diagnostic(Value),
+    Report {
+        data: Value,
+        used: Value,
+    },
     Sink {
         ptr: Value,
         write: FnId,
@@ -23,6 +30,8 @@ impl Module<'_> {
         let result = emit.call(&format!("vero_fn_{}", id.0), &[], &emit.ty(&ty));
         let exit_code = if function.result_header_err.is_some() {
             emit.entry_result(&result, &ty, false)
+        } else if ty == Type::Void {
+            emit.call("__vero_report_status", &[], "i32")
         } else {
             emit.exit_code(&result)
         };
@@ -75,6 +84,22 @@ impl Module<'_> {
 }
 
 impl<'p> Function<'_, 'p> {
+    pub(super) fn report(&mut self, value: &Value, ty: &Type) {
+        let data = self.slot(&format!("!llvm.array<{REPORT_BYTES} x i8>"));
+        let zero = self.int("i64", 0);
+        let used = self.spill(&zero);
+        self.debug(
+            &Output::Report {
+                data: data.clone(),
+                used: used.clone(),
+            },
+            value,
+            ty,
+        );
+        let len = self.load(&used, "i64");
+        self.call("__vero_report_finish", &[data, len], UNIT);
+    }
+
     pub(super) fn debug_to(
         &mut self,
         write: FnId,
@@ -104,6 +129,16 @@ impl<'p> Function<'_, 'p> {
 
     fn fragment(&mut self, out: &Output, data: Value, len: Value) {
         match out {
+            Output::Report { data: buffer, used } => {
+                let start = self.load(used, "i64");
+                let limit = self.int("i64", REPORT_BYTES - 1);
+                let end = self.call(
+                    "__vero_report_append",
+                    &[buffer.clone(), start, limit, data, len],
+                    "i64",
+                );
+                self.store(used, &end);
+            }
             Output::Diagnostic(buffer) => {
                 self.call("__vero_debug_append", &[buffer.clone(), data, len], UNIT);
             }
@@ -270,6 +305,7 @@ impl<'p> Function<'_, 'p> {
             value.clone()
         };
         let sink = match out {
+            Output::Report { .. } => unreachable!(),
             Output::Sink { ptr, .. } => ptr.clone(),
             Output::Diagnostic(_) => {
                 let empty = self.zero("!llvm.ptr");
@@ -283,6 +319,7 @@ impl<'p> Function<'_, 'p> {
             &ir,
         );
         match out {
+            Output::Report { .. } => unreachable!(),
             Output::Sink { result, done, .. } => self.sink_result(result, &outcome, *done),
             Output::Diagnostic(_) => {
                 let success = self.tag_is(&outcome, VariantId::Ok);
@@ -299,16 +336,12 @@ impl<'p> Function<'_, 'p> {
     }
 
     fn debug(&mut self, out: &Output, value: &Value, ty: &Type) {
-        let write = match out {
-            Output::Diagnostic(_) => None,
-            Output::Sink { write, .. } => Some(*write),
+        let hooks = match out {
+            Output::Report { .. } => None,
+            Output::Diagnostic(_) => self.module.debug_hooks.get(&None),
+            Output::Sink { write, .. } => self.module.debug_hooks.get(&Some(*write)),
         };
-        if let Some(&hook) = self
-            .module
-            .debug_hooks
-            .get(&write)
-            .and_then(|hooks| hooks.get(ty))
-        {
+        if let Some(&hook) = hooks.and_then(|hooks| hooks.get(ty)) {
             return self.custom_debug(out, value, hook);
         }
         match ty {
@@ -326,6 +359,9 @@ impl<'p> Function<'_, 'p> {
                 self.append(out, "false");
                 self.jump(end);
                 self.begin(end);
+            }
+            Type::Str | Type::Text if matches!(out, Output::Report { .. }) => {
+                self.append(out, "<text>")
             }
             Type::Str | Type::Text => {
                 let view = if *ty == Type::Text {

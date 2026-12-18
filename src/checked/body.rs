@@ -70,10 +70,14 @@ pub(super) fn check(
     ret: Type,
     err: Option<Type>,
     accessor: Option<(FnId, CheckedAccessor)>,
-    in_unsafe: bool,
+    function: Option<FnId>,
     source: &ast::Block,
 ) -> Result<(Vec<CheckedLocal>, CheckedBlock)> {
+    let in_unsafe = function
+        .is_some_and(|id| checker.checked.functions[id.0].boundary == FunctionBoundary::Unsafe);
+    let reporting = function.is_some() && function == checker.reporting_entry;
     let mut body = Body {
+        reporting,
         scopes: Scopes::new(checker.import_site),
         checker,
         env: TypeEnv {
@@ -161,6 +165,7 @@ pub(super) fn declaration_expression(
 
 fn expression_body<'a, 'h>(checker: &'a mut Checker<'h>, env: TypeEnv) -> Body<'a, 'h> {
     Body {
+        reporting: false,
         scopes: Scopes::new(checker.import_site),
         checker,
         env,
@@ -321,6 +326,7 @@ struct Body<'a, 'h> {
     next_defer: usize,
     in_defer: bool,
     in_unsafe: bool,
+    reporting: bool,
     accessor: Option<(FnId, CheckedAccessor)>,
     yield_sites: BTreeMap<ExprId, Span>,
     // Only projections rooted in self may be forwarded by yield.

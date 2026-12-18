@@ -47,8 +47,13 @@ a reader with the command and an [update helper](../examples/frequency/src/lib.v
 with the in-memory case. Maps traverse in insertion order. [`set_copy`](stdlib.md#stdmap)
 currently accepts text keys and independent copyable values. The
 [booking desk](design/names.md#one-lookup-contract-for-names-and-order-ids)
-also needs integer keys. The counter uses explicit pull to distinguish
-input errors from count and output failures. The [server wrapper](design/callback-edits.md#extract-the-server-policy)
+also needs integer keys.
+
+[Untyped commands](spec/04-control-and-errors.md#errors-in-an-untyped-entry-point)
+now report each failed `?` before cleanup. The counter uses `for line?`
+and checked stdout without wrapping input, count and output errors.
+The named `Diagnostic` bound, explicit process reporting and borrowed
+format values remain design targets. The [server wrapper](design/callback-edits.md#extract-the-server-policy)
 makes diagnostics and overlap explicit while keeping error handling
 local to each request. These are design contracts, not qualification
 results. Reopen a choice for a concrete conflicting program or safety

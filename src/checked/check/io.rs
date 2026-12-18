@@ -657,7 +657,7 @@ impl Checker<'_> {
             f.return_ty.clone(),
             f.result_header_err.clone(),
             None,
-            false,
+            None,
             decl.body.as_ref().unwrap(),
         )
         .unwrap_or_else(|err| panic!("invalid builtin {}: {err:?}", f.name));

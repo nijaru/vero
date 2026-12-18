@@ -39,6 +39,27 @@ impl Body<'_, '_> {
         let mut conversion = None;
         let (ty, failure) = match self.normalize(&value.ty) {
             Type::Result { ok, err } if *err == Type::Never => (*ok, None),
+            Type::Result { ok, err } if self.reporting => {
+                if !reportable(self.program(), &err) {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "cannot report {} from main; handle the error or map it to a public diagnostic",
+                            err.display_name(self.program())
+                        ),
+                    ));
+                }
+                // Keep both payloads in the full expression. Binding the
+                // error in a synthetic match arm would require its backing
+                // to outlive a local, even though reporting retains nothing.
+                let exit = self.route_exit(span, Exit::Return, None);
+                return self.finish_expr(
+                    span,
+                    *ok,
+                    C::ReportOrReturn(Box::new(value), Box::new(exit)),
+                    expected,
+                );
+            }
             Type::Result { ok, err } => {
                 let (target, exit) = enclosing_error.ok_or_else(incompatible)?;
                 if *err != target {
@@ -168,5 +189,31 @@ impl Body<'_, '_> {
             cleanup: Vec::new(),
         };
         Ok(self.node(span, ok, C::Match(Box::new(value), vec![success, failure])))
+    }
+}
+
+// Only closed, finite shapes. Reporting never calls user Debug code or
+// follows storage owned by an opaque or dynamically sized container.
+fn reportable(program: &CheckedProgram, ty: &Type) -> bool {
+    let accepts = |ty: &Type| reportable(program, ty);
+    match ty {
+        Type::Void
+        | Type::Never
+        | Type::Bool
+        | Type::Str
+        | Type::Text
+        | Type::NumericError
+        | Type::SliceError => true,
+        Type::Struct(id, args) => program.structs[id.0]
+            .fields
+            .iter()
+            .all(|field| field.is_pub && accepts(&field.ty.substitute(args))),
+        Type::Enum(id, args) => super::super::types::enum_payload_types(&program.enums[id.0], args)
+            .iter()
+            .all(accepts),
+        Type::Option(item) => accepts(item),
+        Type::Result { ok, err } => accepts(ok) && accepts(err),
+        Type::Tuple(fields) => fields.iter().all(accepts),
+        _ => ty.integer_layout().is_some(),
     }
 }

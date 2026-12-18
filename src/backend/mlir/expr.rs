@@ -265,6 +265,24 @@ impl<'p> Function<'_, 'p> {
                     },
                 );
             }
+            Expr::ReportOrReturn(input, exit) => {
+                let sum = self.expr(input)?;
+                let Type::Result { err, .. } = &input.ty else {
+                    unreachable!()
+                };
+                let success = self.tag_is(&sum, VariantId::Ok);
+                return self.choose(
+                    &success,
+                    &ir,
+                    |this| Some(this.payload(&sum, &input.ty, VariantId::Ok)),
+                    |this| {
+                        let error = this.payload(&sum, &input.ty, VariantId::Err);
+                        this.report(&error, err);
+                        this.drop_value(&error, err);
+                        this.expr(exit)
+                    },
+                );
+            }
             Expr::Coalesce(left, right) => {
                 let sum = self.expr(left)?;
                 let exists = self.tag_is(&sum, VariantId::Some);

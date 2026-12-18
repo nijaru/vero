@@ -770,6 +770,12 @@ impl Body<'_, '_> {
         context: CallHint<'_>,
         span: Span,
     ) -> Result<(Type, C)> {
+        if self.checker.reporting_entry == Some(id) {
+            return Err(invalid(
+                span,
+                "an untyped entry point cannot be called as a helper",
+            ));
+        }
         if self.program().gpu.kernels.contains_key(&id) {
             return Err(invalid(
                 span,

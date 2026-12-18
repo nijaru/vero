@@ -241,7 +241,7 @@ impl Ceiling<'_> {
                 self.expr(value)?;
                 self.arm(arm)
             }
-            C::Coalesce(left, right) => {
+            C::Coalesce(left, right) | C::ReportOrReturn(left, right) => {
                 self.expr(left)?;
                 self.expr(right)
             }

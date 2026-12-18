@@ -949,6 +949,12 @@ impl Body<'_, '_> {
         span: Span,
     ) -> Result<CheckedExpr> {
         let f = &self.program().functions[id.0];
+        if self.checker.reporting_entry == Some(id) {
+            return Err(invalid(
+                span,
+                "an untyped entry point cannot be called as a helper",
+            ));
+        }
         if self.program().gpu.kernels.contains_key(&id) {
             return Err(invalid(
                 span,

@@ -839,6 +839,10 @@ impl Specializer<'_> {
                 Box::new(self.lower_expr(val, src_subst)),
                 Box::new(self.lower_arm(arm, src_subst)),
             ),
+            CheckedExprKind::ReportOrReturn(value, exit) => CheckedExprKind::ReportOrReturn(
+                Box::new(self.lower_expr(value, src_subst)),
+                Box::new(self.lower_expr(exit, src_subst)),
+            ),
             CheckedExprKind::Coalesce(l, r) => CheckedExprKind::Coalesce(
                 Box::new(self.lower_expr(l, src_subst)),
                 Box::new(self.lower_expr(r, src_subst)),

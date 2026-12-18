@@ -201,7 +201,7 @@ impl Uses {
                 }
             }
             C::Repeat(v, _) | C::Unary(_, v) | C::Propagate { value: v, .. } => visit(self, v),
-            C::Binary(_, a, b) | C::Coalesce(a, b) => {
+            C::Binary(_, a, b) | C::Coalesce(a, b) | C::ReportOrReturn(a, b) => {
                 visit(self, a);
                 visit(self, b);
             }

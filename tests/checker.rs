@@ -468,6 +468,50 @@ fn main() {
 }
 
 #[test]
+fn only_the_untyped_entry_can_report_directly() {
+    for body in [
+        "fn main() -> void { read()? }",
+        "fn helper() { read()? }\nfn main() {}",
+        "fn main() { let run = || { read()? }; run() }",
+    ] {
+        reject(
+            body,
+            &format!("fn read() -> ! int {{ fail 1 }}\n{body}"),
+            "V1010",
+            "compatible Result",
+            2,
+            None,
+        );
+    }
+    for body in ["main()", "let run = main; run()"] {
+        reject(
+            body,
+            &format!("fn main() {{ {body} }}"),
+            "V1010",
+            "entry point",
+            1,
+            None,
+        );
+    }
+    reject(
+        "success still borrows its backing",
+        "fn keep(s: Str) -> Str ! int from s { s }\nfn main() { let held = keep(Text.from(\"temp\").str())?; print(held) }",
+        "V1005",
+        "view of temporary storage",
+        2,
+        Some(2),
+    );
+    reject(
+        "private fields stay private even with Debug",
+        "@derive(Debug)\nstruct Secret { token: int }\nfn read() -> ! Secret { fail Secret { token: 7 } }\nfn main() { read()? }",
+        "V1010",
+        "cannot report Secret",
+        4,
+        None,
+    );
+}
+
+#[test]
 fn invalid_views_mutability_and_fallibility() {
     reject(
         "owning struct",

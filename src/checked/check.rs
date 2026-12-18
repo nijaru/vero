@@ -148,6 +148,7 @@ impl BuiltinContext {
         let mut checker = Checker {
             hir: &self.empty,
             checked: CheckedProgram::default(),
+            reporting_entry: None,
             visit_exits: BTreeMap::new(),
             resume_sites: BTreeSet::new(),
             declarations: BTreeMap::new(),
@@ -1092,10 +1093,8 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         });
         if selected.contains(path)
             && (package.name.is_none() || package.entry.as_ref() == Some(path))
-            && let Some(&Declaration::Function(id)) = module
-                .declarations
-                .get("main")
-                .and_then(|id| declarations.get(id))
+            && let Some(&main) = module.declarations.get("main")
+            && let Some(&Declaration::Function(id)) = declarations.get(&main)
         {
             let f = &checker.checked.functions[id.0];
             if f.boundary != FunctionBoundary::Safe
@@ -1110,6 +1109,11 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             }
             checker.require_debug(f.result_header_err.as_ref(), f.span)?;
             checker.checked.entry = Some(id);
+            if let DeclKind::Function(entry) = &hir.declaration(main).kind
+                && entry.result.is_none()
+            {
+                checker.reporting_entry = Some(id);
+            }
         }
     }
 
@@ -1151,7 +1155,6 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         };
         let Some(source) = &f.body else { continue };
         let signature = &checker.checked.functions[pending.id.0];
-        let in_unsafe = signature.boundary == FunctionBoundary::Unsafe;
         let generics = signature.generics.clone();
         let mut params = signature.params.clone();
         for param in &mut params {
@@ -1181,7 +1184,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             ret,
             err,
             accessor,
-            in_unsafe,
+            Some(pending.id),
             source,
         )?;
         let checked = &checker.checked.functions[pending.id.0];
@@ -1227,7 +1230,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             ret,
             err,
             None,
-            false,
+            None,
             f.body.as_ref().unwrap(),
         )?;
         checker.checked.functions[default.id.0].locals = locals;
@@ -1253,7 +1256,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             ret,
             err.clone(),
             None,
-            false,
+            None,
             body,
         )?;
         let module = &hir.files[&id.file].module;
@@ -1507,6 +1510,7 @@ fn reserve_trait_names(generics: &[ast::Generic], span: Span) -> Result<GenericP
 pub(super) struct Checker<'a> {
     pub(super) hir: &'a Program,
     pub(super) checked: CheckedProgram,
+    pub(super) reporting_entry: Option<FnId>,
     pub(super) visit_exits: BTreeMap<FnId, BTreeSet<LocalId>>,
     pub(super) resume_sites: BTreeSet<ExprId>,
     pub(super) declarations: BTreeMap<DeclId, Declaration>,

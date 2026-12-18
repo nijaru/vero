@@ -128,7 +128,7 @@ fn annotate(
             annotate(value, exprs, defers);
             annotate_part(part, exprs, defers);
         }
-        Binary(_, a, b) | Coalesce(a, b) => {
+        Binary(_, a, b) | Coalesce(a, b) | ReportOrReturn(a, b) => {
             annotate(a, exprs, defers);
             annotate(b, exprs, defers);
         }

@@ -168,6 +168,9 @@ pub(super) fn lower_with_ffi(
   llvm.func @__vero_str_boundary(!llvm.ptr, i64, i64) -> i32
   llvm.func @__vero_dealloc(!llvm.ptr, i64, i64)
   llvm.func @__vero_hash_write(!llvm.ptr, !llvm.ptr, i64)
+  llvm.func @__vero_report_append(!llvm.ptr, i64, i64, !llvm.ptr, i64) -> i64
+  llvm.func @__vero_report_finish(!llvm.ptr, i64)
+  llvm.func @__vero_report_status() -> i32
   llvm.func @__vero_debug_new() -> !llvm.ptr
   llvm.func @__vero_debug_append(!llvm.ptr, !llvm.ptr, i64)
   llvm.func @__vero_debug_str(!llvm.ptr, !llvm.ptr, i64)
@@ -483,7 +486,7 @@ fn collect_expr(expr: &CheckedExpr, out: &mut BTreeSet<usize>, count: usize) {
             }
             collect_expr(&arm.body, out, count);
         }
-        Expr::Coalesce(lhs, rhs) => {
+        Expr::Coalesce(lhs, rhs) | Expr::ReportOrReturn(lhs, rhs) => {
             collect_expr(lhs, out, count);
             collect_expr(rhs, out, count);
         }

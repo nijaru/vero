@@ -191,6 +191,7 @@ impl Body<'_, '_> {
         let effects = hint.as_ref().map(|h| h.effects);
         let outer_count = self.locals.len();
         let mut child = Body {
+            reporting: false,
             checker: self.checker,
             env: self.env.clone(),
             ret: ret_hint.clone().unwrap_or(Type::Void),

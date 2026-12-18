@@ -678,7 +678,12 @@ impl Builder<'_> {
                 self.jump(join);
                 self.current = Some(join);
             }
-            Coalesce(left, right) => {
+            Coalesce(left, right) | ReportOrReturn(left, right) => {
+                let (present, absent) = if matches!(left.ty, Type::Option(_)) {
+                    (VariantId::Some, VariantId::None)
+                } else {
+                    (VariantId::Ok, VariantId::Err)
+                };
                 self.expr(left);
                 let source = Slot::Expr(left.id);
                 self.emit(Event::Use(vec![source]));
@@ -687,15 +692,11 @@ impl Builder<'_> {
                 let join = self.label();
                 self.fork(some, none);
                 self.current = Some(some);
-                self.refine(left, VariantId::Some, true);
-                self.finish_value(
-                    out,
-                    carries,
-                    vec![(vec![], source, payload_path(VariantId::Some))],
-                );
+                self.refine(left, present, true);
+                self.finish_value(out, carries, vec![(vec![], source, payload_path(present))]);
                 self.jump(join);
                 self.current = Some(none);
-                self.refine(left, VariantId::None, true);
+                self.refine(left, absent, true);
                 self.expr(right);
                 self.project(out, Slot::Expr(right.id), vec![]);
                 self.jump(join);

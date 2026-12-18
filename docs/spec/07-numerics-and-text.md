@@ -182,7 +182,21 @@ two spaces followed by `ff` and a newline. The adapter does not build an
 intermediate `Text`. Interpolation still builds owned text even when a
 field uses an adapter.
 
-Hosted `main` can return `void`, `i64`, `void ! E`, or `i64 ! E`.
+## Command diagnostics
+
+An [untyped entry point](04-control-and-errors.md#errors-in-an-untyped-entry-point)
+reports a failed `?` directly to stderr. It renders enum cases and
+payloads, tuples, options, results and records with all fields public.
+The leaves are unit, Booleans, integers, `NumericError`, `SliceError`
+and text. Both `Str` and `Text` render as `<text>`, never their bytes.
+A private field or unsupported payload requires explicit handling or
+conversion. Reporting does not invoke custom `Debug` code.
+
+Each diagnostic is bounded to 1,024 bytes including a final LF. A failed
+diagnostic write does not trigger another report or change the failure
+status.
+
+With an explicit result, hosted `main` can return `void`, `i64`, `void ! E`, or `i64 ! E`.
 The fallible forms require `E: Debug`.
 Successful `void` exits with status zero. Successful `i64` supplies the
 status, subject to the host's exit-status representation. On `Err(e)`,

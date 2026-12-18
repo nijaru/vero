@@ -978,16 +978,23 @@ impl Protocol<'_> {
                 }
                 Ok(paths)
             }),
-            C::Coalesce(value, other) => self.then(self.expr(value, state)?, |s, v| {
-                let mut paths = Vec::new();
-                if v.tag() != Some(VariantId::None) {
-                    paths.extend(Self::value(s.clone(), Value::Unknown));
-                }
-                if v.tag() != Some(VariantId::Some) {
-                    paths.extend(self.expr(other, s)?);
-                }
-                Ok(paths)
-            }),
+            C::Coalesce(value, other) | C::ReportOrReturn(value, other) => {
+                self.then(self.expr(value, state)?, |s, v| {
+                    let mut paths = Vec::new();
+                    let (present, absent) = if matches!(value.ty, Type::Option(_)) {
+                        (VariantId::Some, VariantId::None)
+                    } else {
+                        (VariantId::Ok, VariantId::Err)
+                    };
+                    if v.tag() != Some(absent) {
+                        paths.extend(Self::value(s.clone(), Value::Unknown));
+                    }
+                    if v.tag() != Some(present) {
+                        paths.extend(self.expr(other, s)?);
+                    }
+                    Ok(paths)
+                })
+            }
             C::Propagate { value, failure, .. } => self.then(self.expr(value, state)?, |s, v| {
                 let mut paths = Vec::new();
                 let (ok, err) = if matches!(value.ty, Type::Option(_)) {

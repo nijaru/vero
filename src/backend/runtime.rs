@@ -425,6 +425,33 @@ pub unsafe extern "C" fn __vero_str_boundary(ptr: *const u8, len: usize, index: 
     i32::from(index == len || (unsafe { *ptr.add(index) } & 0xc0) != 0x80)
 }
 
+static REPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __vero_report_append(
+    out: *mut u8, used: usize, limit: usize, ptr: *const u8, len: usize,
+) -> usize {
+    // Each fragment is a compiler-supplied UTF-8 name, punctuation or number.
+    let text = unsafe { std::str::from_utf8_unchecked(bytes(ptr, len)) };
+    let n = text.floor_char_boundary(limit - used);
+    unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), out.add(used), n) };
+    used + n
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn __vero_report_finish(out: *mut u8, used: usize) {
+    REPORTED.store(true, std::sync::atomic::Ordering::Relaxed);
+    unsafe {
+        out.add(used).write(b'\n');
+        __vero_write_stderr(out, used + 1);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn __vero_report_status() -> i32 {
+    i32::from(REPORTED.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn __vero_debug_new() -> *mut Vec<u8> {
     Box::into_raw(Box::default())

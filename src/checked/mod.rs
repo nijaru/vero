@@ -781,6 +781,8 @@ pub enum CheckedExprKind {
     },
     Catch(Box<CheckedExpr>, Box<CheckedArm>),
     Coalesce(Box<CheckedExpr>, Box<CheckedExpr>),
+    /// Yield Ok, or report and destroy Err before taking the checked exit.
+    ReportOrReturn(Box<CheckedExpr>, Box<CheckedExpr>),
     If(
         Box<CheckedCondition>,
         CheckedBlock,

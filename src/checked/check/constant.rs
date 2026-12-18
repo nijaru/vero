@@ -96,7 +96,7 @@ impl Checker<'_> {
             signature.return_ty,
             None,
             None,
-            false,
+            None,
             source,
         );
         self.const_context -= 1;
