@@ -303,6 +303,12 @@ single-write policy; the checker prevents an invalid loan, not a duplicate
 audit. Likewise a [naming projection](names.md#give-the-provider-less-power)
 can change its answer. Keep memory safety independent of its honesty.
 
+The [same tracing edit](archive.md#what-can-the-two-exits-share)
+shows where the analogy ends. After a failed audit, the provider must
+regain control to release the updated entry. After a match, the decoder
+may release resources but must not advance. Give tracing helpers the
+total or the match flag, not the operation that controls progress.
+
 ## Which capabilities still need designs?
 
 The [four cross-module gates](../roadmap.md#language-design-review)

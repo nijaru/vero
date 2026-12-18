@@ -167,10 +167,36 @@ retry. The catalog forwards a named callback with `mut` because its
 environment may change. The caller passes the plain function `bump`
 without a marker. The map and catalog need no knowledge of `Stats`.
 
-Start at 6. Instrument the end of the body with a read of the total, the
-end of the visit with a release event, and the end of the caller with an
-attempt event. The observations below include cleanup, not extra calls
-the application must write.
+### Trace a failed update without retrying it
+
+Add tracing in a separate module. Give it observations, not the callback
+or the catalog. Here are the replacements in monitoring, with the
+original operations and imports still in scope:
+
+```text
+import trace.{observed, attempted}
+
+fn traced_bump(mut stats: Stats) -> Result[Unit, Problem] {
+    let outcome = bump(mut stats)
+    observed(stats.total)
+    outcome
+}
+
+pub fn traced_update(mut services: Catalog[Stats], name: Str) -> Result[Bool, Problem] {
+    let outcome = edit(mut services, name, traced_bump)
+    attempted()
+    outcome
+}
+```
+
+Both trace operations are infallible. Putting `?` on either saved call
+would skip the following observation on failure. The inner one must see
+the live entry; the outer one must run even on a miss. Neither needs a
+cleanup stack. The provider ends the child access after `traced_bump`
+returns and before returning from `visit`. Mark that boundary as
+`release` in the trace, not as a manual unlock in application code.
+
+Start at 6:
 
 | Path | Trace in order | Next lookup |
 | --- | --- | --- |

@@ -35,33 +35,23 @@ convention. The programs separate the information a caller needs from
 the policy a provider must uphold. See the [pocket reference](design/candidate.md#pocket-reference)
 for proposed rules, not compiler support.
 
-**Stored behavior — keep named values.** The [same filter](design/lines.md#is-a-rule-value-enough)
-accepts rules defined by callers. Ownership follows their fields.
-Neither local storage nor transfer grants concurrent access. A one-off
-delayed expression still costs more than an immediate predicate. The
-[returning loop](comparisons.md#can-the-filter-wait) remains a separate
-checking obligation.
-
-**Work past return — protect the backing until drain.** The
-[printer edit](design/registration.md#keep-a-caller-setting-until-the-worker-reads-it)
-needs only an explicit setting. A transferred rule containing a view
-keeps the same loan. A refusal may leave earlier work running. Keep
-group registration experimental; neither this case nor the filter
-requires a new general closure mode.
-
-**Active milestone: early exit and cleanup.** Distinguish what a library
-can guarantee by controlling a call from what a caller must be able to
-rely on through an imported wrapper.
+**Active milestone: review the language as a whole.** The
+[filter](design/lines.md#is-a-rule-value-enough) and
+[printer](design/registration.md#keep-a-caller-setting-until-the-worker-reads-it)
+can carry settings as values. The [entry and decoder](design/archive.md#what-can-the-two-exits-share)
+can order cleanup with ordinary calls. None requires a new callback
+mode. Keep the stronger guarantees in the [adoption review](design/README.md#which-capabilities-still-need-designs).
 
 ### Active sprint · days
 
-**Review the existing map entry and decoder exits together.** Trace
-a write followed by failure and a match followed by a corrupt record.
-Check whether an ordinary function can keep completed writes, run
-cleanup once in the required order and prevent further production.
-Identify which guarantee, if any, needs a language construct. Keep the
-[mandatory projection and traversal gates](#language-design-review)
-separate from ordinary callback policy.
+**Audit the everyday surface against the complete programs.** Read the
+[command, selector and service](design/candidate.md) from their public
+interfaces, then follow the changes that retain a result, add a failure
+or overlap calls. Check each against the pocket reference. Remove
+redundant distinctions, expose any rule that depends on reading a
+private body and identify the smallest remaining design decision that
+blocks an ordinary caller. Keep specialized control out of the default
+path. Revise the proposal, not the compiler or specification.
 
 ### Safety decisions for the candidate
 

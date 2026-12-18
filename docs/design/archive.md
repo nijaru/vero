@@ -147,10 +147,26 @@ but asks for another member after a match. Rejecting ignored results
 wouldn't catch that edit. Even a guard refusing to call `step` again is
 too late: the decoder can hit a bad checksum before the next visit.
 
-Instead, let a logging helper **observe** the record. Keep the branch
-that acts on the match in the driver-facing callback. The public helper
-can choose what matches, not resume decoding after the library accepts
-a match. A replacement decoder must satisfy the stop contract. For an
+As in the [traced catalog update](names.md#trace-a-failed-update-without-retrying-it),
+give the logging module an observation, not control of the next step.
+For example, instrument the predicate in the application:
+
+```text
+import trace.inspected
+
+fn traced_warning(line: Str) -> Bool {
+    let found = line.starts_with("WARN ")
+    inspected(found)
+    found
+}
+```
+
+Pass `traced_warning` to `first`. The logger receives a Boolean and
+returns nothing. It never sees the decoder, the temporary line or the
+decision to continue. In fact, a true match makes the driver-facing
+callback return **false**, even if saving failed.
+
+A replacement decoder must satisfy the stop contract. For an
 uncooperative foreign producer, offer a full scan or change drivers;
 don't advertise this operation merely because the callback types fit.
 
@@ -162,6 +178,36 @@ don't advertise this operation merely because the callback types fit.
 | Failed save, then another warning | Save failure, no second member started |
 | Good warning and failed close | Close failure, no output |
 | Bad checksum and failed close | Both errors, one close |
+
+## What can the two exits share?
+
+Save the outcome, finish the work that still needs the current access,
+then return the outcome. The important difference is **which code may
+run next**:
+
+| Boundary | Must run | Must not run |
+| --- | --- | --- |
+| Audit fails after writing 7 | Observe 7, end entry access, record the attempt, return the original error | Retry the increment or restore 6 |
+| Valid warning before corrupt member | Finish the save attempt, end delivery, close once, resolve both outcomes | Start the corrupt member, even from close |
+
+In the catalog, returning normally through the provider is exactly what
+we want. In a suspended traversal, returning to ordinary producer code
+can be the bug. Close on abandonment must have a path that releases
+decoder state **without** advancing it. A wrapper that must call the
+producer again to discover whether it has finished can't supply that
+guarantee. Where the decoder exposes a real single-member read, keep
+the loop in the consumer and never request the next member. That option
+is unavailable for this push-only source.
+
+**Share the ordering rule, not a new exit construct.** Neither a
+cleanup hook nor a consuming callback proves a mandatory projection
+was supplied. Conversely, counting deliveries says nothing about reads
+between them. If an imported abstraction promises checked projection,
+verify one delivery on every successful path through its wrappers.
+If it promises consumer-controlled suspension, verify that abandonment
+can enter cleanup but cannot resume the producer's ordinary continuation.
+Those are separate checks. The two applications above rely on library
+implementations, not either proof.
 
 ## Is lexical exit worth adding?
 
