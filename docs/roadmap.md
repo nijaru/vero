@@ -35,21 +35,21 @@ and alternatives. Use the [reference](design/candidate.md) for proposed
 rules. The existing compiler and the reference languages provide
 evidence, not an implementation of those rules.
 
-**Collection decision:** [own routine history, borrow live previews](design/collections.md#keep-the-last-successful-display).
-Keep ranges with an immutable document when the application needs the
-document too. The [element experiment](design/collections.md#which-owner-does-a-saved-name-keep-alive)
-supports one list interface in the candidate, not lifting the compiler's
-storage restriction.
+**Ordinary application decision:** [return completed values unless
+the caller needs partial progress](design/README.md#what-survives-a-failed-save).
+Own routine [history](design/collections.md#keep-the-last-successful-display)
+and borrow live previews. No new collection family or rollback rule.
+Keep the independent storage restriction in the compiler.
 
 ### Active sprint · days
 
-**Review the ordinary path across applications.** Read the command,
-refresh and [statement](design/statement.md) as one language. Trace a
-change from display to saved output through the public signatures.
-Which decisions about transfer, failure and backing recur in caller
-code, and which can stay inside a library? Compare against the simpler
-owned version before proposing another annotation. Keep the compiler
-experiments separate from the candidate and specification.
+**Check the harder edit: retry after an ambiguous outcome.** Compare
+the [statement](design/statement.md) with the service that must
+[replay an earlier decision](design/booking-service.md#give-a-request-an-identity).
+Trace the same sale through a failed save, a failed reply and a retry.
+Identify which public result tells the caller whether another attempt
+can repeat the sale. Use existing controls before adding any mechanism.
+Keep experiments separate from the specification and compiler.
 
 ### Safety decisions for the candidate
 

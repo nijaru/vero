@@ -227,6 +227,34 @@ The case for Vero depends on making the **change** predictable: borrowing
 a result instead of copying it, recovering after a partial write or
 overlapping independent work without losing track of the owner.
 
+### What survives a failed save?
+
+The [warning command and panel](collections.md#keep-the-last-successful-display)
+can share `save_name(mut rows, name)?`. The helper asks for a read,
+makes independent text and transfers it straight into a list. No
+`take` on the caller's name, no retained loan and no separate error
+conversion for each allocation. Keep the inline expression for a
+standalone command. Extract the helper when both clients need it.
+
+| Client | Where the work becomes visible | If the second save fails |
+| --- | --- | --- |
+| Ordered warning command | First write, after the entire scan | Print nothing. A later writer error can still leave a prefix. |
+| History panel | Swap in a completed snapshot | Keep the old display. On success the caller owns the old list. |
+| [Booking statement](statement.md#keep-what-the-customer-asked-for) | Each successful booking, before saving its line | Deliver the first row. If the second sale stands, report `AfterSale(2)`; don't retry it. |
+
+The first two clients can propagate failure immediately because the
+unfinished list is private. The statement needs caller-owned rows
+and a diagnostic that records the error without skipping output.
+Always returning a finished list would lose the prefix. Always
+requiring a mutable destination
+would leave every panel responsible for protecting its old display.
+
+Keep the distinction in the interfaces: `snapshot(lines)?` for a
+finished value, `collect(mut input, mut trips, mut rows)` for progress
+the caller must see. Neither requires a new rule about ownership,
+implicit copying or rollback. The types alone don't say whether a
+sale has happened. That's why the statement names that outcome.
+
 ### Do ordinary programs need returned loans?
 
 Not for the first version of any of the three [reference programs](candidate.md).

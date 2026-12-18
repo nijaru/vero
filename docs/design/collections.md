@@ -126,14 +126,32 @@ this display preserves duplicates and input order. A malformed warning
 rejects the whole refresh. There is no partial preview.
 
 **If every refresh becomes history, collect owned names directly.**
-Keep the imported parser. In the collector above, change the result to
-`Result[List[Text], Problem]`, remove `from(lines)` and change the
-element type of `found`. The copy belongs at the point of insertion:
+Add two functions to the report module above and import
+`std.text.text`. Keep the same parser. Give copying and insertion
+one name because the command and the panel both need them together:
 
-    let saved = text(name).map_error(.Storage)?
-    push(mut found, take saved).map_error(.Storage)?
+```text
+pub fn save_name(mut rows: List[Text], name: Str) -> Result[Unit, StorageError] {
+    push(mut rows, text(name)?)
+}
 
-Call that version `snapshot`. It needs no intermediate list of views.
+pub fn snapshot(lines: [Text]) -> Result[List[Text], Problem] {
+    var found: List[Text] = List()
+    for line in lines {
+        if let Some(name) = service_name(line).map_error(.Format)? {
+            save_name(mut found, name).map_error(.Storage)?
+        }
+    }
+    Ok(take found)
+}
+```
+
+The [stream command](#start-with-a-stream) can now import
+`report.save_name` and call `save_name(mut names, name)?` instead of
+`push(mut names, text(name)?)?`. Nothing borrows the reader after
+the call. The panel maps storage failure once, not once per allocation.
+Neither caller builds an intermediate list of views.
+
 The host supplies a new batch and owns the current list. The panel
 returns the previous list on success:
 
@@ -177,7 +195,10 @@ not heap usage or a speed comparison. Both builds (optimization 0
 and 3) preserved the old display on malformed input, printed no
 command output for that input and showed the old names alongside
 `db` after success. Clearing the borrowed input before copying history
-failed (E0502). The control didn't inject allocation or writer failure.
+failed (E0502). Two more builds requested impossible capacity on the
+second match, first for the name and separately for the list. In each
+case the command printed nothing and the panel kept its old result.
+These test reservation errors, not heap exhaustion or writer failure.
 
 ## Grow the list, remove a row, reuse the storage
 
