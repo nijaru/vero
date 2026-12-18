@@ -1678,6 +1678,16 @@ result and a live refusal each blocked clearing (E0502); after extracting
 success the caller could clear immediately. This tests the signatures,
 not a particular representation for Vero.
 
+For the [private row edit](design/statement.md#hide-the-saved-row-without-hiding-its-loans),
+the same library hid the field of a generic `Stored<T>` and the fields
+of two row types. The client cleared the city before reading a stored
+owned row. A stored borrowed preview blocked clearing, including after
+extracting it from an error (E0502). Changing the private owned field
+to `&str` without a lifetime failed in the library (E0106). Returning
+a caller's city as a static preview also failed there. Rust requires
+an explicit lifetime on the borrowing type; this doesn't demonstrate
+automatic interface change detection.
+
 Both optimization levels (0 and 3) agreed on macOS arm64. The five
 histories use injected failures and in-memory events, not real allocation
 pressure, reporting queues or sockets. The [maintenance exercise](design/reader.md#maintenance-checks)

@@ -99,6 +99,55 @@ then prevent later sales. In this application **every valid request
 before the bad line has already run**, even when no output gets through.
 The direct command deliberately has [different behavior](trips.md#the-counter-on-a-busy-day).
 
+## Hide the saved row without hiding its loans
+
+Suppose the statement needs to change its wording after booking.
+Keep the original city and count in a private row, not a reference
+back into today's inventory. The caller still wants to book again
+before printing. In the receipt module:
+
+```text
+import std.text.text
+import std.memory.StorageError
+
+pub struct Row private { city: Text, left: Int }
+
+pub fn save_sale(city: Str, left: Int) -> Result[Row, StorageError] {
+    Ok(Row(text(city)?, left))
+}
+
+pub fn name(self: Row) -> Str from(self) {
+    self.city.view()
+}
+```
+
+The statement can use `Saved(Row)` alongside the two refusal cases.
+On a sale, build `Saved(save_sale(sale.city, sale.left)?)` before the
+push. Keep the same failure policy: if either allocation fails the sale
+still stands. The saved row outlives the timetable; `row.name()` borrows
+**the row**, not the original city. Replacing the row while reading
+that name would still be wrong.
+
+Now change the private field to `city: Str` and the initializer to
+`Row(city, left)`. With the original signature, reject the initializer
+in the receipt module: **the returned row keeps a read of city. Save
+the text or publish from(city).** A private constructor doesn't give
+the provider permission to extend an input loan.
+
+Publishing `Result[Row, StorageError] from(city)` makes this a different
+API. The statement's `save` can no longer push that row into a surviving
+list without declaring [what the list keeps](retention.md). Propagating
+that permission through `collect` then conflicts with the next booking
+on the same timetable. Report the push and its input source first;
+don't suggest adding annotations as if they would restore the old
+behavior. Keep the snapshot or [separate stable names from seats](#compare-the-storage-choices).
+
+The two edits have different owners. A bad return fails in the provider.
+A newly advertised loan makes a previously valid use fail in the client.
+The [exported summary](candidate.md#what-crosses-a-private-boundary)
+must also cover a moved value, where the function header alone needn't
+change.
+
 ## Compare the storage choices
 
 | What survives a booking? | What changes for the application? |

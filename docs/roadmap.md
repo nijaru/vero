@@ -35,23 +35,23 @@ convention. The programs separate the information a caller needs from
 the policy a provider must uphold. See the [pocket reference](design/candidate.md#pocket-reference)
 for proposed rules, not compiler support.
 
-**Active milestone: review the language as a whole.** The
-[filter](design/lines.md#is-a-rule-value-enough) and
-[printer](design/registration.md#keep-a-caller-setting-until-the-worker-reads-it)
-can carry settings as values. The [entry and decoder](design/archive.md#what-can-the-two-exits-share)
-can order cleanup with ordinary calls. None requires a new callback
-mode. Keep the stronger guarantees in the [adoption review](design/README.md#which-capabilities-still-need-designs).
+**Active milestone: decide what belongs in the core.** The
+[everyday programs](design/candidate.md#read-the-three-calls-before-opening-a-body)
+now use the same call rules and [private type summaries](design/candidate.md#what-crosses-a-private-boundary).
+Review the stronger [cross-module guarantees](design/README.md#which-capabilities-still-need-designs)
+against that baseline. Library controls and parsed examples are not
+evidence that the proposed checker enforces them.
 
 ### Active sprint · days
 
-**Read the exported interface without the implementation.** Use the
-[service reply](design/candidate.md#when-can-the-caller-reuse-the-request)
-and [saved statement](design/statement.md) to decide how a private type
-publishes independence from its inputs. Change one private field from
-owned text to a view. Show what an importing caller can keep, which
-module must report a broken promise, and what changes for a generic
-wrapper or an error payload. Prefer existing type and source rules over
-another annotation. Keep thread safety a separate question.
+**Reassess the adoption decision across all four gates.** For each
+gate, name the application behavior lost if the stronger facility is
+absent. Distinguish an unsound ordinary program from a safe program
+that costs more or needs a different interface. Use the existing
+programs and negative edits. Decide which gaps require a core change
+and which can remain explicit library or specialized contracts. Update
+the design review and choose the highest-priority unresolved decision
+before adding any more examples.
 
 ### Safety decisions for the candidate
 

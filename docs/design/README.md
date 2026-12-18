@@ -433,8 +433,9 @@ gone away.
 A design that accepts one of those edits for convenience is worse.
 
 Before adoption, resolve the [four gates](#which-capabilities-still-need-designs)
-and show that a caller can distinguish independent and loan-bearing
-opaque results, including errors and writes through aliases. A useful
+and check the [private type summaries](candidate.md#what-crosses-a-private-boundary)
+through aliases and generic wrappers. A lost independence guarantee
+must invalidate affected clients even when the function header is unchanged. A useful
 diagnostic names the conflicting operation and the later use. The
 structured answer should identify the same dependency. Neither can
 tell which historical value the caller meant to observe.

@@ -87,14 +87,53 @@ promise independence, but couldn't move an already owned body out of
 the argument. [The normalized handler](callback-edits.md#repairs-for-the-three-programs)
 needs both guarantees.
 
-An imported type must disclose whether it can carry external loans,
-not its private fields. Derive that fact for transparent products and
-variants, substituting generic arguments. An opaque type without a
-checked independence guarantee must conservatively allow loans. Adding
-a borrowed field to a previously independent type changes its public
-contract. Independence alone doesn't imply cheap copying or thread
-safety. The representation of this fact in exported interfaces remains
-open.
+### What crosses a private boundary?
+
+**Export which loans a type can carry. Don't export its fields.** The
+defining module derives the same fact for private and public storage.
+A caller needs two answers: can the value carry a loan of its own, and
+which type arguments can pass their loans through it? These are
+interface facts, not new source annotations or runtime tags.
+
+| Imported type | Can a value depend on external storage? |
+| --- | --- |
+| `Text`, `OwnedResponse`, `StorageError`, [saved `Row`](statement.md#hide-the-saved-row-without-hiding-its-loans) | No. They can still lend their own storage to a reader. |
+| `Str`, `Response` | Yes, even with no type arguments. A particular value can be independent. |
+| A private `Stored[T]` containing a `T` | Only through `T`. Wrapping a reply doesn't detach it. Wrapping a saved row doesn't borrow the timetable. |
+| `Result[T, E]` | Through `T` on success and `E` on failure. Keep both possibilities until the caller rules one out. |
+
+Combine the possibilities of stored fields and variants, substituting
+the summaries of nested types. Keep the alternatives for a public enum
+that the client can match. For private alternatives, expose only their
+union. An unknown representation must allow loans, including through
+its arguments. Never infer independence from a type name or the current
+constructor body. Independence says nothing about copying or concurrent
+access.
+
+For a retryable conversion, changing only the error from
+`StorageError` to `Stored[Response]` is enough to block immediate reuse.
+After a consuming match, the independent success releases the request;
+a refusal saved for later still holds it. A wrapper cannot erase that
+difference by hiding its payload.
+
+The type limits **what can carry** a loan. The call limits **where it
+can come from**. A read parameter still needs `from` to back a return.
+A taken parameter can already carry loans. For example, change a private
+`OwnedResponse` field from `Text` to a body that can borrow. Even if
+`into_owned(take reply)` still always copies, its unchanged signature
+now permits forwarding the request dependency. The exported fact
+changed: recheck clients, including through `Stored[OwnedResponse]`.
+At a premature reset, show **reply may still read this request** and the
+later use, not the name of a private field. Restore an independent
+result type to keep the old guarantee.
+
+This is a public interface change, not necessarily an invalid definition.
+An interface comparison must flag lost independence even when no client
+is present. A clean build without an earlier interface can't infer the
+author's old intent. In contrast, [returning a new loan without a source](statement.md#hide-the-saved-row-without-hiding-its-loans)
+is invalid in the provider even on a clean build. The [separate-crate
+controls](../comparisons.md#when-is-immediate-reporting-too-late) test the
+distinction with explicit Rust lifetimes, not inferred Vero summaries.
 
 ## A command that reports the longest warning
 
