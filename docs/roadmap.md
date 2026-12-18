@@ -44,28 +44,21 @@ need different recovery promises, not general rollback or retry.
 
 ### Active sprint · days
 
-**Interface review complete. Don't migrate Design 10 as a whole.**
-The [private diagnostic edit](comparisons.md#can-an-importer-predict-when-a-diagnostic-releases-the-reader)
-changed which clients checked without changing either module's public
-artifact. The compiler caught the conflict. An importer using only
-that artifact couldn't predict it. Require the [same dependency facts](design/candidate.md#what-crosses-a-private-boundary)
-in checking, inspection and diagnostics before relying on them in the
-redesign.
+**Current interface check complete.** For the [private diagnostic edit](comparisons.md#can-an-importer-predict-when-a-diagnostic-releases-the-reader),
+inspection now reports the ownership checker's loan carriers through
+the package facade. Cached and fresh verdicts agree. This covers the
+current explicit view types, not the [proposed rules](design/candidate.md#what-crosses-a-private-boundary)
+for ordinary records, transfers or source declarations.
 
 ### Proposed migration order · requires approval
 
-1. **Qualify the interface first, using today's language.** Make the
-   owned and borrowed diagnostic distinguishable without exposing fields.
-   Check the dependency, generic facade and caller after the edit and
-   undo. Require fresh and cached checks to agree. Keep the existing
-   source defaults here so this test isolates the missing fact.
-2. **Migrate one complete host program at a time.** After approval of
+1. **Migrate one complete host program at a time.** After approval of
    the core rules, start with the warning command and imported reader.
    Check ownership and propagation through the queue library and
    audited service before expanding storage support. Update each
    accepted contract, callers, diagnostics and tools together. Compare
    output, cleanup and costs with the existing controls.
-3. **Qualify stronger capabilities separately.** Keep independent list
+2. **Qualify stronger capabilities separately.** Keep independent list
    elements until the [borrowed-list cases](design/collections.md#decision)
    pass beyond the isolated builds. Don't make general suspension,
    mandatory yielded access, escaping task registration or custom

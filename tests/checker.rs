@@ -162,6 +162,53 @@ fn public_api_contains_dependencies_without_private_layout() {
 }
 
 #[test]
+fn public_loan_carriers_follow_generic_storage_not_phantom_arguments() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = tmp.path();
+    put(
+        root,
+        "public.vro",
+        r#"view struct Wrapped[T] { hidden: T }
+pub view struct Nested[A, B] { first: Wrapped[B], second: B?, extra: Str }
+pub view struct Stable[T: Storable] { inner: T }
+pub view enum Issue[T] { Found(T), End }
+"#,
+    );
+    let human = success(vero(root, "inspect", &["public.vro", "--public"]));
+    assert!(
+        human.contains("Nested[A, B] [loans: direct, via B]"),
+        "{human}"
+    );
+    assert!(
+        human.contains("Stable[T: Storable] [loans: none]"),
+        "{human}"
+    );
+    assert!(human.contains("Issue[T] [loans: via T]"), "{human}");
+    let output = success(vero(root, "inspect", &["public.vro", "--api"]));
+    assert!(
+        !output.contains("Wrapped") && !output.contains("hidden"),
+        "{output}"
+    );
+    let api: Value = serde_json::from_str(&output).unwrap();
+    for (name, direct, parameters) in [
+        ("Nested", true, vec!["B"]),
+        ("Stable", false, vec![]),
+        ("Issue", false, vec!["T"]),
+    ] {
+        let decl = api["declarations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["name"] == name)
+            .unwrap();
+        assert_eq!(
+            decl["loan_carriers"],
+            json!({"direct": direct, "parameters": parameters})
+        );
+    }
+}
+
+#[test]
 fn escape_keeps_the_causal_backing_through_coercion_result_and_propagation() {
     let source = format!("{FIXED_PAGE}{ESCAPE}");
     reject(

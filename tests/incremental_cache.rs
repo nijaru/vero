@@ -255,6 +255,80 @@ fn dependency_body_revalidation_tracks_the_new_import_route() {
 }
 
 #[test]
+fn private_error_edit_changes_the_reexported_loan_contract() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname='app'\n[dependencies.report]\npath='report'\n",
+    );
+    write(root, "report/vero.toml", "[package]\nname='report'\n");
+    write(
+        root,
+        "report/src/lib.vro",
+        r#"pub import .detail.{Fault, message}
+import .detail.reject
+pub fn validate(line: Str) -> ! Fault { reject(line)? }
+"#,
+    );
+    write(
+        root,
+        "src/main.vro",
+        r#"import report.{validate, message}
+fn main() {
+    var line = Text.from("bad")
+    if let Err(problem) = validate(line.str()) {
+        line = Text.from("next")
+        assert(message(problem) == "bad")
+    }
+}
+"#,
+    );
+    let owned = r#"pub view struct Fault { excerpt: Text }
+pub fn reject(line: Str) -> ! Fault { fail Fault { excerpt: Text.from(line) } }
+pub fn message(problem: Fault) -> Str from problem { problem.excerpt.str() }
+"#;
+    let dep = write(root, "report/src/detail/lib.vro", owned);
+    let report = root.join("report");
+    let inspect = |direct: bool| {
+        let api = success(&report, &["inspect", "--api"]);
+        assert_eq!(api, success(&report, &["inspect", "--api", "--no-cache"]));
+        let mut api: Value = serde_json::from_slice(&api).unwrap();
+        assert!(!api.to_string().contains("excerpt"));
+        let fault = api["declarations"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|d| d["name"] == "Fault")
+            .unwrap();
+        assert_eq!(
+            fault["loan_carriers"].take(),
+            serde_json::json!({"direct":direct, "parameters":[]})
+        );
+        api
+    };
+    success(root, &["check"]);
+    let baseline = inspect(false);
+    let borrowed = owned
+        .replace("excerpt: Text }", "excerpt: Str }")
+        .replace("Text.from(line)", "line")
+        .replace("excerpt.str()", "excerpt");
+    fs::write(&dep, borrowed).unwrap();
+    let cached = vero(root, &["check", "--message-format", "json"]);
+    let fresh = vero(root, &["check", "--message-format", "json", "--no-cache"]);
+    assert_eq!(cached.status.code(), Some(1));
+    assert_eq!(cached.stderr, fresh.stderr);
+    let diag: Value = serde_json::from_slice(&cached.stderr).unwrap();
+    assert_eq!(diag["code"], "V1004");
+    assert_eq!(diag["primary"]["line"], 5);
+    assert_eq!(baseline, inspect(true));
+    fs::write(dep, owned).unwrap();
+    success(root, &["check"]);
+    assert_eq!(baseline, inspect(false));
+}
+
+#[test]
 fn inspection_reuses_only_the_exact_query_and_current_sources() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();

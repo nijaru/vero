@@ -16,6 +16,7 @@ mod scope;
 
 use analysis::liveness;
 use annotate::annotate_block;
+pub(super) use loans::loan_carriers;
 use loans::{
     alias_backing, carrier_paths, definite_prefix, dereferenced, may_own_backing, overlaps,
     paths_overlap, payload_path, projected, refine_variant, span_key, starts_with,

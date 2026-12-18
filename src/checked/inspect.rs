@@ -181,6 +181,9 @@ pub fn render(
                     .or_else(|| entry["name"].as_str())
                     .unwrap()
                     .to_owned();
+                if entry["view"] == true {
+                    show_loan_carriers(&mut text, &entry["loan_carriers"]);
+                }
                 show_transfer_markers(
                     &mut text,
                     transfer::Facts {
@@ -504,6 +507,11 @@ fn declaration(
             })
             .collect()
     };
+    let loan_carriers = |g: &GenericParams, ty: &Type| {
+        let (direct, indices) = ownership::loan_carriers(program, g, ty);
+        let parameters: Vec<_> = indices.iter().map(|&i| &g.params[i].name).collect();
+        json!({"direct": direct, "parameters": parameters})
+    };
     let prefix = |is_pub| if is_pub || api { "pub " } else { "" };
     match decl {
         Declaration::Math(op) => {
@@ -791,6 +799,7 @@ fn declaration(
                 "repr_c": item.repr_c,
                 "predicates": format_predicates(&names, &item.generics),
                 "storable": ty.is_storable(program, &item.generics),
+                "loan_carriers": loan_carriers(&item.generics, &ty),
                 "view": item.is_view, "copy": item.is_copy, "debug": item.is_debug,
                 "clone": item.is_clone, "equal": item.is_equal, "hash": item.is_hash, "order": item.is_order,
                 "send": ty.implements_trait(program, &item.generics, &TraitRef { trait_id: program.builtins.send_trait, args: vec![] }),
@@ -836,6 +845,7 @@ fn declaration(
             let view = if item.is_view { "view " } else { "" };
             json!({"kind": "enum", "name": name, "public": item.is_pub || api,
                 "view": item.is_view,
+                "loan_carriers": loan_carriers(g, &ty),
                 "signature": format!("{}{view}enum {name}{gen_str}", prefix(item.is_pub)),
                 "predicates": format_predicates(&names, g),
                 "storable": ty.is_storable(program, g),
@@ -942,6 +952,20 @@ fn declaration(
                 "signature": format!("{}const {name}: {}", prefix(item.is_pub), display_with(&empty, &item.ty)), "type": display_with(&empty, &item.ty), "value": value})
         }
     }
+}
+
+fn show_loan_carriers(text: &mut String, carriers: &Value) {
+    let mut loans = Vec::new();
+    if carriers["direct"] == true {
+        loans.push("direct".to_owned());
+    }
+    for param in carriers["parameters"].as_array().unwrap() {
+        loans.push(format!("via {}", param.as_str().unwrap()));
+    }
+    if loans.is_empty() {
+        loans.push("none".to_owned());
+    }
+    text.push_str(&format!(" [loans: {}]", loans.join(", ")));
 }
 
 fn show_transfer_markers(text: &mut String, facts: transfer::Facts) {

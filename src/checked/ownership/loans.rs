@@ -303,6 +303,28 @@ pub(super) fn only_shared_backing(
     }
 }
 
+/// Summarize the same leaves that receive loans at calls, without exporting
+/// private paths. An unresolved projection is conservatively a direct carrier.
+pub(in crate::checked) fn loan_carriers(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+) -> (bool, BTreeSet<usize>) {
+    let mut direct = false;
+    let mut parameters = BTreeSet::new();
+    for (_, param) in map_carriers(program, generics, ty, |leaf| match leaf {
+        Type::Param(i) => Some(*i),
+        _ => None,
+    }) {
+        if let Some(i) = param {
+            parameters.insert(i);
+        } else {
+            direct = true;
+        }
+    }
+    (direct, parameters)
+}
+
 pub(super) fn carrier_paths(
     program: &CheckedProgram,
     generics: &GenericParams,

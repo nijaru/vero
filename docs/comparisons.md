@@ -860,6 +860,7 @@ executing them:
 | Skip the first line, return the second, then read again | The client saw “keep”, then error 9, then EOF. It could inspect 9 after the final read. Advancing before using the match failed with V1004. |
 | Return the rejected line as a `Str` error through `?` | Reading the diagnostic before advancing worked. Advancing first failed with V1004. Refilling from a deferred action in the forwarding function also failed with V1004. |
 | Write the line to a caller's `Str` slot, then fail with 7 | After catching 7 the caller still read “keep” from the slot. Refilling before that read failed with V1004. Removing the wrapper's writeback source failed at its inner call with V1005. |
+| Replace the slot with independent text before refilling | Accepted. The replacement remained readable after the refill. Changing the storage interface to `List[Str]` instead failed at the type with V1006. |
 
 A follow-up at `0c00eef` removed the successful line from the wrapper's
 result. Propagating only the borrowed error still blocked refill before
@@ -868,7 +869,6 @@ refill first. Today's [source default](spec/02-ownership-and-borrowing.md)
 also accepted omitting `from source` with a single eligible input and
 protected it. The [paper contract](design/lines.md#what-the-libraries-promise)
 requires an explicit source for that borrowed error.
-| Replace the slot with independent text before refilling | Accepted. The replacement remained readable after the refill. Changing the storage interface to `List[Str]` instead failed at the type with V1006. |
 
 For the stale match, human and JSON diagnostics identified the same
 second call, first loan and later use. The probe used a scripted reader,
@@ -913,19 +913,21 @@ the reader's buffer and then displayed the old diagnostic.
 | Keep that declaration and store the borrowed `Str` | V1004 at replacement, with the call and later message use identified. Reading the message first worked. |
 | Keep the `Str` but initialize it with a static literal | Still V1004. The checker didn't specialize the contract to the initializer. |
 
-The last three versions produced **identical parsed `inspect --api`
-artifacts** for both the detail module and the facade. No private
-field was visible. All three published `from line` and `from input`
-by [source elision](spec/02-ownership-and-borrowing.md). The
-[loan analysis](../src/checked/ownership/loans.rs) can also see which
-fields can carry those loans. The public artifacts don't distinguish
-zero such fields from one hidden field. A conservative reader could
-reject all three edits but couldn't explain the accepted one.
+At that revision the last three versions produced identical
+`inspect --api` artifacts for both modules. All three published
+`from line` and `from input` by [source elision](spec/02-ownership-and-borrowing.md).
+A conservative reader could reject all three but couldn't explain
+the accepted one.
 
+[Inspection](spec/09-representation-and-tooling.md#checked-interface-inspection-vero-inspect)
+now distinguishes `Fault [loans: none]` from `Fault [loans: direct]`.
+The [regression](../tests/incremental_cache.rs) checks that the re-export
+changes with the private field, even though the written signatures
+and inferred sources don't. The [ownership analysis](../src/checked/ownership/loans.rs)
+supplies the fact without publishing private names or paths.
 Normal and `--no-cache` checks agreed on the conflicts. Restoring
-the owned field restored the original client. This is an interface
-precision gap, not evidence of stale acceptance or unsafe execution.
-See the [proposed public facts](design/candidate.md#what-crosses-a-private-boundary).
+the owned field restored the original interface and accepted caller.
+This changes inspection, not which programs check.
 
 ### Can a removed value outlive its slot?
 

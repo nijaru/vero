@@ -340,6 +340,21 @@ as field components and in the rendered signature. In public output,
 result field indices count only published fields. Dependencies behind
 a private field or opaque type are reported conservatively on the
 enclosing visible component, without exposing the hidden layout.
+
+Struct and enum declarations include `loan_carriers`. For example,
+`{"direct": true, "parameters": ["T"]}` means the type can carry
+a loan independently of its arguments and can also pass through a
+loan carried by `T`. Parameters are listed once in declaration order.
+An unresolved associated type that might carry a loan counts as direct.
+This is a possibility across all fields and variants, not proof that
+a particular value borrows. Use `from_sources` to identify possible
+backing at a call.
+
+For view types, human output shows the same facts as
+`[loans: direct, via T]`. A view declaration with only independent
+storage shows `[loans: none]`. That doesn't make it `Storable` or
+prevent a reader from borrowing its own storage.
+
 For accessors, `yield` records the intent, type and `always` guarantee.
 Inferred capture and access details appear there only where they
 are part of the public contract. Private field layouts, bodies,
