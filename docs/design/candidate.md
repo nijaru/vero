@@ -212,17 +212,17 @@ pub enum Problem { Invalid(NumberError), Overflow }
 
 pub fn add(total: Int, cell: Str) -> Result[Int, Problem] {
     let amount = parse_int(cell).map_error(.Invalid)?
-    if let Some(sum) = total.checked_add(amount) {
-        return Ok(sum)
-    }
-    Err(.Overflow)
+    total.checked_add(amount).ok_or(Problem.Overflow)
 }
 ```
 
 `-2` followed by `5` prints `3`. Empty input prints `0`. A blank or
 out-of-range cell is invalid. Adding one to the largest `Int` is
-`Overflow`. Neither error borrows the row. The application names the
-failure of `checked_add` because it knows what that absence means.
+`Overflow`. Neither error borrows the row. The application knows what the absence of a sum means.
+[`ok_or`](../stdlib.md#option-and-result) turns `None` into the supplied
+error and returns a present sum as `Ok`. The error argument is evaluated
+even on success. A constant tag is cheap; use a branch if constructing
+the diagnostic would allocate or consume an owner.
 
 ## Count words on a stream
 

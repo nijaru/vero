@@ -90,10 +90,8 @@ pub enum Problem { TooManyNames, Overflow, Storage(StorageError) }
 
 pub fn record(mut counts: Counts, name: Str) -> Result[Unit, Problem] {
     if let Some(n) = counts.data.get_copy(name) {
-        if let Some(next) = n.checked_add(1) {
-            return set_copy(mut counts.data, name, next).map_error(.Storage)
-        }
-        return Err(.Overflow)
+        let next = n.checked_add(1).ok_or(Problem.Overflow)?
+        return set_copy(mut counts.data, name, next).map_error(.Storage)
     }
     if let Some(limit) = counts.limit {
         if counts.data.len() == limit { return Err(.TooManyNames) }
