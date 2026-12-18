@@ -238,8 +238,7 @@ It can return an independent result supplied by the caller:
 
 ```text
 // search
-import std.lines.LineSource
-import std.io.ReadError
+import std.io.{LineSource, ReadError}
 
 pub fn find_map[S: LineSource, R](mut input: S, mut project: fn(Str) -> R?)
     -> Result[R?, ReadError] {

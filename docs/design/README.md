@@ -141,6 +141,9 @@ arithmetic in one place and change who supplies the storage:
 
 ```text
 // motion
+import std.list.List
+import std.memory.StorageError
+
 pub fn gain(v: F32, factor: F32) -> F32 {
     v * factor
 }

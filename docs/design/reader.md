@@ -49,7 +49,7 @@ with `mut`. A fresh literal needs no access marker.
 fn stdin() -> Stdin
 fn lines(take self: Stdin, limit: UInt? = None) -> Lines
 fn next(mut self: Lines) -> Result[Str?, ReadError] from(self)
-fn max_by[S: LineSource](mut input: S, key: fn(Str) -> Int, where: fn(Str) -> Bool = |line| true) -> Result[Text?, ReadError]
+fn max_by[S: LineSource](mut input: S, key: fn(Str) -> Int, where: fn(Str) -> Bool = |line| true) -> Result[Text?, QueryError]
 fn read_line(mut input: Stdin, mut line: Text, limit: UInt? = None) -> Result[Bool, ReadError]
 fn swap[T](mut a: T from(b), mut b: T from(a)) -> Unit
 fn is_empty(self: Str) -> Bool
@@ -80,7 +80,9 @@ advance while that line will still be read. It owns its reusable storage.
 A decoder with only temporary callback storage cannot implement this
 contract just by changing its signature. `ReadError` is independent of
 the buffer. A failure carrying the offending line would need the same
-protection as a successful read.
+protection as a successful read. The [query](lines.md#what-the-libraries-promise)
+wraps source errors in `QueryError.Read` and failures to keep a winner
+in `QueryError.Save`. Only the former can indicate a terminal reader fault.
 
 `swap` exchanges two disjoint values. Its [two permissions](retention.md#what-an-importer-can-rely-on)
 refer to the incoming arguments, not the state halfway through the swap.

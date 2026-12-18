@@ -188,8 +188,9 @@ belong at the read, parse and count operations, where their meaning is
 known. They replace three unlabelled exits in the original loop. The
 command adds no conversions. The dashboard introduces one recovery
 branch. The unmodifiable vendor needs [one adapter](#when-the-vendor-cant-change),
-shared by every consumer, not one per algorithm. `LineSource` belongs to
-the library, not either application.
+shared by every consumer, not one per algorithm. `std.io` defines
+`Lines`, `ReadError` and `LineSource` together. The standard cursor
+declares its conformance there, without depending on a query module.
 
 Don't add an `Open | Scan | Output` wrapper to either client. The command
 reports all uncaught failures and the dashboard neither opens the stream
@@ -209,8 +210,7 @@ not an object representation. This is a paper design, not a compiler
 feature.
 
 ```text
-// std.lines
-import std.io.ReadError
+// std.io, alongside Lines and ReadError
 
 pub trait LineSource {
     fn next(mut self: Self) -> Result[Str?, ReadError] from(self)
@@ -219,8 +219,7 @@ pub trait LineSource {
 
 ```text
 // report
-import std.lines.LineSource
-import std.io.ReadError
+import std.io.{LineSource, ReadError}
 import warnings.{service_name, ParseError}
 import tally.{Counts, record, Problem}
 
@@ -245,21 +244,23 @@ pub fn accumulate[S: LineSource](mut input: S, mut counts: Counts)
 
 ```text
 // query
-import std.lines.LineSource
-import std.io.ReadError
+import std.io.{LineSource, ReadError}
+import std.memory.StorageError
 import std.text.replace
 
+pub enum QueryError { Read(ReadError), Save(StorageError) }
+
 pub fn max_by[S: LineSource](mut input: S, key: fn(Str) -> Int,
-    where: fn(Str) -> Bool = |line| true) -> Result[Text?, ReadError] {
+    where: fn(Str) -> Bool = |line| true) -> Result[Text?, QueryError] {
     var best = Text()
     var score: Int? = None
-    for line? in mut input {
+    while let Some(line) = next(mut input).map_error(.Read)? {
         if not where(line) { continue }
         let rank = key(line)
         if let Some(previous) = score {
             if previous >= rank { continue }
         }
-        replace(mut best, line).map_error(.Storage)?
+        replace(mut best, line).map_error(.Save)?
         score = Some(rank)
     }
     if let Some(_) = score { return Ok(Some(take best)) }
@@ -270,10 +271,12 @@ pub fn max_by[S: LineSource](mut input: S, key: fn(Str) -> Int,
 The score, not the contents of `best`, records whether anything
 matched. With the default predicate a single empty line wins even at
 rank zero; a negative first rank wins too. Equal ranks never replace
-the first line. `ReadError.Storage` carries the independent storage
-failure from `replace`. It isn't a decoder error and doesn't poison the
-cursor: the caller can resume after the line it couldn't save. No
-second read happens on that path.
+the first line. `QueryError.Save` means the reader delivered a line
+but the query couldn't keep it. No second read happens. A dashboard
+can abandon the winner and count subsequent lines on the same cursor.
+`QueryError.Read` leaves recovery to the source: for the standard
+reader, [buffer growth failure is terminal](reader.md#what-a-failed-read-leaves-behind).
+Neither error returns a partial winner or borrows the line.
 
 `Self` is the implementing type. Its module opts in and supplies a public
 operation with that signature. A dependency on the reader is allowed;
@@ -296,8 +299,7 @@ Keep an offset or save independent detail before returning.
 
 ```text
 // vendor
-import std.lines.LineSource
-import std.io.ReadError
+import std.io.{LineSource, ReadError}
 import events.{Session, read_event}
 
 pub struct Log: LineSource { session: Session }
@@ -328,8 +330,7 @@ the conversion explicit at the point where it acquires the stream:
 
 ```text
 // adapter
-import std.lines.LineSource
-import std.io.ReadError
+import std.io.{LineSource, ReadError}
 import vendor.{Stream, read_event}
 
 pub struct Log: LineSource { stream: Stream }
@@ -372,12 +373,11 @@ a stored closure:
 
 ```text
 // immediate
-import std.lines.LineSource
-import std.io.ReadError
-import query.max_by
+import std.io.LineSource
+import query.{max_by, QueryError}
 import std.text.byte_len
 
-pub fn longest[S: LineSource](mut source: S, prefix: Str) -> Result[Text?, ReadError] {
+pub fn longest[S: LineSource](mut source: S, prefix: Str) -> Result[Text?, QueryError] {
     max_by(mut source, byte_len, where: |line| line.starts_with(prefix))
 }
 ```
@@ -395,8 +395,7 @@ state needed for the next read:
 
 ```text
 // filter
-import std.lines.LineSource
-import std.io.ReadError
+import std.io.{LineSource, ReadError}
 
 pub trait LineTest {
     fn accepts(self: Self, line: Str) -> Bool
@@ -419,7 +418,7 @@ A rule is an ordinary value; no closure has to escape.
 ```text
 // search
 import filter.{Filtered, LineTest}
-import std.lines.LineSource
+import std.io.LineSource
 
 pub struct StartsWith: LineTest { prefix: Text }
 
@@ -494,8 +493,7 @@ Nor does an error undo a [write to a surviving argument](retention.md#what-an-im
 
 ```text
 // inspect
-import std.lines.LineSource
-import std.io.ReadError
+import std.io.{LineSource, ReadError}
 
 pub fn read_one[S: LineSource](mut input: S) -> Result[Str?, ReadError] from(input) {
     LineSource.next(mut input)
@@ -591,8 +589,7 @@ Replace the search module. Keep the generic filter and consumers:
 ```text
 // search
 import filter.{Filtered, LineTest}
-import std.lines.LineSource
-import std.io.ReadError
+import std.io.{LineSource, ReadError}
 
 struct Rule: LineTest { pattern: Text, exact: Bool }
 
@@ -680,9 +677,9 @@ The report reads names during the loan. The query must own its winner
 after the cursor is gone. It can reuse one `Text`, copying each improving
 line before the next read. An empty winner differs from no match. Ties
 keep the first. A later read error discards even a good winner. Growth
-of the winner can fail; the query must cover that in `ReadError` just as
-[the ordinary query](candidate.md#a-command-that-reports-the-longest-warning)
-covers buffer growth. A line loan alone does not permit swapping out the
+of the winner can fail independently of a read. The
+[ordinary query](candidate.md#a-command-that-reports-the-longest-warning)
+distinguishes these failures with `QueryError`. A line loan alone does not permit swapping out the
 reader's storage.
 
 In the [reference control](../comparisons.md#what-can-a-line-source-lend),

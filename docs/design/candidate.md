@@ -334,16 +334,16 @@ The [library version](#when-the-caller-needs-to-recover) below tells
 a caller which operation failed.
 
 `lines()` takes the stream. `max_by` advances the reader and returns
-`Result[Text?, ReadError]`. For a named cursor, pass `mut input`. The
+`Result[Text?, QueryError]`. For a named cursor, pass `mut input`. The
 cursor remains yours even on error; the scan doesn't rewind it.
 The test runs once per validated line, the key once per match. Both finish during the call. A [delayed filter](lines.md#keep-a-prefix-for-later)
 instead needs to store the source and its rule.
 
 The reader can reuse a line buffer. The query needs only a winner
 buffer and a score, but [every improvement may cost a copy](lines.md#what-the-constraint-doesnt-buy).
-Either buffer can fail to grow. `ReadError` covers both failures and
-owns its diagnostic data. It can report a position, not a slice of
-the discarded line. To reject oversized records, even
+Either buffer can fail to grow. [`QueryError.Read`](lines.md#what-the-libraries-promise)
+identifies a source failure; `QueryError.Save` means the line was read
+but couldn't be saved. Both errors own their diagnostic data. To reject oversized records, even
 nonmatches, use `stdin().lines(limit: 65536)`. That's the [comparison
 limit](README.md#1-cli-retain-the-longest-warning), not a default.
 
@@ -408,15 +408,15 @@ edit: expose the command as a library operation. A caller needs to know
 whether output might already have started. Keep the high-level scan.
 
 ```text
-import query.max_by
-import std.io.{Lines, write_line, ReadError, IoError}
+import query.{max_by, QueryError}
+import std.io.{Lines, write_line, IoError}
 import std.text.byte_len
 
-pub enum Problem { Input(ReadError), Output(IoError) }
+pub enum Problem { Scan(QueryError), Output(IoError) }
 
 pub fn report(mut input: Lines) -> Result[Unit, Problem] {
     let best = max_by(mut input, byte_len, where: |line| line.starts_with("WARN "))
-        .map_error(.Input)?
+        .map_error(.Scan)?
 
     if let Some(line) = best {
         return write_line(line).map_error(.Output)
@@ -425,7 +425,7 @@ pub fn report(mut input: Lines) -> Result[Unit, Problem] {
 }
 ```
 
-`Input` guarantees no output was attempted. `Output` does not. A caller
+`Scan` guarantees no output was attempted. `Output` does not. A caller
 can now store the outcome or match those cases. The default command does
 neither. It reports each operation's own diagnostic, not an inferred stage
 or a stable machine-readable label. If the label matters, use `report`.
@@ -663,7 +663,7 @@ An exclusive `mut` callback cannot also be shared.
 aggregates and closures from every reachable field and capture, including
 those used by nested closures. Stop at an imported nominal type: rely on
 its published `Share` promise, never its private layout. A public type
-such as `pub struct Config: Share { code: Int }` must satisfy the check
+such as `pub struct Config(code: Int): Share { code: Int = code }` must satisfy the check
 in its defining module. Check all variants, not just the current one.
 Generic code must require the promise for any unknown type it shares.
 Skipping the promise keeps the type usable sequentially. The same declaration position works
@@ -973,10 +973,10 @@ a pending error.
 
 ## Name the stage, not the enum twice
 
-`report` already names `Problem`. In `max_by(...).map_error(.Input)?`,
+`report` already names `Problem`. In `max_by(...).map_error(.Scan)?`,
 `?` requires exactly that error type. The signature of `map_error` therefore
-expects a converter `fn(take ReadError) -> Problem`. In this position
-`.Input` means the constructor `Problem.Input`. The final `write_line`
+expects a converter `fn(take QueryError) -> Problem`. In this position
+`.Scan` means the constructor `Problem.Scan`. The final `write_line`
 gets the same context from the declared return type, without a `?`.
 
 This is a rule for **constructor references**, not a special case for
@@ -984,12 +984,12 @@ errors. When the expected callable returns a known enum, look up a leading
 `.Case` in that enum and check the constructor against the entire callable
 signature. Do not search imports, guess from the payload type, or use later
 statements to infer an earlier binding. With no destination yet, write
-`let pending = read().map_error(Problem.Input)`. The result can now be
-stored, matched or returned without running `read` again.
+`let pending = max_by(mut input, byte_len).map_error(Problem.Scan)`.
+Store, match or return the result without running the query again.
 
-Why keep `map_error`? A shorter `read()?Input` would combine conversion
+Why keep `map_error`? A shorter `max_by(mut input, byte_len)?Scan` would combine conversion
 and early return. It would need a second form for storing the outcome or
-returning it directly. Inferring the stage from `ReadError` would fail as
+returning it directly. Inferring the stage from the payload type would fail as
 soon as [two operations report the same error](callback-edits.md#two-failures-one-error-type).
 Keep one consuming operation that works in all three positions. Its success
 path forwards the value and any existing loans. Only failure calls the
@@ -1157,8 +1157,8 @@ callback modes.
 | Read `pending` after `show(pending?)` | The question mark consumed this result. Inspect it first or bind the successful value once and reuse that value. |
 | Call `step.map_error(tag)` | The result containing `Text` cannot be copied. Use `map_error(take step, tag)`; `step` is unavailable afterward. |
 | Pass `read_line(mut input, line, ...)` | `read_line` replaces `line`. Pass `mut line`; the binding is already mutable. |
-| Store `let pending = read().map_error(.Input)` | No destination enum is known here. Qualify the constructor, for example `Problem.Input`. |
-| Remove `map_error(.Input)` in `report` | `?` found `ReadError`, but `report` returns `Problem`. Wrap the read error with `Problem.Input` before propagating. |
+| Store `let pending = max_by(mut input, byte_len).map_error(.Scan)` | No destination enum is known here. Qualify the constructor as `Problem.Scan`. |
+| Remove `map_error(.Scan)` in `report` | `?` found `QueryError`, but `report` returns `Problem`. Wrap the query error with `Problem.Scan` before propagating. |
 | Extract `write_line(line)?` into an ordinary function with no result | The helper has no error return. Give it `-> Result[Unit, IoError]` and return `write_line(line)` directly. Put `?` at the call in `main`. |
 | Make `a` mutable and replace it before printing | `selected.name` still reads a possible result of `shorter(a, b)`. Print before replacing `a`, or copy the name first and handle allocation failure. |
 | Return a view of a local queue | The local dies when `better` returns. Return a place backed by `a` or `b`, or change the API to return an owner. |

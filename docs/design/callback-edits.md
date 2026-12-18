@@ -216,7 +216,7 @@ The recorder still runs only after a successful route. It must succeed
 before the server writes anything.
 
 ```text
-enum Failure { Route(IoError), Record(IoError) }
+pub enum Failure { Route(IoError), Record(IoError) }
 
 pub fn logged(req: Request, run: fn(r: Request) -> Result[Response, IoError] from(r))
     -> Result[Response, Failure] from(req) {
@@ -331,7 +331,7 @@ not a request for shared ownership.
 
 ```text
 // settings
-pub struct Config: Share { code: Int }
+pub struct Config(code: Int): Share { code: Int = code }
 
 pub fn status(config: Config) -> Int {
     config.code
@@ -350,7 +350,8 @@ fn run(config: Config) -> Result[Unit, ServeError] {
 }
 ```
 
-The server callback needs `Share` for `Config`. Moving the status lookup
+Clients construct `Config(200)` and read through `status`. The fields are
+private. The server callback needs `Share` for `Config`. Moving the status lookup
 into a nested sequential helper must not hide the capture from the
 server check. There is no reference count, lock or per-request copy
 implied by the declaration.

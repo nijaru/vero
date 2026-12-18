@@ -9,7 +9,10 @@ These are alternative paper implementations. `Particle` exposes `vx: F32`.
 ## Start with an independent result
 
 ```text
+import simulation.Particle
 import motion.gain
+import std.list.List
+import std.memory.StorageError
 
 pub fn frame(rows: [Particle], factor: F32) -> Result[List[F32], StorageError] {
     rows.map(|p| gain(p.vx, factor))
@@ -24,6 +27,7 @@ any element. This is the default when the lifetime is not otherwise known.
 ## The display already has storage
 
 ```text
+import simulation.Particle
 import motion.gain
 
 pub fn draw(rows: [Particle], factor: F32, mut pixels: [F32])

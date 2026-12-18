@@ -42,6 +42,9 @@ fn map[T, U](self: [T], apply: fn(T) -> U) -> Result[List[U], StorageError]
 
 ```text
 // motion
+import std.list.List
+import std.memory.StorageError
+
 pub fn gain(v: F32, factor: F32) -> F32 {
     v * factor
 }

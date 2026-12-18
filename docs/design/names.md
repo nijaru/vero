@@ -161,8 +161,13 @@ Neither operation retains the query. On a miss the map builds an
 independent key before publishing a new entry. A copied value can
 still carry dependencies: the [value source](candidate.md#which-loans-survive-a-call) on
 `set_copy` permits those in the stored item, and `get_copy` can return
-them without borrowing a slot. Replacing an
-existing value keeps its position. Remove and reinsert to put it last.
+them without borrowing a slot. An unchanged map on refusal doesn't
+mean the checker releases the proposed value's backing. For a
+`Map[Text, Str]`, even a failed insertion can keep a document live
+[while the map is used](retention.md#what-an-importer-can-rely-on).
+Use owned labels if documents must be released independently.
+
+Replacing an existing value keeps its position. Remove and reinsert to put it last.
 Iteration lends the key and value until their last use and excludes a
 structural change while either is live. A copyable count is safe to save.
 `len()` counts entries as `UInt`; reaching the configured limit doesn't
@@ -219,6 +224,12 @@ pub fn edit[V, E](mut catalog: Catalog[V], key: Str, mut apply: fn(mut V) -> Res
 fn visit[K: Key, V, E](mut self: Map[K, V], key: K.Query, mut apply: fn(mut V) -> Result[Unit, E])
     -> Result[Bool, E]
 ```
+
+The callback may update the histogram, but it can't store a borrowed
+label from its captures in the entry. Neither `visit` nor `edit` declares
+that dependency. Instead, the callback can make an independent
+copy with `text(label)?` and move it into the entry if its error
+contract covers storage failure.
 
 The library looks up the key once. On a miss it returns `Ok(false)`
 without entering the body. On a hit it calls the body once, then releases
