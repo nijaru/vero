@@ -42,16 +42,14 @@ the current independence restriction in force.
 
 ### Active sprint · days
 
-**Which sources can lend an item beyond a visit?** The [dashboard
-experiment](design/collections.md#can-the-dashboard-keep-its-ordinary-loop)
-kept ordinary iteration over a stable span and rejected retention from
-a refillable stream. Now replace the named span with a helper call
-returning a slice. Check single evaluation, source lifetime on early
-exit and rejection of a temporary owner that dies too soon. Compare
-with indexing and a producer that reuses scratch storage. Decide
-whether a stable sequence view suffices without adding a new loop
-form or a promise every producer must make. Keep independent lists
-in the compiler; no migration or specification change.
+**Preserve the traversal's source lifetime.** The [slice experiment](design/collections.md#what-if-a-helper-returns-the-slice)
+showed why binding the source in a hidden local isn't equivalent to
+an ordinary loop. Trace the existing traversal argument through
+cleanup and test whether a stable item can borrow from that argument
+without changing its lifetime. Use the same helper over named and
+temporary owners. Counting must work for both; only the named backing
+can support saved results. Keep the early-return move rejections and
+stream checks. No broader storage change or migration.
 
 ### Safety decisions for the candidate
 

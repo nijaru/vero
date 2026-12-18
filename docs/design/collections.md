@@ -236,12 +236,43 @@ when the list elements needed no destruction. The caller could then
 refresh immediately after display, without a nested block. Don't apply
 that reasoning to destructors that can inspect a borrowed value.
 
-All 27 traversal tests passed in that build. This wasn't a safe
-feature flag: other list operations weren't gated. The projection
-experiment didn't qualify arbitrary expressions, patterns or mutable
-traversal. Any general rule must evaluate the source once, preserve
-its identity through the loop and keep ordinary producers scoped to
-each visit. Test those constraints before expanding storage.
+### What if a helper returns the slice?
+
+A follow-up build based on `f347d22` tried binding the span expression
+once in a hidden local. The imported collector skipped a header and
+stopped after two names:
+
+    for line in tail(lines, mut calls) {
+        rows.push(line.str())
+        if rows.len() == 2 { return rows }
+    }
+
+The native client got Lima and Porto, not the header or the extra
+record. The helper ran once with early return, with `break` and with
+a header-only input. An explicit index loop gave the same two names.
+Clearing the input before reading the returned rows failed (V1004).
+Saving rows from a temporary owner and retaining a refillable stream's
+item both failed (V1005).
+
+**Reject the hidden-local rewrite as a general solution.** It changed
+two things a caller shouldn't have to think about:
+
+- The last index read could end the loan before traversal cleanup.
+  Two [existing tests](../../tests/each.rs) caught moves of the source
+  owner or its field on early return. A synthetic deferred read kept
+  the source live and restored all 27 tests. That's evidence for the
+  required lifetime, not a reason to generate a dummy read.
+- Even after that fix, `for line in tail(make(), mut calls)` failed
+  with V1005 when the body only counted matches. Current Vero ran
+  that same program. The temporary owner can serve the whole traversal
+  without being eligible to back a result saved by the caller.
+
+Keep the source alive as part of the traversal. Separately, let a
+stable projection carry the source's backing into a saved result.
+Test these as distinct obligations: ending a visit must neither
+release the owner early nor give a temporary a longer life than the
+loop. None of these builds gated every other list operation or
+qualified general patterns and mutable traversal.
 
 ## Decision
 
