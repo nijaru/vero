@@ -115,6 +115,46 @@ fn main() {
 }
 
 #[test]
+fn set_copy_uses_the_maps_query_type_and_preserves_order_on_replacement() {
+    exercise(
+        r#"
+import std.map.{Key, set_copy}
+import std.mem.AllocationError
+
+@derive(Copy)
+struct Receipt { group: int, left: int }
+
+fn save[K: Key](mut rows: Map[K, Receipt], id: K.Query, left: int) -> ! AllocationError {
+    set_copy(mut rows, id, Receipt { group: 3, left })?
+}
+
+fn main() {
+    var orders = Map[u64, Receipt].new()
+    save(mut orders, u64.max, 9)?
+    save(mut orders, 0, 6)?
+    save(mut orders, u64.max, 3)?
+    let Some(first) = orders.get_copy(u64.max) else { assert(false); return }
+    assert(first.group == 3 and first.left == 3)
+    var digits = 0
+    for (_, row) in orders { digits = digits * 10 + row.left }
+    assert(digits == 36)
+
+    var names = Map[Text, Receipt].new()
+    var name = Text.from("Lima")
+    save(mut names, name.str(), 4)?
+    name = Text.from("Rome")
+    let Some(old) = names.get_copy("Lima") else { assert(false); return }
+    assert(old.left == 4 and not names.contains(name))
+
+    var counts = Map[int, int].new()
+    set_copy(mut counts, -1, 7)?
+    assert(counts.get_copy(-1) == Some(7))
+}
+"#,
+    );
+}
+
+#[test]
 fn map_order_survives_growth_replacement_removal_and_reuse() {
     exercise(
         r#"
@@ -425,6 +465,12 @@ test "unequal lengths" { var x = [0, 0]; var s = x.span_mut(); s.copy_from([1]) 
 #[test]
 fn rejects_conflicting_loans_and_missing_bounds_at_the_operation() {
     for (prefix, operation, suffix, message) in [
+        (
+            "import std.map.set_copy",
+            "fn bad(mut m: Map[u64, int]) { let _ = set_copy(mut m, \"7\", 1) }",
+            "",
+            "expected u64, found Str",
+        ),
         (
             "fn bad(mut m: Map[Text, int]) { if let mut v = m.entry(\"k\") {",
             "m.clear()",

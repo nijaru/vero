@@ -1,11 +1,100 @@
 pub import std.collections.Map
 import std.mem.AllocationError
+import std.ops.Hash
 
-pub fn set_copy[V: Copy + Storable](mut map: Map[Text, V], query: Str, item: V) -> ! AllocationError {
-    if let mut slot = map.entry(query) {
-        slot = item
-    } else {
-        let key = Text.try_from(query)?
-        map.try_insert(take key, item) catch (error, _, _) => fail error
+trait Probe[K: Hash + Storable] {
+    fn put[V: Copy + Storable](self, mut map: Map[K, V], item: V) -> ! AllocationError
+}
+
+impl[K: Hash + Copy + Storable] Probe[K] for K {
+    fn put[V: Copy + Storable](self, mut map: Map[K, V], item: V) -> ! AllocationError {
+        map.try_insert(self, item) catch (error, _, _) => fail error
     }
+}
+
+impl Probe[Text] for Str {
+    fn put[V: Copy + Storable](self, mut map: Map[Text, V], item: V) -> ! AllocationError {
+        if let mut slot = map.entry(self) {
+            slot = item
+        } else {
+            let key = Text.try_from(self)?
+            map.try_insert(take key, item) catch (error, _, _) => fail error
+        }
+    }
+}
+
+trait Sealed {}
+
+impl Sealed for int {}
+
+impl Sealed for uint {}
+
+impl Sealed for i8 {}
+
+impl Sealed for i16 {}
+
+impl Sealed for i32 {}
+
+impl Sealed for i64 {}
+
+impl Sealed for u8 {}
+
+impl Sealed for u16 {}
+
+impl Sealed for u32 {}
+
+impl Sealed for u64 {}
+
+impl Sealed for Text {}
+
+pub trait Key: Hash + Storable + Sealed {
+    type Query: Probe[Self]
+}
+
+impl Key for int {
+    type Query = int
+}
+
+impl Key for uint {
+    type Query = uint
+}
+
+impl Key for i8 {
+    type Query = i8
+}
+
+impl Key for i16 {
+    type Query = i16
+}
+
+impl Key for i32 {
+    type Query = i32
+}
+
+impl Key for i64 {
+    type Query = i64
+}
+
+impl Key for u8 {
+    type Query = u8
+}
+
+impl Key for u16 {
+    type Query = u16
+}
+
+impl Key for u32 {
+    type Query = u32
+}
+
+impl Key for u64 {
+    type Query = u64
+}
+
+impl Key for Text {
+    type Query = Str
+}
+
+pub fn set_copy[K: Key, V: Copy + Storable](mut map: Map[K, V], query: K.Query, item: V) -> ! AllocationError {
+    query.put(mut map, item)?
 }

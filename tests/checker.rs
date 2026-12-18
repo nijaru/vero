@@ -468,6 +468,18 @@ fn main() {
 }
 
 #[test]
+fn map_key_contract_is_closed_to_custom_hash_types() {
+    reject(
+        "custom map key",
+        "import std.map.Key\n@derive(Equal, Hash, Copy)\nstruct Fake { id: int }\nimpl Key for Fake { type Query = Fake }",
+        "V1010",
+        "requires supertrait Sealed",
+        4,
+        None,
+    );
+}
+
+#[test]
 fn named_formats_cannot_outlive_their_fields() {
     reject(
         "retained city",

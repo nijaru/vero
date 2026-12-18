@@ -5,7 +5,7 @@
 | Module | Owns | Compatibility and cross-module APIs |
 |---|---|---|
 | [`std.collections`](#stdcollections) | Containers (`List`, `Deque`, `Map`, `Set`, `Table`), spans, and traversal traits | Re-exports `Box`, `Pool`, `Id`, `PoolView`, `PoolError`, and `AllocationError` from `std.mem`. |
-| [`std.map`](#stdmap) | Fallible updates from borrowed text keys | Re-exports `Map` from `std.collections`. |
+| [`std.map`](#stdmap) | Fallible updates from integer or borrowed text keys | Re-exports `Map` from `std.collections`. |
 | [`std.mem`](#stdmem) | Allocation errors, boxes, arenas, pools, and raw span construction | Re-exports the raw pointer types from `std.ffi`. |
 | [`std.ffi`](#stdffi) | Raw pointer types and C ABI types | Raw pointer operations are also described under `std.mem`. |
 | [`std.ops`](#core-traits) | Core comparison, hashing, and cloning traits and comparison `Ordering` | `Hasher` is in `std.collections`. |
@@ -797,14 +797,30 @@ Use `Text.try_from(s)` first to handle that refusal too.
 ## `std.map`
 
 ```vero
-fn set_copy[V: Copy + Storable](mut map: Map[Text, V], query: Str, item: V) -> ! AllocationError
+fn set_copy[K: Key, V: Copy + Storable](mut map: Map[K, V], query: K.Query, item: V) -> ! AllocationError
 ```
 
-Use `set_copy` when the key is borrowed and the value is cheap to copy.
-On a hit it writes the existing slot without allocating or replacing
-the key. On a miss it copies the query into independent text, then tries
-to insert it. Neither allocation failure changes the map. The caller
-can reuse the input buffer after the call.
+The map determines the query type. For every built-in integer key,
+`K.Query` is that same integer type. For `Text`, it is `Str`. The
+`Key` trait is sealed; custom hashable types still use the ordinary
+[map operations](#map-entries).
+
+```vero
+import std.map.set_copy
+
+fn main() {
+    var orders = Map[u64, int].new()
+    set_copy(mut orders, 42, 3)?
+    set_copy(mut orders, 42, 5)?
+    assert(orders.get_copy(42) == Some(5))
+}
+```
+
+A hit changes the value without allocating or changing the key's
+position. A text hit keeps the original key. A text miss copies the
+query into independent text before insertion. Neither key allocation
+nor table growth changes the map on refusal. The caller can reuse
+the input buffer after the call.
 
 The [word counter](../examples/frequency/src/lib.vro) reads the old
 count with [`get_copy`](#map-entries), checks for overflow, then calls
