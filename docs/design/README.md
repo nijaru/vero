@@ -123,9 +123,11 @@ request ID and group size and returns a small independent decision.
 It looks for a prior decision, then records a new one **before** committing
 the count. A refusal to record changes nothing. The server releases the
 lock before formatting or sending. A slow writer still occupies a
-connection, but doesn't hold the desk lock. A retry returns the original
-count, even if later customers bought the remaining seats. This costs one record per admitted ID and doesn't
-survive a restart.
+connection, but doesn't hold the desk lock. Repeating a recorded
+purchase returns its original decision, even if later customers bought
+the remaining seats. A [busy attempt](booking-service.md#can-the-client-start-over-after-busy)
+creates no record. The desk keeps one record per admitted ID until
+shutdown; restart loses the history.
 
 The public [constructor](construction.md) takes initial seats, not a
 retry table. The server chooses synchronization. A local caller can still
@@ -245,9 +247,9 @@ standalone command. Extract the helper when both clients need it.
 The first two clients can propagate failure immediately because the
 unfinished list is private. The statement needs caller-owned rows
 and a diagnostic that records the error without skipping output.
-Always returning a finished list would lose the prefix. Always
-requiring a mutable destination
-would leave every panel responsible for protecting its old display.
+Returning only a finished list would lose the prefix. Requiring a
+mutable destination everywhere would leave every panel responsible
+for protecting its old display.
 
 Keep the distinction in the interfaces: `snapshot(lines)?` for a
 finished value, `collect(mut input, mut trips, mut rows)` for progress
@@ -289,37 +291,33 @@ an entire private aggregate is safe but can reject unrelated edits.
 
 ### What would change the decision?
 
-**Reuse the existing ownership analysis.** [Today's checker](../comparisons.md#can-todays-vero-checker-lend-the-match)
-accepts a generic returning filter, releases the missed line and
-protects a match, a borrowed error or a line written into a caller's
-slot before failure. The paper design doesn't need a new loop checker.
-It does need to account for [borrowed elements in owning collections](retention.md#what-an-importer-can-rely-on).
-The current compiler excludes them. That leaves the ordinary owned
-statement intact, but not its storage-saving alternative.
+**Keep the everyday rules. Reuse the existing ownership analysis.**
+[Today's checker](../comparisons.md#can-todays-vero-checker-lend-the-match)
+accepts a generic returning filter and protects a match, a borrowed
+error or a line written into a caller's slot before failure. It
+requires independent list elements. The command, saved history and
+statement can all meet that restriction.
+
+[The list experiments](collections.md#smallest-useful-prototype)
+tested the more demanding live preview. They distinguished borrowing
+a slot from copying a descriptor stored there. They also exposed a
+real cost: an imported helper that promises only `from(lines)` can
+prevent reuse of a table that the caller no longer needs. Before
+adding another public annotation, compare that cost with keeping
+the table alive or returning owned names. Don't make the ordinary
+command pay for an optional optimization.
 
 For the [same edit](../comparisons.md#can-a-tool-repair-a-loan-from-the-public-interface),
 a person and a coding agent should see the same conflict, source and
 later use. Two repairs can both compile and print different historical
 values. Check the resulting behavior, not just the diagnostic.
 
-**Recommendation:** keep the everyday rules. The [extraction check](../comparisons.md#can-a-removed-value-outlive-its-slot)
-supports a bounded experiment with borrowed text in a list, not lifting
-the storage restriction or starting migration. Keep the [stronger facilities](#which-capabilities-still-need-designs)
-separate until their own contracts hold. The paper grammar and
-[reference measurements](../comparisons.md) establish neither a sound
-Vero checker nor a performance or usability advantage.
-
-The sections below give the [text contract](#text-and-output),
-[language rules](#what-belongs-in-the-language), [library responsibilities](#what-belongs-outside-the-core)
-and [qualification cases](#same-work-same-observations). Earlier sketches
-are [design history](#reading-the-sketches), not additional rules.
-
-For [collections](collections.md), the source matters as much as the
-destination. A stream that overwrites its line needs an independent
-name for each saved match. A stable batch can instead lend names.
-The list owns the slots in either design. For [saved history](collections.md#keep-the-last-successful-display),
-collect owned names directly unless the display also needs to keep
-the original document. Moving a list of views doesn't copy the names.
+The experiments don't qualify general borrowed storage, the
+[stronger facilities](#which-capabilities-still-need-designs) or a
+compiler migration. The [reference measurements](../comparisons.md)
+don't establish a performance or usability advantage. Earlier
+sketches are [design history](#reading-the-sketches), not additional
+rules.
 
 ## Text and output
 

@@ -7,6 +7,8 @@ closest to your edit:
 | Program | Change | Rule to check |
 | --- | --- | --- |
 | [Warning command](#a-command-that-reports-the-longest-warning) | Reuse buffers or distinguish partial output | [Inspect or propagate a result](#inspect-first-propagate-once) |
+| [Dashboard](collections.md#keep-the-last-successful-display) | Keep history through a refresh | [Which loans survive a call?](#which-loans-survive-a-call) |
+| [Booking statement](statement.md) | Save a row after a sale | [What survives a failed save?](README.md#what-survives-a-failed-save) |
 | [Queue selector](#a-library-that-selects-without-copying) | Replace a queue before printing | [When an owner can change](#when-is-an-owner-free-to-change) |
 | [Echo service](#a-service-that-records-a-decision-before-writing) | Overlap handlers or keep a reply | [Sharing](#which-calls-may-overlap) and [detachment](#when-can-the-caller-reuse-the-request) |
 
@@ -20,12 +22,12 @@ closest to your edit:
 | `Desk(seats: 1)` | [Construct a value](construction.md) from public inputs. A separate input list hides the stored fields; `private` hides the field constructor too. |
 | `f"{city}: {left} left"` | [Format](formatting.md) with borrowed text and copied integers. Use `write_line` to print or `text` for a [snapshot](README.md#text-and-output) that doesn't pin unrelated input. |
 | `var rows: List[Text] = List()` | Start an empty [growable collection](collections.md). A list owns slots; `push(mut rows, take row)?` transfers the element and can fail to grow. |
-| `for x in items`, `for x in mut items` | Read each entry or lend it exclusively for one iteration. Neither form takes the collection. |
+| `for x in items`, `for x in mut items` | Read each entry or lend it exclusively for one iteration. Neither form takes the collection. [Saving a view](#what-can-a-loop-keep) depends on its backing. |
 | `pub fn shorter(a: Queue, b: Queue) -> view Queue from(a, b)` | Publish the inputs, result and possible backing. Omit the result for `Unit`, not to infer public failures. |
 | `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. Mark an exclusive or consuming argument when passing a named place. A receiver is the first argument, not an exception. |
 | `stdin().lines()`, `lines(take input)` | A [dot call](#one-rule-for-the-first-argument) supplies the unmarked first argument. A fresh owner can move. A named place, including a field, needs an explicit marker to move or change. |
 | `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |
-| `mut rows: List[T] from(item)` | [The list](retention.md) may retain backing from the item on success or failure. Matching element types alone grant no such permission. |
+| `mut rows: List[T] from(item)` | [Proposed retention contract](retention.md): the list may keep backing from the item on success or failure. Today's compiler requires independent list elements. |
 | `Text`, `Str`, `text(name)?` | Owned text, a read of existing bytes, an independent snapshot. A `Str` parameter can read a `Text` without copying. |
 | `if let Some(x) = value` | Inspect a named value or receive a payload from a fresh one. Nest patterns to select one case, as in `Err(Format(reason))`. |
 | `match take outcome` | Consume a named enum and bind the active payload by value. Match fresh results directly. Handle every variant. |
@@ -418,6 +420,32 @@ Allow mutation when no remaining access conflicts. Neither `Err`, a
 dropped result nor the end of a helper is a general release point.
 Work registered beyond a call adds a [separate obligation through drain](registration.md#two-independent-promises).
 
+### What can a loop keep?
+
+Read the [warning collector](collections.md#change-the-source-to-a-stable-batch)
+from the use of the name back to its owner:
+
+| What the caller saves | What must still be there when it reads the name? |
+| --- | --- |
+| `text(name)?` | The new text. The reader can refill and the panel can replace the batch. |
+| A view into a line owned by the batch | The original line. Replacing its slot could destroy the bytes. |
+| A descriptor copied from a table of views into a document | The document. The descriptor doesn't need the old table slot. |
+| A view of a stream's scratch line | The current contents of that buffer. Don't keep the view across the next refill. |
+
+A loop evaluates the source once. A temporary can supply an entire
+traversal without living long enough to back the caller's result.
+A stable sequence lends a known element of its storage. An arbitrary
+producer can instead lend a temporary for one visit. A read-only
+parameter alone doesn't give a callback permission to save it.
+
+This is the intended distinction, not a general storage guarantee.
+[Isolated builds](collections.md#which-owner-does-a-saved-name-keep-alive)
+tested direct return and insertion. The ordinary syntax doesn't yet
+express every imported helper's promise to return **only** backing
+already carried by an element. A broad `from(lines)` can safely
+keep the whole table borrowed. The narrower [removal experiment](collections.md#what-must-the-removal-interface-say)
+is outside the working grammar.
+
 ### When can the caller reuse the request?
 
 The [server](#a-service-that-records-a-decision-before-writing) can write
@@ -489,9 +517,17 @@ distinction with explicit Rust lifetimes, not inferred Vero summaries.
 
 ## When failure returns the input
 
-The [print spooler](spool.md) tests a transfer across modules. Only a full
-queue gives the caller its batch back. An acknowledgement failure cannot
-authorize fallback, even if it has the same error type as a local write.
+The [print spooler](spool.md) consumes the batch. `Full(back)` returns
+it for local fallback. The cancellation edit adds `Stopped(back)`:
+the caller gets the bytes back but the operator asked not to print.
+`Unconfirmed` returns no batch. Rebuilding one from disk could print
+twice. Ownership answers who has the bytes, not whether to send them.
+
+The [booking client](booking-service.md#show-one-attempt-to-the-buyer)
+can use `exchange(order)?` because a contact error leaves the same
+order pending. A complete `Busy` reply settles one attempt, not any
+earlier attempt. The desk remembers purchase IDs; the queue doesn't
+remember jobs. Neither retry policy follows from `Result`.
 
 ## What moves when the winner is a view?
 

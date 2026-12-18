@@ -395,6 +395,38 @@ per-field precision for multiple borrowed fields or admit general
 view-bearing list elements. The syntax above is a compiler control,
 not an addition to the paper grammar.
 
+### Does the caller need an element-only promise?
+
+Move the selection into an imported `first` helper. The ordinary
+preview can finish using the name before refreshing the table:
+
+    let name = first(slots)
+    show(name)
+    refill(mut slots)
+
+A broad `from(slots)` is enough. It also lets the provider later
+take a view of text owned by a slot. The harder client hands the
+table back before displaying the selection:
+
+    let name = first(slots)
+    refill(mut slots)
+    show(name)
+
+| Public promise | Effect on the second client |
+| --- | --- |
+| `Str from(slots)` | Reject at refill. The client can reorder the calls if display is synchronous. |
+| Only backing carried by the elements | Allow refill while the document stays live. Changing the provider to borrow slot-owned bytes breaks its promise, as in the mixed row above. |
+| Independent `Result[Text, StorageError]` | Use `let name = first(slots)?`. Allow both table and document replacement. Budget for a copy and handle failure. |
+
+**Keep the broad promise in the baseline.** The preview doesn't
+require early reuse, and saved history must outlive the document too.
+Neither ordinary client needs a narrower annotation. Reopen it for
+an interface that must release the table early **and** cannot copy
+the selected value. Don't infer the stronger promise by inspecting
+a private body. An abstract promise about element backing isn't a
+proposal to spell it `from(value slots)`: for a span that would still
+include the table loan.
+
 ## Decision
 
 **Prefer one list interface. Don't lift the storage restriction yet.**

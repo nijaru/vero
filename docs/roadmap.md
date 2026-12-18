@@ -35,25 +35,21 @@ and alternatives. Use the [reference](design/candidate.md) for proposed
 rules. The existing compiler and the reference languages provide
 evidence, not an implementation of those rules.
 
-**Ordinary application decision:** [return completed values unless
-the caller needs partial progress](design/README.md#what-survives-a-failed-save).
-Own routine [history](design/collections.md#keep-the-last-successful-display)
-and borrow live previews. No new collection family or rollback rule.
-Keep the independent storage restriction in the compiler.
-
-A result describes the operation that produced it. A [booking client](design/booking-service.md#show-one-attempt-to-the-buyer)
-can retry with the same purchase ID. A [spooler](design/spool.md#what-the-queue-controls-showed)
-can't infer safe replay from a fresh buffer. Keep retry policy in
-the application, not in `?`.
+The [application review](design/README.md#what-survives-a-failed-save)
+favors completed values for routine history and caller-owned state
+for partial progress. The [reference](design/candidate.md#what-can-a-loop-keep)
+separates the proposed loop rule from storage experiments. Keep the
+compiler's independent-list restriction.
 
 ### Active sprint · days
 
-**Consolidate the candidate after the application reviews.** Check
-the public reference against the working command, dashboard, statement
-and service edits. Remove conflicting advice and distinguish supported
-operations from experiments. Identify the smallest remaining decision
-that could change ordinary caller code. Don't start a migration or
-another storage prototype by default.
+**Check named transfers of cheap values.** The [dashboard edit](design/collections.md#does-the-caller-need-an-element-only-promise)
+doesn't justify new source syntax for ordinary previews or history.
+One smaller decision still changes the call itself: should passing a
+named copyable descriptor to `push` require `take`? Compare the same
+edit with an owned string, an integer and a generic forwarding helper.
+Check whether a change of element type can silently consume a value
+or hide a costly copy. Keep this a paper comparison.
 
 ### Safety decisions for the candidate
 
