@@ -35,23 +35,25 @@ convention. The programs separate the information a caller needs from
 the policy a provider must uphold. See the [pocket reference](design/candidate.md#pocket-reference)
 for proposed rules, not compiler support.
 
-**Active milestone: decide what belongs in the core.** The
-[everyday programs](design/candidate.md#read-the-three-calls-before-opening-a-body)
-now use the same call rules and [private type summaries](design/candidate.md#what-crosses-a-private-boundary).
-Review the stronger [cross-module guarantees](design/README.md#which-capabilities-still-need-designs)
-against that baseline. Library controls and parsed examples are not
-evidence that the proposed checker enforces them.
+**Active milestone: settle when borrowed access ends.** The
+[four-gate review](design/README.md#which-capabilities-still-need-designs)
+separates safety required by ordinary calls from additional promises
+made by suspended producers, mandatory projections, scheduling helpers
+and custom kernels. Those promises still need designs before the
+corresponding facilities can be adopted. Start with the shared problem
+that already affects ordinary library code.
 
 ### Active sprint · days
 
-**Reassess the adoption decision across all four gates.** For each
-gate, name the application behavior lost if the stronger facility is
-absent. Distinguish an unsound ordinary program from a safe program
-that costs more or needs a different interface. Use the existing
-programs and negative edits. Decide which gaps require a core change
-and which can remain explicit library or specialized contracts. Update
-the design review and choose the highest-priority unresolved decision
-before adding any more examples.
+**Follow one line through the generic filter.** Use the existing
+[returning loop](design/lines.md#pass-the-filtered-input-to-another-consumer)
+and an imported wrapper. State what remains live on a miss, a returned
+match, exhaustion and failure. Show why another read is legal on the
+back edge but not before the caller's last use of a match. Challenge
+the rule with an error or surviving destination that still carries a
+loan. Require the same answer without reading the provider body.
+Decide whether the existing source declarations suffice; don't change
+the compiler or introduce a new loop form.
 
 ### Safety decisions for the candidate
 

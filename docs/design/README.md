@@ -312,21 +312,85 @@ total or the match flag, not the operation that controls progress.
 
 ## Which capabilities still need designs?
 
-The [four cross-module gates](../roadmap.md#language-design-review)
-describe behavior, not syntax to copy from the current compiler.
-Each row separates a useful design from a stronger claim it cannot make.
+The [four gates](../roadmap.md#language-design-review) are requirements
+for the behavior we offer. They don't require four new language features.
+For each one, first ask what breaks **without** the proposed facility.
+Then ask what the checker must reject **even without it**.
 
-| Gate | What the proposal can express | What still blocks adoption |
-| --- | --- | --- |
-| Refillable traversal | A [cursor](iteration.md#search-twice-without-losing-the-next-record) can return a saved match and resume at the next record. Reject refill while an earlier line is still needed. | With a suspended producer, ending visits must not resume decoding during cleanup. [A pull adapter did exactly that](archive.md#is-lexical-exit-worth-adding). A cooperative stop branch solves one decoder, not the general exit contract. |
-| Yielded mutation | A [scoped entry callback](names.md#when-a-write-survives-failure) can update a count, observe it on failure and exclude reentry through the parent. | A provider can skip even a one-shot callback. A mandatory place needs exactly one yield on success and ordered cleanup on early exit, including through a wrapper. Ordinary callbacks need no such guarantee. |
-| Regional tasks | [Joined work](compute.md#when-refusal-matters-charge-and-record-an-attempt) can split fields and drain the first worker if the second is refused. | A [scheduling helper](registration.md#two-independent-promises) returns before drain. Captures as well as explicit operands must stay protected through that particular group, even if nobody keeps a handle. |
-| Device completion | A [device job](compute.md#who-can-recycle-the-buffer) can retain a buffer after its observer leaves. The [transpose](transpose.md) assigns destinations and accounts for padding. | Retirement doesn't prove lane accesses disjoint. An imported helper must not hide a neighboring read racing a write or a rendezvous skipped by edge lanes. The tile example isn't a general kernel contract. |
+### 1. Refill a reader
 
-Storage crosses all four. An [owned report](lines.md#keep-the-first-report-during-the-next-refresh)
-can move its table out. [Rewinding numeric scratch](storage.md#what-does-a-limit-buy)
-doesn't explain how to release a collection of owners, let alone when a
-worker or device has finished using them.
+Keep [pull iteration](iteration.md#search-twice-without-losing-the-next-record).
+A caller can save the match and ask for the following line. A cursor
+can also lend the match instead of copying it. **Core requirement:**
+distinguish the path returning a live line from the path discarding it
+and advancing. A saved read must block refill, including through a
+wrapper. Treating both paths as live rejects the [generic filter](lines.md#pass-the-filtered-input-to-another-consumer);
+ending both loans permits a stale read. Neither is an acceptable default.
+
+What we lose without suspension is the ability to put an arbitrary
+push producer behind that same consumer-controlled loop. The
+[archive](archive.md#what-can-the-two-exits-share) can still offer a
+cooperative first-match operation, but it consumes the source and
+promises no resume position. Don't advertise a general adapter until
+abandonment can run cleanup without advancing, even through an imported
+helper. A later read can replace success with a checksum error without
+violating memory safety.
+
+### 2. Edit a map entry
+
+Keep the [scoped visit](names.md#trace-a-failed-update-without-retrying-it)
+for optional access. On failure after the increment, observe 7, end the
+child access, release the entry, then record the attempt. **Core
+requirement:** preserve completed writes and the outgoing error, exclude
+overlapping parent access and reject an error that carries the temporary
+entry. The provider can order cleanup by saving the outcome before
+returning. The type doesn't prove that it did.
+
+What we lose is a caller-written block that can treat an imported
+projection as a required place and exit directly from the enclosing
+function. A skipped visit can leave 6 in the table without violating
+the callback type. If we offer that place, check exactly one yield on
+each successful path and the order of cleanup on early exit. Don't
+turn every optional visitor into a mandatory one.
+
+### 3. Run work on disjoint state
+
+Keep [joined work](compute.md#when-refusal-matters-charge-and-record-an-attempt).
+The ledger module can lend the balance and event count separately and
+share the limit. **Core requirement:** account for the read of the
+limit even through a helper, reject a conflicting write and keep the
+loans until admitted work drains. A refusal of the second job doesn't
+undo the first. The runtime must actually drain before returning;
+checking the arguments alone cannot establish that.
+
+A whole-ledger interface can safely reject independent work it cannot
+see. Splitting inside the module restores concurrency but takes the
+choice of split away from its clients. Joining before a helper returns
+also loses overlap with subsequent [caller-thread layout](registration.md#let-the-printer-decide-what-happens-between-start-and-wait).
+For that interface, keep group registration experimental. A scoped
+callback cannot be forwarded into longer-lived work. The group's
+identity and every captured dependency must survive forwarding,
+refusal and abandonment. If the interface can't express that, reject
+the forwarding call rather than shortening the loan to the handle.
+
+### 4. Finish device work
+
+An owned submission and [retirement](compute.md#who-can-recycle-the-buffer)
+can prevent early host reuse. **Core requirement:** transfer really
+removes the caller's access, including through aliases. **Device
+requirement:** the runtime keeps storage through the last dependent
+pass, not just until cancellation or ticket disposal. Returning owners
+on pre-admission refusal is different from recovering them after work
+has started.
+
+Restricting execution to checked library kernels would cost users
+custom [tiled transposes](transpose.md) and reusable collective helpers.
+It would not make an unchecked kernel safe. Before admitting custom
+kernels, check coverage, disjoint access and uniform participation
+across imports. Reject a changed group shape that collides at the old
+stride and an edge lane skipping a rendezvous. Neither host ownership
+nor waiting longer fixes a race within a launch. Keep these checks
+specific to device code.
 
 The [working grammar](surface.lark) covers the reviewed syntax. Separate
 overlays retain [direct calls](direct.lark), [result-valued loops](iteration.lark),
@@ -340,8 +404,10 @@ name `Result[Counts]` doesn't grant a function inferred errors.
 calls, explicit mutation and transfer, optional returned views and one
 `Result` convention. They let a caller change where a value lives without
 also choosing an allocator, scheduler or error policy. The proposal
-still lacks a general answer for storing anonymous operations and
-for captures that must survive until a task group drains.
+needs a precise account of when access ends across branches, calls
+and cleanup. That question already affects the ordinary line reader.
+It comes before adding stored anonymous operations or extending task
+lifetimes.
 
 | Existing program | What a caller should know from declarations | What the library or application must establish |
 | --- | --- | --- |
@@ -432,13 +498,20 @@ their last read and reusing a worker's input when only the handle has
 gone away.
 A design that accepts one of those edits for convenience is worse.
 
-Before adoption, resolve the [four gates](#which-capabilities-still-need-designs)
-and check the [private type summaries](candidate.md#what-crosses-a-private-boundary)
-through aliases and generic wrappers. A lost independence guarantee
-must invalidate affected clients even when the function header is unchanged. A useful
-diagnostic names the conflicting operation and the later use. The
-structured answer should identify the same dependency. Neither can
-tell which historical value the caller meant to observe.
+**First decision: can the same loan rules accept the filter and reject
+the stale read?** Use the [existing returning loop](lines.md#pass-the-filtered-input-to-another-consumer)
+and its [rejected reference implementation](../comparisons.md#can-the-filter-wait).
+Check the source, the returned variant and any surviving write on each
+exit, including a failed call. A copied winner is a useful option, not
+proof that lending works. An unrelated field rejected behind an opaque
+interface is a loss of precision; accepting a stale read is unsound.
+
+Before adopting the core, check those rules against the other three
+gates and [private type summaries](candidate.md#what-crosses-a-private-boundary).
+Before offering each stronger facility, meet its additional obligations
+above. None of the four gates is qualified by this review. Diagnostics
+for people and tools should agree on the operation that conflicts and
+the later use that keeps the dependency live.
 
 This is a design judgment. [Reference measurements](../comparisons.md)
 and syntax checks don't establish soundness, usability or competitive
