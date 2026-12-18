@@ -92,12 +92,12 @@ fn main() -> ! AllocationError {
     counts.set("red", 1)?
     for n in 2..101 { counts.set("red", n)? }
     let Err(.Refused) = counts.set("blue", 1) else { assert(false); return }
-    assert(counts.len() == 1 and counts.get_copy("red") == Some(100))
+    assert(counts.len() == 1 and counts.get("red") == Some(100))
     var other = Map[Text, int].new()
     let Err(.Refused) = other.set("green", 1) else { assert(false); return }
     assert(other.is_empty())
     other.set("green", 2)?
-    assert(other.get_copy("green") == Some(2))
+    assert(other.get("green") == Some(2))
 }
 "#;
     let mut frees = run_ledger(source, &[2], &runtime);

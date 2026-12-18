@@ -230,7 +230,7 @@ fn main() {
     late(mut records, mut maps)
     with n = records[0].read_value() { assert(n == 23456) }
     with n = records[1].read_value() { assert(n == 1445) }
-    assert(maps[1].get_copy(3) == Some(9))
+    assert(maps[1].get(3) == Some(9))
 }
 "#;
     let dir = package(COUNTER, caller);

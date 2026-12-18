@@ -43,7 +43,7 @@ fn decide(free: UInt, group: Int) -> Reply {
 }
 
 pub fn book(mut desk: Desk, order: Order) -> Reply {
-    if let Some(old) = desk.seen.get_copy(order.id) {
+    if let Some(old) = desk.seen.get(order.id) {
         if old.group == order.group { return old.reply }
         return .Conflict
     }

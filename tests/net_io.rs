@@ -287,7 +287,7 @@ fn addresses() -> ! RunError {
     assert(copy_share(ipv6).port() == 4321)
     var mapping = Map[SocketAddr, int].new()
     mapping.insert(ipv6, 4)
-    assert(mapping.get_copy(SocketAddr.parse("[::1]:4321")?) == Some(4))
+    assert(mapping.get(SocketAddr.parse("[::1]:4321")?) == Some(4))
     let Err(.Argument) = SocketAddr.parse("localhost:4321") else { assert(false); return }
     let Err(.Argument) = SocketAddr.parse("127.0.0.1:65536") else { assert(false); return }
 }

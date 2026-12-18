@@ -48,8 +48,8 @@ fn main() {
     ordered(left, right)
     ordered(List.of(1, 2), List.of(1, 2, 0))
     let by_row = Map.of((List.of(1, 2), 42))
-    assert(by_row.get_copy(List.of(1, 2)) == Some(42))
-    assert(by_row.get_copy(List.of(1, 3)) == None)
+    assert(by_row.get(List.of(1, 2)) == Some(42))
+    assert(by_row.get(List.of(1, 3)) == None)
     ordered((1, 2), (1, 3))
     let empty: int? = None
     ordered(empty, Some(9))

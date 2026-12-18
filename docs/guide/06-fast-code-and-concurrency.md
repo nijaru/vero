@@ -18,7 +18,7 @@ fn main() {
             totals.insert(Text.from(name), value)
         }
     }
-    print(samples.len(), totals.get_copy("west") ?? 0)
+    print(samples.len(), totals.get("west") ?? 0)
 }
 ```
 

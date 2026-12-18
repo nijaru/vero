@@ -89,7 +89,7 @@ pub struct Counts(identity: TextIdentity = .Exact, limit: UInt? = None) {
 pub enum Problem { TooManyNames, Overflow, Storage(StorageError) }
 
 pub fn record(mut counts: Counts, name: Str) -> Result[Unit, Problem] {
-    if let Some(n) = counts.data.get_copy(name) {
+    if let Some(n) = counts.data.get(name) {
         let next = n.checked_add(1).ok_or(Problem.Overflow)?
         return counts.data.set(name, next).map_error(.Storage)
     }
@@ -133,7 +133,7 @@ the same two operations with integer keys. Their declarations in
 `std.map` are:
 
 ```text
-fn get_copy[K: Key, V: Copy](self: Map[K, V], query: K.Query) -> V? from(value self)
+fn get[K: Key, V: Copy](self: Map[K, V], query: K.Query) -> V? from(value self)
 fn set[K: Key, V: Copy](mut self: Map[K, V] from(value item), query: K.Query, item: V)
     -> Result[Unit, StorageError]
 ```
@@ -158,7 +158,7 @@ and independent of caller storage.
 Neither operation retains the query. On a miss the map builds an
 independent key before publishing a new entry. A copied value can
 still carry dependencies: the [value source](candidate.md#which-loans-survive-a-call) on
-`set` permits those in the stored item, and `get_copy` can return
+`set` permits those in the stored item, and `get` can return
 them without borrowing a slot. An unchanged map on refusal doesn't
 mean the checker releases the proposed value's backing. For a
 `Map[Text, Str]`, even a failed insertion can keep a document live

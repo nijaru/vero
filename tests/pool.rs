@@ -93,7 +93,7 @@ fn exercise() -> ! Stop {
     }
     let edges = edges_of(graph, a) ?? fail .Done
     assert(current == a and edges[0] == Some(b))
-    assert(visited.get_copy(a) == Some(0) and visited.get_copy(c) == Some(2))
+    assert(visited.get(a) == Some(0) and visited.get(c) == Some(2))
 
     var trace = 0
     update(mut graph, b, mut trace) catch .Done => {

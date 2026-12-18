@@ -1247,15 +1247,23 @@ impl Body<'_, '_> {
                 let sub_b =
                     bound.substitute_and_normalize(self.program(), &self.env.generics, type_args);
                 if !sub_ty.implements_trait(self.program(), &self.env.generics, &sub_b) {
-                    return Err(with_related(
-                        invalid(
-                            span,
-                            format!(
-                                "type {} does not implement {}",
-                                sub_ty.display_in(self.program(), &self.env.generics),
-                                sub_b.display_in(self.program(), &self.env.generics)
-                            ),
+                    let mut error = invalid(
+                        span,
+                        format!(
+                            "type {} does not implement {}",
+                            sub_ty.display_in(self.program(), &self.env.generics),
+                            sub_b.display_in(self.program(), &self.env.generics)
                         ),
+                    );
+                    if f.is_builtin
+                        && f.name == "get"
+                        && matches!(f.inherent_on, Some(Type::Map { .. }))
+                        && sub_b.trait_id == self.program().builtins.copy_trait
+                    {
+                        error = error.hint("Map.get copies the value. Use inspect to read it, entry to modify it, or remove to take ownership.");
+                    }
+                    return Err(with_related(
+                        error,
                         f.span,
                         format!("required by bound on '{}'", f.name),
                     ));

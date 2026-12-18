@@ -650,7 +650,7 @@ fn reserve(mut self, additional: int) -> void
 fn try_reserve(mut self, additional: int) -> void ! AllocationError
 fn len(self) -> int
 fn contains(self, key: K) -> bool
-fn get_copy(self, key: K) -> Option[V]    # Requires V: Copy.
+fn get(self, key: K) -> Option[V]    # Requires V: Copy.
 accessor inspect(self, key: K) -> read V
 fn insert(mut self, take key: K, take value: V) -> void
 fn try_insert(mut self, take key: K, take value: V) -> void ! (AllocationError, K, V)
@@ -665,13 +665,15 @@ fn values_mut(mut self) -> opaque EachMut[V] from self
 fn each_entry_mut(mut self, visit: (K, mut V) -> Control) -> void
 ```
 
-`Map[Text, V]` also accepts borrowed `Str` keys for `get_copy`, `contains`,
+`Map[Text, V]` also accepts borrowed `Str` keys for `get`, `contains`,
 `inspect`, `entry`, and `remove` without copying the key. `retain` keeps
 only entries for which `keep` returns `true`. With the [`std.map.Key`](#stdmap)
-bound, `get_copy` takes `K.Query` rather than `K`.
+bound, `get` takes `K.Query` rather than `K`.
 
-`len` counts entries. `get_copy` copies an existing `Copy` value or returns
-`None`. On a hit, `inspect` yields a read place and holds a shared loan
+`len` counts entries. `get` returns a copy of the value or `None`.
+It never clones the value or borrows the map slot. For a non-`Copy`
+value, use `inspect` to read it, `entry` to modify it, or `remove` to
+take ownership. On a hit, `inspect` yields a read place and holds a shared loan
 on the map until the body exits. `entry` yields the existing place
 exclusively and structural changes wait until the accessor resumes.
 Both accessors support affine and `Copy` values and skip the body on a miss.
@@ -816,7 +818,7 @@ fn main() {
     var orders = Map[u64, int].new()
     orders.set(42, 3)?
     orders.set(42, 5)?
-    assert(orders.get_copy(42) == Some(5))
+    assert(orders.get(42) == Some(5))
 }
 ```
 
@@ -835,7 +837,7 @@ import std.map.Key
 import std.mem.AllocationError
 
 fn replace[K: Key](mut rows: Map[K, int], id: K.Query, value: int) -> int? ! AllocationError {
-    let previous = rows.get_copy(id)
+    let previous = rows.get(id)
     rows.set(id, value)?
     previous
 }
@@ -850,7 +852,7 @@ fn main() {
 ```
 
 The [word counter](../examples/frequency/src/lib.vro) reads the old
-count with [`get_copy`](#map-entries), checks for overflow, then calls
+count with [`get`](#map-entries), checks for overflow, then calls
 `set`. These are separate lookups. For a single lookup on a hit,
 lend the entry directly with `if let mut n = map.entry(word)`.
 

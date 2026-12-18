@@ -7,7 +7,7 @@ test "a selection and its lines give the same counts" -> ! Problem {
     add_words(mut lines, "red blue")?
     add_words(mut lines, "red 茶")?
     assert(all == lines)
-    assert(all.len() == 3 and all.get_copy("red") == Some(2))
+    assert(all.len() == 3 and all.get("red") == Some(2))
 }
 
 test "overflow leaves earlier updates but stops the scan" {
@@ -16,7 +16,7 @@ test "overflow leaves earlier updates but stops the scan" {
         assert(false)
         return
     }
-    assert(counts.get_copy("first") == Some(1))
-    assert(counts.get_copy("full") == Some(int.max))
+    assert(counts.get("first") == Some(1))
+    assert(counts.get("full") == Some(int.max))
     assert(not counts.contains("last"))
 }

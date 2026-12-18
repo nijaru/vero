@@ -244,7 +244,7 @@ impl Checker<'_> {
         };
         for (generics, probe) in [(borrowed, query), (exact, key)] {
             self.register_intrinsic(
-                "get_copy",
+                "get",
                 Some(map.clone()),
                 2,
                 generics,

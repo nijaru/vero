@@ -86,7 +86,7 @@ const OWNERS: &str = r#"
 struct Owner { n: int, stamp: Map[int, int] }
 impl Drop for Owner {
     fn drop(mut self) {
-        assert(self.stamp.get_copy(0) == Some(self.n))
+        assert(self.stamp.get(0) == Some(self.n))
         self.stamp = Map.new()
     }
 }
@@ -106,8 +106,8 @@ fn main() -> ! PoolError {
     var caught = false
     let added = pool.try_insert(take pending) catch (err, returned) => {
         assert(err == PoolError.Allocation)
-        assert(returned.n == 8 and returned.stamp.get_copy(0) == Some(8))
-        if let v = pool.inspect(keep) { assert(v.stamp.get_copy(0) == Some(0)) }
+        assert(returned.n == 8 and returned.stamp.get(0) == Some(8))
+        if let v = pool.inspect(keep) { assert(v.stamp.get(0) == Some(0)) }
         else { assert(false) }
         caught = true
         pool.try_insert(take returned) catch (err, _) => fail err
@@ -115,7 +115,7 @@ fn main() -> ! PoolError {
     assert(caught)
     if let v = pool.inspect(added) { assert(v.n == 8) } else { assert(false) }
     let Some(retained) = pool.remove(keep) else { assert(false); return }
-    assert(retained.stamp.get_copy(0) == Some(0))
+    assert(retained.stamp.get(0) == Some(0))
     drop(take retained)
 }
 "#;

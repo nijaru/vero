@@ -19,7 +19,7 @@ const STORAGE: [&str; 6] = [
         if seen.insert(k) { map.insert(k, value(i)) }
         else if let mut cell = map.entry(k) { cell += value(i) }
     }
-    for k in 0..5 { total += map.get_copy(k) ?? 0 }"#,
+    for k in 0..5 { total += map.get(k) ?? 0 }"#,
     r#"var rows = Table[Row].new()
     for i in 0..n { rows.push(Row { x: value(i), offset: i }) }
     var parts = rows.span_mut()

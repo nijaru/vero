@@ -85,7 +85,7 @@ the map's borrowed traversal. Only `record` varies.
 
 ```text
 fn record(mut self, name: Str) throws Problem {
-    if let Some(n) = self.map.get_copy(name) {
+    if let Some(n) = self.map.get(name) {
         let next = n.checked_add(1) ?? fail .Overflow
         self.map.replace_existing(name, next)
         return

@@ -62,16 +62,16 @@ fn main() {
     assert(rebuilds > 10 and map.len() == 512)
     for i in 0..200000 {
         if i < 199488 {
-            assert(map.get_copy(i) == None and not set.contains(i))
+            assert(map.get(i) == None and not set.contains(i))
         } else {
-            assert(map.get_copy(i) == Some(i + 1) and set.contains(i))
+            assert(map.get(i) == Some(i + 1) and set.contains(i))
         }
     }
     map.reserve(10000)
     set.try_reserve(10000) catch _ => assert(false)
     assert(map.capacity() >= 10512 and set.capacity() >= 10512)
     for i in 199488..200000 {
-        assert(map.get_copy(i) == Some(i + 1) and not set.insert(i))
+        assert(map.get(i) == Some(i + 1) and not set.insert(i))
     }
 }
 "#,
@@ -215,7 +215,7 @@ impl Index {
     pub fn attempt(mut self) {
         if let mut v = self.counts.entry(0) { record_attempt(mut v) }
     }
-    pub fn total(self) -> int { self.counts.get_copy(0) ?? 0 }
+    pub fn total(self) -> int { self.counts.get(0) ?? 0 }
 }
 "#;
 
@@ -266,12 +266,12 @@ fn tombstones() {
         table.insert(key, i)
         assert(table.remove(key) == Some(i))
     }
-    assert(not table.contains(8u8) and table.get_copy(8u8) == None)
+    assert(not table.contains(8u8) and table.get(8u8) == None)
     assert(table.remove(8u8) == None)
     if let v = table.inspect(8u8) { assert(false) }
     if let mut v = table.entry(8u8) { assert(false) }
     table.insert(8u8, 42)
-    assert(table.len() == 1 and table.get_copy(8u8) == Some(42))
+    assert(table.len() == 1 and table.get(8u8) == Some(42))
 }
 
 fn exercise() {
@@ -283,7 +283,7 @@ fn exercise() {
     var caught = false
     update_derived(mut derived, key, mut trace) catch .Refused(total, saved) => {
         assert(total == 2 and saved == 92)
-        assert(derived.get_copy(key) == Some(2))
+        assert(derived.get(key) == Some(2))
         assert(trace == 27)
         caught = true
     }
@@ -293,13 +293,13 @@ fn exercise() {
     assert(trace == 7 and derived.len() == 1)
     trace = 0
     update_derived(mut derived, key, mut trace) catch _ => { assert(false) }
-    assert(trace == 37 and derived.get_copy(key) == Some(3))
+    assert(trace == 37 and derived.get(key) == Some(3))
 
     var colliding = Table[Key, int].new()
     for i in 0..128 { colliding.insert(Key { code: i, stamp: i }, i) }
     for i in 0..128 {
         assert(colliding.contains(Key { code: i, stamp: -1 }))
-        assert(colliding.get_copy(Key { code: i, stamp: -1 }) == Some(i))
+        assert(colliding.get(Key { code: i, stamp: -1 }) == Some(i))
     }
     for i in 0..64 { assert(colliding.remove(Key { code: i * 2, stamp: 0 }) == Some(i * 2)) }
     for i in 0..64 { assert(not colliding.contains(Key { code: i * 2, stamp: 0 })) }
@@ -310,7 +310,7 @@ fn exercise() {
     let hit = Key { code: 1, stamp: 999 }
     update_custom(mut colliding, hit, mut trace) catch .Refused(total, saved) => {
         assert(total == 2 and saved == 92)
-        assert(trace == 27 and colliding.get_copy(hit) == Some(2))
+        assert(trace == 27 and colliding.get(hit) == Some(2))
         caught = true
     }
     assert(caught)
@@ -328,7 +328,7 @@ fn exercise() {
         }
         assert(false)
     }
-    assert(colliding.get_copy(hit) == Some(24))
+    assert(colliding.get(hit) == Some(24))
 
     var enabled = Slot.new(true)
     caught = false
@@ -356,13 +356,13 @@ fn exercise() {
     colliding.insert(Key { code: 1, stamp: 0 }, 1)
     caught = false
     exact_derived(mut derived, key) catch .Refused(total, saved) => {
-        assert(total == 2 and saved == 92 and derived.get_copy(key) == Some(2))
+        assert(total == 2 and saved == 92 and derived.get(key) == Some(2))
         caught = true
     }
     assert(caught)
     caught = false
     exact_custom(mut colliding, hit) catch .Refused(total, saved) => {
-        assert(total == 2 and saved == 92 and colliding.get_copy(hit) == Some(2))
+        assert(total == 2 and saved == 92 and colliding.get(hit) == Some(2))
         caught = true
     }
     assert(caught)
@@ -562,6 +562,7 @@ fn checker_rejects_map_loan_and_storage_violations() {
             diagnostic["message"].as_str().unwrap().contains(message),
             "{diagnostic}"
         );
+        diagnostic
     };
     for (binding, op, effect) in [
         ("mut v", "entry", "map.insert(2, 3)"),
@@ -585,11 +586,15 @@ fn checker_rejects_map_loan_and_storage_violations() {
             "yielded place would escape",
         );
     }
-    reject(
-        "struct Affine { a: int }\nfn bad(map: Map[int, Affine]) {\n    map.get_copy(0)\n}",
-        "map.get_copy",
+    let error = reject(
+        "struct Affine { a: int }\nfn bad(map: Map[int, Affine]) {\n    map.get(0)\n}",
+        "map.get",
         "does not implement Copy",
     );
+    let hint = error["hint"].as_str().unwrap();
+    for operation in ["inspect", "entry", "remove"] {
+        assert!(hint.contains(operation), "{error}");
+    }
     reject(
         "fn bad() {\n    let m = Map[int, Span[u8]].new()\n}",
         "let m",

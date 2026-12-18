@@ -7,7 +7,7 @@ impl Equal for OwnedKey { fn eq(self, other: Self) -> bool { self.code == other.
 impl Hash for OwnedKey { fn hash[H: Hasher](self, mut hasher: H) { self.code.hash(mut hasher) } }
 impl Drop for OwnedKey {
     fn drop(mut self) {
-        assert(self.marker.get_copy(0) == Some(self.code))
+        assert(self.marker.get(0) == Some(self.code))
         self.marker = Map.new()
         self.code = -1
     }
@@ -30,10 +30,10 @@ fn value(i: int) -> OwnedValue { OwnedValue { current: i, marker: marker(i) } }
 fn fail_total(total: int) -> void ! int { fail total }
 fn early(mut m: Map[OwnedKey, OwnedValue]) -> void ! int {
     let outer = marker(100)
-    defer { assert(outer.get_copy(0) == Some(100)) }
+    defer { assert(outer.get(0) == Some(100)) }
     if let mut v = m.entry(key(6)) {
         let inner = marker(101)
-        defer { assert(inner.get_copy(0) == Some(101) and v.current == 61) }
+        defer { assert(inner.get(0) == Some(101) and v.current == 61) }
         v.current += 1
         fail_total(v.current)?
     }
@@ -45,12 +45,12 @@ fn ownership(refusal: bool) {
     m.insert(key(1), value(20))
     let lookup = key(1)
     if let v = m.inspect(lookup) {
-        assert(v.current == 20 and v.marker.get_copy(0) == Some(20))
+        assert(v.current == 20 and v.marker.get(0) == Some(20))
         assert(m.contains(lookup))
     } else { assert(false) }
     if let mut v = m.entry(lookup) { v.current = 21 } else { assert(false) }
     let Some(taken) = m.remove(lookup) else { assert(false); return }
-    assert(taken.current == 21 and taken.marker.get_copy(0) == Some(20))
+    assert(taken.current == 21 and taken.marker.get(0) == Some(20))
     assert(m.len() == 0)
     drop(take taken)
     drop(take lookup)
@@ -60,8 +60,8 @@ fn ownership(refusal: bool) {
     m.try_insert(key(6), value(60)) catch (err, pending_key, pending_value) => {
         let copy = err
         assert(copy == err and err == AllocationError.Refused)
-        assert(pending_key.code == 6 and pending_key.marker.get_copy(0) == Some(6))
-        assert(pending_value.current == 60 and pending_value.marker.get_copy(0) == Some(60))
+        assert(pending_key.code == 6 and pending_key.marker.get(0) == Some(6))
+        assert(pending_value.current == 60 and pending_value.marker.get(0) == Some(60))
         assert(m.len() == 4 and not m.contains(pending_key))
         m.try_insert(take pending_key, take pending_value) catch _ => { assert(false) }
         caught = true
