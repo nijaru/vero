@@ -355,7 +355,7 @@ module.exports = grammar({
       'if', field('condition', $._condition), field('consequence', $.block),
       optional(seq(optional($._else_line), 'else', field('alternative', choice($.block, $.if_expression, alias($._comptime_if, $.comptime_expression))))),
     )),
-    for_expression: $ => seq('for', field('pattern', $._pattern), 'in', field('iterable', $._head_expression), field('body', $.block)),
+    for_expression: $ => seq('for', field('pattern', $._pattern), optional('?'), 'in', field('iterable', $._head_expression), field('body', $.block)),
     while_expression: $ => seq('while', field('condition', $._condition), field('body', $.block)),
     loop_expression: $ => seq('loop', field('body', $.block)),
     labeled_loop: $ => seq(field('label', $.label), ':', choice($.loop_expression, $.for_expression, $.while_expression)),

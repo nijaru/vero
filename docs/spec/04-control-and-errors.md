@@ -110,6 +110,21 @@ before each iteration. `while let Pat = expr` re-evaluates its head,
 binding the successful pattern for that iteration and stopping
 on mismatch.
 
+`for line? in mut cursor { ... }` is a pull loop. It checks the same
+step as `while let Some(line) = cursor.next()? { ... }`. The method
+must take just a mutable receiver and return `T? ! E`. The loop propagates
+the same error type without conversion. Use an explicit read to recover
+or map errors. Only the outer option signals EOF: an optional item is
+still an item. The binding is a single name or `_`.
+
+A named cursor requires `mut`. A fresh call such as `stdin().lines()`
+is evaluated once and its cursor is dropped on loop exit. A break,
+return or failure does not request another item. Loans from the cursor
+cannot remain live across the next exclusive access. The loop itself
+returns `void`; it does not use a visitor or require a trailing `?`.
+
+The unmarked bindings below use the collection protocols:
+
 | Loop head | Requirement | Access |
 | --- | --- | --- |
 | `for x in xs` | `Each` | Borrow the source for reading and bind an item for reading |

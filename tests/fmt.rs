@@ -68,6 +68,10 @@ fn roundtrip(source: &str) -> String {
 
 #[test]
 fn canonical_layout_and_check_mode() {
+    assert_eq!(
+        roundtrip("fn scan(){for line ? in mut cursor{print(line)}}"),
+        "fn scan() {\n    for line? in mut cursor {\n        print(line)\n    }\n}\n"
+    );
     const MESSY: &str = "\r\n @ derive ( Copy ) pub struct  Cell{n :int,pub region state{n}};\r\nfn  a ( x :int )->int{let y=( x+  1 ); y *-2 }\r\n\r\n";
     const CANONICAL: &str = "@derive(Copy)\npub struct Cell {\n    n: int,\n    pub region state { n }\n};\n\nfn a(x: int) -> int {\n    let y = (x + 1);\n    y * -2\n}\n";
     assert_eq!(roundtrip(MESSY), CANONICAL);

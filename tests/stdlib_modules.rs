@@ -38,12 +38,12 @@ fn main() -> ! IoError {
     var one: Array[u8, 1] = [0]
     assert(input.read_into(mut one)? == 1 and one[0] == b'!')
     drop(take input)
-    var rest = stdin()
-    var lines = rest.lines()
+    var lines = stdin().lines()
     assert(lines.find(|line| line == "first", |_| {})?)
     var output: Stdout = stdout()
-    for line in mut lines { print_to(mut output, line)? }?
+    for line? in mut lines { print_to(mut output, line)? }
     drop(take lines)
+    var rest = stdin()
     assert(rest.read_into(mut one)? == 0 and one[0] == b'!')
     output.write_all("stdout\n".bytes())?
     finish(mut output)?
@@ -126,20 +126,24 @@ import std.io.{stdin, stdout, IoError, Output, Write}
 fn index(mut checked: int) -> int { checked += 1; 0 }
 
 fn main() -> ! IoError {
-    var input = stdin()
-    var bad = input.lines(max_bytes: -1)
+    var bad = stdin().lines(max_bytes: -1)
     let Err(.Argument) = bad.find(|_| true, |_| {}) else { assert(false); return }
     drop(take bad)
-    var empty = input.lines(0)
-    assert(empty.find(|line| line.is_empty(), |_| {})?)
-    drop(take empty)
-    var lines = input.lines(2)
+    var seen = false
+    for line? in stdin().lines(0) {
+        assert(line.is_empty())
+        seen = true
+        break
+    }
+    assert(seen)
+    var lines = stdin().lines(2)
     assert(lines.find(|line| line == "a", |_| {})?)
     assert(lines.find(|line| line == "bc", |_| {})?)
     let Err(.TooLarge) = lines.find(|_| true, |_| {}) else { assert(false); return }
     let Err(.TooLarge) = lines.find(|_| true, |_| {}) else { assert(false); return }
     drop(take lines)
     var next: Array[u8, 1] = [0]
+    var input = stdin()
     assert(input.read_into(mut next)? == 1 and next[0] == b'g')
 
     var file = File.open("tail")?
@@ -219,8 +223,7 @@ fn main() -> ! IoError {
     var closed = file.lines()
     let Err(.Read) = closed.find(|_| true, |_| {}) else { assert(false); return }
 
-    var input = stdin()
-    var cursor = input.lines()
+    var cursor = stdin().lines()
     exercise(mut cursor)?
 }
 "#,
@@ -242,7 +245,7 @@ fn main() -> ! IoError {
 }
 
 #[test]
-fn stdin_cursor_holds_an_exclusive_loan() {
+fn stdin_cursor_consumes_the_handle() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     fs::write(
         dir.path().join("bad.vro"),
@@ -250,7 +253,7 @@ fn stdin_cursor_holds_an_exclusive_loan() {
 import std.io.{stdin, IoError}
 fn main() -> ! IoError {
     var input = stdin()
-    var lines = input.lines()
+    var lines = (take input).lines()
     var one: Array[u8, 1] = [0]
     let _ = input.read_into(mut one)?
     for _ in mut lines {}?
@@ -261,9 +264,7 @@ fn main() -> ! IoError {
     let out = cli(dir.path()).args(["check", "bad.vro"]).output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
-        !out.status.success()
-            && err.contains("input.read_into(mut one)")
-            && err.contains("live loan"),
+        !out.status.success() && err.contains("input.read_into(mut one)") && err.contains("moved"),
         "{err}"
     );
 }

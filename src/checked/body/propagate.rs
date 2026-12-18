@@ -11,6 +11,16 @@ impl Body<'_, '_> {
     ) -> Result<CheckedExpr> {
         self.ensure_transfer(span)?;
         let value = self.sum_value(inner, None)?;
+        self.propagate_value(value, expected, span, false)
+    }
+
+    pub(super) fn propagate_value(
+        &mut self,
+        value: CheckedExpr,
+        expected: Option<&Type>,
+        span: Span,
+        exact: bool,
+    ) -> Result<CheckedExpr> {
         let ret = self.normalize(&self.ret);
         let enclosing_error = self
             .err
@@ -32,6 +42,12 @@ impl Body<'_, '_> {
             Type::Result { ok, err } => {
                 let (target, exit) = enclosing_error.ok_or_else(incompatible)?;
                 if *err != target {
+                    if exact {
+                        return Err(invalid(
+                            span,
+                            "fallible loop requires the same error type; use an explicit read to convert it",
+                        ));
+                    }
                     let (target, id, index) =
                         self.error_variant(target, &err).ok_or_else(incompatible)?;
                     // The parser ends the propagation span at the ASCII `?`.

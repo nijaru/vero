@@ -227,12 +227,15 @@ fn exercise() -> ! IoError {
     var tail = File.open("tail.log")?
     var cursor = tail.lines()
     assert(measure(mut cursor, 4)? == 9)
-    let Some(is_third) = cursor.find_map(|line| Some(line == "third"))? else { assert(false); return }
-    assert(is_third)
+    let Some(third) = cursor.next()? else { assert(false); return }
+    assert(third == "third")
+    for _? in mut cursor { assert(false) }
 
     var resume = File.open("stream.log")?
     var remainder = resume.lines()
-    assert(remainder.find(|line| line == "four", |_| {})?)
+    for line? in mut remainder {
+        if line == "four" { break }
+    }
     let Some(next_is_y) = remainder.find_map(|line| Some(line == "y"))? else { assert(false); return }
     assert(next_is_y)
     drop(take remainder)  # seven was read ahead and is discarded.
@@ -242,14 +245,18 @@ fn exercise() -> ! IoError {
     var long = File.open("long.log")?
     var long_lines = long.lines()
     var visits = 0
-    for line in mut long_lines {
+    for line? in mut long_lines {
         if visits == 0 { assert(line.len() == 9000) }
         if visits == 1 { assert(line.is_empty()) }
         if visits == 2 { assert(line == "last\r") }
         visits += 1
-    }?
+    }
     assert(visits == 3)
     for _ in mut long_lines { assert(false) }?
+
+    var fresh = File.open("tail.log")?
+    for line? in fresh.lines() { assert(line == "four"); break }
+    fresh.close()?
 
     var bad = File.open("bad.log")?
     var bad_lines = bad.lines()
@@ -330,6 +337,24 @@ fn file_cursor_loans_and_affine_file() {
         "#,
             "retained = line",
             "cannot retain a view of 'line' in 'retained'",
+        ),
+        (
+            r#"
+            var cursor = file.lines()
+            var retained = ""
+            for line? in mut cursor { retained = line }
+            assert(retained.is_empty())
+        "#,
+            "for line? in mut cursor",
+            "live loan",
+        ),
+        (
+            r#"
+            var cursor = file.lines()
+            for line? in cursor { assert(false) }
+        "#,
+            "for line? in cursor",
+            "in mut cursor",
         ),
         (
             r#"

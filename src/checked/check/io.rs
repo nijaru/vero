@@ -365,7 +365,16 @@ impl Checker<'_> {
             false,
         );
         self.register_reader(File, BuiltinOp::Io(IoOp::Read));
-        self.register_lines(File, IoOp::Lines, opaque_lines.clone());
+        self.register_lines(File, Mut, IoOp::Lines, opaque_lines.clone());
+        self.io_primitive(
+            "next",
+            IoOp::NextLine,
+            Some(opaque_lines.clone()),
+            &[("self", Mut, opaque_lines.clone())],
+            Type::Option(Box::new(Type::Str)),
+            Some(io_error.clone()),
+            true,
+        );
         let next = self.io_primitive(
             "next_line",
             IoOp::NextLine,
@@ -562,7 +571,7 @@ impl Checker<'_> {
                     false,
                 );
                 self.register_reader(stream.clone(), BuiltinOp::Io(IoOp::StdinRead));
-                self.register_lines(stream, IoOp::StdinLines, lines.clone());
+                self.register_lines(stream, ParamIntent::Take, IoOp::StdinLines, lines.clone());
             } else {
                 let write = self.io_primitive(
                     "write_all",
@@ -596,15 +605,15 @@ impl Checker<'_> {
         }
     }
 
-    fn register_lines(&mut self, owner: Type, op: IoOp, lines: Type) {
+    fn register_lines(&mut self, owner: Type, intent: ParamIntent, op: IoOp, lines: Type) {
         let id = self.io_primitive(
             "lines",
             op,
             Some(owner.clone()),
-            &[("self", Mut, owner), ("max_bytes", Read, Type::Int)],
+            &[("self", intent, owner), ("max_bytes", Read, Type::Int)],
             lines,
             None,
-            true,
+            intent == Mut,
         );
         let Type::Const(limit) = Type::const_integer(67_108_864) else {
             unreachable!()

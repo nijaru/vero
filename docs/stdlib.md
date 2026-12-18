@@ -1652,8 +1652,13 @@ fn stderr() -> Stderr
 
 # Stdin methods
 fn read_into(mut self, mut buffer: MutSpan[u8]) -> int ! IoError
-fn lines(mut self, max_bytes: int = 67108864) -> opaque EachStream[Str, IoError] from self
+fn lines(take self, max_bytes: int = 67108864) -> opaque EachStream[Str, IoError]
 ```
+
+Use `for line? in stdin().lines() { ... }` to propagate read errors.
+`lines` consumes the input handle. To pause or recover, bind
+`var cursor = stdin().lines()` and call `cursor.next()` directly.
+The cursor has the same pull and visit operations as a file cursor.
 
 These handles refer to the existing process streams; dropping them does
 not close the descriptors. Reads and line traversal have the same
@@ -1823,8 +1828,12 @@ The filesystem and device determine what survives power loss. On macOS this
 operation requests `fsync`, not `F_FULLFSYNC`.
 
 `lines` lends a buffered line cursor with exclusive access to the file.
-It may read ahead, validates UTF-8, and omits line terminators. Each `Str`
-borrows the refill buffer for its visit only. The default limit is 64 MiB
+It may read ahead, validates UTF-8, and omits line terminators.
+Both file and standard input cursors expose `next(mut self) -> Str? ! IoError`
+in addition to `EachStream`. A successful read gives `Some(line)` (even
+for an empty line) or `None` at EOF. Finish using a borrowed line before
+advancing or dropping the cursor. A visitor can only use it during the
+visit. The default limit is 64 MiB
 per line. `max_bytes` counts bytes before LF (including a CR before LF),
 or bytes through EOF for an unterminated line. A negative limit reports
 `IoError.Argument` on traversal without reading. Exactly the limit is

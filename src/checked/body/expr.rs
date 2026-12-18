@@ -538,6 +538,15 @@ impl Body<'_, '_> {
                 } else {
                     None
                 };
+                self.scopes.push(BTreeMap::new());
+                // The cursor initializer runs outside the loop. In particular,
+                // a transfer in a call argument cannot target this loop.
+                let (pull, cursor) = if let LoopHead::Pull(pattern, source) = head.as_ref() {
+                    let (condition, binding) = self.pull_condition(pattern, source)?;
+                    (Some(condition), binding)
+                } else {
+                    (None, None)
+                };
                 let result = match head.as_ref() {
                     LoopHead::Loop => expected.cloned(),
                     _ => Some(Type::Void),
@@ -550,8 +559,8 @@ impl Body<'_, '_> {
                     induction: None,
                     index_bounds: BTreeMap::new(),
                 });
-                self.scopes.push(BTreeMap::new());
                 let head = match head.as_ref() {
+                    LoopHead::Pull(..) => CheckedLoopHead::While(pull.unwrap()),
                     LoopHead::Loop => CheckedLoopHead::Loop,
                     LoopHead::While(condition) => {
                         CheckedLoopHead::While(self.condition(condition)?)
@@ -586,7 +595,15 @@ impl Body<'_, '_> {
                 } else {
                     context.result.unwrap_or(Type::Void)
                 };
-                (ty, C::Loop(id, Box::new(head), body, Vec::new()))
+                let kind = C::Loop(id, Box::new(head), body, Vec::new());
+                if let Some(binding) = cursor {
+                    let mut block = empty_block(span);
+                    block.statements.push(binding);
+                    block.tail = Some(Box::new(self.node(span, ty.clone(), kind)));
+                    (ty, C::Block(block))
+                } else {
+                    (ty, kind)
+                }
             }
             E::Transfer { kind, label, value } => {
                 return self.transfer(kind, label.as_deref(), value.as_deref(), span);

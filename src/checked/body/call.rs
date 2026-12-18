@@ -720,6 +720,9 @@ impl Body<'_, '_> {
 
     fn note_callee(&self, callee: &ast::Expr, kind: &C) {
         let span = match &callee.kind {
+            // An implicit pull step has no written method name. Don't
+            // attribute the last four bytes of the source to "next".
+            E::Field(base, _) if base.span == callee.span => return,
             E::Field(_, name) => Span {
                 start: callee.span.end - name.len() as u32,
                 ..callee.span

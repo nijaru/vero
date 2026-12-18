@@ -1966,8 +1966,14 @@ impl<'a> Parser<'a> {
         } else {
             self.expect("for")?;
             let pattern = self.pattern()?;
+            let pull = self.eat("?");
             self.expect("in")?;
-            LoopHead::For(pattern, self.expression(Layout::ControlHead, 0)?)
+            let source = self.expression(Layout::ControlHead, 0)?;
+            if pull {
+                LoopHead::Pull(pattern, source)
+            } else {
+                LoopHead::For(pattern, source)
+            }
         };
         Ok(ExprKind::Loop {
             label,

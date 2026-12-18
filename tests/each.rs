@@ -19,6 +19,68 @@ fn success(out: Output) {
     );
 }
 
+#[test]
+fn pull_loop_checks_imported_next_and_drops_fresh_cursor_once() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'pull'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src/feed")).unwrap();
+    let feed = r#"
+pub struct Feed { pos: int }
+impl Feed {
+    pub fn next(mut self) -> int? ! int {
+        self.pos += 1
+        if self.pos == 3 { fail 30 }
+        Some(self.pos)
+    }
+}
+impl Drop for Feed { fn drop(mut self) { print(self.pos) } }
+pub fn open() -> Feed { Feed { pos: 0 } }
+"#;
+    let provider = root.join("src/feed/lib.vro");
+    fs::write(&provider, feed).unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"
+import .feed.open
+fn scan(stop: int) -> ! int {
+    for n? in open() {
+        if stop == 1 { break }
+        if stop == 2 { fail 20 }
+        if stop == 3 { return }
+        assert(n < 3)
+    }
+    print(0)
+}
+fn main() -> ! int {
+    scan(1)?
+    let Err(20) = scan(2) else { assert(false); return }
+    scan(3)?
+    let Err(30) = scan(4) else { assert(false); return }
+}
+"#,
+    )
+    .unwrap();
+    let out = vero(root, &["run"]);
+    assert_eq!(out.stdout, b"1\n0\n1\n1\n3\n", "{out:?}");
+    success(out);
+    fs::write(
+        &provider,
+        feed.replace("next(mut self)", "next(self)")
+            .replace("self.pos += 1", ""),
+    )
+    .unwrap();
+    let out = vero(root, &["check"]);
+    assert!(
+        !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("next(mut self)"),
+        "{out:?}"
+    );
+}
+
 const PRODUCER: &str = r#"
 import std.collections.{Control, EachStream}
 
@@ -762,6 +824,15 @@ fn reject(producer: &str, main: &str, message: &str) -> serde_json::Value {
     assert!(!out.status.success(), "accepted: {main}\n{producer}");
     assert!(stderr.contains(message), "{message}: {stderr}");
     serde_json::from_str(stderr.lines().next().unwrap()).unwrap()
+}
+
+#[test]
+fn a_visitor_alone_cannot_supply_a_pull_step() {
+    reject(
+        PRODUCER,
+        "fn scan() -> ! ScanError { for item? in Reader.new() {} }\nfn main() {}",
+        "unknown method next",
+    );
 }
 
 #[test]

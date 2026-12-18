@@ -51,14 +51,16 @@ existing compiler. The query tests cursor reuse, byte limits and output
 failure. The counter tests that [the short loop](design/iteration.md#from-a-file-filter-to-a-compressed-stream)
 and explicit reads agree on rows, error, cursor position and cleanup.
 [Optional parameter defaults](spec/05-generics-and-traits.md#check-once-generics-inference-and-defaults)
-now support `None` and `Some` of a scalar constant. The short loop and
-new reader contract remain unimplemented.
+support `None` and `Some` of a scalar constant. [Pull loops](spec/04-control-and-errors.md#loops-and-scoped-iteration)
+and explicit reads share the same line cursor. Standard input transfers
+its handle; files still lend theirs. The default cap and CRLF handling
+have not changed.
 
 | Area | Keep | Change for the proposed core |
 | --- | --- | --- |
 | Syntax and calls | [Argument mapping](../src/checked/body/call.rs), written evaluation order and the existing checked acquisition on each argument. | Check explicit receiver access instead of inferring permission from the method. A marked receiver isn't a standalone move or column selection. Check omitted defaults in the defining module; [scalar constants](../src/checked/check/constant.rs) alone can't express the reader signatures. |
 | Ownership, generics and errors | [Checked functions](../src/checked/mod.rs), [loan propagation](../src/checked/ownership/expr.rs), cleanup and [specialization](../src/lower/mod.rs). | Preserve the rejection of retained scratch. Check the proposed explicit backing, transfer and exact error rules at the interface. Don't inherit today's implicit conversions just because the native representation fits. |
-| Input and collections | [Refill and UTF-8 validation](../src/backend/runtime.rs), the one-byte over-limit check and fallible text storage. | Expose a lending cursor for callers that pause. Replace the borrowed stream, implicit cap and CR stripping for the proposed command. Keep [visits](../stdlib/file_lines_each.vro) for producers that cannot lend between calls; don't require them for every reader. Keep independent list storage until separately qualified. |
+| Input and collections | [Refill and UTF-8 validation](../src/backend/runtime.rs), the one-byte over-limit check and fallible text storage. | Replace the implicit cap and CR stripping for the proposed command. Keep [visits](../stdlib/file_lines_each.vro) for producers that cannot lend between calls; don't require them for every reader. Keep independent list storage until separately qualified. |
 | Output | Checked writes, flush errors and integer conversion. | Replace [owned interpolation](../src/checked/body/text.rs) on the direct write path with [borrowed formatting](design/formatting.md). Don't route a plain line through a formatting allocation or require variadic packs. Keep independent pack users out of this migration. |
 | Tools | One semantic source for diagnostics, [editor queries](../src/lsp.rs) and [dependency summaries](../src/cache.rs). | Update formatting, editor grammar and call diagnostics together. Test changed defaults with cached and fresh clients. Internal reuse doesn't justify every CLI mode. Require a distinct user workflow before extending one. |
 

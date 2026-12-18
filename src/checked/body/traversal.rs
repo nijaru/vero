@@ -123,6 +123,82 @@ impl Body<'_, '_> {
         Ok((Type::Opaque(id, types), C::Closure(captures)))
     }
 
+    // A pull loop is a while-let, not a visit. Only a fresh cursor needs
+    // storage in the enclosing block; a named cursor is advanced in place.
+    pub(super) fn pull_condition(
+        &mut self,
+        pattern: &ast::Pattern,
+        source: &ast::Expr,
+    ) -> Result<(CheckedCondition, Option<CheckedStmt>)> {
+        self.ensure_transfer(pattern.span)?;
+        if !matches!(pattern.kind, P::Wildcard)
+            && !matches!(&pattern.kind, P::Path { contextual: false, names } if names.len() == 1)
+        {
+            return Err(invalid(
+                pattern.span,
+                "expected a single fallible loop binding",
+            ));
+        }
+        let (source, intent) = super::call::argument_intent(source);
+        let span = source.span;
+        let (receiver, binding) = match (&source.kind, intent) {
+            (E::Name(_), Some(ParamIntent::Mut)) => (source.clone(), None),
+            (E::Call(..) | E::Propagate(_), None) => {
+                let value = self.value(source, None)?;
+                let name = "$cursor";
+                let local = self.local(name, value.ty.clone(), true, span);
+                (
+                    ast::Expr {
+                        span,
+                        kind: E::Name(name.into()),
+                    },
+                    Some(self.bind_slot(local, value)),
+                )
+            }
+            _ => {
+                return Err(invalid(
+                    span,
+                    "use 'in mut cursor' for a named cursor or supply a fresh cursor call",
+                ));
+            }
+        };
+        let method = ast::Expr {
+            span,
+            kind: E::Field(Box::new(receiver), "next".into()),
+        };
+        let call = ast::Expr {
+            span,
+            kind: E::Call(Box::new(method), vec![]),
+        };
+        let step = self.sum_value(&call, None)?;
+        if !matches!(&step.kind, C::Call(_, args) if matches!(args.as_slice(), [arg] if arg.acquisition == Acquisition::Mut))
+            || !matches!(&step.ty, Type::Result { ok, .. } if matches!(ok.as_ref(), Type::Option(_)))
+        {
+            return Err(invalid(
+                span,
+                "fallible loop requires next(mut self) returning an optional item or an error",
+            ));
+        }
+        let value = self.propagate_value(step, None, span, true)?;
+        let value = self.acquire_pattern_value(value, true)?;
+        let Type::Option(item) = &value.ty else {
+            unreachable!()
+        };
+        let inner = self.pattern(pattern, item, false)?;
+        if !self.irrefutable(&inner) {
+            return Err(invalid(
+                pattern.span,
+                "fallible loop binding must be irrefutable",
+            ));
+        }
+        let some = CheckedPattern {
+            span: pattern.span,
+            ty: value.ty.clone(),
+            kind: Pat::Variant(VariantId::Some, vec![(0, inner)]),
+        };
+        Ok((CheckedCondition::Let(some, value), binding))
+    }
+
     pub(super) fn traversal_witnesses(
         &self,
         receiver: &Type,

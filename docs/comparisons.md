@@ -1723,9 +1723,12 @@ output. This filters completed lines, not bytes read. The [cache test](../tests/
 checks omitted and explicit arguments across provider edits. Predicate
 defaults remain unsupported.
 
-Today's `source.lines()` borrows a mutable stream with a 64 MiB default
-limit. The [proposed reader](design/reader.md#which-declaration-runs)
-takes the stream and has no preset cap. Today `(mut source).lines()`
+At the audit revision, `source.lines()` borrowed a mutable stream.
+Standard input now transfers its handle. The short pull loop and
+explicit `cursor.next()?` agreed on no match, first tie, a final line
+without LF and late invalid UTF-8. Both still use a 64 MiB default
+limit, unlike the [proposed reader](design/reader.md#which-declaration-runs).
+At the audit revision `(mut source).lines()`
 reported V1010 about a table column and `(take source).lines()` reported
 V1003 about a non-place. Parsing the characters isn't enough. Check
 the receiver against the selected operation before reporting an access
