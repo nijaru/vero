@@ -84,6 +84,11 @@ ledger edits](design/edit.md) as examples, not a fixed scoring formula.
 
 ## How to choose between designs
 
+Design the caller's experience first. If a coherent interface is awkward
+to implement, reconsider the implementation before changing the language.
+A real safety or resource constraint can rule out a design. Convenience
+for the compiler alone cannot.
+
 A shorter spelling does not justify weaker safety or a hidden change in
 behavior. Compare designs on the same inputs, outputs, failure paths and
 resource limits. First rule out incorrect results and unsound access. Then

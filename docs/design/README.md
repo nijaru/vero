@@ -210,7 +210,7 @@ A change in who owns the work should be visible when reading the call.
 
 | Choose for the core | What it lets us leave out |
 | --- | --- |
-| File-local imports, public declarations and ordinary functions. Give each ordinary function a unique name in its module. A dot supplies the unmarked first argument. | No overload sets or separate receiver access rules. An import can't silently redirect a generic call. |
+| File-local imports, public declarations and ordinary functions. Use defaults for optional inputs to the same operation. A dot supplies the unmarked first argument. | No overload sets or separate receiver access rules. An import can't silently redirect a generic call. |
 | `let` binds once, `var` permits change. Read by default. Mark exclusive access with `mut` and transfer with `take`. Unmarked names can supply proven shallow copies. | No last-use moves or implicit deep copies. Changing a read to a write requires a caller edit. |
 | Return independent values unless a result needs existing backing. Name that backing with `from`, including for errors and retained writes. | No mandatory ownership annotations on the [calculator](candidate.md#sum-a-column). A [live queue](candidate.md#what-did-the-caller-keep) still protects the original socket. |
 | Use `T?` for absence, `Result[T, E]` for recoverable failure, `?` for propagation and `match` for alternatives. Only the entry point can report unrelated failures directly. | No inferred public error unions, automatic success wrapping or rollback. An [imported command](candidate.md#when-the-caller-needs-to-recover) names the stages its callers distinguish. |
@@ -529,8 +529,8 @@ name `Result[Counts]` doesn't grant a function inferred errors.
 
 The numbers below fix the workloads for comparison. They are not required
 arguments or library defaults. The [ordinary command](candidate.md#a-command-that-reports-the-longest-warning)
-reads without a record cap. For the first comparison use `stdin().limited_lines(limit: 65536)`
-or the equivalent `read_limited_line` or `limited_decoder` form.
+reads without a record cap. For the first comparison use `stdin().lines(limit: 65536)`
+or the equivalent `read_line` or `decoder` form.
 
 ### 1. CLI: retain the longest warning
 

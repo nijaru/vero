@@ -47,19 +47,15 @@ with `mut`. A fresh literal needs no access marker.
 
 ```text
 fn stdin() -> Stdin
-fn lines(take self: Stdin) -> Lines
-fn limited_lines(take self: Stdin, limit: Int) -> Lines
+fn lines(take self: Stdin, limit: Int? = None) -> Lines
 fn next(mut self: Lines) -> Result[Str?, ReadError] from(self)
-fn max_by[S: LineSource](take input: S, key: fn(Str) -> Int) -> Result[Text?, ReadError]
-fn max_matching_by[S: LineSource](take input: S, key: fn(Str) -> Int, where: fn(Str) -> Bool) -> Result[Text?, ReadError]
-fn read_line(mut input: Stdin, mut line: Text) -> Result[Bool, ReadError]
-fn read_limited_line(mut input: Stdin, mut line: Text, limit: Int) -> Result[Bool, ReadError]
+fn max_by[S: LineSource](take input: S, key: fn(Str) -> Int, where: fn(Str) -> Bool = |line| true) -> Result[Text?, ReadError]
+fn read_line(mut input: Stdin, mut line: Text, limit: Int? = None) -> Result[Bool, ReadError]
 fn swap[T](mut a: T from(b), mut b: T from(a)) -> Unit
 fn is_empty(self: Str) -> Bool
 fn write_line[T: Renderable](line: T) -> Result[Unit, IoError]
 fn text[T: Renderable](source: T) -> Result[Text, StorageError]
-fn decoder(take input: Stdin) -> Decoder
-fn limited_decoder(take input: Stdin, limit: Int) -> Decoder
+fn decoder(take input: Stdin, limit: Int? = None) -> Decoder
 fn starts_with(self: Str, prefix: Str) -> Bool
 fn byte_len(self: Str) -> Int
 fn map_error[T, E, F](take self: Result[T, E], tag: fn(take E) -> F) -> Result[T, F]
@@ -72,11 +68,9 @@ fn respond(take self: OwnedResponse) -> Response
 fn serve[E](address: Str, policy: OneShot, duration: Duration, run: shared fn(r: Request) -> Result[Response, E] from(r)) -> Result[Unit, ServeError]
 ```
 
-Use `max_by` for all lines. It can forward to `max_matching_by` with
-`where: |line| true`. The caller doesn't have to supply a dummy predicate.
-
-The plain readers grow as storage permits. Their limited counterparts
-count bytes excluding LF; zero accepts only empty lines.
+Omit `where:` to rank every line. Omit `limit:` to allow growth as
+storage permits. A supplied limit counts bytes excluding LF. Zero
+accepts only empty lines; it isn't a sentinel for unlimited input.
 
 `next(mut lines)?` lends a line until its last use. The cursor cannot
 advance while that line will still be read. It owns its reusable storage.
@@ -115,34 +109,38 @@ changes the order of any fallible work.
 
 ## Which declaration runs?
 
-**One ordinary function per name in a module.** Resolve the
-[name](candidate.md#one-rule-for-the-first-argument) before checking
-arguments. A dot supplies the first argument. Counts, labels, access,
-types and bounds check that one declaration; none select another.
-This rule is about ordinary functions, not field names or trait requirements.
+**One operation, one declaration.** A caller can add a limit without
+changing imports or replacing a method. Resolve the [name](candidate.md#one-rule-for-the-first-argument)
+once. A dot supplies the first argument. Check the supplied arguments
+against that declaration; don't choose an overload by count or type.
 
-| Edit | Resolution |
+| Caller | What changes |
 | --- | --- |
-| Rank every line instead of warnings | Import and call `max_by` instead of `max_matching_by`. Remove the predicate. |
-| Bound the reader | Change `stdin().lines()` to `stdin().limited_lines(limit: 0)`. Zero isn't an omission. |
-| Name the stream first | Import `limited_lines` and call `limited_lines(take input, limit: 0)`. A dot can't silently move a named owner. |
-| Add a two-argument `lines` beside `lines(take self: Stdin)` | Reject the duplicate in the defining module, even if private. No existing client changes meaning. |
-| Import another module's `max_by` | Qualify the call or remove the conflicting import. Argument types don't resolve the conflict. |
+| `stdin().lines()` | Read without a preset byte limit. |
+| `stdin().lines(limit: 0)` | Reject the first nonempty line. |
+| `lines(take input, limit: 65536)` | Same operation. Transfer the named stream explicitly. |
+| `max_by(take input, byte_len)` | Rank every line. |
+| `max_by(take input, byte_len, where: is_warning)` | Rank only warnings. The predicate can borrow local state for the call. |
 
-Choosing by argument count would let callers add just `limit:` or
-`where:`. It would also make a formerly unique function reference such
-as `let open = lines` ambiguous when the library introduced a second
-count. Passing the function as an argument would require the expected
-callback shape to resolve its name. Prefer the extra names here. Keep
-[constructor defaults](construction.md#ordinary-defaults-explicit-failure)
-for initializing fields; they don't create additional declarations.
+Use the [constructor rules](construction.md#ordinary-defaults-explicit-failure)
+for labels and evaluation: evaluate supplied arguments once in written
+order, then fill omissions in declaration order. A default must be
+self-contained and infallible to construct, such as a constant or a
+capture-free function. Check it in the defining module. It can't
+silently move or mutate a caller's variable. Skipping a parameter
+requires naming any later argument.
 
-A small control used integers instead of streams. With `lines(_:)` and
-`lines(_:limit:)`, Swift 6.4.4 rejected `let openLines = lines` as
-ambiguous. Renaming the second function fixed the client. Current Vero
-instead rejected a second `lines` in the imported module (V0403) and
-accepted `limited_lines` without changing the caller. These checks test
-name resolution, not the proposed reader APIs.
+Omission and absence are different. `exact: Bool = false` always gives
+the body a Boolean. `limit: Int? = None` lets the body distinguish no
+limit from zero. At an argument expecting `T?`, a value of exactly `T`
+supplies `Some(value)` under ordinary access rules. An existing optional
+passes through unchanged. No conversion search or implicit unwrapping.
+
+Defaults belong to declarations, not function values. Passing `lines`
+as a value gives the full two-parameter function. To supply a unary
+callback use `|input| lines(take input)` where a consuming callback is
+expected. Adding a defaulted parameter preserves direct calls, not
+necessarily stored function types.
 
 ### Forward plain and formatted output
 
