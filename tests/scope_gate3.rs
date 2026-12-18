@@ -1117,15 +1117,15 @@ fn full_streaming_processor_and_readme_controls() {
 
     write(root, "processor/lib.vro", STREAM_PROCESSOR);
     let overlap = STREAM_MAIN.replace(
-        "processor.charge(7)",
-        "let _ = processor.scan(\"stream.log\")",
+        "(mut processor).charge(7)",
+        "let _ = (mut processor).scan(\"stream.log\")",
     );
     write(root, "main.vro", &overlap);
     reject(
         root,
         &[],
         "main.vro",
-        "let _ = processor.scan",
+        "let _ = (mut processor).scan",
         &["conflicts with a live loan"],
     );
 }

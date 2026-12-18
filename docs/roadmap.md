@@ -49,7 +49,9 @@ requirement, not just because existing code takes a different route.
 The [host trial](comparisons.md#what-can-the-current-warning-command-reuse)
 implemented optional constant defaults and pull loops. File and stdin
 cursors now preserve CR and take an optional `uint?` byte limit without
-a preset cap. The compiler still infers receiver access.
+a preset cap. The [streaming processor](specimens/streaming-processor/README.md)
+uses explicit exclusive receivers across modules. Unmarked dot calls
+still infer access; migrating those callers remains open.
 
 ### Safety decisions for the candidate
 

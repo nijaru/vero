@@ -111,7 +111,7 @@ binding the successful pattern for that iteration and stopping
 on mismatch.
 
 `for line? in mut cursor { ... }` is a pull loop. It checks the same
-step as `while let Some(line) = cursor.next()? { ... }`. The method
+step as `while let Some(line) = (mut cursor).next()? { ... }`. The method
 must take just a mutable receiver and return `T? ! E`. The loop propagates
 the same error type without conversion. Use an explicit read to recover
 or map errors. Only the outer option signals EOF: an optional item is

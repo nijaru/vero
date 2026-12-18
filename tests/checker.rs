@@ -384,6 +384,16 @@ fn affine_move_and_lazy_join_report_the_move_site() {
 }
 
 #[test]
+fn explicit_mut_receiver_requires_exclusive_access() {
+    for source in [
+        "fn main() { var xs = List.of(1)\n    let _ = (mut xs).len() }",
+        "import std.io.stdin\nfn main() { var input = stdin(); var cursor = (mut input).lines() }",
+    ] {
+        reject("receiver intent", source, "V1003", "mut receiver", 2, None);
+    }
+}
+
+#[test]
 fn acquired_values_no_longer_designate_the_source_place() {
     for (name, source) in [
         (
@@ -393,6 +403,10 @@ fn acquired_values_no_longer_designate_the_source_place() {
         (
             "move",
             "fn touch(mut x: Text) {}\nfn main() { var x = Text.from(\"a\"); touch(mut (take x)) }",
+        ),
+        (
+            "receiver",
+            "fn main() { var xs = List.of(1)\n    (mut (take xs)).clear() }",
         ),
         ("assignment", "fn main() { var x = 0\n    (take x) = 2 }"),
     ] {

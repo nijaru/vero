@@ -61,12 +61,15 @@ fn main() -> ! int {
     let Err(20) = scan(2) else { assert(false); return }
     scan(3)?
     let Err(30) = scan(4) else { assert(false); return }
+    var cursor = open()
+    assert(((mut cursor).next()? ?? 0) == 1)
+    for n? in mut cursor { assert(n == 2); break }
 }
 "#,
     )
     .unwrap();
     let out = vero(root, &["run"]);
-    assert_eq!(out.stdout, b"1\n0\n1\n1\n3\n", "{out:?}");
+    assert_eq!(out.stdout, b"1\n0\n1\n1\n3\n2\n", "{out:?}");
     success(out);
     fs::write(
         &provider,

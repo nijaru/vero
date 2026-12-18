@@ -61,8 +61,13 @@ child loan is carried by a returned view. A `mut` parameter must be fully
 initialized on every ordinary exit, including failure. Replacing a value
 leaves its new value in the original place.
 
-Dot calls apply the receiver's intent automatically for `self`,
-`mut self`, and `take self`. A consuming dot call such as `x.finish()`
+Write `(mut cursor).next()` to require exclusive receiver access. The
+receiver must be writable and the selected operation must acquire it
+exclusively. The marker cannot turn a read into a write or change method
+selection. Use `(take input).lines()` to transfer an owned input.
+
+During migration, unmarked dot calls still apply the receiver's intent
+automatically. A consuming dot call such as `x.finish()`
 moves an affine receiver place, which is unusable until reinitialized.
 A proved `Copy` receiver is copied and remains available. A named affine
 place requires explicit `take` in any written consuming argument,
