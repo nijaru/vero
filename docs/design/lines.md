@@ -244,7 +244,7 @@ pub fn accumulate[S: LineSource](mut input: S, mut counts: Counts)
 ```
 
 ```text
-fn max_by[S: LineSource](take input: S, key: fn(Str) -> Int, where: fn(Str) -> Bool)
+fn max_matching_by[S: LineSource](take input: S, key: fn(Str) -> Int, where: fn(Str) -> Bool)
     -> Result[Text?, ReadError]
 ```
 
@@ -261,7 +261,7 @@ line, `ParseError` records an offset, and the counter's error keeps
 no key. Adding a borrowed excerpt to `ReadError` would change this
 contract even with the same name. `next` could lend it under
 `from(self)`, but `accumulate` couldn't forward it without declaring
-`from(input)`. And `max_by` can't lend scratch storage it destroys.
+`from(input)`. And `max_matching_by` can't lend scratch storage it destroys.
 Keep an offset or save independent detail before returning.
 
 ```text
@@ -315,13 +315,13 @@ This is a different executable, not a second pass over a consumed stream.
 ```text
 import vendor.open_stream
 import adapter.Log
-import query.max_by
+import query.max_matching_by
 import std.text.byte_len
 import std.io.write_line
 
 fn main() {
     let input = Log(open_stream()?)
-    let best = max_by(take input, byte_len, where: |line| line.starts_with("WARN "))?
+    let best = max_matching_by(take input, byte_len, where: |line| line.starts_with("WARN "))?
     if let Some(line) = best { write_line(line)? }
 }
 ```
@@ -344,11 +344,11 @@ a stored closure:
 // immediate
 import std.lines.LineSource
 import std.io.ReadError
-import query.max_by
+import query.max_matching_by
 import std.text.byte_len
 
 pub fn longest[S: LineSource](take source: S, prefix: Str) -> Result[Text?, ReadError] {
-    max_by(take source, byte_len, where: |line| line.starts_with(prefix))
+    max_matching_by(take source, byte_len, where: |line| line.starts_with(prefix))
 }
 ```
 
@@ -433,7 +433,7 @@ Construction makes no read. Dropping an unused filter releases the
 source without calling `next`. Stopping after one match makes no further
 request; this says nothing about bytes the source already buffered.
 Scanning to completion still propagates a late read fault before output.
-The two-argument `max_by` accepts every line, as in the [original query](candidate.md#a-command-that-reports-the-longest-warning).
+`max_by` ranks every line the filter returns. The [original query](candidate.md#a-command-that-reports-the-longest-warning) instead passes a predicate directly.
 
 ### When can the filter read again?
 
@@ -578,10 +578,15 @@ pub struct Matches[S: LineSource] private: LineSource { inner: Filtered[S, Rule]
 
 pub fn matching[S: LineSource](take source: S, prefix: Str)
     -> Result[Matches[S], StorageError] {
-    matching(take source, prefix, exact: false)
+    select(take source, prefix, exact: false)
 }
 
-pub fn matching[S: LineSource](take source: S, pattern: Str, exact: Bool)
+pub fn matching_exact[S: LineSource](take source: S, pattern: Str)
+    -> Result[Matches[S], StorageError] {
+    select(take source, pattern, exact: true)
+}
+
+fn select[S: LineSource](take source: S, pattern: Str, exact: Bool)
     -> Result[Matches[S], StorageError] {
     let rule = Rule(text(pattern)?, exact)
     Ok(Matches(Filtered(take source, take rule)))
@@ -594,14 +599,14 @@ pub fn next[S: LineSource](mut self: Matches[S]) -> Result[Str?, ReadError] from
 
 ```text
 // main
-import search.matching
+import search.matching_exact
 import inspect.read_one
 import query.max_by
 import std.text.byte_len
 import std.io.{stdin, write_line}
 
 fn main() {
-    var selected = matching(stdin().lines(), "WARN", exact: true)?
+    var selected = matching_exact(stdin().lines(), "WARN")?
     if let Some(first) = read_one(mut selected)? { write_line(first)? }
     let best = max_by(take selected, byte_len)?
     if let Some(line) = best { write_line(line)? }
@@ -609,13 +614,13 @@ fn main() {
 ```
 
 For `INFO`, `WARNING`, `WARN`, `WARN`, exact mode prints `WARN`
-twice. Omit `exact` and it prints `WARNING`, then `WARN`. A fault
+twice. Import and call `matching` instead and it prints `WARNING`, then `WARN`. A fault
 on the fourth read leaves the first line printed and stops the scan.
 Moving the first write below `max_by` must fail: the reader still
 backs `first`. Save independent text before advancing if needed.
 
-The two-argument declaration [forwards by arity](reader.md#which-declaration-runs).
-The original client still works. A client that named
+The two [distinct names](reader.md#which-declaration-runs) share a private helper.
+The original prefix client still works. A client that named
 `Filtered[S, StartsWith]` or accessed its fields must change. Once
 `Matches[S]` is public, replacing the private rule needn't affect
 either client as long as the exported promises hold. The pattern is

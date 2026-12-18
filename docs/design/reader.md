@@ -48,18 +48,18 @@ with `mut`. A fresh literal needs no access marker.
 ```text
 fn stdin() -> Stdin
 fn lines(take self: Stdin) -> Lines
-fn lines(take self: Stdin, limit: Int) -> Lines
+fn limited_lines(take self: Stdin, limit: Int) -> Lines
 fn next(mut self: Lines) -> Result[Str?, ReadError] from(self)
 fn max_by[S: LineSource](take input: S, key: fn(Str) -> Int) -> Result[Text?, ReadError]
-fn max_by[S: LineSource](take input: S, key: fn(Str) -> Int, where: fn(Str) -> Bool) -> Result[Text?, ReadError]
+fn max_matching_by[S: LineSource](take input: S, key: fn(Str) -> Int, where: fn(Str) -> Bool) -> Result[Text?, ReadError]
 fn read_line(mut input: Stdin, mut line: Text) -> Result[Bool, ReadError]
-fn read_line(mut input: Stdin, mut line: Text, limit: Int) -> Result[Bool, ReadError]
+fn read_limited_line(mut input: Stdin, mut line: Text, limit: Int) -> Result[Bool, ReadError]
 fn swap[T](mut a: T from(b), mut b: T from(a)) -> Unit
 fn is_empty(self: Str) -> Bool
 fn write_line[T: Renderable](line: T) -> Result[Unit, IoError]
 fn text[T: Renderable](source: T) -> Result[Text, StorageError]
 fn decoder(take input: Stdin) -> Decoder
-fn decoder(take input: Stdin, limit: Int) -> Decoder
+fn limited_decoder(take input: Stdin, limit: Int) -> Decoder
 fn starts_with(self: Str, prefix: Str) -> Bool
 fn byte_len(self: Str) -> Int
 fn map_error[T, E, F](take self: Result[T, E], tag: fn(take E) -> F) -> Result[T, F]
@@ -72,14 +72,11 @@ fn respond(take self: OwnedResponse) -> Response
 fn serve[E](address: Str, policy: OneShot, duration: Duration, run: shared fn(r: Request) -> Result[Response, E] from(r)) -> Result[Unit, ServeError]
 ```
 
-These are separate declarations. For example, the short `max_by` can
-call the longer one with `where: |line| true`. Both accept any line
-source. The shorter declaration doesn't need to express a default
-closure in a function type. [Resolve the call by count](#which-declaration-runs)
-before checking its arguments.
+Use `max_by` for all lines. It can forward to `max_matching_by` with
+`where: |line| true`. The caller doesn't have to supply a dummy predicate.
 
-Omitting `limit` allows a line to grow as storage permits. An explicit
-limit counts bytes excluding LF; zero accepts only empty lines.
+The plain readers grow as storage permits. Their limited counterparts
+count bytes excluding LF; zero accepts only empty lines.
 
 `next(mut lines)?` lends a line until its last use. The cursor cannot
 advance while that line will still be read. It owns its reusable storage.
@@ -118,40 +115,34 @@ changes the order of any fallible work.
 
 ## Which declaration runs?
 
-**Choose a name, then count arguments. Don't rank conversions.** This
-is a proposal for ordinary functions, not a new lookup rule for fields,
-constructors or trait conformance.
-
-1. Resolve the name to one defining module by the [usual lookup
-   rules](candidate.md#one-rule-for-the-first-argument). Importing a
-   name brings its public declarations together. Never merge declarations
-   from unrelated imports, even if only one has the right count.
-2. Count supplied arguments, including a dot receiver. Each ordinary
-   function name in a module has at most one declaration per count,
-   including private declarations. Check labels, access, types, bounds
-   and result against that declaration only. No fallback on a mismatch.
-3. For a function passed as a value, use the expected callable's
-   parameter count. Without that context, a name with multiple counts
-   is ambiguous. Ask for a wrapper such as `|input| lines(take input)`
-   in a context expecting a consuming parameter. Don't invent a default
-   for an unknown caller.
+**One ordinary function per name in a module.** Resolve the
+[name](candidate.md#one-rule-for-the-first-argument) before checking
+arguments. A dot supplies the first argument. Counts, labels, access,
+types and bounds check that one declaration; none select another.
+This rule is about ordinary functions, not field names or trait requirements.
 
 | Edit | Resolution |
 | --- | --- |
-| Drop `where:` from the warning query | Two arguments instead of three. The short function accepts every line. |
-| Change `stdin().lines()` to `stdin().lines(limit: 0)` | One argument becomes two. Zero isn't an omission. |
-| Name the stream first | `lines(take input, limit: 0)` uses the same two-argument declaration. `input.lines(limit: 0)` fails at the receiver: transfer the named input explicitly. |
-| Add another two-argument `lines` taking a different limit type or label | Reject the second declaration. Rename it or use one explicit policy value. |
-| Import a second module's `max_by` | Reject the unqualified use. Write `query.max_by(...)` or remove the import. The dot lookup for `stdin().lines()` is unaffected. |
+| Rank every line instead of warnings | Import and call `max_by` instead of `max_matching_by`. Remove the predicate. |
+| Bound the reader | Change `stdin().lines()` to `stdin().limited_lines(limit: 0)`. Zero isn't an omission. |
+| Name the stream first | Import `limited_lines` and call `limited_lines(take input, limit: 0)`. A dot can't silently move a named owner. |
+| Add a two-argument `lines` beside `lines(take self: Stdin)` | Reject the duplicate in the defining module, even if private. No existing client changes meaning. |
+| Import another module's `max_by` | Qualify the call or remove the conflicting import. Argument types don't resolve the conflict. |
 
-A separate short declaration costs a forwarding body. In exchange,
-`lines` can be passed as a one-input operation without a rule for
-binding omitted arguments to a function value. Adding a new count may
-make an unconstrained reference ambiguous; it cannot redirect an
-existing call. Keep [constructor defaults](construction.md#ordinary-defaults-explicit-failure)
-for initializing fields. A large set of independently optional function
-arguments would be a reason to revisit this trade, not to generate a
-function for every combination.
+Choosing by argument count would let callers add just `limit:` or
+`where:`. It would also make a formerly unique function reference such
+as `let open = lines` ambiguous when the library introduced a second
+count. Passing the function as an argument would require the expected
+callback shape to resolve its name. Prefer the extra names here. Keep
+[constructor defaults](construction.md#ordinary-defaults-explicit-failure)
+for initializing fields; they don't create additional declarations.
+
+A small control used integers instead of streams. With `lines(_:)` and
+`lines(_:limit:)`, Swift 6.4.4 rejected `let openLines = lines` as
+ambiguous. Renaming the second function fixed the client. Current Vero
+instead rejected a second `lines` in the imported module (V0403) and
+accepted `limited_lines` without changing the caller. These checks test
+name resolution, not the proposed reader APIs.
 
 ### Forward plain and formatted output
 

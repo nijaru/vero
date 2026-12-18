@@ -19,7 +19,7 @@ closest to your edit:
 | Form | Meaning |
 | --- | --- |
 | `import timetable.{Trip, book}` | Bring public names into this file. Import the operations and types you use, not their private dependencies. |
-| `lines(take input, limit: 0)` | [Choose by argument count](reader.md#which-declaration-runs), including a dot receiver. Labels and types check the chosen declaration; they don't select another one. |
+| `limited_lines(take input, limit: 0)` | [One function per name](reader.md#which-declaration-runs) in a module. Arguments check the declaration; they don’t select it. |
 | `let x`, `var x` | Bind once or allow mutation. Give an [empty initial state](live-frame.md) a type when needed: `var current: Frame? = None`. |
 | `Desk(seats: 1)` | [Construct a value](construction.md) from public inputs. A separate input list hides the stored fields; `private` hides the field constructor too. |
 | `f"{city}: {left} left"` | [Format](formatting.md) with borrowed text and copied integers. Use `write_line` to print or `text` for a [snapshot](README.md#text-and-output) that doesn't pin unrelated input. |
@@ -171,12 +171,12 @@ change the public contract of `add_words` and would break the refill loop.
 ## A command that reports the longest warning
 
 ```text
-import query.max_by
+import query.max_matching_by
 import std.io.{stdin, write_line}
 import std.text.byte_len
 
 fn main() {
-    let best = max_by(stdin().lines(), byte_len, where: |line| line.starts_with("WARN "))?
+    let best = max_matching_by(stdin().lines(), byte_len, where: |line| line.starts_with("WARN "))?
 
     if let Some(line) = best {
         write_line(line)?
@@ -186,7 +186,7 @@ fn main() {
 
 Print the first longest warning by byte length, or nothing if none
 matched. Read to EOF before printing: a late input error means no
-output. Omit `where:` to rank every line. `if let` inspects the
+output. Use `max_by` without a predicate to rank every line. `if let` inspects the
 optional winner without moving it.
 
 Both calls can fail. Here `?` reports the error and stops the command.
@@ -194,7 +194,7 @@ Removing it leaves a result to handle, not permission to discard it.
 The [library version](#when-the-caller-needs-to-recover) below tells
 a caller which operation failed.
 
-`lines()` takes the stream. `max_by` consumes the reader and returns
+`lines()` takes the stream. `max_matching_by` consumes the reader and returns
 `Result[Text?, ReadError]`. The test runs once per validated line,
 the key once per match. Both finish during the call. A [delayed filter](lines.md#keep-a-prefix-for-later)
 instead needs to store the source and its rule.
@@ -204,7 +204,7 @@ buffer and a score, but [every improvement may cost a copy](lines.md#what-the-co
 Either buffer can fail to grow. `ReadError` covers both failures and
 owns its diagnostic data. It can report a position, not a slice of
 the discarded line. To reject oversized records, even
-nonmatches, use `stdin().lines(limit: 65536)`. That's the [comparison
+nonmatches, use `stdin().limited_lines(limit: 65536)`. That's the [comparison
 limit](README.md#1-cli-retain-the-longest-warning), not a default.
 
 ### When the caller wants the buffers
@@ -244,7 +244,7 @@ is a delimiter. CR counts as data, including immediately before LF. An empty
 line succeeds; EOF before another line returns `false`. A final line needs
 no LF. Choosing reusable storage imposes no length limit.
 
-With `read_line(mut input, mut line, limit: 65536)?`, count bytes,
+With `read_limited_line(mut input, mut line, limit: 65536)?`, count bytes,
 not characters or capacity. Reject the first excess byte even when
 the [sender leaves the pipe open](../comparisons.md#bound-a-line-on-an-open-pipe).
 This bounds record storage, not the raw stream offset after buffering.
@@ -268,14 +268,14 @@ edit: expose the command as a library operation. A caller needs to know
 whether output might already have started. Keep the high-level scan.
 
 ```text
-import query.max_by
+import query.max_matching_by
 import std.io.{Stdin, lines, write_line, ReadError, IoError}
 import std.text.byte_len
 
 pub enum Problem { Input(ReadError), Output(IoError) }
 
 pub fn report(take input: Stdin) -> Result[Unit, Problem] {
-    let best = max_by(lines(take input), byte_len, where: |line| line.starts_with("WARN "))
+    let best = max_matching_by(lines(take input), byte_len, where: |line| line.starts_with("WARN "))
         .map_error(.Input)?
 
     if let Some(line) = best {
@@ -770,7 +770,7 @@ skip displaying the previous report on failure.
 
 ## Name the stage, not the enum twice
 
-`report` already names `Problem`. In `max_by(...).map_error(.Input)?`,
+`report` already names `Problem`. In `max_matching_by(...).map_error(.Input)?`,
 `?` requires exactly that error type. The signature of `map_error` therefore
 expects a converter `fn(take ReadError) -> Problem`. In this position
 `.Input` means the constructor `Problem.Input`. The final `write_line`

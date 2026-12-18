@@ -44,7 +44,7 @@ acceptable, print inside the loop and remove the list entirely.
 | Preserve order and repetitions | Append to `List[Text]` as above. | One independent name per match and contiguous slots. |
 | Test whether a service has appeared | `Set[Text]` with a borrowed `Str` query. | Own one key per distinct name. No promise about display order. |
 | Count by service | The [counter](names.md#give-one-rule-to-the-whole-table) uses `Map[Text, Int]`. Lookup reads a `Str`; update the count on a hit and save the key on a miss. | Preserve the first spelling and order in the counter's contract, not by assuming hash iteration order. |
-| Keep only the longest warning | [Reduce the stream](candidate.md#a-command-that-reports-the-longest-warning) with `max_by`. | Keep a winner, not every match. A later read can still fail. |
+| Keep only the longest warning | [Reduce the stream](candidate.md#a-command-that-reports-the-longest-warning) with `max_matching_by`. | Keep a winner, not every match. A later read can still fail. |
 | Apply a calculation to every stored value | [Map into a new list](compute.md#1-keep-the-original) or use `for x in mut items` in place. | The new list needs storage. The in-place loop destroys the old values. |
 
 A fixed batch such as `[2, 1]` doesn't ask for growable storage. A

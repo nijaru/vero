@@ -54,7 +54,7 @@ Both configurations start empty and grow on demand. There is no implicit
 | Reject a 4,097th distinct name | `Counts(limit: 4096)` |
 | Apply that rule to folded names | `Counts(identity: .AsciiInsensitive, limit: 4096)` |
 | Expect about 4,096 names but accept more | After construction, `reserve(mut counts, capacity: 4096)?` |
-| Reject lines over 65,536 bytes | `var input = stdin().lines(limit: 65536)` |
+| Reject lines over 65,536 bytes | `var input = stdin().limited_lines(limit: 65536)` |
 
 The [bounded workload](collection.md#start-with-the-caller) uses the first
 and last controls together. A name limit counts distinct entries, not
