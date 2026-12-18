@@ -44,11 +44,12 @@ fn reject(source: &str, message: &str) {
 
 #[test]
 fn separate_module_visits_and_forwards_in_place() {
-    let library = r#"import std.io.Write
+    let library = r#"import std.io.{Write, append_line}
 fn line[W: Write, ...U: Display](mut out: W, items: ...U, separator: Str) -> void ! W.Error {
     print_to(mut out, ...items, sep: separator, end: "!")?
 }
 pub fn log[W: Write, ...T: Display](mut out: W, values: ...T, sep: Str) -> void ! W.Error {
+    append_line(mut out, f"sep={sep}:", ...values)?
     line(mut out, "[", ...values, "]", separator: sep)?
     comptime for v in values {
         let item = f"{v}"
@@ -74,7 +75,7 @@ fn main() {
     log(mut out, sep: "/") catch _ => { assert(false) }
     log(mut out, 7, sep: " ") catch _ => { assert(false) }
     log(mut out, "hi", true, 42, sep: ",") catch _ => { assert(false) }
-    assert(out.text.str() == "[/]![ 7 ]!7;[,hi,true,42,]!hi;true;42;")
+    assert(out.text.str() == "sep=/:\n[/]!sep= :7\n[ 7 ]!7;sep=,:hitrue42\n[,hi,true,42,]!hi;true;42;")
 }
 "#;
     let dir = project(library, main);

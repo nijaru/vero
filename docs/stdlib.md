@@ -1691,13 +1691,17 @@ Import `write_line` or `append_line` from `std.io`. Both stream positional
 With no fields they write just LF. Unlike [printing](#printing), these
 operations do not take `sep:` or `end:`.
 
-- `write_line("total: ", count)?` checks completion on unbuffered stdout
+- `write_line(f"total: {count}")?` checks completion on unbuffered stdout
   and returns `IoError` on failure.
 - `append_line(mut out, "total: ", count)?` writes through `Write` and
   returns the writer's error. It does not flush. The owner of a buffered
   writer must check completion separately.
 
-Either operation stops on the first error. A prefix may already be visible.
+Both operations [stream direct format literals](spec/07-numerics-and-text.md#io-and-formatting).
+For example, `append_line(mut out, f"total: {count}")?` writes the same
+fields as `append_line(mut out, "total: ", count)?` without building a
+string first. Either operation stops on the first error. A prefix may
+already be visible.
 
 ### Standard streams
 

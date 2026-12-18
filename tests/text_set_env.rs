@@ -445,6 +445,9 @@ fn main() {
     w = Writer { seen: TextBuilder.new(), calls: 0 }
     let Err(.Full) = append_line(mut w, "a", "b") else { assert(false); return }
     assert(w.calls == 3 and w.seen.str() == "ab")
+    w = Writer { seen: TextBuilder.new(), calls: 0 }
+    let Err(.Full) = append_line(mut w, f"id={label}!") else { assert(false); return }
+    assert(w.calls == 3 and w.seen.str() == "id=#")
     let rendered = f"{label}"
     assert(rendered.str() == "#83")
     write_line(label)?

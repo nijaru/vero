@@ -124,8 +124,22 @@ impl Body<'_, '_> {
         parts: &[ast::Interpolation],
         span: Span,
     ) -> Result<(Type, C)> {
+        let args = self.display_fields(parts, span, None)?;
+        Ok((
+            Type::Text,
+            C::Call(CallTarget::Builtin(BuiltinOp::Interpolate(vec![])), args),
+        ))
+    }
+
+    fn display_fields(
+        &mut self,
+        parts: &[ast::Interpolation],
+        span: Span,
+        pack: Option<usize>,
+    ) -> Result<Vec<CheckedArgument>> {
         let mut args = Vec::new();
-        for (parameter, part) in parts.iter().enumerate() {
+        for (index, part) in parts.iter().enumerate() {
+            let parameter = pack.unwrap_or(index);
             args.push(match part {
                 ast::Interpolation::Text(text) => CheckedArgument {
                     parameter,
@@ -141,10 +155,7 @@ impl Body<'_, '_> {
                 }
             });
         }
-        Ok((
-            Type::Text,
-            C::Call(CallTarget::Builtin(BuiltinOp::Interpolate(vec![])), args),
-        ))
+        Ok(args)
     }
 
     pub(super) fn print_arguments(
@@ -162,6 +173,12 @@ impl Body<'_, '_> {
             let Some((writer, rest)) = args.split_first() else {
                 return Err(invalid(span, format!("{name} requires a writer")));
             };
+            if matches!(writer.value.kind, E::Spread(_)) {
+                return Err(invalid(
+                    writer.value.span,
+                    "spread requires a pack parameter",
+                ));
+            }
             if writer.name.is_some() {
                 return Err(invalid(writer.value.span, "writer must come first"));
             }
@@ -205,14 +222,30 @@ impl Body<'_, '_> {
             if parameter < 2 && std::mem::replace(&mut options[parameter], true) {
                 return Err(invalid(arg.value.span, "duplicate printing option"));
             }
+            // A direct line literal contributes fields to the writer's
+            // Display pack. Check their borrows through the whole call.
+            if line && let E::Interpolated(parts) = &arg.value.kind {
+                values.extend(self.display_fields(parts, arg.value.span, Some(parameter))?);
+                continue;
+            }
+            let operand = match &arg.value.kind {
+                E::Spread(inner) if parameter == 2 => inner.as_ref(),
+                E::Spread(_) => {
+                    return Err(invalid(arg.value.span, "spread requires a pack parameter"));
+                }
+                _ => &arg.value,
+            };
             let value = self.argument(
-                &arg.value,
+                operand,
                 parameter,
                 ParamIntent::Read,
                 (parameter < 2).then_some(&Type::Str),
             )?;
             if parameter == 2 && !self.is_display(&value.value.ty) {
                 return Err(invalid(arg.value.span, "printing requires Display"));
+            }
+            if matches!(arg.value.kind, E::Spread(_)) {
+                self.record_pack_use(&value.value)?;
             }
             values.push(value);
         }

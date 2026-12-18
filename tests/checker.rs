@@ -468,6 +468,24 @@ fn main() {
 }
 
 #[test]
+fn direct_line_fields_remain_borrowed_until_the_write() {
+    reject(
+        "later argument invalidates a captured text field",
+        r#"import std.io.write_line
+fn reset(mut t: Text) -> int { t = Text.from("bye"); 2 }
+fn main() {
+    var t = Text.from("hi")
+    write_line(f"{t}",
+        reset(mut t))?
+}"#,
+        "V1004",
+        "access conflicts with a live loan",
+        6,
+        Some(5),
+    );
+}
+
+#[test]
 fn diagnostic_requires_a_structural_proof() {
     reject(
         "unbounded report",

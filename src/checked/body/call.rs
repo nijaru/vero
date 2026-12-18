@@ -180,8 +180,8 @@ impl Body<'_, '_> {
                     ));
                 }
                 match op {
-                    Declaration::WriteLine => self.print_pack("write_line", args, span)?,
-                    Declaration::AppendLine => self.print_pack("append_line", args, span)?,
+                    Declaration::WriteLine => self.print_arguments("write_line", args, span)?,
+                    Declaration::AppendLine => self.print_arguments("append_line", args, span)?,
                     _ => self.report_arguments(args, span)?,
                 }
             }
@@ -642,7 +642,7 @@ impl Body<'_, '_> {
                         if binding.is_none()
                             && matches!(name.as_str(), "print" | "try_print" | "print_to") =>
                     {
-                        self.print_pack(name, args, span)?
+                        self.print_arguments(name, args, span)?
                     }
                     E::Name(name)
                         if (binding.is_none() && self.find_local(name).is_none()
@@ -686,33 +686,6 @@ impl Body<'_, '_> {
         }
         self.note_callee(inner_callee, &kind);
         self.finish_expr(span, ty, kind, expected)
-    }
-
-    fn print_pack(&mut self, name: &str, args: &[ast::Argument], span: Span) -> Result<(Type, C)> {
-        if !args.iter().any(|a| matches!(a.value.kind, E::Spread(_))) {
-            return self.print_arguments(name, args, span);
-        }
-        // Check the symbolic element using the same writer, Display and
-        // option contracts as a scalar print argument.
-        let mut operands = args.to_vec();
-        for (i, arg) in operands.iter_mut().enumerate() {
-            if let E::Spread(inner) = &arg.value.kind {
-                if arg.name.is_some() || (i == 0 && matches!(name, "print_to" | "append_line")) {
-                    return Err(invalid(arg.value.span, "spread requires a pack parameter"));
-                }
-                arg.value = *inner.clone();
-            }
-        }
-        let result = self.print_arguments(name, &operands, span)?;
-        let C::Call(_, checked) = &result.1 else {
-            unreachable!()
-        };
-        for (written, arg) in args.iter().zip(checked) {
-            if matches!(written.value.kind, E::Spread(_)) {
-                self.record_pack_use(&arg.value)?;
-            }
-        }
-        Ok(result)
     }
 
     pub(super) fn record_pack_use(&mut self, expr: &CheckedExpr) -> Result<()> {

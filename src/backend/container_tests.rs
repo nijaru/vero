@@ -65,6 +65,7 @@ fn native_arena_and_list_cleanup_ledger() {
     assert_eq!(
         trace.lines().collect::<Vec<_>>(),
         [
+            "reading: retry 猫",
             "drop 3",
             "drop 2",
             "drop 1",
@@ -113,7 +114,7 @@ fn native_arena_and_list_cleanup_ledger() {
 
 const SOURCE: &str = r#"
 import std.buffer.Writer
-import std.io.Write
+import std.io.{Write, write_line}
 struct Tracked { id: int }
 fn record_drop(id: int) { assert(id > 0) }
 impl Drop for Tracked { fn drop(mut self) { record_drop(self.id) } }
@@ -167,6 +168,8 @@ fn singleton(id: int) -> List[Tracked] {
 
 fn main() {
     let input = "retry 猫"
+    # Streaming interpolation must leave the first text refusal pending.
+    write_line(f"reading: {input}")?
     let Err(.Refused) = Text.try_from(input) else { assert(false); return }
     let Ok(saved) = Text.try_from(input) else { assert(false); return }
     assert(saved.str() == input)

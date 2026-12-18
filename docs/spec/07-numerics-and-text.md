@@ -157,7 +157,7 @@ constant time without allocating or copying.
 
 `TextBuilder` owns a growable buffer and keeps it valid UTF-8. Freezing it
 produces `Text`. Hosted interpolation, such as `f"count={count}"`,
-builds owned `Text`. It evaluates and renders fields left to right
+builds owned `Text` except in direct line output (below). It evaluates and renders fields left to right
 through `Display` and traps on allocation refusal. Use the
 [standard text APIs](../stdlib.md#stdtext) for recoverable construction.
 
@@ -179,8 +179,14 @@ terminating immediately without unwinding, as `assert` does. See
 [`std.fmt`](../stdlib.md#stdfmt) adapters implement `Display`. After
 `import std.fmt`, `print(fmt.align_right(fmt.hex(255u8), 4))` streams
 two spaces followed by `ff` and a newline. The adapter does not build an
-intermediate `Text`. Interpolation still builds owned text even when a
-field uses an adapter.
+intermediate `Text`.
+
+A format literal passed directly to [`write_line` or `append_line`](../stdlib.md#writing-a-line)
+supplies its literal fragments and fields to the writer without building
+an intermediate `Text`. As with separate arguments, field expressions
+evaluate once, left to right, before the first write. Borrows last through
+the call. A write error stops rendering, not argument evaluation. Binding
+the literal to a local first still builds owned `Text`.
 
 ## Command diagnostics
 
