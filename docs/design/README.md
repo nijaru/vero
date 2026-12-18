@@ -361,6 +361,9 @@ Three superficially similar changes require different answers:
   can still call the predicate. A worker may need it even after the
   caller drops the handle, until drain.
   Neither `from` on the result nor `shared fn` alone establishes this.
+  In the [printer](registration.md#keep-a-caller-setting-until-the-worker-reads-it),
+  passing the setting directly is enough. Moving a rule that borrows
+  the setting still blocks replacement, even after a second task is refused.
 
 Reject implicit success wrapping: [nested results](returning.md#where-to-stop-inferring)
 can turn failure into success. Reject extra callback modes just to share

@@ -661,6 +661,19 @@ drain; clearing its source before last use failed (E0502). These are
 [registration](design/registration.md) controls, not printer I/O,
 real thread exhaustion or a performance comparison.
 
+For the [caller setting](design/registration.md#keep-a-caller-setting-until-the-worker-reads-it),
+each build ran 12 more cases: direct prefix, transferred rule with a
+borrowed prefix or transferred rule with a snapshot; matching or
+nonmatching prefix; second task admitted or refused. The first worker
+waited behind a gate. The driver discarded the outcome and changed
+unrelated paper state before opening the gate. Even on refusal the
+first worker used the original setting. Clearing the source before
+opening the gate worked for the snapshot and failed for both borrowed
+forms (E0502). Omitting the group lifetime on the borrowed rule's
+backing failed in a forwarding helper (E0621). The Rust worker used
+a moved closure internally. Its type system, not Vero's grammar,
+checked the captures.
+
 ### When can the parent reuse a ledger?
 
 Rust 1.100.1 on macOS arm64 compiled a scoped worker library and a

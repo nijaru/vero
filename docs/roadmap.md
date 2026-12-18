@@ -42,20 +42,26 @@ delayed expression still costs more than an immediate predicate. The
 [returning loop](comparisons.md#can-the-filter-wait) remains a separate
 checking obligation.
 
-**Active milestone: operations that survive a call.** A filter can own
-a rule. A worker can keep using its inputs after the caller drops a
-handle. Decide what a helper must publish to make this safe without
-requiring ordinary joined callers to manage registration.
+**Work past return — protect the backing until drain.** The
+[printer edit](design/registration.md#keep-a-caller-setting-until-the-worker-reads-it)
+needs only an explicit setting. A transferred rule containing a view
+keeps the same loan. A refusal may leave earlier work running. Keep
+group registration experimental; neither this case nor the filter
+requires a new general closure mode.
+
+**Active milestone: early exit and cleanup.** Distinguish what a library
+can guarantee by controlling a call from what a caller must be able to
+rely on through an imported wrapper.
 
 ### Active sprint · days
 
-**Forward captured work through the scheduling helper.** Use the
-[existing printer](design/registration.md) and change one operation to
-use a caller setting. Compare a rule value with an explicit extra
-operand. Preserve access to unrelated fields. Account for partial
-admission, abandonment and the last possible read through group drain.
-Check whether the public interface alone explains a conflicting edit.
-Keep the [joined case](design/registration.md#keep-the-short-call) short.
+**Review the existing map entry and decoder exits together.** Trace
+a write followed by failure and a match followed by a corrupt record.
+Check whether an ordinary function can keep completed writes, run
+cleanup once in the required order and prevent further production.
+Identify which guarantee, if any, needs a language construct. Keep the
+[mandatory projection and traversal gates](#language-design-review)
+separate from ordinary callback policy.
 
 ### Safety decisions for the candidate
 
