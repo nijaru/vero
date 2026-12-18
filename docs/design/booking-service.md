@@ -21,7 +21,7 @@ Here is the whole decision module. There are no threads or sockets in it.
 
 ```text
 // sales
-import std.map.{Map, set_copy}
+import std.map.{Map, set}
 
 pub struct Order { id: Int, group: Int }
 pub enum Reply { Invalid, Full, Booked(UInt), Conflict, Busy }
@@ -49,7 +49,7 @@ pub fn book(mut desk: Desk, order: Order) -> Reply {
     }
 
     let reply = decide(desk.free, order.group)
-    if let Err(error) = set_copy(mut desk.seen, order.id, Record(order.group, reply)) {
+    if let Err(error) = set(mut desk.seen, order.id, Record(order.group, reply)) {
         return .Busy
     }
     if let Booked(left) = reply { desk.free = left }

@@ -114,7 +114,7 @@ See [generic requirements](05-generics-and-traits.md#check-once-generics-inferen
   mutation. Both skip the body on a miss. Structural changes to the map
   wait until the projection ends. Maps visit entries in insertion order.
   Updating an existing key preserves its position. Removing and inserting
-  it again puts it last. [`set_copy`](../stdlib.md#stdmap) copies a
+  it again puts it last. [`set`](../stdlib.md#stdmap) copies a
   borrowed text key only on a miss.
 - `Box[T]` owns one heap allocation. An interface can lend the boxed
   value through a dependent view or a yielding accessor, or transfer

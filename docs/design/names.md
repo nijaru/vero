@@ -77,7 +77,7 @@ for a small, copyable count.
 
 ```text
 // tally
-import std.map.{Map, TextIdentity, set_copy}
+import std.map.{Map, TextIdentity, set}
 import std.memory.StorageError
 import std.io.{write_line, IoError}
 
@@ -91,12 +91,12 @@ pub enum Problem { TooManyNames, Overflow, Storage(StorageError) }
 pub fn record(mut counts: Counts, name: Str) -> Result[Unit, Problem] {
     if let Some(n) = counts.data.get_copy(name) {
         let next = n.checked_add(1).ok_or(Problem.Overflow)?
-        return set_copy(mut counts.data, name, next).map_error(.Storage)
+        return set(mut counts.data, name, next).map_error(.Storage)
     }
     if let Some(limit) = counts.limit {
         if counts.data.len() == limit { return Err(.TooManyNames) }
     }
-    set_copy(mut counts.data, name, 1).map_error(.Storage)
+    set(mut counts.data, name, 1).map_error(.Storage)
 }
 
 pub fn print_rows(counts: Counts) -> Result[Unit, IoError] {
@@ -107,7 +107,7 @@ pub fn print_rows(counts: Counts) -> Result[Unit, IoError] {
 }
 ```
 
-`set_copy` updates an existing value without replacing its key. Only a
+`set` updates an existing value without replacing its key. Only a
 miss needs an owned copy of the name. The result covers both paths.
 Refusal leaves every row unchanged. A hit can search twice but must not
 allocate a key. Check for a hit before enforcing the name limit. An
@@ -134,7 +134,7 @@ the same two operations with integer keys. Their declarations in
 
 ```text
 fn get_copy[K: Key, V: Copy](self: Map[K, V], query: K.Query) -> V? from(value self)
-fn set_copy[K: Key, V: Copy](mut self: Map[K, V] from(value item), query: K.Query, item: V)
+fn set[K: Key, V: Copy](mut self: Map[K, V] from(value item), query: K.Query, item: V)
     -> Result[Unit, StorageError]
 ```
 
@@ -158,7 +158,7 @@ and independent of caller storage.
 Neither operation retains the query. On a miss the map builds an
 independent key before publishing a new entry. A copied value can
 still carry dependencies: the [value source](candidate.md#which-loans-survive-a-call) on
-`set_copy` permits those in the stored item, and `get_copy` can return
+`set` permits those in the stored item, and `get_copy` can return
 them without borrowing a slot. An unchanged map on refusal doesn't
 mean the checker releases the proposed value's backing. For a
 `Map[Text, Str]`, even a failed insertion can keep a document live

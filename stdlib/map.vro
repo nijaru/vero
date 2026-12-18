@@ -95,6 +95,6 @@ impl Key for Text {
     type Query = Str
 }
 
-pub fn set_copy[K: Key, V: Copy + Storable](mut map: Map[K, V], query: K.Query, item: V) -> ! AllocationError {
+pub fn set[K: Key, V: Copy + Storable](mut map: Map[K, V], query: K.Query, item: V) -> ! AllocationError {
     query.put(mut map, item)?
 }

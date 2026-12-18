@@ -44,7 +44,7 @@ uses `IoError` for source failures.
 
 The [word counter](../examples/frequency/src/main/main.vro) now shares
 a reader with the command and an [update helper](../examples/frequency/src/lib.vro)
-with the in-memory case. Maps traverse in insertion order. [`set_copy`](stdlib.md#stdmap)
+with the in-memory case. Maps traverse in insertion order. [`set`](stdlib.md#stdmap)
 accepts both borrowed text and [integer order IDs](design/names.md#one-lookup-contract-for-names-and-order-ids).
 Values must still be independent and copyable. Generic helpers can
 write with `K.Query`; `get_copy` still needs a concrete key type for

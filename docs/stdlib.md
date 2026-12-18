@@ -797,7 +797,7 @@ Use `Text.try_from(s)` first to handle that refusal too.
 ## `std.map`
 
 ```vero
-fn set_copy[K: Key, V: Copy + Storable](mut map: Map[K, V], query: K.Query, item: V) -> ! AllocationError
+fn set[K: Key, V: Copy + Storable](mut map: Map[K, V], query: K.Query, item: V) -> ! AllocationError
 ```
 
 The map determines the query type. For every built-in integer key,
@@ -806,12 +806,12 @@ The map determines the query type. For every built-in integer key,
 [map operations](#map-entries).
 
 ```vero
-import std.map.set_copy
+import std.map.set
 
 fn main() {
     var orders = Map[u64, int].new()
-    set_copy(mut orders, 42, 3)?
-    set_copy(mut orders, 42, 5)?
+    set(mut orders, 42, 3)?
+    set(mut orders, 42, 5)?
     assert(orders.get_copy(42) == Some(5))
 }
 ```
@@ -824,7 +824,7 @@ the input buffer after the call.
 
 The [word counter](../examples/frequency/src/lib.vro) reads the old
 count with [`get_copy`](#map-entries), checks for overflow, then calls
-`set_copy`. These are separate lookups. For a single lookup on a hit,
+`set`. These are separate lookups. For a single lookup on a hit,
 lend the entry directly with `if let mut n = map.entry(word)`.
 
 ## `std.ffi`

@@ -1,4 +1,4 @@
-import std.map.{Map, set_copy}
+import std.map.{Map, set}
 import std.mem.AllocationError
 
 @derive(Debug)
@@ -11,6 +11,6 @@ pub fn add_words(mut counts: Map[Text, int], source: Str) -> ! Problem {
     for word in source.split_whitespace() {
         let count = counts.get_copy(word) ?? 0
         let next = count.try_add(1) catch _ => fail .Overflow
-        set_copy(mut counts, word, next)?
+        set(mut counts, word, next)?
     }
 }

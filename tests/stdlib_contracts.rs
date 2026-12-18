@@ -115,17 +115,17 @@ fn main() {
 }
 
 #[test]
-fn set_copy_uses_the_maps_query_type_and_preserves_order_on_replacement() {
+fn set_uses_the_maps_query_type_and_preserves_order_on_replacement() {
     exercise(
         r#"
-import std.map.{Key, set_copy}
+import std.map.{Key, set}
 import std.mem.AllocationError
 
 @derive(Copy)
 struct Receipt { group: int, left: int }
 
 fn save[K: Key](mut rows: Map[K, Receipt], id: K.Query, left: int) -> ! AllocationError {
-    set_copy(mut rows, id, Receipt { group: 3, left })?
+    set(mut rows, id, Receipt { group: 3, left })?
 }
 
 fn main() {
@@ -147,7 +147,7 @@ fn main() {
     assert(old.left == 4 and not names.contains(name))
 
     var counts = Map[int, int].new()
-    set_copy(mut counts, -1, 7)?
+    set(mut counts, -1, 7)?
     assert(counts.get_copy(-1) == Some(7))
 }
 "#,
@@ -466,8 +466,8 @@ test "unequal lengths" { var x = [0, 0]; var s = x.span_mut(); s.copy_from([1]) 
 fn rejects_conflicting_loans_and_missing_bounds_at_the_operation() {
     for (prefix, operation, suffix, message) in [
         (
-            "import std.map.set_copy",
-            "fn bad(mut m: Map[u64, int]) { let _ = set_copy(mut m, \"7\", 1) }",
+            "import std.map.set",
+            "fn bad(mut m: Map[u64, int]) { let _ = set(mut m, \"7\", 1) }",
             "",
             "expected u64, found Str",
         ),

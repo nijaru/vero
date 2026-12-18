@@ -74,7 +74,7 @@ fn native_refusal_preserves_owners_and_drops_entries_once() {
 }
 
 #[test]
-fn set_copy_only_allocates_keys_on_misses_and_preserves_rows_on_refusal() {
+fn set_only_allocates_keys_on_misses_and_preserves_rows_on_refusal() {
     // Refuse the second text header. A hit must leave that refusal pending
     // for the next distinct key.
     let text = include_str!("runtime_text.rs").replace(
@@ -86,18 +86,18 @@ fn set_copy_only_allocates_keys_on_misses_and_preserves_rows_on_refusal() {
         &format!("static HEADERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0); mod runtime_text {{ {text} }}"),
     );
     let source = r#"
-import std.map.set_copy
+import std.map.set
 import std.mem.AllocationError
 fn main() -> ! AllocationError {
     var counts = Map[Text, int].new()
-    set_copy(mut counts, "red", 1)?
-    for n in 2..101 { set_copy(mut counts, "red", n)? }
-    let Err(.Refused) = set_copy(mut counts, "blue", 1) else { assert(false); return }
+    set(mut counts, "red", 1)?
+    for n in 2..101 { set(mut counts, "red", n)? }
+    let Err(.Refused) = set(mut counts, "blue", 1) else { assert(false); return }
     assert(counts.len() == 1 and counts.get_copy("red") == Some(100))
     var other = Map[Text, int].new()
-    let Err(.Refused) = set_copy(mut other, "green", 1) else { assert(false); return }
+    let Err(.Refused) = set(mut other, "green", 1) else { assert(false); return }
     assert(other.is_empty())
-    set_copy(mut other, "green", 2)?
+    set(mut other, "green", 2)?
     assert(other.get_copy("green") == Some(2))
 }
 "#;
