@@ -411,6 +411,79 @@ fn hash_bytes() {
 const OWNERS: &str = include_str!("fixtures/map_owners.vro");
 
 #[test]
+fn colliding_map_matches_an_ordered_list_after_every_edit() {
+    // Key equality ignores stamp. Insertion replaces the resident key;
+    // entry updates preserve it. Neither moves the row to the end.
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    write(root, "vero.toml", "[package]\nname='trace'\nentry='src'\n");
+    write(root, "src/helper/lib.vro", HELPER);
+    let mut seed = 0x5645_524fu32;
+    let edits: Vec<_> = (0..384)
+        .map(|_| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 16) % (32 * 8)
+        })
+        .collect();
+    write(
+        root,
+        "src/main.vro",
+        &r#"import .helper.Key
+fn main() {
+    var rows = Map[Key, int].new()
+    var step = 0
+    for edit in EDITS {
+        let op = edit % 8
+        let key = Key { code: edit / 8, stamp: step }
+        if op < 3 {
+            rows.insert(take key, step)
+        } else if op < 5 {
+            with mut n = rows.entry_or_insert(take key, 0) { n += 1 }
+        } else if op < 7 {
+            let _ = rows.remove(key)
+        } else {
+            rows.retain(|k, v| k.code % 4 != key.code % 4)
+        }
+        for (k, v) in rows { print(k.code, k.stamp, v, end: ";") }
+        print()
+        step += 1
+    }
+}
+"#
+        .replace("EDITS", &format!("{edits:?}")),
+    );
+    for level in ["0", "2"] {
+        success(vero(root, &["build", "--opt", level, "-o", "app"]));
+        let trace = success(Command::new(root.join("app")).output().unwrap());
+        let mut snapshots = trace.lines();
+        let mut rows: Vec<(u32, usize, usize)> = Vec::new();
+        for (step, &edit) in edits.iter().enumerate() {
+            let key = edit / 8;
+            let index = rows.iter().position(|row| row.0 == key);
+            match (edit % 8, index) {
+                (0..=2, Some(i)) => rows[i] = (key, step, step),
+                (0..=2, None) => rows.push((key, step, step)),
+                (3..=4, Some(i)) => rows[i].2 += 1,
+                (3..=4, None) => rows.push((key, step, 1)),
+                (5..=6, _) => rows.retain(|row| row.0 != key),
+                _ => rows.retain(|row| row.0 % 4 != key % 4),
+            }
+            let expected: String = rows
+                .iter()
+                .map(|(k, s, v)| format!("{k} {s} {v};"))
+                .collect();
+            assert_eq!(
+                snapshots.next(),
+                Some(expected.as_str()),
+                "opt={level}, step {step}, op {}, key {key}",
+                edit % 8
+            );
+        }
+        assert_eq!(snapshots.next(), None);
+    }
+}
+
+#[test]
 fn gate_two_through_check_run_build_and_test() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
