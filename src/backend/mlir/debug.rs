@@ -30,12 +30,14 @@ impl Module<'_> {
         let result = emit.call(&format!("vero_fn_{}", id.0), &[], &emit.ty(&ty));
         let exit_code = if function.result_header_err.is_some() {
             emit.entry_result(&result, &ty, false)
-        } else if ty == Type::Void {
-            emit.call("__vero_report_status", &[], "i32")
         } else {
             emit.exit_code(&result)
         };
-        emit.ret(&exit_code);
+        let status = emit.call("__vero_report_status", &[], "i32");
+        let zero = emit.int("i32", 0);
+        let success = emit.icmp("eq", &exit_code, &zero);
+        let code = emit.select(&success, &status, &exit_code);
+        emit.ret(&code);
         emit.finish_abi("@main", "%argc: i32, %argv: !llvm.ptr");
     }
 
@@ -84,18 +86,27 @@ impl Module<'_> {
 }
 
 impl<'p> Function<'_, 'p> {
-    pub(super) fn report(&mut self, value: &Value, ty: &Type) {
+    pub(super) fn report(&mut self, value: &Value, ty: &Type, context: Option<Value>) {
         let data = self.slot(&format!("!llvm.array<{REPORT_BYTES} x i8>"));
         let zero = self.int("i64", 0);
         let used = self.spill(&zero);
-        self.debug(
-            &Output::Report {
-                data: data.clone(),
-                used: used.clone(),
-            },
-            value,
-            ty,
-        );
+        let out = Output::Report {
+            data: data.clone(),
+            used: used.clone(),
+        };
+        self.debug(&out, value, ty);
+        if let Some(context) = context {
+            let (ptr, len) = self.view_parts(&context);
+            let present = self.icmp("ne", &len, &zero);
+            let write = self.label();
+            let done = self.label();
+            self.conditional(&present, write, done);
+            self.begin(write);
+            self.append(&out, ": ");
+            self.fragment(&out, ptr, len);
+            self.jump(done);
+            self.begin(done);
+        }
         let len = self.load(&used, "i64");
         self.call("__vero_report_finish", &[data, len], UNIT);
     }

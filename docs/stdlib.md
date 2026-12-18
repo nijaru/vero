@@ -1684,6 +1684,21 @@ implement both `LineSource` and `EachStream[Str, IoError]`, sharing one
 position across pull and visit calls. A visitor alone cannot implement
 a resumable pull step.
 
+### Writing a line
+
+Import `write_line` or `append_line` from `std.io`. Both stream positional
+`Display` fields left to right, with no implicit separators, then write LF.
+With no fields they write just LF. Unlike [printing](#printing), these
+operations do not take `sep:` or `end:`.
+
+- `write_line("total: ", count)?` checks completion on unbuffered stdout
+  and returns `IoError` on failure.
+- `append_line(mut out, "total: ", count)?` writes through `Write` and
+  returns the writer's error. It does not flush. The owner of a buffered
+  writer must check completion separately.
+
+Either operation stops on the first error. A prefix may already be visible.
+
 ### Standard streams
 
 ```vero
@@ -1727,12 +1742,12 @@ Print the first longest warning by byte length, only after a successful
 scan. Omit `where:` to consider every line.
 
 ```vero
-import std.io.stdin
+import std.io.{stdin, write_line}
 import std.query.max_by
 
 fn main() {
     let best = max_by(stdin().lines(), |line| line.len(), where: |line| line.starts_with("WARN "))?
-    if let Some(line) = best { try_print(line.str())? }
+    if let Some(line) = best { write_line(line.str())? }
 }
 ```
 
@@ -2267,6 +2282,30 @@ empty or not UTF-8. It neither creates the directory nor checks its
 permissions. These operations allocate for owned results.
 
 ## `std.process`
+
+`report(problem, context: path)` marks the command unsuccessful and
+attempts one [bounded diagnostic](spec/07-numerics-and-text.md#command-diagnostics)
+on stderr. The optional `Str` context is appended after `: ` when nonempty.
+Unlike text in the problem, context is printed verbatim. Both arguments
+are borrowed only for this call. Execution continues even if stderr fails.
+
+```vero
+import std.process.report
+import std.io.write_line
+
+fn main() {
+    for input in ["10", "bad", "20"] {
+        let n = int.parse(input) catch problem => {
+            report(problem, context: "reading a count")
+            continue
+        }
+        write_line(n)?
+    }
+}
+```
+
+This prints both valid numbers and exits with status 1. An explicit
+nonzero exit status is preserved.
 
 ```vero
 # Command methods

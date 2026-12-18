@@ -52,8 +52,10 @@ also needs integer keys.
 [Untyped commands](spec/04-control-and-errors.md#errors-in-an-untyped-entry-point)
 now report each failed `?` before cleanup. The counter uses `for line?`
 and checked stdout without wrapping input, count and output errors.
-The named `Diagnostic` bound, explicit process reporting and borrowed
-format values remain design targets. The [server wrapper](design/callback-edits.md#extract-the-server-policy)
+[`report`](stdlib.md#stdprocess) can continue after a failure.
+[`write_line` and `append_line`](stdlib.md#writing-a-line) stream
+`Display` fields. The named `Diagnostic` bound and borrowed format
+values remain design targets. The [server wrapper](design/callback-edits.md#extract-the-server-policy)
 makes diagnostics and overlap explicit while keeping error handling
 local to each request. These are design contracts, not qualification
 results. Reopen a choice for a concrete conflicting program or safety

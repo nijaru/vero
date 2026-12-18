@@ -294,6 +294,9 @@ pub enum Declaration {
     Trait(TraitId),
     Const(ConstId),
     Function(FnId),
+    WriteLine,
+    AppendLine,
+    Report,
     Math(MathOp),
 }
 
@@ -1345,6 +1348,7 @@ pub enum TextOp {
 
 #[derive(Clone, Debug)]
 pub enum BuiltinOp {
+    Report,
     Compute(ComputeOp),
     Gpu(gpu::GpuOp),
     /// A checked launch interface and its inferred or explicit generic arguments.

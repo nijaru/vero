@@ -3,6 +3,43 @@ use super::*;
 type ErrorVariant = (Type, EnumId, usize);
 
 impl Body<'_, '_> {
+    pub(super) fn report_arguments(
+        &mut self,
+        args: &[ast::Argument],
+        span: Span,
+    ) -> Result<(Type, C)> {
+        let indices = super::call::intrinsic_indices(args, &["problem", "context"])?;
+        if !indices.contains(&0) || args.len() > 2 {
+            return Err(invalid(
+                span,
+                "report requires a problem and optional context",
+            ));
+        }
+        let mut checked = Vec::new();
+        for (arg, index) in args.iter().zip(indices) {
+            let arg = self.argument(
+                &arg.value,
+                index,
+                ParamIntent::Read,
+                (index == 1).then_some(&Type::Str),
+            )?;
+            if index == 0 && !reportable(self.program(), &arg.value.ty) {
+                return Err(invalid(
+                    arg.value.span,
+                    format!(
+                        "cannot report {}",
+                        arg.value.ty.display_name(self.program())
+                    ),
+                ));
+            }
+            checked.push(arg);
+        }
+        Ok((
+            Type::Void,
+            C::Call(CallTarget::Builtin(BuiltinOp::Report), checked),
+        ))
+    }
+
     pub(super) fn propagate(
         &mut self,
         inner: &ast::Expr,

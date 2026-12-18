@@ -198,7 +198,9 @@ status.
 
 With an explicit result, hosted `main` can return `void`, `i64`, `void ! E`, or `i64 ! E`.
 The fallible forms require `E: Debug`.
-Successful `void` exits with status zero. Successful `i64` supplies the
+[`report`](../stdlib.md#stdprocess) marks the process unsuccessful without
+leaving the current scope. It changes a final zero status to 1, even if
+the diagnostic write failed. Otherwise successful `void` exits with status zero. Successful `i64` supplies the
 status, subject to the host's exit-status representation. On `Err(e)`,
 the hosted runner formats `e` via `Debug` to stderr and exits nonzero.
 The entry point runs normal exit cleanup. There is no implicit exit flush.

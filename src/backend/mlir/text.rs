@@ -78,7 +78,8 @@ impl<'p> Function<'_, 'p> {
             }
         }
         let sink = self.spill(&sink_value);
-        let [sep, end] = options.map(Option::unwrap);
+        let [sep, end] = options;
+        let end = end.unwrap();
         let ir = self.ty(&self.module.program.functions[write.0].call_type());
         let result = self.slot(&ir);
         let done = self.label();
@@ -91,7 +92,9 @@ impl<'p> Function<'_, 'p> {
             this.begin(next);
         };
         for (i, (method, value)) in values.into_iter().enumerate() {
-            if i != 0 {
+            if i != 0
+                && let Some(sep) = &sep
+            {
                 render(self, write.0, &[sink.clone(), sep.clone()]);
             }
             render(self, method.0, &[value, sink.clone()]);

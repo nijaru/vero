@@ -53,6 +53,21 @@ impl<'p> Function<'_, 'p> {
             Io(op) => return self.io_operation(*op, args, ty),
             Net(op) => return self.net_operation(*op, args, ty),
             Hosted(op) => return self.host_operation(*op, args, ty, span),
+            Report => {
+                let mut problem = None;
+                let mut context = None;
+                for arg in args {
+                    let value = self.read_operand(&arg.value)?;
+                    if arg.parameter == 0 {
+                        problem = Some((value, &arg.value.ty));
+                    } else {
+                        context = Some(value);
+                    }
+                }
+                let (value, ty) = problem.unwrap();
+                self.report(&value, ty, context);
+                return Some(self.unit());
+            }
             Print { .. } => return self.print(operation, args, span),
             DisplayScalar(write) if args.len() == 3 => {
                 return self.debug_to(write.unwrap(), args, ty);
@@ -95,6 +110,7 @@ impl<'p> Function<'_, 'p> {
             | Simd(_)
             | Math(_)
             | Raw(_)
+            | Report
             | Print { .. }
             | Text(_)
             | Set(..)

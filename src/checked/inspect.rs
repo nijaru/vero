@@ -514,6 +514,18 @@ fn declaration(
     };
     let prefix = |is_pub| if is_pub || api { "pub " } else { "" };
     match decl {
+        Declaration::WriteLine | Declaration::AppendLine | Declaration::Report => {
+            let signature = match decl {
+                Declaration::WriteLine => {
+                    "pub fn write_line[...T: Display](fields: ...T) -> ! IoError"
+                }
+                Declaration::AppendLine => {
+                    "pub fn append_line[W: Write, ...T: Display](mut out: W, fields: ...T) -> ! W.Error"
+                }
+                _ => "pub fn report(problem, context: Str = \"\")",
+            };
+            json!({"kind": "function", "name": name, "public": true, "may_suspend": false, "signature": signature})
+        }
         Declaration::Math(op) => {
             let empty = GenericParams::default();
             let overloads: Vec<_> = [

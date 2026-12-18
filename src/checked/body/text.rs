@@ -155,11 +155,12 @@ impl Body<'_, '_> {
     ) -> Result<(Type, C)> {
         let b = self.program().builtins;
         let trap = name == "print";
-        let to = name == "print_to";
+        let to = matches!(name, "print_to" | "append_line");
+        let line = matches!(name, "write_line" | "append_line");
         let mut values = Vec::new();
         let error = if to {
             let Some((writer, rest)) = args.split_first() else {
-                return Err(invalid(span, "print_to requires a writer"));
+                return Err(invalid(span, format!("{name} requires a writer")));
             };
             if writer.name.is_some() {
                 return Err(invalid(writer.value.span, "writer must come first"));
@@ -174,7 +175,7 @@ impl Body<'_, '_> {
                 .ty
                 .implements_trait(self.program(), &self.env.generics, &tr)
             {
-                return Err(invalid(writer.value.span, "print_to requires Write"));
+                return Err(invalid(writer.value.span, format!("{name} requires Write")));
             }
             let error = self.normalize(&Type::AssocProj {
                 base: Box::new(arg.value.ty.clone()),
@@ -191,6 +192,12 @@ impl Body<'_, '_> {
         for arg in args {
             let parameter = match arg.name.as_deref() {
                 None => 2,
+                Some(_) if line => {
+                    return Err(invalid(
+                        arg.value.span,
+                        "line output takes positional fields only",
+                    ));
+                }
                 Some("sep") => 0,
                 Some("end") => 1,
                 Some(_) => return Err(invalid(arg.value.span, "unknown printing option")),
@@ -210,7 +217,7 @@ impl Body<'_, '_> {
             values.push(value);
         }
         for (parameter, default) in [" ", "\n"].into_iter().enumerate() {
-            if !options[parameter] {
+            if !options[parameter] && !(line && parameter == 0) {
                 values.push(CheckedArgument {
                     parameter,
                     acquisition: Acquisition::Read,

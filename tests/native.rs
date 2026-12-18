@@ -648,6 +648,40 @@ fn main() {
 }
 
 #[test]
+fn report_continues_redacts_and_preserves_nonzero_status() {
+    let directory = temp();
+    let root = directory.path();
+    let src = r#"
+import std.process.report
+import std.io.write_line
+view enum Problem { Invalid(Str, int) }
+fn record(path: Str) {
+    report(Problem.Invalid("sensitive", 3), context: path)
+}
+fn main() {
+    let path = Text.from("input.txt")
+    record(path.str())
+    drop(take path)
+    report(false)
+    write_line("kept ", 2)?
+}
+"#;
+    write(root, "main.vro", src);
+    let result = output(&mut vero(root, &["run", "main.vro"]));
+    expect_code(&result, 1);
+    assert_eq!(result.stdout, b"kept 2\n");
+    assert_eq!(result.stderr, b"Invalid(<text>, 3): input.txt\nfalse\n");
+    for (code, expected) in [(0, 1), (7, 7)] {
+        write(
+            root,
+            "main.vro",
+            &format!("import std.process.report\nfn main() -> i64 {{ report(1); {code} }}"),
+        );
+        expect_code(&output(&mut vero(root, &["run", "main.vro"])), expected);
+    }
+}
+
+#[test]
 fn untyped_main_bounds_diagnostics_and_fails_even_when_stderr_is_closed() {
     let directory = temp();
     let root = directory.path();

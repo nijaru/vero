@@ -277,7 +277,7 @@ impl<'p> Function<'_, 'p> {
                     |this| Some(this.payload(&sum, &input.ty, VariantId::Ok)),
                     |this| {
                         let error = this.payload(&sum, &input.ty, VariantId::Err);
-                        this.report(&error, err);
+                        this.report(&error, err, None);
                         this.drop_value(&error, err);
                         this.expr(exit)
                     },

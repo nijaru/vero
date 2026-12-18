@@ -143,10 +143,16 @@ impl Body<'_, '_> {
         let binding = self.lookup(inner_callee)?;
         let declaration = match &binding {
             Some(Binding::Declaration(id)) => Some(self.checker.declarations[id]),
-            Some(Binding::Standard(path)) => self
-                .checker
-                .resolve_standard(path)
-                .filter(|decl| matches!(decl, Declaration::Function(_) | Declaration::Math(_))),
+            Some(Binding::Standard(path)) => self.checker.resolve_standard(path).filter(|decl| {
+                matches!(
+                    decl,
+                    Declaration::Function(_)
+                        | Declaration::Math(_)
+                        | Declaration::WriteLine
+                        | Declaration::AppendLine
+                        | Declaration::Report
+                )
+            }),
             None if let E::Name(name) = &inner_callee.kind
                 && matches!(name.as_str(), "replace" | "swap") =>
             {
@@ -166,6 +172,19 @@ impl Body<'_, '_> {
                 .collect::<Result<Vec<_>>>()
         };
         let (ty, kind) = match declaration {
+            Some(op @ (Declaration::WriteLine | Declaration::AppendLine | Declaration::Report)) => {
+                if written.is_some() {
+                    return Err(invalid(
+                        span,
+                        "output operations infer their argument types",
+                    ));
+                }
+                match op {
+                    Declaration::WriteLine => self.print_pack("write_line", args, span)?,
+                    Declaration::AppendLine => self.print_pack("append_line", args, span)?,
+                    _ => self.report_arguments(args, span)?,
+                }
+            }
             Some(Declaration::Math(op)) => {
                 self.math_call(op, None, args, written.is_some(), expected, span)?
             }
@@ -678,7 +697,7 @@ impl Body<'_, '_> {
         let mut operands = args.to_vec();
         for (i, arg) in operands.iter_mut().enumerate() {
             if let E::Spread(inner) = &arg.value.kind {
-                if arg.name.is_some() || (i == 0 && name == "print_to") {
+                if arg.name.is_some() || (i == 0 && matches!(name, "print_to" | "append_line")) {
                     return Err(invalid(arg.value.span, "spread requires a pack parameter"));
                 }
                 arg.value = *inner.clone();
