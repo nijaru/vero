@@ -193,11 +193,11 @@ disagree. For these programs, keep one operation and one failure contract.
 
 ## Select two winners
 
-In `finalist`, bind the results of `shorter` to `left` and `right` before
-calling `keep`. What markers are needed? What is `T` at that call? Can the caller close
-one of the four queues before reading the winner? What would the loser
-lose if the caller passed queue owners to `keep` instead? Would replacing
-`keep` with `better` on the two local views return the same type?
+In `finalist`, replace the final `shorter(left, right)` with
+`better(left, right, |x, y| x.depth < y.depth)`, then try `keep`
+instead. What is `T` in each call? Can you inspect both local winners
+after the call? Can the result escape? When can the caller close a
+queue? Now pass the queue owners to `keep` instead.
 
 ## Extract a temporary
 

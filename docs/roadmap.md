@@ -41,14 +41,21 @@ for partial progress. The [reference](design/candidate.md#what-can-a-loop-keep)
 separates the proposed loop rule from storage experiments. Keep the
 compiler's independent-list restriction.
 
-### Active sprint · days
-
-**Application contract review complete.** Keep [ordinary copies](design/collections.md#does-insertion-need-take)
+Keep [ordinary copies](design/collections.md#does-insertion-need-take)
 for the preview. For the [statement](design/statement.md#can-a-sale-require-a-saved-row),
 publish [which writes survive each error](design/retention.md#what-the-recorder-promises).
 Only the [service](design/booking-service.md#can-the-client-start-over-after-busy)
 promises replay by purchase ID. No general rollback or retry rule.
 These are paper decisions, not a migration plan.
+
+### Active sprint · days
+
+**Test what a generic helper must return.** The [queue selector](design/candidate.md#what-moves-when-the-winner-is-a-view)
+can reuse its typed operation without lending a local descriptor.
+Apply the same test to a [stored filter](design/lines.md#is-a-rule-value-enough):
+can a library hide its choice of rule while the caller keeps using the
+reader? Compare a named value with returning a callback. Require a
+concrete client that loses something before adding callable syntax.
 
 ### Safety decisions for the candidate
 

@@ -1853,10 +1853,14 @@ not a reference to a local. That version passed the same tournament.
 Both optimization levels (0 and 3) agreed on macOS arm64. These are
 identity and lifetime checks, not timing or socket tests.
 
-[Design 10](design/candidate.md#what-moves-when-the-winner-is-a-view)
-uses the by-value helper instead of adding a coercion. The price is a
-second ordinary library function. Its different disposal behavior matters
-even when the comparison is identical.
+The simplest client called the same typed `shorter(&Queue, &Queue)`
+wrapper in all three comparisons. It passed the same 81 cases at both
+levels. Reassigning a local reference after selection worked; dropping
+a possible owner before reading the winner still failed with E0505.
+The wrapper calls the imported selector on queues, so no `&&Queue`
+result arises. [Design 10](design/candidate.md#what-moves-when-the-winner-is-a-view)
+uses that version. Keep by-value selection for callers that actually
+want to dispose of the loser.
 
 ### Can the stage name stand alone?
 

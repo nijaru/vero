@@ -112,11 +112,12 @@ separates a server-owned request from the handler's local storage.
 
 ## Selecting two winners
 
-`T` is `view Queue`. Discarding one view closes nothing. Either pair may
-supply the winner, so none of the four owners can be closed yet. Passing
-owners instead would drop the losing queue. Borrowing the two local views
-with `better` would add a layer: access to a local descriptor cannot escape
-the function. See the [selection comparison](../comparisons.md#which-value-did-the-selector-borrow).
+Both generic calls infer `T = view Queue`. Both leave the locals
+readable. `better` lends a local descriptor, so its result can't escape.
+`keep` takes copies and returns one. The original `shorter` reads the
+queues themselves. The latter two results can escape but protect all
+four queues until last use. Passing owners to `keep` requires `take`
+and drops the loser before the caller resumes. See the [selection comparison](../comparisons.md#which-value-did-the-selector-borrow).
 
 ## Extracting a temporary
 

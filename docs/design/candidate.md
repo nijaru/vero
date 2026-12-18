@@ -531,10 +531,38 @@ remember jobs. Neither retry policy follows from `Result`.
 
 ## What moves when the winner is a view?
 
-The routing application now compares the winners of two pairs. Each first
-round returns a view. The final round needs one of those values, not access
-to the local variables holding them. The distinction changes which helper
-we want. Here is the second helper alongside `better` in `select`:
+The router now compares the winners of two pairs. Use the same
+operation in both rounds:
+
+```text
+// routing, with Queue and shorter as above
+pub fn finalist(a: Queue, b: Queue, c: Queue, d: Queue)
+    -> view Queue from(a, b, c, d) {
+    let left = shorter(a, b)
+    let right = shorter(c, d)
+    shorter(left, right)
+}
+```
+
+Import `finalist` instead of `shorter` in the client and pass two
+more live queues. Four equal depths still print `east`. Three
+comparisons, no queue copies, no closes. Inspecting both finalists
+after the last comparison is fine. Closing any of the four possible
+winners before reading the result isn't.
+
+**Follow the parameter type.** `shorter` reads a `Queue`. A
+`view Queue` already gives that access. The result can therefore
+borrow the original queue, not the local binding that supplied the
+read. This doesn't let the caller mutate or take the queue.
+
+In contrast, calling generic `better(left, right, ...)` directly
+infers `T = view Queue` from the arguments. It borrows the descriptors
+themselves. That outer view cannot escape the locals. Don't infer a
+different `T` from the desired lifetime or silently remove a layer
+on return.
+
+A different job **does** need a by-value selector: accept two
+owners and dispose of the loser. In `select`:
 
 ```text
 pub fn keep[T](take a: T, take b: T, before: fn(T, T) -> Bool) -> T {
@@ -543,33 +571,11 @@ pub fn keep[T](take a: T, take b: T, before: fn(T, T) -> Bool) -> T {
 }
 ```
 
-```text
-// routing, with Queue and shorter as above
-import select.keep
-
-pub fn finalist(a: Queue, b: Queue, c: Queue, d: Queue)
-    -> view Queue from(a, b, c, d) {
-    keep(shorter(a, b), shorter(c, d), |x, y| x.depth < y.depth)
-}
-```
-
-Replace `shorter(a, b)` in the original caller with `finalist(a, b, c, d)`
-for two additional live queues. Four equal depths still print `east`.
-There are three comparisons, no queue copies and no closes during selection.
-Both results are fresh. If you name them `left` and `right` to inspect
-them first, pass `keep(take left, take right, |x, y| x.depth < y.depth)`.
-Either way, the caller protects all four possible queues until last use.
-The local bindings need not survive.
-
-- `keep` transfers whichever `T` wins and drops the loser. For `T = view
-  Queue`, dropping the loser drops a descriptor, not a queue. With actual
-  queue owners the same code would dispose of the losing queue. That is
-  why we cannot replace the original borrowed `better` with `keep`.
-- `better` instantiated at that same view type would instead lend access
-  to a **descriptor**. Returning that outer view would outlive its local
-  source. Do not silently flatten it or specialize the generic contract.
-  If a caller needs a descriptor by value, pass that value through `keep`.
-  See the [separate-crate control](../comparisons.md#which-value-did-the-selector-borrow).
+`keep(take a, take b, ...)` on owned queues closes the loser.
+`keep(left, right, ...)` copies two read descriptors and discards
+one copy. It closes nothing. The [separate-crate comparison](../comparisons.md#which-value-did-the-selector-borrow)
+tests both jobs. The router needn't import `keep` just to run
+another round.
 
 `take` ends use of the original value even when a copy was possible.
 It transfers the value as it stands and grants no extra
@@ -683,7 +689,7 @@ must keep one naming rule for the life of the table.
 
 | Caller writes | Who supplies the behavior? |
 | --- | --- |
-| `better(a, b, shorter)` | The caller lends a comparison for this call. |
+| `better(a, b, before)` | The caller lends a comparison for this call. |
 | `accumulate(mut log, mut counts)?` | The type of `log` provides the required read operation. |
 | `Services(take policy)` | The table owns this policy value. Its type supplies the operation. |
 | `Filtered(take input, Short(prefix.view(), 7))` | The [filter](lines.md#what-if-the-caller-supplies-the-test) owns the rule, but the rule still borrows the prefix. |
@@ -772,8 +778,9 @@ callback modes.
 This is a reviewable slice, not a complete specification. The grammar does
 not implement name resolution, access checking, inference or cost guarantees.
 It omits constructs not needed to read these programs. In particular,
-explicit operations on nested views and a generic method returning a
-callback still need tests before extending the surface. The [collective
+the router needs no explicit nested-view operation. Revisit one only
+if a client needs to manipulate the descriptor itself. A generic method
+returning a callback still needs a concrete test. The [collective
 device callback](transpose.md#extract-the-exchange) is an optional experiment,
 not a fourth host callback mode. See [what would change the decision](README.md#what-would-change-the-decision)
 for the open questions.
