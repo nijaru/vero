@@ -19,6 +19,7 @@ const STD_SOURCES: &[(&str, &str)] = &[
     ("fmt", include_str!("../stdlib/fmt.vro")),
     ("json", include_str!("../stdlib/json.vro")),
     ("path", include_str!("../stdlib/path.vro")),
+    ("query", include_str!("../stdlib/query.vro")),
 ];
 
 pub(crate) fn standard_modules() -> impl Iterator<Item = PathBuf> {

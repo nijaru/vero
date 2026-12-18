@@ -244,6 +244,61 @@ fn main() -> ! IoError {
 }
 
 #[test]
+fn max_by_ranks_once_keeps_the_first_tie_and_resumes_after_bad_text() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("input"),
+        b"WARN old\n\xff\nINFO longest\nWARN x\nWARN y",
+    )
+    .unwrap();
+    fs::write(
+        root.join("main.vro"),
+        r#"
+import std.io.{stdin, LineSource, IoError}
+import std.query.{max_by, QueryError}
+
+struct Single { done: bool }
+impl LineSource for Single {
+    fn next(mut self) -> Str? ! IoError from self {
+        if self.done { return None }
+        self.done = true
+        Some("")
+    }
+}
+
+fn main() -> ! QueryError {
+    var one = Single { done: false }
+    let Some(empty) = max_by(mut one, |_| -1)? else { assert(false); return }
+    assert(empty.is_empty())
+    assert(max_by(mut one, |_| 0)?.is_none())
+
+    var lines = stdin().lines()
+    let Err(.Read(.InvalidUtf8)) = max_by(mut lines, |s| s.len()) else { assert(false); return }
+    var ranked = 0
+    var tested = 0
+    let winner = max_by(mut lines, |s| { ranked += 1; s.len() }, where: |s| {
+        tested += 1
+        s.starts_with("WARN ")
+    })?
+    assert(tested == 3 and ranked == 2)
+    drop(take lines)
+    if let Some(line) = winner { print(line.str()) }
+}
+"#,
+    )
+    .unwrap();
+    let out = success(
+        cli(root)
+            .args(["run", "main.vro"])
+            .stdin(fs::File::open(root.join("input")).unwrap())
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(out.stdout, b"WARN x\n");
+}
+
+#[test]
 fn stdin_cursor_consumes_the_handle() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     fs::write(

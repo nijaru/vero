@@ -6,6 +6,9 @@ impl Builtins {
     pub(super) fn read_trait(self) -> TraitId {
         TraitId(self.output_trait.0 + 1)
     }
+    fn line_source_trait(self) -> TraitId {
+        TraitId(self.output_trait.0 + 2)
+    }
     fn seek_from(self) -> EnumId {
         EnumId(self.progress_error_enum.0 + 1)
     }
@@ -23,6 +26,7 @@ pub(super) fn declarations(b: Builtins) -> impl IntoIterator<Item = (&'static st
         ("File", File),
         ("IoError", Enum(b.io_error_enum)),
         ("Read", Trait(b.read_trait())),
+        ("LineSource", Trait(b.line_source_trait())),
         ("SeekFrom", Enum(b.seek_from())),
         ("ReadExactError", Enum(b.read_exact_error())),
         ("read_exact", Function(b.read_exact())),
@@ -314,13 +318,36 @@ impl Checker<'_> {
             false,
         );
 
+        let source = b.line_source_trait();
+        assert_eq!(source.0, self.checked.traits.len());
+        self.checked.traits.push(CheckedTrait {
+            name: "LineSource".into(),
+            is_pub: true,
+            is_builtin: true,
+            generics: GenericParams::default(),
+            defaults: vec![],
+            supertraits: vec![],
+            assoc_types: vec![],
+            methods: vec![CheckedTraitMethod {
+                name: "next".into(),
+                portable: false,
+                generics: GenericParams::default(),
+                params: params(&[("self", Mut, Type::Param(0))]),
+                return_ty: Type::Option(Box::new(Type::Str)),
+                result_header_err: Some(io_error.clone()),
+                from_sources: vec![DependencySource::broad(0)],
+                default_body: None,
+                span,
+            }],
+            span,
+        });
         let stream = TraitRef {
             trait_id: b.each_stream_trait,
             args: vec![Type::Str, io_error.clone()],
         };
         let opaque = OpaqueId(self.checked.opaques.len());
         self.checked.opaques.push(CheckedOpaque {
-            bounds: vec![stream.clone()],
+            bounds: vec![stream.clone(), trait_ref(source)],
             callable: None,
             dependent: true,
             hidden: Some(FileLines),
@@ -366,17 +393,8 @@ impl Checker<'_> {
         );
         self.register_reader(File, BuiltinOp::Io(IoOp::Read));
         self.register_lines(File, Mut, IoOp::Lines, opaque_lines.clone());
-        self.io_primitive(
-            "next",
-            IoOp::NextLine,
-            Some(opaque_lines.clone()),
-            &[("self", Mut, opaque_lines.clone())],
-            Type::Option(Box::new(Type::Str)),
-            Some(io_error.clone()),
-            true,
-        );
         let next = self.io_primitive(
-            "next_line",
+            "next",
             IoOp::NextLine,
             Some(FileLines),
             &cursor_receiver,
@@ -384,7 +402,7 @@ impl Checker<'_> {
             Some(io_error.clone()),
             true,
         );
-        self.checked.functions[next.0].is_pub = false;
+        self.io_impl(FileLines, trait_ref(source), vec![], next);
 
         let write = self.io_primitive(
             "write_all",

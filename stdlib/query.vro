@@ -1,0 +1,31 @@
+import std.io.{IoError, LineSource}
+import std.mem.AllocationError
+
+@derive(Debug)
+pub enum QueryError {
+    Read(IoError),
+    Save(AllocationError)
+}
+
+pub fn max_by[S: LineSource](mut input: S, key: (Str) -> int, where: (Str) -> bool = |_| true) -> Text? ! QueryError {
+    var best = TextBuilder.new()
+    var score: int? = None
+    while let Some(line) = input.next() catch e => fail .Read(take e) {
+        if not where(line) {
+            continue
+        }
+        let rank = key(line)
+        if let Some(previous) = score {
+            if previous >= rank {
+                continue
+            }
+        }
+        best.clear()
+        best.try_push_str(line) catch e => fail .Save(take e)
+        score = Some(rank)
+    }
+    if score.is_some() {
+        return Some((take best).finish())
+    }
+    None
+}

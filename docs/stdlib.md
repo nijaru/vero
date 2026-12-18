@@ -12,6 +12,7 @@
 | [`std.fmt`](#stdfmt) | Streaming alignment, radix and fixed-point adapters | Implements `std.text.Display` for use with any `TextSink`. |
 | [`std.json`](#stdjson) | Bounded validation, indexed views, and streaming JSON output | Borrows UTF-8 `Str`; file I/O and typed interpretation are separate. |
 | [`std.io`](#stdio) | `IoError`, reader and writer traits, progress helpers, and process standard streams | Re-exports `File` and provides legacy whole-file read aliases. |
+| [`std.query`](#stdquery) | Streaming line selection | `max_by` accepts any `std.io.LineSource` and returns independent text. |
 | [`std.buffer`](#stdbuffer) | Bounded input and output buffering | `Reader[R]` implements `Read`; `Writer[W]` implements `Write` and `TextSink`, plus `ProgressWrite` when `W` does. |
 | [`std.fs`](#stdfs) | Files, directory operations, and filesystem metadata | Uses `std.io.IoError`, `Write`, and `Output`. |
 | [`std.path`](#stdpath) | Lexical path operations | Does not access the filesystem. |
@@ -1643,6 +1644,21 @@ the same writer. The suffix can start inside a UTF-8 character, so keep
 it as bytes. If the writer accepted everything and reported an error,
 `pending` is empty. Handle the error; do not send the message again.
 
+### Line sources
+
+```vero
+trait LineSource {
+    fn next(mut self) -> Str? ! IoError from self
+}
+```
+
+A successful step returns `Some(line)` or `None` at EOF. The line can
+borrow the cursor; finish using it before advancing. A source defines
+its own recovery position after an error. File and stdin cursors
+implement both `LineSource` and `EachStream[Str, IoError]`, sharing one
+position across pull and visit calls. A visitor alone cannot implement
+a resumable pull step.
+
 ### Standard streams
 
 ```vero
@@ -1672,6 +1688,40 @@ and implement `Output`. As with `print`, writes go directly to the OS
 and retry interrupts. They may report `IoError.Write` after accepting a
 prefix. `flush` succeeds without further I/O because there is no Vero
 buffer; it does not imply delivery or durability. Use [`std.buffer.Writer`](#stdbuffer) to batch small writes.
+
+## `std.query`
+
+```vero
+enum QueryError { Read(IoError), Save(AllocationError) }
+
+fn max_by[S: LineSource](mut input: S, key: (Str) -> int,
+    where: (Str) -> bool = |_| true) -> Text? ! QueryError
+```
+
+Print the first longest warning by byte length, only after a successful
+scan. Omit `where:` to consider every line.
+
+```vero
+import std.io.stdin
+import std.query.{max_by, QueryError}
+
+fn main() -> ! QueryError {
+    var input = stdin().lines()
+    let best = max_by(mut input, |line| line.len(), where: |line| line.starts_with("WARN "))?
+    if let Some(line) = best { print(line.str()) }
+}
+```
+
+The predicate runs once per line, then the key once per match. The
+first match wins even with a negative score or an empty line. Only a
+strict improvement replaces it. `None` means no match. The query reuses
+a builder, copying each winner before the next read. Returned text
+doesn't borrow the source.
+
+`Read` forwards a source failure; see [file cursor recovery](#stdfs).
+`Save` means the source delivered the line but the builder couldn't
+keep it. The query stops without reading again. Neither failure returns
+a partial winner or rewinds the cursor.
 
 ## `std.buffer`
 
