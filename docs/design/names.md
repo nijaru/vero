@@ -59,7 +59,12 @@ Both configurations start empty and grow on demand. There is no implicit
 The [bounded workload](collection.md#start-with-the-caller) uses the first
 and last controls together. A name limit counts distinct entries, not
 bytes. Zero accepts no new names. It does not preallocate anything.
-Reservation requests room for entries and can fail now, which is why
+`Counts` keeps entries in first-seen order and indexes them by key. A
+rehash may change the index, never the order. A failed insertion must
+leave neither a row without an index entry nor an entry without a row.
+This is a promise of the counter, not a property of hash iteration.
+
+Reservation covers both rows and the index and can fail now, which is why
 it is a separate operation. It doesn't prepay the cost of copying strings,
 change the name limit or prevent later growth. Reserving more than a limit
 doesn't authorize another name. Neither option sets a line length.

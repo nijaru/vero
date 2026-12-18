@@ -244,7 +244,7 @@ pub fn accumulate[S: LineSource](mut input: S, mut counts: Counts)
 ```
 
 ```text
-fn max_by[S: LineSource](take input: S, key: fn(Str) -> Int, where: fn(Str) -> Bool = |line| true)
+fn max_by[S: LineSource](mut input: S, key: fn(Str) -> Int, where: fn(Str) -> Bool = |line| true)
     -> Result[Text?, ReadError]
 ```
 
@@ -261,7 +261,10 @@ line, `ParseError` records an offset, and the counter's error keeps
 no key. Adding a borrowed excerpt to `ReadError` would change this
 contract even with the same name. `next` could lend it under
 `from(self)`, but `accumulate` couldn't forward it without declaring
-`from(input)`. And `max_by` can't lend scratch storage it destroys.
+`from(input)`. `max_by` makes the same independence promise. It advances the reader
+but never takes ownership of it. A caller can inspect the cursor or close
+it after an error. Resuming depends on the reader; the scan has already
+consumed input and does not return a partial winner.
 Keep an offset or save independent detail before returning.
 
 ```text
@@ -320,8 +323,8 @@ import std.text.byte_len
 import std.io.write_line
 
 fn main() {
-    let input = Log(open_stream()?)
-    let best = max_by(take input, byte_len, where: |line| line.starts_with("WARN "))?
+    var input = Log(open_stream()?)
+    let best = max_by(mut input, byte_len, where: |line| line.starts_with("WARN "))?
     if let Some(line) = best { write_line(line)? }
 }
 ```
@@ -347,12 +350,12 @@ import std.io.ReadError
 import query.max_by
 import std.text.byte_len
 
-pub fn longest[S: LineSource](take source: S, prefix: Str) -> Result[Text?, ReadError] {
-    max_by(take source, byte_len, where: |line| line.starts_with(prefix))
+pub fn longest[S: LineSource](mut source: S, prefix: Str) -> Result[Text?, ReadError] {
+    max_by(mut source, byte_len, where: |line| line.starts_with(prefix))
 }
 ```
 
-The caller writes `let best = longest(take input, prefix)?`. It can
+The caller writes `let best = longest(mut input, prefix)?`. It can
 replace the prefix before displaying the winner. If the caller simply
 wants to run this later, keep the input and the setting and **move the
 call**. No adapter is needed.
@@ -390,8 +393,6 @@ A rule is an ordinary value; no closure has to escape.
 // search
 import filter.{Filtered, LineTest}
 import std.lines.LineSource
-import std.memory.StorageError
-import std.text.text
 
 pub struct StartsWith: LineTest { prefix: Text }
 
@@ -399,9 +400,9 @@ pub fn accepts(self: StartsWith, line: Str) -> Bool {
     line.starts_with(self.prefix)
 }
 
-pub fn matching[S: LineSource](take source: S, prefix: Str)
-    -> Result[Filtered[S, StartsWith], StorageError] {
-    Ok(Filtered(take source, StartsWith(text(prefix)?)))
+pub fn matching[S: LineSource](take source: S, take prefix: Text)
+    -> Filtered[S, StartsWith] {
+    Filtered(take source, StartsWith(take prefix))
 }
 ```
 
@@ -409,25 +410,25 @@ pub fn matching[S: LineSource](take source: S, prefix: Str)
 // main
 import search.matching
 import query.max_by
-import std.text.{byte_len, text}
+import std.text.byte_len
 import std.io.{stdin, write_line}
 
 fn main() {
-    var prefix = text("WARN ")?
-    let selected = matching(stdin().lines(), prefix)?
-    prefix = text("INFO ")?
-    let best = max_by(take selected, byte_len)?
+    var selected = matching(stdin().lines(), "WARN ")
+    let best = max_by(mut selected, byte_len)?
     if let Some(line) = best { write_line(line)? }
 }
 ```
 
-For `INFO longest`, `WARN aa`, `WARN bb`, print `WARN aa`. The filter
-owns the original spelling. Changing the caller's setting cannot change
-it. `matching` consumes the source even if copying the prefix fails.
-If the caller is finished with an owned setting, construct
-`Filtered(take input, StartsWith(take prefix))` instead. That transfers both values
-without a new snapshot. Neither form copies the stream. Any loans
-already inside `S` still travel with it.
+For `INFO longest`, `WARN aa`, `WARN bb`, print `WARN aa`. The literal
+supplies static bytes. With an owned setting use
+`matching(take input, take prefix)`. Neither call copies the stream or
+the pattern. Any loans already inside `S` still travel with it.
+
+If the setting must remain editable, first do `let saved = text(prefix)?`,
+then `matching(take input, take saved)`. A failed snapshot leaves the
+reader untouched. Writing `matching(take input, text(prefix)?)` instead
+would move the reader before the copy could fail. Argument order matters.
 
 Construction makes no read. Dropping an unused filter releases the
 source without calling `next`. Stopping after one match makes no further
@@ -534,8 +535,8 @@ fn accepts(self: Short, line: Str) -> Bool {
 
 fn main() {
     var prefix = text("WARN ")?
-    let selected = Filtered(stdin().lines(), Short(prefix.view(), 7))
-    let best = max_by(take selected, byte_len)?
+    var selected = Filtered(stdin().lines(), Short(prefix.view(), 7))
+    let best = max_by(mut selected, byte_len)?
     prefix = text("INFO ")?
     if let Some(line) = best { write_line(line)? }
 }
@@ -546,7 +547,8 @@ line. `Short` picks the last. This is selection, not an input limit:
 the reader still validates the entire eight-byte first line. Moving the
 assignment above `max_by` must fail there: **the rule still reads this
 prefix during the later scan**. The result is independent, so replacing
-the prefix before printing is fine. Forwarding the filter through a
+the prefix after the filter’s last use is fine. Reading the filter again
+after that replacement must fail. Forwarding the filter through a
 generic helper preserves that distinction.
 
 ### Can the library hide the rule?
@@ -564,8 +566,6 @@ Replace the search module. Keep the generic filter and consumers:
 import filter.{Filtered, LineTest}
 import std.lines.LineSource
 import std.io.ReadError
-import std.memory.StorageError
-import std.text.text
 
 struct Rule: LineTest { pattern: Text, exact: Bool }
 
@@ -576,10 +576,10 @@ fn accepts(self: Rule, line: Str) -> Bool {
 
 pub struct Matches[S: LineSource] private: LineSource { inner: Filtered[S, Rule] }
 
-pub fn matching[S: LineSource](take source: S, prefix: Str, exact: Bool = false)
-    -> Result[Matches[S], StorageError] {
-    let rule = Rule(text(prefix)?, exact)
-    Ok(Matches(Filtered(take source, take rule)))
+pub fn matching[S: LineSource](take source: S, take prefix: Text, exact: Bool = false)
+    -> Matches[S] {
+    let rule = Rule(take prefix, exact)
+    Matches(Filtered(take source, take rule))
 }
 
 pub fn next[S: LineSource](mut self: Matches[S]) -> Result[Str?, ReadError] from(self) {
@@ -596,9 +596,9 @@ import std.text.byte_len
 import std.io.{stdin, write_line}
 
 fn main() {
-    var selected = matching(stdin().lines(), "WARN", exact: true)?
+    var selected = matching(stdin().lines(), "WARN", exact: true)
     if let Some(first) = read_one(mut selected)? { write_line(first)? }
-    let best = max_by(take selected, byte_len)?
+    let best = max_by(mut selected, byte_len)?
     if let Some(line) = best { write_line(line)? }
 }
 ```
@@ -614,7 +614,8 @@ The [default](reader.md#which-declaration-runs) keeps the original prefix call v
 `Matches[S]` is public, replacing the private rule needn't affect
 either client as long as the exported promises hold. The pattern is
 owned. The source still carries its own loans. Privacy hides the
-representation, not those dependencies or the cost of copying the pattern.
+representation, not those dependencies. The literal supplies static bytes;
+there is no pattern allocation just to start this search.
 
 A [returned closure](../comparisons.md#what-does-a-hidden-predicate-hide) can express
 the test more briefly. To hide the source too, return a reader with

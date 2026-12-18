@@ -25,19 +25,17 @@ For overlapping handlers, change who owns that same value:
 import sales.{Desk, book}
 import std.sync.{Mutex, with_lock}
 import fixture.serve_orders
-import display.render
 
 fn main() {
     let desk = Mutex(Desk(seats: 1))
     serve_orders(|order| {
-        let reply = with_lock(desk, |state| book(mut state, order))
-        render(reply)
+        with_lock(desk, |state| book(mut state, order))
     })?
 }
 ```
 
-`render` is the [same response formatter](booking-service.md#put-the-socket-outside-the-decision)
-extracted into the display module. Neither `Desk` nor `book` needs to
+The [transport](booking-service.md#put-the-socket-outside-the-decision)
+encodes the decision after the lock is released. Neither `Desk` nor `book` needs to
 know which client called it. `Mutex` consumes a fresh value here. With
 an existing owner the call is `Mutex(take desk)`.
 
@@ -180,11 +178,10 @@ pub fn submit(self: BookingDesk, order: Order) -> Reply {
 ```text
 import shared_sales.BookingDesk
 import fixture.serve_orders
-import display.render
 
 fn main() {
     let desk = BookingDesk(seats: 1)
-    serve_orders(|order| render(desk.submit(order)))?
+    serve_orders(|order| desk.submit(order))?
 }
 ```
 

@@ -112,8 +112,7 @@ the sale and try again. This is the server's entry point:
 fn main() {
     let desk = Mutex(Desk(seats: 1))
     serve_orders(|order| {
-        let reply = with_lock(desk, |state| book(mut state, order))
-        render(reply)
+        with_lock(desk, |state| book(mut state, order))
     })?
 }
 ```

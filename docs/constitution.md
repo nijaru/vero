@@ -84,6 +84,11 @@ ledger edits](design/edit.md) as examples, not a fixed scoring formula.
 
 ## How to choose between designs
 
+Prefer an expressive default and a direct way to control its cost. A
+caller should be able to add a budget without switching APIs, or reuse
+storage without changing the result. Don't demand ownership when a
+temporary loan does the same work.
+
 Design the caller's experience first. If a coherent interface is awkward
 to implement, reconsider the implementation before changing the language.
 A real safety or resource constraint can rule out a design. Convenience

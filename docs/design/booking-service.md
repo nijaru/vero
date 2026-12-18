@@ -95,7 +95,7 @@ ID for reconciliation. Don't tell the user the purchase failed.
 A complete `booked`, `invalid` or `full` line settles the matching
 request for this desk. `conflict` means the ID already names a different
 request; resolve that mismatch rather than silently allocating a new
-ID. EOF before the terminating LF, a timeout or a failed render leaves
+ID. EOF before the terminating LF, a timeout or a failed write leaves
 the caller without a complete decision. Retrying the same request can
 **make** the sale if the earlier attempt never did. It isn't a
 read-only status query.
@@ -154,27 +154,15 @@ fixture](candidate.md#which-calls-may-overlap) so the wire result is visible.
 
 ```text
 // main
-import sales.{Desk, Reply, book}
+import sales.{Desk, book}
 import std.sync.{Mutex, with_lock}
-import std.text.text
-import std.memory.StorageError
 import fixture.serve_orders
 
-fn render(reply: Reply) -> Result[Text, StorageError] {
-    match reply {
-        Invalid => Ok("invalid")
-        Full => Ok("full")
-        Booked(left) => text(f"booked {left}")
-        Conflict => Ok("conflict")
-        Busy => Ok("busy")
-    }
-}
 
 fn main() {
     let desk = Mutex(Desk(seats: 1))
     serve_orders(|order| {
-        let reply = with_lock(desk, |state| book(mut state, order))
-        render(reply)
+        with_lock(desk, |state| book(mut state, order))
     })?
 }
 ```
@@ -194,13 +182,18 @@ for another request. Reject `book(mut desk, order)` on a
 bare captured desk in a shared handler. Also reject returning a view of
 `state.seen` from the locked call. Copy the small decision instead.
 
-`serve_orders` supplies the transport only: read one decimal ID and group
-per connection, reject malformed input before calling the handler, invoke
-a shared handler once and send its successful text plus LF. A storage
-error building a booked line in `render` closes this connection without a reply. It **cannot**
-be converted to `Busy` because the sale may already stand. The server
-owns the response through the write, never retries the handler and drains
-handlers before returning. Production connection limits and deadlines
+`serve_orders` reads one decimal ID and group per connection, rejects
+malformed input and invokes the shared handler once for a valid order.
+The handler returns a `Reply`, not an allocated string. After the lock
+is released, the transport writes `invalid`, `full`, `conflict`, `busy`
+or `booked ` followed by the unsigned decimal count, then LF. A fixed
+buffer of eight bytes plus the maximum decimal digits of `UInt` fits
+every reply. No fallible text allocation sits between sale and send.
+
+A failed write still leaves the buyer uncertain. Never translate that
+failure to `Busy` or retry the handler. The server keeps the buffer
+through the write and drains handlers before returning.
+Production connection limits and deadlines
 are [separate policies](candidate.md#a-service-that-records-a-decision-before-writing).
 
 ## What changes if one process owns the desk?

@@ -194,9 +194,10 @@ Removing it leaves a result to handle, not permission to discard it.
 The [library version](#when-the-caller-needs-to-recover) below tells
 a caller which operation failed.
 
-`lines()` takes the stream. `max_by` consumes the reader and returns
-`Result[Text?, ReadError]`. The test runs once per validated line,
-the key once per match. Both finish during the call. A [delayed filter](lines.md#keep-a-prefix-for-later)
+`lines()` takes the stream. `max_by` advances the reader and returns
+`Result[Text?, ReadError]`. For a named cursor, pass `mut input`. The
+cursor remains yours even on error; the scan doesn't rewind it.
+The test runs once per validated line, the key once per match. Both finish during the call. A [delayed filter](lines.md#keep-a-prefix-for-later)
 instead needs to store the source and its rule.
 
 The reader can reuse a line buffer. The query needs only a winner

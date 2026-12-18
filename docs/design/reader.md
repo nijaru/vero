@@ -47,15 +47,15 @@ with `mut`. A fresh literal needs no access marker.
 
 ```text
 fn stdin() -> Stdin
-fn lines(take self: Stdin, limit: Int? = None) -> Lines
+fn lines(take self: Stdin, limit: UInt? = None) -> Lines
 fn next(mut self: Lines) -> Result[Str?, ReadError] from(self)
-fn max_by[S: LineSource](take input: S, key: fn(Str) -> Int, where: fn(Str) -> Bool = |line| true) -> Result[Text?, ReadError]
-fn read_line(mut input: Stdin, mut line: Text, limit: Int? = None) -> Result[Bool, ReadError]
+fn max_by[S: LineSource](mut input: S, key: fn(Str) -> Int, where: fn(Str) -> Bool = |line| true) -> Result[Text?, ReadError]
+fn read_line(mut input: Stdin, mut line: Text, limit: UInt? = None) -> Result[Bool, ReadError]
 fn swap[T](mut a: T from(b), mut b: T from(a)) -> Unit
 fn is_empty(self: Str) -> Bool
 fn write_line[T: Renderable](line: T) -> Result[Unit, IoError]
 fn text[T: Renderable](source: T) -> Result[Text, StorageError]
-fn decoder(take input: Stdin, limit: Int? = None) -> Decoder
+fn decoder(take input: Stdin, limit: UInt? = None) -> Decoder
 fn starts_with(self: Str, prefix: Str) -> Bool
 fn byte_len(self: Str) -> Int
 fn map_error[T, E, F](take self: Result[T, E], tag: fn(take E) -> F) -> Result[T, F]
@@ -71,6 +71,7 @@ fn serve[E](address: Str, policy: OneShot, duration: Duration, run: shared fn(r:
 Omit `where:` to rank every line. Omit `limit:` to allow growth as
 storage permits. A supplied limit counts bytes excluding LF. Zero
 accepts only empty lines; it isn't a sentinel for unlimited input.
+Use an unsigned limit so a negative configuration must be rejected before reading.
 
 `next(mut lines)?` lends a line until its last use. The cursor cannot
 advance while that line will still be read. It owns its reusable storage.
@@ -119,8 +120,8 @@ against that declaration; don't choose an overload by count or type.
 | `stdin().lines()` | Read without a preset byte limit. |
 | `stdin().lines(limit: 0)` | Reject the first nonempty line. |
 | `lines(take input, limit: 65536)` | Same operation. Transfer the named stream explicitly. |
-| `max_by(take input, byte_len)` | Rank every line. |
-| `max_by(take input, byte_len, where: is_warning)` | Rank only warnings. The predicate can borrow local state for the call. |
+| `max_by(mut input, byte_len)` | Rank every line. |
+| `max_by(mut input, byte_len, where: is_warning)` | Rank only warnings. The predicate can borrow local state for the call. |
 
 Use the [constructor rules](construction.md#ordinary-defaults-explicit-failure)
 for labels and evaluation: evaluate supplied arguments once in written
@@ -131,7 +132,7 @@ silently move or mutate a caller's variable. Skipping a parameter
 requires naming any later argument.
 
 Omission and absence are different. `exact: Bool = false` always gives
-the body a Boolean. `limit: Int? = None` lets the body distinguish no
+the body a Boolean. `limit: UInt? = None` lets the body distinguish no
 limit from zero. At an argument expecting `T?`, a value of exactly `T`
 supplies `Some(value)` under ordinary access rules. An existing optional
 passes through unchanged. No conversion search or implicit unwrapping.
