@@ -45,15 +45,15 @@ that already affects ordinary library code.
 
 ### Active sprint · days
 
-**Follow one line through the generic filter.** Use the existing
-[returning loop](design/lines.md#pass-the-filtered-input-to-another-consumer)
-and an imported wrapper. State what remains live on a miss, a returned
-match, exhaustion and failure. Show why another read is legal on the
-back edge but not before the caller's last use of a match. Challenge
-the rule with an error or surviving destination that still carries a
-loan. Require the same answer without reading the provider body.
-Decide whether the existing source declarations suffice; don't change
-the compiler or introduce a new loop form.
+**Check a loan that survives through a write, not a return.** The
+[filter](design/lines.md#when-can-the-filter-read-again) can release a
+miss only if no later use survives. Apply that rule to the existing
+[statement recorder](design/retention.md#what-an-importer-can-rely-on).
+Forward a writable destination through a helper that can fail after
+appending. Compare reading through an earlier alias, replacing the
+destination and clearing it through an imported operation. Decide
+which edits need stronger public information and which can already
+be checked from `from(item)`. Keep ordinary owned statements unchanged.
 
 ### Safety decisions for the candidate
 

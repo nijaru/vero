@@ -498,13 +498,13 @@ their last read and reusing a worker's input when only the handle has
 gone away.
 A design that accepts one of those edits for convenience is worse.
 
-**First decision: can the same loan rules accept the filter and reject
-the stale read?** Use the [existing returning loop](lines.md#pass-the-filtered-input-to-another-consumer)
-and its [rejected reference implementation](../comparisons.md#can-the-filter-wait).
-Check the source, the returned variant and any surviving write on each
-exit, including a failed call. A copied winner is a useful option, not
-proof that lending works. An unrelated field rejected behind an opaque
-interface is a loss of precision; accepting a stale read is unsound.
+**Keep the source declarations.** The [returning filter](lines.md#when-can-the-filter-read-again)
+needs different live loans on a return and a back edge, not a different
+type of loop. A match leaves the function; a rejected line with no
+surviving use can be overwritten. A [borrowed diagnostic](lines.md#forward-one-read-through-another-module)
+can keep the same line live even on failure. The reference checker
+rejects both the stale read and the useful loop. A Vero checker must
+distinguish them without specializing the generic body.
 
 Before adopting the core, check those rules against the other three
 gates and [private type summaries](candidate.md#what-crosses-a-private-boundary).

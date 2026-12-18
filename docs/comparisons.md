@@ -794,6 +794,17 @@ lifetime, conflicting with another iteration on a miss. This is a
 rejection of that loop by the tested checker, not evidence that a
 matching line must be copied or that Vero already accepts the loop.
 
+Isolate the caller from that rejection. A separate generic
+[single-read wrapper](design/lines.md#forward-one-read-through-another-module)
+forwarded a raw vendor stream's loan. A second wrapper returned a
+nonwarning line inside an error. At both optimization levels the
+caller inspected the rejection, read a warning, copied it, hit a fault
+and read a later warning. The saved copy still held the first warning.
+This stream consumed the injected fault and allowed another read.
+Moving a refill ahead of the last use of either the borrowed rejection
+or the successful match failed (E0499). These failures are desirable,
+unlike the rejection of the loop's miss path.
+
 ### What does a local adapter store?
 
 The same Rust reader control rebuilt the vendor without conformance.

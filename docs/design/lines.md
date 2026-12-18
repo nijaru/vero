@@ -426,14 +426,82 @@ request; this says nothing about bytes the source already buffered.
 Scanning to completion still propagates a late read fault before output.
 The two-argument `max_by` accepts every line, as in the [original query](candidate.md#a-command-that-reports-the-longest-warning).
 
-**The difficult line is the loop, not the constructor.** On a miss the
-line loan must end before the back edge. On a hit it reaches the caller
-through `self`, and there is no back edge. The rule and source are
-disjoint fields. `accepts` reads the line for this call only. Reject a later refill if the caller will still use the
-match. This requires path-sensitive checking of the generic body, not
-a peek inside the concrete decoder. If the checker can't distinguish
-the paths, the adapter above isn't available as written. An immediate
-reduction still works. [Rust rejected the analogous loop](../comparisons.md#can-the-filter-wait).
+### When can the filter read again?
+
+**Keep the signature. Check each way out of the body separately.**
+`from(self)` says where a returned loan may come from. It doesn't
+extend every read in the loop to the lifetime of the result.
+
+Follow `INFO a`, `WARN b`, then a read fault. The first call to the
+filter skips the first line, lends the second and stops. It must not
+discover the fault until asked for another line. The source and rule
+are disjoint fields. `accepts` reads the line during the call and
+returns a Boolean, not a place to save it.
+
+| Exit from the inner read or test | What survives | May the filter advance? |
+| --- | --- | --- |
+| `Some`, test false | Neither the line nor a reference to it | Yes, on this back edge. |
+| `Some`, test true | The returned `Ok(Some(line))` carries the read | No back edge. The caller controls the next advance. |
+| `None` | No line in the returned `Ok(None)` | Return without another read. |
+| `Err` | The independent `ReadError` forwarded by `?` | Return without another read. No promise that this source can recover. |
+
+At the loop head, include dependencies still needed on **any incoming
+edge to that point**. A return isn't an incoming edge. Check again if
+another iteration can leave new dependencies there. Include later
+cleanup reads, not just names used in the next statement. If a miss
+instead saves the line in a destination read after the loop, the next
+advance must fail. A false predicate doesn't revoke a stored loan.
+Nor does an error undo a [write to a surviving argument](retention.md#what-an-importer-can-rely-on).
+
+### Forward one read through another module
+
+```text
+// inspect
+import std.lines.LineSource
+import std.io.ReadError
+
+pub fn read_one[S: LineSource](mut input: S) -> Result[Str?, ReadError] from(input) {
+    LineSource.next(mut input)
+}
+
+pub enum Issue { Input(ReadError), Rejected(Str) }
+
+pub fn checked[S: LineSource](mut input: S) -> Result[Str?, Issue] from(input) {
+    if let Some(line) = read_one(mut input).map_error(.Input)? {
+        if not line.starts_with("WARN ") { return Err(.Rejected(line)) }
+        return Ok(Some(line))
+    }
+    Ok(None)
+}
+```
+
+`read_one` works on the filtered or raw reader. The wrapper publishes
+`from(input)` because even one success can lend a line. Removing it
+must fail at the forwarding call. An importer needs only that header
+and the [payload types](candidate.md#what-crosses-a-private-boundary).
+While the outcome is pending, protect the reader if a later use can
+inspect the line. After a consuming match, keep only dependencies of
+the payloads still needed. An independent copy can outlive another
+advance, as in the [two-warning comparison](iteration.md#search-twice-without-losing-the-next-record).
+
+`checked` deliberately changes the policy on the **raw** reader.
+It reports `INFO a` instead of skipping it. A live `Rejected(line)`
+blocks refill just like a successful match. On `Input(problem)`, the
+independent error can be kept across another read if the source
+permits recovery. Inspecting only the outer `Err` isn't enough to prove
+independence. If the error becomes opaque, use its published summary,
+not a guess about the most likely variant.
+
+At a conflicting second call, point to `mut input`: **the next read can
+replace the line used by the later diagnostic**. Relate the first call's
+`from(input)`, the retained payload and that later use. Report first or
+save independent text before advancing. Moving the diagnostic after a
+new read of the same slot would report the wrong record.
+
+The [separate-module control](../comparisons.md#can-the-filter-wait)
+checks forwarding and conflicting reads. The tested Rust checker still
+rejects the returning loop itself. The proposed rule explains why it
+should work, not that a Vero checker already implements it.
 
 ### What if the caller supplies the test?
 
