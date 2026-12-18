@@ -202,24 +202,25 @@ show what should happen when an edit breaks a contract.
 
 ## Design 10 review
 
-**Keep Design 10 as the candidate. Don't adopt it as the language yet.**
-The strongest result is that the booking command can grow into a
-statement without changing the timetable. What changes is the lifetime
-of a receipt. The service makes a different promise: a retry must get
-the same decision. That requires storing decisions, not a new way to
-call a function.
+### Core decisions
 
-The [constitution](../constitution.md#judge-the-whole-edit) asks what
-the author must write, what an importer can predict and what an edit
-costs. These are the choices that matter most:
+These are the rules proposed for adoption, not a vote for every feature
+in Design 10. Start with the [programs](candidate.md#sum-a-column).
+A change in who owns the work should be visible when reading the call.
 
-| Decision | What the simpler alternative buys | Why keep this proposal |
-| --- | --- | --- |
-| Return an owned result by default; lend when the caller needs the original | [Scoped consumers](without-views.md) avoid returned loans. | Changing how the [winning queue](candidate.md#what-did-the-caller-keep) is used needn't change the selector. Its socket can't be copied. |
-| Publish recoverable failures as values | [Inferred errors](../comparisons.md#what-can-inferred-errors-preserve) reduce declarations. | The [command](candidate.md#when-the-caller-needs-to-recover) can report and stop without an enum. The library can distinguish failure before output from failure after a partial write. |
-| Keep access explicit at named arguments | Inferring receiver access keeps chains short. | [Changing a read into a mutation](candidate.md#one-rule-for-the-first-argument) requires a visible caller edit. Chaining fresh values still works. |
-| Scope callbacks to a call; store ordinary values | An escaping closure is shorter than a [named rule](lines.md#is-a-rule-value-enough). | A stored setting can own or borrow its data without giving every immediate predicate a capture or scheduling policy. |
-| Separate a finished value from a reusable destination | One mutable API can serve both. | The [report command](lines.md) needs no partial state. The dashboard can still keep a preview on failure. |
+| Choose for the core | What it lets us leave out |
+| --- | --- |
+| File-local imports, public declarations and ordinary functions. Resolve a name by argument count, then check labels and types. A dot supplies the unmarked first argument. | No type-ranked overloads or separate receiver access rules. An import can't silently redirect a generic call. |
+| `let` binds once, `var` permits change. Read by default. Mark exclusive access with `mut` and transfer with `take`. Unmarked names can supply proven shallow copies. | No last-use moves or implicit deep copies. Changing a read to a write requires a caller edit. |
+| Return independent values unless a result needs existing backing. Name that backing with `from`, including for errors and retained writes. | No mandatory ownership annotations on the [calculator](candidate.md#sum-a-column). A [live queue](candidate.md#what-did-the-caller-keep) still protects the original socket. |
+| Use `T?` for absence, `Result[T, E]` for recoverable failure, `?` for propagation and `match` for alternatives. Only the entry point can report unrelated failures directly. | No inferred public error unions, automatic success wrapping or rollback. An [imported command](candidate.md#when-the-caller-needs-to-recover) names the stages its callers distinguish. |
+| Keep arrays, lists, maps and ordinary read iteration. Make growth fallible. Use a returned table for finished work and a mutable destination for progress. | The [editor and command](candidate.md#reuse-the-counter-in-an-editor) share one function without a stream adapter, fallible-loop syntax or a new collection protocol. |
+| Check generic functions once under declared bounds. Lend a function for a per-call choice; store ordinary data for persistent policy. | The [selector](candidate.md#a-library-that-selects-without-copying) needs no universal queue ordering. The [saved filter](lines.md#is-a-rule-value-enough) needs no escaping closure. |
+
+Keep overlap explicit when work can run concurrently. A [borrowed reply](candidate.md#a-service-that-records-a-decision-before-writing)
+must finish using the request before reuse. The same principle forbids
+recycling a device buffer just because a caller stopped waiting. Neither
+case requires every function to declare a scheduler or execution target.
 
 The proposal isn't uniformly easier. A [Rust generic reader](../comparisons.md#can-the-filter-wait)
 already expresses the owned reduction. [Python and Erlang](../comparisons.md#who-got-the-last-seat)

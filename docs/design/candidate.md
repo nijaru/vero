@@ -99,7 +99,7 @@ fn main() {
     var counts = Counts()
     var input = stdin().lines()
     while let Some(line) = next(mut input)? {
-        for word in line.words() {
+        for word in words(line) {
             record(mut counts, word)?
         }
     }
@@ -117,6 +117,56 @@ The two loops do different work. `next(mut input)?` can fail or refill
 storage. `for` reads stable bytes until the next refill. Keep that
 distinction visible without adding a second propagation operator or
 a special fallible loop.
+
+### Reuse the counter in an editor
+
+The editor already has a selection in memory. It wants a new table
+only if the whole selection succeeds. Extract the part that both
+callers need, not the stream loop.
+
+```text
+// frequency
+import std.text.words
+import tally.{Counts, Problem, record}
+
+pub fn add_words(mut counts: Counts, source: Str) -> Result[Unit, Problem] {
+    for word in words(source) {
+        record(mut counts, word)?
+    }
+    Ok(())
+}
+```
+
+In the command, import `frequency.add_words` instead of `std.text.words`
+and `tally.record`. Replace the inner loop with `add_words(mut counts, line)?`.
+The editor imports the same operation:
+
+```text
+// editor
+import frequency.add_words
+import tally.{Counts, Problem}
+
+pub fn frequencies(selection: Str) -> Result[Counts, Problem] {
+    var counts = Counts()
+    add_words(mut counts, selection)?
+    Ok(take counts)
+}
+```
+
+A selection can contain newlines. Feeding `"red blue"` and `"red"`
+as two lines must agree with one selection `"red blue\nred"`. Splitting
+`"blue"` into `"bl"` and `"ue"` instead would count two words. The helper
+accepts complete text, not arbitrary chunks.
+
+Two decisions follow. **Don't generalize the source.** Neither caller
+needs a reader trait here. A [generic reader](lines.md#what-the-command-writes)
+earns its bound when the library itself advances different sources.
+**Don't infer a transactional update from `?`.** If adding the second
+word fails, the first update remains in `counts`. Both callers keep that
+table private until success. The editor can still display the previous
+table and release the selection: neither the new table nor `Problem`
+depends on it. An implementation that saved word views would need to
+change the public contract of `add_words` and would break the refill loop.
 
 ## A command that reports the longest warning
 

@@ -44,24 +44,28 @@ need different recovery promises, not general rollback or retry.
 
 ### Active sprint · days
 
-**Audit the compiler, standard library and tools before migration.**
-Use the [column sum, word counter, warning command, queue library and
-audited reply](design/candidate.md) alongside [booking](design/README.md).
-Check what callers need to know when an operation moves to another module.
-For each facility, identify the workflow that would suffer without it or
-recommend simplifying, replacing or deleting it. Include the cost of tests,
-diagnostics and documentation. Do this before choosing an implementation
-slice. Neither a working implementation nor a paper example mandates adoption.
+**Settle the [core proposal](design/README.md#core-decisions) before
+auditing the implementation.** Review the [editor extraction](design/candidate.md#reuse-the-counter-in-an-editor)
+alongside booking, queue selection and the audited reply. A caller must
+be able to predict what it can reuse, which writes survive failure and
+where storage grows. Investigate the compiler now only if feasibility
+would change a decision. Parallel access and device completion constrain
+the design; they needn't be part of the first implementation.
 
 ### Proposed migration order · requires approval
 
-1. **Migrate one complete host program at a time.** After approval of
+1. **Audit against the selected rules.** For each compiler, library and
+   tooling facility, identify the workflow that justifies maintaining it
+   or recommend simplifying, replacing or deleting it. Include diagnostics,
+   tests and documentation. Decide whether a subsystem needs restructuring
+   before choosing the first slice.
+2. **Migrate one complete host program at a time.** After approval of
    the core rules, start with the warning command and imported reader.
    Check ownership and propagation through the queue library and
    audited service before expanding storage support. Update each
    accepted contract, callers, diagnostics and tools together. Compare
    output, cleanup and costs with the existing controls.
-2. **Qualify stronger capabilities separately.** Keep independent list
+3. **Qualify stronger capabilities separately.** Keep independent list
    elements until the [borrowed-list cases](design/collections.md#decision)
    pass beyond the isolated builds. Don't make general suspension,
    mandatory yielded access, escaping task registration or custom
