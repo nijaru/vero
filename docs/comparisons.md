@@ -1372,7 +1372,8 @@ calls writing to the prepared buffer versus two building the owned
 cost guarantee. The [proposed literal](design/formatting.md) permits
 only field reads with built-in formatting, not deferred user code.
 
-A second Rust path used an [ordinary trait returning data](design/formatting.md#prepare-once-then-write-data).
+A second Rust path used a trait returning data. The [Vero proposal](design/formatting.md#prepare-once-then-write-data)
+keeps the prepared data but omits the user-defined trait.
 One generic writer accepted plain text and a receipt with four inline
 pieces. At both optimization levels all 14 capacities preserved the
 same prefixes and statuses. The receipt counted one description per

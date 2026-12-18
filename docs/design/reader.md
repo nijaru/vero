@@ -53,8 +53,8 @@ fn max_by[S: LineSource](mut input: S, key: fn(Str) -> Int, where: fn(Str) -> Bo
 fn read_line(mut input: Stdin, mut line: Text, limit: UInt? = None) -> Result[Bool, ReadError]
 fn swap[T](mut a: T from(b), mut b: T from(a)) -> Unit
 fn is_empty(self: Str) -> Bool
-fn write_line[T: Renderable](line: T) -> Result[Unit, IoError]
-fn text[T: Renderable](source: T) -> Result[Text, StorageError]
+fn write_line(line: Format) -> Result[Unit, IoError]
+fn text(source: Format) -> Result[Text, StorageError]
 fn decoder(take input: Stdin, limit: UInt? = None) -> Decoder
 fn starts_with(self: Str, prefix: Str) -> Bool
 fn byte_len(self: Str) -> Int
@@ -119,7 +119,8 @@ against that declaration; don't choose an overload by count or type.
 | --- | --- |
 | `stdin().lines()` | Read without a preset byte limit. |
 | `stdin().lines(limit: 0)` | Reject the first nonempty line. |
-| `lines(take input, limit: 65536)` | Same operation. Transfer the named stream explicitly. |
+| `(take input).lines(limit: 65536)` | Transfer a named stream without adding an import. |
+| `(mut cursor).next()?` | Advance a named cursor without importing `next`. |
 | `max_by(mut input, byte_len)` | Rank every line. |
 | `max_by(mut input, byte_len, where: is_warning)` | Rank only warnings. The predicate can borrow local state for the call. |
 
@@ -145,32 +146,18 @@ necessarily stored function types.
 
 ### Forward plain and formatted output
 
-A plain string and a format literal both supply **one** argument. Use
-one static bound rather than two same-count declarations:
+A wrapper that only forwards output needs no generic parameter:
 
 ```text
-fn announce[T: Renderable](line: T) -> Result[Unit, IoError]
+fn announce(line: Format) -> Result[Unit, IoError]
 ```
 
-Its entire body is `write_line(line)`. The caller can pass `sale.city`
-or `f"{sale.city}: {sale.left} left"` without building an owned string.
-The wrapper needs no knowledge of the literal's private layout. A
-wrapper taking only `Str` cannot forward the second input: **expected
-text bytes, found a format. Accept a renderable input to stream it, or
-use text(...) and handle storage failure.**
-
-[`Renderable`](formatting.md#prepare-once-then-write-data) is an
-ordinary library trait. A plain string, a format literal or an imported
-type can supply a borrowed description. Only the destination requests
-it. No user formatter runs as the writer walks its pieces. A wrapper
-checks once under the bound; no extra conversion, dispatch by argument
-type or snapshot appears when forwarding.
-
-This costs a library trait and a data representation. Distinct names such as `write_format`
-would avoid it but force the wrapper to split or allocate. Ranking a
-more specific overload can make a direct call and the same call inside
-a [generic wrapper](../comparisons.md#can-extraction-change-which-function-runs)
-disagree. For these programs, keep one operation and one failure contract.
+Pass either `sale.city` or `f"{sale.city}: {sale.left} left"` to
+[the same function](formatting.md#prepare-once-then-write-data).
+A `Str` parameter promises contiguous bytes, so it cannot accept the
+second input directly. Use `Format` to stream it or `text(...)?` to
+make the bytes independent. No [overload choice](../comparisons.md#can-extraction-change-which-function-runs)
+changes when the call moves into a helper.
 
 ## Maintenance checks
 

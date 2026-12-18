@@ -62,60 +62,40 @@ show why tests with short inputs can obscure this distinction.
 
 ## Prepare once, then write data
 
-Keep the spelling of both calls. Replace the special list of permitted
-input types with an ordinary [static trait](candidate.md#one-declaration-and-lookup-rule)
-in the text library. Close the set of **pieces**, not the set of callers:
+Use one read-only input type, `Format`, for the two destinations and
+any wrapper. A plain string supplies its bytes. A format literal supplies
+a read of its prepared fields. Neither path builds an owned string or
+calls a user-defined conversion.
 
 ```text
-pub enum Piece { Bytes(Str), Number(Int) }
-pub enum Line { Plain(Str), Parts(view [Piece]) }
-
-pub trait Renderable {
-    fn describe(self: Self) -> Line from(self)
-}
-```
-
-A string supplies `Plain` without an array. For the receipt, the literal
-owns four pieces: a read of the city, the static bytes `": "`, the
-copied count and the static bytes `" left"`. Its `describe` lends that
-sequence, not a temporary array built in the method. Returning a view
-of such a local must fail there. An imported wrapper can forward either
-form without knowing the number of pieces.
-
-```text
-import std.text.Renderable
+import std.text.Format
 import std.io.{write_line, IoError}
 
-pub fn announce[T: Renderable](line: T) -> Result[Unit, IoError] {
+pub fn announce(line: Format) -> Result[Unit, IoError] {
     write_line(line)
 }
 ```
 
-The wrapper forwards the value, not a call to `describe`. The destination
-asks for the description **once**. For `write_line`, do that before
-acquiring the output lock. Pass only `Line` to the locked writer. It
-writes bytes and decimal integers in order, then LF, stopping at the
-first error. It never asks the input to resume, measure or retry.
-For `text`, use the same description without LF and return independent
-storage or a storage error. Even a sizing pass must reuse that description.
+`announce("full")` and `announce(f"Booked: {left} left")` use the same
+function. Decimal rendering preserves the full range of both `Int` and
+`UInt`; a seat count never passes through a signed conversion.
+A wrapper that needs contiguous UTF-8 must instead ask for `Str`. The
+caller can materialize it with `text` and handle allocation failure.
 
-This is weaker than promising that all preparation is pure. A user
-implementation can change a synchronized counter or even perform I/O
-before returning its description. A read parameter doesn't forbid that.
-It has no failure channel here: do fallible preparation explicitly before
-the call. The no-user-code guarantee concerns **rendering the pieces**,
-not evaluation of arbitrary inputs. In particular, implementing this
-trait doesn't make `f"{sale}"` legal. Otherwise an innocent-looking hole
-could introduce precisely the effect the literal rules exclude.
+`Format` is a view, not a public array of tagged pieces. Reading a
+`Text` or `Str` as a format borrows its bytes directly. Reading a format
+literal borrows its prepared storage, which in turn retains the text
+fields. A temporary lasts through the call. A wrapper cannot return a
+view of a local format or queue one after its backing expires. Save the
+literal in a local to reuse it, or save independent text for later.
 
-**Compiler boundary.** Check the literal's fields, order and backing.
-Construct a value with inline piece storage and the ordinary library
-conformance. The library owns `Line`, the two destinations, decimal
-conversion, locking and failure. No general trait sealing, erased
-formatter or implicit allocation is needed. The trade is a descriptor
-per piece and a branch while rendering. A specialized layout could be
-smaller; the [fixed-buffer control](../comparisons.md#can-a-conversion-fail-after-output-starts)
-doesn't establish layout size or throughput for Vero.
+The compiler checks holes and backing. The library renders bytes and
+integers, stopping at the first error. It can size and write from the
+same data without repeating any computation by the caller. Nothing in
+the input can invoke user code under the output lock. This rules out
+custom formatters inside holes. Prepare domain-specific values explicitly
+before writing. The [fixed-buffer control](../comparisons.md#can-a-conversion-fail-after-output-starts)
+doesn't establish Vero's descriptor size or throughput.
 
 ## Change the wording after booking
 

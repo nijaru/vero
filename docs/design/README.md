@@ -209,7 +209,7 @@ A change in who owns the work should be visible when reading the call.
 
 | Choose for the core | What it lets us leave out |
 | --- | --- |
-| File-local imports, public declarations and ordinary functions. Use defaults for optional inputs to the same operation. A dot supplies the unmarked first argument. | No overload sets or separate receiver access rules. An import can't silently redirect a generic call. |
+| File-local imports, public declarations and ordinary functions. Use defaults for optional inputs to the same operation. A dot supplies the first argument, including any explicit access marker. | No overload sets or separate receiver access rules. An import can't silently redirect a generic call. |
 | `let` binds once, `var` permits change. Read by default. Mark exclusive access with `mut` and transfer with `take`. Unmarked names can supply proven shallow copies. | No last-use moves or implicit deep copies. Changing a read to a write requires a caller edit. |
 | Return independent values unless a result needs existing backing. Name that backing with `from`, including for errors and retained writes. | No mandatory ownership annotations on the [calculator](candidate.md#sum-a-column). A [live queue](candidate.md#what-did-the-caller-keep) still protects the original socket. |
 | Use `T?` for absence, `Result[T, E]` for recoverable failure, `?` for propagation and `match` for alternatives. Only the entry point can report unrelated failures directly. | No inferred public error unions, automatic success wrapping or rollback. An [imported command](candidate.md#when-the-caller-needs-to-recover) names the stages its callers distinguish. |
@@ -360,11 +360,9 @@ in place.
 | Plain text (`Str`, including a read of `Text`) | Write its bytes then LF. | Produce independent text without adding LF. |
 | [Format literal](formatting.md) | Stream fixed pieces, borrowed bytes and copied integers, then LF. | Render the same pieces into independent storage without LF. |
 
-Both operations take one [renderable input](reader.md#forward-plain-and-formatted-output).
-An [ordinary trait](formatting.md#prepare-once-then-write-data) supplies
-plain bytes or a borrowed sequence of text and integer pieces. A custom
-input can run code when preparing that description, not while the
-writer renders it. A write can fail with `IoError` after a prefix.
+Both operations read a [format](formatting.md#prepare-once-then-write-data):
+plain bytes or a sequence of fixed text, borrowed bytes and copied integers.
+Forwarding it through a helper runs no user conversion code. A write can fail with `IoError` after a prefix.
 Building or growing storage can fail with `StorageError`. Use
 `replace(mut buffer, source)` when existing capacity matters. It leaves
 the old content intact on refusal.

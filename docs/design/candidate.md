@@ -27,7 +27,7 @@ closest to your edit:
 | `for x in items`, `for x in mut items` | Read each entry or lend it exclusively for one iteration. Neither form takes the collection. [Saving a view](#what-can-a-loop-keep) depends on its backing. |
 | `pub fn shorter(a: Queue, b: Queue) -> view Queue from(a, b)` | Publish the inputs, result and possible backing. Omit the result for `Unit`, not to infer public failures. |
 | `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. An unmarked name can supply a read or a proven copy, never a move. |
-| `stdin().lines()`, `lines(take input)` | A [dot call](#one-rule-for-the-first-argument) supplies the unmarked first argument. A fresh owner can move. A named place, including a field, needs an explicit marker to move or change. |
+| `stdin().lines()`, `(take input).lines()` | A [dot call](#one-rule-for-the-first-argument) supplies the first argument. A fresh owner can move. A named place, including a field, needs an explicit marker to move or change. |
 | `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |
 | `mut rows: List[T] from(item)` | [Proposed retention contract](retention.md): the list may keep backing from the item on success or failure. Today's compiler requires independent list elements. |
 | `Text`, `Str`, `text(name)?` | Owned text, a read of existing bytes, an independent snapshot. A `Str` parameter can read a `Text` without copying. |
@@ -270,13 +270,13 @@ whether output might already have started. Keep the high-level scan.
 
 ```text
 import query.max_by
-import std.io.{Stdin, lines, write_line, ReadError, IoError}
+import std.io.{Stdin, write_line, ReadError, IoError}
 import std.text.byte_len
 
 pub enum Problem { Input(ReadError), Output(IoError) }
 
 pub fn report(take input: Stdin) -> Result[Unit, Problem] {
-    let best = max_by(lines(take input), byte_len, where: |line| line.starts_with("WARN "))
+    let best = max_by((take input).lines(), byte_len, where: |line| line.starts_with("WARN "))
         .map_error(.Input)?
 
     if let Some(line) = best {
@@ -795,22 +795,24 @@ converter, once. `?` alone never converts.
 
 ## One rule for the first argument
 
-**A dot call supplies an unmarked first argument.** Check it
+**A dot call supplies the first argument.** Check it
 like any other argument. A read parameter borrows. A `take` parameter
 can receive an unmarked named place only by [copying its value](collections.md#does-insertion-need-take).
 The caller must know the type permits that copy. Neither last use
 nor a particular generic instantiation supplies that proof.
-For exclusive access or a move, put the place inside the argument list:
-`read_line(mut input, mut line, ...)` or `map_error(take step, tag)`.
-Both call forms use the same operation and signature. The declaration's
-`self` is an ordinary first parameter. Changing a library operation from
-read to exclusive cannot silently grant it more access at a dot call.
+Mark a named receiver just as you would an ordinary argument:
+`(take input).lines()` transfers the stream, and `(mut cursor).next()?`
+advances the cursor. The parentheses bind the marker to the receiver,
+not the result. Neither marker creates a stored reference. The call
+uses the same signature as `lines(take input)` or `next(mut cursor)?`.
+Changing a read to an exclusive operation still requires a caller edit.
 
 For dot lookup, a public operation declared with `self` in the type's defining
 module is available through the receiver. Importing `Trip` suffices for
 `trip.fits(group)`. Calling `fits(trip, group)` by name requires that name
-in scope. Likewise `stdin().lines()` needs no separate import of `lines`,
-but `lines(take input)` does. Don't search unrelated modules or let an
+in scope. Naming the stream in `stdin().lines()` doesn’t require a new
+import: use `(take input).lines()`. The ordinary call `lines(take input)`
+requires `lines` in scope. Don't search unrelated modules or let an
 incidental import redirect a dot call. The standard read projection from
 `Text` to `Str` still supplies string operations. A conflict needs an
 explicit ordinary call.

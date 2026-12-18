@@ -74,11 +74,19 @@ aggregate let a caller invent a successful sale. A Python dataclass kept
 its table out of the constructor but lost it on reconstruction. Swift's
 explicit initializer protected the representation through the edit.
 
-The distinction costs the author an extra input list only when callers
-shouldn't see the layout. Removing that distinction would leave three
-choices: expose the retry table, write a separate factory and hide the
-record, or infer which fields are private from their defaults. The last
-rule would make a harmless change of default alter visibility.
+Use one privacy rule: callers can see fields only on a transparent
+record. For hidden storage, the public interface says how to get a value:
+
+| Caller | What the module guarantees |
+| --- | --- |
+| `Desk(seats: 1)` | Every `UInt` works. The header supplies the entire public construction contract. |
+| `limits(minimum: 1, maximum: 8)?` | Some pairs are invalid. The module exports a checked function and keeps direct construction private. |
+
+Don't publish both ways to build the same state. A public unchecked
+constructor would bypass validation. Requiring a checked factory for
+every desk would invent a failure the caller can't encounter. An
+infallible factory would work but repeat the header and field mapping.
+Use the same label, default and transfer rules for both forms.
 
 ## Ordinary defaults, explicit failure
 
@@ -121,8 +129,8 @@ fn configured(seats: Int) -> Result[Desk, ConfigError] {
 A relationship such as minimum capacity not exceeding maximum requires
 validation of **both** inputs. Don't export a raw pair constructor and
 hope callers use the validator. Keep the representation inaccessible and
-publish a checked operation. The alternative to a public input list is
-`private`: keep the field constructor and field access inside the module.
+publish a checked operation. `private` keeps field access and the raw
+constructor inside the module.
 
 ```text
 pub struct Limits private { minimum: UInt, maximum: UInt }
