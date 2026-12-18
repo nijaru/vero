@@ -896,6 +896,37 @@ The current language also has explicit view types and its own
 establish Design 10's [derived private summaries](design/candidate.md#what-crosses-a-private-boundary)
 or its source rules for arbitrary transfers. See the [storage decision](design/retention.md#what-an-importer-can-rely-on).
 
+### Can an importer predict when a diagnostic releases the reader?
+
+At `ba13d7c` on macOS arm64, a dependency defined a private excerpt
+inside a public `Fault`. Its `reject(line: Str) -> ! Fault` failed with
+that excerpt. The package facade re-exported the type and a message
+getter. Its generic `validate[S: Pull](mut input: S) -> ! Fault` called
+`reject(input.pull())?`. The application caught the failure, replaced
+the reader's buffer and then displayed the old diagnostic.
+
+| Change in the dependency | Current Vero result |
+| --- | --- |
+| Ordinary `struct Fault`, private `Text` copied from the line | The client ran and read the original message. |
+| Change only the field and initializer to borrow a `Str`, adjusting the getter | V1006 in the dependency: an owning struct cannot store the view. |
+| Declare `view struct Fault` but keep the owned `Text` | The same client still ran. |
+| Keep that declaration and store the borrowed `Str` | V1004 at replacement, with the call and later message use identified. Reading the message first worked. |
+| Keep the `Str` but initialize it with a static literal | Still V1004. The checker didn't specialize the contract to the initializer. |
+
+The last three versions produced **identical parsed `inspect --api`
+artifacts** for both the detail module and the facade. No private
+field was visible. All three published `from line` and `from input`
+by [source elision](spec/02-ownership-and-borrowing.md). The
+[loan analysis](../src/checked/ownership/loans.rs) can also see which
+fields can carry those loans. The public artifacts don't distinguish
+zero such fields from one hidden field. A conservative reader could
+reject all three edits but couldn't explain the accepted one.
+
+Normal and `--no-cache` checks agreed on the conflicts. Restoring
+the owned field restored the original client. This is an interface
+precision gap, not evidence of stale acceptance or unsafe execution.
+See the [proposed public facts](design/candidate.md#what-crosses-a-private-boundary).
+
 ### Can a removed value outlive its slot?
 
 Yes for fixed storage in current Vero. At `f92bc37` on macOS arm64,

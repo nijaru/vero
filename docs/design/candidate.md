@@ -519,9 +519,30 @@ This is a public interface change, not necessarily an invalid definition.
 An interface comparison must flag lost independence even when no client
 is present. A clean build without an earlier interface can't infer the
 author's old intent. In contrast, [returning a new loan without a source](statement.md#hide-the-saved-row-without-hiding-its-loans)
-is invalid in the provider even on a clean build. The [separate-crate
-controls](../comparisons.md#when-is-immediate-reporting-too-late) test the
-distinction with explicit Rust lifetimes, not inferred Vero summaries.
+is invalid in the provider even on a clean build. The [Rust controls](../comparisons.md#when-is-immediate-reporting-too-late)
+express that distinction with explicit lifetimes.
+
+**Change a private diagnostic from an offset to a line excerpt.**
+The [current compiler comparison](../comparisons.md#can-an-importer-predict-when-a-diagnostic-releases-the-reader)
+shows why a list of possible sources alone isn't enough. In the
+candidate, check the change at three boundaries:
+
+1. **Provider.** A private `Fault` field now holds `Str`. Publish that
+   `Fault` can carry a loan, not the field name. If `reject(line: Str)`
+   returns that line in its error, require `Result[Unit, Fault] from(line)`.
+   Without it, reject the return. Keeping an offset avoids the loan.
+2. **Generic wrapper.** `validate[S: LineSource](mut input: S)` propagates
+   the error. Require `from(input)` on its result or convert to an
+   independent error there. Check the wrapper once, not per reader.
+3. **Caller.** If both sources were already declared, neither function
+   header has to change. The new payload fact alone can invalidate
+   refill before display. Point to the refill, the call that lent the
+   reader and the later display. Display first or save independent text.
+
+Recheck clients that rely on the changed fact through a wrapper or
+re-export. Substituting one independent representation for another
+doesn't by itself change this loan contract. It can still affect layout
+or require rebuilding native code.
 
 ## When failure returns the input
 
