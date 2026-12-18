@@ -95,7 +95,7 @@ for the two accepted input forms.
 
 `normalize` creates an independent request. `into_owned` moves owned bytes
 or copies borrowed ones. `respond` wraps the independent body without another
-copy. Write `map_error(take step, tag)` for a named result. On a fresh
+copy. Write `map_error(take step, tag)` to move a named result. On a fresh
 result, `read().map_error(tag)` passes the temporary directly.
 In `fn main()`, use `?` to report and stop. A helper must handle the
 failure or return it. A callback has its own return boundary, even inside

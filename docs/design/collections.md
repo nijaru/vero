@@ -99,23 +99,64 @@ pub fn names(lines: [Text]) -> Result[List[Str], Problem] from(lines) {
     var found: List[Str] = List()
     for line in lines {
         if let Some(name) = service_name(line).map_error(.Format)? {
-            push(mut found, take name).map_error(.Storage)?
+            push(mut found, name).map_error(.Storage)?
         }
     }
     Ok(take found)
 }
 ```
 
-`Str` is a copyable descriptor. Passing it by value must preserve its
-backing. `take name` transfers the descriptor, not the service bytes.
-Returning the list transfers its storage,
-not the source bytes. The dashboard may release the lines after the
-last dependent use. It cannot refresh them before displaying the names.
+`push` gets a copy of the `Str` descriptor. Both copies still refer to
+the same bytes. Returning the list transfers its slots, not those bytes.
+The dashboard may release the lines after the last dependent use. It cannot refresh them before displaying the names.
 Changing the stream example to save descriptors instead must fail at
 `next(mut input)`: the list still needs a previous line. Reserving space
 for every descriptor doesn't fix that. Even a short name can keep a
 large batch live. Use [independent text](README.md#text-and-output) for
 history.
+
+### Does insertion need `take`?
+
+Add a second use: after each successful insertion, count the bytes in
+the name for a display limit. The imported [push signature](retention.md#what-the-recorder-promises)
+takes its item by value. Requiring `take name` would make the count
+illegal unless we first saved the length or made a second binding.
+Moving an owner implicitly at last use would let a change from a
+view to owned text consume the name without any edit to the call. Instead, **an unmarked name never moves**.
+
+| Change the item and list together | What the caller can do after `push(mut found, item)?` |
+| --- | --- |
+| Store an `Int` offset | Use the offset again. Keeping its meaning across a refresh is up to the panel. |
+| Store a `Str` | Read it again. Clearing the source before displaying the list is still wrong. |
+| Store a `Text` | Reject at `item`, even without a later read. Measure first and pass `take item`, or use `text(item)?` to keep two owners. |
+| Forward a `take item: T` in a library | Reject in the wrapper. Write `take item` as in [append](retention.md#what-the-recorder-promises), even if today's only caller passes offsets. |
+| Require `T: Copy` instead | The unmarked call copies and the helper can reuse the item. That helper no longer accepts owned text. |
+
+A refused push leaves a copied argument usable. It doesn’t return a
+transferred owner. The distinction matters even if the only later read
+is in the error handler.
+
+The promise is about **what gets copied**, not a constant instruction
+count. A transparent record can have many scalar fields. A generic
+helper that only forwards should transfer, not demand `Copy`. A
+read-only helper should borrow. Neither needs a size cutoff that
+changes the program between targets.
+
+Two controls separate these choices. In current Vero, an imported
+`pass[T](take x: T) -> T from x` accepted an integer and a string
+view with later reads. A named `Text` and an unbounded forwarding
+body both got V1002. Explicit transfer fixed the owner call; a
+`Copy` bound fixed the forwarding body. Today's compiler also let
+the caller reuse an integer after `pass(take x)`. The proposal
+instead ends that binding so an explicit transfer means the same
+thing inside and outside a generic function.
+
+In C++20 (Apple Clang 21, `-O2`), a helper taking `T item` and
+moving it into a vector accepted both a named `string_view` and
+a named `string`. Editing the source's first byte changed the preview
+but left the 65,536-byte history entry intact. That's a useful
+snapshot, but the call didn't show where the bytes became independent.
+The panel below makes that decision once for all callers.
 
 ## Keep the last successful display
 

@@ -43,13 +43,11 @@ compiler's independent-list restriction.
 
 ### Active sprint · days
 
-**Check named transfers of cheap values.** The [dashboard edit](design/collections.md#does-the-caller-need-an-element-only-promise)
-doesn't justify new source syntax for ordinary previews or history.
-One smaller decision still changes the call itself: should passing a
-named copyable descriptor to `push` require `take`? Compare the same
-edit with an owned string, an integer and a generic forwarding helper.
-Check whether a change of element type can silently consume a value
-or hide a costly copy. Keep this a paper comparison.
+**Named transfers reviewed on paper.** Keep [ordinary copies](design/collections.md#does-insertion-need-take)
+for the preview and explicit ownership for history. An unmarked name
+never moves. Explicit `take` ends use even for a copyable value, unlike
+the current compiler. Keep the [broader source promise](design/collections.md#does-the-caller-need-an-element-only-promise)
+for previews. Neither decision requires a compiler change this sprint.
 
 ### Safety decisions for the candidate
 

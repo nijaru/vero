@@ -24,7 +24,7 @@ closest to your edit:
 | `var rows: List[Text] = List()` | Start an empty [growable collection](collections.md). A list owns slots; `push(mut rows, take row)?` transfers the element and can fail to grow. |
 | `for x in items`, `for x in mut items` | Read each entry or lend it exclusively for one iteration. Neither form takes the collection. [Saving a view](#what-can-a-loop-keep) depends on its backing. |
 | `pub fn shorter(a: Queue, b: Queue) -> view Queue from(a, b)` | Publish the inputs, result and possible backing. Omit the result for `Unit`, not to infer public failures. |
-| `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. Mark an exclusive or consuming argument when passing a named place. A receiver is the first argument, not an exception. |
+| `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. An unmarked name can supply a read or a proven copy, never a move. |
 | `stdin().lines()`, `lines(take input)` | A [dot call](#one-rule-for-the-first-argument) supplies the unmarked first argument. A fresh owner can move. A named place, including a field, needs an explicit marker to move or change. |
 | `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |
 | `mut rows: List[T] from(item)` | [Proposed retention contract](retention.md): the list may keep backing from the item on success or failure. Today's compiler requires independent list elements. |
@@ -571,7 +571,8 @@ The local bindings need not survive.
   If a caller needs a descriptor by value, pass that value through `keep`.
   See the [separate-crate control](../comparisons.md#which-value-did-the-selector-borrow).
 
-`take` always transfers the named value as it stands. It grants no extra
+`take` ends use of the original value even when a copy was possible.
+It transfers the value as it stands and grants no extra
 rights over storage reached through that value. `return take b`, a final
 `take a`, `save(take back)` and `match take outcome` use the same rule.
 There is no separate ownership mode for matching. A `mut` loan instead
@@ -629,8 +630,11 @@ converter, once. `?` alone never converts.
 ## One rule for the first argument
 
 **A dot call supplies an unmarked first argument.** Check it
-like any other argument. A named place passed unmarked grants read access.
-For exclusive access or transfer, put the place inside the argument list:
+like any other argument. A read parameter borrows. A `take` parameter
+can receive an unmarked named place only by [copying its value](collections.md#does-insertion-need-take).
+The caller must know the type permits that copy. Neither last use
+nor a particular generic instantiation supplies that proof.
+For exclusive access or a move, put the place inside the argument list:
 `read_line(mut input, mut line, ...)` or `map_error(take step, tag)`.
 Both call forms use the same operation and signature. The declaration's
 `self` is an ordinary first parameter. Changing a library operation from
@@ -655,8 +659,9 @@ The distinction is between a place and a fresh value, not a short and a
 long expression. `job.input` is still a place. `shorter(a, b).name` is
 reached through a view, not a fresh owner. Calling `text(shorter(a, b).name)` reads
 it. The resulting `Result` is fresh, so `.map_error(tag)` can consume it.
-Binding that result to `step` introduces a name the caller could use again;
-now the transfer must be visible. The [spooler](spool.md) makes the same
+Binding that result to `step` names a result containing `Text`, so
+moving it must be explicit. A wholly copyable result could supply a
+copy to the same method. `step?` still consumes the original. The [spooler](spool.md) makes the same
 distinction between matching a fresh submission and `match take outcome`.
 
 The cost is an extra `mut` in the ordinary line loop. Inferring all receiver
@@ -750,7 +755,7 @@ callback modes.
 | --- | --- |
 | Call `input.read_line(mut line, ...)` | Reading advances `input`. Use `read_line(mut input, mut line, ...)`. |
 | Read `pending` after `show(pending?)` | The question mark consumed this result. Inspect it first or bind the successful value once and reuse that value. |
-| Call `step.map_error(tag)` | `map_error` consumes the named result. Use `map_error(take step, tag)`; `step` is unavailable afterward. |
+| Call `step.map_error(tag)` | The result containing `Text` cannot be copied. Use `map_error(take step, tag)`; `step` is unavailable afterward. |
 | Pass `read_line(mut input, line, ...)` | `read_line` replaces `line`. Pass `mut line`; the binding is already mutable. |
 | Store `let pending = read().map_error(.Input)` | No destination enum is known here. Qualify the constructor, for example `Problem.Input`. |
 | Remove `map_error(.Input)` in `report` | `?` found `ReadError`, but `report` returns `Problem`. Wrap the read error with `Problem.Input` before propagating. |

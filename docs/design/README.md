@@ -187,7 +187,7 @@ Read a call in three steps:
 
 1. **What changes?** `book(mut trips, group)` can change the table.
    `audited(take reply)` consumes the reply. An unmarked named argument
-   gives read access, not a promise of purity.
+   can be read or copied, never silently moved. A read needn’t be pure.
 2. **What survives?** A receipt may borrow a city from the timetable.
    Moving that receipt doesn't save the city. A finished report owns its
    keys. A frame may still depend on a pool.
@@ -367,12 +367,14 @@ Don't move it out through the loan. In contrast, `Mutex(Desk(seats: 1))`
 can consume the fresh desk. Naming the desk first makes the transfer
 explicit: `Mutex(take desk)`.
 
-Allow ordinary copies of scalar values and transparent records and enums
-of such values, like the request ID and count in an order. Copying a read view
-copies a descriptor with the same dependency, not the data. A private
-type doesn't gain a public copy promise just because its fields happen
-to be small today. Never infer a deep copy, storage allocation or shared
-ownership from an unmarked read.
+Allow ordinary copies of scalars, read descriptors and transparent
+records and enums made of those values, like an order's ID and count.
+A [by-value parameter](collections.md#does-insertion-need-take) can
+receive that copy without consuming the original. Copying a descriptor
+preserves its dependencies. `Copy` permits duplicating the inline value
+without allocation, user code or a retain. It doesn't promise a small
+value. Don't infer it for a bulk array just because each element is a
+scalar, or for a private type from its current representation.
 
 A generic caller gets only the promises in its bounds. A callback
 passed to an ordinary function can't be saved after that call. It can
