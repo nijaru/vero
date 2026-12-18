@@ -17,8 +17,10 @@ and a [service](#a-service-that-records-a-decision-before-writing).
 | `for x in items`, `for x in mut items` | Read each entry or lend it exclusively for one iteration. Neither form takes the collection. |
 | `pub fn shorter(a: Queue, b: Queue) -> view Queue from(a, b)` | Publish the inputs, result and possible backing. Omit the result for `Unit`, not to infer public failures. |
 | `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. Mark an exclusive or consuming argument when passing a named place. A receiver is the first argument, not an exception. |
+| `stdin().lines()`, `lines(take input)` | A [dot call](#one-rule-for-the-first-argument) supplies the unmarked first argument. A fresh owner can move. A named place, including a field, needs an explicit marker to move or change. |
 | `view T from(a, b)` | Read either input without becoming its owner. Keep both protected until the result's last use. `from` also bounds loans inside a returned container. |
 | `mut rows: List[T] from(item)` | [The list](retention.md) may retain backing from the item on success or failure. Matching element types alone grant no such permission. |
+| `Text`, `Str`, `text(name)?` | Owned text, a read of existing bytes, an independent snapshot. A `Str` parameter can read a `Text` without copying. |
 | `if let Some(x) = value` | Inspect a named value or receive a payload from a fresh one. Nest patterns to select one case, as in `Err(Format(reason))`. |
 | `match take outcome` | Consume a named enum and bind the active payload by value. Match fresh results directly. Handle every variant. |
 | `Result[T, E]` | A value to return, store or match. `pending?` consumes it and forwards exactly `E` at the nearest result boundary; it never crosses a closure. `map_error` changes the error and forwards the successful value with existing dependencies. |
@@ -27,6 +29,21 @@ and a [service](#a-service-that-records-a-decision-before-writing).
 | `[S: LineSource]` | Require a [static promise](#when-a-generic-needs-a-trait) from the type, not a runtime interface object. |
 | `fn(T) -> R` | Borrow a repeatable callable for this call. Its environment is read-only. `mut step: fn(T) -> R` instead grants exclusive access to that environment. Neither permits storing the callable after return or moving a capture out. |
 | `shared fn(T) -> R` | Allow concurrent invocations during this call. All must finish before return. The environment must support concurrent access. |
+
+### Read the three calls before opening a body
+
+| Call | What the imported declarations settle | What still needs a library promise |
+| --- | --- | --- |
+| `max_by(stdin().lines(), byte_len, where: test)?` | The source moves. The optional winner owns its text. The test can't escape. | First on ties, one pass, growth and copy costs. |
+| `shorter(a, b)` | Both queues stay readable but neither may be replaced through the last use of the view. | Which queue wins a tie. |
+| `local(\|req\| audited(echo(req)))?` | Calls may overlap. Each reply may borrow only from its own request here. Handler errors and server errors have different destinations. | Whether a failed write retries the handler or a failed audit prevents output. |
+
+The first question when editing any of them is what must survive.
+Keeping a winner needs no extra code. Keeping a queue **name** rather
+than access to the queue needs a snapshot. Keeping a **reply** beyond
+the request needs a result type that rules out borrowed bytes. None of
+these choices follows from how long the current implementation happens
+to keep a buffer alive.
 
 ### Which loans survive a call?
 
@@ -81,11 +98,12 @@ open.
 ## A command that reports the longest warning
 
 ```text
+import query.max_by
 import std.io.{stdin, write_line}
+import std.text.byte_len
 
 fn main() {
-    let best = stdin().lines()
-        .max_by(byte_len, where: |line| line.starts_with("WARN "))?
+    let best = max_by(stdin().lines(), byte_len, where: |line| line.starts_with("WARN "))?
 
     if let Some(line) = best {
         write_line(line)?
@@ -106,7 +124,7 @@ Leaving off `?` does **not** ignore an error or propagate it silently.
 `write_line(line)` alone leaves an unhandled result and is rejected.
 
 For the longest line regardless of prefix, use
-`stdin().lines().max_by(byte_len)?`. Leave out `where:` rather than
+`max_by(stdin().lines(), byte_len)?`. Leave out `where:` rather than
 supplying a predicate that always returns true.
 
 `lines()` takes the input. It grows storage as needed for a record, not
@@ -115,9 +133,11 @@ that source in one pass and returns `Result[Text?, ReadError]`. The caller
 gets an independent winner. No list of lines, retained input stream or
 borrow of a decoder survives the scan. The predicate sees each validated
 line once. Only matches reach the key function, once each. Ties keep the
-earlier line. The scan needs two reusable line buffers and one integer
-score beyond the reader's fixed buffering. Buffer growth can fail during
-input. Changing the predicate or key does not change who owns the winner.
+earlier line. The reader can reuse its line buffer and the query can
+reuse one winner buffer and a score. Either buffer can fail to grow.
+The [generic query](lines.md#what-the-constraint-doesnt-buy) must be
+prepared to copy every improvement: a borrowed line isn't permission
+to take its storage. The explicit loop below can swap instead.
 
 For a source with a record budget, change only the source to
 `stdin().lines(limit: 65536)`. This is the [bounded comparison](README.md#1-cli-retain-the-longest-warning),
@@ -199,13 +219,14 @@ edit: expose the command as a library operation. A caller needs to know
 whether output might already have started. Keep the high-level scan.
 
 ```text
+import query.max_by
 import std.io.{Stdin, lines, write_line, ReadError, IoError}
+import std.text.byte_len
 
 pub enum Problem { Input(ReadError), Output(IoError) }
 
 pub fn report(take input: Stdin) -> Result[Unit, Problem] {
-    let best = lines(take input)
-        .max_by(byte_len, where: |line| line.starts_with("WARN "))
+    let best = max_by(lines(take input), byte_len, where: |line| line.starts_with("WARN "))
         .map_error(.Input)?
 
     if let Some(line) = best {
@@ -292,8 +313,25 @@ aliases a protected field does not exempt that field. The call cannot
 defer a final read of the key until the view dies. This is where naming
 sources buys more than a [suspended projection](../comparisons.md#does-a-lookup-keep-its-key).
 
-- **Print the original name after replacement:** copy just the name before
-  replacing the queue. Handle copy failure before changing the queue.
+**Print the original name after replacement.** If the snapshot fails,
+neither queue has changed. Keeping `selected` and reading `selected.name`
+after the assignment instead must fail at the assignment, even when
+today's winner is `b`.
+
+```text
+import routing.{Queue, shorter}
+import std.io.write_line
+import std.text.text
+
+fn main() {
+    var a = Queue("east", 4)
+    let b = Queue("west", 4)
+    let saved = text(shorter(a, b).name)?
+    a = Queue("north", 2)
+    write_line(saved)?
+}
+```
+
 - **Use the original endpoint after changing the active queue:** keep the
   original owner live. Redirect a separate binding to another queue instead
   of overwriting the owner. A saved name cannot keep an endpoint open.
@@ -339,8 +377,19 @@ loopback test fixture. It sets the address, admission limits and deadlines
 once, then calls `serve`. It isn't a production server default.
 
 `serve` expects a handler returning `Result[Response, E]` backed at most by
-that invocation's request. The inline callback is checked against that
-contract. It needs no named forwarding function or repeated `AuditError`
+that invocation's request. The [imported fixture](callback-edits.md#extract-the-server-policy)
+publishes the same requirement:
+
+```text
+fn local[E](run: shared fn(r: Request) -> Result[Response, E] from(r))
+    -> Result[Unit, ServeError]
+```
+
+Here `E` is `AuditError`. The outer `?` sees only `ServeError`, not
+an audit failure from one connection. Changing a sequential fixture to
+this signature forces a check of the captures at the call, even if the
+test happens to send only one request. The inline callback is checked
+against that contract. It needs no named forwarding function or repeated `AuditError`
 import. Extracting it into a public function requires publishing the result
 and its source again.
 

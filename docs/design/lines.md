@@ -308,6 +308,7 @@ This is a different executable, not a second pass over a consumed stream.
 import vendor.open_stream
 import adapter.Log
 import query.max_by
+import std.text.byte_len
 import std.io.write_line
 
 fn main() {
@@ -336,6 +337,7 @@ a stored closure:
 import std.lines.LineSource
 import std.io.ReadError
 import query.max_by
+import std.text.byte_len
 
 pub fn longest[S: LineSource](take source: S, prefix: Str) -> Result[Text?, ReadError] {
     max_by(take source, byte_len, where: |line| line.starts_with(prefix))
@@ -398,6 +400,7 @@ pub fn matching[S: LineSource](take source: S, prefix: Str)
 // main
 import search.matching
 import query.max_by
+import std.text.byte_len
 import std.io.{stdin, write_line}
 
 fn main() {
@@ -442,6 +445,7 @@ Nothing in `filter`, `search` or the decoder changes.
 // main
 import filter.{Filtered, LineTest}
 import query.max_by
+import std.text.byte_len
 import std.io.{stdin, write_line}
 
 struct Short: LineTest { prefix: Str, maximum: Int }
@@ -526,9 +530,10 @@ a forwarding adapter. A type with two different ways to read should use
 distinct adapters or pass a function, not rely on ambiguous lookup.
 
 The working design needs neither runtime interface values nor inheritance,
-default methods or automatic structural matching. It also doesn't make
-`max_by` a method on every conforming type: the viewer imports a free
-function, while the standard reader can keep its familiar dot call.
+default methods or automatic structural matching. Import `query.max_by`
+for both the standard reader and the vendor adapter. A dedicated
+`Lines.max_by` would save an import but require changing the call when
+the source changes. Neither spelling grants access to a vendor's storage.
 The [tenant counter](names.md#an-external-naming-rule-for-tenant-reports)
 tests a different limit: two well-typed operations can disagree about
 which keys are equal.

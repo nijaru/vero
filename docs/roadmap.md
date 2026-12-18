@@ -44,14 +44,15 @@ mode. Keep the stronger guarantees in the [adoption review](design/README.md#whi
 
 ### Active sprint · days
 
-**Audit the everyday surface against the complete programs.** Read the
-[command, selector and service](design/candidate.md) from their public
-interfaces, then follow the changes that retain a result, add a failure
-or overlap calls. Check each against the pocket reference. Remove
-redundant distinctions, expose any rule that depends on reading a
-private body and identify the smallest remaining design decision that
-blocks an ordinary caller. Keep specialized control out of the default
-path. Revise the proposal, not the compiler or specification.
+**Make ordinary calls resolvable from public declarations.** The
+[three programs](design/candidate.md#read-the-three-calls-before-opening-a-body)
+can use one generic query across readers. But the [interface list](design/reader.md#interfaces-for-the-edits)
+shows call forms, not how to declare them. Compare the filtered and
+unfiltered query, bounded and ordinary input, and plain and formatted
+output. Decide which need distinct names, defaults or selection by
+argument type. Check a forwarded call and an added import for silent
+changes. Keep the common command short and diagnose ambiguity at the
+call, without searching private bodies.
 
 ### Safety decisions for the candidate
 

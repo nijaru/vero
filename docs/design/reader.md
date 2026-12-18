@@ -50,8 +50,8 @@ fn stdin() -> Stdin
 fn lines(take self: Stdin) -> Lines
 fn lines(take self: Stdin, limit: Int) -> Lines
 fn next(mut self: Lines) -> Result[Str?, ReadError] from(self)
-fn max_by(take self: Lines, key: fn(Str) -> Int) -> Result[Text?, ReadError]
-fn max_by(take self: Lines, key: fn(Str) -> Int, where: fn(Str) -> Bool) -> Result[Text?, ReadError]
+fn max_by[S: LineSource](take input: S, key: fn(Str) -> Int) -> Result[Text?, ReadError]
+fn max_by[S: LineSource](take input: S, key: fn(Str) -> Int, where: fn(Str) -> Bool) -> Result[Text?, ReadError]
 fn read_line(mut input: Stdin, mut line: Text) -> Result[Bool, ReadError]
 fn read_line(mut input: Stdin, mut line: Text, limit: Int) -> Result[Bool, ReadError]
 fn swap(mut a: Text, mut b: Text) -> Unit
