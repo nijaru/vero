@@ -10,8 +10,9 @@ and targets have been tested.
 
 For the redesign, start with the [design overview](design/README.md)
 and [active sprint](roadmap.md#active-sprint--days). The
-[pocket reference](design/candidate.md#pocket-reference) describes the
-paper baseline, not the compiler available today.
+[language boundary](design/candidate.md#language-boundary) and
+[pocket reference](design/candidate.md#pocket-reference) describe the
+proposed language, not the compiler available today.
 
 ## Document owners
 

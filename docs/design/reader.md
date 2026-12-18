@@ -108,6 +108,34 @@ returns. Its error `E` must be reportable. `from(r)` covers both arms:
 variants. Keep the audit before the socket write. State if your repair
 changes the order of any fallible work.
 
+## What a failed read leaves behind
+
+Separate the bytes delivered to the caller, the next logical record
+and the underlying descriptor after read-ahead. The standard reader
+promises the following. A generic `LineSource` promises no recovery
+position beyond what its own contract states.
+
+| Outcome | Destination | Next operation |
+| --- | --- | --- |
+| Raw read of `n` bytes | Replace only the first `n` bytes. A short read is success. | Continue after that prefix. Zero means EOF only for a nonempty request. |
+| Raw fault after delivering a prefix | Return that prefix as a short success. | Report the pending fault on the next nonempty read. A fault result delivers no bytes and leaves the destination unchanged. It does not prove an external source can rewind. |
+| Valid line | Replace scratch text. LF is the delimiter; CR is data. | Continue after LF or at EOF. Empty lines are values. |
+| EOF before a new line | No loan. Leave caller-supplied text unchanged. | Repeated reads give EOF. |
+| Invalid UTF-8 within the limit | No line. Clear the logical length of caller scratch, not a separately saved winner. | Consume that record through LF or EOF. The same cursor can resume. |
+| First excess byte, storage failure or underlying read fault | No line. Clear caller scratch. | Terminal for this line reader. Repeat the error without reading. Don't drain an unbounded record to look for LF. |
+
+Check the byte limit before reporting malformed text. A fault before
+the record is complete is not a final unterminated line. `read_line`
+keeps pending input state on its stream, not in the caller's swappable
+text. Reopening a handle on the same descriptor cannot recover discarded
+read-ahead.
+
+After `ok\n`, an invalid record and `last\n`, a caller that handles the
+invalid record can still read `last`. A decoder that consumes a whole
+frame before discovering a checksum failure cannot claim the same
+position without a framing guarantee. Propagation stops both scans.
+Neither automatically retries.
+
 ## Which declaration runs?
 
 **One operation, one declaration.** A caller can add a limit without

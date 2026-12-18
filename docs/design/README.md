@@ -5,8 +5,9 @@ to reason about. Start with ordinary values and functions. Ask about
 storage when something must survive, about synchronization when work
 overlaps, and about recovery when a failure changes what to do next.
 
-**Design 10 is a paper baseline, not the installed language.** The
-[review](#design-10-review) recommends revision before adoption.
+**Design 10 is a proposed language, not the installed compiler.** The
+[language boundary](candidate.md#language-boundary) defines the proposal.
+The [review](#design-10-review) explains the choices.
 Start with [a column sum and a word counter](candidate.md#sum-a-column),
 or follow the booking example from a command to a service. Then
 compare [storage and execution choices](#choose-where-the-work-happens).
@@ -328,8 +329,9 @@ from an error's name.
 Stop adding selector, callable and source syntax for these programs.
 [Typed selection](candidate.md#what-moves-when-the-winner-is-a-view)
 and a [reader with private state](lines.md#can-the-library-hide-the-rule)
-solve the edits. Reopen narrower sources if a real client must reuse a
-descriptor table early and cannot afford an independent result.
+solve the edits. [Removing an owned element](collections.md#what-must-the-removal-interface-say)
+needs only the incoming dependencies. A finer distinction for a borrowed
+descriptor table would need a client that must reuse its slots early.
 [Today's checker](../comparisons.md#can-todays-vero-checker-lend-the-match)
 is a useful starting point, not proof of the [borrowed-list experiments](collections.md#what-the-experiments-established).
 
@@ -339,7 +341,7 @@ later use. Two repairs can both compile and print different historical
 values. Check the resulting behavior, not just the diagnostic.
 
 The experiments don't qualify general borrowed storage, the
-[stronger facilities](#which-capabilities-still-need-designs) or a
+[excluded facilities](#where-the-language-stops) or a
 compiler migration. The [reference measurements](../comparisons.md)
 don't establish a performance or usability advantage. Earlier
 sketches are [design history](#reading-the-sketches), not additional
@@ -444,12 +446,14 @@ regain control to release the updated entry. After a match, the decoder
 may release resources but must not advance. Give tracing helpers the
 total or the match flag, not the operation that controls progress.
 
-## Which capabilities still need designs?
+## Where the language stops
 
-The [four gates](../roadmap.md#language-design-review) are requirements
-for the behavior we offer. They don't require four new language features.
-For each one, first ask what breaks **without** the proposed facility.
-Then ask what the checker must reject **even without it**.
+The [four gates](../roadmap.md#language-design-review) constrain the
+language even when it declines a feature. Keep pull cursors, scoped
+entry visits, joined work and owned device submissions. Exclude general
+producer suspension, mandatory yielded places, escaping task registrars
+and custom collective kernels. The examples below show what each
+restriction costs.
 
 ### 1. Refill a reader
 
@@ -528,8 +532,7 @@ specific to device code.
 
 The [working grammar](surface.lark) covers the reviewed syntax. Separate
 overlays retain [direct calls](direct.lark), [result-valued loops](iteration.lark),
-[registration](registration.lark), [inherited sources](inherited.lark)
-and [collective helpers](transpose.lark) for comparison. An overlay can
+[registration](registration.lark) and [collective helpers](transpose.lark) for comparison. An overlay can
 test a spelling, not a semantic rule. For example, recognizing the type
 name `Result[Counts]` doesn't grant a function inferred errors.
 

@@ -1,6 +1,8 @@
 # Design 10 · Reference programs and rules
 
-Paper proposal, not compiler support. The [overview](README.md)
+Proposed language baseline for adoption. The [language boundary](#language-boundary)
+states which rules go together and which experiments are excluded.
+The [overview](README.md)
 follows one application as it grows. Here, start with the program
 closest to your edit:
 
@@ -13,6 +15,144 @@ closest to your edit:
 | [Booking statement](statement.md) | Save a row after a sale | [What survives a failed save?](README.md#what-survives-a-failed-save) |
 | [Queue selector](#a-library-that-selects-without-copying) | Replace a queue before printing | [When an owner can change](#when-is-an-owner-free-to-change) |
 | [Echo service](#a-service-that-records-a-decision-before-writing) | Overlap handlers or keep a reply | [Sharing](#which-calls-may-overlap) and [detachment](#when-can-the-caller-reuse-the-request) |
+
+## Language boundary
+
+Read the programs below and the rules here as **one design**. Where a
+comparison explores another choice, this page decides. The [current
+specification](../spec/README.md) still governs installed programs.
+References to it below carry forward specific rules, not whole chapters.
+
+### From a file to a package
+
+Keep the [package and file model](../spec/01-syntax-and-modules.md#packages-and-source-files).
+A single file can run on its own. Files in a module share declarations,
+imports are file-local and `pub` marks the public surface. Re-exporting
+a name preserves identity and obligations. Dependencies form an acyclic
+module graph. No import runs user initialization code.
+
+Use braces, newline-separated statements, `//` comments, a final
+expression for a block value and `()` for `Unit`. Keep ordinary arithmetic,
+comparison and short-circuit [precedence](../spec/01-syntax-and-modules.md#operator-precedence).
+`if` and exhaustive `match` join branches at one type; an exiting branch
+needs no dummy value. `loop`, `while` and `for` have lexical `break`,
+`continue` and `return`. A callback starts a new function boundary.
+There is no implicit fallthrough between cases.
+
+Resolve a name before checking arguments. No arity or type overloads,
+extension search through imports, implicit constructors or conversion
+chains. Use [the same labels and evaluation order](construction.md#ordinary-defaults-explicit-failure)
+for value construction and calls. A public record with no input list
+exposes its fields. An input list exposes only construction; `private`
+requires a factory. A checked factory returns a result, never a partly
+initialized value. Changing a default or a private type's [loan or
+sharing guarantees](#what-crosses-a-private-boundary) can change clients
+without changing the spelling of a call.
+
+### Values, decisions and cleanup
+
+- **Numbers.** `Int` and `UInt` are native-width. Use explicit widths
+  such as `I64`, `U8` and `F32` for protocols and compute. Unconstrained
+  literals default to `Int` and `F64`. Keep the [defined arithmetic](../spec/07-numerics-and-text.md#defined-numerics)
+  rules for operators, not today's method names. Integer overflow traps
+  in every build. Use `checked_add`, `checked_sub` and `checked_mul` for
+  optional results, explicit wrapping or saturation for those policies.
+  Parsing returns an error. Numeric conversions are explicit.
+- **Absence and failure.** `T?` is `Option[T]`. Only a [known argument
+  slot](reader.md#which-declaration-runs) may insert one `Some`. Nested
+  options need explicit tags. `Result[T, E]` is the only recoverable
+  failure convention. Handle it, propagate it or pass it on; a discarded
+  expression cannot silently lose its failure. `?` consumes a result,
+  never an option. Use `if let` or `match` for absence. No inferred
+  exception sets or automatic error conversion.
+- **Lifetime.** Reads end at last dependent use, including deferred work.
+  Moving a field leaves that field unavailable until initialized again.
+  Don't split a value with custom destruction. Evaluate a replacement
+  before destroying the previous value. On an ordinary exit, protect the
+  outgoing value, then run deferred actions and destroy remaining owners
+  in reverse registration order, exactly once. A deferred action cannot
+  transfer control out. Destruction cannot report a recoverable failure;
+  [finish explicitly](owners.md#what-if-the-last-write-fails) when completion
+  matters. A trap terminates the program without a cleanup guarantee.
+- **Failure during a call.** Acquire arguments as evaluated, left to right.
+  If a later argument fails, the callee never starts. Release earlier
+  temporaries and transferred owners; a moved binding doesn't come back.
+  Once the body starts, its writes stand on either outcome. Returning an
+  owner on refusal requires a payload, not a promise to undo a move.
+
+### Storage and abstraction
+
+An `Array[T, N]` owns a fixed sequence inline. Its length is part of
+the type; a literal determines it without a separate annotation.
+Use `Array[U8, 16]` when an operation needs exactly sixteen bytes.
+Use `[const N: UInt]` to preserve an inferred length across a generic
+call. A length must fit the target and the array layout must be
+representable. For ordinary scans, `[T]` is a bounded sequence view,
+not a request to allocate or copy. Arrays and lists supply
+it without materialization. Indexing checks bounds. Exclusive slices
+must be disjoint; use a checked split for runtime boundaries. A list
+owns growable slots. One [list contract](collections.md#decision) covers
+owned and borrowing elements. A map owns stable keys; a borrowed lookup
+is not an insertion. Empty containers need no backing allocation.
+Growth, snapshots and explicit dynamic allocation report failure.
+No copy runs a clone, allocator, destructor or reference-count operation.
+A read does not imply purity. A `let` binding cannot be reassigned but
+can be transferred; `var` permits replacement, not overlapping loans.
+`take` ends use of the named value even when a copy would be legal.
+A fresh value can supply an exclusive argument for the call, never
+a loan that outlives the temporary.
+
+Use a concrete stored value for a policy, a closed enum for a runtime
+choice, a scoped function for behavior lent by the caller and a static
+trait for an operation a type promises. A named top-level function can
+be passed without an environment. There is no implicit boxing, general
+escaping closure, runtime trait object, inheritance or specialization by
+argument type. A library needing a stored policy owns its context;
+it cannot extend a scoped callback's lifetime. A foreign function pointer
+is not a way to erase a closure's captures.
+
+### Overlap and completion
+
+Use [joined work](compute.md#5-use-more-cpu-workers) and [shared
+handlers](#which-calls-may-overlap). A transfer requires `Send` across
+workers, a common read requires `Share`, and two exclusive accesses
+need disjoint storage. Preserve [host visibility](../spec/08-concurrency-and-compute.md#host-visibility):
+admission publishes inputs; completion publishes worker writes before
+the caller resumes. A cancellation request is neither completion nor
+rollback. On cancellation stop admitting work, request cancellation of
+accepted work and drain it before releasing its backing. A blocked
+foreign call can delay that exit. No detached loans or registration
+that outlives the helper that accepted a scoped callback.
+
+Use explicit [vector lanes, parallel chunks and device placement](compute.md).
+An ordinary loop never authorizes relaxed arithmetic, a different
+reduction tree or a device transfer. Joined device calls end access
+before return. An asynchronous submission transfers independent owners;
+the runtime must [retire accepted work](compute.md#who-can-recycle-the-buffer)
+even if the observer disappears. No implicit CPU fallback. The baseline
+admits checked per-element kernels, not arbitrary barriers or user-defined
+collectives.
+
+### Crossing a machine boundary
+
+Keep lexical [unsafe blocks](../spec/09-representation-and-tooling.md#unsafe-operations)
+and the [target C ABI](../spec/09-representation-and-tooling.md#foreign-interfaces),
+with the scalar names above and `Unit` for a void return.
+`extern "C"` selects the calling convention, `@repr(C)` the record
+layout. Neither proves validity, ownership or thread safety. Pass
+ABI scalars, raw pointers, compatible function pointers and eligible
+layout-declared records. Validate tags, ranges and UTF-8 before building
+safe values. Never assume an option, result, list, view or closure has
+a C representation. No unwinding across the boundary.
+
+An unsafe operation requires a local `unsafe { ... }` even inside an
+`unsafe fn`. A safe wrapper must establish alignment, bounds, provenance,
+aliasing and lifetime, including access after the call. A synchronous
+checksum may borrow a byte slice. Changing the same C library to queue
+the pointer invalidates that wrapper. Move independent storage to a
+registration that keeps it until foreign quiescence, or make the caller
+responsible through an unsafe interface. Returning an error or dropping
+a token is not evidence that C has stopped reading.
 
 ## Pocket reference
 
@@ -582,13 +722,13 @@ A stable sequence lends a known element of its storage. An arbitrary
 producer can instead lend a temporary for one visit. A read-only
 parameter alone doesn't give a callback permission to save it.
 
-This is the intended distinction, not a general storage guarantee.
-[Isolated builds](collections.md#which-owner-does-a-saved-name-keep-alive)
-tested direct return and insertion. The ordinary syntax doesn't yet
-express every imported helper's promise to return **only** backing
-already carried by an element. A broad `from(lines)` can safely
-keep the whole table borrowed. The narrower [removal experiment](collections.md#what-must-the-removal-interface-say)
-is outside the working grammar.
+This is the design rule. [Isolated builds](collections.md#which-owner-does-a-saved-name-keep-alive)
+tested direct return and insertion. A broad `from(lines)` can safely keep the
+whole table borrowed. There is no extra syntax for excluding the
+storage of a borrowed slice while keeping only its elements' loans. For [removal](collections.md#what-must-the-removal-interface-say),
+`from(value rows)` means only incoming dependencies, not a new loan
+of the owner's slots. A slice already carries its backing store;
+the same annotation cannot detach it.
 
 ### When can the caller reuse the request?
 
@@ -837,7 +977,7 @@ moving it must be explicit. A wholly copyable result could supply a
 copy to the same method. `step?` still consumes the original. The [spooler](spool.md) makes the same
 distinction between matching a fresh submission and `match take outcome`.
 
-The cost is an extra `mut` in the ordinary line loop. Inferring all receiver
+The cost is an extra `mut` when advancing a named cursor. Inferring all receiver
 modes would keep the chain short but hide which call invalidates a name.
 Requiring ordinary calls for every operation would also lose useful chains
 on fresh results. Keep those chains, not a separate receiver access rule.
@@ -895,11 +1035,13 @@ cannot be saved by that table. The [adapter controls](../comparisons.md#what-doe
 measure one implementation, not a layout guarantee. No heap allocation,
 type erasure or virtual dispatch is required by the declaration.
 
-Keep this first design small: explicit conformance, inferred type
-arguments and static requirements. No inheritance, global extension
-search or default implementations. This paper grammar covers one bound
-per parameter. Multiple bounds, runtime choice among unrelated types
-and associated types aren't established by these programs.
+Combine independent requirements with `+`. A helper that moves a
+reader to a worker needs `[S: LineSource + Send]`, not a new kind of
+reader. A provider may publish both promises with `: LineSource + Send`.
+Check every requirement; their order never resolves a collision.
+Infer type arguments from supplied values and expected results, not
+default expressions or a later specialization. Reject an unresolved
+parameter. No inherited or default implementations or associated types.
 
 ## Read a nested signature
 
@@ -940,15 +1082,11 @@ callback modes.
 | Return a captured fallback from the server callback | `from(r)` permits a loan of this request, not the fallback. Return an owned body or change the interface to pass an explicit source. |
 | Save a scoped predicate in a returned filter | The predicate is available only during this call. Finish filtering here or store a rule value with explicit dependencies. Adding `shared` permits overlap, not retention. |
 
-## Limits of this draft
+## Scope of the reference
 
-This is a reviewable slice, not a complete specification. The grammar does
-not implement name resolution, access checking, inference or cost guarantees.
-It omits constructs not needed to read these programs. In particular,
-the router needs no explicit nested-view operation. Revisit one only
-if a client needs to manipulate the descriptor itself. The [search library](lines.md#can-the-library-hide-the-rule)
-returns a reader rather than a callback. It doesn't settle how to
-return an arbitrary callable. The [collective
-device callback](transpose.md#extract-the-exchange) is an optional experiment,
-not a fourth host callback mode. See [what would change the decision](README.md#what-would-change-the-decision)
-for the open questions.
+The [review grammar](surface.lark) checks the examples, not the whole
+language. It does not check name resolution, inference, borrowing,
+arithmetic or foreign contracts. The [four boundaries](README.md#where-the-language-stops)
+are deliberate exclusions, not missing syntax. In particular, a type
+that can only lend data during a visit does not acquire a resumable
+cursor, and a scoped callback does not become a storable value.

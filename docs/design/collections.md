@@ -266,9 +266,7 @@ is stronger than calling an opaque mutation.
 ### What must the removal interface say?
 
 `from(rows)` alone can permit a new loan **of** the list. Omitting a
-source entirely would lose dependencies **in** its elements. Compare a
-narrower contract, using the [existing language's inherited source](../spec/02-ownership-and-borrowing.md#dependent-views)
-as a paper [alternative](inherited.lark), not part of the working grammar:
+source entirely would lose dependencies **in** its elements. Use the narrower [inherited source](../spec/02-ownership-and-borrowing.md#dependent-views) for extraction:
 
 ```text
 fn pop[T](mut rows: List[T]) -> T? from(value rows)
@@ -294,9 +292,9 @@ The [native extraction check](../comparisons.md#can-a-removed-value-outlive-its-
 removed an optional element through a generic function and wrapper.
 For an owning array, inheriting the value's dependencies was enough.
 For a span, inheriting everything also kept the underlying slots lent.
-The wrapper had to select the elements alone. Keep the proposed
-`from(value rows)` spelling limited to the owning-list experiment.
-Don't interpret it as “elements only” on arbitrary inputs.
+The wrapper had to select the elements alone. The proposed
+`from(value rows)` doesn't mean “elements only” on arbitrary inputs.
+A span wrapper with that signature can still pin the slots.
 
 | Boundary | Reuse | Missing for borrowed lists |
 | --- | --- | --- |
@@ -424,25 +422,26 @@ include the table loan.
 
 ## Decision
 
-**Prefer one list interface. Don't lift the storage restriction yet.**
-The [removal control](../comparisons.md#can-a-status-only-helper-retain-a-receipt)
-shows why a slot loan is too strong for an extracted descriptor. The
-current checker handles a single stored loan; a collection additionally
-needs checked propagation through growth, extraction, replacement,
-cleanup and generic forwarding. Reject self-referential insertion and
-loans that would escape through another owner. This isn't permission to
-store task handles, guards or exclusive loans in arbitrary collections.
+**One list, including elements that borrow.** A list owns its slots,
+not necessarily the storage its elements read. Its external dependencies
+are the union of the possible dependencies of its contents. Grow and
+move the slots without changing those dependencies. Reject insertion
+that would make an element depend on a slot of its own list. Don't
+store exclusive loans, scoped callbacks or task registrations as ordinary
+elements.
 
-A narrower alternative works for the statement: store a city index and
-count, and keep an immutable city table paired with the rows inside one
-session. The dashboard can likewise store checked byte ranges with its
-batch. Neither needs a list of views. Both require a stable source and
-correct pairing; a bare index into a reordered timetable prints the
-wrong city. They don't generalize to an imported parser returning views
-without positions or to elements borrowed from unrelated owners.
+An imported insertion needs [writeback permission](retention.md#keep-the-existing-timetable)
+even if it can later fail. Removing an element by value passes its
+possible incoming loans to the result, never a loan of the vacated
+slot. Keep the old union on the remaining list unless it is known to
+be empty or replaced. No per-index lifetime inference. Replacing the
+list cannot revoke a loan in a separately saved element. Count any
+destructor that reads the elements as a use.
 
-Keep owned lists as the ordinary default. Before adopting borrowed
-lists, require the same generic operations to preserve the distinction
-above without exposing per-element bookkeeping to callers. If that
-fails, retain the narrower representations rather than adding a second
-collection hierarchy or weakening the checker.
+This permits a list of names from a stable document, not a list of
+successive views of one scratch line. A dashboard that must discard the
+document should still copy the selected names. A compact range table
+paired with an immutable document is another representation, not a
+second collection API. Today's checker retains its independent-element
+restriction; the [experiments](#what-the-experiments-established) cover
+only parts of this contract.

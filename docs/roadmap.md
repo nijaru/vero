@@ -9,73 +9,41 @@ and [release criteria](#what-would-make-v001-ready).
 The [language redesign](design/README.md) is the active project. Start
 from the [constitution](constitution.md), not the compiler's grammar.
 The current specification still governs programs built with this checkout.
-Implement the selected host slice incrementally. Keep other proposals
-separate from the specification and compiler.
+**Implementation is paused.** Finalize the language as a whole before
+starting the implementation sprint. The two host changes already in the
+compiler are evidence, not precedents for the remaining decisions.
 
 ### Engineering roadmap · months
 
-The [product strategy](constitution.md#product-strategy) sets the direction
-for years. These horizons describe the size of a decision, not promised
-ship dates. Keep one active milestone and one bounded sprint. Replace the
-sprint when its output is reviewed; keep the evidence with the design or
-implementation it tests.
-
 | Stage | Exit decision |
 | --- | --- |
-| I. Alternatives | [Three paper languages](design/README.md) cover the same CLI, generic library and service. Their predictions differ under the same edits. |
-| II. Synthesis | [Design 10](design/candidate.md) covers the three programs with a [review grammar](design/surface.lark), proposed diagnostics and library contracts. Syntax checks do not establish semantic correctness. |
-| III. Validation | Decide whether the programs and edits justify adopting the proposed core, revising a specific contract or rejecting the candidate. Record unresolved risks and what would change the decision. |
-| **IV. Implementation (active)** | Qualify the host reader and its callers. Migrate callers, specification, diagnostics and tests with each accepted change. |
+| I. Alternatives | Compare the same command, library and service across [three language designs](design/README.md). |
+| II. Synthesis | Choose one set of rules for ordinary code and explicit control. |
+| **III. Language finalization (active)** | Review the [language baseline](design/candidate.md#language-boundary) as a unit. Each public operation must explain access, failure, retention and cost without relying on its implementation. |
+| IV. Implementation | After adoption, migrate the compiler, specification, standard library and callers together. Qualify the [same programs](design/README.md#same-work-same-observations) and their failure paths. |
 
 ### Validation milestones · weeks
 
-**Decision: test the host reader in Vero, not adopt Design 10 wholesale.** The
-[review](design/README.md#design-10-review) compares the complete edits
-and alternatives. Use the [reference](design/candidate.md) for proposed
-rules. The existing compiler and the reference languages provide
-evidence, not an implementation of those rules.
-
-The [cross-program review](design/README.md#what-would-change-the-decision)
-keeps the ownership and failure rules. Stop expanding the surface for
-selectors, stored filters and ordinary history. Keep the compiler's
-independent-list restriction. The [statement](design/statement.md#can-a-sale-require-a-saved-row)
-and [service](design/booking-service.md#can-the-client-start-over-after-busy)
-need different recovery promises, not general rollback or retry.
+The [programs](design/candidate.md) define the target experience. The
+[design review](design/README.md#core-decisions) explains the trade-offs.
+Use the [four cross-module cases](#language-design-review) to challenge
+the choices, including the cases where a capability is deliberately
+absent. Don't turn an excluded feature into a separate implementation queue.
 
 ### Active sprint · days
 
-**Implement one [host slice](design/README.md#core-decisions).** Start with the [imported
-warning query](comparisons.md#what-can-the-current-warning-command-reuse)
-and the [counter](design/names.md#one-decision-at-construction) on the
-existing compiler. The query tests cursor reuse, byte limits and output
-failure. The counter tests that [the short loop](design/iteration.md#from-a-file-filter-to-a-compressed-stream)
-and explicit reads agree on rows, error, cursor position and cleanup.
-[Optional parameter defaults](spec/05-generics-and-traits.md#check-once-generics-inference-and-defaults)
-support `None` and `Some` of a scalar constant. [Pull loops](spec/04-control-and-errors.md#loops-and-scoped-iteration)
-and explicit reads share the same line cursor. Standard input transfers
-its handle; files still lend theirs. The default cap and CRLF handling
-have not changed.
+**Decide on the [language baseline](design/candidate.md#language-boundary),
+not another host feature.** Read the command, extracted library and
+service together. Can a caller change storage, recover from a partial
+failure and move work to a worker or device without changing the meaning
+of ordinary calls? A counterexample should change the common rule or
+narrow its guarantee, not add a spelling just for that program.
 
-| Area | Keep | Change for the proposed core |
-| --- | --- | --- |
-| Syntax and calls | [Argument mapping](../src/checked/body/call.rs), written evaluation order and the existing checked acquisition on each argument. | Check explicit receiver access instead of inferring permission from the method. A marked receiver isn't a standalone move or column selection. Check omitted defaults in the defining module; [scalar constants](../src/checked/check/constant.rs) alone can't express the reader signatures. |
-| Ownership, generics and errors | [Checked functions](../src/checked/mod.rs), [loan propagation](../src/checked/ownership/expr.rs), cleanup and [specialization](../src/lower/mod.rs). | Preserve the rejection of retained scratch. Check the proposed explicit backing, transfer and exact error rules at the interface. Don't inherit today's implicit conversions just because the native representation fits. |
-| Input and collections | [Refill and UTF-8 validation](../src/backend/runtime.rs), the one-byte over-limit check and fallible text storage. | Replace the implicit cap and CR stripping for the proposed command. Keep [visits](../stdlib/file_lines_each.vro) for producers that cannot lend between calls; don't require them for every reader. Keep independent list storage until separately qualified. |
-| Output | Checked writes, flush errors and integer conversion. | Replace [owned interpolation](../src/checked/body/text.rs) on the direct write path with [borrowed formatting](design/formatting.md). Don't route a plain line through a formatting allocation or require variadic packs. Keep independent pack users out of this migration. |
-| Tools | One semantic source for diagnostics, [editor queries](../src/lsp.rs) and [dependency summaries](../src/cache.rs). | Update formatting, editor grammar and call diagnostics together. Test changed defaults with cached and fresh clients. Internal reuse doesn't justify every CLI mode. Require a distinct user workflow before extending one. |
-
-### Migration order
-
-1. **Run both commands through the same checked reader.** Start with
-   reader ownership, defaults and access at the call. Keep the result
-   independent and output checked. Require matching bytes, error stage,
-   cursor lifetime and diagnostics before replacing the current path.
-   Recheck the queue selector, editor counter and audited reply before
-   generalizing the rules. Retire superseded forms with their callers.
-2. **Qualify stronger capabilities separately.** Keep [borrowed-list
-   cases](design/collections.md#decision), general suspension, mandatory
-   yielded access, escaping task registration and custom kernels off
-   the critical path for ordinary host programs.
+The [host trial](comparisons.md#what-can-the-current-warning-command-reuse)
+implemented optional constant defaults and pull loops. It still infers
+receiver access and uses a capped CRLF reader. Neither behavior overrides
+the design. The current specification remains the authority for running
+code until migration.
 
 ### Safety decisions for the candidate
 
@@ -118,16 +86,14 @@ checks, not proof of every possible interleaving.
 
 ### Open contracts
 
-These questions remain open in the current model. Use them to challenge
-candidate designs. Neither is a prerequisite for starting the redesign.
+The current model leaves two guarantees weaker than the design:
 
-1. **Read failure.** Specify [buffer contents and source position](stdlib.md#stdio)
-   after short reads and errors. Compare direct input with a decoder that
-   consumes bytes before rejecting a frame. A delivered count alone
-   cannot establish safe retry.
-2. **Reduction reproducibility.** Decide whether `.FixedTree` requires
-   identical grouping across backends or only independence from worker
-   count. Use non-associative inputs that distinguish the two.
+- [Input recovery](design/reader.md#what-a-failed-read-leaves-behind)
+  distinguishes bytes delivered, records consumed and permission to retry.
+- [Reduction order](design/compute.md#what-fixed-tree-fixes) specifies
+  grouping across targets separately from floating-point support.
+
+These are design decisions, not claims about current backends.
 
 ## What would make v0.0.1 ready?
 

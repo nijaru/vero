@@ -344,6 +344,30 @@ The [gated Metal control](../comparisons.md#when-can-a-device-buffer-be-recycled
 holds the second command back while the first completes. It tests the
 runtime obligation, not a general device fault recovery guarantee.
 
+## What fixed tree fixes
+
+A left fold combines the seed with each item in sequence. `.FixedTree`
+pairs adjacent logical elements from the left, carries an odd last element
+unchanged to the next level and repeats until one remains. Combine the
+seed on the left exactly once at the end. Empty input returns the seed.
+Worker count, vector width and device group size cannot change these
+pairs. A target unable to honor the requested operation must reject it,
+not substitute a fast reduction.
+
+With round-to-nearest, ties-to-even binary32, seed zero and inputs
+`[16777216, 1, 1, -16777216]`, a left fold gives **0** and the fixed
+tree gives **1**. This distinguishes adjacent pairing from a sequential
+tail even on one worker. For five inputs the tree is
+`(((a + b) + (c + d)) + e)` before the seed. Padding with another seed
+changes the operation.
+
+The tree fixes grouping, not the behavior of arbitrary user code or
+NaN payloads. Require the specified scalar operations at every node;
+no implicit reassociation, contraction or change of precision. A
+modular integer sum can explicitly allow regrouping because the
+result is invariant. Timing and temporary storage remain target
+properties.
+
 ## Change the workload before changing the default
 
 Keep the eager operation and the ordinary mutable loop as the starting

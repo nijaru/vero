@@ -1,2 +1,0 @@
-// Experimental: a result can carry incoming loans, not borrow a slot.
-%extend sources: "from" "(" "value" NAME ")"
