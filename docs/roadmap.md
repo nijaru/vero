@@ -44,32 +44,33 @@ need different recovery promises, not general rollback or retry.
 
 ### Active sprint · days
 
-**Settle the [core proposal](design/README.md#core-decisions) before
-auditing the implementation.** Review the [editor extraction](design/candidate.md#reuse-the-counter-in-an-editor)
-alongside booking, queue selection and the audited reply. A caller must
-be able to predict what it can reuse, which writes survive failure and
-where storage grows. Investigate the compiler now only if feasibility
-would change a decision. Parallel access and device completion constrain
-the design; they needn't be part of the first implementation.
+**Recommendation: migrate one application through the existing compiler,
+not a second frontend or a rewrite.** The [core proposal](design/README.md#core-decisions)
+is the target for review, not approved behavior. The [imported warning
+query](comparisons.md#what-can-the-current-warning-command-reuse) exposed
+differences in the winner, not just the spelling. Use that command to
+decide the first implementation slice.
+
+| Area | Keep | Change for the proposed core |
+| --- | --- | --- |
+| Syntax and calls | [Argument mapping](../src/checked/body/call.rs), written evaluation order and the existing checked acquisition on each argument. | Check explicit receiver access instead of inferring permission from the method. A marked receiver isn't a standalone move or column selection. Check omitted defaults in the defining module; [scalar constants](../src/checked/check/constant.rs) alone can't express the reader signatures. |
+| Ownership, generics and errors | [Checked functions](../src/checked/mod.rs), [loan propagation](../src/checked/ownership/expr.rs), cleanup and [specialization](../src/lower/mod.rs). | Preserve the rejection of retained scratch. Check the proposed explicit backing, transfer and exact error rules at the interface. Don't inherit today's implicit conversions just because the native representation fits. |
+| Input and collections | [Refill and UTF-8 validation](../src/backend/runtime.rs), the one-byte over-limit check and fallible text storage. | Expose a lending cursor for callers that pause. Replace the borrowed stream, implicit cap and CR stripping for the proposed command. Keep [visits](../stdlib/file_lines_each.vro) for producers that cannot lend between calls; don't require them for every reader. Keep independent list storage until separately qualified. |
+| Output | Checked writes, flush errors and integer conversion. | Replace [owned interpolation](../src/checked/body/text.rs) on the direct write path with [borrowed formatting](design/formatting.md). Don't route a plain line through a formatting allocation or require variadic packs. Keep independent pack users out of this migration. |
+| Tools | One semantic source for diagnostics, [editor queries](../src/lsp.rs) and [dependency summaries](../src/cache.rs). | Update formatting, editor grammar and call diagnostics together. Test changed defaults with cached and fresh clients. Internal reuse doesn't justify every CLI mode. Require a distinct user workflow before extending one. |
 
 ### Proposed migration order · requires approval
 
-1. **Audit against the selected rules.** For each compiler, library and
-   tooling facility, identify the workflow that justifies maintaining it
-   or recommend simplifying, replacing or deleting it. Include diagnostics,
-   tests and documentation. Decide whether a subsystem needs restructuring
-   before choosing the first slice.
-2. **Migrate one complete host program at a time.** After approval of
-   the core rules, start with the warning command and imported reader.
-   Check ownership and propagation through the queue library and
-   audited service before expanding storage support. Update each
-   accepted contract, callers, diagnostics and tools together. Compare
-   output, cleanup and costs with the existing controls.
-3. **Qualify stronger capabilities separately.** Keep independent list
-   elements until the [borrowed-list cases](design/collections.md#decision)
-   pass beyond the isolated builds. Don't make general suspension,
-   mandatory yielded access, escaping task registration or custom
-   kernels prerequisites for ordinary host programs.
+1. **Run the warning command through an imported query.** Start with
+   reader ownership, defaults and access at the call. Keep the result
+   independent and output checked. Require matching bytes, error stage,
+   cursor lifetime and diagnostics before replacing the current path.
+   Recheck the queue selector, editor counter and audited reply before
+   generalizing the rules. Retire superseded forms with their callers.
+2. **Qualify stronger capabilities separately.** Keep [borrowed-list
+   cases](design/collections.md#decision), general suspension, mandatory
+   yielded access, escaping task registration and custom kernels off
+   the critical path for ordinary host programs.
 
 ### Safety decisions for the candidate
 

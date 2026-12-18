@@ -1688,6 +1688,36 @@ A saved confirmation of the last seats survived the next refusal and
 destruction of the timetable. The test checked in-memory state, not
 persistence or real ticket issuance.
 
+### What can the current warning command reuse?
+
+At `c72d49f` on macOS arm64, a native command passed a named stdin
+cursor to an imported `best(mut lines: some EachStream[Str, IoError],
+prefix: Str = "WARN ") -> Text ! IoError`. It copied each strictly longer
+match with `Text.from`, then wrote the winner and LF and flushed only
+after a successful scan. The empty sentinel works because the prefix
+is nonempty. This tests the [proposed command](design/candidate.md#a-command-that-reports-the-longest-warning)
+against existing behavior, not candidate syntax or allocation recovery.
+
+| Input or edit | Observed today | Proposed contract |
+| --- | --- | --- |
+| No match, equal lengths, final match without LF | No output, first winner, final line accepted, respectively. | Same. |
+| Invalid UTF-8 after a warning | Exit 1, `InvalidUtf8`, empty stdout. | Still no output on late failure. |
+| `WARN a\nWARN b\r\n` | Prints `WARN a\n`. The [cursor](../src/backend/runtime.rs) strips CR before LF, creating a tie. | Prints `WARN b\r\n`. Only LF is a delimiter. |
+| Six-byte limit | `WARN a\n` succeeds. `WARN a\r\n` and a seven-byte second warning both give `TooLarge` without output. | Same. Count before decoding or stripping anything. |
+| Save the line directly in a `Str` winner | V1005 at the assignment in the imported helper, identifying the visit. | A saved view cannot outlive refill. Keep independent text or swap owned buffers. |
+| Change only the imported prefix default to `"INFO "` | Normal and uncached builds both printed `INFO b` instead of selecting the warning on mixed input. | Keep declaration-owned defaults. |
+| Add an omitted optional limit defaulting to `None` or a predicate defaulting to `\|line\| true` | Both declarations failed with V1010 at the default. An integer default worked. | Both defaults must work without adding overloads. |
+
+Today's `source.lines()` borrows a mutable stream with a 64 MiB default
+limit. The [proposed reader](design/reader.md#which-declaration-runs)
+takes the stream and has no preset cap. Today `(mut source).lines()`
+reported V1010 about a table column and `(take source).lines()` reported
+V1003 about a non-place. Parsing the characters isn't enough. Check
+the receiver against the selected operation before reporting an access
+error. The current [file cursor tests](../tests/io.rs) separately cover
+resumption and cleanup; this probe did not time the compiler or inject
+allocation failure.
+
 ### Bound a line on an open pipe
 
 The [bounded CLI comparison](design/README.md#1-cli-retain-the-longest-warning)
