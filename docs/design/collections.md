@@ -238,41 +238,47 @@ that reasoning to destructors that can inspect a borrowed value.
 
 ### What if a helper returns the slice?
 
-A follow-up build based on `f347d22` tried binding the span expression
-once in a hidden local. The imported collector skipped a header and
-stopped after two names:
+**Keep the source alive for the traversal. Track saved values against
+the backing of that source.** These are different obligations. A
+temporary batch can serve an entire loop without living long enough
+to back its caller's saved names.
+
+An imported collector skipped a header and stopped after two names:
 
     for line in tail(lines, mut calls) {
         rows.push(line.str())
         if rows.len() == 2 { return rows }
     }
 
-The native client got Lima and Porto, not the header or the extra
-record. The helper ran once with early return, with `break` and with
-a header-only input. An explicit index loop gave the same two names.
-Clearing the input before reading the returned rows failed (V1004).
-Saving rows from a temporary owner and retaining a refillable stream's
-item both failed (V1005).
+A build based on `f347d22` bound the slice once in a hidden local.
+The helper ran once on early return, `break` and header-only input.
+But two [traversal tests](../../tests/each.rs) caught moves of the
+source owner or its field before traversal cleanup. A synthetic
+deferred read restored those rejections but didn't fix the opposite
+problem: the hidden local rejected even counting matches in
+`tail(make(), mut calls)`, which current Vero runs. Reject that rewrite.
 
-**Reject the hidden-local rewrite as a general solution.** It changed
-two things a caller shouldn't have to think about:
+A disposable build based on `990b9f5` kept the existing
+[visitor call](../../src/checked/body/traversal.rs). For a read of
+`Span[Text]` only, it attributed a view of the visited text to the
+already evaluated receiver. It used that same source for a write to a
+captured list and for a value returned directly from the loop. No
+second evaluation, hidden owner or dummy read was needed.
 
-- The last index read could end the loan before traversal cleanup.
-  Two [existing tests](../../tests/each.rs) caught moves of the source
-  owner or its field on early return. A synthetic deferred read kept
-  the source live and restored all 27 tests. That's evidence for the
-  required lifetime, not a reason to generate a dummy read.
-- Even after that fix, `for line in tail(make(), mut calls)` failed
-  with V1005 when the body only counted matches. Current Vero ran
-  that same program. The temporary owner can serve the whole traversal
-  without being eligible to back a result saved by the caller.
+| Client edit | Result in the visitor experiment |
+| --- | --- |
+| Count matches in a slice of a temporary batch | Ran; one helper call |
+| Collect from a named batch and return early | Ran; Lima and Porto, not the header or the extra record |
+| Replace the list with `return line.str()` | Ran; Lima, or the fallback for a header-only batch |
+| Clear the input before using either result | V1004 at clear |
+| Save a name from a temporary batch, a loop-local copy or a refillable stream | V1005 for both list insertion and direct return |
 
-Keep the source alive as part of the traversal. Separately, let a
-stable projection carry the source's backing into a saved result.
-Test these as distinct obligations: ending a visit must neither
-release the owner early nor give a temporary a longer life than the
-loop. None of these builds gated every other list operation or
-qualified general patterns and mutable traversal.
+All 42 checker and 27 traversal tests passed in the final build.
+This supports retaining the ordinary loop. It doesn't prove that
+any read-only producer lends stable items. Nor does it establish
+what to inherit when the element itself contains a view: the slot
+and the bytes it points at can have different owners. No build
+gated all other list operations or qualified mutable traversal.
 
 ## Decision
 

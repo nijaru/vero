@@ -42,14 +42,15 @@ the current independence restriction in force.
 
 ### Active sprint · days
 
-**Preserve the traversal's source lifetime.** The [slice experiment](design/collections.md#what-if-a-helper-returns-the-slice)
-showed why binding the source in a hidden local isn't equivalent to
-an ordinary loop. Trace the existing traversal argument through
-cleanup and test whether a stable item can borrow from that argument
-without changing its lifetime. Use the same helper over named and
-temporary owners. Counting must work for both; only the named backing
-can support saved results. Keep the early-return move rejections and
-stream checks. No broader storage change or migration.
+**Which owner does a saved name keep alive?** The [visitor experiment](design/collections.md#what-if-a-helper-returns-the-slice)
+handled owned text in a stable span without changing loop syntax.
+Now change the dashboard input from owned lines to descriptors over
+an independent document. Compare saving one name by indexing, direct
+return and list insertion. The slot table should be reusable while
+the document stays protected. Check the converse with owned lines,
+where replacing a slot can destroy the bytes. Use that distinction to
+decide whether the existing element selector suffices. Keep the
+compiler's independent-list restriction and the stream rejections.
 
 ### Safety decisions for the candidate
 
