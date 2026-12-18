@@ -602,6 +602,23 @@ was tied to the reader's data lifetime. Lifetime compatibility needn't
 prove origin. The [report sketch](design/iteration.md#share-the-report-not-the-reader)
 deliberately restricts dependencies to those visible in the signature.
 
+### Can extraction change which function runs?
+
+Swift 6.4.4 on macOS arm64, separate library and importing client,
+at `-Onone` and `-O`. A generic `emit<T: PrintableLine>(_: T)` returned
+a marker. `String` conformed. Both `emit("WARN")` and a generic
+`forward<T: PrintableLine>` calling `emit` returned “general”. Add
+`emit(_: String)` and recompile both modules. The direct call now
+returned “string”; the forwarded call still returned “general”.
+The generic body resolves against its bound. This is legitimate
+specialization of the API, but a poor fit when extraction should
+preserve the [output contract](design/reader.md#forward-plain-and-formatted-output).
+
+Separately, `lines(limit: Int = 32)` returned 32 for omission and 0 for
+explicit zero. Assigning `lines` to `() -> Int` failed: its function
+type still takes an integer. These markers test declaration selection
+and default arguments, not rendering, input limits or performance.
+
 ### What can a line source lend?
 
 Rust 1.100.1 on macOS arm64 compiled five crates: the cursor contract,

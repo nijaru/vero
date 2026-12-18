@@ -11,6 +11,7 @@ and a [service](#a-service-that-records-a-decision-before-writing).
 | Form | Meaning |
 | --- | --- |
 | `import timetable.{Trip, book}` | Bring public names into this file. Import the operations and types you use, not their private dependencies. |
+| `lines(take input, limit: 0)` | [Choose by argument count](reader.md#which-declaration-runs), including a dot receiver. Labels and types check the chosen declaration; they don't select another one. |
 | `let x`, `var x` | Bind once or allow mutation. Give an [empty initial state](live-frame.md) a type when needed: `var current: Frame? = None`. |
 | `Desk(seats: 1)` | [Construct a value](construction.md) from public inputs. A separate input list hides the stored fields; `private` hides the field constructor too. |
 | `f"{city}: {left} left"` | [Format](formatting.md) with borrowed text and copied integers. Use `write_line` to print or `text` for a [snapshot](README.md#text-and-output) that doesn't pin unrelated input. |
@@ -601,7 +602,7 @@ Both call forms use the same operation and signature. The declaration's
 `self` is an ordinary first parameter. Changing a library operation from
 read to exclusive cannot silently grant it more access at a dot call.
 
-For lookup, a public operation declared with `self` in the type's defining
+For dot lookup, a public operation declared with `self` in the type's defining
 module is available through the receiver. Importing `Trip` suffices for
 `trip.fits(group)`. Calling `fits(trip, group)` by name requires that name
 in scope. Likewise `stdin().lines()` needs no separate import of `lines`,

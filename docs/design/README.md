@@ -237,10 +237,9 @@ in place.
 | Plain text (`Str`, including a read of `Text`) | Write its bytes then LF. | Produce independent text without adding LF. |
 | [Format literal](formatting.md) | Stream fixed pieces, borrowed bytes and copied integers, then LF. | Render the same pieces into independent storage without LF. |
 
-`Format` in the [interface sheet](reader.md#interfaces-for-the-edits)
-denotes the family of literal layouts in a read position, not a heap
-object or a user-defined conversion hook. These two standard operations
-accept both forms. A write can fail with `IoError` after a prefix.
+Both operations take one [renderable input](reader.md#forward-plain-and-formatted-output).
+The bound includes plain text and literal layouts, not a heap object
+or a user-defined conversion hook. A write can fail with `IoError` after a prefix.
 Building or growing storage can fail with `StorageError`. Use
 `replace(mut buffer, source)` when existing capacity matters. It leaves
 the old content intact on refusal.

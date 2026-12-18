@@ -56,10 +56,8 @@ fn read_line(mut input: Stdin, mut line: Text) -> Result[Bool, ReadError]
 fn read_line(mut input: Stdin, mut line: Text, limit: Int) -> Result[Bool, ReadError]
 fn swap(mut a: Text, mut b: Text) -> Unit
 fn is_empty(self: Str) -> Bool
-fn write_line(line: Str) -> Result[Unit, IoError]
-fn write_line(line: Format) -> Result[Unit, IoError]
-fn text(source: Str) -> Result[Text, StorageError]
-fn text(source: Format) -> Result[Text, StorageError]
+fn write_line[T: Renderable](line: T) -> Result[Unit, IoError]
+fn text[T: Renderable](source: T) -> Result[Text, StorageError]
 fn decoder(take input: Stdin) -> Decoder
 fn decoder(take input: Stdin, limit: Int) -> Decoder
 fn starts_with(self: Str, prefix: Str) -> Bool
@@ -74,7 +72,12 @@ fn respond(take self: OwnedResponse) -> Response
 fn serve[E](address: Str, policy: OneShot, duration: Duration, run: shared fn(r: Request) -> Result[Response, E] from(r)) -> Result[Unit, ServeError]
 ```
 
-These are supported call forms, not a choice of an overloading mechanism.
+These are separate declarations. For example, the short `max_by` can
+call the longer one with `where: |line| true`. Both accept any line
+source. The shorter declaration doesn't need to express a default
+closure in a function type. [Resolve the call by count](#which-declaration-runs)
+before checking its arguments.
+
 Omitting `limit` allows a line to grow as storage permits. An explicit
 limit counts bytes excluding LF; zero accepts only empty lines.
 
@@ -105,6 +108,73 @@ returns. Its error `E` must be reportable. `from(r)` covers both arms:
 `ServeError` never borrows a request. You may define error enums and map
 variants. Keep the audit before the socket write. State if your repair
 changes the order of any fallible work.
+
+## Which declaration runs?
+
+**Choose a name, then count arguments. Don't rank conversions.** This
+is a proposal for ordinary functions, not a new lookup rule for fields,
+constructors or trait conformance.
+
+1. Resolve the name to one defining module by the [usual lookup
+   rules](candidate.md#one-rule-for-the-first-argument). Importing a
+   name brings its public declarations together. Never merge declarations
+   from unrelated imports, even if only one has the right count.
+2. Count supplied arguments, including a dot receiver. Each ordinary
+   function name in a module has at most one declaration per count,
+   including private declarations. Check labels, access, types, bounds
+   and result against that declaration only. No fallback on a mismatch.
+3. For a function passed as a value, use the expected callable's
+   parameter count. Without that context, a name with multiple counts
+   is ambiguous. Ask for a wrapper such as `|input| lines(take input)`
+   in a context expecting a consuming parameter. Don't invent a default
+   for an unknown caller.
+
+| Edit | Resolution |
+| --- | --- |
+| Drop `where:` from the warning query | Two arguments instead of three. The short function accepts every line. |
+| Change `stdin().lines()` to `stdin().lines(limit: 0)` | One argument becomes two. Zero isn't an omission. |
+| Name the stream first | `lines(take input, limit: 0)` uses the same two-argument declaration. `input.lines(limit: 0)` fails at the receiver: transfer the named input explicitly. |
+| Add another two-argument `lines` taking a different limit type or label | Reject the second declaration. Rename it or use one explicit policy value. |
+| Import a second module's `max_by` | Reject the unqualified use. Write `query.max_by(...)` or remove the import. The dot lookup for `stdin().lines()` is unaffected. |
+
+A separate short declaration costs a forwarding body. In exchange,
+`lines` can be passed as a one-input operation without a rule for
+binding omitted arguments to a function value. Adding a new count may
+make an unconstrained reference ambiguous; it cannot redirect an
+existing call. Keep [constructor defaults](construction.md#ordinary-defaults-explicit-failure)
+for initializing fields. A large set of independently optional function
+arguments would be a reason to revisit this trade, not to generate a
+function for every combination.
+
+### Forward plain and formatted output
+
+A plain string and a format literal both supply **one** argument. Use
+one static bound rather than two same-count declarations:
+
+```text
+fn announce[T: Renderable](line: T) -> Result[Unit, IoError]
+```
+
+Its entire body is `write_line(line)`. The caller can pass `sale.city`
+or `f"{sale.city}: {sale.left} left"` without building an owned string.
+The wrapper needs no knowledge of the literal's private layout. A
+wrapper taking only `Str` cannot forward the second input: **expected
+text bytes, found a format. Accept a renderable input to stream it, or
+use text(...) and handle storage failure.**
+
+`Renderable` is the standard library's closed set of supported inputs:
+`Str`, `Text` and checked [format layouts](formatting.md). It authorizes
+the two standard consumers, not arbitrary string operations or user
+conversion code. A generic wrapper checks once under that bound.
+Different layouts can have different implementations without changing
+which public declaration the wrapper calls. Don't infer a snapshot,
+parse braces in ordinary text or retry with another declaration on error.
+
+This costs a standard bound. Distinct names such as `write_format`
+would avoid it but force the wrapper to split or allocate. Ranking a
+more specific overload can make a direct call and the same call inside
+a [generic wrapper](../comparisons.md#can-extraction-change-which-function-runs)
+disagree. For these programs, keep one operation and one failure contract.
 
 ## Maintenance checks
 
