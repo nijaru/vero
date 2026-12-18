@@ -35,22 +35,21 @@ and alternatives. Use the [reference](design/candidate.md) for proposed
 rules. The existing compiler and the reference languages provide
 evidence, not an implementation of those rules.
 
-**Active milestone: settle the storage boundary.** [Native extraction](comparisons.md#can-a-removed-value-outlive-its-slot)
-supports reusing inherited sources for an owning array. A span needs
-an element selector. Neither result qualifies a growable list. Keep
-the current independence restriction in force.
+**Active milestone: review the collection interface in the application.**
+The [element experiment](design/collections.md#which-owner-does-a-saved-name-keep-alive)
+distinguished a fresh borrow of a slot from backing carried by its
+value. Keep one list interface in the candidate and the independent
+storage restriction in the compiler.
 
 ### Active sprint · days
 
-**Which owner does a saved name keep alive?** The [visitor experiment](design/collections.md#what-if-a-helper-returns-the-slice)
-handled owned text in a stable span without changing loop syntax.
-Now change the dashboard input from owned lines to descriptors over
-an independent document. Compare saving one name by indexing, direct
-return and list insertion. The slot table should be reusable while
-the document stays protected. Check the converse with owned lines,
-where replacing a slot can destroy the bytes. Use that distinction to
-decide whether the existing element selector suffices. Keep the
-compiler's independent-list restriction and the stream rejections.
+**Does the dashboard need to expose that distinction?** Compare the
+complete warning command and refreshable dashboard with owned names,
+borrowed names and ranges paired with their document. Extract the
+parser and collector across modules, then add saved history. Check
+which interface makes the copy, refresh point and retained storage
+predictable. Judge the ordinary calls and library declarations together
+before adding source syntax or expanding the compiler experiment.
 
 ### Safety decisions for the candidate
 

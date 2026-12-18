@@ -280,6 +280,38 @@ what to inherit when the element itself contains a view: the slot
 and the bytes it points at can have different owners. No build
 gated all other list operations or qualified mutable traversal.
 
+### Which owner does a saved name keep alive?
+
+Change the dashboard input from owned lines to descriptors over a
+document. The same loop now copies a view instead of borrowing text
+from a slot. The distinction is visible even within one row:
+
+    pub fn first(lines: Span[(Str, Text)]) -> Str from value lines[*] {
+        for line in lines { return line.0 }
+        ""
+    }
+
+In a disposable build based on `b56df70`, the caller replaced the row
+and still read Lima. Replacing the document first failed (V1004).
+Changing just the return to `line.1.str()` failed **in the helper**
+(V1005): that field owns its bytes. Declaring `from lines` instead
+made the helper valid and blocked the caller's row replacement.
+
+The existing `[*]` selector sufficed for these cases. It selects
+dependencies already carried by the elements, not an address in the
+table. Indexing, direct return and collection agreed. An inline loop
+over `slots.span()` also let the caller replace the entire descriptor
+list while protecting the document. In contrast, inheriting the
+whole span with `from value lines` kept the slots lent too.
+
+The experiment used the checked origin of the view, not a string
+exception. One imported `first[T: Copy]` and its forwarding wrapper
+ran with both `Str` and byte spans. The stream rejection and all 93
+checker, traversal and region tests passed. This doesn't establish
+per-field precision for multiple borrowed fields or admit general
+view-bearing list elements. The syntax above is a compiler control,
+not an addition to the paper grammar.
+
 ## Decision
 
 **Prefer one list interface. Don't lift the storage restriction yet.**
