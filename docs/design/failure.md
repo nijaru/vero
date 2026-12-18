@@ -1,6 +1,7 @@
 # Three ways to say what failed
 
-Keep [Design 2's access rules](design-2.md#rules-to-read-the-programs).
+Historical comparison. Hold access rules fixed: read by default,
+mark mutation and transfer, and publish borrowed result sources.
 Change the same three operations in every draft. The test is whether a
 caller can decide what to do next from an imported signature and the
 operation's documented effects. No syntax below is implemented by this test.
@@ -97,7 +98,8 @@ distinction between equal causes and different stages still applies.
 
 ## Remove one mechanism
 
-[Design 3](design-3.md) tries A with a single early-return operator from B.
+The [working candidate](candidate.md#inspect-first-propagate-once)
+combines A with a single early-return operator from B.
 It drops `throws`, `fail`, `catch`, automatic error conversion and a special
 inferred failure union for `main`. It keeps ordinary matching. Compare the
 new cost on the successful path: explicit `Ok`, nested generic signatures,

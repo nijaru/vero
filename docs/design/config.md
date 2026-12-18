@@ -1,7 +1,7 @@
 # Configuration: who keeps the name alive?
 
-Paper alternatives, not language contracts. This time the choice is between
-three different ways to represent a result, not three spellings of a loan.
+Early alternatives, not language contracts. Compare three ways to
+represent a result with the [working ownership rules](candidate.md#which-loans-survive-a-call).
 
 A service reads a single setting, `name=atlas`. The value is the nonempty
 UTF-8 suffix after the first `=`. No trimming or escaping. Missing `name=`

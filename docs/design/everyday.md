@@ -1,6 +1,7 @@
 # Small programs
 
-Paper designs, not executable examples. Read the programs before the rules.
+Early alternatives, not [working syntax](candidate.md#pocket-reference)
+or executable examples. Read the programs before the rules.
 The question is how far ordinary code can go before it has to explain its
 resources or failure policy.
 

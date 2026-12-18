@@ -1,7 +1,7 @@
 # Earlier design cases
 
-Use these to challenge the [candidate languages](README.md), not as a
-sequence of milestones. The spellings are exploratory and may conflict.
+Use these counterexamples to challenge the [working candidate](candidate.md).
+The earlier spellings below are neither current proposals nor a work queue.
 
 ## Work the language must support
 

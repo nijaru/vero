@@ -1,7 +1,8 @@
 # The report edit: keep one match
 
-Paper designs. The syntax, traversal protocol, allocation policy and error
-model are all candidates. No compiler support or performance is implied.
+Earlier alternatives. For the working command and its storage choices,
+see [the longest warning](candidate.md#a-command-that-reports-the-longest-warning).
+These sketches don't establish compiler support or performance.
 
 ## The job
 

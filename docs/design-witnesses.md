@@ -1,6 +1,8 @@
 # Vero design witnesses
 
-Each control states a required checker or runtime outcome. Snippets isolate
+These controls target the [current specification](spec/README.md),
+not the [paper redesign](design/README.md). Each states a required
+checker or runtime outcome. Snippets isolate
 the decisive edit. Named test helpers have the effects described alongside
 the control.
 

@@ -1,6 +1,7 @@
 # Can we remove returned views?
 
-Change one rule in [Design 1](synthesis.md): a function may use a caller's
+Historical alternative to [returned views](candidate.md#which-loans-survive-a-call):
+a function may use a caller's
 storage during the call but cannot return access to it. Keep scoped callbacks,
 exclusive mutation, owned results and typed failure. No reference counting
 or implicit copying. Apply the [same jobs](README.md#same-work-same-observations).
@@ -31,9 +32,10 @@ changed. It cannot touch `best`, and `?` skips the output.
 This is a credible alternative, not a free win. A decoder that can fill
 caller storage directly fits. A decoder that can only offer its internal
 scratch must copy **every** line into `line` or expose a scoped visit.
-Design 1 copies only new winners in that case. Conversely, a decoder that
-can fill either destination need not pay for a winner copy at all. Specify
-the source before comparing byte counts.
+The [owned search](candidate.md#a-command-that-reports-the-longest-warning)
+copies only new winners in that case. A decoder that can fill either
+destination need not pay for a winner copy at all. Specify the source
+before comparing byte counts.
 
 ## 2. Pass the winner to a consumer
 
@@ -62,7 +64,7 @@ One consumer works well. Now print **after** replacing `a`. The callback
 cannot replace `a` while the selection call reads it. Let the callback
 return an independent result instead: generalize both wrappers from `void`
 to `R`, require an owning `R`, and return `q.name.clone()?`. The caller
-can replace `a` after the call. Design 1 needs that same copy but changes
+can replace `a` after the call. The borrowed selector needs that same copy but changes
 only the caller. Starting with this more general `R` avoids the second edit
 at the cost of explaining it on day one.
 
@@ -136,5 +138,5 @@ return. The strongest case for it is the combination of independent library
 wrappers and new clients: returning a selection directly keeps the caller's
 control flow and errors out of the selecting library. The strongest case
 against it is that even safe mixed results can prevent storage reuse on a
-branch that owns everything. [Design 2](design-2.md) pays for one explicit
-return contract and tests where that cost appears.
+branch that owns everything. The [current proposal](candidate.md#when-can-the-caller-reuse-the-request)
+publishes possible backing and tests when that prevents reuse.

@@ -97,7 +97,7 @@ is a second error, not a replacement for the first.
 
 Contrast the [warning report](lines.md). Its command prints **nothing**
 on bad input. It asks for a finished value:
-`print_rows(summarize(stdin().lines())?)?`. Only the dashboard needs
+`print_rows(summarize(stdin().lines())?)?`. The count dashboard chooses to show
 a partial table. It calls `accumulate` with its own destination, reads
 `Err(Format(reason))` to recover a preview, then uses `scan?` on the
 remaining paths. A new error passes through unchanged.
@@ -298,7 +298,7 @@ error or a line written into a caller's slot before failure. It
 requires independent list elements. The command, saved history and
 statement can all meet that restriction.
 
-[The list experiments](collections.md#smallest-useful-prototype)
+[The list experiments](collections.md#what-the-experiments-established)
 tested the more demanding live preview. They distinguished borrowing
 a slot from copying a descriptor stored there. They also exposed a
 real cost: an imported helper that promises only `from(lines)` can
@@ -579,29 +579,31 @@ socket? Can a third connection slip through before cleanup finishes?
 
 ## Reading the sketches
 
-| Design history | What carries information across a call? |
-| --- | --- |
-| [A · Small core](a.md) | Plain values, explicit results, scoped library operations |
-| [B · Immutable values](b.md) | Persistent values, inferred effects, structured expressions |
-| [C · Explicit access](c.md) | Owned storage, temporary access and published dependencies |
-| [Design 1](synthesis.md) | Combine the three models and test selections that outlive a call |
-| [Remove returned views](without-views.md) | Caller buffers, scoped consumers and reply plans |
-| [Design 2](design-2.md) | Borrow parameters by default, name the sources of a returned view |
-| [Compare failure models](failure.md) | Distinguish identical errors at different stages |
-| [Design 3](design-3.md) | Preserve error origin and existing loans through ordinary result values |
-| [Design 4](design-4.md) | Share traversal without forcing plain predicates to invent errors |
-| [Design 5](design-5.md) | Distinguish retained cursor storage from a temporary visit |
-| [Design 6](design-6.md) | Read the same call, access and failure rules across all three programs |
-| [Callback edits](callback-edits.md) | Predict what a wrapper can invoke, mutate, return or retain |
-| Design 7 | Check the consolidated programs against one [review grammar](surface.lark) |
-| Design 8 | Apply one access rule to receivers and ordinary arguments |
-| Design 9 | Keep stage names explicit without repeating the destination enum |
-| [Design 10](candidate.md) | Distinguish transferring a view from borrowing its local binding |
+Use [Design 10](candidate.md) for current proposals. The earlier
+drafts compared the same three programs under different rules.
+Replacing a selected queue before printing exposed the difference:
+a position reads the **new** queue, an immutable snapshot keeps the
+**old** value, and a loan prevents replacement until the last read.
+Adding a unique socket rules out an ordinary copy. See the
+[selector edit](candidate.md#what-did-the-caller-keep).
 
-The consolidated candidate uses a file per block. Earlier explorations and
-edit exercises also include fragments. `std` names
-are proposed library primitives, not existing dependencies. Their contracts
-above hold even when the spelling differs. Assume checked arithmetic, UTF-8
+| Earlier question | Where to find the decision and counterexample |
+| --- | --- |
+| Can all results be independent? | [Remove returned views](without-views.md) and [track transferred backing](candidate.md#which-loans-survive-a-call) |
+| Can one input imply a result loan? | [Private results](candidate.md#what-crosses-a-private-boundary): a cacheable reply and a borrowed path can have the same type and inputs. |
+| Can one error type explain every failure? | [Failure models](failure.md) and [stage names](candidate.md#name-the-stage-not-the-enum-twice) |
+| Does a visit let the caller keep the item? | [Stable sequences and temporary visits](candidate.md#what-can-a-loop-keep) |
+| Do methods and callbacks need different access rules? | [Receiver access](candidate.md#one-rule-for-the-first-argument) and [callback edits](callback-edits.md) |
+
+The original A/B/C sketches and Designs 1–6 are in
+[the historical tree](https://github.com/nijaru/vero/tree/19dd492df19407ed61287a01135ad4c4390d1ea9/docs/design)
+(`git show 19dd492:docs/design/synthesis.md` for the comparison).
+Designs 7–10 revised the same reference programs. Earlier spellings
+and next steps aren't current guidance.
+
+The reference programs use a file per block. Other sketches also
+include fragments. Their `std` names describe proposed library operations,
+not installed APIs. Assume checked arithmetic, UTF-8
 text, lexical cleanup on ordinary exits and nonzero CLI exit on unhandled
 failure. An application may report failure on stderr. No candidate gets
 credit for omitted work: distinguish source obligations, library obligations

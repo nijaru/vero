@@ -1,8 +1,8 @@
 # A service with two connection slots
 
-Paper designs. The examples propose an HTTP library and task interfaces,
-not APIs available in the compiler. The question is when an application
-needs to see the machinery that keeps a server within its resource budget.
+Earlier HTTP and task alternatives, not installed APIs. Compare the
+[working service](candidate.md#a-service-that-records-a-decision-before-writing).
+When does an application need to see how a server limits its resources?
 
 ## Start with a handler
 

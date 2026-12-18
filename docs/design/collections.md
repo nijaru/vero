@@ -263,105 +263,59 @@ Don't interpret it as “elements only” on arbitrary inputs.
 | Storage | [Type classification](../../src/checked/types.rs) and [carrier paths](../../src/checked/ownership/loans.rs) already follow arrays, options and results. | [Container checking](../../src/checked/check/container.rs) requires independent elements. A list isn't classified as carrying its elements' loans. Simply accepting the type could lose them when the list moves or crosses a generic boundary. |
 | Execution | [Native lowering](../../src/backend/mlir/list.rs) prepares capacity, loads a popped value before shortening the live prefix, and drops the suffix on truncation. | These operations rely on checked access. They don't discover external backing or rescue an escaped slot address. A descriptor can move only if its referent stays valid. No new runtime representation has been demonstrated necessary. |
 
-### Smallest useful prototype
+### What the experiments established
 
-A disposable compiler experiment based on `4d6b432` tested a narrower
-question: can the same imported helper remove owned and borrowed text
-without declaring both independent? **Yes, in the cases tested.** The
-checkout's compiler still rejects `List[Str]`.
+These were isolated changes to the compiler on macOS arm64. **The
+current compiler still rejects `List[Str]`.** No build checked all
+list operations or qualified mutable traversal. The snippets here
+use compiler syntax, not the candidate grammar.
 
-The experiment inferred an element requirement from `List[T]`:
-accept independent values or `Str`. It tracked backing through the
-list, gave push a writeback and gave pop an inherited source. Neither
-the caller nor the helper had to name a new trait. In current syntax:
+**Generic removal** (base `4d6b432`). A trial admitted independent
+elements or `Str`, tracked their backing through the list, gave push a
+writeback and gave pop an inherited source. The same imported wrapper
+worked with owned and borrowed text without a caller-written bound:
 
     pub fn extract[T](mut rows: List[T]) -> T? from value rows { rows.pop() }
     pub fn forward[T](mut rows: List[T]) -> T? from value rows { extract(mut rows) }
 
-Both clients ran natively on macOS arm64. The borrowed client also
-ran with 512 insertions that each reported an error after the write.
-It removed Lima, inserted Porto, replaced the list and still read Lima.
-The checker rejected replacing Lima's backing too early, pushing with
-a live span of the slots, omitting the recorder's writeback and passing
-the generic list to a helper requiring independent storage. Omitting
-both result sources still let the owned client check, but pinned the
-borrowed client's list. The inferred element requirement answers what
-can go **in**. It doesn't tell the caller what can come **out**.
+After 512 insertions that each reported failure after writing, the
+client removed Lima, inserted Porto, replaced the list and still read
+Lima. Omitting both result sources let the owned client check but
+pinned the borrowed client's list. The checker rejected omitting the
+recorder's writeback, pushing across a live slot view and passing the
+generic list to a helper requiring independent storage.
 
-### Can the dashboard keep its ordinary loop?
+**Last use** (base `fc455c1`). Freeing slots needn't read borrowed
+bytes. Keeping the [drop step](../../src/checked/ownership/flow.rs)
+without treating it as a read of elements that need no destruction
+let the panel refresh after display. A deferred use still blocked
+refresh. Don't extend this reasoning to destructors that inspect
+borrowed data. Refusing `try_reserve(int.max)` preserved the 256
+matches in 512 alternating lines. That tests an impossible size, not
+allocator exhaustion.
 
-**Yes for a stable input span in a second disposable build** based on
-`fc455c1`. The first build accepted `lines[i].str()` but rejected
-`for line in lines` at the push. The [traversal checker](../../src/checked/body/traversal.rs)
-checks a visitor whose parameter might refer to a temporary. A
-read-only receiver alone doesn't prove where that item came from.
-
-The second build checked a simple read binding over an immutable
-`Span[Text]` local as a projection of that span at the current index.
-The loop didn't copy the text. Both spellings ran through the same
-helper returning a borrowed string. The caller counted 256 Lima
-matches among 512 alternating lines. A separate run refused
-`try_reserve(int.max)` and preserved the length and count. This
-exercised an impossible size, not allocator exhaustion.
-
-| Edit | Result in that build |
-| --- | --- |
-| Clear the input before displaying the names | V1004 at clear |
-| Save a view of a loop-local text copy instead | V1004 at the local whose storage would expire |
-| Change the source to a stream that replaces its buffer between visits | V1005 at push; saving owned text instead preserved both records |
-| Clear after display, but defer another use of the list | V1004 at clear |
-
-**Freeing slots needn't read borrowed bytes.** Initially the input
-stayed pinned until the list left scope. The [cleanup plan](../../src/checked/ownership/flow.rs)
-counts destruction of a dependent owner as a use. The experiment kept
-the drop step but stopped treating it as a read of element backing
-when the list elements needed no destruction. The caller could then
-refresh immediately after display, without a nested block. Don't apply
-that reasoning to destructors that can inspect a borrowed value.
-
-### What if a helper returns the slice?
-
-**Keep the source alive for the traversal. Track saved values against
-the backing of that source.** These are different obligations. A
-temporary batch can serve an entire loop without living long enough
-to back its caller's saved names.
-
-An imported collector skipped a header and stopped after two names:
+**Stable iteration** (bases `f347d22` and `990b9f5`). Keep the source
+alive through the traversal. Separately track the backing of any
+saved result. A temporary can serve a loop without living long enough
+to back the caller's saved names.
 
     for line in tail(lines, mut calls) {
         rows.push(line.str())
         if rows.len() == 2 { return rows }
     }
 
-A build based on `f347d22` bound the slice once in a hidden local.
-The helper ran once on early return, `break` and header-only input.
-But two [traversal tests](../../tests/each.rs) caught moves of the
-source owner or its field before traversal cleanup. A synthetic
-deferred read restored those rejections but didn't fix the opposite
-problem: the hidden local rejected even counting matches in
-`tail(make(), mut calls)`, which current Vero runs. Reject that rewrite.
+Binding the slice to a hidden local evaluated it once, but two
+[tests](../../tests/each.rs) caught premature moves of the owner or
+its field on early return. Even a deferred read to hold the loan
+couldn't fix the opposite problem: rejecting a count over a temporary
+batch that today's compiler accepts.
 
-A disposable build based on `990b9f5` kept the existing
-[visitor call](../../src/checked/body/traversal.rs). For a read of
-`Span[Text]` only, it attributed a view of the visited text to the
-already evaluated receiver. It used that same source for a write to a
-captured list and for a value returned directly from the loop. No
-second evaluation, hidden owner or dummy read was needed.
-
-| Client edit | Result in the visitor experiment |
-| --- | --- |
-| Count matches in a slice of a temporary batch | Ran; one helper call |
-| Collect from a named batch and return early | Ran; Lima and Porto, not the header or the extra record |
-| Replace the list with `return line.str()` | Ran; Lima, or the fallback for a header-only batch |
-| Clear the input before using either result | V1004 at clear |
-| Save a name from a temporary batch, a loop-local copy or a refillable stream | V1005 for both list insertion and direct return |
-
-All 42 checker and 27 traversal tests passed in the final build.
-This supports retaining the ordinary loop. It doesn't prove that
-any read-only producer lends stable items. Nor does it establish
-what to inherit when the element itself contains a view: the slot
-and the bytes it points at can have different owners. No build
-gated all other list operations or qualified mutable traversal.
+Keeping the [visitor call](../../src/checked/body/traversal.rs) and
+attributing views of visited text to the evaluated span worked for
+both direct return and list insertion. The collector skipped a header,
+returned Lima and Porto and never included the extra line. Counting
+a temporary batch worked. Saving a view from a temporary batch, a
+loop-local copy or a refillable stream failed with V1005.
 
 ### Which owner does a saved name keep alive?
 
