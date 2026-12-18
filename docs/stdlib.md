@@ -2283,7 +2283,8 @@ permissions. These operations allocate for owned results.
 
 ## `std.process`
 
-`report(problem, context: path)` marks the command unsuccessful and
+`report(problem, context: path)` requires a `Diagnostic` problem.
+It marks the command unsuccessful and
 attempts one [bounded diagnostic](spec/07-numerics-and-text.md#command-diagnostics)
 on stderr. The optional `Str` context is appended after `: ` when nonempty.
 Unlike text in the problem, context is printed verbatim. Both arguments

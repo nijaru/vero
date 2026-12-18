@@ -648,6 +648,44 @@ fn main() {
 }
 
 #[test]
+fn generic_reporting_checks_the_provider_and_specializes_public_payloads() {
+    let directory = temp();
+    let root = directory.path();
+    write(root, "vero.toml", "[package]\nname='notify'\nentry='src'\n");
+    write(
+        root,
+        "src/alerts/lib.vro",
+        r#"
+import std.process.report as emit
+pub fn note[E: Diagnostic](problem: E) {
+    emit(context: "reading", problem: problem)
+}
+"#,
+    );
+    write(
+        root,
+        "src/main.vro",
+        r#"
+import .alerts.note
+import std.io
+view enum Issue { Rejected(Str) }
+fn main() {
+    note(Issue.Rejected(Text.from("secret").str()))
+    note((3, 42))
+    io.write_line("done")?
+}
+"#,
+    );
+    let result = output(&mut vero(root, &["run"]));
+    expect_code(&result, 1);
+    assert_eq!(
+        result.stderr,
+        b"Rejected(<text>): reading\n(3, 42): reading\n"
+    );
+    assert_eq!(result.stdout, b"done\n");
+}
+
+#[test]
 fn report_continues_redacts_and_preserves_nonzero_status() {
     let directory = temp();
     let root = directory.path();

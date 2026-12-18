@@ -17,6 +17,7 @@ impl Checker<'_> {
             });
             id
         };
+        self.checked.builtins.diagnostic_trait = marker("Diagnostic", vec![]);
         let storable = marker("Storable", vec![]);
         self.checked.builtins.storable_trait = storable;
         let transfer = marker(

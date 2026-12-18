@@ -522,7 +522,7 @@ fn declaration(
                 Declaration::AppendLine => {
                     "pub fn append_line[W: Write, ...T: Display](mut out: W, fields: ...T) -> ! W.Error"
                 }
-                _ => "pub fn report(problem, context: Str = \"\")",
+                _ => "pub fn report[E: Diagnostic](problem: E, context: Str = \"\")",
             };
             json!({"kind": "function", "name": name, "public": true, "may_suspend": false, "signature": signature})
         }

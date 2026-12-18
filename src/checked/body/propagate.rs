@@ -3,6 +3,17 @@ use super::*;
 type ErrorVariant = (Type, EnumId, usize);
 
 impl Body<'_, '_> {
+    fn reportable(&self, ty: &Type) -> bool {
+        ty.implements_trait(
+            self.program(),
+            &self.env.generics,
+            &TraitRef {
+                trait_id: self.program().builtins.diagnostic_trait,
+                args: vec![],
+            },
+        )
+    }
+
     pub(super) fn report_arguments(
         &mut self,
         args: &[ast::Argument],
@@ -17,18 +28,24 @@ impl Body<'_, '_> {
         }
         let mut checked = Vec::new();
         for (arg, index) in args.iter().zip(indices) {
+            if matches!(arg.value.kind, E::Spread(_)) {
+                return Err(invalid(
+                    arg.value.span,
+                    "report takes one problem, not a pack",
+                ));
+            }
             let arg = self.argument(
                 &arg.value,
                 index,
                 ParamIntent::Read,
                 (index == 1).then_some(&Type::Str),
             )?;
-            if index == 0 && !reportable(self.program(), &arg.value.ty) {
+            if index == 0 && !self.reportable(&arg.value.ty) {
                 return Err(invalid(
                     arg.value.span,
                     format!(
-                        "cannot report {}",
-                        arg.value.ty.display_name(self.program())
+                        "cannot report {}; reporting requires Diagnostic",
+                        arg.value.ty.display_in(self.program(), &self.env.generics)
                     ),
                 ));
             }
@@ -77,7 +94,7 @@ impl Body<'_, '_> {
         let (ty, failure) = match self.normalize(&value.ty) {
             Type::Result { ok, err } if *err == Type::Never => (*ok, None),
             Type::Result { ok, err } if self.reporting => {
-                if !reportable(self.program(), &err) {
+                if !self.reportable(&err) {
                     return Err(invalid(
                         span,
                         format!(
@@ -231,26 +248,3 @@ impl Body<'_, '_> {
 
 // Only closed, finite shapes. Reporting never calls user Debug code or
 // follows storage owned by an opaque or dynamically sized container.
-fn reportable(program: &CheckedProgram, ty: &Type) -> bool {
-    let accepts = |ty: &Type| reportable(program, ty);
-    match ty {
-        Type::Void
-        | Type::Never
-        | Type::Bool
-        | Type::Str
-        | Type::Text
-        | Type::NumericError
-        | Type::SliceError => true,
-        Type::Struct(id, args) => program.structs[id.0]
-            .fields
-            .iter()
-            .all(|field| field.is_pub && accepts(&field.ty.substitute(args))),
-        Type::Enum(id, args) => super::super::types::enum_payload_types(&program.enums[id.0], args)
-            .iter()
-            .all(accepts),
-        Type::Option(item) => accepts(item),
-        Type::Result { ok, err } => accepts(ok) && accepts(err),
-        Type::Tuple(fields) => fields.iter().all(accepts),
-        _ => ty.integer_layout().is_some(),
-    }
-}

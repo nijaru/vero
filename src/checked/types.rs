@@ -1690,6 +1690,33 @@ fn implements_trait_depth(
         }
     }
 
+    // Structural reporting never delegates to user implementations or Debug.
+    if target.trait_id == program.builtins.diagnostic_trait {
+        let accepts =
+            |field: &Type| implements_trait_depth(program, env, field, &target, depth + 1);
+        return target.args.is_empty()
+            && match &ty {
+                Type::Void
+                | Type::Never
+                | Type::Bool
+                | Type::Str
+                | Type::Text
+                | Type::NumericError
+                | Type::SliceError => true,
+                Type::Struct(id, args) => program.structs[id.0]
+                    .fields
+                    .iter()
+                    .all(|field| field.is_pub && accepts(&field.ty.substitute(args))),
+                Type::Enum(id, args) => enum_payload_types(&program.enums[id.0], args)
+                    .iter()
+                    .all(accepts),
+                Type::Option(item) => accepts(item),
+                Type::Result { ok, err } => accepts(ok) && accepts(err),
+                Type::Tuple(fields) => fields.iter().all(accepts),
+                _ => ty.integer_layout().is_some(),
+            };
+    }
+
     // 2. Built-in / structural / derived implementations for core traits.
     let b = program.builtins;
     if ty == Type::NativeHasher {

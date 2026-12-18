@@ -468,6 +468,34 @@ fn main() {
 }
 
 #[test]
+fn diagnostic_requires_a_structural_proof() {
+    reject(
+        "unbounded report",
+        "import std.process.report\nfn note[E](e: E) { report(e) }",
+        "V1010",
+        "cannot report E; reporting requires Diagnostic",
+        2,
+        None,
+    );
+    reject(
+        "private field behind generic bound",
+        "struct Secret { key: int }\nfn note[E: Diagnostic](e: E) {}\nfn main() { note(Secret { key: 7 }) }",
+        "V1010",
+        "Secret does not implement Diagnostic",
+        3,
+        Some(2),
+    );
+    reject(
+        "sealed marker",
+        "struct Secret { key: int }\nimpl Diagnostic for Secret {}",
+        "V1010",
+        "Diagnostic is a structural marker",
+        2,
+        None,
+    );
+}
+
+#[test]
 fn only_the_untyped_entry_can_report_directly() {
     for body in [
         "fn main() -> void { read()? }",

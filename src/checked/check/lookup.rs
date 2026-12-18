@@ -56,6 +56,7 @@ fn prelude(b: Builtins) -> impl Iterator<Item = Entry> {
         ("Index", Index),
         ("Copy", Trait(b.copy_trait)),
         ("Debug", Trait(b.debug_trait)),
+        ("Diagnostic", Trait(b.diagnostic_trait)),
         ("Drop", Trait(b.drop_trait)),
         ("Arena", Arena),
         ("ArenaVal", ArenaVal),

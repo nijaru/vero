@@ -54,8 +54,8 @@ now report each failed `?` before cleanup. The counter uses `for line?`
 and checked stdout without wrapping input, count and output errors.
 [`report`](stdlib.md#stdprocess) can continue after a failure.
 [`write_line` and `append_line`](stdlib.md#writing-a-line) stream
-`Display` fields. The named `Diagnostic` bound and borrowed format
-values remain design targets. The [server wrapper](design/callback-edits.md#extract-the-server-policy)
+`Display` fields. Generic reporters require [`Diagnostic`](spec/07-numerics-and-text.md#command-diagnostics).
+Borrowed format values remain a design target. The [server wrapper](design/callback-edits.md#extract-the-server-policy)
 makes diagnostics and overlap explicit while keeping error handling
 local to each request. These are design contracts, not qualification
 results. Reopen a choice for a concrete conflicting program or safety

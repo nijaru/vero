@@ -192,6 +192,11 @@ and text. Both `Str` and `Text` render as `<text>`, never their bytes.
 A private field or unsupported payload requires explicit handling or
 conversion. Reporting does not invoke custom `Debug` code.
 
+The prelude marker `Diagnostic` describes exactly these shapes. It cannot
+be implemented explicitly. A generic helper that reports an error needs
+`E: Diagnostic`; a helper that only propagates it does not. Reporting
+borrows the error, so it needs neither `Copy` nor `Storable`.
+
 Each diagnostic is bounded to 1,024 bytes including a final LF. A failed
 diagnostic write does not trigger another report or change the failure
 status.

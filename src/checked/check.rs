@@ -740,7 +740,14 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             ));
         }
 
-        if [b.storable_trait, b.transfer_trait, b.zeroable_trait].contains(&trait_id) {
+        if [
+            b.diagnostic_trait,
+            b.storable_trait,
+            b.transfer_trait,
+            b.zeroable_trait,
+        ]
+        .contains(&trait_id)
+        {
             return Err(invalid(
                 span,
                 format!(

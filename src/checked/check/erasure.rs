@@ -260,6 +260,11 @@ impl Checker<'_> {
             if tr.trait_id == b.drop_trait {
                 return Err(no_dyn("Drop is not a dispatch interface"));
             }
+            if tr.trait_id == b.diagnostic_trait {
+                return Err(no_dyn(
+                    "Diagnostic requires a statically known representation",
+                ));
+            }
             if tr.trait_id == b.simd_lane_trait {
                 return Err(no_dyn("SimdLane is not a dispatch interface"));
             }
