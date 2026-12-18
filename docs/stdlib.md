@@ -1706,11 +1706,13 @@ import std.io.stdin
 import std.query.{max_by, QueryError}
 
 fn main() -> ! QueryError {
-    var input = stdin().lines()
-    let best = max_by(mut input, |line| line.len(), where: |line| line.starts_with("WARN "))?
+    let best = max_by(stdin().lines(), |line| line.len(), where: |line| line.starts_with("WARN "))?
     if let Some(line) = best { print(line.str()) }
 }
 ```
+
+To resume after a recoverable read error, bind `var input = stdin().lines()`
+and pass `mut input` instead.
 
 The predicate runs once per line, then the key once per match. The
 first match wins even with a negative score or an empty line. Only a

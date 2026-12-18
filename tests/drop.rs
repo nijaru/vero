@@ -107,6 +107,39 @@ fn native_drop_counts_on_run_and_built_executable() {
     success(Command::new(dir.join("drop-bin")).output().unwrap());
 }
 
+#[test]
+fn fresh_mutable_arguments_drop_the_current_owner_once_on_every_exit() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    fs::write(
+        dir.path().join("main.vro"),
+        r#"
+struct Token { id: int }
+impl Drop for Token { fn drop(mut self) { print(self.id) } }
+fn make() -> Token { print("make"); Token { id: 1 } }
+fn later() -> int ! int { print("later"); fail 7 }
+fn replace(mut t: Token, n: int) -> ! int {
+    t = Token { id: 2 }
+    if n == 0 { fail 8 }
+}
+fn interrupted() -> ! int { replace(make(), later()?)? }
+fn main() {
+    let Ok(_) = replace(make(), 1) else { assert(false); return }
+    let Err(8) = replace(make(), 0) else { assert(false); return }
+    let Err(7) = interrupted() else { assert(false); return }
+    print("done")
+}
+"#,
+    )
+    .unwrap();
+    let out = vero(dir.path(), &["run", "main.vro"]);
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "make\n1\n2\nmake\n1\n2\nmake\nlater\n1\ndone\n",
+        "{out:?}"
+    );
+    success(out);
+}
+
 const ORDER: &str = r#"
 struct Token { mask: int, id: int }
 impl Drop for Token { fn drop(mut self) { mark(self.mask, self.id) } }

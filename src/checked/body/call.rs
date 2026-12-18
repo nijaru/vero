@@ -1913,17 +1913,18 @@ impl Body<'_, '_> {
     ) -> Result<CheckedArgument> {
         let expected = context.exact();
         let (source, written) = argument_intent(source);
-        if (intent == ParamIntent::Mut && written != Some(ParamIntent::Mut))
-            || written.is_some_and(|written| written != intent)
-        {
-            return Err(attach_param(
+        let intent_error = || {
+            attach_param(
                 Diagnostic::invalid(
                     "V1003",
-                    "argument intent does not match the parameter; exclusive access requires mut",
+                    "argument intent does not match the parameter; use mut for exclusive access to a place",
                 )
                 .at(source.span),
                 param_decl,
-            ));
+            )
+        };
+        if written.is_some_and(|written| written != intent) {
+            return Err(intent_error());
         }
         let view = span_requested
             && matches!(
@@ -1990,6 +1991,12 @@ impl Body<'_, '_> {
         })?;
         if intent == ParamIntent::Mut {
             value.require_storage()?;
+            if written.is_none()
+                && (matches!(value.kind, C::Place(_) | C::Project(..))
+                    || matches!(expected, Some(Type::Callable(_) | Type::Dyn(_))))
+            {
+                return Err(intent_error());
+            }
         }
         if intent == ParamIntent::Read && span_requested {
             Self::share_column(&mut value);
@@ -2071,13 +2078,17 @@ impl Body<'_, '_> {
         let acquisition = match intent {
             ParamIntent::Read => coercion.unwrap_or(Acquisition::Read),
             ParamIntent::Mut => {
-                let place = value.place().ok_or_else(|| {
-                    attach_param(
-                        invalid(value.span, "mut argument requires a writable place"),
-                        param_decl,
-                    )
-                })?;
-                self.writable(place)?;
+                if written.is_some() {
+                    let place = value.place().ok_or_else(|| {
+                        attach_param(
+                            invalid(value.span, "mut argument requires a writable place"),
+                            param_decl,
+                        )
+                    })?;
+                    self.writable(place)?;
+                } else if coercion.is_some() {
+                    return Err(intent_error());
+                }
                 coercion.unwrap_or(Acquisition::Mut)
             }
             ParamIntent::Take if self.is_copy(&value.ty) => Acquisition::Copy,

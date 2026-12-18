@@ -268,10 +268,9 @@ impl LineSource for Single {
 }
 
 fn main() -> ! QueryError {
-    var one = Single { done: false }
-    let Some(empty) = max_by(mut one, |_| -1)? else { assert(false); return }
+    let Some(empty) = max_by(Single { done: false }, |_| -1)? else { assert(false); return }
     assert(empty.is_empty())
-    assert(max_by(mut one, |_| 0)?.is_none())
+    assert(max_by(Single { done: true }, |_| 0)?.is_none())
 
     var lines = stdin().lines()
     let Err(.Read(.InvalidUtf8)) = max_by(mut lines, |s| s.len()) else { assert(false); return }

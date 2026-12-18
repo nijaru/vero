@@ -1208,8 +1208,10 @@ impl Builder<'_> {
                     let incoming = self.writeback_transfers(args, terms);
                     self.writeback(place.clone(), &arg.value, &[destination], incoming, opaque);
                 }
-            } else if matches!(arg.acquisition, Acquisition::Move | Acquisition::Copy)
-                && arg.value.place().is_none()
+            } else if matches!(
+                arg.acquisition,
+                Acquisition::Move | Acquisition::Copy | Acquisition::Mut
+            ) && arg.value.place().is_none()
                 && !sources.is_empty()
             {
                 // Temporary descriptor: publication is resolved from the

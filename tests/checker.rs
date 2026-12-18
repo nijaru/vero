@@ -401,6 +401,73 @@ fn acquired_values_no_longer_designate_the_source_place() {
 }
 
 #[test]
+fn fresh_mutable_arguments_do_not_hide_places_or_leak_storage() {
+    for expr in ["n", "a[0]", "p.n", "Point { n: 0 }.n", "take n"] {
+        reject(
+            expr,
+            &format!(
+                "struct Point {{ n: int }}\nfn bump(mut x: int) {{ x += 1 }}\nfn main() {{ var n = 0; var a = [0]; var p = Point {{ n: 0 }}; bump({expr}) }}"
+            ),
+            "V1003",
+            "argument intent",
+            3,
+            Some(2),
+        );
+    }
+    reject(
+        "implicit mutable span of a temporary array",
+        "fn bump(mut xs: MutSpan[int]) {}\nfn main() { bump([1, 2]) }",
+        "V1003",
+        "argument intent",
+        2,
+        Some(1),
+    );
+    for signature in [
+        "Str from x { x.str() }",
+        "Str ! Str from x { fail x.str() }",
+    ] {
+        reject(
+            signature,
+            &format!(
+                "fn peek(mut x: Text) -> {signature}\nfn main() {{ let result = peek(Text.from(\"abc\")) }}"
+            ),
+            "V1005",
+            "view of temporary storage",
+            2,
+            Some(2),
+        );
+    }
+    reject(
+        "writeback from temporary",
+        r#"fn save(mut dst: Str <= src, mut src: Text) -> ! int { dst = src.str(); fail 1 }
+fn main() {
+    var dst: Str = ""
+    let _ = save(mut dst, Text.from("abc"))
+    print(dst)
+}"#,
+        "V1005",
+        "writeback would retain",
+        4,
+        Some(4),
+    );
+    reject(
+        "writeback through temporary on failure",
+        r#"fn save(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) -> ! int { dst[0] = src; fail 1 }
+fn main() {
+    var backing: Array[u8, 1] = [4]
+    var slots: Array[Span[u8], 1] = [b""]
+    let _ = save(slots.span_mut(), backing.span())
+    backing[0] = 2
+    print(slots[0][0])
+}"#,
+        "V1004",
+        "live loan",
+        6,
+        Some(5),
+    );
+}
+
+#[test]
 fn invalid_views_mutability_and_fallibility() {
     reject(
         "owning struct",
@@ -2144,6 +2211,25 @@ fn main() -> ! int {
         line(&conflict, "buf[1] = 0"),
         "{diag}"
     );
+
+    // Lending the decoded packet exclusively still forwards its payload,
+    // but cannot lend its own header beyond the full expression.
+    let exclusive = api
+        .replace("payload(p:", "payload(mut p:")
+        .replace("header(p:", "header(mut p:");
+    put(root, "src/packet/lib.vro", &exclusive);
+    let fresh = caller.replace("(decode(buf)?, 1).0", "decode(buf)?");
+    put(root, "src/main.vro", &fresh);
+    success(vero(root, "run", &[]));
+    put(
+        root,
+        "src/main.vro",
+        &fresh.replace("payload(decode(bytes)?)", "header(decode(bytes)?)"),
+    );
+    let out = vero(root, "check", &["--message-format", "json"]);
+    assert!(!out.status.success());
+    let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(diag["code"], "V1005", "{diag}");
 }
 
 #[test]

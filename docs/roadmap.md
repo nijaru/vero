@@ -38,8 +38,9 @@ no preset cap, a checked optional byte limit, LF as the only delimiter
 and predictable recovery. Check explicit receiver access and defaults
 against named cursors and imported helpers.
 The [warning query](stdlib.md#stdquery) now uses the same pull operation
-as the command. The installed API still requires a named mutable cursor
-and uses `IoError` for source failures. The [counter and booking desk](design/names.md#one-lookup-contract-for-names-and-order-ids)
+as the command. Pass a fresh cursor directly or lend a named cursor
+with `mut` to resume after a recoverable error. The installed API still
+uses `IoError` for source failures. The [counter and booking desk](design/names.md#one-lookup-contract-for-names-and-order-ids)
 use the same map operations without converting a lookup into an owned
 key. The [server wrapper](design/callback-edits.md#extract-the-server-policy)
 makes diagnostics and overlap explicit while keeping error handling
