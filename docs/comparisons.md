@@ -1386,6 +1386,18 @@ a scripted error **after** appending. Its result contained no reference.
   and incoming city failed in its own body: the input might not live as
   long as the destination requires.
 
+The [forwarding edit](design/retention.md#when-does-the-statement-release-the-timetable)
+passed an earlier exclusive reference through a second generic helper.
+After a scripted post-push failure, reading through that reference saw
+Lima with one seat left. Replacing the vector let the client book again,
+inspect the empty replacement and still inspect the error. At both
+optimization levels Rust rejected three edits (E0499): rebooking before
+reading through the earlier reference, substituting an imported clear
+before rebooking and later inspecting the vector, and keeping a city
+slice across replacement and rebooking. The clear really emptied the
+vector. This is evidence about the checked interface, not a dangling
+reference at runtime.
+
 A second edit reversed the old rows when the incoming sale succeeded.
 It stored **nothing** from that sale. With `&mut Vec<Booking<T>>` and
 `Booking<T>`, Rust still rejected rebooking before reading the old Oslo

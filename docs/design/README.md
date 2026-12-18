@@ -482,7 +482,9 @@ old rows needs no source. Matching types alone [can't distinguish the
 two operations](../comparisons.md#can-a-status-only-helper-retain-a-receipt).
 
 The [two structured statements](retention.md) show why this matters.
-Saving the city needs no annotation in the application. Borrowing stable
+[Replacing a list](retention.md#when-does-the-statement-release-the-timetable)
+ends the loans held only there. An imported mutation doesn't establish
+replacement. Saving the city needs no annotation in the application. Borrowing stable
 names lets a library hide the split behind a session, but those names
 must outlive the statement. The unresolved case is a private aggregate:
 protecting all of it can unnecessarily block a change to an unrelated

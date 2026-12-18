@@ -66,6 +66,28 @@ an invalid callback return. This restriction costs expressivity; it does
 not mean the backing always dies at return. See the [fallback lookup](callback-edits.md#is-rejecting-f-worth-it)
 for two ways to keep the result without copying its bytes.
 
+### When is an owner free to change?
+
+Follow the value that still needs the owner. A call can leave more
+than one such value. Check these in order:
+
+1. **What crossed the boundary?** Use the declared sources, incoming
+   dependencies of transfers and [payload types](#what-crosses-a-private-boundary).
+   Include writes to surviving destinations on both success and failure.
+2. **What can still be used on this path?** A [returned line](lines.md#when-can-the-filter-read-again)
+   leaves the loop; a discarded miss doesn't. A pending result can
+   carry either arm. After a consuming match, follow the selected
+   payload, not the discarded alternative. Include reads during cleanup.
+3. **What did replacement actually end?** Follow the storage, not the
+   spelling of the argument. An [earlier reference](retention.md#when-does-the-statement-release-the-timetable)
+   sees new dependencies written through it. Replacing a list ends its
+   old contents, not a city view already saved elsewhere. A call with
+   permission to modify the list isn't proof of replacement.
+
+Allow mutation when no remaining access conflicts. Neither `Err`, a
+dropped result nor the end of a helper is a general release point.
+Work registered beyond a call adds a [separate obligation through drain](registration.md#two-independent-promises).
+
 ### When can the caller reuse the request?
 
 The [server](#a-service-that-records-a-decision-before-writing) can write

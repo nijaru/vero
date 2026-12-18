@@ -195,6 +195,75 @@ link everywhere would let `append` hide a loan. Instead, **same type
 means same operations, not same backing**. A generic body may rearrange
 old rows without permission to keep a new borrowed item. A generic wrapper with two occurrences of `T` follows the same rule. No special treatment for collections.
 
+## When does the statement release the timetable?
+
+Move recording behind a second module. Its caller passes a list
+exclusively; the helper lends that same list to the recorder. Neither
+call returns a receipt.
+
+```text
+import recorder.{append, Failure}
+import std.list.List
+
+pub fn record[T](mut pending: List[T] from(row), take row: T, number: Int)
+    -> Result[Unit, Failure] {
+    append(mut pending, take row, number)
+}
+```
+
+The outer `rows` and the helper's `pending` name the same destination.
+The caller can't use `rows` during the exclusive call. When that access
+returns, it sees the **updated** dependencies, not the ones it had
+before lending the list. Removing `from(row)` breaks the helper at
+`append`, even if it returns the failure unchanged.
+
+Consider a one-sale statement with a borrowed receipt. Start Lima at
+three, book two and fail confirmation. The caller reports the problem
+and finishes the statement before the next shift. In the following
+client fragment, `print_statement` reads the list synchronously and
+doesn't retain it. The next shift is a new request, never a retry.
+
+```text
+import timetable.{Trip, Booking, book}
+import journal.record
+import std.list.List
+import std.process.report
+import display.print_statement
+
+fn main() {
+    var trips = [Trip("Lima", 3)]
+    var rows: List[Booking] = List()
+    let outcome = record(mut rows, book(mut trips, 2), 1)
+    if let Err(problem) = outcome { report(problem) }
+    print_statement(rows)?
+    rows = List()
+    let next = book(mut trips, 1)
+    record(mut rows, take next, 2)?
+    print_statement(rows)?
+}
+```
+
+The first statement includes Lima with one seat left, even on
+`Unconfirmed`. The second shows zero if recording succeeds. On a
+printing error the command stops. This variation tests reuse between
+statements, not permission to continue the failed input batch.
+
+| Edit before the second booking | Decision from the public interface |
+| --- | --- |
+| Book before printing the first statement | Reject at `book`. The later print can read a city from this timetable, including after a recording error. |
+| Print, then assign `rows = List()` | Accept. Replacing the whole list releases its contents and gives up the old capacity. Keeping the independent status doesn't keep the city. |
+| Keep a borrowed city from the first row and use it after rebooking | Reject even with a fresh list. The city still points into the timetable. Save `text(city)?` if only its spelling matters. |
+| Substitute an imported `clear(mut rows)` and reuse the list | Reject if the old backing can still be observed. A plain writable parameter forbids new external loans but doesn't promise to remove existing ones. A function that reverses the rows could have the same signature. |
+
+The last refusal costs precision, not safety. The implementation may
+really empty the list and keep its capacity. Even returning a list
+from `reset(take rows)` can forward the old backing. Proving that
+reuse safe would require a public guarantee that the old contents
+can't survive. Don't infer it from the name, inspect the helper body
+or force a new reset contract on the [owned statement](#keep-the-existing-timetable).
+That version can reuse its allocation without borrowing the timetable
+in the first place.
+
 ## What an importer can rely on
 
 - Only a writable destination can declare sources. A read parameter

@@ -35,25 +35,23 @@ convention. The programs separate the information a caller needs from
 the policy a provider must uphold. See the [pocket reference](design/candidate.md#pocket-reference)
 for proposed rules, not compiler support.
 
-**Active milestone: settle when borrowed access ends.** The
-[four-gate review](design/README.md#which-capabilities-still-need-designs)
-separates safety required by ordinary calls from additional promises
-made by suspended producers, mandatory projections, scheduling helpers
-and custom kernels. Those promises still need designs before the
-corresponding facilities can be adopted. Start with the shared problem
-that already affects ordinary library code.
+**Active milestone: consolidate the candidate for a decision.** The
+[ownership review](design/candidate.md#when-is-an-owner-free-to-change)
+now covers returned loans, private payloads and writes through helpers.
+It gives a proposed rule, not a verified checker. Keep the limits from
+the [four-gate review](design/README.md#which-capabilities-still-need-designs)
+visible. Don't expand the feature list to avoid making a decision.
 
 ### Active sprint · days
 
-**Check a loan that survives through a write, not a return.** The
-[filter](design/lines.md#when-can-the-filter-read-again) can release a
-miss only if no later use survives. Apply that rule to the existing
-[statement recorder](design/retention.md#what-an-importer-can-rely-on).
-Forward a writable destination through a helper that can fail after
-appending. Compare reading through an earlier alias, replacing the
-destination and clearing it through an imported operation. Decide
-which edits need stronger public information and which can already
-be checked from `from(item)`. Keep ordinary owned statements unchanged.
+**Make the whole proposal readable in one pass.** Consolidate the
+[design overview](design/README.md) and [reference](design/candidate.md)
+around the complete programs and their edits. Remove superseded rules
+and duplicate explanations from the main reading path. Distinguish
+the proposed everyday core, library commitments, specialized contracts
+and unresolved blockers. Judge the result against the constitution
+and the strongest existing alternatives before recommending adoption,
+revision or rejection. No compiler migration without approval.
 
 ### Safety decisions for the candidate
 
