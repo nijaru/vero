@@ -44,12 +44,15 @@ need different recovery promises, not general rollback or retry.
 
 ### Active sprint · days
 
-**Recommendation: migrate one application through the existing compiler,
-not a second frontend or a rewrite.** The [core proposal](design/README.md#core-decisions)
-is the target for review, not approved behavior. The [imported warning
-query](comparisons.md#what-can-the-current-warning-command-reuse) exposed
-differences in the winner, not just the spelling. Use that command to
-decide the first implementation slice.
+**Decision requested: adopt the [core proposal](design/README.md#core-decisions)
+for one host slice, not all of Design 10.** Start with the [imported
+warning query](comparisons.md#what-can-the-current-warning-command-reuse)
+and the [counter](design/names.md#one-decision-at-construction) on the
+existing compiler. The query tests cursor reuse, byte limits and output
+failure. The counter tests that [the short loop](design/iteration.md#from-a-file-filter-to-a-compressed-stream)
+and explicit reads agree on rows, error, cursor position and cleanup.
+Neither program requires a new frontend. The proposal remains separate
+from the specification until approval.
 
 | Area | Keep | Change for the proposed core |
 | --- | --- | --- |
@@ -61,7 +64,7 @@ decide the first implementation slice.
 
 ### Proposed migration order · requires approval
 
-1. **Run the warning command through an imported query.** Start with
+1. **Run both commands through the same checked reader.** Start with
    reader ownership, defaults and access at the call. Keep the result
    independent and output checked. Require matching bytes, error stage,
    cursor lifetime and diagnostics before replacing the current path.

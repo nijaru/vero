@@ -134,9 +134,17 @@ requires naming any later argument.
 
 Omission and absence are different. `exact: Bool = false` always gives
 the body a Boolean. `limit: UInt? = None` lets the body distinguish no
-limit from zero. At an argument expecting `T?`, a value of exactly `T`
-supplies `Some(value)` under ordinary access rules. An existing optional
-passes through unchanged. No conversion search or implicit unwrapping.
+limit from zero. Keep the short call `lines(limit: 0)`. A [table
+budget](names.md#only-specify-a-budget-when-there-is-one) and a forwarded
+configuration need the same rule: `Counts(limit: 4096)` supplies a value;
+`Counts(limit: configured)` can pass an existing optional unchanged.
+
+Check the argument against a known parameter type first. If it expects
+`T?`, an exact `T` may supply one `Some` under the same access rules as
+the payload. Don't use wrapping to infer a generic type, skip a transfer,
+or search for conversions. For [nested options](../comparisons.md#can-extraction-change-which-function-runs),
+require explicit tags to distinguish `None` from `Some(None)`. This convenience doesn't apply to
+results: a failed check must never turn into an implicit success.
 
 Defaults belong to declarations, not function values. Passing `lines`
 as a value gives the full two-parameter function. To supply a unary

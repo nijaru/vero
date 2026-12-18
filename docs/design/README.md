@@ -203,18 +203,29 @@ show what should happen when an edit breaks a contract.
 
 ### Core decisions
 
-These are the rules proposed for adoption, not a vote for every feature
-in Design 10. Start with the [programs](candidate.md#sum-a-column).
-A change in who owns the work should be visible when reading the call.
+Start with the [column sum and word counter](candidate.md#sum-a-column).
+Both need an input loop. Neither should have to manage a cursor, design
+an error enum for the command, or choose a callback protocol. The edit
+that separates the two is moving the useful work into a library: a
+spreadsheet needs one arithmetic step, an editor needs a finished table,
+and a dashboard may need the prefix that survived a bad row.
 
-| Choose for the core | What it lets us leave out |
+| Decision | Where the simpler alternative breaks |
 | --- | --- |
-| File-local imports, public declarations and ordinary functions. Use defaults for optional inputs to the same operation. A dot supplies the first argument, including any explicit access marker. | No overload sets or separate receiver access rules. An import can't silently redirect a generic call. |
-| `let` binds once, `var` permits change. Read by default. Mark exclusive access with `mut` and transfer with `take`. Unmarked names can supply proven shallow copies. | No last-use moves or implicit deep copies. Changing a read to a write requires a caller edit. |
-| Return independent values unless a result needs existing backing. Name that backing with `from`, including for errors and retained writes. | No mandatory ownership annotations on the [calculator](candidate.md#sum-a-column). A [live queue](candidate.md#what-did-the-caller-keep) still protects the original socket. |
-| Use `T?` for absence, `Result[T, E]` for recoverable failure, `?` for propagation and `match` for alternatives. Only the entry point can report unrelated failures directly. | No inferred public error unions, automatic success wrapping or rollback. An [imported command](candidate.md#when-the-caller-needs-to-recover) names the stages its callers distinguish. |
-| Keep arrays, lists, maps and ordinary read iteration. Make growth fallible. Use a returned table for finished work and a mutable destination for progress. | The [editor and command](candidate.md#reuse-the-counter-in-an-editor) share one function without a stream adapter, fallible-loop syntax or a new collection protocol. |
-| Check generic functions once under declared bounds. Lend a function for a per-call choice; store ordinary data for persistent policy. | The [selector](candidate.md#a-library-that-selects-without-copying) needs no universal queue ordering. The [saved filter](lines.md#is-a-rule-value-enough) needs no escaping closure. |
+| Use `for line? in stdin().lines()` to propagate read failures. Use `for word in words(line)` for stable input. | An unmarked fallible loop hides the difference between EOF and failure. A trailing check after the body is far from the read. [Pull explicitly](iteration.md#extract-the-compressed-scan) to handle a specific error or pause. |
+| Put configuration on one declaration with named defaults. Distinguish omission from an optional value. | A second function for each budget changes imports. A numeric sentinel loses zero. [An optional argument](reader.md#which-declaration-runs) lets a wrapper forward a configured limit directly. |
+| Read by default. Use `let` for bindings, `var` for change, `mut` for exclusive access and `take` for transfer. Prefer `next(mut cursor)` for a named operation; [mark a receiver](candidate.md#one-rule-for-the-first-argument) when keeping a chain. | Letting every `var` silently move or mutate makes an API change invisible. Requiring explicit copies of scalars and read descriptors adds noise without protecting an owner. |
+| Return independent values by default. Name backing with `from` for dependent results, errors and retained writes. | Copying a [selected queue](candidate.md#what-did-the-caller-keep) can't preserve its unique socket. Borrowing every result would stop a caller refilling after an independent error. |
+| Keep `T?` for absence, `Result[T, E]` for failure, `?` to propagate and `match` to recover. Only the entry point reports unrelated errors directly. | [Automatic propagation](direct.md#decision-one-return-convention) needs a new way to save a failure. Convert at the boundary that needs a distinction, as in [input versus partial output](candidate.md#when-the-caller-needs-to-recover). |
+| Construct transparent records from fields. Hide storage behind public inputs when construction is total. Use a checked factory instead when validation can fail. | A public raw constructor bypasses validation. Making every [desk](construction.md) accept a retry table leaks private state. Requiring every caller to handle impossible failure is no better. |
+| Keep functions and imports ordinary. Extract concrete operations first. Use a callback for a choice, a bound for a type's promise, and an owned value for a stored policy. Check generic bodies once. | The [editor](candidate.md#reuse-the-counter-in-an-editor) needs text, not a reader abstraction. The [vendor reader](lines.md#when-the-vendor-cant-change) needs one shared operation. Neither needs type-ranked overloads or a stored closure. |
+
+The [warning command](candidate.md#a-command-that-reports-the-longest-warning)
+tests these rules together. Adding a byte limit changes a call argument.
+Reading a header first changes who holds the cursor. Reporting an output
+failure separately changes the library's result. None of those edits
+should force a buffer strategy. Only the requirement to avoid copying
+each new winner justifies [managing two buffers](candidate.md#when-the-caller-wants-the-buffers).
 
 Keep overlap explicit when work can run concurrently. A [borrowed reply](candidate.md#a-service-that-records-a-decision-before-writing)
 must finish using the request before reuse. The same principle forbids

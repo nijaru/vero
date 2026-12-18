@@ -1,11 +1,16 @@
 # Change the reader, keep the application
 
-**Working choice: pull one line at a time.** Keep `for` for ordinary
-traversal. When getting the next item can fail, put the check beside the
-read. A compressed stream doesn't by itself require callbacks, a new
-kind of loop or a suspended function.
+**Use the same pull operation for a loop and a single read.** When
+every failed read should propagate, put `?` on the item binding.
+Use the explicit cursor when the caller needs to decide what happens
+after each read.
 
 ## From a file filter to a compressed stream
+
+In the [word counter](candidate.md#count-words-on-a-stream),
+`for line? in stdin().lines()` evaluates the source once. Here is the same edit in
+the [service counter](names.md#one-decision-at-construction), expanded to
+show the operation behind the binding:
 
 ```text
 import std.io.{stdin, next}
@@ -13,8 +18,8 @@ import warnings.service_name
 import tally.{Counts, record, print_rows}
 
 fn main() {
-    var input = stdin().lines()
     var counts = Counts()
+    var input = stdin().lines()
     while let Some(line) = next(mut input)? {
         if let Some(name) = service_name(line)? {
             record(mut counts, name)?
@@ -23,6 +28,22 @@ fn main() {
     print_rows(counts)?
 }
 ```
+
+The binding means “read the next item or propagate its error.” It
+doesn't unwrap optional items. For a named cursor, `for line? in mut input`
+calls `(mut input).next()?` at each step, including the final EOF check.
+Resolve that method on the cursor or its declared bound. It must return
+`Result[T?, E]`. Bind the payload of `Some` as `T`, stop on `None` and
+propagate exactly `E` on failure. A fresh cursor lives through the loop;
+a named one stays with its caller. Neither form extends a line's lifetime.
+
+Reject a missing `?` for this fallible cursor, a missing `mut` on a named
+cursor, or a saved line still read after refill. A body error exits
+without reading again. Only a step that actually runs can fail. The
+marker doesn't check opening the stream, convert errors, or promise
+a fallible close. Use the explicit loop below when a library needs to
+map a read error to `.Input`. A type that only offers a visitor doesn't
+gain a pull operation by supporting callbacks.
 
 For gzip, keep `std.io.stdin`, import `gzip.{lines, next}` instead of
 `std.io.next` and change just the initializer to
@@ -426,5 +447,7 @@ second propagation form. Putting `?` on `lines()` would check construction,
 not later reads. Implicit propagation would make a fallible source look
 infallible. The [separate-module control](../comparisons.md#can-two-producers-share-one-loop-body)
 tests the exit protocol, not whether a trailing marker is the best syntax.
-For now, the shorter header doesn't justify moving the read check to the
-closing brace or giving callback producers control over lexical exits.
+Use the [fallible binding](#from-a-file-filter-to-a-compressed-stream)
+for pull cursors instead. It keeps the check at the header and leaves
+lexical exits with the caller. This trailing-marker experiment also
+handled visit-only producers; the binding deliberately does not.

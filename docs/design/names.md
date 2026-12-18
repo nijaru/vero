@@ -8,14 +8,13 @@ spelling and position. Other deployments still need three distinct rows.
 ## One decision at construction
 
 ```text
-import std.io.{stdin, next}
+import std.io.stdin
 import warnings.service_name
 import tally.{Counts, record, print_rows}
 
 fn main() {
     var counts = Counts()
-    var input = stdin().lines()
-    while let Some(line) = next(mut input)? {
+    for line? in stdin().lines() {
         if let Some(name) = service_name(line)? {
             record(mut counts, name)?
         }
@@ -34,15 +33,14 @@ var counts = Counts(identity: .AsciiInsensitive)
 a view into the line, `None` for other records and
 an error for a malformed warning. `record` must finish with that view
 before the next read. The cursor owns the reusable line storage. Saving
-`name` for use after `next(mut input)` must fail at that next call. A
-caller needing independent text can copy the name, not the entire line.
+`name` across iterations must fail at the loop header, where the next
+read can invalidate it. Copy just the name if it needs to survive.
 `print_rows` walks first appearances without sorting.
 As in the [single winner](candidate.md#when-the-caller-wants-the-buffers),
 there is no output until scanning succeeds. Direct `?` reports failures.
 
-The cursor gives this caller more power than it needs: it can pause
-between records. [Try a loop instead](iteration.md) when the producer
-can lend a line only while the body runs.
+To pause after a match, name the [cursor](iteration.md#from-a-file-filter-to-a-compressed-stream)
+and call `next(mut input)?` directly. The parser and table don't change.
 
 ## Only specify a budget when there is one
 
@@ -54,7 +52,7 @@ Both configurations start empty and grow on demand. There is no implicit
 | Reject a 4,097th distinct name | `Counts(limit: 4096)` |
 | Apply that rule to folded names | `Counts(identity: .AsciiInsensitive, limit: 4096)` |
 | Expect about 4,096 names but accept more | After construction, `reserve(mut counts, capacity: 4096)?` |
-| Reject lines over 65,536 bytes | `var input = stdin().lines(limit: 65536)` |
+| Reject lines over 65,536 bytes | `for line? in stdin().lines(limit: 65536)` |
 
 The [bounded workload](collection.md#start-with-the-caller) uses the first
 and last controls together. A name limit counts distinct entries, not

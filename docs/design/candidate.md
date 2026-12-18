@@ -24,6 +24,7 @@ closest to your edit:
 | `Desk(seats: 1)` | [Construct a value](construction.md) from public inputs. A separate input list hides the stored fields; `private` hides the field constructor too. |
 | `f"{city}: {left} left"` | [Format](formatting.md) with borrowed text and copied integers. Use `write_line` to print or `text` for a [snapshot](README.md#text-and-output) that doesn't pin unrelated input. |
 | `var rows: List[Text] = List()` | Start an empty [growable collection](collections.md). A list owns slots; `push(mut rows, take row)?` transfers the element and can fail to grow. |
+| `for line? in stdin().lines()` | [Propagate each failed read](iteration.md#from-a-file-filter-to-a-compressed-stream). A named cursor requires `in mut cursor`. Use `next(mut cursor)` directly to recover or pause. |
 | `for x in items`, `for x in mut items` | Read each entry or lend it exclusively for one iteration. Neither form takes the collection. [Saving a view](#what-can-a-loop-keep) depends on its backing. |
 | `pub fn shorter(a: Queue, b: Queue) -> view Queue from(a, b)` | Publish the inputs, result and possible backing. Omit the result for `Unit`, not to infer public failures. |
 | `x: T`, `mut x: T`, `take x: T` | Read, lend exclusive access, transfer ownership. An unmarked name can supply a read or a proven copy, never a move. |
@@ -48,12 +49,11 @@ after every row succeeds.
 ```text
 // main
 import amounts.add
-import std.io.{stdin, next, write_line}
+import std.io.{stdin, write_line}
 
 fn main() {
-    var input = stdin().lines()
     var total = 0
-    while let Some(line) = next(mut input)? {
+    for line? in stdin().lines() {
         total = add(total, line)?
     }
     write_line(f"{total}")?
@@ -91,14 +91,13 @@ as the log counter. Words are maximal runs separated by Unicode
 whitespace, so a line boundary can't split a word.
 
 ```text
-import std.io.{stdin, next}
+import std.io.stdin
 import std.text.words
 import tally.{Counts, record, print_rows}
 
 fn main() {
     var counts = Counts()
-    var input = stdin().lines()
-    while let Some(line) = next(mut input)? {
+    for line? in stdin().lines() {
         for word in words(line) {
             record(mut counts, word)?
         }
@@ -113,10 +112,10 @@ line and the table must fit, not the whole document. A new key costs
 a copy; a repeated one doesn't. Saving a slice of the line instead
 would break `record`'s public promise not to retain its argument.
 
-The two loops do different work. `next(mut input)?` can fail or refill
-storage. `for` reads stable bytes until the next refill. Keep that
-distinction visible without adding a second propagation operator or
-a special fallible loop.
+The outer loop can fail while obtaining a line. The inner loop reads
+stable bytes and can't fail to obtain a word. The last `?` belongs to
+the table update. A bad line stops before the inner loop; a failed
+update stops before another read.
 
 ### Reuse the counter in an editor
 
@@ -270,13 +269,13 @@ whether output might already have started. Keep the high-level scan.
 
 ```text
 import query.max_by
-import std.io.{Stdin, write_line, ReadError, IoError}
+import std.io.{Lines, write_line, ReadError, IoError}
 import std.text.byte_len
 
 pub enum Problem { Input(ReadError), Output(IoError) }
 
-pub fn report(take input: Stdin) -> Result[Unit, Problem] {
-    let best = max_by((take input).lines(), byte_len, where: |line| line.starts_with("WARN "))
+pub fn report(mut input: Lines) -> Result[Unit, Problem] {
+    let best = max_by(mut input, byte_len, where: |line| line.starts_with("WARN "))
         .map_error(.Input)?
 
     if let Some(line) = best {
@@ -290,7 +289,13 @@ pub fn report(take input: Stdin) -> Result[Unit, Problem] {
 can now store the outcome or match those cases. The default command does
 neither. It reports each operation's own diagnostic, not an inferred stage
 or a stable machine-readable label. If the label matters, use `report`.
-A thin command can call `report(stdin())?` without repeating its enum.
+A thin command calls `report(stdin().lines())?`. An operator can impose
+a limit at the same call: `report(stdin().lines(limit: 65536))?`.
+A caller that already read a header passes `report(mut cursor)?`.
+It keeps the cursor and any read-ahead even on failure. Taking `Stdin`
+here would prevent that reuse and force the library to choose the limit.
+Keep the concrete cursor until a second source needs the same report;
+then [generalize just the input](lines.md#what-the-libraries-promise).
 
 Only the designated entry point gets this default. Omitting a result on
 an ordinary function means `Unit`, not an inferred set of errors. A `?`

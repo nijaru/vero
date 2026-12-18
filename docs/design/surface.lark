@@ -36,7 +36,7 @@ block: "{" _nl? [statement (_nl statement)* _nl?] "}"
           | ("if" | "while") ["let" variant_pattern "="] expr block
           | expression_statement
 ?expression_statement: value | traversal
-traversal: "for" NAME "in" "mut"? expr block
+traversal: "for" NAME "?"? "in" "mut"? expr block
 variant_pattern: NAME "(" (NAME | variant_pattern) ")"
 arm: NAME ["(" (NAME | INT | "(" ")") ")"] "=>" value
 ?value: "take" NAME | expr

@@ -619,6 +619,13 @@ explicit zero. Assigning `lines` to `() -> Int` failed: its function
 type still takes an integer. These markers test declaration selection
 and default arguments, not rendering, input limits or performance.
 
+A separate Swift 6.4.4 module exposed `Cursor(limit: UInt? = nil)`.
+Omission stored no limit; explicit zero stored zero. A wrapper could
+forward a `UInt?` unchanged. But passing an absent `UInt?` variable to
+a `UInt??` parameter produced `.some(.none)`, while passing literal
+`nil` produced `.none`. The [proposed argument rule](design/reader.md#which-declaration-runs)
+keeps the direct calls and requires explicit nesting in that last edit.
+
 ### What can a line source lend?
 
 Rust 1.100.1 on macOS arm64 compiled five crates: the cursor contract,
