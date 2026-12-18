@@ -1,0 +1,23 @@
+import ".." as frequency
+import frequency.{add_words, Problem}
+import std.io.{stdin, stdout, IoError, Output}
+
+@derive(Debug)
+enum Error {
+    @from Input(IoError),
+    @from Count(Problem),
+    Output(IoError),
+}
+
+fn main() -> ! Error {
+    var counts = Map[Text, int].new()
+    var lines = stdin().lines()
+    while let Some(line) = lines.next()? {
+        add_words(mut counts, line)?
+    }
+    var out = stdout()
+    for (word, count) in counts {
+        print_to(mut out, word, count) catch e => fail .Output(e)
+    }
+    out.flush() catch e => fail .Output(e)
+}

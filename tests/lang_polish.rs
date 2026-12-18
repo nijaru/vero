@@ -71,7 +71,7 @@ fn main() {
     assert(xs.contains(target: 1))
     var m = Map[int, int].new()
     m.insert(key: 1, value: 2)
-    assert(m.get(key: 1) == Some(2))
+    assert(m.get_copy(key: 1) == Some(2))
 }
 "#,
     ));

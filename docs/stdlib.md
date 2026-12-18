@@ -5,6 +5,7 @@
 | Module | Owns | Compatibility and cross-module APIs |
 |---|---|---|
 | [`std.collections`](#stdcollections) | Containers (`List`, `Deque`, `Map`, `Set`, `Table`), spans, and traversal traits | Re-exports `Box`, `Pool`, `Id`, `PoolView`, `PoolError`, and `AllocationError` from `std.mem`. |
+| [`std.map`](#stdmap) | Fallible updates from borrowed text keys | Re-exports `Map` from `std.collections`. |
 | [`std.mem`](#stdmem) | Allocation errors, boxes, arenas, pools, and raw span construction | Re-exports the raw pointer types from `std.ffi`. |
 | [`std.ffi`](#stdffi) | Raw pointer types and C ABI types | Raw pointer operations are also described under `std.mem`. |
 | [`std.ops`](#core-traits) | Core comparison, hashing, and cloning traits and comparison `Ordering` | `Hasher` is in `std.collections`. |
@@ -649,7 +650,7 @@ fn reserve(mut self, additional: int) -> void
 fn try_reserve(mut self, additional: int) -> void ! AllocationError
 fn len(self) -> int
 fn contains(self, key: K) -> bool
-fn get(self, key: K) -> Option[V]    # Requires V: Copy.
+fn get_copy(self, key: K) -> Option[V]    # Requires V: Copy.
 accessor inspect(self, key: K) -> read V
 fn insert(mut self, take key: K, take value: V) -> void
 fn try_insert(mut self, take key: K, take value: V) -> void ! (AllocationError, K, V)
@@ -664,11 +665,11 @@ fn values_mut(mut self) -> opaque EachMut[V] from self
 fn each_entry_mut(mut self, visit: (K, mut V) -> Control) -> void
 ```
 
-`Map[Text, V]` also accepts borrowed `Str` keys for `get`, `contains`,
+`Map[Text, V]` also accepts borrowed `Str` keys for `get_copy`, `contains`,
 `inspect`, `entry`, and `remove` without copying the key. `retain` keeps
 only entries for which `keep` returns `true`.
 
-`len` counts entries. `get` copies an existing `Copy` value or returns
+`len` counts entries. `get_copy` copies an existing `Copy` value or returns
 `None`. On a hit, `inspect` yields a read place and holds a shared loan
 on the map until the body exits. `entry` yields the existing place
 exclusively and structural changes wait until the accessor resumes.
@@ -754,7 +755,14 @@ a `Map` or `Set`, where the set element is the key. For example, comparison
 and hashing must exclude mutable interior state reached through an
 `Atomic` or `Mutex`. Violating this requirement can cause logical lookup
 or uniqueness errors, including missing keys or duplicate entries.
-Memory safety is preserved. Map and set iteration have unspecified order.
+Memory safety is preserved.
+
+Maps traverse live entries in insertion order, including through `keys`,
+`values`, mutable visits and consuming loops. Replacement keeps the
+position; removal followed by insertion appends. Growth and compaction
+preserve order. The native hash table stores two links per slot to
+traverse live entries without sorting or allocating a second collection.
+Set iteration order is unspecified.
 
 ### Allocation and refusal
 
@@ -785,6 +793,23 @@ Use `Text.try_from(s)` first to handle that refusal too.
 - When `T: Send`, `Sender[T]` is `Send` and `Share`, and `Receiver[T]`
   is `Send` only.
 - `Arena` and `ArenaVal[T]` are neither `Send` nor `Share`.
+
+## `std.map`
+
+```vero
+fn set_copy[V: Copy + Storable](mut map: Map[Text, V], query: Str, item: V) -> ! AllocationError
+```
+
+Use `set_copy` when the key is borrowed and the value is cheap to copy.
+On a hit it writes the existing slot without allocating or replacing
+the key. On a miss it copies the query into independent text, then tries
+to insert it. Neither allocation failure changes the map. The caller
+can reuse the input buffer after the call.
+
+The [word counter](../examples/frequency/src/lib.vro) reads the old
+count with [`get_copy`](#map-entries), checks for overflow, then calls
+`set_copy`. These are separate lookups. For a single lookup on a hit,
+lend the entry directly with `if let mut n = map.entry(word)`.
 
 ## `std.ffi`
 

@@ -1,0 +1,4 @@
+[package]
+name = "frequency"
+root = "src"
+entry = "src/main"

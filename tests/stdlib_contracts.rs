@@ -32,7 +32,7 @@ fn exercise(source: &str) {
 fn text_probes_borrow_utf8_bytes_and_never_replace_the_resident_key() {
     exercise(
         r#"
-fn lookup[V: Copy](m: Map[Text, V], key: Str) -> V? { m.get(key) }
+fn lookup[V: Copy](m: Map[Text, V], key: Str) -> V? { m.get_copy(key) }
 fn main() {
     var m = Map[Text, int].new()
     var s = Set[Text].new()
@@ -42,19 +42,19 @@ fn main() {
     assert(s.insert(Text.from(key)))
     assert(m.contains(key) and s.contains(key))
     assert(not m.contains("hello") and not s.contains("hello"))
-    assert(lookup(m, key) == Some(41) and m.get("missing") == None)
+    assert(lookup(m, key) == Some(41) and m.get_copy("missing") == None)
     if let mut n = m.entry(key) { n += 1 } else { assert(false) }
     if let n = m.inspect(key) { assert(n == 42) } else { assert(false) }
     if let mut n = m.entry("absent") { assert(false) }
     if let n = m.inspect("absent") { assert(false) }
     let owned = Text.from(key)
-    assert(m.get(owned) == Some(42) and s.contains(owned))
+    assert(m.get_copy(owned) == Some(42) and s.contains(owned))
     assert(m.remove(key) == Some(42) and m.remove(key) == None)
     let Some(old) = s.remove(key) else { assert(false); return }
     assert(old.str() == key and s.is_empty() and m.is_empty())
     if let Some(_) = s.remove(key) { assert(false) }
     m.insert(Text.from(""), 7)
-    assert(m.get("") == Some(7))
+    assert(m.get_copy("") == Some(7))
     var words = Map.of((Text.from(key), Text.from("value")))
     if let v = words.inspect(key) { assert(v.str() == "value") } else { assert(false) }
     let Some(v) = words.remove(key) else { assert(false); return }
@@ -73,7 +73,7 @@ fn specialized_probes_and_folds_have_no_heap_copy_or_virtual_call() {
 import std.collections.Each
 fn sum(xs: some Each[int]) -> int { xs.fold(0, |a, x| a + x) }
 fn probe(mut m: Map[Text, int], mut s: Set[Text], k: Str) {
-    assert(not m.contains(k) and m.get(k) == None)
+    assert(not m.contains(k) and m.get_copy(k) == None)
     if let v = m.inspect(k) { assert(false) }
     if let mut v = m.entry(k) { assert(false) }
     assert(m.remove(k) == None and not s.contains(k))
@@ -112,6 +112,40 @@ fn main() {
     ] {
         assert!(!mlir.contains(call), "unexpected {call}");
     }
+}
+
+#[test]
+fn map_order_survives_growth_replacement_removal_and_reuse() {
+    exercise(
+        r#"
+fn main() {
+    var m = Map[int, int].new()
+    for i in 0..128 { m.insert(i, i) }
+    for i in 0..128 { m.insert(i, i + 1) }
+    m.retain(|k, v| k % 2 == 1)
+    assert(m.remove(1) == Some(2) and m.remove(127) == Some(128))
+    m.insert(1, 2)
+    with mut last = m.entry_or_insert(127, 0) { last = 128 }
+    m.reserve(512)
+    var i = 0
+    for key in m.keys() {
+        let expected = if i == 62 { 1 } else if i == 63 { 127 } else { 3 + i * 2 }
+        assert(key == expected)
+        i += 1
+    }
+    assert(i == 64)
+    m.clear()
+    m.insert(9, 3)
+    m.insert(2, 5)
+    var total = 0
+    for value in m.values() { total = total * 10 + value }
+    assert(total == 35)
+    var keys = 0
+    for (k, v) in take m { keys = keys * 10 + k }
+    assert(keys == 92)
+}
+"#,
+    );
 }
 
 #[test]
@@ -399,7 +433,7 @@ fn rejects_conflicting_loans_and_missing_bounds_at_the_operation() {
         ),
         (
             "fn bad(mut m: Map[int, int]) { with mut v = m.entry_or_insert_with(1, || 0) {",
-            "let _ = m.get(1)",
+            "let _ = m.get_copy(1)",
             "v += 1 } }",
             "live loan",
         ),

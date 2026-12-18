@@ -1,0 +1,11 @@
+pub import std.collections.Map
+import std.mem.AllocationError
+
+pub fn set_copy[V: Copy + Storable](mut map: Map[Text, V], query: Str, item: V) -> ! AllocationError {
+    if let mut slot = map.entry(query) {
+        slot = item
+    } else {
+        let key = Text.try_from(query)?
+        map.try_insert(take key, item) catch (error, _, _) => fail error
+    }
+}

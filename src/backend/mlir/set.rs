@@ -1,6 +1,6 @@
 //! Shared native traversal over live hash-table entries. Borrowing visits use
 //! the address of the resident tuple or field, not a reconstructed copy.
-use super::map::{KEY, PAIR, TOMBSTONE, VALUE};
+use super::map::{HASH, KEY, PAIR, VALUE};
 use super::{Function, Span, Type, Value, VariantId, layout};
 use crate::checked::{CheckedArgument, EntryVisit, FnId, MapDispatch, MapOp, ParamIntent, SetOp};
 
@@ -77,7 +77,7 @@ impl<'p> Function<'_, 'p> {
                 let result = this.spill(&yes);
                 this.map_visit_occupied(&a, &slots, |this, slot, end| {
                     let key = this.map_slot_field(&slot, &slots, KEY);
-                    let hash = this.map_slot_field(&slot, &slots, 1);
+                    let hash = this.map_slot_field(&slot, &slots, HASH);
                     let hash = this.load(&hash, "i64");
                     let probe = this.map_probe(&b, &slots, &hash, Some((&key, dispatch.equal)));
                     let null = this.zero("!llvm.ptr");
@@ -182,7 +182,7 @@ impl<'p> Function<'_, 'p> {
                 }
             }
             if intent == ParamIntent::Take {
-                this.map_set_state(&slot, &slots, TOMBSTONE);
+                this.map_retire(&ptr, &table, &slots, &slot);
             }
             let result = if let Some(id) = visit {
                 this.call(&format!("vero_fn_{}", id.0), &operands, &ret_ir)

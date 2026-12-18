@@ -21,7 +21,7 @@ impl Tally {
         self.counts.try_insert(key, count) catch (err, _, _) => fail .Allocation(err)
     }
     pub fn get(self, key: u8) -> int? {
-        self.counts.get(key)
+        self.counts.get_copy(key)
     }
     pub fn release_count(self) -> int {
         self.releases

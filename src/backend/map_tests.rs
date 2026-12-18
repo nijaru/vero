@@ -1,6 +1,10 @@
 use super::*;
 
 fn allocation_ledger(source: &str, refuse: &[u64]) -> Vec<u64> {
+    run_ledger(source, refuse, include_str!("runtime.rs"))
+}
+
+fn run_ledger(source: &str, refuse: &[u64], runtime: &str) -> Vec<u64> {
     let dir = crate::util::TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     let input = root.join("main.vro");
@@ -20,10 +24,7 @@ fn allocation_ledger(source: &str, refuse: &[u64]) -> Vec<u64> {
 
     // Route this fixture's allocation calls through a recorder. The real allocator,
     // deallocator, application, and drop glue otherwise run unchanged.
-    let runtime = format!(
-        "{}\nconst REFUSE: &[u64] = &{refuse:?};\n{ALLOCATION_PROBE}",
-        include_str!("runtime.rs")
-    );
+    let runtime = format!("{runtime}\nconst REFUSE: &[u64] = &{refuse:?};\n{ALLOCATION_PROBE}");
     let runtime = prepare_runtime(&runtime).unwrap();
     let mlir = mlir::lower(
         &mono,
@@ -70,6 +71,39 @@ fn native_refusal_preserves_owners_and_drops_entries_once() {
     assert_eq!(&frees[11..15], &[26, 25, 24, 27]);
     frees.sort_unstable();
     assert_eq!(frees, (1..=27).filter(|&i| i != 17).collect::<Vec<_>>());
+}
+
+#[test]
+fn set_copy_only_allocates_keys_on_misses_and_preserves_rows_on_refusal() {
+    // Refuse the second text header. A hit must leave that refusal pending
+    // for the next distinct key.
+    let text = include_str!("runtime_text.rs").replace(
+        "unsafe { alloc(layout) }",
+        "if crate::HEADERS.fetch_add(1, Ordering::Relaxed) == 1 { ptr::null_mut() } else { unsafe { alloc(layout) } }",
+    );
+    let runtime = include_str!("runtime.rs").replace(
+        "mod runtime_text;",
+        &format!("static HEADERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0); mod runtime_text {{ {text} }}"),
+    );
+    let source = r#"
+import std.map.set_copy
+import std.mem.AllocationError
+fn main() -> ! AllocationError {
+    var counts = Map[Text, int].new()
+    set_copy(mut counts, "red", 1)?
+    for n in 2..101 { set_copy(mut counts, "red", n)? }
+    let Err(.Refused) = set_copy(mut counts, "blue", 1) else { assert(false); return }
+    assert(counts.len() == 1 and counts.get_copy("red") == Some(100))
+    var other = Map[Text, int].new()
+    let Err(.Refused) = set_copy(mut other, "green", 1) else { assert(false); return }
+    assert(other.is_empty())
+    set_copy(mut other, "green", 2)?
+    assert(other.get_copy("green") == Some(2))
+}
+"#;
+    let mut frees = run_ledger(source, &[2], &runtime);
+    frees.sort_unstable();
+    assert_eq!(frees, [1, 3]);
 }
 
 #[test]

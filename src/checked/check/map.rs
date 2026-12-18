@@ -130,7 +130,7 @@ impl Checker<'_> {
         ] {
             for (name, op, intent, result) in [
                 ("contains", Contains, Read, Type::Bool),
-                ("get", Get, Read, option.clone()),
+                ("get_copy", Get, Read, option.clone()),
                 ("inspect", Project, Read, Type::CaptureAddress),
                 ("entry", Project, Mut, Type::CaptureAddress),
                 ("remove", Remove, Mut, option.clone()),

@@ -112,7 +112,10 @@ See [generic requirements](05-generics-and-traits.md#check-once-generics-inferen
   and value for a map, or the element for a set. A map’s `inspect(key)`
   lends the existing value for reading and `entry(key)` lends it for
   mutation. Both skip the body on a miss. Structural changes to the map
-  wait until the projection ends.
+  wait until the projection ends. Maps visit entries in insertion order.
+  Updating an existing key preserves its position. Removing and inserting
+  it again puts it last. [`set_copy`](../stdlib.md#stdmap) copies a
+  borrowed text key only on a miss.
 - `Box[T]` owns one heap allocation. An interface can lend the boxed
   value through a dependent view or a yielding accessor, or transfer
   it out by consuming the box. `Box[dyn Trait]` owns an erased value

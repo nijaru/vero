@@ -103,7 +103,7 @@ const OWNERS: &str = r#"
 struct Marker { id: int, owner: Map[int, int] }
 impl Drop for Marker {
     fn drop(mut self) {
-        assert(self.owner.get(0) == Some(self.id))
+        assert(self.owner.get_copy(0) == Some(self.id))
     }
 }
 fn marker(id: int) -> Marker {
@@ -114,7 +114,7 @@ fn marker(id: int) -> Marker {
 struct Row { first: Marker, last: Marker }
 fn row(id: int) -> Row { Row { first: marker(id), last: marker(id + 1) } }
 fn verify(marker: Marker, id: int) {
-    assert(marker.id == id and marker.owner.get(0) == Some(id))
+    assert(marker.id == id and marker.owner.get_copy(0) == Some(id))
 }
 fn refusal() {
     var t = Table[Row].new()

@@ -5,12 +5,15 @@ use crate::checked::{CallTarget, CheckedArgument, CheckedExprKind, FnId, MapDisp
 const PTR: &str = "!llvm.ptr";
 const EMPTY: u8 = 0;
 const OCCUPIED: u8 = 1;
-pub(super) const TOMBSTONE: u8 = 2;
-const STATE: usize = 0;
-const HASH: usize = 1;
-pub(super) const PAIR: usize = 2;
-pub(super) const KEY: usize = 3;
-pub(super) const VALUE: usize = 4;
+const TOMBSTONE: u8 = 2;
+// Each slot starts with next/previous pointers. The allocation ends with
+// the same two links (a circular list sentinel) and a tombstone count.
+const TRAILER_BYTES: u64 = 24;
+const STATE: usize = 2;
+pub(super) const HASH: usize = 3;
+pub(super) const PAIR: usize = 4;
+pub(super) const KEY: usize = 5;
+pub(super) const VALUE: usize = 6;
 
 pub(super) struct Table {
     pub data: Value,
@@ -240,10 +243,27 @@ impl<'p> Function<'_, 'p> {
         }
     }
 
-    // A trailing i64 in each allocation counts tombstones. This keeps the
-    // owner ABI unchanged and leaves ordinary lookup independent of metadata.
-    fn map_deleted(&mut self, table: &Table, slots: &layout::Layout) -> Value {
+    fn map_sentinel(&mut self, table: &Table, slots: &layout::Layout) -> Value {
         self.element_ptr(&table.data, &slots.ir, &table.cap)
+    }
+
+    fn map_deleted(&mut self, table: &Table, slots: &layout::Layout) -> Value {
+        let sentinel = self.map_sentinel(table, slots);
+        self.gep(&sentinel, PTR, "2", "")
+    }
+
+    fn map_link(&mut self, before: &Value, after: &Value) {
+        self.store(before, after);
+        let back = self.gep(after, PTR, "1", "");
+        self.store(&back, before);
+    }
+
+    fn map_append(&mut self, table: &Table, slots: &layout::Layout, slot: &Value) {
+        let sentinel = self.map_sentinel(table, slots);
+        let back = self.gep(&sentinel, PTR, "1", "");
+        let last = self.load(&back, PTR);
+        self.map_link(&last, slot);
+        self.map_link(slot, &sentinel);
     }
 
     // At most 1/2 live and 3/4 nonempty. Even if every new key lands on
@@ -320,7 +340,9 @@ impl<'p> Function<'_, 'p> {
                     PTR,
                     |this| {
                         let new = this.map_table(map);
-                        Some(this.map_probe(&new, slots, hash, None).vacant)
+                        let slot = this.map_probe(&new, slots, hash, None).vacant;
+                        this.map_append(&new, slots, &slot);
+                        Some(slot)
                     },
                     |this| Some(this.zero(PTR)),
                 )
@@ -335,6 +357,7 @@ impl<'p> Function<'_, 'p> {
                 let deleted = this.load(&ptr, "i64");
                 let remaining = this.op("sub", &deleted, &reused);
                 this.store(&ptr, &remaining);
+                this.map_append(table, slots, vacant);
                 Some(vacant.clone())
             },
         )
@@ -362,6 +385,8 @@ impl<'p> Function<'_, 'p> {
     pub(super) fn map_slots(&self, key: &Type, value: &Type) -> layout::Layout {
         let slots = layout::product(
             [
+                Type::CaptureAddress,
+                Type::CaptureAddress,
                 Type::U8,
                 Type::U64,
                 Type::Tuple(vec![key.clone(), value.clone()]),
@@ -391,14 +416,14 @@ impl<'p> Function<'_, 'p> {
         index: usize,
     ) -> Value {
         let path = match index {
-            KEY => "0, 2, 0".into(),
-            VALUE => "0, 2, 1".into(),
+            KEY => format!("0, {PAIR}, 0"),
+            VALUE => format!("0, {PAIR}, 1"),
             _ => format!("0, {index}"),
         };
         self.gep(ptr, &slots.ir, &path, "")
     }
 
-    pub(super) fn map_set_state(&mut self, slot: &Value, slots: &layout::Layout, state: u8) {
+    fn map_set_state(&mut self, slot: &Value, slots: &layout::Layout, state: u8) {
         let ptr = self.map_slot_field(slot, slots, STATE);
         let state = self.int("i8", state);
         self.store(&ptr, &state);
@@ -488,8 +513,8 @@ impl<'p> Function<'_, 'p> {
     fn map_bytes(&mut self, cap: &Value, slots: &layout::Layout) -> Value {
         let stride = self.int("i64", slots.size);
         let size = self.op("mul", cap, &stride);
-        let counter = self.int("i64", 8);
-        self.op("add", &size, &counter)
+        let trailer = self.int("i64", TRAILER_BYTES);
+        self.op("add", &size, &trailer)
     }
 
     fn map_rebuild(
@@ -501,7 +526,7 @@ impl<'p> Function<'_, 'p> {
     ) -> Value {
         self.module.alloc_zeroed = true;
         let live = self.rounded_capacity(required);
-        let max = self.int("i64", (i64::MAX as u64 - 8) / slots.size / 2);
+        let max = self.int("i64", (i64::MAX as u64 - TRAILER_BYTES) / slots.size / 2);
         let fits = self.icmp("ule", &live, &max);
         let null = self.zero(PTR);
         self.choose(
@@ -520,12 +545,15 @@ impl<'p> Function<'_, 'p> {
                     "i1",
                     |this| {
                         let new = Table { data, cap };
+                        let sentinel = this.map_sentinel(&new, slots);
+                        this.map_link(&sentinel, &sentinel);
                         this.map_each_occupied(old, slots, |this, slot| {
                             let address = this.map_slot_field(&slot, slots, HASH);
                             let hash = this.load(&address, "i64");
                             let target = this.map_probe(&new, slots, &hash, None).vacant;
                             let entry = this.load(&slot, &slots.ir);
                             this.store(&target, &entry);
+                            this.map_append(&new, slots, &target);
                         });
                         this.map_free(old, slots);
                         let data_ptr = this.gep(map, layout::MAP, "0, 0", "");
@@ -557,20 +585,31 @@ impl<'p> Function<'_, 'p> {
         slots: &layout::Layout,
         visit: impl FnOnce(&mut Self, Value, usize),
     ) {
-        self.counted_until(&table.cap, |this, index, end| {
-            let slot = this.element_ptr(&table.data, &slots.ir, &index);
-            let state_ptr = this.map_slot_field(&slot, slots, STATE);
-            let state = this.load(&state_ptr, "i8");
-            let occupied = this.int("i8", OCCUPIED);
-            let live = this.icmp("eq", &state, &occupied);
-            let yes = this.label();
-            let next = this.label();
-            this.conditional(&live, yes, next);
-            this.begin(yes);
-            visit(this, slot, end);
-            this.jump(next);
-            this.begin(next);
-        });
+        let start = self.label();
+        let head = self.label();
+        let step = self.label();
+        let end = self.label();
+        let zero = self.int("i64", 0);
+        let empty = self.icmp("eq", &table.cap, &zero);
+        self.conditional(&empty, end, start);
+        self.begin(start);
+        let sentinel = self.map_sentinel(table, slots);
+        let first = self.load(&sentinel, PTR);
+        let cursor = self.spill(&first);
+        self.jump(head);
+        self.begin(head);
+        let slot = self.load(&cursor, PTR);
+        let done = self.icmp("eq", &slot, &sentinel);
+        self.conditional(&done, end, step);
+        self.begin(step);
+        // Taking and retaining visits can unlink the current entry.
+        let next = self.load(&slot, PTR);
+        self.store(&cursor, &next);
+        visit(self, slot, end);
+        if self.live {
+            self.jump(head);
+        }
+        self.begin(end);
     }
 
     fn map_free(&mut self, table: &Table, slots: &layout::Layout) {
@@ -586,6 +625,10 @@ impl<'p> Function<'_, 'p> {
         slots: &layout::Layout,
         slot: &Value,
     ) {
+        let back = self.gep(slot, PTR, "1", "");
+        let prev = self.load(&back, PTR);
+        let next = self.load(slot, PTR);
+        self.map_link(&prev, &next);
         self.map_set_state(slot, slots, TOMBSTONE);
         let one = self.int("i64", 1);
         let len_ptr = self.gep(map, layout::MAP, "0, 1", "");
@@ -614,6 +657,8 @@ impl<'p> Function<'_, 'p> {
         let done = self.label();
         self.conditional(&allocated, reset, done);
         self.begin(reset);
+        let sentinel = self.map_sentinel(&table, &slots);
+        self.map_link(&sentinel, &sentinel);
         let deleted = self.map_deleted(&table, &slots);
         self.store(&deleted, &zero);
         self.counted(&table.cap, |this, i| {

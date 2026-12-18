@@ -40,9 +40,15 @@ against named cursors and imported helpers.
 The [warning query](stdlib.md#stdquery) now uses the same pull operation
 as the command. Pass a fresh cursor directly or lend a named cursor
 with `mut` to resume after a recoverable error. The installed API still
-uses `IoError` for source failures. The [counter and booking desk](design/names.md#one-lookup-contract-for-names-and-order-ids)
-use the same map operations without converting a lookup into an owned
-key. The [server wrapper](design/callback-edits.md#extract-the-server-policy)
+uses `IoError` for source failures.
+
+The [word counter](../examples/frequency/src/main/main.vro) now shares
+a reader with the command and an [update helper](../examples/frequency/src/lib.vro)
+with the in-memory case. Maps traverse in insertion order. [`set_copy`](stdlib.md#stdmap)
+currently accepts text keys and independent copyable values. The
+[booking desk](design/names.md#one-lookup-contract-for-names-and-order-ids)
+also needs integer keys. The counter uses explicit pull to distinguish
+input errors from count and output failures. The [server wrapper](design/callback-edits.md#extract-the-server-policy)
 makes diagnostics and overlap explicit while keeping error handling
 local to each request. These are design contracts, not qualification
 results. Reopen a choice for a concrete conflicting program or safety
