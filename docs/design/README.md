@@ -7,7 +7,8 @@ overlaps, and about recovery when a failure changes what to do next.
 
 **Design 10 is a paper baseline, not the installed language.** The
 [review](#design-10-review) recommends revision before adoption.
-Follow the booking example through a statement and a service, then
+Start with [everyday Vero](everyday.md): write a line, total a column,
+then count words on a stream. Follow the booking example through a service and
 compare [storage and execution choices](#choose-where-the-work-happens).
 For exact declarations, use the [reference programs](candidate.md).
 For today's compiler, use the [guide](../guide/README.md).

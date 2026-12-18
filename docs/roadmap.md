@@ -25,7 +25,7 @@ implementation it tests.
 | I. Alternatives | [Three paper languages](design/README.md) cover the same CLI, generic library and service. Their predictions differ under the same edits. |
 | II. Synthesis | [Design 10](design/candidate.md) covers the three programs with a [review grammar](design/surface.lark), proposed diagnostics and library contracts. Syntax checks do not establish semantic correctness. |
 | **III. Validation (active)** | Decide whether the programs and edits justify adopting the proposed core, revising a specific contract or rejecting the candidate. Record unresolved risks and what would change the decision. |
-| IV. Implementation | After design review and approval, map the candidate onto the compiler. Decide what to keep, change or replace. Migrate callers, specification, diagnostics and tests with each accepted change. |
+| IV. Implementation | After approval, implement the selected core incrementally. Migrate callers, specification, diagnostics and tests with each accepted change. |
 
 ### Validation milestones · weeks
 
@@ -44,11 +44,17 @@ need different recovery promises, not general rollback or retry.
 
 ### Active sprint · days
 
-**Current interface check complete.** For the [private diagnostic edit](comparisons.md#can-an-importer-predict-when-a-diagnostic-releases-the-reader),
-inspection now reports the ownership checker's loan carriers through
-the package facade. Cached and fresh verdicts agree. This covers the
-current explicit view types, not the [proposed rules](design/candidate.md#what-crosses-a-private-boundary)
-for ordinary records, transfers or source declarations.
+**Review the [everyday core](design/everyday.md#what-makes-the-cut) before
+migration.** Compare the calculator and word counter with booking, queue
+selection and the audited reply. Can someone change the caller using only
+the imported declarations? Which rules can be removed without changing
+the output, recovery options or storage required?
+
+Next, audit the compiler, standard library and tools against those programs.
+For each facility, identify the workflow that would suffer without it or
+recommend simplifying, replacing or deleting it. Include the cost of tests,
+diagnostics and documentation. Do this before choosing an implementation
+slice. Neither a working implementation nor a paper example mandates adoption.
 
 ### Proposed migration order · requires approval
 

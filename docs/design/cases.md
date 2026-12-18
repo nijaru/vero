@@ -11,7 +11,7 @@ column is a check on the proposed experience, not a feature request.
 | Program | Change to make | Question the design must answer |
 | --- | --- | --- |
 | [Greeting](everyday.md#greeting) | Redirect output to a broken pipe | Who reports failure? |
-| [Calculator](everyday.md#calculator) | Import the operation and pass an overflowing value | Can callers distinguish invalid input from arithmetic failure? |
+| [Calculator](everyday.md#calculator) | Reuse a column sum for a spreadsheet cell | Can callers distinguish invalid input from arithmetic failure? |
 | [Word count](everyday.md#word-count) | Include non-ASCII spacing and repeated separators | What are the units and what gets allocated? |
 | [Report CLI](report.md) | Replace whole input with a refillable stream, then retain a match | Which data must survive a refill? What output survives a late error? |
 | [Configuration parser](config.md) | Return a setting from an imported parser, then replace its input | Does a result own its text? Where must a copy happen? |

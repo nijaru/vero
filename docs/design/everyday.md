@@ -1,109 +1,138 @@
-# Small programs
+# Everyday Vero
 
-Early alternatives, not [working syntax](candidate.md#pocket-reference)
-or executable examples. Read the programs before the rules.
-The question is how far ordinary code can go before it has to explain its
-resources or failure policy.
+Paper programs, not compiler examples. Each command reads or writes real
+streams. The interesting change is what the program has to remember
+between reads.
 
 ## Greeting
 
 ```text
+import std.io.write_line
+
 fn main() {
-    print("Hello, world!")
+    write_line("Hello, world!")?
 }
 ```
 
-Redirect stdout to a closed pipe. Should this still exit successfully?
-
-- **Diagnostic output:** `print` is best effort. A separate operation writes
-  required output. Easy to start, but converting a demo into a CLI requires
-  finding every call that can lose data.
-- **Checked output:** `print` can fail. The program becomes:
-
-```text
-fn main() throws {
-    print("Hello, world!")?
-}
-```
-
-In the second design `print` writes a line and checks delivery to the host,
-including any library flush. The entry point reports an uncaught error to
-stderr if possible and exits unsuccessfully. This is not a durability promise.
-The cost is teaching propagation immediately and potentially flushing per
-line. A buffered report should instead choose its own completion boundary.
-
-**First choice to test:** checked output. Ask a reader to redirect the
-program and predict exit status. Compare a third option where `main` alone
-implicitly propagates errors: does extracting a helper then change the rules?
+A broken pipe is a failed command. Keep the `?` even here. Extracting a
+function shouldn't turn an unchecked write into a checked one. Only the
+outermost decision is special: `main` reports an unhandled error and exits
+unsuccessfully. A library returns it to its caller.
 
 ## Calculator
 
-A single operation is enough to expose three separate decisions: input
-syntax, arithmetic range and the treatment of an ignored error.
+Sum a column of signed decimal amounts in cents, one per line. Print the
+total only if every row was valid. A spreadsheet importer needs the same
+calculation but handles a bad cell itself.
 
 ```text
-// arithmetic
-pub enum Problem { BadNumber, Overflow }
-
-pub fn add(a: Str, b: Str) -> i64 throws Problem {
-    let x = i64.parse(a) catch _ => fail .BadNumber
-    let y = i64.parse(b) catch _ => fail .BadNumber
-    x.checked_add(y) ?? fail .Overflow
-}
-
 // main
-import arithmetic.add
-import std.env.args
+import amounts.add
+import std.io.{stdin, next, write_line}
 
-fn main() throws {
-    let [a, b] = args() else { fail "expected two integers" }
-    let result = add(a, b)?
-    print("{result}")?
+fn main() {
+    var input = stdin().lines()
+    var total = 0
+    while let Some(line) = next(mut input)? {
+        total = add(total, line)?
+    }
+    write_line(f"{total}")?
 }
 ```
 
-Here `args` excludes the executable. Parsing accepts signed decimal integers
-in range. `checked_add` returns an optional value. `??` evaluates its right
-side only on absence. The application boundary accepts multiple error types;
-this sketch does not settle their representation or conversion costs.
+```text
+// amounts
+import std.num.{parse_int, NumberError}
 
-| Arguments | Required outcome |
-| --- | --- |
-| `-2 5` | `3` and a newline |
-| `2x 5` | `BadNumber`, no result line |
-| `9223372036854775807 1` | `Overflow`, no result line, in every build mode |
-| `2` | Usage error before arithmetic |
+pub enum Problem { Invalid(NumberError), Overflow }
 
-**Counterdesign:** use a single failure mechanism. Make `checked_add` return
-a typed arithmetic error and translate it with `catch`, just like parsing.
-That removes `??` here but forces a failure type on every absent result.
-Compare the two again with a missing optional configuration key. A missing
-key, a malformed value and a failed input read must remain distinguishable.
+pub fn add(total: Int, cell: Str) -> Result[Int, Problem] {
+    let amount = parse_int(cell).map_error(.Invalid)?
+    if let Some(sum) = total.checked_add(amount) {
+        return Ok(sum)
+    }
+    Err(.Overflow)
+}
+```
+
+`-2` then `5` prints `3`. Empty input prints `0`; a blank row is invalid.
+An out-of-range cell is a parse error. Adding `1` to the largest `Int`
+is `Overflow` in every build. Neither error borrows the row. A caller can
+keep the error, advance and try again with the previous total. Assigning
+the result **after** success gives that guarantee without a rollback rule.
+
+Keep `checked_add` optional: there's one reason it has no answer. Give the
+failure a name when the caller needs to distinguish it from bad input.
+Don't add a second propagation operator for absence.
 
 ## Word count
 
-```text
-import std.io.stdin
+Count maximal runs separated by Unicode whitespace. `one  two` followed
+by a nonbreaking space and `三` counts as three. No normalization or
+punctuation stripping.
 
-fn main() throws {
-    let text = stdin.read_text()?
-    let count = text.words().count()
-    print("{count}")?
+```text
+import std.io.{stdin, write_line}
+import std.text.words
+
+fn main() {
+    let document = stdin().read_text()?
+    let count = document.words().count()?
+    write_line(f"{count}")?
 }
 ```
 
-For this candidate `read_text` owns and validates the entire UTF-8 input.
-`words` visits maximal runs separated by Unicode whitespace. It produces
-views on demand, without building a list or copying each word. `count`
-consumes the traversal, not the text. It must not silently wrap.
+`read_text` owns and validates the entire UTF-8 input. `words` reads it
+without building a list. `count` must report overflow. Keeping the whole
+file is a poor default for a pipe with no size limit. For a count alone,
+a streaming implementation needs only decoder state, an in-word flag and
+the count. Splitting arbitrary byte chunks into words independently is wrong.
 
-Input `one` followed by two spaces, `two`, a nonbreaking space and `三`
-counts as three words. Empty input counts as zero. Invalid UTF-8 produces
-no count. No claim about natural-language word segmentation is intended.
+### Now count each spelling
 
-**Change the constraint:** the input now exceeds memory. A loop that runs
-`words()` on each byte chunk independently is wrong: a chunk can split a
-word or a UTF-8 scalar. Counting needs decoder state and an in-word flag,
-not storage for an arbitrarily long word. Returning whole word views would
-require a different bound. The [report edit](report.md) explores that
-boundary with a fixed maximum record size.
+Print distinct words in order of first appearance. Input can exceed memory,
+but the longest line and the table must fit. Use the same [tally library](names.md#give-one-rule-to-the-whole-table)
+as the service log counter. No word spans a line break under this rule.
+
+```text
+import std.io.{stdin, next}
+import std.text.words
+import tally.{Counts, record, print_rows}
+
+fn main() {
+    var counts = Counts()
+    var input = stdin().lines()
+    while let Some(line) = next(mut input)? {
+        for word in line.words() {
+            record(mut counts, word)?
+        }
+    }
+    print_rows(counts)?
+}
+```
+
+For `red blue` then
+`red`, print `red 2` then `blue 1`. A late decoding error prints nothing;
+a failed write may leave a prefix. `record` copies the bytes of a new key
+and updates a repeated key in place. Its signature doesn't let the table
+retain `word`. Changing the implementation to save slices of the line must
+fail in the library, not leave every caller to discover a stale key.
+
+## What makes the cut
+
+Read these alongside the [booking command](README.md#sell-two-groups-of-tickets),
+[queue library](candidate.md#a-library-that-selects-without-copying) and
+[echo service](candidate.md#a-service-that-records-a-decision-before-writing).
+
+| Decision | Where the extra machinery pays for itself |
+| --- | --- |
+| Keep ordinary functions and explicit imports. Use the same call rules across modules. | Moving `add` out of the command adds an import and a public contract. It doesn't require a class, a receiver declaration or a new error mode. |
+| Keep `let` and `var`. Prefer a returned value for a scalar update. | `total` changes without granting the library write access. `mut counts` matters because rebuilding a table per word would change the work. `take` first matters when handing off an owner, as in the audited reply. |
+| Use `for` for ordinary reads. Use `next(mut input)?` for fallible refill. | EOF, failed input and a usable line are distinct. No fallible-loop syntax, suspension protocol or user-defined yielding accessor is needed here. |
+| Keep typed results and exhaustive matching. Don't infer a public union of everything a function calls. | The command can report unrelated failures. The imported calculator deliberately names two outcomes a caller can recover from. |
+| Use concrete collection APIs first. Introduce a type parameter only for a shared algorithm. | `Counts` needs a key policy, not a generic caller. The queue selector can share comparison logic across types. The echo handler needs a borrowed reply, not a general facility for storing callbacks. |
+
+The main remaining cost in the everyday code is the explicit reader loop.
+It buys a visible refill point. A shorter replacement has to preserve that
+point, distinguish failure from EOF and leave an early exit predictable.
+Don't require a new loop form to ship the core.
