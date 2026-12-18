@@ -1039,8 +1039,7 @@ fn strip_suffix(self, suffix: Str) -> Option[Str] from self
 fn split_once(self, sep: Str) -> Option[(Str, Str)] from self
 fn rsplit_once(self, sep: Str) -> (Str, Str)? from self
 fn lines(self) -> opaque Each[Str] from self
-fn split(self, sep: Str) -> opaque Each[Str] from self, sep
-fn split_whitespace(self) -> opaque Each[Str] from self
+fn split(self, sep: Str? = None) -> opaque Each[Str] from self, sep
 ```
 
 `find` and `rfind` return the byte offset of the first or last match,
@@ -1065,13 +1064,18 @@ and search string, including when they share long repeated prefixes.
 `lines` visits each line with `\n` and optional preceding `\r` omitted:
 an empty `Str` yields zero visits, a final trailing `\n` does not yield an
 extra empty line, and a nonempty final line without `\n` is yielded.
-`split` traps if `sep` is empty; for any nonempty `sep` it visits the
-`k + 1` substrings separated by `k` occurrences (including empty
-substrings; an empty `Str` yields one empty `Str`). `split_whitespace`
-yields non-empty slices separated by runs of Unicode `White_Space`, the
-same set used by `trim`. An empty or all-whitespace input yields no slices.
-A full traversal takes linear time in the number of input bytes. All three
-follow the [scoped iteration rules](spec/05-generics-and-traits.md#scoped-iteration).
+
+`split()` yields nonempty slices separated by runs of Unicode whitespace,
+the same set used by `trim`. Empty or all-whitespace input yields no slices.
+Passing `None` is the same as omitting the separator.
+
+With a separator, `split` keeps empty fields. For example, `"a  b".split(" ")`
+yields `"a"`, `""`, `"b"`, whereas `"a  b".split()` yields just `"a"` and `"b"`.
+An empty input yields one empty field. An empty separator traps.
+
+Both forms borrow the input rather than building a list. The cursor also
+borrows any supplied separator. Whitespace splitting takes linear time in
+the number of input bytes. Both `lines` and `split` follow the [scoped iteration rules](spec/05-generics-and-traits.md#scoped-iteration).
 
 `Span[u8]` provides matching byte-oriented views without UTF-8 validation:
 

@@ -23,7 +23,7 @@ impl Body<'_, '_> {
         Ok(value)
     }
 
-    fn borrow_str(&mut self, value: CheckedExpr) -> CheckedExpr {
+    pub(super) fn borrow_str(&mut self, value: CheckedExpr) -> CheckedExpr {
         let b = self.program().builtins;
         let function = match self.normalize(&value.ty) {
             Type::Text => b.text_view,
@@ -50,7 +50,6 @@ impl Body<'_, '_> {
                 name,
                 "lines"
                     | "split"
-                    | "split_whitespace"
                     | "split_once"
                     | "rsplit_once"
                     | "find"

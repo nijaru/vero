@@ -365,35 +365,39 @@ impl<'p> Function<'_, 'p> {
                 let cursor = self.insert(&cursor, 1, &size);
                 self.insert(&cursor, 2, &sliding)
             }
-            Lines | Split | SplitWhitespace => {
+            Lines | Split => {
                 let item = self.expr(arg(0))?;
-                let sep_ir = if arg(0).ty == Type::Str {
-                    layout::VIEW
+                let text = arg(0).ty == Type::Str;
+                let (sep, mode) = if op == Lines {
+                    (
+                        self.zero(if text { layout::VIEW } else { "i8" }),
+                        self.int("i8", 1),
+                    )
+                } else if text {
+                    let value = self.expr(arg(1))?;
+                    let present = self.tag_is(&value, VariantId::Some);
+                    let sep = self.choose(
+                        &present,
+                        layout::VIEW,
+                        |this| {
+                            let sep = this.payload(&value, &arg(1).ty, VariantId::Some);
+                            let (_, len) = this.view_parts(&sep);
+                            let zero = this.int("i64", 0);
+                            let nonempty = this.icmp("ne", &len, &zero);
+                            this.require(&nonempty, span, "split separator must not be empty");
+                            Some(sep)
+                        },
+                        |this| Some(this.zero(layout::VIEW)),
+                    )?;
+                    let exact = self.int("i8", 0);
+                    let whitespace = self.int("i8", 2);
+                    (sep, self.select(&present, &exact, &whitespace))
                 } else {
-                    "i8"
+                    (self.expr(arg(1))?, self.int("i8", 0))
                 };
-                let sep = if op == Split {
-                    self.expr(arg(1))?
-                } else {
-                    self.zero(sep_ir)
-                };
-                if op == Split && sep_ir == layout::VIEW {
-                    let (_, len) = self.view_parts(&sep);
-                    let zero = self.int("i64", 0);
-                    let nonempty = self.icmp("ne", &len, &zero);
-                    self.require(&nonempty, span, "split separator must not be empty");
-                }
                 let result = self.zero(&self.ty(ty));
                 let result = self.insert(&result, 0, &item);
                 let result = self.insert(&result, 1, &sep);
-                let mode = self.int(
-                    "i8",
-                    match op {
-                        Lines => 1,
-                        SplitWhitespace => 2,
-                        _ => 0,
-                    },
-                );
                 self.insert(&result, 2, &mode)
             }
             SplitNext => {

@@ -982,16 +982,12 @@ impl Checker<'_> {
 
         let cursor = Type::Tuple(vec![item.clone(), separator.clone(), Type::U8]);
         let view = self.text_opaque(&cursor, &item, true);
-        for (name, op) in [
-            ("lines", TextOp::Lines),
-            ("split", TextOp::Split),
-            ("split_whitespace", TextOp::SplitWhitespace),
-        ] {
-            if op == TextOp::SplitWhitespace && item != Type::Str {
-                continue;
-            }
+        for (name, op) in [("lines", TextOp::Lines), ("split", TextOp::Split)] {
             let mut ps = vec![("self", Read, item.clone())];
-            if name == "split" {
+            let text_split = op == TextOp::Split && item == Type::Str;
+            if text_split {
+                ps.push(("sep", Read, Type::Option(Box::new(Type::Str))));
+            } else if op == TextOp::Split {
                 ps.push(("sep", Read, separator.clone()));
             }
             // A Str separator is also retained in the cursor.
@@ -1001,7 +997,10 @@ impl Checker<'_> {
                 io_function(name, params(&ps), view.clone(), None),
                 Some(0),
             );
-            if name == "split" && separator == Type::Str {
+            if text_split {
+                self.checked
+                    .parameter_defaults
+                    .insert(id, vec![None, Some(ParameterDefault::Absent)]);
                 self.checked.functions[id.0]
                     .from_sources
                     .push(DependencySource::broad(1));

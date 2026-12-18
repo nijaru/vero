@@ -465,17 +465,28 @@ fn text_whitespace_iteration_borrows_unicode_words() {
     let f = Fixture::new();
     f.source(
         r#"
+fn fields(sep: Str?) -> int {
+    var n = 0
+    for part in " a  b ".split(sep: sep) {
+        if let Some(_) = sep { assert(part == ["", "a", "", "b", ""][n]) }
+        else { assert(part == ["a", "b"][n]) }
+        n += 1
+    }
+    n
+}
 fn main() {
+    let space = Text.from(" ")
+    assert(fields(None) == 2 and fields(space) == 5)
     let source = Text.from("  α\tβ γ delta\r\n ")
     var count = 0
-    for word in source.split_whitespace() {
+    for word in source.split() {
         assert(word == ["α", "β", "γ", "delta"][count])
         count += 1
     }
     assert(count == 4)
-    for word in " done".split_whitespace() { assert(word == "done"); count += 1; break }
-    for _ in "\t  ".split_whitespace() { assert(false) }
-    for _ in "".split_whitespace() { assert(false) }
+    for word in " done".split() { assert(word == "done"); count += 1; break }
+    for _ in "\t  ".split() { assert(false) }
+    for _ in "".split() { assert(false) }
     assert(count == 5)
 }
 "#,
@@ -484,7 +495,18 @@ fn main() {
     f.reject(
         r#"
 fn bad() {
-    let words = Text.from("temporary words").split_whitespace()
+    var sep = Text.from(",")
+    let parts = "a,b".split(sep)
+    sep = Text.from(":")
+    for part in parts { print(part) }
+}
+"#,
+        "conflicts with a live loan",
+    );
+    f.reject(
+        r#"
+fn bad() {
+    let words = Text.from("temporary words").split()
     for word in words { print(word) }
 }
 "#,

@@ -1841,6 +1841,7 @@ impl Body<'_, '_> {
     fn value_argument(
         &mut self,
         source: &ast::Expr,
+        intent: ParamIntent,
         expected: Option<&Type>,
         written: Option<ParamIntent>,
     ) -> Result<CheckedExpr> {
@@ -1866,7 +1867,11 @@ impl Body<'_, '_> {
             _ if super::expr::untyped_number(operand) => Some(inner.as_ref()),
             _ => None,
         };
-        let value = self.expr(source, hint)?;
+        let mut value = self.expr(source, hint)?;
+        // An optional read keeps the same text view as a required Str.
+        if intent == ParamIntent::Read && written.is_none() && **inner == Type::Str {
+            value = self.borrow_str(value);
+        }
         if &value.ty != inner.as_ref() {
             return Ok(value);
         }
@@ -1986,7 +1991,7 @@ impl Body<'_, '_> {
                 self.partial_closure(source, sig, &mut outer.to_vec())
             }
             _ if intent == ParamIntent::Mut => self.expr_with_access(source, hint, true),
-            _ => self.value_argument(source, hint, written),
+            _ => self.value_argument(source, intent, hint, written),
         }
         .map_err(|err| {
             if err.primary == Some(source.span) {

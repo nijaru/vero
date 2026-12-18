@@ -331,8 +331,10 @@ a task admission result or a [non-void task handle](08-concurrency-and-compute.m
 When a call parameter or record field is already known to be `T?`
 and `T` is not itself optional, an exact `T` argument can supply
 `Some(value)`. An existing optional passes unchanged. The payload must
-be available by value: wrapping cannot borrow a named affine owner or
-supply a writable optional place. This rule does not infer an unknown
+be available by value. For a read parameter of type `Str?`, the usual
+`Text` or `TextBuilder` view conversion applies before wrapping: the
+payload is a `Str` with its original backing, not the owner. Wrapping
+does not supply a writable optional place. This rule does not infer an unknown
 payload type, convert between numeric types, or insert tags in nested
 options, assignments or returns.
 

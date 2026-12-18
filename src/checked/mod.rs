@@ -1344,7 +1344,6 @@ pub enum TextOp {
     ArgsByteTraversal,
     Lines,
     Split,
-    SplitWhitespace,
     SplitNext,
 }
 

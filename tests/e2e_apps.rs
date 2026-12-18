@@ -578,7 +578,7 @@ fn writes_to_captured_view_slots_do_not_conflict_with_their_referents() {
 fn replace(input: Str) {
     var words = [input; 2]
     var i = 0
-    for _ in input.split_whitespace() {
+    for _ in input.split() {
         words[0] = "first"
         words[i] = "last"
         i += 1
@@ -614,7 +614,7 @@ fn bad(i: int) {
         r#"
 fn bad(input: Str) {
     var words = [""; 2]
-    for word in input.split_whitespace() {
+    for word in input.split() {
         words[0] = word
         break
     }
