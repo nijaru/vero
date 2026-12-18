@@ -624,8 +624,7 @@ mod file_io {
     enum LineError {
         Read = 1,
         TooLarge = 2,
-        Argument = 3,
-        InvalidUtf8 = 4,
+        InvalidUtf8 = 3,
     }
 
     fn line_text(bytes: &[u8]) -> Result<&str, LineError> {
@@ -645,19 +644,24 @@ mod file_io {
 
     impl LineCursor {
         fn next_line(&mut self) -> Result<Option<&str>, LineError> {
+            // Framing errors stop the stream. Decode only after consuming
+            // the record so malformed UTF-8 does not poison the next one.
             let limit = self.limit?;
+            let record = self.next_record(limit).inspect_err(|&err| self.limit = Err(err))?;
+            record.map(|range| line_text(&self.bytes[range])).transpose()
+        }
+
+        fn next_record(&mut self, limit: usize) -> Result<Option<std::ops::Range<usize>>, LineError> {
             let mut scan = self.start;
             loop {
                 if let Some(i) = self.bytes[scan..].iter().position(|&b| b == b'\n') {
                     let newline = scan + i;
                     let start = self.start;
                     self.start = newline + 1;
-                    let line = &self.bytes[start..newline];
-                    return Ok(Some(line_text(line.strip_suffix(b"\r").unwrap_or(line))?));
+                    return Ok(Some(start..newline));
                 }
                 let pending = self.bytes.len() - self.start;
                 if pending > limit {
-                    self.limit = Err(LineError::TooLarge);
                     return Err(LineError::TooLarge);
                 }
                 if self.eof {
@@ -666,7 +670,7 @@ mod file_io {
                     }
                     let start = self.start;
                     self.start = self.bytes.len();
-                    return Ok(Some(line_text(&self.bytes[start..])?));
+                    return Ok(Some(start..self.start));
                 }
 
                 // Only compact when refilling, and only scan newly read bytes
@@ -680,28 +684,27 @@ mod file_io {
                 let refill = (limit - pending).saturating_add(1).min(REFILL);
                 self.bytes.try_reserve(refill).map_err(|_| LineError::Read)?;
                 self.bytes.resize(scan + refill, 0);
-                let result = self.input.read(&mut self.bytes[scan..]);
-                self.bytes
-                    .truncate(scan + result.as_ref().copied().unwrap_or(0));
-                self.eof = result.map_err(|_| LineError::Read)? == 0;
+                let read = self.input.read(&mut self.bytes[scan..]).map_err(|_| LineError::Read)?;
+                self.bytes.truncate(scan + read);
+                self.eof = read == 0;
             }
         }
     }
 
     #[unsafe(no_mangle)]
-    unsafe extern "C" fn __vero_file_lines(handle: i64, max_bytes: i64) -> *mut LineCursor {
-        lines(Input::File(handle), max_bytes)
+    unsafe extern "C" fn __vero_file_lines(handle: i64, limit: u64) -> *mut LineCursor {
+        lines(Input::File(handle), limit)
     }
 
     #[unsafe(no_mangle)]
-    extern "C" fn __vero_stdin_lines(max_bytes: i64) -> *mut LineCursor {
-        lines(Input::Stdin, max_bytes)
+    extern "C" fn __vero_stdin_lines(limit: u64) -> *mut LineCursor {
+        lines(Input::Stdin, limit)
     }
 
-    fn lines(input: Input, max_bytes: i64) -> *mut LineCursor {
+    fn lines(input: Input, limit: u64) -> *mut LineCursor {
         Box::into_raw(Box::new(LineCursor {
             input,
-            limit: usize::try_from(max_bytes).map_err(|_| LineError::Argument),
+            limit: Ok(usize::try_from(limit).unwrap_or(usize::MAX)),
             bytes: Vec::new(),
             start: 0,
             eof: false,

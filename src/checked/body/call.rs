@@ -1824,6 +1824,53 @@ impl Body<'_, '_> {
         Ok(())
     }
 
+    fn value_argument(
+        &mut self,
+        source: &ast::Expr,
+        expected: Option<&Type>,
+        written: Option<ParamIntent>,
+    ) -> Result<CheckedExpr> {
+        let Some(option @ Type::Option(inner)) = expected else {
+            return self.expr(source, expected);
+        };
+        if matches!(inner.as_ref(), Type::Option(_)) {
+            return self.expr(source, expected);
+        }
+        // Keep explicit tags contextual. A typed expression may already
+        // return an option; check it just once, without forcing its type.
+        let mut operand = source;
+        while let E::Group(expr) = &operand.kind {
+            operand = expr;
+        }
+        let hint = match &operand.kind {
+            E::Name(name) | E::Case(name) if name == "None" => Some(option),
+            E::If { .. } | E::Block(_) | E::Match { .. } | E::Scope { .. } => Some(option),
+            E::Call(callee, _) if matches!(&callee.kind, E::Name(name) | E::Case(name) if name == "Some") => {
+                Some(option)
+            }
+            E::Array(_) | E::Repeat(..) | E::Case(_) => Some(inner.as_ref()),
+            _ if super::expr::untyped_number(operand) => Some(inner.as_ref()),
+            _ => None,
+        };
+        let value = self.expr(source, hint)?;
+        if &value.ty != inner.as_ref() {
+            return Ok(value);
+        }
+        if value.place().is_some() && !self.is_copy(&value.ty) && written != Some(ParamIntent::Take)
+        {
+            return Err(
+                Diagnostic::invalid("V1002", "passing a named affine value requires take")
+                    .at(value.span),
+            );
+        }
+        let payload = self.own(value)?;
+        Ok(self.node(
+            source.span,
+            option.clone(),
+            C::Variant(VariantId::Some, vec![(0, payload)]),
+        ))
+    }
+
     pub(super) fn argument(
         &mut self,
         source: &ast::Expr,
@@ -1923,7 +1970,8 @@ impl Body<'_, '_> {
                 // signature constrains the enclosing call.
                 self.partial_closure(source, sig, &mut outer.to_vec())
             }
-            _ => self.expr_with_access(source, hint, intent == ParamIntent::Mut),
+            _ if intent == ParamIntent::Mut => self.expr_with_access(source, hint, true),
+            _ => self.value_argument(source, hint, written),
         }
         .map_err(|err| {
             if err.primary == Some(source.span) {

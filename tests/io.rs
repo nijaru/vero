@@ -246,8 +246,8 @@ fn exercise() -> ! IoError {
     var long_lines = long.lines()
     var visits = 0
     for line? in mut long_lines {
-        if visits == 0 { assert(line.len() == 9000) }
-        if visits == 1 { assert(line.is_empty()) }
+        if visits == 0 { assert(line.len() == 9001) }
+        if visits == 1 { assert(line == "\r") }
         if visits == 2 { assert(line == "last\r") }
         visits += 1
     }

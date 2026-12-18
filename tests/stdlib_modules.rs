@@ -39,7 +39,7 @@ fn main() -> ! IoError {
     assert(input.read_into(mut one)? == 1 and one[0] == b'!')
     drop(take input)
     var lines = stdin().lines()
-    assert(lines.find(|line| line == "first", |_| {})?)
+    assert(lines.find(|line| line == "first\r", |_| {})?)
     var output: Stdout = stdout()
     for line? in mut lines { print_to(mut output, line)? }
     drop(take lines)
@@ -112,7 +112,7 @@ fn main() {
 }
 
 #[test]
-fn line_limits_bound_read_ahead_and_reject_before_reading() {
+fn line_limits_bound_read_ahead_and_preserve_cr() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     fs::write(root.join("input"), b"\na\r\nbc\n\xffonger\nrest").unwrap();
@@ -123,21 +123,19 @@ fn line_limits_bound_read_ahead_and_reject_before_reading() {
 import std.fs.File
 import std.io.{stdin, stdout, IoError, Output, Write}
 
+struct Config { limit: uint? }
 fn index(mut checked: int) -> int { checked += 1; 0 }
 
 fn main() -> ! IoError {
-    var bad = stdin().lines(max_bytes: -1)
-    let Err(.Argument) = bad.find(|_| true, |_| {}) else { assert(false); return }
-    drop(take bad)
     var seen = false
-    for line? in stdin().lines(0) {
+    for line? in stdin().lines(limit: 0) {
         assert(line.is_empty())
         seen = true
         break
     }
     assert(seen)
     var lines = stdin().lines(2)
-    assert(lines.find(|line| line == "a", |_| {})?)
+    assert(lines.find(|line| line == "a\r", |_| {})?)
     assert(lines.find(|line| line == "bc", |_| {})?)
     let Err(.TooLarge) = lines.find(|_| true, |_| {}) else { assert(false); return }
     let Err(.TooLarge) = lines.find(|_| true, |_| {}) else { assert(false); return }
@@ -147,7 +145,8 @@ fn main() -> ! IoError {
     assert(input.read_into(mut next)? == 1 and next[0] == b'g')
 
     var file = File.open("tail")?
-    var tail = file.lines(4)
+    let configured = Config { limit: 4 }
+    var tail = file.lines(limit: configured.limit)
     assert(tail.find(|line| line == "tail", |_| {})?)
     assert(not tail.find(|_| true, |_| {})?)
 
@@ -204,7 +203,7 @@ fn exercise[S: EachStream[Str, IoError]](mut cursor: S) -> ! IoError {
     let Err(.InvalidUtf8) = cursor.find(|_| true, |_| { assert(false) }) else { assert(false); return }
     let second = for line in mut cursor {
         visits += 1
-        assert(line == "suffix")
+        assert(line == "suffix\r")
     }
     let Err(.InvalidUtf8) = second else { assert(false); return }
     assert(visits == 2)
@@ -220,7 +219,7 @@ fn main() -> ! IoError {
         exercise(mut cursor)?
     }
     file.close()?
-    var closed = file.lines()
+    var closed = file.lines(limit: None)
     let Err(.Read) = closed.find(|_| true, |_| {}) else { assert(false); return }
 
     var cursor = stdin().lines()

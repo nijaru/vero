@@ -97,6 +97,45 @@ fn line(source: &str, containing: &str) -> usize {
 }
 
 #[test]
+fn optional_arguments_require_a_known_exact_payload() {
+    for (declaration, call, message) in [
+        (
+            "import std.io.stdin",
+            "var cursor = stdin().lines(limit: -1)",
+            "out of range",
+        ),
+        (
+            "fn f(x: uint?) {}",
+            "let n = 1; f(n)",
+            "expected Option[uint], found int",
+        ),
+        ("fn f[T](x: T?) {}", "f(1)", "cannot infer generic argument"),
+        (
+            "fn f(x: Option[int?]) {}",
+            "let n: int? = None; f(n)",
+            "expected Option[Option[int]]",
+        ),
+    ] {
+        reject(
+            call,
+            &format!("{declaration}\nfn main() {{ {call} }}\n"),
+            "V1010",
+            message,
+            2,
+            None,
+        );
+    }
+    reject(
+        "optional owner",
+        "fn f(take x: Text?) {}\nfn main() { let x = Text.from(\"x\"); f(x) }\n",
+        "V1002",
+        "requires take",
+        2,
+        Some(1),
+    );
+}
+
+#[test]
 fn fixed_page_checks_and_inspects_through_the_cli() {
     let path = "docs/specimens/fixed-page/main.vro";
     assert_eq!(success(vero(repo(), "check", &[path])), "");

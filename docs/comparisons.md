@@ -1726,8 +1726,8 @@ defaults remain unsupported.
 At the audit revision, `source.lines()` borrowed a mutable stream.
 Standard input now transfers its handle. The short pull loop and
 explicit `cursor.next()?` agreed on no match, first tie, a final line
-without LF and late invalid UTF-8. Both still use a 64 MiB default
-limit, unlike the [proposed reader](design/reader.md#which-declaration-runs).
+without LF and late invalid UTF-8. Both used a 64 MiB default
+limit in that trial. The [current reader](stdlib.md) has no preset cap.
 At the audit revision `(mut source).lines()`
 reported V1010 about a table column and `(take source).lines()` reported
 V1003 about a non-place. Parsing the characters isn't enough. Check

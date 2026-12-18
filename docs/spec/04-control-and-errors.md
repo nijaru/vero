@@ -298,6 +298,14 @@ a task admission result or a [non-void task handle](08-concurrency-and-compute.m
 
 ## Named arguments
 
+When a call parameter or record field is already known to be `T?`
+and `T` is not itself optional, an exact `T` argument can supply
+`Some(value)`. An existing optional passes unchanged. The payload must
+be available by value: wrapping cannot borrow a named affine owner or
+supply a writable optional place. This rule does not infer an unknown
+payload type, convert between numeric types, or insert tags in nested
+options, assignments or returns.
+
 A call can supply positional arguments followed by unique `name: expr`
 arguments, matched against the declaration's public labels. Evaluation
 and acquisition follow written order even when the names reorder the

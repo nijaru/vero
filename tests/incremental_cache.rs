@@ -87,6 +87,9 @@ fn imported_optional_default_distinguishes_absence_from_zero() {
         r#"import .query.accepts
 fn main() {
     let line = "WARN a"
+    let configured: int? = None
+    assert(not accepts(line, limit: 0))
+    assert(accepts(line, limit: configured))
     print(accepts(line), accepts(line, limit: Some(0)), accepts(line, limit: None))
 }
 "#,

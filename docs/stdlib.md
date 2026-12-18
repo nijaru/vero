@@ -1652,7 +1652,7 @@ fn stderr() -> Stderr
 
 # Stdin methods
 fn read_into(mut self, mut buffer: MutSpan[u8]) -> int ! IoError
-fn lines(take self, max_bytes: int = 67108864) -> opaque EachStream[Str, IoError]
+fn lines(take self, limit: uint? = None) -> opaque EachStream[Str, IoError]
 ```
 
 Use `for line? in stdin().lines() { ... }` to propagate read errors.
@@ -1772,7 +1772,7 @@ fn create(path: Str) -> File ! IoError
 fn open_append(path: Str) -> File ! IoError
 fn sync_all(mut self) -> void ! IoError
 fn read_into(mut self, mut buffer: MutSpan[u8]) -> int ! IoError
-fn lines(mut self, max_bytes: int = 67108864) -> opaque EachStream[Str, IoError] from self
+fn lines(mut self, limit: uint? = None) -> opaque EachStream[Str, IoError] from self
 fn close(mut self) -> void ! IoError
 
 impl Write for File {
@@ -1828,20 +1828,23 @@ The filesystem and device determine what survives power loss. On macOS this
 operation requests `fsync`, not `F_FULLFSYNC`.
 
 `lines` lends a buffered line cursor with exclusive access to the file.
-It may read ahead, validates UTF-8, and omits line terminators.
+It may read ahead and validates UTF-8. Only LF ends a record and is
+omitted. CR is data, even immediately before LF.
 Both file and standard input cursors expose `next(mut self) -> Str? ! IoError`
 in addition to `EachStream`. A successful read gives `Some(line)` (even
 for an empty line) or `None` at EOF. Finish using a borrowed line before
 advancing or dropping the cursor. A visitor can only use it during the
-visit. The default limit is 64 MiB
-per line. `max_bytes` counts bytes before LF (including a CR before LF),
-or bytes through EOF for an unterminated line. A negative limit reports
-`IoError.Argument` on traversal without reading. Exactly the limit is
-allowed. If a line exceeds the limit, the cursor reads at most one byte
+visit.
+
+There is no preset line limit. For untrusted input, set a byte budget
+such as `stdin().lines(limit: 65536)`. It counts bytes before LF or
+through EOF for an unterminated record. Exactly the limit is allowed;
+`limit: 0` permits only empty lines. If a line exceeds the limit, the cursor reads at most one byte
 beyond it and reports `IoError.TooLarge` on this and later traversals
 without reading further. It does not scan for the next line.
 
 Read failure or allocation refusal while refilling returns `IoError.Read`.
+Later attempts return the same error without reading.
 A malformed line within the byte limit returns `IoError.InvalidUtf8` and
 consumes that line without visiting it. Effects from earlier visits remain.
 A later traversal of the same cursor resumes with the next line, or reaches

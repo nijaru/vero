@@ -1,5 +1,5 @@
 use super::{Function, Type, UNIT, Value, VariantId};
-use crate::checked::{CheckedArgument, IoErrorTag, IoOp};
+use crate::checked::{CheckedArgument, CheckedExpr, IoErrorTag, IoOp};
 
 pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_fs_open(!llvm.ptr, i64, i32, !llvm.ptr) -> i32
   llvm.func @__vero_file_seek(i64, i32, i64, !llvm.ptr) -> i32
@@ -18,6 +18,18 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_fs_open(!llvm.ptr, 
 "#;
 
 impl<'p> Function<'_, 'p> {
+    fn line_limit(&mut self, arg: &'p CheckedExpr) -> Option<Value> {
+        let value = self.expr(arg)?;
+        let present = self.tag_is(&value, VariantId::Some);
+        // No record can exceed the largest representable byte count.
+        self.choose(
+            &present,
+            "i64",
+            |this| Some(this.payload(&value, &arg.ty, VariantId::Some)),
+            |this| Some(this.int("i64", -1)),
+        )
+    }
+
     pub(super) fn io_operation(
         &mut self,
         op: IoOp,
@@ -38,7 +50,7 @@ impl<'p> Function<'_, 'p> {
                 })
             }
             IoOp::StdinLines => {
-                let limit = self.expr(&args[1].value)?;
+                let limit = self.line_limit(&args[1].value)?;
                 Some(self.call("__vero_stdin_lines", &[limit], "!llvm.ptr"))
             }
             IoOp::StandardWrite { stderr } => {
@@ -111,7 +123,7 @@ impl<'p> Function<'_, 'p> {
             }
             IoOp::Lines => {
                 let handle = self.expr(receiver())?;
-                let limit = self.expr(&args[1].value)?;
+                let limit = self.line_limit(&args[1].value)?;
                 Some(self.call("__vero_file_lines", &[handle, limit], "!llvm.ptr"))
             }
             IoOp::NextLine => {
@@ -148,11 +160,9 @@ impl<'p> Function<'_, 'p> {
                         let tag = |e: IoErrorTag| VariantId::Enum(id, e as usize);
                         let read = this.sum(err, tag(IoErrorTag::Read), &[]);
                         let mut cause = read;
-                        for (code, kind) in [
-                            (2, IoErrorTag::TooLarge),
-                            (3, IoErrorTag::Argument),
-                            (4, IoErrorTag::InvalidUtf8),
-                        ] {
+                        for (code, kind) in
+                            [(2, IoErrorTag::TooLarge), (3, IoErrorTag::InvalidUtf8)]
+                        {
                             let code = this.int("i32", code);
                             let is_kind = this.icmp("eq", &status, &code);
                             let value = this.sum(err, tag(kind), &[]);

@@ -610,17 +610,17 @@ impl Checker<'_> {
             "lines",
             op,
             Some(owner.clone()),
-            &[("self", intent, owner), ("max_bytes", Read, Type::Int)],
+            &[
+                ("self", intent, owner),
+                ("limit", Read, Type::Option(Box::new(Type::UInt))),
+            ],
             lines,
             None,
             intent == Mut,
         );
-        let Type::Const(limit) = Type::const_integer(67_108_864) else {
-            unreachable!()
-        };
         self.checked
             .parameter_defaults
-            .insert(id, vec![None, Some(ParameterDefault::Scalar(*limit))]);
+            .insert(id, vec![None, Some(ParameterDefault::Absent)]);
     }
 
     pub(super) fn check_io_body(&mut self, f: &mut CheckedFunction, source: &str) {

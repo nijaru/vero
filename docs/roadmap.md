@@ -47,10 +47,9 @@ results. Reopen a choice for a concrete conflicting program or safety
 requirement, not just because existing code takes a different route.
 
 The [host trial](comparisons.md#what-can-the-current-warning-command-reuse)
-implemented optional constant defaults and pull loops. It still infers
-receiver access and uses a capped CRLF reader. Neither behavior overrides
-the design. The current specification remains the authority for running
-code until migration.
+implemented optional constant defaults and pull loops. File and stdin
+cursors now preserve CR and take an optional `uint?` byte limit without
+a preset cap. The compiler still infers receiver access.
 
 ### Safety decisions for the candidate
 

@@ -35,8 +35,8 @@ Type and constant defaults apply after inference from explicit arguments and
 local constraints. A named parameter can also have a declaration-checked
 constant default such as `limit: int = 100`. An optional parameter can
 default to `None` or `Some` of a scalar constant expression. For example,
-omitting `limit: int? = None` passes no limit; supplying `limit: Some(0)`
-passes zero. Only a call through a resolved declaration can omit that
+omitting `limit: int? = None` passes no limit; supplying `limit: 0` or
+`limit: Some(0)` passes zero. Only a call through a resolved declaration can omit that
 argument.
 
 A callback signature can supply local constraints. In this example,

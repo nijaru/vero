@@ -419,7 +419,12 @@ impl Body<'_, '_> {
                 return Err(invalid(arg.value.span, format!("duplicate field {name}")));
             }
             let hint = partial_subst(&field.ty, solved);
-            let value = self.value(&arg.value, hint.as_ref())?;
+            let value = if matches!(hint, Some(Type::Option(_))) {
+                self.argument(&arg.value, index, ParamIntent::Take, hint.as_ref())?
+                    .value
+            } else {
+                self.value(&arg.value, hint.as_ref())?
+            };
             if !solved.is_empty() {
                 // The completed substitution is checked against every field below.
                 unify_pattern(&field.ty, &self.normalize(&value.ty), solved);
