@@ -35,28 +35,27 @@ convention. The programs separate the information a caller needs from
 the policy a provider must uphold. See the [pocket reference](design/candidate.md#pocket-reference)
 for proposed rules, not compiler support.
 
-**Active milestone: operations that survive a call.** Immediate callbacks
-work for the selector, report and service. Retaining a predicate or
-scheduling a captured operation changes how long the environment must
-remain usable. Decide whether ordinary ownership and existing library
-interfaces suffice. Keep [all four safety gates](design/README.md#which-capabilities-still-need-designs)
-open until their stronger cases have answers.
+**Stored behavior — keep named values.** The [same filter](design/lines.md#is-a-rule-value-enough)
+accepts rules defined by callers. Ownership follows their fields.
+Neither local storage nor transfer grants concurrent access. A one-off
+delayed expression still costs more than an immediate predicate. The
+[returning loop](comparisons.md#can-the-filter-wait) remains a separate
+checking obligation.
 
-The [prefix comparison](design/lines.md#keep-a-prefix-for-later) keeps
-the immediate query. A delayed scan can own a fixed setting. A lending
-adapter also needs to distinguish a returned match from a rejected
-line on the loop's back edge. Neither answers how to keep arbitrary
-caller behavior.
+**Active milestone: operations that survive a call.** A filter can own
+a rule. A worker can keep using its inputs after the caller drops a
+handle. Decide what a helper must publish to make this safe without
+requiring ordinary joined callers to manage registration.
 
 ### Active sprint · days
 
-**Decide how a library keeps behavior.** Compare a caller-defined policy
-value with the existing scoped function for the same delayed filter.
-Use the [service wrapper](design/callback-edits.md#extract-the-server-policy)
-as a cross-check: moving a setting into a filter must not silently grant
-overlapping invocation or permission to outlive a task group. Decide
-what a generic author and caller each have to write. Don't add a new
-callback mode unless the value-based alternative fails a concrete edit.
+**Forward captured work through the scheduling helper.** Use the
+[existing printer](design/registration.md) and change one operation to
+use a caller setting. Compare a rule value with an explicit extra
+operand. Preserve access to unrelated fields. Account for partial
+admission, abandonment and the last possible read through group drain.
+Check whether the public interface alone explains a conflicting edit.
+Keep the [joined case](design/registration.md#keep-the-short-call) short.
 
 ### Safety decisions for the candidate
 

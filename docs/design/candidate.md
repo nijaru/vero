@@ -597,6 +597,7 @@ must keep one naming rule for the life of the table.
 | `better(a, b, shorter)` | The caller lends a comparison for this call. |
 | `accumulate(mut log, mut counts)?` | The type of `log` provides the required read operation. |
 | `Services(take policy)` | The table owns this policy value. Its type supplies the operation. |
+| `Filtered(take input, Short(prefix.view(), 7))` | The [filter](lines.md#what-if-the-caller-supplies-the-test) owns the rule, but the rule still borrows the prefix. |
 
 ### One declaration and lookup rule
 
@@ -675,7 +676,7 @@ callback modes.
 | Pass `mut` before a closure literal | A literal has no named binding to borrow. Pass it directly. A named callback instead needs `twice(mut step)` for exclusive access. |
 | Update `count` in a callback passed to a read-only parameter | The caller lends read access to the callback. Use an exclusive visitor if supported, or return the update to the caller. Adding `mut` only at the call cannot change the imported signature. |
 | Return a captured fallback from the server callback | `from(r)` permits a loan of this request, not the fallback. Return an owned body or change the interface to pass an explicit source. |
-| Save a scoped predicate in a returned filter | The predicate is available only during this call. Finish filtering here or return an adapter that owns the settings. Adding `shared` permits overlap, not retention. |
+| Save a scoped predicate in a returned filter | The predicate is available only during this call. Finish filtering here or store a rule value with explicit dependencies. Adding `shared` permits overlap, not retention. |
 
 ## Limits of this draft
 

@@ -332,7 +332,7 @@ the query immediately. Extracting it into another module doesn't require
 a stored closure:
 
 ```text
-// search
+// immediate
 import std.lines.LineSource
 import std.io.ReadError
 import query.max_by
@@ -354,21 +354,43 @@ at a time, stop early or pass to the same reduction. Keep only the
 state needed for the next read:
 
 ```text
-// search, alongside longest
-import std.memory.StorageError
+// filter
+import std.lines.LineSource
+import std.io.ReadError
 
-pub struct Prefixed[S: LineSource]: LineSource { source: S, prefix: Text }
-
-pub fn matching[S: LineSource](take source: S, prefix: Str)
-    -> Result[Prefixed[S], StorageError] {
-    Ok(Prefixed(take source, text(prefix)?))
+pub trait LineTest {
+    fn accepts(self: Self, line: Str) -> Bool
 }
 
-pub fn next[S: LineSource](mut self: Prefixed[S]) -> Result[Str?, ReadError] from(self) {
+pub struct Filtered[S: LineSource, P: LineTest]: LineSource { source: S, rule: P }
+
+pub fn next[S: LineSource, P: LineTest](mut self: Filtered[S, P])
+    -> Result[Str?, ReadError] from(self) {
     while let Some(line) = LineSource.next(mut self.source)? {
-        if line.starts_with(self.prefix) { return Ok(Some(line)) }
+        if accepts(self.rule, line) { return Ok(Some(line)) }
     }
     Ok(None)
+}
+```
+
+The filter knows how to read. The caller's module knows what to keep.
+A rule is an ordinary value; no closure has to escape.
+
+```text
+// search
+import filter.{Filtered, LineTest}
+import std.lines.LineSource
+import std.memory.StorageError
+
+pub struct StartsWith: LineTest { prefix: Text }
+
+pub fn accepts(self: StartsWith, line: Str) -> Bool {
+    line.starts_with(self.prefix)
+}
+
+pub fn matching[S: LineSource](take source: S, prefix: Str)
+    -> Result[Filtered[S, StartsWith], StorageError] {
+    Ok(Filtered(take source, StartsWith(text(prefix)?)))
 }
 ```
 
@@ -391,7 +413,7 @@ For `INFO longest`, `WARN aa`, `WARN bb`, print `WARN aa`. The filter
 owns the original spelling. Changing the caller's setting cannot change
 it. `matching` consumes the source even if copying the prefix fails.
 If the caller is finished with an owned setting, construct
-`Prefixed(take input, take prefix)` instead. That transfers both values
+`Filtered(take input, StartsWith(take prefix))` instead. That transfers both values
 without a new snapshot. Neither form copies the stream. Any loans
 already inside `S` still travel with it.
 
@@ -403,8 +425,8 @@ The two-argument `max_by` accepts every line, as in the [original query](candida
 
 **The difficult line is the loop, not the constructor.** On a miss the
 line loan must end before the back edge. On a hit it reaches the caller
-through `self`, and there is no back edge. The prefix and source are
-disjoint fields. Reject a later refill if the caller will still use the
+through `self`, and there is no back edge. The rule and source are
+disjoint fields. `accepts` reads the line for this call only. Reject a later refill if the caller will still use the
 match. This requires path-sensitive checking of the generic body, not
 a peek inside the concrete decoder. If the checker can't distinguish
 the paths, the adapter above isn't available as written. An immediate
@@ -412,22 +434,61 @@ reduction still works. [Rust rejected the analogous loop](../comparisons.md#can-
 
 ### What if the caller supplies the test?
 
-Replacing the prefix field with a scoped `fn(Str) -> Bool` and storing
-`|line| line.starts_with(prefix)` would let a temporary callback escape.
-Reject the store in the helper, even for a caller using a literal.
-`shared fn` doesn't extend the loan.
+A second application rules out long warnings. It needs the setting
+only until the reduction ends, so it can borrow instead of copying.
+Nothing in `filter`, `search` or the decoder changes.
 
-| Choice | What happens if the caller replaces the setting before the first read? |
-| --- | --- |
-| Delay the call, read the setting then | The test sees `INFO `. This is a different request. |
-| Snapshot or transfer the setting into the adapter | The test sees `WARN `. No dependency on the caller's binding. |
-| Keep a predicate borrowing the setting | A safe design must block replacement through the last use. The current scoped callback cannot be kept at all. |
-| Give a stored predicate its own snapshot | It could see `WARN ` without blocking replacement. The current callback type still doesn't express that ownership. |
+```text
+// main
+import filter.{Filtered, LineTest}
+import query.max_by
+import std.io.{stdin, write_line}
 
-**Keep the immediate query and the named adapter for fixed rules.**
-A new struct for every caller-defined predicate isn't a general answer.
-The missing capability is storing behavior with a known environment,
-not a special `filter` keyword or a longer lifetime for every callback.
+struct Short: LineTest { prefix: Str, maximum: Int }
+
+fn accepts(self: Short, line: Str) -> Bool {
+    line.starts_with(self.prefix) and self.maximum >= byte_len(line)
+}
+
+fn main() {
+    var prefix = text("WARN ")?
+    let selected = Filtered(stdin().lines(), Short(prefix.view(), 7))
+    let best = max_by(take selected, byte_len)?
+    prefix = text("INFO ")?
+    if let Some(line) = best { write_line(line)? }
+}
+```
+
+Given `WARN abc`, `INFO x`, `WARN ab`, the original rule picks the first
+line. `Short` picks the last. This is selection, not an input limit:
+the reader still validates the entire eight-byte first line. Moving the
+assignment above `max_by` must fail there: **the rule still reads this
+prefix during the later scan**. The result is independent, so replacing
+the prefix before printing is fine. Forwarding the filter through a
+generic helper preserves that distinction.
+
+### Is a rule value enough?
+
+For a one-off immediate query, the alternative to declaring `Short`
+is just `where: |line| line.starts_with(prefix) and 7 >= byte_len(line)`.
+Keep that shorter form. For a reusable reader, a rule value gives an
+imported filter both the behavior and the storage contract. It can own
+a setting, borrow one or compute without state. No type erasure or
+extra allocation is required by this interface.
+
+A local rule can contain a private unsynchronized counter. Passing it
+by value does **not** make it safe to capture in the [concurrent server](callback-edits.md#extract-the-server-policy).
+Nor can a worker keep a borrowed rule past its input's lifetime. Those
+are separate checks from whether a filter can store the rule.
+
+**Keep scoped functions and ordinary stored values.** Don't widen
+`fn(Str) -> Bool` to allow storage: doing so would break immediate
+callers that lend temporaries. Don't implicitly turn a closure into an
+owning rule either. `|line| line.starts_with(prefix)` doesn't say whether
+to keep a loan, copy bytes or consume the caller's text. `shared fn`
+only changes overlap. A named rule costs a declaration and a method
+for a one-off delayed expression. That's a real ergonomic disadvantage,
+not evidence that another invocation mode solves capture ownership.
 
 ## What the constraint doesn't buy
 

@@ -746,8 +746,19 @@ Clearing a borrowed prefix before the delayed call failed (E0502).
 Returning a closure borrowing the helper's local prefix failed (E0373).
 These closures store the reduction, not a general lending iterator.
 
-The distinction matters. The named plan could run a reduction returning
-an owned string. Implementing the generic lending cursor instead failed
+The client then defined two [rule values](design/lines.md#what-if-the-caller-supplies-the-test)
+for one generic filter. An owned prefix passed through a forwarding
+helper and survived clearing the original in all five histories.
+A borrowed prefix with a seven-byte maximum selected `WARN ab` instead
+of the longer `WARN abc`. Clearing the setting before reduction failed
+(E0502); clearing it before reading the owned winner worked. The rule's
+`Cell` counter was legal locally but failed a `Sync` bound (E0277).
+This tests concurrent sharing by reference, not whether the whole rule
+can be moved to another thread.
+
+The distinction matters. The named plan and generic filter could run
+a reduction returning an owned string. Implementing the generic lending
+cursor instead failed
 (E0499): returning a matching line borrowed the source for the result
 lifetime, conflicting with another iteration on a miss. This is a
 rejection of that loop by the tested checker, not evidence that a

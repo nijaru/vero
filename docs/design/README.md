@@ -333,8 +333,8 @@ name `Result[Counts]` doesn't grant a function inferred errors.
 calls, explicit mutation and transfer, optional returned views and one
 `Result` convention. They let a caller change where a value lives without
 also choosing an allocator, scheduler or error policy. The proposal
-still lacks a general answer when a library keeps an operation after
-the call that supplied it.
+still lacks a general answer for storing anonymous operations and
+for captures that must survive until a task group drains.
 
 | Existing program | What a caller should know from declarations | What the library or application must establish |
 | --- | --- | --- |
@@ -342,13 +342,12 @@ the call that supplied it.
 | [Queue selector](#2-library-select-one-of-two-values) | `view T from(a, b)` protects both candidates. Saving a name doesn't save a unique socket. | Compare right against left once. On a tie send through the original left endpoint. Looking up the winner again after replacement can compile and reach the wrong peer. |
 | [Echo service](#3-service-echo-one-path-per-connection) | The reply may borrow its request. A shared handler allows overlap, not use of a request after release. | Keep the request through writing, close a refused socket, count it until close, stop admission before drain. A [gateway](callback-edits.md#record-every-reply) can audit all application replies, not arbitrary traffic. |
 
-The [prefix edit](lines.md#keep-a-prefix-for-later) separates two
-problems. A filter with a fixed rule can own a setting instead of a
-closure. Even then, lending the matching line requires distinguishing
-the return path from the next iteration. And accepting *arbitrary*
-caller behavior still requires a way to keep its environment. Adding a
-new combined query for every pipeline would push that cost onto library
-authors.
+The [prefix edit](lines.md#what-if-the-caller-supplies-the-test) doesn't
+require a special pipeline syntax. A caller can pass its own rule to
+`Filtered`. The rule can own or borrow a setting. A second rule needs no
+change in the reader. The cost moves to the caller: a type and an
+operation instead of a single expression. Lending the match still
+requires distinguishing the return path from the next iteration.
 
 Three superficially similar changes require different answers:
 
@@ -415,9 +414,9 @@ field. Inspecting its layout in each client would break modular checking.
 
 ### What would change the decision?
 
-Reconsider the scoped-only callback model if a library can keep a
-predicate safely without exposing the producer's private representation
-or making immediate callers manage lifetimes. Check the negative cases:
+Reconsider the scoped-only callback model if an anonymous predicate can
+express what the [named rule](lines.md#is-a-rule-value-enough) keeps
+with less ceremony, without making immediate callers manage lifetimes. Check the negative cases:
 returning a view of a dead local, replacing borrowed settings before
 their last read and reusing a worker's input when only the handle has
 gone away.
