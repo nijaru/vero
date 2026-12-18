@@ -35,21 +35,21 @@ and alternatives. Use the [reference](design/candidate.md) for proposed
 rules. The existing compiler and the reference languages provide
 evidence, not an implementation of those rules.
 
-**Active milestone: review the collection interface in the application.**
-The [element experiment](design/collections.md#which-owner-does-a-saved-name-keep-alive)
-distinguished a fresh borrow of a slot from backing carried by its
-value. Keep one list interface in the candidate and the independent
-storage restriction in the compiler.
+**Collection decision:** [own routine history, borrow live previews](design/collections.md#keep-the-last-successful-display).
+Keep ranges with an immutable document when the application needs the
+document too. The [element experiment](design/collections.md#which-owner-does-a-saved-name-keep-alive)
+supports one list interface in the candidate, not lifting the compiler's
+storage restriction.
 
 ### Active sprint · days
 
-**Does the dashboard need to expose that distinction?** Compare the
-complete warning command and refreshable dashboard with owned names,
-borrowed names and ranges paired with their document. Extract the
-parser and collector across modules, then add saved history. Check
-which interface makes the copy, refresh point and retained storage
-predictable. Judge the ordinary calls and library declarations together
-before adding source syntax or expanding the compiler experiment.
+**Review the ordinary path across applications.** Read the command,
+refresh and [statement](design/statement.md) as one language. Trace a
+change from display to saved output through the public signatures.
+Which decisions about transfer, failure and backing recur in caller
+code, and which can stay inside a library? Compare against the simpler
+owned version before proposing another annotation. Keep the compiler
+experiments separate from the candidate and specification.
 
 ### Safety decisions for the candidate
 

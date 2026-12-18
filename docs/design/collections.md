@@ -117,6 +117,68 @@ for every descriptor doesn't fix that. Even a short name can keep a
 large batch live. Use [independent text](README.md#text-and-output) for
 history.
 
+## Keep the last successful display
+
+The command above needs only one completed result. The panel needs to
+keep showing the old result while it builds a replacement, then let
+the user compare the two. Unlike the [count report](lines.md#keep-the-first-report-during-the-next-refresh),
+this display preserves duplicates and input order. A malformed warning
+rejects the whole refresh. There is no partial preview.
+
+**If every refresh becomes history, collect owned names directly.**
+Keep the imported parser. In the collector above, change the result to
+`Result[List[Text], Problem]`, remove `from(lines)` and change the
+element type of `found`. The copy belongs at the point of insertion:
+
+    let saved = text(name).map_error(.Storage)?
+    push(mut found, take saved).map_error(.Storage)?
+
+Call that version `snapshot`. It needs no intermediate list of views.
+The host supplies a new batch and owns the current list. The panel
+returns the previous list on success:
+
+```text
+import std.list.List
+import std.memory.swap
+import report.{snapshot, Problem}
+
+pub fn refresh(mut current: List[Text], lines: [Text])
+    -> Result[List[Text], Problem] {
+    var next = snapshot(lines)?
+    swap(mut current, mut next)
+    Ok(take next)
+}
+```
+
+Parsing, copying and growth all precede the swap. On failure the host
+can discard the new input and keep showing `current`. On success it can
+reuse the input before displaying either list. The swap moves list
+storage, not the strings individually. If the host doesn't need the
+old result, just assign `current = snapshot(lines)?`.
+
+**If saving is rare, borrow for display.** Use `names(lines)?` and
+render before recycling the batch. On Save, copy the selected names
+while the batch is live. Moving the descriptor list into a history
+object wouldn't detach it. This version avoids copying names on
+ordinary previews, but a save can fail and must finish before refresh.
+
+**If the user reopens the original document, keep ranges with it.**
+Have the parser return checked byte ranges, not just `Str`. A page
+owns the immutable document and a private list of ranges. It translates
+line-relative positions once and lends text on lookup. This changes
+the parser interface and the way callers read rows. Don't locate a
+name by searching the line again, or reuse ranges with a newer batch.
+
+A Rust cross-module control ran all three designs with an ignored
+one-MiB message, mixed line endings and the ordered names `api`, `λ`,
+`api`. The old page kept **1,048,623 input bytes**; the independent
+names contained **8 UTF-8 bytes**. Those are logical payload sizes,
+not heap usage or a speed comparison. Both builds (optimization 0
+and 3) preserved the old display on malformed input, printed no
+command output for that input and showed the old names alongside
+`db` after success. Clearing the borrowed input before copying history
+failed (E0502). The control didn't inject allocation or writer failure.
+
 ## Grow the list, remove a row, reuse the storage
 
 Consider the [split statement](retention.md#keep-the-names-in-one-place).

@@ -283,8 +283,9 @@ are [design history](#reading-the-sketches), not additional rules.
 For [collections](collections.md), the source matters as much as the
 destination. A stream that overwrites its line needs an independent
 name for each saved match. A stable batch can instead lend names.
-The list owns the slots in either design. Borrowing a slot and removing
-a value that borrows external text are different operations.
+The list owns the slots in either design. For [saved history](collections.md#keep-the-last-successful-display),
+collect owned names directly unless the display also needs to keep
+the original document. Moving a list of views doesn't copy the names.
 
 ## Text and output
 
