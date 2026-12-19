@@ -1329,6 +1329,50 @@ impl[A] Check[A] for Checker[A] {
 }
 
 #[test]
+fn standard_and_user_traits_enforce_the_declared_associated_bound() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'bounds'\nentry = 'src'\n",
+    );
+    write(root, "src/main.vro", "import .input.Source\nfn main() {}\n");
+    for (contract, method) in [
+        ("Read", "fn read(mut self, mut buf) { 0 }"),
+        ("Write", "fn write_all(mut self, input) {}"),
+        ("SourcePolicy", ""),
+    ] {
+        for bound in [": Storable", ""] {
+            let source = format!(
+                r#"import std.io.{{Read, Write}}
+trait SourcePolicy {{ type Error: Storable }}
+pub trait Provider {{ type Fault{bound} }}
+pub struct Source[T] {{}}
+impl[T: Provider] {contract} for Source[T] {{
+    type Error = T.Fault
+    {method}
+}}
+"#
+            );
+            write(root, "src/input/lib.vro", &source);
+            let out = vero(root, &["check", "--message-format", "json"]);
+            if bound.is_empty() {
+                assert!(!out.status.success(), "{contract}");
+                let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+                assert_eq!(error["primary"]["line"], 6, "{error}");
+                assert_eq!(
+                    error["message"],
+                    "associated type Error = T.Fault does not satisfy bound Storable"
+                );
+            } else {
+                expect_ok(out);
+            }
+        }
+    }
+}
+
+#[test]
 fn associated_projection_keeps_the_trait_arguments_through_specialization() {
     let dir = temp();
     write(

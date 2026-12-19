@@ -746,6 +746,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     }
 
     // Pass 4b: Trait impls + coherence checking (orphan + overlap + assoc types).
+    let mut binding_sites = BTreeMap::new();
     for (generics, trait_ty, target, predicates, members, span) in raw_trait_impls {
         let impl_generics = checker.resolve_generics(generics, predicates, None, span)?;
         let mut env = TypeEnv::from_generics(impl_generics.clone(), None);
@@ -921,7 +922,8 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             }
         }
 
-        // Resolve associated type bindings.
+        // Resolve associated type bindings. Keep sites until all impls are available.
+        let impl_id = ImplId(checker.checked.impls.len());
         let mut assoc_env = TypeEnv::from_generics(impl_generics.clone(), Some(target_ty.clone()));
         let mut assoc_bindings = Vec::new();
         let mut seen_assocs = BTreeSet::new();
@@ -959,13 +961,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                     ));
                 }
                 let bound_ty = checker.ty_in(value_ast, &mut assoc_env)?;
-                checker.check_io_error_binding(
-                    trait_id,
-                    name,
-                    &bound_ty,
-                    &assoc_env,
-                    member.span,
-                )?;
+                binding_sites.insert((impl_id, name.as_str()), member.span);
                 assoc_bindings.push((name.clone(), bound_ty));
             }
         }
@@ -983,7 +979,6 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         }
 
         // Reserve impl methods.
-        let impl_id = ImplId(checker.checked.impls.len());
         let mut seen_methods = BTreeSet::new();
         let mut impl_methods = Vec::new();
         for member in members {
@@ -1073,7 +1068,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     checker.validate_derives()?;
     checker.validate_zeroable_derives()?;
     checker.validate_explicit_copy()?;
-    checker.validate_impl_supertraits_and_assocs()?;
+    checker.validate_impl_supertraits_and_assocs(&binding_sites)?;
     for (params, args, env, span) in std::mem::take(&mut checker.pending_type_bounds) {
         checker.check_type_bounds(&params, &args, &env, span)?;
     }

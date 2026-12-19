@@ -185,33 +185,6 @@ impl Checker<'_> {
         id
     }
 
-    pub(super) fn check_io_error_binding(
-        &self,
-        id: TraitId,
-        name: &str,
-        ty: &Type,
-        env: &TypeEnv,
-        span: Span,
-    ) -> Result<()> {
-        let b = self.checked.builtins;
-        if name == "Error"
-            && [
-                b.read_trait(),
-                b.write_trait,
-                b.progress_write_trait,
-                b.text_sink_trait,
-            ]
-            .contains(&id)
-            && !ty.is_storable(&self.checked, &env.generics)
-        {
-            return Err(invalid(
-                span,
-                "sink Error must be an independent storage-eligible type",
-            ));
-        }
-        Ok(())
-    }
-
     pub(super) fn register_io(&mut self) {
         let span = builtin_span();
         let b = self.checked.builtins;

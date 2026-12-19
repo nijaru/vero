@@ -372,9 +372,12 @@ impl Checker<'_> {
         Ok(())
     }
 
-    pub(super) fn validate_impl_supertraits_and_assocs(&self) -> Result<()> {
+    pub(super) fn validate_impl_supertraits_and_assocs(
+        &self,
+        binding_sites: &BTreeMap<(ImplId, &str), Span>,
+    ) -> Result<()> {
         let program = &self.checked;
-        for imp in &program.impls {
+        for (index, imp) in program.impls.iter().enumerate() {
             let tr = &program.traits[imp.trait_ref.trait_id.0];
             let mut sub = vec![imp.target_ty.clone()];
             sub.extend(imp.trait_ref.args.iter().cloned());
@@ -402,7 +405,10 @@ impl Checker<'_> {
                         let req = b.substitute_and_normalize(program, &imp.generics, &sub);
                         if !bound_ty.implements_trait(program, &imp.generics, &req) {
                             return Err(invalid(
-                                imp.span,
+                                binding_sites
+                                    .get(&(ImplId(index), assoc_def.name.as_str()))
+                                    .copied()
+                                    .unwrap_or(imp.span),
                                 format!(
                                     "associated type {} = {} does not satisfy bound {}",
                                     assoc_def.name,

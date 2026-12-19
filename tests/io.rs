@@ -520,7 +520,7 @@ fn exact_write_progress_and_invalid_counts() {
         root,
         &["check", "borrowed_error.vro"],
         "type Error = Str",
-        "independent storage-eligible",
+        "associated type Error = Str does not satisfy bound Storable",
     );
 
     let bad = r#"
