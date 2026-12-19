@@ -103,9 +103,15 @@ fn main() -> ! AllocationError {
     assert(other.get("green") == Some(2))
 }
 "#;
-    let mut frees = run_ledger(source, &[2], &runtime);
-    frees.sort_unstable();
-    assert_eq!(frees, [1, 3]);
+    let in_place = source.replace(
+        "counts.set(\"red\", n)?",
+        "if let mut count = counts.entry(\"red\") { count = n } else { assert(false) }",
+    );
+    for program in [source, &in_place] {
+        let mut frees = run_ledger(program, &[2], &runtime);
+        frees.sort_unstable();
+        assert_eq!(frees, [1, 3]);
+    }
 }
 
 #[test]

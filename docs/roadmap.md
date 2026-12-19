@@ -30,45 +30,56 @@ Use the [four cross-module cases](#language-design-review) to challenge
 the choices, including the cases where a capability is deliberately
 absent. Don't turn an excluded feature into a separate implementation queue.
 
-1. **Simplify one complete workflow.** Start with key updates below. Use
-   the caller to decide which language concepts, ownership checks and
-   compiler primitives earn their cost.
-2. **Check whether the findings generalize.** After qualification, compare
-   the same sources of friction in stream callbacks and service cleanup.
-   Prioritize repeated problems over a subsystem-by-subsystem rewrite.
+1. **Key updates (qualified on macOS arm64).** See the
+   [caller contracts](design/api-audit.md#what-a-key-update-needs-from-the-compiler)
+   and [measurements](#key-update-measurements).
+2. **Check whether the findings generalize.** Compare the same sources
+   of friction in stream callbacks, then service cleanup. Prioritize
+   repeated problems over a subsystem-by-subsystem rewrite.
 3. **Validate independent use.** Repeat the application edits and
    [release checks](#what-would-make-v001-ready) outside the checkout.
 
 ### Active sprint · days
 
-**Simplify how callers update borrowed data across modules.** Start with
-[Frequency](../examples/frequency/src/lib.vro) and the
-[sharded router](../tests/map_gate2.rs). Changing a count and retaining a
-borrowed route both update a key, but only one can extend a loan. Use
-that difference to decide which concepts callers really need before
-changing the checker.
+**Check a stream callback across an imported helper.** Start with the
+[warning query](../stdlib/query.vro). A reader can reuse storage on
+refill. Determine whether moving the selection policy into a helper
+changes which data the caller can keep.
 
-Work in order. Finish the current row before starting the next. A decision
-to keep two mechanisms needs a caller that distinguishes them. If a change
-is needed, migrate callers and test it before closing the row. A review
-alone does not fix a defect.
+Work in order. Finish each check before moving to the next.
 
-| Order | Question | Finish when |
-| --- | --- | --- |
-| 1. Caller contracts | When should a caller choose `get`/`set`, `entry` or an insertion default? | Compare a hit, a miss and a failed update in both programs. Record which differences in allocation, ownership or recovery justify separate operations in the [API audit](design/api-audit.md). |
-| 2. Ownership | Does extracting an update into a helper change what stays borrowed? | Direct, indexed and span-based updates agree on retained backing, conflicts and writes before failure. Share equivalent checker logic and test rejected edits as well as successful ones. |
-| 3. Compiler support | Which parts of that update need compiler support? | Trace each operation from [library source](../stdlib/map.vro) through lowering. Remove redundant special paths or identify the primitive each requires. Verify lookup counts, allocation refusal and cleanup in the [native tests](../src/backend/map_tests.rs). |
-| 4. Generic helpers | Can a caller change the update policy without learning another ownership rule? | Compare a named helper, callback and accessor on the same edit. Check inference, failure, escaped loans and diagnostic locations across modules. Resolve or explicitly bound the unsupported case. |
-| 5. Applications | Does the simpler path work outside the focused tests? | Run Frequency and [Logscope](../examples/logscope/README.md) before and after an imported helper edit. Check exact output, late failure and recovery. Keep regressions in the owning suite. |
-| 6. Cost and qualification | What did the change cost? | Compare with the starting revision on the same inputs and host. Record warm check, rebuild, execution and allocation results with variability. Investigate material regressions and run the [checkout checks](../tests/README.md#verify-a-checkout). |
+1. Compare inline and imported selection on the same records. Pin the
+   winning line, ties, empty input and the first failure before editing.
+2. Test a retained line across refill and an independent snapshot. Check
+   causal diagnostics, progress after failure and exactly-once cleanup.
+3. Fix demonstrated differences, then run the complete command. Compare
+   output, retained allocations and edit cost against the starting revision.
 
-**First action:** follow one repeated word through `add_words`, then change
-the router's existing key through `update` and observe the value after
-failure. Capture the starting revision and expected observations before
-editing either program. Do not start a compiler-wide rewrite, inventory
-unrelated intrinsics or add new syntax to complete this sprint. Defer
-unrelated findings unless they block the current check or expose a
-soundness, wrong-result or cleanup defect.
+Do not redesign the whole reader API or start the service review until
+these checks settle the question. Defer unrelated findings except for
+soundness, wrong-result or cleanup defects.
+
+### Key update measurements
+
+Compared `732a2a4` with `20b2484` on macOS arm64, LLVM 23, `--opt 2`,
+in separate application roots. Alternated revisions and checked exact
+output. Times below are median milliseconds, baseline → changed.
+
+| Application | Warm check (9) | Warm build (9) | Rebuild after repeated helper edit (6) | Process (40, min–max) |
+| --- | --- | --- | --- | --- |
+| Frequency | 5.43 → 5.11 | 52.19 → 55.10 | 49.48 → 49.06 | 29.62 (28.24–31.37) → 24.46 (23.47–27.87) |
+| Logscope | 5.80 → 5.74 | 52.52 → 52.57 | 56.02 → 55.87 | 3.88 (3.41–5.54) → 4.01 (3.13–4.75) |
+
+Frequency read 250,000 lines of `red blue red tea` from redirected
+file input. Repeated words now use one lookup. Pipe-fed timings reversed
+direction between runs, so the file result is not a general speedup claim.
+Logscope summarized the bundled east and west logs. Edits doubled the
+counter's updates or changed the error threshold to 504, then restored
+the original helper. These are cached edits, not cold builds. Late invalid
+UTF-8 and invalid latency both failed without partial output before and
+after the edits. The [allocation ledger](../src/backend/map_tests.rs)
+checks that 99 repeated updates need no new text key; it does not measure
+whole-process allocations.
 
 ### Implemented baseline
 
