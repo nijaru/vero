@@ -1721,7 +1721,34 @@ warnings by length selected the longest, the first six-byte tie or no
 warning respectively. Invalid UTF-8 after a match still produced no
 output. This filters completed lines, not bytes read. The [cache test](../tests/incremental_cache.rs)
 checks omitted and explicit arguments across provider edits. Predicate
-defaults remain unsupported.
+defaults were unsupported at that point. [`max_by`](stdlib.md#stdquery)
+now defaults its predicate to a capture-free closure.
+
+At `fb2a5ff` on macOS arm64 with LLVM 23, the
+[inline and imported commands](../tests/stdlib_modules.rs) agreed on
+empty input, first tie, final unterminated line, a 128 KiB refill and
+late invalid UTF-8. The imported helper takes `mut lines: some LineSource`
+and defaults its prefix to `"WARN "`. Saving the callback argument as a
+`Str` instead of keeping an independent winner gave V1005 at the assignment.
+
+With file input repeating `WARN a`, `WARN long`, `INFO longest`, `WARN tied`
+25,000 times (one LF per line), changing the prefix between WARN and INFO
+switched the output between `WARN long` and `INFO longest`. Median ms
+(min–max), 12 alternating samples per version after two warmups:
+
+| Operation | Inline | Imported |
+| --- | --- | --- |
+| CLI check after edit | 123.15 (117.30–168.38) | 125.17 (116.86–246.98) |
+| Cached build after check, opt 2 | 46.28 (44.85–47.73) | 47.15 (45.48–75.26) |
+| Process with redirected input | 5.26 (4.58–5.84) | 5.20 (4.79–6.05) |
+
+The ranges overlap. These are not editor latency or cold build numbers.
+A separate instrumented run counted one text buffer header created and
+released in each version, including a late read failure, and none without
+a match. This does not count capacity changes or all process allocations.
+Refusing the first header with a two-line test source produced
+`Save(Refused)` after line one. Retrying the named source returned line
+two, which remained valid after the source was dropped.
 
 At the audit revision, `source.lines()` borrowed a mutable stream.
 Standard input now transfers its handle. The short pull loop and

@@ -308,6 +308,95 @@ fn main() -> ! QueryError {
 }
 
 #[test]
+fn warning_selection_survives_policy_extraction() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("src/policy")).unwrap();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'warnings'\nentry = 'src'\n",
+    )
+    .unwrap();
+    let policy = r#"import std.io.LineSource
+import std.query.{max_by, QueryError}
+pub fn best(mut lines: some LineSource, prefix: Str = "WARN ") -> Text? ! QueryError {
+    max_by(mut lines, |s| s.len(), where: |s| s.starts_with(prefix))?
+}
+"#;
+    fs::write(root.join("src/policy/lib.vro"), policy).unwrap();
+    let inline = r#"import std.io.stdin
+import std.query.max_by
+fn main() {
+    let winner = max_by(stdin().lines(), |s| s.len(), where: |s| s.starts_with("WARN "))?
+    if let Some(line) = winner { print(line.str())? }
+}
+"#;
+    let imported = inline.replace("std.query.max_by", ".policy.best").replace(
+        r#"max_by(stdin().lines(), |s| s.len(), where: |s| s.starts_with("WARN "))"#,
+        "best(stdin().lines())",
+    );
+    for source in [inline, &imported] {
+        fs::write(root.join("src/main.vro"), source).unwrap();
+        success(cli(root).args(["build", "-o", "app"]).output().unwrap());
+        let run = |input: &[u8]| {
+            fs::write(root.join("input"), input).unwrap();
+            Command::new(root.join("app"))
+                .stdin(fs::File::open(root.join("input")).unwrap())
+                .output()
+                .unwrap()
+        };
+        for (input, expected) in [
+            ("", ""),
+            ("INFO longest\n", ""),
+            ("WARN x\nWARN y\nINFO longest\n", "WARN x\n"),
+            ("WARN x\nWARN last", "WARN last\n"),
+        ] {
+            let out = success(run(input.as_bytes()));
+            assert_eq!(out.stdout, expected.as_bytes());
+            assert!(out.stderr.is_empty());
+        }
+        let refill = format!("WARN original\nINFO {}\nWARN x\n", "a".repeat(131072));
+        assert_eq!(success(run(refill.as_bytes())).stdout, b"WARN original\n");
+        let out = run(b"WARN prefix\n\xff\nWARN suffix\n");
+        assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("InvalidUtf8"),
+            "{out:?}"
+        );
+    }
+
+    let bad = policy.replace(
+        "    max_by(mut lines, |s| s.len()",
+        r#"    var saved = ""
+    max_by(mut lines, |s| { saved = s; s.len() }"#,
+    );
+    fs::write(root.join("src/policy/lib.vro"), &bad).unwrap();
+    let out = cli(root)
+        .args(["check", "--message-format", "json"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(error["code"], "V1005", "{error}");
+    assert_eq!(
+        error["primary"]["byte_start"],
+        bad.find("saved = s").unwrap(),
+        "{error}"
+    );
+    assert!(
+        error["related"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|site| site["label"]
+                .as_str()
+                .unwrap()
+                .contains("callback parameter 's'")),
+        "{error}"
+    );
+}
+
+#[test]
 fn stdin_cursor_consumes_the_handle() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     fs::write(

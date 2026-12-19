@@ -41,23 +41,23 @@ absent. Don't turn an excluded feature into a separate implementation queue.
 
 ### Active sprint · days
 
-**Check a stream callback across an imported helper.** Start with the
-[warning query](../stdlib/query.vro). A reader can reuse storage on
-refill. Determine whether moving the selection policy into a helper
-changes which data the caller can keep.
+**Check service cleanup when a request handler moves into a helper.**
+Use the [key-value server](specimens/kv-server/README.md). The
+[stream callback comparison](comparisons.md#what-can-the-current-warning-command-reuse)
+found no need for a separate selection API. Keep its refill and failure
+checks as controls rather than reopening the reader design.
 
-Work in order. Finish each check before moving to the next.
+1. Pin the response, committed storage and connection state for a
+   successful request, a malformed request and a disconnect after a write.
+2. Extract the handler across a module boundary. Compare observable
+   results and verify cleanup on early return, failure and cancellation.
+   Check that retained request views cannot escape buffer reuse.
+3. Fix demonstrated differences and rerun the complete service. Compare
+   allocation, request latency and edit costs on the same workload.
+   Record tested targets and unresolved limits.
 
-1. Compare inline and imported selection on the same records. Pin the
-   winning line, ties, empty input and the first failure before editing.
-2. Test a retained line across refill and an independent snapshot. Check
-   causal diagnostics, progress after failure and exactly-once cleanup.
-3. Fix demonstrated differences, then run the complete command. Compare
-   output, retained allocations and edit cost against the starting revision.
-
-Do not redesign the whole reader API or start the service review until
-these checks settle the question. Defer unrelated findings except for
-soundness, wrong-result or cleanup defects.
+Defer scheduler changes and load scaling unless the checks expose a
+correctness issue or a measured regression.
 
 ### Key update measurements
 
