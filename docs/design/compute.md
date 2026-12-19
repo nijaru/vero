@@ -373,6 +373,49 @@ modular integer sum can explicitly allow regrouping because the
 result is invariant. Timing and temporary storage remain target
 properties.
 
+### Can an imported helper promise the same total?
+
+The [physics table](../specimens/physics-table/main.vro) checks energy
+for two particles. That sum cannot distinguish two trees. In a temporary
+edit, sum signed velocities for unit masses instead. Move the reduction
+from the caller into this module without moving tensor ownership out of
+the operation:
+
+```text
+import std.compute
+
+portable fn identity(v: f32) -> f32 { v }
+portable fn add(a: f32, b: f32) -> f32 { a + b }
+
+pub fn momentum(target: compute.Target, values: Span[f32]) -> f32 ! compute.Error {
+    let input = compute.Tensor.from_span(values)?
+    compute.map_reduce(target, input, identity, add, seed: 0.0, policy: .FixedTree)?
+}
+```
+
+On the four velocities above, both versions returned **1**; the ordinary
+loop returned **0**. A caller branching on positive momentum would take
+different paths. This is about matching a chosen evaluation order, not
+accuracy: the exact sum is **2**. A caller reproducing a sequential log
+should keep the loop.
+
+The signature exposes the borrowed input and possible failure, not the
+choice of tree. If reproducibility is part of this helper's API, document
+the policy there. The [current library](../stdlib.md) promises independence
+from worker count but doesn't name the pairs. The smallest proposed
+change is to define the pairs and seed position above for the existing
+policy. No new overload, type parameter or default is needed.
+
+To check grouping without floating-point effects, use inputs 1 through
+`n`, an identity map and `pair(a, b) = 31 * a - b` modulo 2³². Generate
+expectations independently by repeatedly replacing adjacent pairs,
+carrying an odd tail and finally pairing 17 with the root. For lengths
+0, 1, 2 and 7 the expected results are 17, 526, 498 and 4294947325.
+Seven leaves distinguish combining the last two subtrees first from
+folding the three remaining subtrees left to right. See the
+[qualification record](../roadmap.md#reduction-order-checks) for tested
+placements. These observations are not a portable guarantee.
+
 ## Change the workload before changing the default
 
 Keep the eager operation and the ordinary mutable loop as the starting

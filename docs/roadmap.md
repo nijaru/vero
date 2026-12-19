@@ -41,16 +41,29 @@ absent. Don't turn an excluded feature into a separate implementation queue.
 
 ### Active sprint · days
 
-**Check reduction order in a complete caller.** Start with the
-[physics table](specimens/physics-table/README.md) and the
-[proposed grouping rule](design/compute.md#what-fixed-tree-fixes).
+**Check editor feedback after a dependency edit.** Use the existing
+[edit workload](#editing-a-dependency), not a new benchmark project.
 
-1. Identify the order a caller can rely on today. Compare an inline
-   reduction with an imported helper on inputs that expose regrouping.
-2. Check empty, singleton and uneven inputs. Separate differences caused
-   by grouping from differences in supported arithmetic or target features.
-3. Record observed results and the smallest contract the caller needs.
-   Keep proposed semantics out of the compiler pending review.
+1. Repeat the three-package diagnostic check. Record the baseline and
+   verify which work the measured interval includes.
+2. Compare the live editor with a fresh check after a body edit, a
+   public effect change and undo. Keep the failing case if they disagree.
+3. Check the 16 ms p90 goal and larger graphs. Fix a demonstrated
+   correctness issue first; profile before changing invalidation.
+
+### Reduction order checks
+
+The [momentum edit and integer control](design/compute.md#can-an-imported-helper-promise-the-same-total)
+matched adjacent pairing on CPU and Metal on macOS arm64, and on CPU
+and software Vulkan (Lavapipe) in a Linux amd64 container. Both runs used
+LLVM 23, optimization levels 0 and 2, and `VERO_WORKERS` set to 1 and 4.
+The integer control checked 0, 1, 2, 3, 5, 7, 15, each power of two
+from 32 through 1024 and its two neighbors, and 8195 elements.
+
+This checks the current implementations, not CUDA or physical Vulkan
+hardware. The [CPU](../tests/compute.rs) and [device](../tests/gpu_compute.rs)
+suites also check empty inputs, seed handling and floating-point cases.
+The exact cross-target grouping rule remains a proposal.
 
 ### Input recovery
 
