@@ -344,8 +344,8 @@ fn inference_and_coverage_errors_identify_the_conflicting_source() {
             "type Str does not implement Storable",
         ),
         (
-            "fn bad(xs: List[int], seed: Str) { let _ = xs.fold(seed, |acc, n| acc) }",
-            "the callback signature does not allow its result to borrow from 'acc'",
+            "fn bad(xs: List[Text], seed: Str) { let _ = xs.fold(seed, |acc, n| n.str()) }",
+            "the callback signature does not allow its result to borrow from 'n'",
         ),
         (
             "fn pick(a: Str, take b: Str) -> Str { b }",

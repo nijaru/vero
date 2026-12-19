@@ -622,14 +622,15 @@ Traversal failure propagates unchanged.
 The same receiver rules apply to folds. For infallible traversals:
 
 ```vero
-fn fold[Acc](self, take init: Acc, step: (take Acc, Item) -> Acc) -> Acc from value init
-fn try_fold[Acc, F](self, take init: Acc, step: (take Acc, Item) -> Acc ! F) -> Acc ! F from value init
+fn fold[Acc](self, take init: Acc, step: (take acc: Acc, item: Item) -> Acc from value acc) -> Acc from value init
+fn try_fold[Acc, F](self, take init: Acc, step: (take acc: Acc, item: Item) -> Acc ! F from value acc) -> Acc ! F from value init
 ```
 
 Each step takes the previous accumulator and borrows the next item. An
 empty traversal returns `init`, so the result can retain the initial
-accumulator’s backing, not a loan of the traversal. The step signature
-does not let a callback return a view borrowed from its parameters.
+accumulator’s backing, not a loan of the traversal. A step may pass
+that backing on in its result (including a step error), but cannot borrow
+its own accumulator slot or the visited item.
 `try_fold` stops at the first step error.
 For fallible traversals, the traversal error `E` stays outermost: `fold`
 returns `Acc ! E` and `try_fold` returns `Result[Acc, F] ! E`. A step

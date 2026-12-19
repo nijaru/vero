@@ -429,12 +429,34 @@ fn main() {
 }
 
 #[test]
-fn empty_folds_retain_the_seed_not_the_collection() {
+fn folds_retain_the_seed_not_the_collection() {
     let source = r#"import std.collections.Each
+import std.collections.EachStream
+struct Steps { n: int }
+impl EachStream[int] for Steps {
+    fn each_stream(mut self, visit) {
+        self.n += 1
+        if let .Stop = visit(self.n) { return }
+        self.n += 1
+        if let .Stop = visit(self.n) { return }
+    }
+}
 fn keep(xs: some Each[int], seed: Str) -> Str from value seed {
-    xs.fold(seed, |a, n| "visited")
+    xs.fold(seed, |a, n| a)
 }
 fn main() {
+    let steps = List.of(1, 2)
+    let word = Text.from("xxseed")
+    assert(keep(steps, word.str()) == "xxseed")
+    assert(steps.fold(word.str(), |a, n| a.strip_prefix("x") ?? a) == "seed")
+    let Err(rest) = steps.try_fold(word.str(), |a, n| -> Str ! Str {
+        if n == 2 { fail a }
+        a.strip_prefix("x") ?? a
+    }) else { assert(false); return }
+    assert(rest == "xseed")
+    var stream = Steps { n: 0 }
+    let Err(first) = stream.try_fold(word.str(), |a, n| -> Str ! Str { fail a }) else { assert(false); return }
+    assert(first == "xxseed" and stream.n == 1)
     var backing = Text.from("seed")
     let xs = List[int].new()
     let result = keep(xs, backing.str())

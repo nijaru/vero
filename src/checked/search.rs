@@ -79,7 +79,16 @@ impl Checker<'_> {
         // The producer error is always the outer error header (erased for
         // never). A step error stays distinguishable inside it.
         let fallible = Type::result(acc.clone(), Type::Param(4));
-        let step = |result| callback(vec![(Take, acc.clone()), item.clone()], result);
+        let step = |result| {
+            let mut ty = callback(vec![(Take, acc.clone()), item.clone()], result);
+            let Type::Callable(sig) = &mut ty else {
+                unreachable!()
+            };
+            sig.effects
+                .from
+                .push(DependencySource::inherited(0, vec![]));
+            ty
+        };
         for (trait_id, intent) in self.search_traits() {
             let predicate = ("pred", Read, callback(vec![item.clone()], Type::Bool));
             for (name, types, inputs, result) in [
@@ -347,28 +356,35 @@ impl Checker<'_> {
                     }}"
                     ),
                     "fold" | "try_fold" => {
-                        // Replace the captured slot before transferring its owner.
-                        // Every continuing visit reinstalls exactly one accumulator.
-                        let (step, finish) = if method.name == "try_fold" {
+                        // Keep both outcomes in the same slot: either can carry
+                        // backing inherited from the initial accumulator.
+                        let (ty, init, pattern, step) = if method.name == "try_fold" {
                             (
+                                "Result[Acc, F]",
+                                "Ok(take init)",
+                                "Ok(acc)",
                                 "match step(take acc, item) {
-                                Ok(next) => { state = Some(take next) },
-                                Err(err) => return Err(take err),
-                            }",
-                                "Ok(take result)",
+                                Ok(next) => { state = Some(Ok(take next)) },
+                                Err(err) => { state = Some(Err(take err)); break },
+                             }",
                             )
                         } else {
-                            ("state = Some(step(take acc, item))", "take result")
+                            (
+                                "Acc",
+                                "take init",
+                                "acc",
+                                "state = Some(step(take acc, item))",
+                            )
                         };
                         format!(
                             "fn body() {{
-                            var state: Acc? = Some(take init)
+                            var state: {ty}? = Some({init})
                             for item in {receiver} {{
-                                let Some(acc) = replace(mut state, None) else {{ loop {{}} }}
+                                let Some({pattern}) = replace(mut state, None) else {{ loop {{}} }}
                                 {step}
                             }}?
                             let Some(result) = take state else {{ loop {{}} }}
-                            {finish}
+                            take result
                         }}"
                         )
                     }
