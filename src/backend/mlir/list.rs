@@ -17,9 +17,6 @@ impl<'p> Function<'_, 'p> {
         span: Span,
     ) -> Option<Value> {
         use ListOp::*;
-        if op == New {
-            return Some(self.zero(layout::LIST));
-        }
         if matches!(op, From | WithCapacity | Filled) {
             let list_ty = match ty {
                 Type::Result { ok, .. } => ok.as_ref(),

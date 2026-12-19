@@ -332,13 +332,13 @@ operations. `is_empty(self) -> bool` tests whether `len()` is zero.
 `Table`, or `Pool`. `capacity()` reports the total number of live items the
 collection can hold without allocating more storage. It counts entries
 for maps, rows for tables, and usable slots for pools. The query takes
-constant time. `with_capacity(n)` creates an empty collection with room for at
+constant time. `new(capacity: n)` creates an empty collection with room for at
 least `n` items. `reserve(k)` makes room for at least `k` additional items
 without changing the contents. Neither requires `Copy`. A zero count
 needs no storage, and reserving within capacity does not allocate.
 
 Negative counts trap even in `try_` calls. Size overflow and allocation
-refusal trap in the plain operations. `try_with_capacity` and `try_reserve`
+refusal trap in the plain operations. `try_new` and `try_reserve`
 return `AllocationError.Refused` instead and leave an existing collection
 unchanged. Growth may relocate all items. Reserve before borrowing an
 entry, element, or column, not while that borrow is live.
@@ -349,10 +349,9 @@ entry, element, or column, not while that borrow is live.
 one logical element, and `pop` transfers the last element if present.
 
 ```vero
-fn new() -> List[T]
+fn new(capacity: int = 0) -> List[T]
 fn capacity(self) -> int
-fn with_capacity(n: int) -> List[T]
-fn try_with_capacity(n: int) -> List[T] ! AllocationError
+fn try_new(capacity: int) -> List[T] ! AllocationError
 fn reserve(mut self, additional: int) -> void
 fn try_reserve(mut self, additional: int) -> void ! AllocationError
 fn push(mut self, take item: T) -> void
@@ -431,10 +430,9 @@ loan requires that loan to end.
 ### Deque
 
 ```vero
-fn new() -> Deque[T]
+fn new(capacity: int = 0) -> Deque[T]
 fn capacity(self) -> int
-fn with_capacity(n: int) -> Deque[T]
-fn try_with_capacity(n: int) -> Deque[T] ! AllocationError
+fn try_new(capacity: int) -> Deque[T] ! AllocationError
 fn reserve(mut self, additional: int) -> void
 fn try_reserve(mut self, additional: int) -> void ! AllocationError
 fn len(self) -> int
@@ -470,10 +468,9 @@ back to front. `clear` keeps the buffer for reuse.
 ### Table
 
 ```vero
-fn new() -> Table[T]
+fn new(capacity: int = 0) -> Table[T]
 fn capacity(self) -> int
-fn with_capacity(n: int) -> Table[T]
-fn try_with_capacity(n: int) -> Table[T] ! AllocationError
+fn try_new(capacity: int) -> Table[T] ! AllocationError
 fn reserve(mut self, additional: int) -> void
 fn try_reserve(mut self, additional: int) -> void ! AllocationError
 fn push(mut self, take row: T) -> void
@@ -640,10 +637,9 @@ For `Map[K, V]`, keys implement `Equal` and `Hash`. The operations
 below borrow the lookup key and take ownership of insertion arguments.
 
 ```vero
-fn new() -> Map[K, V]
+fn new(capacity: int = 0) -> Map[K, V]
 fn capacity(self) -> int
-fn with_capacity(n: int) -> Map[K, V]
-fn try_with_capacity(n: int) -> Map[K, V] ! AllocationError
+fn try_new(capacity: int) -> Map[K, V] ! AllocationError
 fn reserve(mut self, additional: int) -> void
 fn try_reserve(mut self, additional: int) -> void ! AllocationError
 fn len(self) -> int
@@ -711,10 +707,9 @@ violate [resident key stability](#resident-key-stability).
 For `Set[T]`, elements implement `Equal` and `Hash`.
 
 ```vero
-fn new() -> Set[T]
+fn new(capacity: int = 0) -> Set[T]
 fn capacity(self) -> int
-fn with_capacity(n: int) -> Set[T]
-fn try_with_capacity(n: int) -> Set[T] ! AllocationError
+fn try_new(capacity: int) -> Set[T] ! AllocationError
 fn reserve(mut self, additional: int) -> void
 fn try_reserve(mut self, additional: int) -> void ! AllocationError
 fn len(self) -> int
@@ -951,13 +946,12 @@ returns the original unaccepted owner on refusal. `alloc` traps on refusal.
 ### Pool
 
 ```vero
-fn new() -> Pool[T]
+fn new(capacity: int = 0) -> Pool[T]
 fn len(self) -> int
 fn is_empty(self) -> bool
 fn clear(mut self) -> void
 fn capacity(self) -> int
-fn with_capacity(n: int) -> Pool[T]
-fn try_with_capacity(n: int) -> Pool[T] ! AllocationError
+fn try_new(capacity: int) -> Pool[T] ! AllocationError
 fn reserve(mut self, additional: int) -> void
 fn try_reserve(mut self, additional: int) -> void ! AllocationError
 fn try_insert(mut self, take item: T) -> Id[T] ! (PoolError, T)
@@ -1251,9 +1245,8 @@ inserts `to` at every UTF-8 scalar boundary, including both ends.
 `TextBuilder` owns a growable UTF-8 buffer.
 
 ```vero
-fn new() -> TextBuilder
-fn with_capacity(n: int) -> TextBuilder
-fn try_with_capacity(n: int) -> TextBuilder ! AllocationError
+fn new(capacity: int = 0) -> TextBuilder
+fn try_new(capacity: int) -> TextBuilder ! AllocationError
 fn len(self) -> int
 fn is_empty(self) -> bool
 fn capacity(self) -> int
@@ -1271,11 +1264,11 @@ impl TextSink for TextBuilder {
 }
 ```
 
-`new` starts empty without allocating. `len` and `capacity` count bytes.
-`clear` resets the length to zero without releasing capacity. `with_capacity`
-makes room for at least `n` bytes; `reserve` makes room for `additional`
+`new()` starts empty without allocating. `len` and `capacity` count bytes.
+`clear` resets the length to zero without releasing capacity.
+`new(capacity: n)` makes room for at least `n` bytes; `reserve` makes room for `additional`
 bytes beyond the current length. Negative counts always trap. On overflow
-or allocation refusal, the plain operations trap and `try_with_capacity`
+or allocation refusal, the plain operations trap and `try_new`
 and `try_reserve` return `AllocationError.Refused` without changing an
 existing builder.
 
@@ -1803,8 +1796,8 @@ a partial winner or rewinds the cursor.
 
 ```vero
 # Reader[R] for R: Read + Storable
-fn with_capacity(take inner: R, capacity: int) -> Self
-fn try_with_capacity(take inner: R, capacity: int) -> Self ! (AllocationError, R)
+fn new(take inner: R, capacity: int) -> Self
+fn try_new(take inner: R, capacity: int) -> Self ! (AllocationError, R)
 fn read(mut self, mut buf: MutSpan[u8]) -> int ! R.Error
 fn read_line(mut self, mut buf: MutSpan[u8]) -> int ! R.Error
 fn into_inner(take self) -> R
@@ -1840,16 +1833,16 @@ import std.buffer.Writer
 import std.io.{IoError, Output, stdout}
 
 fn report() -> ! IoError {
-    var out = Writer.with_capacity(stdout(), 8192)
+    var out = Writer.new(stdout(), 8192)
     print("first", to: mut out)?
     print("second", to: mut out)?
     out.flush()?
 }
 ```
 
-- `Writer.with_capacity(take inner, capacity)` reserves space once, in
+- `Writer.new(take inner, capacity)` reserves space once, in
   bytes. Negative capacity traps. Zero passes nonempty writes straight
-  through. Allocation refusal traps; `try_with_capacity` instead fails
+  through. Allocation refusal traps; `try_new` instead fails
   with `(AllocationError, W)`, returning the original writer.
 - `write_all` ignores empty input. If the next offer will not fit, it
   drains pending bytes first. It sends offers at least as large as the

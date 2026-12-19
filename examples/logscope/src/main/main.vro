@@ -154,7 +154,7 @@ fn main() -> ! CliError {
     let next = argv.get(1)? ?? fail .Usage
     let command = query(verb, next, argv.len())?
     let batch = collect(argv, command)?
-    var out = Writer.try_with_capacity(stdout(), 8192) catch (e, _) => fail .Storage(e)
+    var out = Writer.try_new(stdout(), 8192) catch (e, _) => fail .Storage(e)
     match command {
         .Table => {
             logscope.write_table(mut out, (take batch.summary).report()?)?

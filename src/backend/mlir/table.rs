@@ -21,9 +21,6 @@ impl<'p> Function<'_, 'p> {
         span: Span,
     ) -> Option<Value> {
         use TableOp::*;
-        if op == New {
-            return Some(self.zero(&self.ty(ty)));
-        }
         let receiver = &args[0].value;
         let Type::Table(kind, row) = &receiver.ty else {
             unreachable!()
@@ -137,7 +134,7 @@ impl<'p> Function<'_, 'p> {
                     )
                 }
             }
-            New | Len => unreachable!(),
+            Len => unreachable!(),
         }
     }
 

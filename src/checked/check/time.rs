@@ -701,14 +701,10 @@ impl Calls<'_> {
                     CallTarget::Builtin(BuiltinOp::Traverse { visit: None, .. }) => {
                         self.unknown_dispatch(site)
                     }
-                    CallTarget::Builtin(BuiltinOp::Map(op, _))
-                        if !matches!(op, MapOp::New | MapOp::Len) =>
-                    {
+                    CallTarget::Builtin(BuiltinOp::Map(op, _)) if !matches!(op, MapOp::Len) => {
                         self.map_dispatch(&args[1].value.ty, site);
                     }
-                    CallTarget::Builtin(BuiltinOp::Set(op, _))
-                        if !matches!(op, SetOp::New | SetOp::Len) =>
-                    {
+                    CallTarget::Builtin(BuiltinOp::Set(op, _)) if !matches!(op, SetOp::Len) => {
                         let Type::Struct(_, types) = &args[0].value.ty else {
                             unreachable!()
                         };

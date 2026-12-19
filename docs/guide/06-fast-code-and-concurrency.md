@@ -8,8 +8,8 @@ OS? Change one cost at a time and measure on representative input.
 
 ```vero
 fn main() {
-    var samples = List[int].with_capacity(3)
-    var totals = Map[Text, int].with_capacity(2)
+    var samples = List[int].new(capacity: 3)
+    var totals = Map[Text, int].new(capacity: 2)
     for (name, value) in [("west", 10), ("east", 12), ("west", 20)] {
         samples.push(value)
         if let mut sum = totals.entry(name) {
@@ -26,7 +26,7 @@ fn main() {
 3 30
 ```
 
-`with_capacity(n)` starts empty with room for at least `n` items.
+`new(capacity: n)` starts empty with room for at least `n` items.
 `reserve(k)` makes room for `k` **additional** items. Growth may move
 them, so reserve before taking a span or borrowing a map entry.
 `Map[Text, int]` owns its keys but accepts a zero-copy `Str` probe.
@@ -49,7 +49,7 @@ struct Reading {
 }
 
 fn main() {
-    var rows = Table[Reading].with_capacity(3)
+    var rows = Table[Reading].new(capacity: 3)
     rows.push(Reading { station: 1, value: 10 })
     rows.push(Reading { station: 2, value: 12 })
     rows.push(Reading { station: 1, value: 20 })
@@ -118,8 +118,8 @@ import std.fmt
 import std.io.{IoError, Output, stdin, stdout}
 
 fn main() -> ! IoError {
-    var input = Reader.with_capacity(stdin(), 4096)
-    var out = Writer.with_capacity(stdout(), 4096)
+    var input = Reader.new(stdin(), 4096)
+    var out = Writer.new(stdout(), 4096)
     var chunk: Array[u8, 64] = [0; 64]
     let n = input.read_line(mut chunk)?
     if n > 0 {

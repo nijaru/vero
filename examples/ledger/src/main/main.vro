@@ -22,7 +22,7 @@ fn main() -> ! CliError {
         .Input(e) => fail .Argument(e),
         .Posting(e) => fail .Posting(e),
     }
-    var out = Writer.with_capacity(stdout(), 4096)
+    var out = Writer.new(stdout(), 4096)
     for entry in book.entries() {
         print(f"{entry.label()}: {entry.cents()} cents", to: mut out)?
     }

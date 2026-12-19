@@ -36,7 +36,7 @@ test "a failed drain stops the table while writing the first row" -> ! OutputErr
     var index = Summary.new()
     index.add(LogRecord.parse("1 INFO api 200 2 ok")?)?
     # The header fits. The first data row forces a drain.
-    var out = Writer.with_capacity(ClosedPipe {}, 64)
+    var out = Writer.new(ClosedPipe {}, 64)
     let Err(.Write) = write_table(mut out, (take index).report()?) else {
         assert(false)
         return

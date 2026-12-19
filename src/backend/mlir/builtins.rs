@@ -43,6 +43,13 @@ impl<'p> Function<'_, 'p> {
     ) -> Option<Value> {
         use BuiltinOp::*;
         match operation {
+            EmptyCollection => {
+                return Some(if matches!(ty, Type::Pool(..)) {
+                    self.empty_pool()
+                } else {
+                    self.zero(&self.ty(ty))
+                });
+            }
             Compute(op) => return self.compute_operation(*op, args, ty, span),
             Gpu(op) => return self.gpu_operation(*op, args, ty),
             IndexFrom | IndexTryFrom => return self.index_from(args, ty, span),
@@ -125,6 +132,7 @@ impl<'p> Function<'_, 'p> {
             | Hosted(_)
             | Arena(_)
             | Box(_)
+            | EmptyCollection
             | List(_)
             | Deque(_)
             | Map(..)

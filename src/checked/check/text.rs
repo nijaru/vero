@@ -419,29 +419,20 @@ impl Checker<'_> {
             Some(Type::Tuple(vec![alloc.clone(), text.clone()])),
             None,
         );
-        make(
+        let builder_new = make(
             "new",
-            BuilderNew,
+            BuilderCapacity,
             Some(builder.clone()),
-            &[],
+            &[("capacity", Read, Type::Int)],
             builder.clone(),
             None,
             None,
         );
         make(
-            "with_capacity",
+            "try_new",
             BuilderCapacity,
             Some(builder.clone()),
-            &[("n", Read, Type::Int)],
-            builder.clone(),
-            None,
-            None,
-        );
-        make(
-            "try_with_capacity",
-            BuilderCapacity,
-            Some(builder.clone()),
-            &[("n", Read, Type::Int)],
+            &[("capacity", Read, Type::Int)],
             builder.clone(),
             Some(alloc.clone()),
             None,
@@ -643,6 +634,7 @@ impl Checker<'_> {
         let Type::Const(limit) = Type::const_integer(67_108_864) else {
             unreachable!()
         };
+        self.default_capacity(builder_new);
         for id in [read_bytes, read_text_file] {
             self.checked.parameter_defaults.insert(
                 id,

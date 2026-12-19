@@ -293,16 +293,11 @@ impl Write for Borrowed {
     type Error = int
     fn write_all(mut self, input: Span[u8]) -> ! int {}
 }
-fn main() { let out = Writer.with_capacity(Borrowed { data: "test" }, 4) }
+fn main() { let out = Writer.new(Borrowed { data: "test" }, 4) }
 "#,
     )
     .unwrap();
-    reject(
-        root,
-        &["check", "main.vro"],
-        "Writer.with_capacity",
-        "Storable",
-    );
+    reject(root, &["check", "main.vro"], "Writer.new", "Storable");
 }
 
 #[test]

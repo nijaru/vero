@@ -274,14 +274,6 @@ impl Body<'_, '_> {
                                         span,
                                     )?
                                 }
-                                Declaration::Table(TableKind::Owned) if name == "new" => self
-                                    .table_new(
-                                        head_type_args,
-                                        explicit_presence,
-                                        args,
-                                        expected,
-                                        span,
-                                    )?,
                                 Declaration::Table(kind) if kind != TableKind::Owned => {
                                     return Err(invalid(
                                         span,

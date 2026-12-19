@@ -19,7 +19,7 @@ impl Checker<'_> {
                 error,
                 vec![],
                 BuiltinOp::List(op),
-            );
+            )
         };
         register(
             "capacity",
@@ -37,20 +37,21 @@ impl Checker<'_> {
                 false,
             );
         }
-        if matches!(owner, Type::List(_)) {
-            return; // List already registers the mutating and constructor forms.
-        }
-        for (ctor, reserve, fallible) in [
-            ("with_capacity", "reserve", false),
-            ("try_with_capacity", "try_reserve", true),
-        ] {
-            register(
-                ctor,
-                ListOp::WithCapacity,
-                vec![("n", Read, Type::Int)],
-                owner.clone(),
-                fallible,
-            );
+        let new = register(
+            "new",
+            ListOp::WithCapacity,
+            vec![("capacity", Read, Type::Int)],
+            owner.clone(),
+            false,
+        );
+        register(
+            "try_new",
+            ListOp::WithCapacity,
+            vec![("capacity", Read, Type::Int)],
+            owner.clone(),
+            true,
+        );
+        for (reserve, fallible) in [("reserve", false), ("try_reserve", true)] {
             register(
                 reserve,
                 ListOp::Reserve,
@@ -62,7 +63,8 @@ impl Checker<'_> {
                 fallible,
             );
         }
-        if !matches!(owner, Type::Deque(_)) {
+        self.default_capacity(new);
+        if !matches!(owner, Type::Deque(_) | Type::List(_)) {
             let mut stored = generics.clone();
             for p in &mut stored.params {
                 p.bounds
@@ -145,7 +147,6 @@ impl Checker<'_> {
             );
         }
         for (name, op, intent, ret, error) in [
-            ("new", SetOp::New, None, set.clone(), None),
             ("len", SetOp::Len, Some(Read), Type::Int, None),
             ("contains", SetOp::Contains, Some(Read), Type::Bool, None),
             ("insert", SetOp::Insert, Some(Mut), Type::Bool, None),
@@ -169,7 +170,7 @@ impl Checker<'_> {
                 .into_iter()
                 .map(|i| ("self", i, set.clone()))
                 .collect::<Vec<_>>();
-            if !matches!(op, SetOp::New | SetOp::Len) {
+            if op != SetOp::Len {
                 if op == SetOp::Equal {
                     ps.push(("other", Read, set.clone()));
                 } else {
@@ -479,7 +480,7 @@ impl Checker<'_> {
             bounds.clone(),
             try_clone,
             r#"fn body() {
-            var out = List[T].try_with_capacity(self.len())?
+            var out = List[T].try_new(capacity: self.len())?
             for i in 0..self.len() {
                 let item = self[i].try_clone() catch _ => fail .Refused
                 out.push(take item)

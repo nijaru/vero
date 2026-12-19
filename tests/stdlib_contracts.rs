@@ -294,7 +294,7 @@ struct Item { id: int, drops: Arc[Atomic[int]] }
 impl Drop for Item { fn drop(mut self) { with d = self.drops.inspect() { d.fetch_add(1); } } }
 fn main() {
     let drops = Arc.new(Atomic.new(0))
-    var xs = List[Item].with_capacity(8)
+    var xs = List[Item].new(capacity: 8)
     for i in 0..8 { xs.insert(i, Item { id: i, drops: drops.share() }) }
     let cap = xs.capacity()
     let removed = xs.remove(2)
@@ -333,7 +333,7 @@ fn make(id: int, drops: Arc[Atomic[int]]) -> Key { Key { id: id, drops: drops.sh
 fn main() {
     let keys = Arc.new(Atomic.new(0))
     let vals = Arc.new(Atomic.new(0))
-    var m = Map[Key, Key].with_capacity(16)
+    var m = Map[Key, Key].new(capacity: 16)
     let cap = m.capacity()
     var calls = 0
     for i in 0..32 {

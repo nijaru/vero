@@ -50,10 +50,9 @@ impl Body<'_, '_> {
                 "cannot infer collection item type; supply type arguments or an expected type",
             )
         })?;
-        let (owner, new, insert, insert_result) = match decl {
+        let (owner, insert, insert_result) = match decl {
             Declaration::List => (
                 Type::List(Box::new(item)),
-                BuiltinOp::List(ListOp::New),
                 BuiltinOp::List(ListOp::Push),
                 Type::Void,
             ),
@@ -68,7 +67,6 @@ impl Body<'_, '_> {
                     .check_map_arguments(key, value, &self.env.generics, span)?;
                 (
                     Type::map(key.clone(), value.clone()),
-                    BuiltinOp::Map(MapOp::New, None),
                     BuiltinOp::Map(MapOp::Insert, None),
                     Type::Void,
                 )
@@ -78,7 +76,6 @@ impl Body<'_, '_> {
                     .check_map_arguments(&item, &Type::Void, &self.env.generics, span)?;
                 (
                     Type::Struct(set, vec![item]),
-                    BuiltinOp::Set(SetOp::New, None),
                     BuiltinOp::Set(SetOp::Insert, None),
                     Type::Bool,
                 )
@@ -94,7 +91,7 @@ impl Body<'_, '_> {
         let init = self.node(
             span,
             owner.clone(),
-            C::Call(CallTarget::Builtin(new), Vec::new()),
+            C::Call(CallTarget::Builtin(BuiltinOp::EmptyCollection), Vec::new()),
         );
         let mut statements = vec![CheckedStmt::Bind {
             pattern: CheckedPattern {

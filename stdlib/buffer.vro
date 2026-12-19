@@ -8,10 +8,10 @@ pub struct Reader[R] {
 }
 
 impl[R: Read] Reader[R] {
-    pub fn with_capacity(take inner: R, capacity: int) -> Self {
+    pub fn new(take inner: R, capacity: int) -> Self {
         Self { inner: take inner, bytes: Bytes.filled(capacity, 0), start: 0, end: 0 }
     }
-    pub fn try_with_capacity(take inner: R, capacity: int) -> Self ! (AllocationError, R) {
+    pub fn try_new(take inner: R, capacity: int) -> Self ! (AllocationError, R) {
         let bytes = Bytes.try_filled(capacity, 0) catch e => fail (e, take inner)
         Self { inner: take inner, bytes: take bytes, start: 0, end: 0 }
     }
@@ -91,11 +91,11 @@ pub struct Writer[W] {
 }
 
 impl[W: Write] Writer[W] {
-    pub fn with_capacity(take inner: W, capacity: int) -> Self {
-        Self { inner: take inner, bytes: Bytes.with_capacity(capacity), capacity }
+    pub fn new(take inner: W, capacity: int) -> Self {
+        Self { inner: take inner, bytes: Bytes.new(capacity: capacity), capacity }
     }
-    pub fn try_with_capacity(take inner: W, capacity: int) -> Self ! (AllocationError, W) {
-        let bytes = Bytes.try_with_capacity(capacity) catch err => fail (err, take inner)
+    pub fn try_new(take inner: W, capacity: int) -> Self ! (AllocationError, W) {
+        let bytes = Bytes.try_new(capacity: capacity) catch err => fail (err, take inner)
         Self { inner: take inner, bytes: take bytes, capacity }
     }
     fn drain(mut self) -> ! W.Error {

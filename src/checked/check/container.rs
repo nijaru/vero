@@ -1,6 +1,16 @@
 use super::*;
 
 impl Checker<'_> {
+    pub(super) fn default_capacity(&mut self, id: FnId) {
+        self.checked.parameter_defaults.insert(
+            id,
+            vec![Some(ParameterDefault::Scalar(ConstExpr {
+                ty: Type::Int,
+                kind: ConstExprKind::Integer(0),
+            }))],
+        );
+    }
+
     pub(super) fn allocation_refusal(&self, item: Type) -> Type {
         Type::Tuple(vec![
             Type::Enum(self.checked.builtins.allocation_error_enum, vec![]),

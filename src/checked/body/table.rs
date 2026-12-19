@@ -4,45 +4,6 @@
 use super::*;
 
 impl Body<'_, '_> {
-    pub(super) fn table_new(
-        &self,
-        head_args: Option<Vec<Type>>,
-        explicit: Option<&[Type]>,
-        args: &[ast::Argument],
-        expected: Option<&Type>,
-        span: Span,
-    ) -> Result<(Type, C)> {
-        if !args.is_empty() || explicit.is_some() {
-            return Err(invalid(
-                span,
-                "Table.new takes no arguments; write Table[T].new() to specify the row type",
-            ));
-        }
-        let row = match head_args {
-            Some(args) => {
-                let [row] = args
-                    .try_into()
-                    .map_err(|_| invalid(span, "Table expects one row type"))?;
-                Box::new(row)
-            }
-            None => match expected.map(|ty| self.normalize(ty)) {
-                Some(Type::Table(TableKind::Owned, row)) => row,
-                _ => {
-                    return Err(invalid(
-                        span,
-                        "cannot infer Table row type; write Table[T].new()",
-                    ));
-                }
-            },
-        };
-        let ty = Type::Table(TableKind::Owned, row);
-        self.checker.check_view_storage(&ty, &self.env, span)?;
-        Ok((
-            ty,
-            C::Call(CallTarget::Builtin(BuiltinOp::Table(TableOp::New)), vec![]),
-        ))
-    }
-
     pub(super) fn table_method(
         &mut self,
         base: &CheckedExpr,

@@ -454,10 +454,10 @@ fn main() {
     let Ok(zs) = List[int].try_filled(3, 5) else { assert(false); return }
     assert(zs.len() == 3 and zs[2] == 5)
     let Err(.Refused) = List[int].try_filled(int.max, 5) else { assert(false); return }
-    let Err(.Refused) = List[int].try_with_capacity(int.max) else { assert(false); return }
-    let Ok(empty) = List[Item].try_with_capacity(0) else { assert(false); return }
+    let Err(.Refused) = List[int].try_new(capacity: int.max) else { assert(false); return }
+    let Ok(empty) = List[Item].try_new(capacity: 0) else { assert(false); return }
     assert(empty.is_empty())
-    var items = List[Item].with_capacity(1)
+    var items = List[Item].new(capacity: 1)
     assert(items.is_empty())
     items.push(Item { id: 1 })
     items.reserve(20)

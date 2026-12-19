@@ -36,7 +36,7 @@ pub fn decode(bytes: Span[u8]) -> List[Entry] ! Failure {
         fail .TooManyRows
     }
     var pos = 4
-    var rows = List[Entry].try_with_capacity(count)?
+    var rows = List[Entry].try_new(capacity: count)?
     for _ in 0..count {
         let name_len = int.from(bytes.try_read_u16_le(pos) catch _ => fail .Truncated)
         pos += 2

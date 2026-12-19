@@ -32,7 +32,7 @@ fn main() -> ! Failure {
     }
     if command == "report" and argv.len() == 2 {
         let rows = scan(arg(argv, 1)?)?
-        var out = Writer.with_capacity(stdout(), 8192)
+        var out = Writer.new(stdout(), 8192)
         write_report(mut out, rows) catch err => fail .Output(err)
         out.flush() catch err => fail .Output(err)
         return

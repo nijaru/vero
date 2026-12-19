@@ -1056,7 +1056,6 @@ pub enum PoolKind {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PoolOp {
-    New,
     TryInsert,
     Get,
     Project,
@@ -1310,7 +1309,6 @@ pub enum EntryVisit {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SetOp {
-    New,
     Len,
     Contains,
     Insert,
@@ -1331,7 +1329,6 @@ pub enum TextOp {
     Release,
     Compact,
     IntoBytes,
-    BuilderNew,
     BuilderCapacity,
     BuilderAppend,
     BuilderTryAppend,
@@ -1359,6 +1356,7 @@ pub enum TextOp {
 
 #[derive(Clone, Debug)]
 pub enum BuiltinOp {
+    EmptyCollection,
     Report,
     Compute(ComputeOp),
     Gpu(gpu::GpuOp),
@@ -1538,7 +1536,6 @@ pub enum ArenaOp {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ListOp {
-    New,
     WithCapacity,
     Filled,
     Reserve,
@@ -1557,7 +1554,6 @@ pub enum ListOp {
 /// Growable ring-buffer queue operations from `std.collections`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DequeOp {
-    New,
     Len,
     IsEmpty,
     PushFront,
@@ -1575,7 +1571,6 @@ pub enum DequeOp {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableOp {
-    New,
     Len,
     Push,
     TryPush,
@@ -1588,7 +1583,6 @@ pub enum TableOp {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MapOp {
-    New,
     Len,
     Contains,
     Get,

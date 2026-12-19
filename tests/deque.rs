@@ -79,7 +79,7 @@ fn ints() {
 }
 
 fn texts() {
-    var q = Queue[Text].try_with_capacity(n: 4) catch _ => { assert(false); return }
+    var q = Queue[Text].try_new(capacity: 4) catch _ => { assert(false); return }
     assert(q.capacity() >= 4)
     if let item = q.inspect_front() { assert(false) }
     for i in 0..4 { q.push_back(f"item {i}") }

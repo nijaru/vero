@@ -42,7 +42,7 @@ fn main() -> ! Fault {
     let Err(.UnexpectedEof) = read_exact(mut src, mut buf) else { assert(false); return }
     assert(buf.span().slice(0..3) == b"d\ne")
     for cap in [0, 1, 3, 8] {
-        var r = Reader.with_capacity(Source { at: 0, stop: -1 }, cap)
+        var r = Reader.new(Source { at: 0, stop: -1 }, cap)
         assert(r.read_line(mut empty)? == 0 and r.read(mut empty)? == 0)
         var pair: Array[u8, 2] = [0; 2]
         assert(r.read_line(mut pair)? == 2 and pair.span() == b"ab")
@@ -53,7 +53,7 @@ fn main() -> ! Fault {
         let inner = (take r).into_inner()
         assert(inner.at == 7)
     }
-    let Err((_, back)) = Reader.try_with_capacity(Source { at: 2, stop: -1 }, int.max) else { assert(false); return }
+    let Err((_, back)) = Reader.try_new(Source { at: 2, stop: -1 }, int.max) else { assert(false); return }
     assert(back.at == 2)
 }
 "#,
@@ -185,7 +185,7 @@ fn main() -> ! IoError {
     assert(f.seek(.End(-1))? == 6)
     let Err(.UnexpectedEof) = f.read_exact(mut pair) else { assert(false); return }
     assert(pair[0] == b'f' and f.seek(.Start(0))? == 0)
-    var buffered = Reader.with_capacity(take f, 16)
+    var buffered = Reader.new(take f, 16)
     var line: Array[u8, 8] = [0; 8]
     assert(buffered.read_line(mut line)? == 4 and line.span().slice(0..4) == b"aBc\n")
     assert(buffered.read(mut pair)? == 2 and pair.span() == b"de")
@@ -355,7 +355,7 @@ fn main() {
     let Ok(Some(name)) = key.decode_string() else { assert(false); return }
     assert(name.str() == "a\"\n" and array.kind() == .Array)
     let Ok(file) = File.create("out.json") else { assert(false); return }
-    let Ok(out) = emit(buffer.Writer.with_capacity(take file, 3)) else { assert(false); return }
+    let Ok(out) = emit(buffer.Writer.new(take file, 3)) else { assert(false); return }
     assert((take out).into_inner().is_ok())
     var w = json.Writer.new(Limited { n: 0 })
     let Err(.Sink(1)) = w.str("hello") else { assert(false); return }

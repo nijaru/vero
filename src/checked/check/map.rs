@@ -163,7 +163,6 @@ impl Checker<'_> {
             ("value", Take, value.clone()),
         ];
         for (name, op, inputs, ret, error) in [
-            ("new", New, vec![], map.clone(), None),
             (
                 "len",
                 Len,

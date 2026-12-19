@@ -528,7 +528,6 @@ impl<'p> Function<'_, 'p> {
                     self.call("__vero_text_release", &[owner], UNIT)
                 }
             }
-            BuilderNew => self.zero(PTR),
             BuilderCapacity if *ty == Type::Int => {
                 let buffer = self.read_operand(arg(0))?;
                 self.call("__vero_builder_capacity", &[buffer], "i64")

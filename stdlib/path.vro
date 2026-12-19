@@ -48,7 +48,7 @@ pub fn join(base: Str, part: Str) -> Text {
     if separator {
         capacity += 1
     }
-    var out = TextBuilder.with_capacity(capacity)
+    var out = TextBuilder.new(capacity: capacity)
     out.append(base)
     if separator {
         out.append("/")
@@ -84,7 +84,7 @@ pub fn clean(path: Str) -> Text {
             pos += 1
         }
     }
-    var out = TextBuilder.with_capacity(max(1, path.len()))
+    var out = TextBuilder.new(capacity: max(1, path.len()))
     if absolute {
         out.append("/")
     }
@@ -121,7 +121,7 @@ pub fn with_extension(path: Str, ext: Str) -> Text {
     if not ext.is_empty() {
         capacity += 1 + ext.len()
     }
-    var out = TextBuilder.with_capacity(capacity)
+    var out = TextBuilder.new(capacity: capacity)
     out.append(path.slice(0..stop))
     if not ext.is_empty() {
         out.append(".")

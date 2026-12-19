@@ -26,9 +26,6 @@ impl<'p> Function<'_, 'p> {
         span: Span,
     ) -> Option<Value> {
         use DequeOp::*;
-        if op == New {
-            return Some(self.zero(layout::DEQUE));
-        }
         let receiver = self.address(&args[0].value)?;
         let Type::Deque(elem) = &args[0].value.ty else {
             unreachable!("checked Deque receiver")
@@ -127,7 +124,7 @@ impl<'p> Function<'_, 'p> {
                     |this| Some(this.unaccepted_item(ty, &item)),
                 )
             }
-            New | Len | IsEmpty => unreachable!(),
+            Len | IsEmpty => unreachable!(),
         }
     }
 

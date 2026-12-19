@@ -33,18 +33,19 @@ const OCCUPIED: u8 = 1;
 const RETIRED: u8 = 2;
 
 impl<'p> Function<'_, 'p> {
+    pub(super) fn empty_pool(&mut self) -> Value {
+        self.module.uses_pool_identity = true;
+        let identity = self.call("__vero_pool_next_id", &[], "i32");
+        let empty = self.zero(layout::POOL);
+        self.insert(&empty, IDENTITY, &identity)
+    }
+
     pub(super) fn pool_operation(
         &mut self,
         op: PoolOp,
         args: &'p [CheckedArgument],
         ty: &Type,
     ) -> Option<Value> {
-        if op == PoolOp::New {
-            self.module.uses_pool_identity = true;
-            let identity = self.call("__vero_pool_next_id", &[], "i32");
-            let empty = self.zero(layout::POOL);
-            return Some(self.insert(&empty, IDENTITY, &identity));
-        }
         let pool = self.address(&args[0].value)?;
         let Type::Pool(PoolKind::Pool, item) = &args[0].value.ty else {
             unreachable!();

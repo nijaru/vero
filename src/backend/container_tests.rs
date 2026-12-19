@@ -205,7 +205,7 @@ fn main() {
     for i in 0..5 { assert(a[i].id == 12 + i) }
 
     {
-        var bytes = Bytes.with_capacity(2)
+        var bytes = Bytes.new(capacity: 2)
         bytes.extend(b"AB")
         let suffix = b"CDE"
         let Err(.Refused) = bytes.try_extend(suffix) else { assert(false); return }
@@ -213,7 +213,7 @@ fn main() {
         let Ok(()) = bytes.try_extend(suffix) else { assert(false); return }
         assert(bytes.span() == b"ABCDE")
     }
-    let Err((.Refused, writer)) = Writer.try_with_capacity(Tracked { id: 17 }, 8) else {
+    let Err((.Refused, writer)) = Writer.try_new(Tracked { id: 17 }, 8) else {
         assert(false)
         return
     }

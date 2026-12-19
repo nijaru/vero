@@ -1,6 +1,25 @@
 use super::*;
 use crate::checked::types::stable_traversal;
 
+// Zero-capacity construction needs no allocator, even in unoptimized builds.
+// Fold only a checked literal: a capacity expression may have side effects.
+fn empty_collection(f: &CheckedFunction, args: &[CheckedArgument]) -> bool {
+    use crate::checked::{Constant, ListOp, TextOp};
+    f.is_builtin
+        && f.result_header_err.is_none()
+        && matches!(args, [capacity] if matches!(capacity.value.kind, CheckedExprKind::Literal(Constant::Integer(0))))
+        && matches!(
+            f.body.tail.as_deref().map(|tail| &tail.kind),
+            Some(CheckedExprKind::Call(
+                CallTarget::Builtin(
+                    BuiltinOp::List(ListOp::WithCapacity)
+                        | BuiltinOp::Text(TextOp::BuilderCapacity)
+                ),
+                _
+            ))
+        )
+}
+
 impl Specializer<'_> {
     pub(super) fn lower_block(&mut self, block: &CheckedBlock, src_subst: &[Type]) -> CheckedBlock {
         let statements = block
@@ -479,6 +498,12 @@ impl Specializer<'_> {
                 let mut lowered_args = self.lower_arguments(args, src_subst);
                 let prev = self.call_site.replace(expr.span);
                 let mono_target = match target {
+                    CallTarget::Function(id, _)
+                        if empty_collection(&self.src.functions[id.0], args) =>
+                    {
+                        lowered_args.clear();
+                        CallTarget::Builtin(BuiltinOp::EmptyCollection)
+                    }
                     CallTarget::Function(fn_id, call_args) => {
                         let mut concrete_args: Vec<Type> = call_args
                             .iter()
@@ -728,7 +753,7 @@ impl Specializer<'_> {
                         }
                         crate::checked::BuiltinOp::Set(op, None) => {
                             use crate::checked::{BuiltinOp, SetOp};
-                            let dispatch = if matches!(op, SetOp::New | SetOp::Len) {
+                            let dispatch = if matches!(op, SetOp::Len) {
                                 None
                             } else {
                                 let Type::Struct(_, type_args) =
@@ -781,7 +806,7 @@ impl Specializer<'_> {
                         }
                         crate::checked::BuiltinOp::Map(op, None) => {
                             use crate::checked::{BuiltinOp, MapOp};
-                            let dispatch = if matches!(op, MapOp::New | MapOp::Len) {
+                            let dispatch = if matches!(op, MapOp::Len) {
                                 None
                             } else {
                                 let key = self.concrete(&args[1].value.ty, src_subst);

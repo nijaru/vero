@@ -82,18 +82,12 @@ impl Checker<'_> {
             item.clone(),
         ]);
         for (name, op, receiver, return_ty) in [
-            ("new", New, None, owner.clone()),
-            ("len", Get, Some(Read), Type::Int),
-            ("try_insert", TryInsert, Some(Mut), id_ty.clone()),
-            ("get", Get, Some(Read), Type::Option(Box::new(view))),
-            ("inspect", Project, Some(Read), Type::Void),
-            ("entry", Project, Some(Mut), Type::Void),
-            (
-                "remove",
-                Remove,
-                Some(Mut),
-                Type::Option(Box::new(item.clone())),
-            ),
+            ("len", Get, Read, Type::Int),
+            ("try_insert", TryInsert, Mut, id_ty.clone()),
+            ("get", Get, Read, Type::Option(Box::new(view))),
+            ("inspect", Project, Read, Type::Void),
+            ("entry", Project, Mut, Type::Void),
+            ("remove", Remove, Mut, Type::Option(Box::new(item.clone()))),
         ] {
             let result_header_err = (op == TryInsert).then(|| insert_error.clone());
             let call_ty = match op {
@@ -101,11 +95,8 @@ impl Checker<'_> {
                 TryInsert => Type::result(return_ty.clone(), insert_error.clone()),
                 _ => return_ty.clone(),
             };
-            let params: Vec<_> = receiver
-                .map(|intent| ("self", intent, owner.clone()))
-                .into_iter()
+            let params: Vec<_> = std::iter::once(("self", receiver, owner.clone()))
                 .chain(match op {
-                    New => None,
                     Get if return_ty == Type::Int => None,
                     TryInsert => Some(("item", Take, item.clone())),
                     _ => Some(("id", Read, id_ty.clone())),
@@ -198,7 +189,7 @@ impl Checker<'_> {
                 params,
                 accessor: (op == Project).then(|| CheckedAccessor {
                     always: false,
-                    intent: if receiver == Some(Mut) {
+                    intent: if receiver == Mut {
                         ProjectionIntent::Mut
                     } else {
                         ProjectionIntent::Read

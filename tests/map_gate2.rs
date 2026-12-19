@@ -36,8 +36,8 @@ fn map_and_set_compact_under_sustained_churn() {
         "main.vro",
         r#"
 fn main() {
-    var map = Map[int, int].with_capacity(4096)
-    var set = Set[int].with_capacity(4096)
+    var map = Map[int, int].new(capacity: 4096)
+    var set = Set[int].new(capacity: 4096)
     let initial = map.capacity()
     assert(initial >= 4096 and initial == set.capacity())
     var rebuilds = 0
@@ -97,7 +97,7 @@ fn capacity_contract_for_owning_collections() {
         source.push_str(&format!(
             r#"
 test "capacity {i}" {{
-    var c = {owner}.with_capacity(0)
+    var c = {owner}.new(capacity: 0)
     assert(c.capacity() == 0)
     c.reserve(0)
     assert(c.capacity() == 0)
@@ -107,21 +107,21 @@ test "capacity {i}" {{
     c.reserve(1)
     let Err(.Refused) = c.try_reserve(int.max) else {{ assert(false); return }}
     assert(c.capacity() == cap)
-    let Err(.Refused) = {owner}.try_with_capacity(int.max) else {{ assert(false); return }}
-    let Ok(other) = {owner}.try_with_capacity(13) else {{ assert(false); return }}
+    let Err(.Refused) = {owner}.try_new(capacity: int.max) else {{ assert(false); return }}
+    let Ok(other) = {owner}.try_new(capacity: 13) else {{ assert(false); return }}
     assert(other.capacity() >= 13)
 }}
 "#
         ));
         traps.push_str(&format!(
             r#"
-test "negative constructor {i}" {{ let _ = {owner}.try_with_capacity(-1) }}
+test "negative constructor {i}" {{ let _ = {owner}.try_new(capacity: -1) }}
 test "negative reserve {i}" {{ var c = {owner}.new(); let _ = c.try_reserve(int.min) }}
 test "overflow {i}" {{ var c = {owner}.new(); c.reserve(int.max) }}
 "#
         ));
     }
-    source.push_str("test \"List capacity\" { let list = List[Text].with_capacity(42); assert(list.capacity() >= 42) }\n");
+    source.push_str("test \"List capacity\" { let list = List[Text].new(capacity: 42); assert(list.capacity() >= 42) }\n");
     write(dir.path(), "main.vro", &source);
     success(vero(dir.path(), &["test", "main.vro"]));
     write(dir.path(), "traps.vro", &traps);

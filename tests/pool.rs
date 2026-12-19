@@ -220,9 +220,9 @@ fn exhausted(mut p: Pool[int]) {
 
 fn main() -> ! PoolError {
     for _ in 0..1024 {
-        let Err(.Refused) = Pool[int].try_with_capacity(16385) else { assert(false); return }
+        let Err(.Refused) = Pool[int].try_new(capacity: 16385) else { assert(false); return }
     }
-    var p = Pool[int].with_capacity(1)
+    var p = Pool[int].new(capacity: 1)
     let first = insert(mut p, -1)?
     assert(p.remove(first) == Some(-1))
     for i in 0..260 {
@@ -265,8 +265,8 @@ fn main() -> ! PoolError {
     }
     # Exhaustion is still observable when all identities are held at once.
     var held = List[Pool[int]].new()
-    for _ in 1..1023 { held.push(Pool[int].with_capacity(1)) }
-    let Err(.Refused) = Pool[int].try_with_capacity(1) else { assert(false); return }
+    for _ in 1..1023 { held.push(Pool[int].new(capacity: 1)) }
+    let Err(.Refused) = Pool[int].try_new(capacity: 1) else { assert(false); return }
     var no_id = Pool[int].new()
     let Err(.Refused) = no_id.try_reserve(1) else { assert(false); return }
     exhausted(mut no_id)

@@ -47,9 +47,6 @@ impl<'p> Function<'_, 'p> {
         set: bool,
     ) -> Option<Value> {
         use MapOp::*;
-        if op == New {
-            return Some(self.zero(&self.ty(ty)));
-        }
         let map = self.address(&args[0].value)?;
         let owner = &args[0].value.ty;
         let owner = if set {
@@ -239,7 +236,7 @@ impl<'p> Function<'_, 'p> {
                     )
                 }
             }
-            New | Len => unreachable!(),
+            Len => unreachable!(),
         }
     }
 

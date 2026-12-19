@@ -10,22 +10,19 @@ impl Checker<'_> {
         let list = Type::List(Box::new(elem.clone()));
         let allocation_error = Type::Enum(self.checked.builtins.allocation_error_enum, vec![]);
         for (name, fallible, op) in [
-            ("with_capacity", "try_with_capacity", WithCapacity),
             ("filled", "try_filled", Filled),
-            ("reserve", "try_reserve", Reserve),
             ("resize", "try_resize", Resize),
             ("extend", "try_extend", Extend),
             ("append", "try_append", Append),
         ] {
             let mut inputs = Vec::new();
-            let mutates = matches!(op, Reserve | Resize | Extend | Append);
+            let mutates = matches!(op, Resize | Extend | Append);
             if mutates {
                 inputs.push(("self", Mut, list.clone()));
             }
             inputs.push(match op {
                 Append => ("other", Mut, list.clone()),
                 Extend => ("items", Read, Type::Span(Box::new(elem.clone()))),
-                Reserve => ("additional", Read, Type::Int),
                 _ => ("n", Read, Type::Int),
             });
             if matches!(op, Filled | Resize) {
@@ -48,7 +45,6 @@ impl Checker<'_> {
             }
         }
         for (name, op, inputs, ret, error) in [
-            ("new", New, vec![], list.clone(), None),
             (
                 "from",
                 From,
@@ -387,7 +383,7 @@ impl Checker<'_> {
                     bounds,
                     b.clone_trait,
                     r#"fn body() {
-                    var out = List[T].with_capacity(self.len())
+                    var out = List[T].new(capacity: self.len())
                     for i in 0..self.len() { out.push(self[i].clone()) }
                     take out
                 }"#,

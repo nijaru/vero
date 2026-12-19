@@ -8,7 +8,7 @@ fn body() {
         n += parts[i].len()
         i += 1
     }
-    var out = TextBuilder.with_capacity(n)
+    var out = TextBuilder.new(capacity: n)
     i = 0
     while i < parts.len() {
         if i != 0 {

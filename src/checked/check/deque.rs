@@ -9,33 +9,21 @@ impl Checker<'_> {
         let deque = Type::Deque(Box::new(elem.clone()));
         let option = Type::Option(Box::new(elem.clone()));
         for (name, op, intent, ret) in [
-            ("new", New, None, deque.clone()),
-            ("len", Len, Some(Read), Type::Int),
-            ("is_empty", IsEmpty, Some(Read), Type::Bool),
-            ("push_front", PushFront, Some(Mut), Type::Void),
-            ("push_back", PushBack, Some(Mut), Type::Void),
-            ("try_push_front", TryPushFront, Some(Mut), Type::Void),
-            ("try_push_back", TryPushBack, Some(Mut), Type::Void),
-            ("pop_front", PopFront, Some(Mut), option.clone()),
-            ("pop_back", PopBack, Some(Mut), option.clone()),
-            ("front", Front, Some(Read), option.clone()),
-            ("back", Back, Some(Read), option),
-            (
-                "inspect_front",
-                InspectFront,
-                Some(Read),
-                Type::CaptureAddress,
-            ),
-            (
-                "inspect_back",
-                InspectBack,
-                Some(Read),
-                Type::CaptureAddress,
-            ),
-            ("clear", Clear, Some(Mut), Type::Void),
+            ("len", Len, Read, Type::Int),
+            ("is_empty", IsEmpty, Read, Type::Bool),
+            ("push_front", PushFront, Mut, Type::Void),
+            ("push_back", PushBack, Mut, Type::Void),
+            ("try_push_front", TryPushFront, Mut, Type::Void),
+            ("try_push_back", TryPushBack, Mut, Type::Void),
+            ("pop_front", PopFront, Mut, option.clone()),
+            ("pop_back", PopBack, Mut, option.clone()),
+            ("front", Front, Read, option.clone()),
+            ("back", Back, Read, option),
+            ("inspect_front", InspectFront, Read, Type::CaptureAddress),
+            ("inspect_back", InspectBack, Read, Type::CaptureAddress),
+            ("clear", Clear, Mut, Type::Void),
         ] {
-            let mut inputs =
-                intent.map_or_else(Vec::new, |intent| vec![("self", intent, deque.clone())]);
+            let mut inputs = vec![("self", intent, deque.clone())];
             if matches!(op, PushFront | PushBack | TryPushFront | TryPushBack) {
                 inputs.push(("item", Take, elem.clone()));
             }
