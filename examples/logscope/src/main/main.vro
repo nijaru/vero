@@ -1,5 +1,5 @@
 import ".." as logscope
-import logscope.{IndexError, LogIndex, LogRecord, ParseError, Summary}
+import logscope.{IndexError, LogRecord, ParseError, Summary}
 import std.buffer.Writer
 import std.env.{Args, args}
 import std.fs
@@ -90,7 +90,7 @@ impl Batch {
 }
 
 fn analyze(path: Str, input: Str, command: Query) -> Batch ! CliError {
-    var index = LogIndex.new()
+    var index = Summary.new()
     var selected = TextBuilder.new()
     var number = 0
     for line in input.lines() {
@@ -112,7 +112,7 @@ fn analyze(path: Str, input: Str, command: Query) -> Batch ! CliError {
     if not selected.is_empty() {
         matches.push((take selected).finish())
     }
-    Batch { summary: (take index).summarize(), matches: take matches }
+    Batch { summary: take index, matches: take matches }
 }
 
 fn scan(path: Str, command: Query) -> Batch ! CliError {

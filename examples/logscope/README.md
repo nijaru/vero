@@ -61,10 +61,11 @@ line without a terminator.
 - [record](src/record/lib.vro) splits each line into views. `LogRecord.parse`
   returns `LogRecord ! ParseError from line`: the service, level and message
   borrow the input. `@from` preserves numeric parser errors.
-- [index](src/index/lib.vro) probes `Map[Text, ServiceStats]` with a borrowed
-  service name and copies it only when inserting a new key. Each service has a `Table[Sample]`. Finding the peak scans the
-  latency column and reads one timestamp. `summarize` releases the samples
-  before the caller merges counts and latency sums with the other files.
+- [index](src/index/lib.vro) looks up each service by its borrowed name
+  and copies the name only on first use. `Summary.add` keeps counts, the
+  latency sum and the first peak, not individual requests. Merging files
+  in argument order keeps the first peak even when another file finishes
+  sooner.
 - [output](src/output/lib.vro) traverses the sorted `Report` with `Each`.
   A `fold` finds the widest service name. The table streams aligned cells
   to a buffered writer without building a string per row. The JSON writer

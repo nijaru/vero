@@ -26,13 +26,21 @@ pub fn valid_service(name: Str) -> bool {
     })
 }
 
+fn field(mut rest: Str) -> Str ! ParseError from value rest {
+    let (head, tail) = rest.split_once(" ") ?? fail .MissingField
+    rest = tail
+    head
+}
+
 impl LogRecord {
     pub fn parse(line: Str) -> LogRecord ! ParseError from line {
-        let (time, after_time) = line.split_once(" ") ?? fail .MissingField
-        let (level, after_level) = after_time.split_once(" ") ?? fail .MissingField
-        let (service, after_service) = after_level.split_once(" ") ?? fail .MissingField
-        let (code, after_code) = after_service.split_once(" ") ?? fail .MissingField
-        let (latency, message) = after_code.split_once(" ") ?? fail .MissingField
+        var rest = line
+        let time = field(mut rest)?
+        let level = field(mut rest)?
+        let service = field(mut rest)?
+        let code = field(mut rest)?
+        let latency = field(mut rest)?
+        let message = rest
         let timestamp_ms = int.parse(time)?
         if timestamp_ms < 0 {
             fail .NegativeTimestamp
