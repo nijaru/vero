@@ -1,5 +1,45 @@
 use super::*;
 
+// Synthetic bodies have no entry in the caller's source map. Render their
+// locations here, before the diagnostic crosses the checker boundary.
+fn builtin_error(name: &str, source: &str, mut error: Diagnostic) -> Diagnostic {
+    let mut sources = crate::diag::SourceMap::default();
+    let file = match sources.add_bundled(format!("builtin/{name}.vro").into(), source) {
+        Ok(file) => file,
+        Err(err) => return err,
+    };
+    for span in error
+        .primary
+        .iter_mut()
+        .chain(error.related.iter_mut().map(|(span, _)| span))
+    {
+        span.file = file;
+    }
+    Diagnostic::new(
+        "V1011",
+        DiagClass::ImplementationLimit,
+        format!("invalid builtin {name}: {}", error.render_human(&sources)),
+    )
+}
+
+#[test]
+fn builtin_errors_render_without_caller_sources() {
+    let mut err = Diagnostic::invalid("V1005", "escaping loan").at(builtin_span());
+    err.related.push((builtin_span(), "original loan".into()));
+    let err = builtin_error("fold", "fn body() {}", err);
+    let sources = crate::diag::SourceMap::default();
+    for rendered in [err.render_human(&sources), err.render_json_line(&sources)] {
+        for expected in [
+            "builtin/fold.vro",
+            "V1005",
+            "escaping loan",
+            "original loan",
+        ] {
+            assert!(rendered.contains(expected), "{rendered}");
+        }
+    }
+}
+
 fn generic(name: &str, bounds: Vec<TraitRef>) -> GenericParam {
     GenericParam {
         name: name.into(),
@@ -335,7 +375,7 @@ impl Checker<'_> {
                     _ => unreachable!(),
                 };
                 let parsed = crate::syntax::parse(&source, builtin_span().file)
-                    .expect("standard search syntax");
+                    .map_err(|err| builtin_error(&method.name, &source, err))?;
                 let DeclKind::Function(f) = &parsed.declarations[0].kind else {
                     unreachable!()
                 };
@@ -352,7 +392,8 @@ impl Checker<'_> {
                     None,
                     None,
                     f.body.as_ref().unwrap(),
-                )?;
+                )
+                .map_err(|err| builtin_error(&method.name, &source, err))?;
                 self.checked.functions[id.0].locals = locals;
                 self.checked.functions[id.0].body = body;
             }
