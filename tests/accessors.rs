@@ -430,6 +430,78 @@ fn main() {}
 }
 
 #[test]
+fn mutable_projection_borrows_only_the_independent_region_across_callbacks() {
+    let storage = r#"pub view struct Page {
+    pub bytes: Span[u8],
+    pub count: int,
+    region stats { count }
+    region data { bytes }
+}
+impl Page {
+    pub accessor always hits(mut(stats) self) -> mut int {
+        defer { self.count *= 2 }
+        yield mut self.count
+    }
+    pub fn size(read(data) self) -> int { self.bytes.len() }
+}
+"#;
+    let caller = r#"import .storage.Page
+enum Stop { Done }
+fn apply[T](mut slot: T, edit: (mut T) -> void) { edit(mut slot) }
+fn update(mut page: Page) -> ! Stop {
+    with mut n = page.hits() {
+        defer { n += 1 }
+        apply(mut n, |mut value| { value += page.size() })
+        fail .Done
+    }
+}
+fn main() {
+    var bytes: Array[u8, 2] = [65, 66]
+    var page = Page { bytes: bytes.span(), count: 0 }
+    update(mut page) catch _ => {}
+    assert(page.count == 6)
+    with mut n = page.hits() {
+        page.bytes = b""
+        bytes[0] = 0
+        n += 1
+    }
+    assert(page.count == 14)
+}
+"#;
+    let dir = package(storage, caller);
+    success(vero(dir.path(), &["run"]));
+
+    let retained = caller.replace("page.bytes = b\"\"", "assert(page.bytes.len() == 2)");
+    write(dir.path(), "src/main.vro", &retained);
+    reject(&dir, "V1004", "live loan", line(caller, "bytes[0] = 0"));
+
+    let conflict = caller.replace("page.size()", "page.count");
+    write(dir.path(), "src/main.vro", &conflict);
+    reject(
+        &dir,
+        "V1004",
+        "live loan on region stats",
+        line(caller, "page.size()"),
+    );
+
+    write(dir.path(), "src/main.vro", caller);
+    let cleanup = storage.replace("self.count *= 2", "self.bytes = b\"\"");
+    write(dir.path(), "src/storage/slot.vro", &cleanup);
+    reject(&dir, "V1003", "requires mut(data)", line(storage, "defer"));
+
+    let expanded = storage
+        .replace("pub count: int,", "pub count: int, hidden: Str,")
+        .replace("stats { count }", "stats { count, hidden }");
+    write(dir.path(), "src/storage/slot.vro", &expanded);
+    reject(
+        &dir,
+        "V0501",
+        "view-bearing receiver grants",
+        line(storage, "pub accessor"),
+    );
+}
+
+#[test]
 fn imported_read_accessors_scope_every_view_in_the_yielded_value() {
     let storage = r#"pub view struct Field[T] { pub value: T }
 

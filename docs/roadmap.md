@@ -57,15 +57,16 @@ interface over shorter syntax or more special collection methods.
 1. **Shared projections (implemented).** Check the same field as a concrete
    and a generic view. Reject escapes through success, failure, a saved
    copy or an indirect field. See [read accessors](#read-accessors).
-2. **Mutable projections.** Compare updating a borrowed field directly
-   and through an imported accessor. Require a public description of which
-   backing can survive a write, including failure and deferred cleanup.
-   Check the private-field substitution and parent-loan counterexamples
-   before admitting a new case. Keep unsettled contracts in design notes.
-3. **Generic forwarding.** Follow the same edit through a callback or a
-   trait. A helper should not acquire stronger rights than a direct
-   caller. Test both an unrelated owner that should be free and a retained
-   owner that must stay live.
+2. **Independent mutable regions (implemented).** An imported page
+   lends its counter while a generic callback reads the payload. On
+   failure the caller's deferred increment precedes the provider's
+   doubling. Replacing the disjoint payload frees its old backing;
+   leaving the descriptor in place keeps the backing borrowed.
+3. **Dependent mutation.** A mutable descriptor can acquire new backing
+   inside the caller body. Check which storage must retain it after
+   failure, deferred cleanup and generic forwarding. Compare private
+   field substitutions before extending the built-in map rule to user
+   accessors. Keep unsettled contracts in design notes.
 
 ### Read accessors
 
@@ -436,8 +437,8 @@ establish that a kernel runs correctly on hardware.
   all dependencies. See [paired updates](design-witnesses.md#paired-regional-updates)
   and the [region tests](../tests/regions.rs).
 - [Read accessors](../tests/accessors.rs) on shared receivers can lend
-  views. User-defined mutable accessors still require independent receivers
-  and yielded types. Built-in map entries have separate writeback tracking
+  views. A user-defined mutable accessor requires an independent yielded
+  type and independent granted regions (the whole receiver by default). Built-in map entries have separate writeback tracking
   for dependent values.
 - Native SIMD reduces integer minima and maxima with vectors. Checked
   sums still add in order to preserve intermediate overflow traps.

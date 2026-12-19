@@ -227,12 +227,14 @@ impl Body<'_, '_> {
         let map_entry = matches!(receiver.ty, Type::Map { .. })
             && self.program().functions[accessor.0].span == builtin_span()
             && root == place.root;
+        let receiver_param = &self.program().functions[accessor.0].params[0];
         if !map_entry
-            && self.program().functions[accessor.0].params[0].intent != ParamIntent::Read
+            && receiver_param.intent != ParamIntent::Read
             && ((matches!(receiver.ty, Type::Map { .. })
                 && ty.may_carry_view(self.program(), &self.env.generics))
                 || ty.is_view_in(self.program(), &self.env.generics)
-                || (receiver.ty.is_view_in(self.program(), &self.env.generics)
+                || (receiver_param.regions.is_empty()
+                    && receiver.ty.is_view_in(self.program(), &self.env.generics)
                     && !matches!(
                         receiver.ty,
                         Type::Sync(SyncKind::MutexGuard, _) | Type::Span(_) | Type::MutSpan(_)

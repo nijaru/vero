@@ -471,13 +471,28 @@ impl Checker<'_> {
             if err.is_some() {
                 return Err(unsupported(pending.decl.span, "fallible accessors"));
             }
-            if params[0].intent != ParamIntent::Read
-                && (ret.may_carry_view(&self.checked, &env.generics)
-                    || params[0].ty.may_carry_view(&self.checked, &env.generics))
+            // An ungranted field cannot supply the yielded place or be
+            // rebound by the provider, even in deferred cleanup.
+            let receiver = &params[0];
+            let dependent_access = || {
+                if receiver.regions.is_empty() {
+                    return receiver.ty.may_carry_view(&self.checked, &env.generics);
+                }
+                receiver.regions.iter().any(|grant| {
+                    regions::may_carry_view(
+                        &self.checked,
+                        &env.generics,
+                        &receiver.ty,
+                        grant.region,
+                    )
+                })
+            };
+            if receiver.intent != ParamIntent::Read
+                && (ret.may_carry_view(&self.checked, &env.generics) || dependent_access())
             {
                 return Err(unsupported(
                     pending.decl.span,
-                    "mutable accessors with view-bearing receivers or yielded types",
+                    "mutable accessors with view-bearing receiver grants or yielded types",
                 ));
             }
             (
@@ -1038,14 +1053,13 @@ impl Checker<'_> {
             let param = &mut params[index];
             for (i, sources) in bounded {
                 let grant = &mut param.regions[i];
-                let region = regions::definition(&self.checked, grant.region);
                 if grant.intent != ProjectionIntent::Mut
-                    || !region.fields.iter().any(|&field| {
-                        param
-                            .ty
-                            .project_field(&self.checked, &env.generics, field)
-                            .may_carry_view(&self.checked, &env.generics)
-                    })
+                    || !regions::may_carry_view(
+                        &self.checked,
+                        &env.generics,
+                        &param.ty,
+                        grant.region,
+                    )
                 {
                     return Err(invalid(
                         raw.span,

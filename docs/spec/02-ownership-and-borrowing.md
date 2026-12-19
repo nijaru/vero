@@ -534,6 +534,13 @@ can keep an independent result such as a byte count or a `text(value)?`
 snapshot. To let a caller keep a borrowed result beyond the body, use a
 function with a [result source](#component-result-sources) instead.
 
+A mutable accessor can lend an independent field of a view record
+through a named region. For example, `mut(stats) self` can lend a
+counter while the caller replaces a span in a separate data region.
+The provider cannot access that span, even in deferred cleanup. The
+checker currently requires every granted region and the yielded type
+of a user-defined mutable accessor to be free of view dependencies.
+
 Both forms bind one name. Write `mut` exactly when the projection is
 writable. A `with` block produces no value; if its body never falls
 through, neither does the block.

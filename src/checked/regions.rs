@@ -5,6 +5,19 @@ use crate::diag::{Diagnostic, Result};
 use crate::syntax::ast;
 use std::collections::BTreeSet;
 
+pub(super) fn may_carry_view(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    receiver: &Type,
+    region: RegionId,
+) -> bool {
+    definition(program, region).fields.iter().any(|&field| {
+        receiver
+            .project_field(program, generics, field)
+            .may_carry_view(program, generics)
+    })
+}
+
 pub(super) fn declarations(
     regions: &[ast::Region],
     fields: &[CheckedField],
