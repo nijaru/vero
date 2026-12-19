@@ -38,10 +38,22 @@ fn main() -> ! Fault {
     var buf: Array[u8, 5] = [99; 5]
     let Err(.Read(.Stop)) = read_exact(mut src, mut buf) else { assert(false); return }
     assert(src.at == 4 and buf.span() == b"abc\nc")
-    src.stop = -1
     let Err(.UnexpectedEof) = read_exact(mut src, mut buf) else { assert(false); return }
     assert(buf.span().slice(0..3) == b"d\ne")
     for cap in [0, 1, 3, 8] {
+        for raw in [false, true] {
+            var interrupted = Reader.new(Source { at: 0, stop: 2 }, cap)
+            var dst: Array[u8, 4] = [33; 4]
+            assert(interrupted.read_line(mut dst)? == 2 and dst.span() == b"ab!!")
+            assert(interrupted.read(mut empty)? == 0 and interrupted.read_line(mut empty)? == 0)
+            if raw {
+                let Err(.Stop) = interrupted.read(mut dst) else { assert(false); return }
+            } else {
+                let Err(.Stop) = interrupted.read_line(mut dst) else { assert(false); return }
+            }
+            assert(dst.span() == b"ab!!")
+            assert(interrupted.read_line(mut dst)? == 2 and dst.span() == b"c\n!!")
+        }
         var r = Reader.new(Source { at: 0, stop: -1 }, cap)
         assert(r.read_line(mut empty)? == 0 and r.read(mut empty)? == 0)
         var pair: Array[u8, 2] = [0; 2]
@@ -75,7 +87,7 @@ pub struct Source { pub at: int, pub stop: int }
 impl Read for Source {
     type Error = Fault
     fn read(mut self, mut buf: MutSpan[u8]) -> int ! Fault {
-        if self.at == self.stop { fail .Stop }
+        if self.at == self.stop { self.stop = -1; fail .Stop }
         let data = b"abc\nd\ne"
         let n = min(2, min(data.len() - self.at, buf.len()))
         for i in 0..n { buf[i] = data[self.at + i] }

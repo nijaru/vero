@@ -1,6 +1,7 @@
 import std.io.{Output, ProgressWrite, Read, Write}
 
-pub struct Reader[R] {
+pub struct Reader[R: Read] {
+    pending: R.Error?,
     inner: R,
     bytes: Bytes,
     start: int,
@@ -9,11 +10,11 @@ pub struct Reader[R] {
 
 impl[R: Read] Reader[R] {
     pub fn new(take inner: R, capacity: int) -> Self {
-        Self { inner: take inner, bytes: Bytes.filled(capacity, 0), start: 0, end: 0 }
+        Self { pending: None, inner: take inner, bytes: Bytes.filled(capacity, 0), start: 0, end: 0 }
     }
     pub fn try_new(take inner: R, capacity: int) -> Self ! (AllocationError, R) {
         let bytes = Bytes.try_filled(capacity, 0) catch e => fail (e, take inner)
-        Self { inner: take inner, bytes: take bytes, start: 0, end: 0 }
+        Self { pending: None, inner: take inner, bytes: take bytes, start: 0, end: 0 }
     }
     pub fn into_inner(take self) -> R {
         take self.inner
@@ -31,33 +32,52 @@ impl[R: Read] Reader[R] {
         dst.copy_from(self.bytes.span().slice(self.start..self.start + n))
         self.start += n
     }
-    # Return a bounded fragment including LF when reached. If the caller's
-    # storage fills first, the next call continues the same line.
+    fn check_pending(mut self) -> ! R.Error {
+        if let Some(error) = replace(mut self.pending, None) {
+            fail take error
+        }
+    }
+    fn fragment(mut self, mut buf: MutSpan[u8]) -> int ! R.Error {
+        if self.bytes.is_empty() {
+            var byte: Array[u8, 1] = [0]
+            let n = self.inner.read(mut byte)?
+            assert(n == 0 or n == 1)
+            if n == 1 {
+                buf[0] = byte[0]
+            }
+            return n
+        }
+        self.refill()?
+        let limit = min(buf.len(), self.end - self.start)
+        var n = 0
+        while n < limit {
+            n += 1
+            if self.bytes[self.start + n - 1] == b'\n' {
+                break
+            }
+        }
+        self.copy_prefix(mut buf, n)
+        n
+    }
     pub fn read_line(mut self, mut buf: MutSpan[u8]) -> int ! R.Error {
+        if buf.is_empty() {
+            return 0
+        }
+        self.check_pending()?
         var used = 0
         while used < buf.len() {
-            if self.bytes.is_empty() {
-                var byte = buf.slice(used..used + 1)
-                let n = self.inner.read(mut byte)?
-                if n == 0 {
-                    break
+            var rest = buf.slice(used..)
+            let n = self.fragment(mut rest) catch error => {
+                if used == 0 {
+                    fail take error
                 }
-                assert(n == 1)
-                used += 1
-            } else {
-                self.refill()?
-                if self.start == self.end {
-                    break
-                }
-                let limit = min(buf.len() - used, self.end - self.start)
-                var n = 1
-                while n < limit and self.bytes[self.start + n - 1] != b'\n' {
-                    n += 1
-                }
-                var rest = buf.slice(used..)
-                self.copy_prefix(mut rest, n)
-                used += n
+                self.pending = Some(take error)
+                return used
             }
+            if n == 0 {
+                break
+            }
+            used += n
             if buf[used - 1] == b'\n' {
                 break
             }
@@ -72,6 +92,7 @@ impl[R: Read] Read for Reader[R] {
         if buf.is_empty() {
             return 0
         }
+        self.check_pending()?
         if self.start == self.end and buf.len() >= self.bytes.len() {
             let n = self.inner.read(mut buf)?
             assert(n >= 0 and n <= buf.len())

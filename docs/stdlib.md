@@ -1835,9 +1835,13 @@ least as large as the buffer. A zero capacity disables read-ahead.
 caller buffer fills, whichever comes first. It does not decode UTF-8 or
 strip CR. Continue a long line with another call. Both operations return
 zero for an empty offer without reading. With nonempty storage zero means
-EOF. A failed refill propagates the inner error; bytes already consumed
-and copied stay consumed and copied. `into_inner` discards any unread
-buffered bytes, leaving the input at its read-ahead position.
+EOF. If a refill fails before any bytes are copied, `read_line` returns
+the error immediately. After copying a prefix it returns the byte count
+instead. The next nonempty `read` or `read_line` reports that error once,
+without touching the destination or reading more input. Empty requests
+leave it pending. Further reads depend on the inner reader’s recovery
+contract. `into_inner` discards unread buffered bytes and any pending
+error, leaving the input at its read-ahead position.
 
 ### Writer
 
