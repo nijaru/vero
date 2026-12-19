@@ -72,7 +72,6 @@ impl Checker<'_> {
         use ParamIntent::{Mut, Read, Take};
         use PoolOp::*;
 
-        let span = builtin_span();
         let item = Type::Param(0);
         let owner = Type::pool(PoolKind::Pool, item.clone());
         let id_ty = Type::pool(PoolKind::Id, item.clone());
@@ -82,140 +81,34 @@ impl Checker<'_> {
             item.clone(),
         ]);
         for (name, op, receiver, return_ty) in [
-            ("len", Get, Read, Type::Int),
             ("try_insert", TryInsert, Mut, id_ty.clone()),
             ("get", Get, Read, Type::Option(Box::new(view))),
-            ("inspect", Project, Read, Type::Void),
-            ("entry", Project, Mut, Type::Void),
+            ("inspect", Project, Read, Type::CaptureAddress),
+            ("entry", Project, Mut, Type::CaptureAddress),
             ("remove", Remove, Mut, Type::Option(Box::new(item.clone()))),
         ] {
-            let result_header_err = (op == TryInsert).then(|| insert_error.clone());
-            let call_ty = match op {
-                Project => Type::CaptureAddress,
-                TryInsert => Type::result(return_ty.clone(), insert_error.clone()),
-                _ => return_ty.clone(),
-            };
-            let params: Vec<_> = std::iter::once(("self", receiver, owner.clone()))
-                .chain(match op {
-                    Get if return_ty == Type::Int => None,
-                    TryInsert => Some(("item", Take, item.clone())),
-                    _ => Some(("id", Read, id_ty.clone())),
-                })
-                .enumerate()
-                .map(|(i, (name, intent, ty))| CheckedParam {
-                    local: LocalId(i),
-                    name: name.into(),
-                    intent,
-                    regions: Vec::new(),
-                    writeback_from: Vec::new(),
-                    ty,
-                    span,
-                })
-                .collect();
-            let mut expr = |ty, acquisition, kind| {
-                let id = ExprId(self.next_expr);
-                self.next_expr += 1;
-                CheckedExpr {
-                    id,
-                    span,
-                    ty,
-                    origins: OriginSet::new(),
-                    loans: vec![],
-                    acquisition,
-                    kind,
-                }
-            };
-            let args = params
-                .iter()
-                .map(|p| {
-                    let acquisition = match p.intent {
-                        Read => Acquisition::Read,
-                        Mut => Acquisition::Mut,
-                        Take => Acquisition::Move,
-                    };
-                    CheckedArgument {
-                        parameter: p.local.0,
-                        acquisition,
-                        value: expr(
-                            p.ty.clone(),
-                            Some(acquisition),
-                            CheckedExprKind::Place(CheckedPlace {
-                                root: p.local,
-                                projections: vec![],
-                                ty: p.ty.clone(),
-                                span,
-                            }),
-                        ),
-                    }
-                })
-                .collect();
-            let call = expr(
-                call_ty.clone(),
-                None,
-                CheckedExprKind::Call(CallTarget::Builtin(BuiltinOp::Pool(op)), args),
-            );
-            let (statements, tail, ty) = if op == Project {
-                (vec![CheckedStmt::YieldIfPresent(call)], None, Type::Void)
+            let operand = if op == TryInsert {
+                ("item", Take, item.clone())
             } else {
-                (vec![], Some(Box::new(call)), call_ty)
+                ("id", Read, id_ty.clone())
             };
-            self.checked.functions.push(CheckedFunction {
-                name: name.into(),
-                inherent_on: Some(owner.clone()),
-                impl_trait: None,
-                impl_generic_count: 1,
-                is_pub: true,
-                is_builtin: true,
-                generics: GenericParams {
-                    params: vec![GenericParam {
-                        name: "T".into(),
-                        bounds: vec![],
-                        implicit: false,
-                        const_ty: None,
-                        default: None,
-                    }],
-                    predicates: vec![],
-                },
-                locals: params
-                    .iter()
-                    .map(|p| CheckedLocal {
-                        name: p.name.clone(),
-                        ty: p.ty.clone(),
-                        mutable: p.intent == Mut,
-                        borrowed: false,
-                        span,
-                    })
-                    .collect(),
-                params,
-                accessor: (op == Project).then(|| CheckedAccessor {
-                    always: false,
-                    intent: if receiver == Mut {
-                        ProjectionIntent::Mut
-                    } else {
-                        ProjectionIntent::Read
-                    },
-                    ty: item.clone(),
-                }),
+            let id = self.register_container_intrinsic(
+                name,
+                owner.clone(),
+                Some("T"),
+                vec![("self", receiver, owner.clone()), operand],
                 return_ty,
-                result_header_err,
-                from_sources: if name == "get" {
+                (op == TryInsert).then(|| insert_error.clone()),
+                if op == Get {
                     vec![DependencySource::broad(0)]
                 } else {
                     vec![]
                 },
-                body: CheckedBlock {
-                    span,
-                    statements,
-                    tail,
-                    ty,
-                    cleanup: vec![],
-                    exit: Some(Exit::Return),
-                },
-                boundary: FunctionBoundary::Safe,
-                may_suspend: false,
-                once_captures: vec![],
-                span,
-            });
+                BuiltinOp::Pool(op),
+            );
+            if op == Project {
+                self.checked.functions[id.0].project_item(item.clone(), false);
+            }
         }
     }
 }

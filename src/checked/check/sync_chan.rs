@@ -135,12 +135,8 @@ impl Checker<'_> {
             CloseReceiver,
         );
 
-        for (name, intent, projection) in [
-            ("access", Mut, ProjectionIntent::Mut),
-            ("entry", Mut, ProjectionIntent::Mut),
-            ("inspect", Read, ProjectionIntent::Read),
-        ] {
-            self.register_container_intrinsic(
+        for (name, intent) in [("access", Mut), ("entry", Mut), ("inspect", Read)] {
+            let id = self.register_container_intrinsic(
                 name,
                 guard.clone(),
                 Some("T"),
@@ -150,17 +146,7 @@ impl Checker<'_> {
                 vec![],
                 BuiltinOp::Sync(SyncOp::Hosted(GuardPayload)),
             );
-            let f = self.checked.functions.last_mut().unwrap();
-            f.accessor = Some(CheckedAccessor {
-                always: name != "access",
-                intent: projection,
-                ty: elem.clone(),
-            });
-            f.return_ty = Type::Void;
-            f.body.ty = Type::Void;
-            f.body
-                .statements
-                .push(CheckedStmt::YieldIfPresent(*f.body.tail.take().unwrap()));
+            self.checked.functions[id.0].project_item(elem.clone(), name != "access");
         }
     }
 }

@@ -1,5 +1,25 @@
 use super::*;
 
+impl CheckedFunction {
+    pub(super) fn project_item(&mut self, ty: Type, always: bool) {
+        let address = *self.body.tail.take().expect("intrinsic projection");
+        self.accessor = Some(CheckedAccessor {
+            always,
+            intent: if self.params[0].intent == ParamIntent::Mut {
+                ProjectionIntent::Mut
+            } else {
+                ProjectionIntent::Read
+            },
+            ty,
+        });
+        self.return_ty = Type::Void;
+        self.body.ty = Type::Void;
+        self.body
+            .statements
+            .push(CheckedStmt::YieldIfPresent(address));
+    }
+}
+
 impl Checker<'_> {
     pub(super) fn default_capacity(&mut self, id: FnId) {
         self.checked.parameter_defaults.insert(
@@ -81,12 +101,13 @@ impl Checker<'_> {
         result_header_err: Option<Type>,
         from_sources: Vec<DependencySource>,
         op: BuiltinOp,
-    ) {
+    ) -> FnId {
         let impl_generic_count = usize::from(matches!(
             owner,
             Type::Box(_)
                 | Type::List(_)
                 | Type::Deque(_)
+                | Type::Pool(PoolKind::Pool, _)
                 | Type::Span(_)
                 | Type::MutSpan(_)
                 | Type::Sync(..)
@@ -114,7 +135,7 @@ impl Checker<'_> {
             result_header_err,
             from_sources,
             op,
-        );
+        )
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -245,6 +245,21 @@ impl<'p> Function<'_, 'p> {
                         self.address(receiver)?;
                         self.int("i64", len.array_length())
                     }
+                    Type::Pool(..) => {
+                        let pool = self.address(receiver)?;
+                        self.pool_len(&pool)
+                    }
+                    Type::Table(..) => {
+                        let table = self.address(receiver)?;
+                        let ir = self.ty(&receiver.ty);
+                        let count = self.gep(&table, &ir, "0, 0", "");
+                        self.load(&count, "i64")
+                    }
+                    Type::Deque(_) => {
+                        let address = self.address(receiver)?;
+                        let deque = self.load(&address, layout::DEQUE);
+                        self.extract(&deque, super::deque::LEN, "i64")
+                    }
                     // Set wraps a map as its only field.
                     Type::Map { .. } | Type::Struct(..) => {
                         let map = self.address(receiver)?;

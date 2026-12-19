@@ -57,7 +57,7 @@ fn physics() {
     let all = particles.span()
     let copy = all
     let (a, b) = all.split_at(1)
-    assert(copy.len() == 3 and a.len() == 1 and b.len() == 2)
+    assert(not copy.is_empty() and copy.len() == 3 and a.len() == 1 and b.len() == 2)
     assert(a.x[0] == 5.0 and b.x[0] == 6.0 and b.x[1] == 14.0)
     assert(velocity(b)[1] == 8.0)
     blend(mut particles.x, particles.vx)
@@ -108,7 +108,9 @@ struct Empty {}
 struct Zero { unit: Empty, n: int }
 fn empty() {
     var t = Table[Empty].new()
-    assert(t.len() == 0)
+    assert(t.is_empty() and t.len() == 0)
+    assert(t.span().is_empty())
+    assert(t.span_mut().is_empty())
     t.push(Empty {})
     t.push(Empty {})
     let e = t.swap_remove(0)

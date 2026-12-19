@@ -3,7 +3,7 @@ use crate::checked::{CheckedArgument, DequeOp};
 
 const PTR: &str = "!llvm.ptr";
 const BASE: usize = 0;
-const LEN: usize = 1;
+pub(super) const LEN: usize = 1;
 const CAP: usize = 2;
 const HEAD: usize = 3;
 
@@ -32,14 +32,6 @@ impl<'p> Function<'_, 'p> {
         };
         let deque = self.load(&receiver, layout::DEQUE);
         let zero = self.int("i64", 0);
-        if matches!(op, Len | IsEmpty) {
-            let len = self.extract(&deque, LEN, "i64");
-            return Some(if op == Len {
-                len
-            } else {
-                self.icmp("eq", &len, &zero)
-            });
-        }
         let ring = self.deque_ring(&deque);
         let one = self.int("i64", 1);
         let ir = self.ty(elem);
@@ -124,7 +116,6 @@ impl<'p> Function<'_, 'p> {
                     |this| Some(this.unaccepted_item(ty, &item)),
                 )
             }
-            Len | IsEmpty => unreachable!(),
         }
     }
 

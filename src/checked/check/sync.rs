@@ -162,7 +162,7 @@ impl Checker<'_> {
                 } else {
                     vec![("self", Read, owner.clone())]
                 };
-                self.register_container_intrinsic(
+                let id = self.register_container_intrinsic(
                     name,
                     owner,
                     Some("T"),
@@ -173,17 +173,7 @@ impl Checker<'_> {
                     BuiltinOp::Sync(op),
                 );
                 if op == Inspect {
-                    let f = self.checked.functions.last_mut().unwrap();
-                    f.accessor = Some(CheckedAccessor {
-                        always: true,
-                        intent: ProjectionIntent::Read,
-                        ty: elem.clone(),
-                    });
-                    f.return_ty = Type::Void;
-                    f.body.ty = Type::Void;
-                    f.body
-                        .statements
-                        .push(CheckedStmt::YieldIfPresent(*f.body.tail.take().unwrap()));
+                    self.checked.functions[id.0].project_item(elem.clone(), true);
                 }
             }
         }

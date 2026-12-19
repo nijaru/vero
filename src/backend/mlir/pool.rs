@@ -40,6 +40,16 @@ impl<'p> Function<'_, 'p> {
         self.insert(&empty, IDENTITY, &identity)
     }
 
+    pub(super) fn pool_len(&mut self, pool: &Value) -> Value {
+        let used = self.pool_member(pool, USED);
+        let (used, retired) = self.pool_pair(&used);
+        let free = self.pool_member(pool, FREE);
+        let (_, free) = self.pool_pair(&free);
+        let occupied = self.op("sub", &used, &retired);
+        let live = self.op("sub", &occupied, &free);
+        self.cast("zext", &live, "i64")
+    }
+
     pub(super) fn pool_operation(
         &mut self,
         op: PoolOp,
@@ -50,16 +60,6 @@ impl<'p> Function<'_, 'p> {
         let Type::Pool(PoolKind::Pool, item) = &args[0].value.ty else {
             unreachable!();
         };
-        if op == PoolOp::Get && args.len() == 1 {
-            // With no token the query returns the number of live slots.
-            let used = self.pool_member(&pool, USED);
-            let (used, retired) = self.pool_pair(&used);
-            let free = self.pool_member(&pool, FREE);
-            let (_, free) = self.pool_pair(&free);
-            let occupied = self.op("sub", &used, &retired);
-            let live = self.op("sub", &occupied, &free);
-            return Some(self.cast("zext", &live, "i64"));
-        }
         let slots = self.pool_slots(item);
         if op == PoolOp::TryInsert {
             // The take parameter moves into either the slot or the error.

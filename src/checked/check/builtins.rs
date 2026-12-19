@@ -753,17 +753,12 @@ impl Checker<'_> {
         let elem = Type::Param(0);
         let span = Type::Span(Box::new(elem.clone()));
         let mut_span = Type::MutSpan(Box::new(elem.clone()));
-        for (name, owner, self_intent, projection_intent) in [
-            ("inspect", span, ParamIntent::Read, ProjectionIntent::Read),
-            (
-                "inspect",
-                mut_span.clone(),
-                ParamIntent::Read,
-                ProjectionIntent::Read,
-            ),
-            ("entry", mut_span, ParamIntent::Mut, ProjectionIntent::Mut),
+        for (name, owner, self_intent) in [
+            ("inspect", span, ParamIntent::Read),
+            ("inspect", mut_span.clone(), ParamIntent::Read),
+            ("entry", mut_span, ParamIntent::Mut),
         ] {
-            self.register_container_intrinsic(
+            let id = self.register_container_intrinsic(
                 name,
                 owner.clone(),
                 Some("T"),
@@ -776,19 +771,7 @@ impl Checker<'_> {
                 vec![],
                 BuiltinOp::SpanInspect,
             );
-            let function = self.checked.functions.last_mut().unwrap();
-            function.accessor = Some(CheckedAccessor {
-                always: false,
-                intent: projection_intent,
-                ty: elem.clone(),
-            });
-            function.return_ty = Type::Void;
-            function.body.ty = Type::Void;
-            let address = *function.body.tail.take().unwrap();
-            function
-                .body
-                .statements
-                .push(CheckedStmt::YieldIfPresent(address));
+            self.checked.functions[id.0].project_item(elem.clone(), false);
         }
     }
 

@@ -20,7 +20,6 @@ impl Body<'_, '_> {
         // `Span` and `SplitAt` retain the same receiver dependency as their
         // sequence counterparts. An exclusive split refines it into two regions.
         let (op, ty, access, param) = match (kind, name) {
-            (_, "len") => (Len, Type::Int, Acquisition::Read, None),
             (Owned, "span") => (Span, Type::Table(Shared, row), Acquisition::Read, None),
             (Owned, "span_mut") => (SpanMut, Type::Table(Exclusive, row), Acquisition::Mut, None),
             (Owned, "swap_remove") => (

@@ -482,7 +482,8 @@ fn len(self) -> int
 ```
 
 A table owns one contiguous column per eligible row field. The table
-and both range views provide `len(self) -> int` in rows. A visible
+and both range views count rows with `len()` and test for zero rows with
+`is_empty()`. A visible
 field `f: F` projects to a `Span[F]` on a shared range or lends a
 `MutSpan[F]` from an exclusively accessed range, unless a shared `Span[F]`
 is requested. Distinct columns and checked disjoint row splits can be

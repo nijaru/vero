@@ -9,8 +9,6 @@ impl Checker<'_> {
         let deque = Type::Deque(Box::new(elem.clone()));
         let option = Type::Option(Box::new(elem.clone()));
         for (name, op, intent, ret) in [
-            ("len", Len, Read, Type::Int),
-            ("is_empty", IsEmpty, Read, Type::Bool),
             ("push_front", PushFront, Mut, Type::Void),
             ("push_back", PushBack, Mut, Type::Void),
             ("try_push_front", TryPushFront, Mut, Type::Void),
@@ -29,7 +27,7 @@ impl Checker<'_> {
             }
             let error = matches!(op, TryPushFront | TryPushBack)
                 .then(|| self.allocation_refusal(elem.clone()));
-            self.register_container_intrinsic(
+            let id = self.register_container_intrinsic(
                 name,
                 deque.clone(),
                 Some("T"),
@@ -39,7 +37,7 @@ impl Checker<'_> {
                 vec![],
                 BuiltinOp::Deque(op),
             );
-            let function = self.checked.functions.last_mut().unwrap();
+            let function = &mut self.checked.functions[id.0];
             if matches!(op, Front | Back) {
                 function.generics.params[0].bounds.push(TraitRef {
                     trait_id: self.checked.builtins.copy_trait,
@@ -47,18 +45,7 @@ impl Checker<'_> {
                 });
             }
             if matches!(op, InspectFront | InspectBack) {
-                function.accessor = Some(CheckedAccessor {
-                    always: false,
-                    intent: ProjectionIntent::Read,
-                    ty: elem.clone(),
-                });
-                function.return_ty = Type::Void;
-                function.body.ty = Type::Void;
-                let address = *function.body.tail.take().unwrap();
-                function
-                    .body
-                    .statements
-                    .push(CheckedStmt::YieldIfPresent(address));
+                function.project_item(elem.clone(), false);
             }
         }
     }

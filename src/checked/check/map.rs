@@ -293,7 +293,7 @@ impl Checker<'_> {
 
     fn map_accessor(&mut self, id: FnId) {
         let f = &mut self.checked.functions[id.0];
-        let mut address = *f.body.tail.take().unwrap();
+        let address = f.body.tail.as_mut().unwrap();
         let CheckedExprKind::Call(CallTarget::Builtin(BuiltinOp::Map(op, _)), args) =
             &mut address.kind
         else {
@@ -326,10 +326,10 @@ impl Checker<'_> {
             self.next_expr += 1;
             let block = CheckedBlock {
                 ty: Type::CaptureAddress,
-                tail: Some(Box::new(address)),
+                tail: f.body.tail.take(),
                 ..empty_block(f.span)
             };
-            address = CheckedExpr {
+            f.body.tail = Some(Box::new(CheckedExpr {
                 id: ExprId(self.next_expr),
                 span: f.span,
                 ty: Type::CaptureAddress,
@@ -337,21 +337,10 @@ impl Checker<'_> {
                 origins: OriginSet::new(),
                 loans: vec![],
                 kind: CheckedExprKind::Block(block),
-            };
+            }));
             self.next_expr += 1;
         }
-        f.accessor = Some(CheckedAccessor {
-            always,
-            intent: if f.params[0].intent == ParamIntent::Mut {
-                ProjectionIntent::Mut
-            } else {
-                ProjectionIntent::Read
-            },
-            ty: Type::Param(1),
-        });
-        f.return_ty = Type::Void;
-        f.body.ty = Type::Void;
-        f.body.statements.push(CheckedStmt::YieldIfPresent(address));
+        f.project_item(Type::Param(1), always);
     }
 
     pub(in crate::checked) fn check_map_arguments(

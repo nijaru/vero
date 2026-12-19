@@ -64,21 +64,26 @@ impl Checker<'_> {
             );
         }
         self.default_capacity(new);
-        if matches!(owner, Type::Table(..) | Type::Pool(..)) {
-            let mut stored = generics.clone();
-            for p in &mut stored.params {
-                p.bounds
-                    .push(io::trait_ref(self.checked.builtins.storable_trait));
-            }
-            self.collection_body(
-                io_function(
-                    "is_empty",
-                    params(&[("self", Read, owner.clone())]),
-                    Type::Bool,
-                    None,
-                ),
-                stored,
-                "fn body() { self.len() == 0 }",
+        if !matches!(owner, Type::List(_)) {
+            self.register_size_methods(owner, generics);
+        }
+    }
+
+    fn register_size_methods(&mut self, owner: &Type, generics: &GenericParams) {
+        for (name, op, result) in [
+            ("len", BuiltinOp::Len, Type::Int),
+            ("is_empty", BuiltinOp::IsEmpty, Type::Bool),
+        ] {
+            self.register_intrinsic(
+                name,
+                Some(owner.clone()),
+                generics.params.len(),
+                generics.clone(),
+                vec![("self", Read, owner.clone())],
+                result,
+                None,
+                vec![],
+                op,
             );
         }
     }
@@ -191,27 +196,13 @@ impl Checker<'_> {
         }
         self.checked.structs[set_id.0].is_debug = true;
         let map_gen = self.hash_generics(true);
-        for (owner, generics) in [(&map, &map_gen), (&set, &set_gen)] {
-            self.register_capacity_methods(owner, generics);
-            for (name, op, result) in [
-                ("len", BuiltinOp::Len, Type::Int),
-                ("is_empty", BuiltinOp::IsEmpty, Type::Bool),
-            ] {
-                self.register_intrinsic(
-                    name,
-                    Some(owner.clone()),
-                    generics.params.len(),
-                    generics.clone(),
-                    vec![("self", Read, owner.clone())],
-                    result,
-                    None,
-                    vec![],
-                    op,
-                );
-            }
-        }
+        self.register_capacity_methods(&map, &map_gen);
+        self.register_capacity_methods(&set, &set_gen);
         let mut unbounded = set_gen.clone();
         unbounded.params[0].bounds.clear();
+        for kind in [TableKind::Shared, TableKind::Exclusive] {
+            self.register_size_methods(&Type::Table(kind, Box::new(key.clone())), &unbounded);
+        }
         for owner in [
             Type::List(Box::new(key.clone())),
             Type::Deque(Box::new(key.clone())),

@@ -34,9 +34,6 @@ impl<'p> Function<'_, 'p> {
         let ir = self.ty(&receiver.ty);
         let len_slot = self.gep(&table, &ir, "0, 0", "");
         let len = self.load(&len_slot, "i64");
-        if op == Len {
-            return Some(len);
-        }
         let fields = layout::row_fields(self.module.program, row);
         let columns = self.table_columns(&table, &ir, *kind, fields);
         match op {
@@ -134,7 +131,6 @@ impl<'p> Function<'_, 'p> {
                     )
                 }
             }
-            Len => unreachable!(),
         }
     }
 
