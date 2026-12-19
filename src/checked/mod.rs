@@ -296,8 +296,6 @@ pub enum Declaration {
     Trait(TraitId),
     Const(ConstId),
     Function(FnId),
-    WriteLine,
-    AppendLine,
     Report,
     Math(MathOp),
 }
@@ -901,9 +899,21 @@ pub struct CaptureAccess {
 
 #[derive(Clone, Debug)]
 pub struct CheckedArgument {
+    // Print arguments use the roles in `print_slot`.
     pub parameter: usize,
     pub acquisition: Acquisition,
     pub value: CheckedExpr,
+}
+
+// A direct format literal is one value, even after expanding its fields.
+pub(crate) mod print_slot {
+    pub const VALUE: usize = 2;
+    pub const WRITER: usize = 3;
+    pub const CONTINUATION: usize = 4;
+
+    pub fn renders(slot: usize) -> bool {
+        matches!(slot, VALUE | CONTINUATION)
+    }
 }
 
 #[derive(Clone, Debug)]

@@ -79,7 +79,7 @@ for a small, copyable count.
 // tally
 import std.map.{Map, TextIdentity}
 import std.memory.StorageError
-import std.io.{write_line, IoError}
+import std.io.IoError
 
 pub struct Counts(identity: TextIdentity = .Exact, limit: UInt? = None) {
     data: Map[Text, Int] = Map(identity: identity),
@@ -101,7 +101,7 @@ pub fn record(mut counts: Counts, name: Str) -> Result[Unit, Problem] {
 
 pub fn print_rows(counts: Counts) -> Result[Unit, IoError] {
     for row in counts.data {
-        write_line(f"{row.key} {row.value}")?
+        try_print(f"{row.key} {row.value}")?
     }
     Ok(())
 }

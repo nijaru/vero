@@ -660,9 +660,9 @@ fn named_format_captures_once_and_borrows_through_an_imported_writer() {
         root,
         "src/output/lib.vro",
         r#"
-import std.io.{write_line, IoError}
+import std.io.IoError
 pub fn announce[T: Display](line: T) -> ! IoError {
-    write_line(line)?
+    try_print(line)?
 }
 "#,
     );
@@ -717,12 +717,11 @@ pub fn note[E: Diagnostic](problem: E) {
         "src/main.vro",
         r#"
 import .alerts.note
-import std.io
 view enum Issue { Rejected(Str) }
 fn main() {
     note(Issue.Rejected(Text.from("secret").str()))
     note((3, 42))
-    io.write_line("done")?
+    try_print("done")?
 }
 "#,
     );
@@ -741,7 +740,6 @@ fn report_continues_redacts_and_preserves_nonzero_status() {
     let root = directory.path();
     let src = r#"
 import std.process.report
-import std.io.write_line
 view enum Problem { Invalid(Str, int) }
 fn record(path: Str) {
     report(Problem.Invalid("sensitive", 3), context: path)
@@ -751,7 +749,7 @@ fn main() {
     record(path.str())
     drop(take path)
     report(false)
-    write_line("kept ", 2)?
+    try_print("kept", 2)?
 }
 "#;
     write(root, "main.vro", src);

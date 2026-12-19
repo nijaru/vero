@@ -1,6 +1,6 @@
 import ".." as frequency
 import frequency.add_words
-import std.io.{stdin, write_line}
+import std.io.stdin
 
 fn main() {
     var counts = Map[Text, int].new()
@@ -8,6 +8,6 @@ fn main() {
         add_words(mut counts, line)?
     }
     for (word, count) in counts {
-        write_line(f"{word} {count}")?
+        try_print(f"{word} {count}")?
     }
 }

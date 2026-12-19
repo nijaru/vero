@@ -53,8 +53,8 @@ Generic helpers with `K: Key` can read and update using the same
 now report each failed `?` before cleanup. The counter uses `for line?`
 and checked stdout without wrapping input, count and output errors.
 [`report`](stdlib.md#stdprocess) can continue after a failure.
-[`write_line` and `append_line`](stdlib.md#writing-a-line) stream
-`Display` fields. Generic reporters require [`Diagnostic`](spec/07-numerics-and-text.md#command-diagnostics).
+[`try_print` and `print_to`](stdlib.md#printing) stream format literals
+without inserting separators between fields. Generic reporters require [`Diagnostic`](spec/07-numerics-and-text.md#command-diagnostics).
 Direct line literals stream without an intermediate `Text`.
 [Named formats](spec/07-numerics-and-text.md#named-formats) borrow text
 and copy display fields. A common `Format` parameter remains a design target. The [server wrapper](design/callback-edits.md#extract-the-server-policy)

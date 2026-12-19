@@ -146,11 +146,7 @@ impl Body<'_, '_> {
             Some(Binding::Standard(path)) => self.checker.resolve_standard(path).filter(|decl| {
                 matches!(
                     decl,
-                    Declaration::Function(_)
-                        | Declaration::Math(_)
-                        | Declaration::WriteLine
-                        | Declaration::AppendLine
-                        | Declaration::Report
+                    Declaration::Function(_) | Declaration::Math(_) | Declaration::Report
                 )
             }),
             None if let E::Name(name) = &inner_callee.kind
@@ -172,18 +168,14 @@ impl Body<'_, '_> {
                 .collect::<Result<Vec<_>>>()
         };
         let (ty, kind) = match declaration {
-            Some(op @ (Declaration::WriteLine | Declaration::AppendLine | Declaration::Report)) => {
+            Some(Declaration::Report) => {
                 if written.is_some() {
                     return Err(invalid(
                         span,
                         "output operations infer their argument types",
                     ));
                 }
-                match op {
-                    Declaration::WriteLine => self.print_arguments("write_line", args, span)?,
-                    Declaration::AppendLine => self.print_arguments("append_line", args, span)?,
-                    _ => self.report_arguments(args, span)?,
-                }
+                self.report_arguments(args, span)?
             }
             Some(Declaration::Math(op)) => {
                 self.math_call(op, None, args, written.is_some(), expected, span)?

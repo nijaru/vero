@@ -495,17 +495,16 @@ fn map_key_contract_is_closed_to_custom_hash_types() {
 fn named_formats_cannot_outlive_their_fields() {
     reject(
         "retained city",
-        r#"import std.io.write_line
-fn main() {
+        r#"fn main() {
     var city = Text.from("Lima")
     let line = f"{city}: {2} left"
     city = Text.from("Rome")
-    write_line(line)?
+    try_print(line)?
 }"#,
         "V1004",
         "access conflicts with a live loan",
-        5,
-        Some(4),
+        4,
+        Some(3),
     );
     reject(
         "temporary field",
@@ -524,17 +523,16 @@ fn main() {
 fn direct_line_fields_remain_borrowed_until_the_write() {
     reject(
         "later argument invalidates a captured text field",
-        r#"import std.io.write_line
-fn reset(mut t: Text) -> int { t = Text.from("bye"); 2 }
+        r#"fn reset(mut t: Text) -> int { t = Text.from("bye"); 2 }
 fn main() {
     var t = Text.from("hi")
-    write_line(f"{t}",
+    try_print(f"{t}",
         reset(mut t))?
 }"#,
         "V1004",
         "access conflicts with a live loan",
-        6,
-        Some(5),
+        5,
+        Some(4),
     );
 }
 

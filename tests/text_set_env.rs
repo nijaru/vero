@@ -416,7 +416,7 @@ fn display_and_write_dispatch_stop_at_error() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     fs::write(root.join("main.vro"), r##"
-import std.io.{Write, append_line, write_line}
+import std.io.Write
 import std.text.TextSink
 
 enum Refusal { Full }
@@ -443,14 +443,16 @@ fn main() {
     let Err(.Full) = print_to(mut w, label, false, sep: ";", end: ".") else { assert(false); return }
     assert(w.calls == 3 and w.seen.str() == "#83")
     w = Writer { seen: TextBuilder.new(), calls: 0 }
-    let Err(.Full) = append_line(mut w, "a", "b") else { assert(false); return }
+    let a = "a"
+    let b = "b"
+    let Err(.Full) = print_to(mut w, f"{a}{b}") else { assert(false); return }
     assert(w.calls == 3 and w.seen.str() == "ab")
     w = Writer { seen: TextBuilder.new(), calls: 0 }
-    let Err(.Full) = append_line(mut w, f"id={label}!") else { assert(false); return }
+    let Err(.Full) = print_to(mut w, f"id={label}!") else { assert(false); return }
     assert(w.calls == 3 and w.seen.str() == "id=#")
     let rendered: Text = f"{label}"
     assert(rendered.str() == "#83")
-    write_line(label)?
+    try_print(label)?
 }
 "##).unwrap();
     assert_eq!(success(vero(root, &["run", "main.vro"])), b"#83\n");

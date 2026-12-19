@@ -162,7 +162,7 @@ a token is not evidence that C has stopped reading.
 | `lines(take input, limit: 0)` | [One function per name](reader.md#which-declaration-runs) in a module. Omit defaulted arguments or supply them by name. |
 | `let x`, `var x` | Bind once or allow mutation. Give an [empty initial state](live-frame.md) a type when needed: `var current: Frame? = None`. |
 | `Desk(seats: 1)` | [Construct a value](construction.md) from public inputs. A separate input list hides the stored fields; `private` hides the field constructor too. |
-| `f"{city}: {left} left"` | [Format](formatting.md) with borrowed text and copied integers. Use `write_line` to print or `text` for a [snapshot](README.md#text-and-output) that doesn't pin unrelated input. |
+| `f"{city}: {left} left"` | [Format](formatting.md) with borrowed text and copied integers. Use `try_print` to print or `text` for a [snapshot](README.md#text-and-output) that doesn't pin unrelated input. |
 | `var rows: List[Text] = List()` | Start an empty [growable collection](collections.md). A list owns slots; `push(mut rows, take row)?` transfers the element and can fail to grow. |
 | `for line? in stdin().lines()` | [Propagate each failed read](iteration.md#from-a-file-filter-to-a-compressed-stream). A named cursor requires `in mut cursor`. Use `next(mut cursor)` directly to recover or pause. |
 | `for x in items`, `for x in mut items` | Read each entry or lend it exclusively for one iteration. Neither form takes the collection. [Saving a view](#what-can-a-loop-keep) depends on its backing. |
@@ -189,14 +189,14 @@ after every row succeeds.
 ```text
 // main
 import amounts.add
-import std.io.{stdin, write_line}
+import std.io.stdin
 
 fn main() {
     var total = 0
     for line? in stdin().lines() {
         total = add(total, line)?
     }
-    write_line(f"{total}")?
+    try_print(f"{total}")?
 }
 ```
 
@@ -311,14 +311,14 @@ change the public contract of `add_words` and would break the refill loop.
 
 ```text
 import query.max_by
-import std.io.{stdin, write_line}
+import std.io.stdin
 import std.text.byte_len
 
 fn main() {
     let best = max_by(stdin().lines(), byte_len, where: |line| line.starts_with("WARN "))?
 
     if let Some(line) = best {
-        write_line(line)?
+        try_print(line)?
     }
 }
 ```
@@ -355,7 +355,7 @@ this predicate: an empty line cannot win. It is not a general substitute
 for an optional result.
 
 ```text
-import std.io.{stdin, read_line, write_line}
+import std.io.{stdin, read_line}
 import std.memory.swap
 
 fn main() {
@@ -369,7 +369,7 @@ fn main() {
         }
     }
 
-    if not best.is_empty() { write_line(best)? }
+    if not best.is_empty() { try_print(best)? }
 }
 ```
 
@@ -396,7 +396,7 @@ bounded inline representation may move with its owner. This is a contract
 of `Text`, not a promise that swapping arbitrary inline arrays is cheap.
 [Goose's two-slot alternative](../comparisons.md#two-growing-buffers-without-a-heap-allocator)
 avoids swapping the values at all. Equal lengths keep the first match.
-Empty text cannot be a warning. `write_line` checks the final flush. Failure
+Empty text cannot be a warning. `try_print` checks the writes to unbuffered stdout. Failure
 may leave partial output and never triggers automatic replay. For several
 writes, [check completion once](owners.md#what-if-the-last-write-fails)
 without flushing on an early error.
@@ -409,7 +409,7 @@ whether output might already have started. Keep the high-level scan.
 
 ```text
 import query.{max_by, QueryError}
-import std.io.{Lines, write_line, IoError}
+import std.io.{Lines, IoError}
 import std.text.byte_len
 
 pub enum Problem { Scan(QueryError), Output(IoError) }
@@ -419,7 +419,7 @@ pub fn report(mut input: Lines) -> Result[Unit, Problem] {
         .map_error(.Scan)?
 
     if let Some(line) = best {
-        return write_line(line).map_error(.Output)
+        return try_print(line).map_error(.Output)
     }
     Ok(())
 }
@@ -472,8 +472,8 @@ reports and exits. An HTTP handler's error is logged by the server
 under its own policy, not by calling the process reporter.
 
 Keep the [output guarantees](owners.md#what-if-the-last-write-fails)
-distinct. `write_line(line)` includes checked completion on standard
-output. `append_line(mut out, line)` leaves completion to the writer's
+distinct. `try_print(line)` includes checked completion on standard
+output. `print_to(mut out, line)` leaves completion to the writer's
 owner. They are not two arities of one function.
 
 ## A library that selects without copying
@@ -500,13 +500,12 @@ pub fn shorter(a: Queue, b: Queue) -> view Queue from(a, b) {
 ```text
 // main
 import routing.{Queue, shorter}
-import std.io.write_line
 
 fn main() {
     let a = Queue("east", 4)
     let b = Queue("west", 4)
     let selected = shorter(a, b)
-    write_line(selected.name)?
+    try_print(selected.name)?
 }
 ```
 
@@ -543,7 +542,6 @@ today's winner is `b`.
 
 ```text
 import routing.{Queue, shorter}
-import std.io.write_line
 import std.text.text
 
 fn main() {
@@ -551,7 +549,7 @@ fn main() {
     let b = Queue("west", 4)
     let saved = text(shorter(a, b).name)?
     a = Queue("north", 2)
-    write_line(saved)?
+    try_print(saved)?
 }
 ```
 
@@ -976,7 +974,7 @@ a pending error.
 `report` already names `Problem`. In `max_by(...).map_error(.Scan)?`,
 `?` requires exactly that error type. The signature of `map_error` therefore
 expects a converter `fn(take QueryError) -> Problem`. In this position
-`.Scan` means the constructor `Problem.Scan`. The final `write_line`
+`.Scan` means the constructor `Problem.Scan`. The final `try_print`
 gets the same context from the declared return type, without a `?`.
 
 This is a rule for **constructor references**, not a special case for
@@ -1159,7 +1157,7 @@ callback modes.
 | Pass `read_line(mut input, line, ...)` | `read_line` replaces `line`. Pass `mut line`; the binding is already mutable. |
 | Store `let pending = max_by(mut input, byte_len).map_error(.Scan)` | No destination enum is known here. Qualify the constructor as `Problem.Scan`. |
 | Remove `map_error(.Scan)` in `report` | `?` found `QueryError`, but `report` returns `Problem`. Wrap the query error with `Problem.Scan` before propagating. |
-| Extract `write_line(line)?` into an ordinary function with no result | The helper has no error return. Give it `-> Result[Unit, IoError]` and return `write_line(line)` directly. Put `?` at the call in `main`. |
+| Extract `try_print(line)?` into an ordinary function with no result | The helper has no error return. Give it `-> Result[Unit, IoError]` and return `try_print(line)` directly. Put `?` at the call in `main`. |
 | Make `a` mutable and replace it before printing | `selected.name` still reads a possible result of `shorter(a, b)`. Print before replacing `a`, or copy the name first and handle allocation failure. |
 | Return a view of a local queue | The local dies when `better` returns. Return a place backed by `a` or `b`, or change the API to return an owner. |
 | Pass `mut` before a closure literal | A literal has no named binding to borrow. Pass it directly. A named callback instead needs `twice(mut step)` for exclusive access. |

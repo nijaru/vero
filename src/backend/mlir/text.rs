@@ -50,6 +50,7 @@ impl<'p> Function<'_, 'p> {
         args: &'p [CheckedArgument],
         span: Span,
     ) -> Option<Value> {
+        use crate::checked::print_slot::{CONTINUATION, VALUE, WRITER};
         let BuiltinOp::Print {
             trap,
             sink: Some(sink),
@@ -66,20 +67,23 @@ impl<'p> Function<'_, 'p> {
         let mut methods = renders.iter();
         for arg in args {
             match arg.parameter {
-                3 => {
+                WRITER => {
                     let writer = self.address(&arg.value)?;
                     sink_value = self.insert(&sink_value, 0, &writer);
                 }
-                2 => {
+                VALUE | CONTINUATION => {
                     let method = *methods.next().unwrap();
-                    values.push((method, self.format_argument(method, &arg.value)?));
+                    values.push((
+                        arg.parameter == VALUE,
+                        method,
+                        self.format_argument(method, &arg.value)?,
+                    ));
                 }
                 parameter => options[parameter] = Some(self.expr(&arg.value)?),
             }
         }
         let sink = self.spill(&sink_value);
-        let [sep, end] = options;
-        let end = end.unwrap();
+        let [sep, end] = options.map(Option::unwrap);
         let ir = self.ty(&self.module.program.functions[write.0].call_type());
         let result = self.slot(&ir);
         let done = self.label();
@@ -91,10 +95,8 @@ impl<'p> Function<'_, 'p> {
             this.conditional(&accepted, next, done);
             this.begin(next);
         };
-        for (i, (method, value)) in values.into_iter().enumerate() {
-            if i != 0
-                && let Some(sep) = &sep
-            {
+        for (i, (starts_value, method, value)) in values.into_iter().enumerate() {
+            if i != 0 && starts_value {
                 render(self, write.0, &[sink.clone(), sep.clone()]);
             }
             render(self, method.0, &[value, sink.clone()]);

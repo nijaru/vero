@@ -4,7 +4,6 @@ A paper example for [the working design](candidate.md). Show every trip
 that can seat two people, in timetable order.
 
 ```text
-import std.io.write_line
 
 struct Trip { city: Text, seats: Int }
 
@@ -17,7 +16,7 @@ fn main() {
 
     for trip in trips {
         if trip.seats >= 2 {
-            write_line(trip.city)?
+            try_print(trip.city)?
         }
     }
 }
@@ -56,7 +55,6 @@ pub fn reserve(mut trips: [Trip], group: Int) -> Bool {
 ```text
 // main
 import timetable.{Trip, reserve}
-import std.io.write_line
 
 fn main() {
     var trips = [
@@ -69,7 +67,7 @@ fn main() {
     if reserve(mut trips, group) {
         for trip in trips {
             if trip.fits(group) {
-                write_line(trip.city)?
+                try_print(trip.city)?
             }
         }
     }
@@ -122,7 +120,6 @@ pub fn book(mut trips: [Trip], group: Int) -> Booking {
 ```text
 // main
 import timetable.{Trip, book}
-import std.io.write_line
 
 fn main() {
     var trips = [Trip("Lima", seats: 2)]
@@ -132,7 +129,7 @@ fn main() {
         Booked(0) => "Booked the last seats"
         Booked(_) => "Booked"
     }
-    write_line(message)?
+    try_print(message)?
 }
 ```
 
@@ -147,7 +144,7 @@ The count is a snapshot, not a live view or a reservation identifier.
 The caller can save the outcome, change the timetable and still report
 what happened. The operation checks the group before scanning, stops at
 the first fit and returns a tag with at most one integer. It needs no
-second search, city copy or result allocation. A failed `write_line` must
+second search, city copy or result allocation. A failed `try_print` must
 not trigger another booking. If the product later needs cancellation, the
 count alone will not identify which reservation to cancel.
 
@@ -194,15 +191,14 @@ pub fn book(mut trips: [Trip], group: Int) -> Booking from(trips) {
 ```text
 // main
 import timetable.{Trip, book}
-import std.io.write_line
 
 fn main() {
     var trips = [Trip("Oslo", 0), Trip("Lima", 3), Trip("Porto", 4)]
     for group in [2, 1] {
         match book(mut trips, group) {
-            InvalidGroup => write_line("Invalid group")?
-            NoFit => write_line("No fit")?
-            Booked(sale) => write_line(f"{sale.city}: {sale.left} left")?
+            InvalidGroup => try_print("Invalid group")?
+            NoFit => try_print("No fit")?
+            Booked(sale) => try_print(f"{sale.city}: {sale.left} left")?
         }
     }
 }
@@ -226,14 +222,13 @@ Try keeping the first result and reading its city after the second call:
 
 ```text
 import timetable.{Trip, book}
-import std.io.write_line
 
 fn main() {
     var trips = [Trip("Lima", 3)]
     let first = book(mut trips, 2)
     let second = book(mut trips, 1)
     if let Booked(sale) = first {
-        write_line(f"{sale.city}: {sale.left} left")?
+        try_print(f"{sale.city}: {sale.left} left")?
     }
 }
 ```

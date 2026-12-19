@@ -739,10 +739,10 @@ impl Calls<'_> {
                         let b = self.program.builtins;
                         for arg in args {
                             if matches!(target, CallTarget::Builtin(BuiltinOp::Interpolate(_)))
-                                || arg.parameter == 2
+                                || crate::checked::print_slot::renders(arg.parameter)
                             {
                                 self.trait_call(b.display_trait, 0, &arg.value.ty, &[], site);
-                            } else if arg.parameter == 3 {
+                            } else if arg.parameter == crate::checked::print_slot::WRITER {
                                 self.trait_call(b.write_trait, 0, &arg.value.ty, &[], site);
                             }
                         }

@@ -14,7 +14,7 @@ nothing if any warning is malformed. The reader can overwrite its line
 on the next call, so keep just the name, not the line or a view into it.
 
 ```text
-import std.io.{stdin, next, write_line}
+import std.io.{stdin, next}
 import std.list.{List, push}
 import std.text.text
 import warnings.service_name
@@ -27,7 +27,7 @@ fn main() {
             push(mut names, text(name)?)?
         }
     }
-    for name in names { write_line(name)? }
+    for name in names { try_print(name)? }
 }
 ```
 

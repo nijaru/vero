@@ -692,7 +692,9 @@ impl Specializer<'_> {
                                 Self::request_fn,
                             );
                             let renders = self.render_pack(
-                                args.iter().filter(|arg| arg.parameter == 2),
+                                args.iter().filter(|arg| {
+                                    crate::checked::print_slot::renders(arg.parameter)
+                                }),
                                 src_subst,
                                 &sink,
                             );

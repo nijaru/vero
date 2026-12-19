@@ -9,13 +9,12 @@ are from C++ and Metal, not Vero.
 ## 1. Keep the original
 
 ```text
-import std.io.write_line
 
 fn main() {
     let speeds: Array[F32, 3] = [2.0, 4.0, 6.0]
     let faster = speeds.map(|v| v * 1.5)?
     if faster.last() == Some(9.0) {
-        write_line("Scaled")?
+        try_print("Scaled")?
     }
 }
 ```
@@ -281,7 +280,7 @@ kernel from the named function. Give each active invocation one exclusive
 sample and a copied scalar. A padded invocation must never form an invalid
 reference. Empty input needs no dispatch. Device code must be checked for
 target support before launch, including the call from `amplify` to
-`gain`. A host-only call such as `write_line` in either must fail at the device use, not silently switch to a CPU loop.
+`gain`. A host-only call such as `try_print` in either must fail at the device use, not silently switch to a CPU loop.
 This interface does not cover the barriers and shared tiles needed by
 [transpose](../specimens/gpu-transpose/README.md).
 

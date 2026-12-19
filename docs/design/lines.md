@@ -348,12 +348,11 @@ import vendor.open_stream
 import adapter.Log
 import query.max_by
 import std.text.byte_len
-import std.io.write_line
 
 fn main() {
     var input = Log(open_stream()?)
     let best = max_by(mut input, byte_len, where: |line| line.starts_with("WARN "))?
-    if let Some(line) = best { write_line(line)? }
+    if let Some(line) = best { try_print(line)? }
 }
 ```
 
@@ -437,12 +436,12 @@ pub fn matching[S: LineSource](take source: S, take prefix: Text)
 import search.matching
 import query.max_by
 import std.text.byte_len
-import std.io.{stdin, write_line}
+import std.io.stdin
 
 fn main() {
     var selected = matching(stdin().lines(), "WARN ")
     let best = max_by(mut selected, byte_len)?
-    if let Some(line) = best { write_line(line)? }
+    if let Some(line) = best { try_print(line)? }
 }
 ```
 
@@ -550,7 +549,7 @@ Nothing in `filter`, `search` or the decoder changes.
 import filter.{Filtered, LineTest}
 import query.max_by
 import std.text.{byte_len, text}
-import std.io.{stdin, write_line}
+import std.io.stdin
 
 struct Short: LineTest { prefix: Str, maximum: Int }
 
@@ -563,7 +562,7 @@ fn main() {
     var selected = Filtered(stdin().lines(), Short(prefix.view(), 7))
     let best = max_by(mut selected, byte_len)?
     prefix = text("INFO ")?
-    if let Some(line) = best { write_line(line)? }
+    if let Some(line) = best { try_print(line)? }
 }
 ```
 
@@ -617,13 +616,13 @@ import search.matching
 import inspect.read_one
 import query.max_by
 import std.text.byte_len
-import std.io.{stdin, write_line}
+import std.io.stdin
 
 fn main() {
     var selected = matching(stdin().lines(), "WARN", exact: true)
-    if let Some(first) = read_one(mut selected)? { write_line(first)? }
+    if let Some(first) = read_one(mut selected)? { try_print(first)? }
     let best = max_by(mut selected, byte_len)?
-    if let Some(line) = best { write_line(line)? }
+    if let Some(line) = best { try_print(line)? }
 }
 ```
 

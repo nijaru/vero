@@ -28,7 +28,7 @@ before the next sale. Here's the rest of the command in the paper design:
 
 ```text
 import timetable.{Trip, Booking, book}
-import std.io.{stdin, Lines, next, ReadError, write_line}
+import std.io.{stdin, Lines, next, ReadError}
 import std.text.{text, parse_i32}
 import std.memory.StorageError
 import std.list.{List, push}
@@ -69,7 +69,7 @@ fn main() {
         report(problem)
     }
     for row in rows {
-        write_line(row)?
+        try_print(row)?
     }
 }
 ```
@@ -252,7 +252,7 @@ in the public API of a simple counter just to save short string copies.
 
 **Keep one booking operation for both commands.** Leave presentation
 with the caller. Use the [same format literal](formatting.md) with
-`write_line` for immediate output and `text` for storage. Only the latter
+`try_print` for immediate output and `text` for storage. Only the latter
 must produce an owned string. Saving after mutation can fail. A product
 requiring a statement for every completed sale would need to secure
 storage before committing it.

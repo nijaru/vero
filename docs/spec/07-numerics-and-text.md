@@ -163,17 +163,15 @@ produces `Text`.
 An inferred format literal captures values instead:
 
 ```vero
-import std.io.write_line
-
 fn main() {
     var city = Text.from("Lima")
     var left = 2
     let line = f"{city}: {left} left"
     left = 1
-    write_line(line)?
+    try_print(line)?
     let saved: Text = f"{city}: {left} left"
     city = Text.from("Rome")
-    write_line(saved)?
+    try_print(saved)?
 }
 ```
 
@@ -210,9 +208,10 @@ terminating immediately without unwinding, as `assert` does. See
 two spaces followed by `ff` and a newline. The adapter does not build an
 intermediate `Text`.
 
-A format literal passed directly to [`write_line` or `append_line`](../stdlib.md#writing-a-line)
+A format literal passed directly to [a print operation](../stdlib.md#printing)
 supplies its literal fragments and fields to the writer without building
-an intermediate `Text`. As with separate arguments, field expressions
+an intermediate `Text`. Separators go between arguments, never between
+fields of a single literal. As with separate arguments, field expressions
 evaluate once, left to right, before the first write. Borrows last through
 the call. A write error stops rendering, not argument evaluation. Unlike a stored
 format, a direct field can borrow a non-`Copy` display value.

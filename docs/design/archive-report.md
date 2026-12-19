@@ -22,13 +22,13 @@ not full validation. A valid archive without a warning contributes no row.
 
 ```text
 import std.process.{args, report}
-import std.io.{stdout, Writer, append_line, close, IoError}
+import std.io.{stdout, Writer, close, IoError}
 import std.result.after_close
 import warnings.warning
 
 fn emit(mut out: Writer, path: Str, found: Text?) -> Result[Unit, IoError] {
     if let Some(line) = found {
-        return append_line(mut out, f"{path}: {line}")
+        return print_to(mut out, f"{path}: {line}")
     }
     Ok(())
 }

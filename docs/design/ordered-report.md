@@ -14,13 +14,13 @@ reads, or when a failed write must prevent even opening the next file.
 
 ```text
 import std.process.{args, report}
-import std.io.{stdout, Writer, append_line, close, IoError}
+import std.io.{stdout, Writer, close, IoError}
 import std.result.after_close
 import archives.ordered
 
 fn run(mut out: Writer, paths: [Text], matches: shared fn(Str) -> Bool) -> Result[Unit, IoError] {
     ordered(paths, matches,
-        |path, line| append_line(mut out, f"{path}: {line}"),
+        |path, line| print_to(mut out, f"{path}: {line}"),
         |path, problem| report(problem, context: path))
 }
 

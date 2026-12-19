@@ -8,13 +8,12 @@ For a single counter:
 
 ```text
 import sales.{Desk, Order, book}
-import std.io.write_line
 
 fn main() {
     var desk = Desk(seats: 1)
     let reply = book(mut desk, Order(id: 7, group: 1))
     if let Booked(left) = reply {
-        write_line(f"Booked: {left} left")?
+        try_print(f"Booked: {left} left")?
     }
 }
 ```

@@ -24,7 +24,6 @@ sale. The command prints whatever made it into the list.
 ```text
 import routes.{open_day, book, reverse, rename, Desk, Receipt, city, remaining, Route}
 import recorder.{Failure, append}
-import std.io.write_line
 import std.list.List
 import std.memory.StorageError
 import std.process.report
@@ -56,7 +55,7 @@ fn main() {
     for sale in rows {
         let name = sale.city()
         let left = sale.remaining()
-        write_line(f"{name}: {left} left")?
+        try_print(f"{name}: {left} left")?
     }
 }
 ```

@@ -155,7 +155,7 @@ fn main() -> Result[Unit, Problem] {
         map_error(take step, .Storage)?
     }
     if best.is_empty() { return Ok(()) }
-    write_line(best).map_error(.Output)
+    try_print(best).map_error(.Output)
 }
 ```
 
@@ -168,7 +168,7 @@ fn main() {
     let b = Queue("west", 4)
     let name = text(shorter(a, b).name)?
     a = Queue("north", 1)
-    write_line(name)?
+    try_print(name)?
 }
 ```
 

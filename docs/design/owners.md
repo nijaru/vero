@@ -114,19 +114,19 @@ successful return from each append to a memory buffer.
 
 ```text
 // protocol
-import io.{Socket, OutputError, write_buffered, append_line}
+import io.{Socket, OutputError, write_buffered}
 
 pub fn reply(take socket: Socket, label: Str, payload: Str)
     -> Result[Unit, OutputError] {
     write_buffered(take socket, |out| {
-        append_line(mut out, label)?
-        append_line(mut out, payload)
+        print_to(mut out, label)?
+        print_to(mut out, payload)
     })
 }
 ```
 
-Here `append_line` accepts bytes into a writer. It does not promise a
-flush. Keep [the command's `write_line`](candidate.md#when-the-caller-needs-to-recover)
+Here `print_to` accepts bytes into a writer. It does not promise a
+flush. Keep [the command's `try_print`](candidate.md#when-the-caller-needs-to-recover)
 for the common case where a single call should also check completion.
 
 The proposed library call takes ownership of the connection. Its callback
@@ -161,12 +161,12 @@ processing, and flushing a file would not promise durable storage either.
 A protocol helper might try to replace a failed line on the same socket:
 
 ```text
-import io.{Writer, IoError, append_line}
+import io.{Writer, IoError}
 
 fn label(mut out: Writer, name: Str) -> Result[Unit, IoError] {
-    match append_line(mut out, name) {
+    match print_to(mut out, name) {
         Ok(()) => Ok(())
-        Err(e) => append_line(mut out, "unknown")
+        Err(e) => print_to(mut out, "unknown")
     }
 }
 ```

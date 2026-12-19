@@ -110,10 +110,6 @@ impl Checker<'_> {
             ],
         );
         self.namespace("io", io::declarations(b));
-        self.namespace(
-            "io",
-            [("write_line", WriteLine), ("append_line", AppendLine)],
-        );
         self.namespace("process", [("report", Report)]);
         self.namespace("text", text::declarations(b));
         self.namespace(

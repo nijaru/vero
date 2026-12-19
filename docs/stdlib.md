@@ -1327,6 +1327,13 @@ return the error; `print` traps on it, terminating without unwinding.
 Hosted Vero executables ignore `SIGPIPE` so writes to a closed pipe
 can report `IoError.Write` rather than terminating by signal.
 
+A format literal is one argument. `try_print(f"total: {count}")?` writes
+the same line as `try_print("total:", count)?`. Use
+`print_to(mut out, f"total: {count}")?` for a supplied writer and
+`end: ""` to omit the newline. Direct literals [stream their fields](spec/07-numerics-and-text.md#io-and-formatting)
+without building owned text. Printing does not flush a buffered writer;
+its owner must check completion separately.
+
 ## `std.fmt`
 
 ```vero
@@ -1736,25 +1743,6 @@ implement both `LineSource` and `EachStream[Str, IoError]`, sharing one
 position across pull and visit calls. A visitor alone cannot implement
 a resumable pull step.
 
-### Writing a line
-
-Import `write_line` or `append_line` from `std.io`. Both stream positional
-`Display` fields left to right, with no implicit separators, then write LF.
-With no fields they write just LF. Unlike [printing](#printing), these
-operations do not take `sep:` or `end:`.
-
-- `write_line(f"total: {count}")?` checks completion on unbuffered stdout
-  and returns `IoError` on failure.
-- `append_line(mut out, "total: ", count)?` writes through `Write` and
-  returns the writer's error. It does not flush. The owner of a buffered
-  writer must check completion separately.
-
-Both operations [stream direct format literals](spec/07-numerics-and-text.md#io-and-formatting).
-For example, `append_line(mut out, f"total: {count}")?` writes the same
-fields as `append_line(mut out, "total: ", count)?` without building a
-string first. Either operation stops on the first error. A prefix may
-already be visible.
-
 ### Standard streams
 
 ```vero
@@ -1798,12 +1786,12 @@ Print the first longest warning by byte length, only after a successful
 scan. Omit `where:` to consider every line.
 
 ```vero
-import std.io.{stdin, write_line}
+import std.io.stdin
 import std.query.max_by
 
 fn main() {
     let best = max_by(stdin().lines(), |line| line.len(), where: |line| line.starts_with("WARN "))?
-    if let Some(line) = best { write_line(line.str())? }
+    if let Some(line) = best { try_print(line.str())? }
 }
 ```
 
@@ -2351,7 +2339,6 @@ are borrowed only for this call. Execution continues even if stderr fails.
 
 ```vero
 import std.process.report
-import std.io.write_line
 
 fn main() {
     for input in ["10", "bad", "20"] {
@@ -2359,7 +2346,7 @@ fn main() {
             report(problem, context: "reading a count")
             continue
         }
-        write_line(n)?
+        try_print(n)?
     }
 }
 ```

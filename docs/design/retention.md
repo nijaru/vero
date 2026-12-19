@@ -69,7 +69,7 @@ answer, including when a post-append check fails.
 ```text
 import timetable.{Trip, Booking, Saved, book, save}
 import recorder.{append, Failure}
-import std.io.{stdin, Lines, next, ReadError, write_line}
+import std.io.{stdin, Lines, next, ReadError}
 import std.memory.StorageError
 import std.list.List
 import std.text.parse_i32
@@ -106,9 +106,9 @@ fn main() {
     }
     for row in rows {
         match row {
-            InvalidGroup => write_line("Invalid group")?
-            NoFit => write_line("No fit")?
-            Booked(sale) => write_line(f"{sale.city}: {sale.left} left")?
+            InvalidGroup => try_print("Invalid group")?
+            NoFit => try_print("No fit")?
+            Booked(sale) => try_print(f"{sale.city}: {sale.left} left")?
         }
     }
 }
@@ -133,7 +133,7 @@ the routes agree. Don't export two independently replaceable columns.
 ```text
 import timetable.{Receipt, Booking}
 import recorder.{append, Failure}
-import std.io.{stdin, Lines, next, ReadError, write_line}
+import std.io.{stdin, Lines, next, ReadError}
 import std.list.List
 import std.text.parse_i32
 import std.process.report
@@ -175,9 +175,9 @@ fn main() {
     }
     for row in rows {
         match row {
-            InvalidGroup => write_line("Invalid group")?
-            NoFit => write_line("No fit")?
-            Booked(sale) => write_line(f"{sale.city}: {sale.left} left")?
+            InvalidGroup => try_print("Invalid group")?
+            NoFit => try_print("No fit")?
+            Booked(sale) => try_print(f"{sale.city}: {sale.left} left")?
         }
     }
 }

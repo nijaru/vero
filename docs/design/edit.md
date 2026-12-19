@@ -8,11 +8,10 @@ Start with a support engineer who wants the first warning in an archive.
 
 ```text
 import warnings.warning
-import std.io.write_line
 
 fn main() {
     if let Some(line) = warning("today.gz")? {
-        write_line(line)?
+        try_print(line)?
     }
 }
 ```
@@ -39,7 +38,7 @@ fn run(mut out: Writer, paths: [Text], matches: shared fn(Str) -> Bool) -> Resul
     var number = 0
     ordered(paths, matches, |path, line| {
         number += 1
-        append_line(mut out, f"{number} {path}: {line}")
+        print_to(mut out, f"{number} {path}: {line}")
     }, |path, error| {
         number += 1
         report(error, context: f"{number} {path}")
@@ -103,7 +102,7 @@ fn deliver[S, E](paths: [Text], matches: shared fn(Str) -> Bool, mut state: S,
 
 ```text
 import archives.deliver
-import std.io.{stdout, append_line, close}
+import std.io.{stdout, close}
 import std.process.{args, report}
 import std.result.after_close
 
@@ -113,7 +112,7 @@ fn main() {
     let written = deliver(args(), |line| line.starts_with("WARN "), mut number,
         |n, path, line| {
             n += 1
-            append_line(mut out, f"{n} {path}: {line}")
+            print_to(mut out, f"{n} {path}: {line}")
         },
         |n, path, error| {
             n += 1

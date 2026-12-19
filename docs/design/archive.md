@@ -16,12 +16,12 @@ Start with the [ordinary cursor](iteration.md). Print while the line is
 still live:
 
 ```text
-import std.io.{stdin, find, write_line}
+import std.io.{stdin, find}
 
 fn main() {
     var lines = stdin().lines()
     if let Some(line) = find(mut lines, |s| s.starts_with("WARN "))? {
-        write_line(line)?
+        try_print(line)?
     }
 }
 ```
@@ -39,13 +39,13 @@ pub fn warning(take input: Archive) -> Result[Text?, Failure] {
 ```
 
 ```text
-import std.io.{stdin, write_line}
+import std.io.stdin
 import archive.open
 import report.warning
 
 fn main() {
     if let Some(line) = warning(open(stdin())?)? {
-        write_line(line)?
+        try_print(line)?
     }
 }
 ```

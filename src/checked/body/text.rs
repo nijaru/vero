@@ -183,6 +183,13 @@ impl Body<'_, '_> {
         for (index, part) in parts.iter().enumerate() {
             let parameter = pack.unwrap_or(index);
             args.push(match part {
+                // The lexer includes empty fragments around adjacent fields.
+                // They are not writes, but an empty literal is still one value.
+                ast::Interpolation::Text(text)
+                    if pack.is_some() && parts.len() > 1 && text.is_empty() =>
+                {
+                    continue;
+                }
                 ast::Interpolation::Text(text) => CheckedArgument {
                     parameter,
                     acquisition: Acquisition::Read,
@@ -208,8 +215,8 @@ impl Body<'_, '_> {
     ) -> Result<(Type, C)> {
         let b = self.program().builtins;
         let trap = name == "print";
-        let to = matches!(name, "print_to" | "append_line");
-        let line = matches!(name, "write_line" | "append_line");
+        use crate::checked::print_slot::{CONTINUATION, VALUE, WRITER};
+        let to = name == "print_to";
         let mut values = Vec::new();
         let error = if to {
             let Some((writer, rest)) = args.split_first() else {
@@ -224,7 +231,7 @@ impl Body<'_, '_> {
             if writer.name.is_some() {
                 return Err(invalid(writer.value.span, "writer must come first"));
             }
-            let arg = self.argument(&writer.value, 3, ParamIntent::Mut, None)?;
+            let arg = self.argument(&writer.value, WRITER, ParamIntent::Mut, None)?;
             let tr = TraitRef {
                 trait_id: b.write_trait,
                 args: vec![],
@@ -250,13 +257,7 @@ impl Body<'_, '_> {
         let mut options = [false; 2];
         for arg in args {
             let parameter = match arg.name.as_deref() {
-                None => 2,
-                Some(_) if line => {
-                    return Err(invalid(
-                        arg.value.span,
-                        "line output takes positional fields only",
-                    ));
-                }
+                None => VALUE,
                 Some("sep") => 0,
                 Some("end") => 1,
                 Some(_) => return Err(invalid(arg.value.span, "unknown printing option")),
@@ -264,14 +265,18 @@ impl Body<'_, '_> {
             if parameter < 2 && std::mem::replace(&mut options[parameter], true) {
                 return Err(invalid(arg.value.span, "duplicate printing option"));
             }
-            // A direct line literal contributes fields to the writer's
-            // Display pack. Check their borrows through the whole call.
-            if line && let E::Interpolated(parts) = &arg.value.kind {
-                values.extend(self.display_fields(parts, arg.value.span, Some(parameter))?);
-                continue;
+            if parameter == VALUE
+                && let E::Interpolated(parts) = &arg.value.kind
+            {
+                let mut fields = self.display_fields(parts, arg.value.span, Some(CONTINUATION))?;
+                if let Some(first) = fields.first_mut() {
+                    first.parameter = VALUE;
+                    values.extend(fields);
+                    continue;
+                }
             }
             let operand = match &arg.value.kind {
-                E::Spread(inner) if parameter == 2 => inner.as_ref(),
+                E::Spread(inner) if parameter == VALUE => inner.as_ref(),
                 E::Spread(_) => {
                     return Err(invalid(arg.value.span, "spread requires a pack parameter"));
                 }
@@ -283,7 +288,7 @@ impl Body<'_, '_> {
                 ParamIntent::Read,
                 (parameter < 2).then_some(&Type::Str),
             )?;
-            if parameter == 2 && !self.is_display(&value.value.ty) {
+            if parameter == VALUE && !self.is_display(&value.value.ty) {
                 return Err(invalid(arg.value.span, "printing requires Display"));
             }
             if matches!(arg.value.kind, E::Spread(_)) {
@@ -292,7 +297,7 @@ impl Body<'_, '_> {
             values.push(value);
         }
         for (parameter, default) in [" ", "\n"].into_iter().enumerate() {
-            if !options[parameter] && !(line && parameter == 0) {
+            if !options[parameter] {
                 values.push(CheckedArgument {
                     parameter,
                     acquisition: Acquisition::Read,
