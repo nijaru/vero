@@ -286,6 +286,15 @@ fn logscope_checks_tests_and_reports_in_argument_order() {
         )
     );
     assert_eq!(success(run(&["filter", "db", "east.log"])), "");
+    // An empty worker result must not replace earlier matches or stop the next pair.
+    write(root, "quiet.log", "1 INFO web 200 1 api\n");
+    assert_eq!(
+        success(run(&["filter", "api", "last.log", "quiet.log", "east.log"])),
+        concat!(
+            "1700000000040 INFO api 204 1 done\n",
+            "1700000000010 ERROR api 503 12.25 upstream unavailable\n",
+        )
+    );
     write(
         root,
         "bad.log",

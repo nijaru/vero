@@ -82,17 +82,29 @@ struct Batch {
     matches: List[Text],
 }
 
+enum Scan {
+    Counts(Summary),
+    Matches(Text),
+}
+
 impl Batch {
-    fn merge(take self, take other: Batch) -> Batch ! CliError {
-        self.matches.try_append(mut other.matches)?
-        Batch {
-            summary: (take self.summary).merge(take other.summary)?,
-            matches: take self.matches,
+    fn merge(take self, take scan: Scan) -> Batch ! CliError {
+        match take scan {
+            .Counts(summary) => {
+                self.summary = (take self.summary).merge(take summary)?
+            },
+            .Matches(text) => {
+                if not text.is_empty() {
+                    self.matches.try_reserve(1)?
+                    self.matches.push(take text)
+                }
+            },
         }
+        take self
     }
 }
 
-fn analyze[S: LineSource](path: Str, mut input: S, command: Query) -> Batch ! CliError {
+fn analyze[S: LineSource](path: Str, mut input: S, command: Query) -> Scan ! CliError {
     var summary = Summary.new()
     var selected = TextBuilder.new()
     var number = 0
@@ -111,14 +123,14 @@ fn analyze[S: LineSource](path: Str, mut input: S, command: Query) -> Batch ! Cl
             },
         }
     }
-    var matches = List[Text].new()
-    if not selected.is_empty() {
-        matches.try_push((take selected).finish()) catch (e, _) => fail .Storage(e)
+    if let .Filter(_) = command {
+        .Matches((take selected).finish())
+    } else {
+        .Counts(take summary)
     }
-    Batch { summary: take summary, matches: take matches }
 }
 
-fn scan(path: Str, command: Query) -> Batch ! CliError {
+fn scan(path: Str, command: Query) -> Scan ! CliError {
     var file = File.open(path) catch e => fail .Input(text(path)?, take e)
     analyze(path, file.lines(crlf: true), command)?
 }

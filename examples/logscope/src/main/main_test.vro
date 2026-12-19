@@ -19,9 +19,11 @@ test "filter requires a service name and a file" {
 test "filter matches the service not the message and normalizes newlines" -> ! CliError {
     let command = query("filter", "api", 3)?
     let input = "1 INFO web 200 1 api\r\n2 INFO api 200 1 ok\r\n3 INFO api 204 0 done"
-    let batch = analyze("events.log", Lines { rest: input }, command)?
-    assert(batch.matches.len() == 1)
-    assert(batch.matches[0].str() == "2 INFO api 200 1 ok\n3 INFO api 204 0 done\n")
+    let .Matches(lines) = analyze("events.log", Lines { rest: input }, command)? else {
+        assert(false)
+        return
+    }
+    assert(lines.str() == "2 INFO api 200 1 ok\n3 INFO api 204 0 done\n")
 }
 
 test "filter validates even the lines it would skip" {

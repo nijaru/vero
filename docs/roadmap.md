@@ -49,18 +49,30 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Review failure syntax in complete commands.** Start with Logscope's
-`catch (e, _) => fail .Storage(e)` when an operation returns an owner
-alongside an error.
+**Check generic error conversions at the module boundary.** Ledger
+[wraps input errors explicitly](../examples/ledger/src/store/lib.vro)
+but propagates posting errors with `?`. Can a reader predict why?
 
-1. Compare the [command](../examples/logscope/src/main/main.vro) with
-   Ledger and Frequency. Separate handlers that add useful context from
-   those that only discard a returned value.
-2. Check what existing propagation and pattern matching express across
-   a module boundary. Verify cleanup when the discarded value owns a
-   resource. Don't make dropping part of an error implicit in `?`.
-3. Remove redundant conversions where possible. Keep necessary decisions
-   visible and isolate any proposed syntax from the implementation.
+1. Compare the real batch with a provider that marks both variants
+   `@from`. Check disjoint and overlapping concrete errors, including
+   an input source that itself reports `LedgerError`.
+2. Compare the diagnostic with the [conversion rule](spec/04-control-and-errors.md).
+   Check that it identifies the conflict and shows where the provider
+   can choose a variant explicitly.
+3. Fix any mismatch without selecting an error conversion by declaration
+   order or rechecking the generic body. Keep explicit context where
+   the same cause can mean two different things.
+
+### Discarding rejected owners
+
+A [Logscope scan](../examples/logscope/src/main/main.vro) now returns
+counts or one text buffer. Only the batch needs a list. Reserving a slot
+before moving a nonempty result removes the per-file list allocation and
+the handler that discarded a rejected buffer. The command still reports
+the path and line on bad input. When an operation really does return an
+unaccepted owner, `catch (e, _)` makes the discard explicit. A generic
+provider returning a drop-counted owner alongside an error dropped it
+once before the handler's failure reached the caller.
 
 ### Report ownership
 
