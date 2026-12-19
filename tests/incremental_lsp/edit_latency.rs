@@ -2,9 +2,10 @@
 use super::{Client, TempDir, at, column, copy_kv_server, fs, json, range, uri};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
-fn compare_fresh(root: &std::path::Path, dep: &str, caller: &str, diagnostics: &Value) {
+fn compare_fresh(root: &Path, dep: &str, caller: &str, diagnostics: &Value) {
     // Never save an overlay into the editor's workspace: an accidental
     // fallback to disk on a later edit would hide an invalidation bug.
     let handler = root.join("server/src/handler/lib.vro");
@@ -34,10 +35,53 @@ fn compare_fresh(root: &std::path::Path, dep: &str, caller: &str, diagnostics: &
     assert_eq!(primary["col"], start["character"].as_u64().unwrap() + 1);
 }
 
-fn session(fresh: Option<&std::path::Path>) -> [Duration; 6] {
+// Keep the same three documents open. Only the Guard's call to empty
+// grows deeper; the original crc32 import remains a direct dependency.
+fn relay_chain(root: &Path, depth: usize) -> (String, String) {
+    let mut package = "checksum".to_owned();
+    let mut name = "empty".to_owned();
+    for n in 1..=depth {
+        let next = format!("relay{n}");
+        let dir = root.join(&next);
+        super::write(
+            &dir,
+            "vero.toml",
+            &format!(
+                "[package]\nname = '{next}'\n[dependencies.{package}]\npath = '../{package}'\n"
+            ),
+        );
+        let forwarded = format!("empty{n}");
+        super::write(
+            &dir,
+            "src/lib.vro",
+            &format!(
+                "import {package}.{name}\npub fn {forwarded}(data: Span[u8]) -> bool {{ {name}(data) }}\n"
+            ),
+        );
+        package = next;
+        name = forwarded;
+    }
+    if depth != 0 {
+        let manifest = root.join("server/vero.toml");
+        let mut text = fs::read_to_string(&manifest).unwrap();
+        text.push_str(&format!(
+            "\n[dependencies.{package}]\npath = '../{package}'\n"
+        ));
+        fs::write(manifest, text).unwrap();
+    }
+    (package, name)
+}
+
+fn session(depth: usize, check_fresh: bool) -> [Duration; 6] {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();
     copy_kv_server(root);
+    let (package, name) = relay_chain(root, depth);
+    let fresh = check_fresh.then(|| {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        super::specimen::copy_dir(root, dir.path());
+        dir
+    });
     let load = |path: &str| {
         let path = root.join(path);
         (uri(&path), fs::read_to_string(path).unwrap())
@@ -46,13 +90,13 @@ fn session(fresh: Option<&std::path::Path>) -> [Duration; 6] {
     let (server, handler) = load("server/src/handler/lib.vro");
     let (dep, source) = load("checksum/src/lib.vro");
     let caller = format!(
-        "import checksum.empty\n{handler}\nstruct Guard {{}}\nimpl Drop for Guard {{ fn drop(mut self) {{ assert(empty(b\"\")) }} }}\n"
+        "import {package}.{name}\n{handler}\nstruct Guard {{}}\nimpl Drop for Guard {{ fn drop(mut self) {{ assert({name}(b\"\")) }} }}\n"
     );
     let guard_line = caller.lines().count() - 1;
     let site = at(
         &server,
         guard_line,
-        column(caller.lines().last().unwrap(), "empty("),
+        column(caller.lines().last().unwrap(), &name),
     );
     // Isolate the synchronous check from the conservatively suspending FFI call.
     assert!(source.contains("if data.len() == 0"));
@@ -128,8 +172,8 @@ fn session(fresh: Option<&std::path::Path>) -> [Duration; 6] {
             &mut seen,
         );
         times[i + 1] = start.elapsed();
-        if let Some(root) = fresh {
-            compare_fresh(root, edit, &caller, &reports[&server]);
+        if let Some(dir) = &fresh {
+            compare_fresh(dir.path(), edit, &caller, &reports[&server]);
         }
         // Target filtering trace: the edited document and its caller are
         // rechecked and republished; the unrelated storage document is
@@ -175,9 +219,14 @@ fn session(fresh: Option<&std::path::Path>) -> [Duration; 6] {
     let start = Instant::now();
     let definition = client.request("textDocument/definition", site);
     times[5] = start.elapsed();
+    let (location, line) = if depth == 0 {
+        (dep.clone(), definition_line)
+    } else {
+        (uri(&root.join(package).join("src/lib.vro")), 1)
+    };
     assert_eq!(
         definition,
-        json!({"uri": dep, "range": range(definition_line, 7, 12)})
+        json!({"uri": location, "range": range(line, 7, 7 + name.len())})
     );
     client.finish();
     times
@@ -185,16 +234,22 @@ fn session(fresh: Option<&std::path::Path>) -> [Duration; 6] {
 
 #[test]
 fn kv_edits_propagate_inferred_suspension_and_clear_it_on_undo() {
-    let fresh = TempDir::new(&std::env::temp_dir()).unwrap();
-    copy_kv_server(fresh.path());
-    session(Some(fresh.path()));
+    session(0, true);
+    session(2, true);
 }
 
 #[test]
 #[ignore = "latency measurement; run with --release -- --ignored --nocapture"]
 fn measure_edit_latency() {
-    session(None); // warm filesystem; each measured session has a fresh server
-    let samples: Vec<_> = (0..30).map(|_| session(None)).collect();
+    for depth in [0, 9, 29] {
+        println!("{} packages", depth + 3);
+        measure_graph(depth);
+    }
+}
+
+fn measure_graph(depth: usize) {
+    session(depth, false); // warm filesystem; each measured session has a fresh server
+    let samples: Vec<_> = (0..30).map(|_| session(depth, false)).collect();
     for (i, phase) in [
         "open three documents",
         "whitespace",

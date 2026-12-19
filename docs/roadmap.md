@@ -41,15 +41,18 @@ absent. Don't turn an excluded feature into a separate implementation queue.
 
 ### Active sprint · days
 
-**Check editor feedback after a dependency edit.** Use the existing
-[edit workload](#editing-a-dependency), not a new benchmark project.
+**Investigate package discovery on editor edits.** Use the
+[dependency benchmark](#editing-a-dependency) and the existing fresh-check
+comparisons. The three-package goal is met. Do not weaken invalidation to
+improve the larger graph.
 
-1. Repeat the three-package diagnostic check. Record the baseline and
-   verify which work the measured interval includes.
-2. Compare the live editor with a fresh check after a body edit, a
-   public effect change and undo. Keep the failing case if they disagree.
-3. Check the 16 ms p90 goal and larger graphs. Fix a demonstrated
-   correctness issue first; profile before changing invalidation.
+1. Separate filesystem work from manifest parsing on the 32-package
+   chain. Look for repeated work within one refresh before retaining
+   anything across edits.
+2. Challenge any proposed reuse with an edited manifest, new or deleted
+   module, unsaved import and undo. Compare against uncached checks.
+3. Keep a change only if it preserves results and improves end-to-end
+   latency without a material regression on the three-package case.
 
 ### Reduction order checks
 
@@ -394,7 +397,10 @@ The [editor regression](../tests/incremental_lsp/edit_latency.rs) opens three
 packages and changes an unsaved helper so that a call from `Drop` can suspend.
 The server must diagnose the caller even though the helper’s written signature
 has not changed. Undo must clear the diagnostic and navigation must follow
-the current source.
+the current source. The ordinary test compares each edit against
+`vero check --no-cache` in a separate copy, including the caller's file,
+diagnostic code, message and starting location. It repeats with two
+intermediate packages forwarding the call.
 
 The server prepares built-ins once per session, before loading any package
 declarations into the checker. Each check copies that initial state, then
@@ -410,3 +416,25 @@ open, peak server memory rose by about 3 MiB. To measure edit latency, run:
 ```sh
 cargo test --locked --release --test incremental_lsp measure_edit_latency -- --ignored --nocapture
 ```
+
+On an M3 Max, the expanded benchmark kept three documents open and added
+0, 9 or 29 forwarding packages between the destructor and the edited
+helper. The server still imports the checksum package directly for CRC.
+Each size had one warmup and 30 fresh release-server sessions. Times run
+from sending the change through receipt of the subsequent synchronous
+hover response. They include diagnostics and local pipe traffic, not
+editor debounce or rendering.
+
+| Packages | Body median / p90 (ms) | Inferred suspension p90 (ms) | Undo p90 (ms) |
+| --- | --- | --- | --- |
+| 3 | 11.90 / 12.55 | 12.79 | 12.40 |
+| 12 | 12.84 / 14.25 | 13.61 | 13.33 |
+| 32 | 15.72 / 16.52 | 16.55 | 16.74 |
+
+An earlier three-package run on the same compiler had a body-edit p90 of
+14.19 ms. Both met the 16 ms goal; the difference is not a speedup claim.
+In a separate instrumented run, median time loading the caller’s package
+graph on a body edit was 0.40, 1.22 and 3.12 ms respectively. The rest
+of caller analysis also grew (5.51, 6.11 and 7.36 ms). These timings
+exclude analysis of the edited package and delivery. This measures deeper
+dependencies, not more open files or larger function bodies.
