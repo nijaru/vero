@@ -469,22 +469,15 @@ impl Checker<'_> {
         let read = self.primitive(
             op,
             Some(owner.clone()),
-            io_function("read", ps.clone(), Type::Int, Some(error.clone())),
+            io_function("read", ps, Type::Int, Some(error.clone())),
             None,
         );
         self.io_impl(
-            owner.clone(),
+            owner,
             trait_ref(b.read_trait()),
-            vec![("Error".into(), error.clone())],
+            vec![("Error".into(), error)],
             read,
         );
-        let mut exact = io_function("read_exact", ps, Type::Void, Some(error));
-        exact.inherent_on = Some(owner);
-        self.check_io_body(
-            &mut exact,
-            include_str!("../../../stdlib/reader_read_exact.vro"),
-        );
-        self.push_io_function(exact);
     }
 
     fn register_standard_streams(&mut self, lines: Type) {

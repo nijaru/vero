@@ -53,7 +53,10 @@ bytes deliberately. Never imply that printing flushes a caller's buffer.
   switching to `lines` changes both memory use and when failure is observed.
 - **Consume a stream.** Keep `read`, `read_exact` and `read_line`: a short
   read, premature EOF and a delimiter are different stopping conditions.
-  Use `reader.read(mut buf)` on both concrete and generic readers. If a
+  Use `reader.read(mut buf)` for one read and `read_exact(mut reader, mut buf)`
+  for a fixed frame. Native readers use the same checked loop as custom
+  readers, so wrapping a file in a buffer preserves the error distinction
+  between a short frame and a failed read. If a
   [buffered line read](../../tests/stdlib_breadth.rs) reaches a fault after
   copying bytes, return the count first. The next nonempty read reports
   the fault before touching the destination. `max_by` in [query](../../stdlib/query.vro) retains

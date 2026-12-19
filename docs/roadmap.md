@@ -49,19 +49,29 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Unify exact reads.** [Generic readers](../stdlib/read_exact.vro) and
-[native readers](../stdlib/reader_read_exact.vro) have nearly identical
-loops. A caller switching from a file to a buffered file has to learn
-which operation and error type are available.
+**Remove duplicate checks on I/O error types.** `Read`, `Write`,
+`ProgressWrite` and `TextSink` declare `Error: Storable`. The checker also
+lists them by name and calls every rejected implementation a sink.
 
-1. Compare direct and generic reads in a framed application. Preserve
-   the distinction between early EOF and an underlying read error, and
-   check what happens to an already filled prefix.
-2. Try one checked implementation. Compare migrating callers to the
-   generic contract with keeping a small adapter for a genuine error
-   boundary. Do not duplicate a body at specialization.
-3. Verify short reads, empty offers, EOF and errors across a package
-   boundary and on a native stream. Update the affected contracts together.
+1. Compare a reader and writer that return an owned error with ones
+   returning a borrowed view. Repeat with a user-defined trait declaring
+   the same associated bound.
+2. Check whether ordinary associated-type validation enforces the rule at
+   the right phase and points to the binding. Preserve rejection through
+   generic implementations, imports and projections.
+3. Retain one authority for the bound. Verify diagnostics and a successful
+   buffered caller without changing what an error may retain.
+
+### Exact reads
+
+One [checked loop](../stdlib/read_exact.vro) now serves all readers.
+[An imported frame reader](../tests/stdlib_breadth.rs) accepts stdin,
+a buffer, TCP and a custom source. A short frame yields `UnexpectedEof`;
+a source error with that name yields `Read(UnexpectedEof)`. The removed
+native methods flattened those outcomes. Standard wildcard imports now
+find traits in module exports rather than a list of three output traits.
+This makes `import std.io.*` bring `Read` into scope for a buffered
+reader unless an explicit name shadows it.
 
 ### Buffered progress
 

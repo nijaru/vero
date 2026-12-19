@@ -127,6 +127,25 @@ fn unordered_file_imports_shadow_exports_and_explicit_paths_beat_wildcards() {
 }
 
 #[test]
+fn explicit_names_hide_standard_wildcard_traits() {
+    let dir = package();
+    reject(
+        &dir,
+        r#"import std.io.*
+import std.buffer.Reader
+struct Read {}
+fn main() {
+    var input = Reader.new(stdin(), 4)
+    var bytes = [0u8]
+    let _ = input.read(mut bytes)?
+}
+"#,
+        7,
+        "unknown method read",
+    );
+}
+
+#[test]
 fn inactive_tests_do_not_add_import_edges_to_compile_graphs() {
     let dir = package();
     put(

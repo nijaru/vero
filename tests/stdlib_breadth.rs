@@ -150,35 +150,70 @@ fn main() {
 
 #[test]
 fn stdin_and_tcp_are_generic_readers_and_report_eof() {
-    let dir = project(
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    fs::create_dir_all(dir.path().join("src/wire")).unwrap();
+    fs::write(
+        dir.path().join("vero.toml"),
+        "[package]\nname = 'framed'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("src/wire/lib.vro"),
         r#"
-import std.io.{IoError, Read, Write, stdin, read_exact}
-import std.net.{SocketAddr, TcpListener, TcpStream}
-fn receive[R: Read](mut input: R, mut dst: MutSpan[u8]) -> int ! R.Error {
-    input.read(mut dst)?
+import std.io.{Read, ReadExactError, read_exact}
+
+pub fn frame[R: Read](mut input: R) -> Array[u8, 2] ! ReadExactError[R.Error] {
+    var bytes: Array[u8, 2] = [0; 2]
+    read_exact(mut input, mut bytes)?
+    bytes
 }
-fn main() -> ! IoError {
+"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("src/main.vro"),
+        r#"
+import .wire.frame
+import std.buffer.Reader
+import std.io.*
+import std.net.{SocketAddr, TcpListener, TcpStream}
+
+struct Broken {}
+impl Read for Broken {
+    type Error = IoError
+    fn read(mut self, mut buf: MutSpan[u8]) -> int ! IoError { fail .UnexpectedEof }
+}
+
+fn main() {
     var input = stdin()
-    var pair: Array[u8, 2] = [0; 2]
-    assert(read_exact(mut input, mut pair).is_ok() and pair.span() == b"hi")
-    assert(receive(mut input, mut pair)? == 0)
+    assert(frame(mut input)?.span() == b"hi")
+    var buffered = Reader.new(take input, 5)
+    assert(frame(mut buffered)?.span() == b"ok")
+    let Err(.UnexpectedEof) = frame(mut buffered) else { assert(false); return }
+    var tail: Array[u8, 1] = [0]
+    assert(buffered.read(mut tail)? == 0)
+
+    # A source error is not a short frame, even when it has the same name.
+    var broken = Broken {}
+    let Err(.Read(.UnexpectedEof)) = frame(mut broken) else { assert(false); return }
+
     let server = TcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0))?
     var client = TcpStream.connect(server.local_addr()?)?
     let (peer, _) = server.accept()?
     var stream = take peer
     client.write_all(b"xyz")?
     client.close()?
-    assert(read_exact(mut stream, mut pair).is_ok() and pair.span() == b"xy")
-    assert(receive(mut stream, mut pair)? == 1 and pair[0] == b'z')
-    let Err(.UnexpectedEof) = stream.read_exact(mut pair) else { assert(false); return }
+    assert(frame(mut stream)?.span() == b"xy")
+    let Err(.UnexpectedEof) = frame(mut stream) else { assert(false); return }
 }
 "#,
-    );
+    )
+    .unwrap();
     let input = dir.path().join("in");
-    fs::write(&input, b"hi").unwrap();
+    fs::write(&input, b"hiok!").unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_vero"))
         .current_dir(dir.path())
-        .args(["run", "main.vro"])
+        .arg("run")
         .stdin(fs::File::open(input).unwrap())
         .output()
         .unwrap();
@@ -234,11 +269,10 @@ fn main() -> ! IoError {
     var pair: Array[u8, 2] = [0; 2]
     assert(read_exact(mut f, mut pair).is_ok() and pair.span() == b"aB")
     assert(f.seek(SeekFrom.Current(-1))? == 1)
-    f.read_exact(mut pair)?
-    assert(pair.span() == b"Bc")
+    assert(read_exact(mut f, mut pair).is_ok() and pair.span() == b"Bc")
     assert(f.seek(.End(-1))? == 6)
-    let Err(.UnexpectedEof) = f.read_exact(mut pair) else { assert(false); return }
-    assert(pair[0] == b'f' and f.seek(.Start(0))? == 0)
+    let Err(.UnexpectedEof) = read_exact(mut f, mut pair) else { assert(false); return }
+    assert(pair.span() == b"fc" and f.seek(.Start(0))? == 0)
     var buffered = Reader.new(take f, 16)
     var line: Array[u8, 8] = [0; 8]
     assert(buffered.read_line(mut line)? == 4 and line.span().slice(0..4) == b"aBc\n")

@@ -1676,16 +1676,28 @@ pub trait ProgressWrite {
 means EOF. The suffix beyond the count stays untouched. `File`, `Stdin`
 and `TcpStream` implement `Read` with `Error = IoError`. Use the same
 `reader.read(mut buf)` call on a concrete reader or a generic `R: Read`.
-Implement `Read` on
-other sources to use `read_exact` and [`buffer.Reader`](#stdbuffer).
+Implement `Read` on other sources to use `read_exact` and
+[`buffer.Reader`](#stdbuffer).
 
 `read_exact` retries positive short reads on the unfilled suffix. It
 skips empty requests, traps on invalid counts and returns `UnexpectedEof`
 if zero arrives too soon. Other failures return `Read(e)` with the original
-reader error. The three standard readers also provide
-`read_exact(mut self, mut buf: MutSpan[u8]) -> ! IoError`, propagating I/O
-errors directly and reporting `IoError.UnexpectedEof` on early EOF. Neither
-form allocates a temporary buffer or rolls back earlier reads.
+reader error. For example, `Read(IoError.UnexpectedEof)` came from the
+source rather than a zero count. The operation allocates no temporary
+buffer and does not undo earlier reads. A prefix can already be in
+`buf` when the operation fails.
+
+Use the same call on a file, a socket or a buffered reader:
+
+```vero
+import std.io.{Read, ReadExactError, read_exact}
+
+pub fn frame[R: Read](mut input: R) -> Array[u8, 2] ! ReadExactError[R.Error] {
+    var bytes: Array[u8, 2] = [0; 2]
+    read_exact(mut input, mut bytes)?
+    bytes
+}
+```
 
 File constructors, `File.seek`, whole-file reads and non-atomic writes,
 metadata queries, directory opens and changes, `fs.rename`, nonblocking

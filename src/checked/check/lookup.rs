@@ -493,14 +493,16 @@ impl Checker<'_> {
                 push(*id);
             }
         }
-        // Wildcard imports (transitively through wildcard-imported modules)
+        // Wildcards cannot introduce a trait hidden by an explicit binding.
+        let visible =
+            |name: &String| !shadowed.contains(name) && !module.declarations.contains_key(name);
         let mut visited = BTreeSet::new();
         while let Some(binding) = pending.pop() {
             match binding {
                 Binding::Module(path) if visited.insert(path) => {
                     let target = &self.hir.modules[path];
                     for (name, exp) in &target.exports {
-                        if shadowed.contains(name) || module.declarations.contains_key(name) {
+                        if !visible(name) {
                             continue;
                         }
                         match exp {
@@ -521,10 +523,18 @@ impl Checker<'_> {
                     }
                     pending.extend(&target.wildcards);
                 }
-                Binding::Standard(path) if path.as_slice() == ["io"] => {
-                    push(b.write_trait);
-                    push(b.output_trait);
-                    push(b.progress_write_trait);
+                Binding::Standard(path) => {
+                    if let [namespace] = path.as_slice()
+                        && let Some(exports) = self.standard.get(namespace.as_str())
+                    {
+                        for (name, decl) in exports {
+                            if let Declaration::Trait(id) = decl
+                                && visible(name)
+                            {
+                                push(*id);
+                            }
+                        }
+                    }
                 }
                 _ => {}
             }
