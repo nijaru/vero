@@ -121,39 +121,6 @@ impl Checker<'_> {
         let value = Type::Param(1);
         let map = Type::map(key.clone(), value.clone());
         let generics = self.hash_generics(true);
-        let option = Type::Option(Box::new(value.clone()));
-        // Only probes can use the specialized Text receiver. Register it
-        // first: the ordinary read conversion also accepts a Text owner.
-        for (owner, probe) in [
-            (Type::map(Type::Text, value.clone()), Type::Str),
-            (map.clone(), key.clone()),
-        ] {
-            for (name, op, intent, result) in [
-                ("contains", Contains, Read, Type::Bool),
-                ("inspect", Project, Read, Type::CaptureAddress),
-                ("entry", Project, Mut, Type::CaptureAddress),
-                ("remove", Remove, Mut, option.clone()),
-            ] {
-                let id = self.register_intrinsic(
-                    name,
-                    Some(owner.clone()),
-                    2,
-                    generics.clone(),
-                    vec![("self", intent, map.clone()), ("key", Read, probe.clone())],
-                    result,
-                    None,
-                    vec![],
-                    BuiltinOp::Map(op, None),
-                );
-                if op == Project {
-                    self.map_accessor(id);
-                } else if op == Remove {
-                    self.checked.functions[id.0]
-                        .from_sources
-                        .push(DependencySource::inherited(0, vec![]));
-                }
-            }
-        }
         let refusal = Type::Tuple(vec![
             Type::Enum(b.allocation_error_enum, vec![]),
             key.clone(),
@@ -241,10 +208,9 @@ impl Checker<'_> {
         let key = Type::Param(0);
         let value = Type::Param(1);
         let map = Type::map(key.clone(), value.clone());
-        let mut exact = self.hash_generics(true);
-        exact
-            .predicates
-            .push((value.clone(), vec![bound(self.checked.builtins.copy_trait)]));
+        use MapOp::*;
+        use ParamIntent::{Mut, Read};
+        let exact = self.hash_generics(true);
         let mut borrowed = exact.clone();
         borrowed.params[0].bounds.push(bound(key_trait));
         let query = Type::AssocProj {
@@ -252,21 +218,40 @@ impl Checker<'_> {
             trait_ref: bound(key_trait),
             assoc: "Query".into(),
         };
+        let option = Type::Option(Box::new(value.clone()));
         for (generics, probe) in [(borrowed, query), (exact, key)] {
-            self.register_intrinsic(
-                "get",
-                Some(map.clone()),
-                2,
-                generics,
-                vec![
-                    ("self", ParamIntent::Read, map.clone()),
-                    ("key", ParamIntent::Read, probe),
-                ],
-                Type::Option(Box::new(value.clone())),
-                None,
-                vec![DependencySource::inherited(0, vec![])],
-                BuiltinOp::Map(MapOp::Get, None),
-            );
+            for (name, op, intent, result) in [
+                ("contains", Contains, Read, Type::Bool),
+                ("inspect", Project, Read, Type::CaptureAddress),
+                ("entry", Project, Mut, Type::CaptureAddress),
+                ("remove", Remove, Mut, option.clone()),
+                ("get", Get, Read, option.clone()),
+            ] {
+                let mut bounds = generics.clone();
+                if op == Get {
+                    bounds
+                        .predicates
+                        .push((value.clone(), vec![bound(self.checked.builtins.copy_trait)]));
+                }
+                let id = self.register_intrinsic(
+                    name,
+                    Some(map.clone()),
+                    2,
+                    bounds,
+                    vec![("self", intent, map.clone()), ("key", Read, probe.clone())],
+                    result,
+                    None,
+                    vec![],
+                    BuiltinOp::Map(op, None),
+                );
+                if op == Project {
+                    self.map_accessor(id);
+                } else if matches!(op, Get | Remove) {
+                    self.checked.functions[id.0]
+                        .from_sources
+                        .push(DependencySource::inherited(0, vec![]));
+                }
+            }
         }
     }
 

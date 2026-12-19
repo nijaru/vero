@@ -150,11 +150,13 @@ bytes deliberately. Never imply that printing flushes a caller's buffer.
 
 [`set`](../../stdlib/map.vro) combines a borrowed probe, checked key
 creation and recoverable insertion. It needs no dedicated instruction.
-[`get` and `inspect`](../../src/checked/check/map.rs) share a lookup
-but differ in the checker: `get` accepts `K.Query` under `K: Key`, whereas
-generic `inspect` expects `K`. Implementing `get` as a call to `inspect`
-would reject the imported router. Keep the shared lookup until the
-accessor accepts the same query without losing exact-key support.
+[All five probes](../../src/checked/check/map.rs) accept `K.Query` for
+`K: Key` and retain exact-key lookup for arbitrary hashable keys. Only
+`get` needs a `Copy` value. A generic helper can now copy a value from
+`inspect` or update it through `entry` without acquiring an owned key.
+The [router](../../tests/map_gate2.rs) uses the same policy signature for
+a named function and a closure: both can forward the service’s backing,
+neither can return a view of a local temporary.
 
 [Native lowering](../../src/backend/mlir/map.rs) probes once, then copies,
 lends or retires the slot. Both insertion defaults share one operation:

@@ -678,7 +678,8 @@ fn each_entry_mut(mut self, visit: (K, mut V) -> Control) -> void
 `Map[Text, V]` also accepts borrowed `Str` keys for `get`, `contains`,
 `inspect`, `entry`, and `remove` without copying the key. `retain` keeps
 only entries for which `keep` returns `true`. With the [`std.map.Key`](#stdmap)
-bound, `get` takes `K.Query` rather than `K`.
+bound, all five operations accept `K.Query` so a generic helper can use
+the same borrowed query for reading, updating and removing an entry.
 
 `len` counts entries. `get` returns a copy of the value or `None`.
 It never clones the value or borrows the map slot. For a non-`Copy`

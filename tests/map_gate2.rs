@@ -612,24 +612,31 @@ fn main() {
     );
     // The provider commits the change before reporting a failed follow-up.
     // The copied value must retain the new backing even after map teardown.
-    let edit = r#"pub fn update(mut routes: Map[Text, Str] <= value service, service: Str) -> ! int {
-    if let mut slot = routes.entry("east") {
-        slot = service
+    let edit = r#"import std.map.Key
+pub fn update[K: Key](mut routes: Map[K, Str] <= value service, host: K.Query, service: Str, policy: (s: Str) -> Str from value s) -> ! int {
+    if let mut slot = routes.entry(host) {
+        slot = policy(service)
         fail 7
     }
 }
-pub fn read(routes: Map[Text, Str]) -> Str from value routes {
-    if let slot = routes.inspect("east") { return slot }
+pub fn read[K: Key](routes: Map[K, Str], host: K.Query) -> Str from value routes {
+    if let slot = routes.inspect(host) { return slot }
     ""
 }
 "#;
     let client = r#"import .routes.{read, update}
+fn keep(s: Str) -> Str from value s { s }
 fn main() {
     var config = Text.from("new")
     var routes = Map[Text, Str].new()
     with mut slot = routes.entry_or_insert(Text.from("east"), "old") { assert(slot == "old") }
-    let Err(7) = update(mut routes, config.str()) else { assert(false); return }
-    let service = read(routes)
+    let Err(7) = update(mut routes, "east", config.str(), keep) else { assert(false); return }
+    let service = read(routes, "east")
+    var ids = Map[int, Str].new()
+    ids.insert(1, "old")
+    let Err(7) = update(mut ids, 1, config.str(), |s| s) else { assert(false); return }
+    assert(read(ids, 1) == service)
+    drop(take ids)
     drop(take routes)
     assert(service == "new")
 }
@@ -657,6 +664,18 @@ fn main() {
     assert!(
         !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("live loan"),
         "{out:?}"
+    );
+
+    let escaped = client.replace("|s| s", "|s| { let tmp = Text.from(s); tmp.str() }");
+    write(root, "src/main.vro", &escaped);
+    let out = vero(root, &["check", "--message-format", "json"]);
+    assert!(!out.status.success());
+    let diagnostic: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(diagnostic["code"], "V1005", "{diagnostic}");
+    assert_eq!(
+        diagnostic["primary"]["byte_start"],
+        escaped.find("tmp.str()").unwrap(),
+        "{diagnostic}"
     );
 
     let sharded = r#"pub fn update(mut shards: MutSpan[Map[int, Str]] <= value service, index: int, service: Str) -> ! int {

@@ -1036,7 +1036,7 @@ fn retained_map_values_keep_the_same_loan_after_helper_extraction() {
         "vero.toml",
         "[package]\nname = 'routes'\nentry = 'src'\n",
     );
-    let helper = "pub fn save(mut map: Map[int, Str] <= value label, label: Str) { if let mut v = map.entry(1) { v = label } }\n";
+    let helper = "import std.map.Key\npub fn save[K: Key](mut map: Map[K, Str] <= value label, key: K.Query, label: Str) { if let mut v = map.entry(key) { v = label } }\n";
     write(root, "src/routes/routes.vro", helper);
     let main = uri(&write(root, "src/main.vro", "fn main() {}\n"));
     let mut client = Client::launch(root);
@@ -1057,14 +1057,14 @@ fn main() {{
     var config = Text.from("east")
     {setup}
     {receiver}.insert(1, "old")
-    save(mut {receiver}, config.str())
+    save(mut {receiver}, 1, config.str())
     config = Text.from("west")
     assert({receiver}.get(1) == Some("east"))
 }}
 "#
         );
         let local = imported.replace(
-            &format!("save(mut {receiver}, config.str())"),
+            &format!("save(mut {receiver}, 1, config.str())"),
             &format!("if let mut v = {receiver}.entry(1) {{ v = config.str() }}"),
         );
         let version = 1 + 3 * index as u64;
