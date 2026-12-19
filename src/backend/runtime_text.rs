@@ -541,20 +541,36 @@ unsafe extern "C" fn __vero_text_find(
     }
 }
 
-// Crochemore–Perrin Two-Way search. Both Str and arbitrary byte views use
-// the same byte offsets, with linear worst-case work and no scratch allocation.
-fn find_subslice<T: Ord + Copy>(text: &[T], needle: &[T]) -> Option<usize> {
+// Use the standard library's bulk delimiter scan without copying into a
+// scratch buffer. A slice read cannot fail; skip_until counts the delimiter
+// when present and otherwise consumes the entire slice.
+pub(super) fn find_byte(text: &[u8], byte: u8) -> Option<usize> {
+    // Short fields cost less to scan directly than to set up a bulk search.
+    if text.len() < 32 {
+        return text.iter().position(|&b| b == byte);
+    }
+    let mut rest = text;
+    let n = std::io::BufRead::skip_until(&mut rest, byte).unwrap();
+    n.checked_sub(1).filter(|&i| text[i] == byte)
+}
+
+fn find_subslice(text: &[u8], needle: &[u8]) -> Option<usize> {
     search_subslice(text, needle, false)
 }
 
-fn search_subslice<T: Ord + Copy>(text: &[T], needle: &[T], last: bool) -> Option<usize> {
+fn search_subslice(text: &[u8], needle: &[u8], last: bool) -> Option<usize> {
     match needle {
         [] => return Some(if last { text.len() } else { 0 }),
         [byte] if last => return text.iter().rposition(|b| b == byte),
-        [byte] => return text.iter().position(|b| b == byte),
+        [byte] => return find_byte(text, *byte),
         _ if needle.len() > text.len() => return None,
         _ => {}
     }
+    two_way(text, needle, last)
+}
+
+// Crochemore–Perrin Two-Way search for needles of at least two bytes.
+fn two_way<T: Ord + Copy>(text: &[T], needle: &[T], last: bool) -> Option<usize> {
     // Maximal suffix under each alphabet order; the later cut gives a
     // critical factorization. Offsets are zero-based (no -1 sentinel).
     fn suffix<T: Ord + Copy>(s: &[T], reverse: bool) -> (usize, usize) {
@@ -687,16 +703,29 @@ fn repeated_prefix_search_has_linear_comparison_cost() {
         let mut text = vec![Symbol(b'a', &comparisons); n];
         let mut needle = text[..n / 4].to_vec();
         needle.push(Symbol(b'b', &comparisons));
-        assert_eq!(find_subslice(&text, &needle), None);
+        assert_eq!(two_way(&text, &needle, false), None);
         assert!(comparisons.replace(0) <= 4 * (text.len() + needle.len()));
         text.push(Symbol(b'b', &comparisons));
-        assert_eq!(find_subslice(&text, &needle), Some(n - n / 4));
+        assert_eq!(two_way(&text, &needle, false), Some(n - n / 4));
         assert!(comparisons.replace(0) <= 4 * (text.len() + needle.len()));
         // Every position matches until the final byte. Repeatedly calling
         // find on overlapping suffixes would be quadratic here.
         needle.pop();
-        assert_eq!(search_subslice(&text, &needle, true), Some(n - n / 4));
+        assert_eq!(two_way(&text, &needle, true), Some(n - n / 4));
         assert!(comparisons.get() <= 4 * (text.len() + needle.len()));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn delimiter_scan_distinguishes_a_final_match_from_exhaustion() {
+    for len in [0, 1, 31, 32, 33, 4096] {
+        let mut data = vec![0xff; len];
+        assert_eq!(find_byte(&data, 0), None);
+        for i in (0..len).rev() {
+            data[i] = 0;
+            assert_eq!(find_byte(&data, 0), Some(i));
+        }
     }
 }
 

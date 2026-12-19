@@ -682,7 +682,7 @@ mod file_io {
         fn next_record(&mut self, limit: usize) -> Result<Option<std::ops::Range<usize>>, LineError> {
             let mut scan = self.start;
             loop {
-                if let Some(i) = self.bytes[scan..].iter().position(|&b| b == b'\n') {
+                if let Some(i) = super::runtime_text::find_byte(&self.bytes[scan..], b'\n') {
                     let newline = scan + i;
                     let start = self.start;
                     self.start = newline + 1;
