@@ -115,7 +115,7 @@ fn main() {
 fn line_limits_bound_read_ahead_and_preserve_cr() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
-    fs::write(root.join("input"), b"\na\r\nbc\n\xffonger\nrest").unwrap();
+    fs::write(root.join("input"), b"\na\r\nbc\n\xffonger\r\n\r\nrest\r").unwrap();
     fs::write(root.join("tail"), b"tail").unwrap();
     fs::write(
         root.join("main.vro"),
@@ -143,6 +143,16 @@ fn main() -> ! IoError {
     var next: Array[u8, 1] = [0]
     var input = stdin()
     assert(input.read_into(mut next)? == 1 and next[0] == b'g')
+    var normalized = (take input).lines(crlf: true)
+    assert(normalized.next()? == Some("er"))
+    assert(normalized.next()? == Some(""))
+    assert(normalized.next()? == Some("rest\r"))
+    assert(normalized.next()? == None)
+
+    var raw = File.open("input")?
+    var limited = raw.lines(limit: 1, crlf: true)
+    assert(limited.next()? == Some(""))
+    let Err(.TooLarge) = limited.next() else { assert(false); return }
 
     var file = File.open("tail")?
     let configured = Config { limit: 4 }

@@ -279,6 +279,18 @@ fn logscope_checks_tests_and_reports_in_argument_order() {
         "bad.log",
         "1 INFO api 200 1 ok\r\n2 WARN web 503 NaN bad\n",
     );
+    // CR and LF fall on opposite sides of a cursor refill.
+    let record = format!(
+        "1 INFO api 200 1 {}",
+        "x".repeat(4095 - "1 INFO api 200 1 ".len())
+    );
+    write(root, "crlf.log", &format!("{record}\r\n"));
+    assert_eq!(
+        success(run(&["filter", "api", "crlf.log"])),
+        format!("{record}\n")
+    );
+    write(root, "bare.log", "1 INFO api 200 1 ok\r");
+    fs::write(root.join("invalid.log"), b"1 INFO api 200 1 ok\n\xff\n").unwrap();
     // Each file is valid on its own. Only the cross-file merge overflows.
     write(root, "huge.log", "0 ERROR api 500 1e308 overload\n");
     let usage = "usage: logscope (summary | json | filter <service>) <file>...\n";
@@ -292,6 +304,11 @@ fn logscope_checks_tests_and_reports_in_argument_order() {
             "\"missing.log\": NotFound\n",
         ),
         (&["json", "huge.log", "huge.log"], "LatencyOverflow\n"),
+        (&["summary", "bare.log"], "\"bare.log\":1: InvalidMessage\n"),
+        (
+            &["filter", "api", "east.log", "invalid.log"],
+            "\"invalid.log\": InvalidUtf8\n",
+        ),
         (&["json"], usage),
         (&["filter", "api"], usage),
         (&["unknown", "east.log"], usage),

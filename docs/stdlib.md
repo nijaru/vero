@@ -1764,7 +1764,7 @@ fn stderr() -> Stderr
 
 # Stdin methods
 fn read_into(mut self, mut buffer: MutSpan[u8]) -> int ! IoError
-fn lines(take self, limit: uint? = None) -> opaque EachStream[Str, IoError]
+fn lines(take self, limit: uint? = None, crlf: bool = false) -> opaque EachStream[Str, IoError]
 ```
 
 Use `for line? in stdin().lines() { ... }` to propagate read errors.
@@ -1920,7 +1920,7 @@ fn create(path: Str) -> File ! IoError
 fn open_append(path: Str) -> File ! IoError
 fn sync_all(mut self) -> void ! IoError
 fn read_into(mut self, mut buffer: MutSpan[u8]) -> int ! IoError
-fn lines(mut self, limit: uint? = None) -> opaque EachStream[Str, IoError] from self
+fn lines(mut self, limit: uint? = None, crlf: bool = false) -> opaque EachStream[Str, IoError] from self
 fn close(mut self) -> void ! IoError
 
 impl Write for File {
@@ -1977,7 +1977,9 @@ operation requests `fsync`, not `F_FULLFSYNC`.
 
 `lines` lends a buffered line cursor with exclusive access to the file.
 It may read ahead and validates UTF-8. Only LF ends a record and is
-omitted. CR is data, even immediately before LF.
+omitted. By default CR is data, even immediately before LF. Use
+`file.lines(crlf: true)` or `stdin().lines(crlf: true)` to remove one CR
+immediately before LF, as `Str.lines()` does. A bare CR at EOF remains data.
 Both file and standard input cursors expose `next(mut self) -> Str? ! IoError`
 in addition to `EachStream`. A successful read gives `Some(line)` (even
 for an empty line) or `None` at EOF. Finish using a borrowed line before
@@ -1986,7 +1988,8 @@ visit.
 
 There is no preset line limit. For untrusted input, set a byte budget
 such as `stdin().lines(limit: 65536)`. It counts bytes before LF or
-through EOF for an unterminated record. Exactly the limit is allowed;
+through EOF for an unterminated record. The budget counts the CR even
+when `crlf: true` removes it from the result. Exactly the limit is allowed;
 `limit: 0` permits only empty lines. If a line exceeds the limit, the cursor reads at most one byte
 beyond it and reports `IoError.TooLarge` on this and later traversals
 without reading further. It does not scan for the next line.

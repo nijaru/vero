@@ -55,9 +55,11 @@ line without a terminator.
 - [main](src/main/main.vro) returns `CliError` on failure. Its `Debug`
   implementation formats the path, line number and cause for stderr.
   The command reads files in pairs. A scoped task scans the
-  second file while the caller scans the first. Each `std.fs.read` owns up
-  to 64 MiB of input. Only summaries or matching text survive a scan. Filter
-  mode retains all matches until the last file passes validation.
+  second file while the caller scans the first. Each scan uses
+  `file.lines(crlf: true)` and reuses its input buffer. There is no preset
+  file or line limit. Summary and JSON memory depend on the longest lines
+  and distinct services, not the number of requests. Filter mode retains
+  all matches until the last file passes validation.
 - [record](src/record/lib.vro) splits each line into views. `LogRecord.parse`
   returns `LogRecord ! ParseError from line`: the service, level and message
   borrow the input. `@from` preserves numeric parser errors.

@@ -9,11 +9,11 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_fs_open(!llvm.ptr, 
   llvm.func @__vero_file_sync_all(i64) -> i32
   llvm.func @__vero_file_close(!llvm.ptr) -> i32
   llvm.func @__vero_file_drop(!llvm.ptr)
-  llvm.func @__vero_file_lines(i64, i64) -> !llvm.ptr
+  llvm.func @__vero_file_lines(i64, i64, i32) -> !llvm.ptr
   llvm.func @__vero_lines_next(!llvm.ptr, !llvm.ptr, !llvm.ptr) -> i32
   llvm.func @__vero_lines_drop(!llvm.ptr)
   llvm.func @__vero_stdin_read(!llvm.ptr, i64, !llvm.ptr) -> i32
-  llvm.func @__vero_stdin_lines(i64) -> !llvm.ptr
+  llvm.func @__vero_stdin_lines(i64, i32) -> !llvm.ptr
   llvm.func @__vero_standard_write(i32, !llvm.ptr, i64) -> i32
 "#;
 
@@ -51,7 +51,9 @@ impl<'p> Function<'_, 'p> {
             }
             IoOp::StdinLines => {
                 let limit = self.line_limit(&args[1].value)?;
-                Some(self.call("__vero_stdin_lines", &[limit], "!llvm.ptr"))
+                let crlf = self.expr(&args[2].value)?;
+                let crlf = self.cast("zext", &crlf, "i32");
+                Some(self.call("__vero_stdin_lines", &[limit, crlf], "!llvm.ptr"))
             }
             IoOp::StandardWrite { stderr } => {
                 let buffer = self.expr(&args[1].value)?;
@@ -124,7 +126,9 @@ impl<'p> Function<'_, 'p> {
             IoOp::Lines => {
                 let handle = self.expr(receiver())?;
                 let limit = self.line_limit(&args[1].value)?;
-                Some(self.call("__vero_file_lines", &[handle, limit], "!llvm.ptr"))
+                let crlf = self.expr(&args[2].value)?;
+                let crlf = self.cast("zext", &crlf, "i32");
+                Some(self.call("__vero_file_lines", &[handle, limit, crlf], "!llvm.ptr"))
             }
             IoOp::NextLine => {
                 let cursor = self.expr(receiver())?;

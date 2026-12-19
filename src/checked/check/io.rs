@@ -631,14 +631,23 @@ impl Checker<'_> {
             &[
                 ("self", intent, owner),
                 ("limit", Read, Type::Option(Box::new(Type::UInt))),
+                ("crlf", Read, Type::Bool),
             ],
             lines,
             None,
             intent == Mut,
         );
-        self.checked
-            .parameter_defaults
-            .insert(id, vec![None, Some(ParameterDefault::Absent)]);
+        self.checked.parameter_defaults.insert(
+            id,
+            vec![
+                None,
+                Some(ParameterDefault::Absent),
+                Some(ParameterDefault::Scalar(ConstExpr {
+                    ty: Type::Bool,
+                    kind: ConstExprKind::Bool(false),
+                })),
+            ],
+        );
     }
 
     pub(super) fn check_io_body(&mut self, f: &mut CheckedFunction, source: &str) {

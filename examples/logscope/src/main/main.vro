@@ -2,8 +2,8 @@ import ".." as logscope
 import logscope.{IndexError, LogRecord, ParseError, Summary}
 import std.buffer.Writer
 import std.env.{Args, args}
-import std.fs
-import std.io.{IoError, Output, stdout}
+import std.fs.File
+import std.io.{IoError, LineSource, Output, stdout}
 import std.json
 import std.text.{Display, TextSink}
 
@@ -89,11 +89,11 @@ impl Batch {
     }
 }
 
-fn analyze(path: Str, input: Str, command: Query) -> Batch ! CliError {
-    var index = Summary.new()
+fn analyze[S: LineSource](path: Str, mut input: S, command: Query) -> Batch ! CliError {
+    var summary = Summary.new()
     var selected = TextBuilder.new()
     var number = 0
-    for line in input.lines() {
+    while let Some(line) = input.next() catch e => fail .Input(Text.from(path), take e) {
         number += 1
         let record = LogRecord.parse(line) catch e => fail .Line(Text.from(path), number, take e)
         match command {
@@ -104,7 +104,7 @@ fn analyze(path: Str, input: Str, command: Query) -> Batch ! CliError {
                 }
             },
             _ => {
-                index.add(record)?
+                summary.add(record)?
             },
         }
     }
@@ -112,12 +112,12 @@ fn analyze(path: Str, input: Str, command: Query) -> Batch ! CliError {
     if not selected.is_empty() {
         matches.push((take selected).finish())
     }
-    Batch { summary: take index, matches: take matches }
+    Batch { summary: take summary, matches: take matches }
 }
 
 fn scan(path: Str, command: Query) -> Batch ! CliError {
-    let input = fs.read(path) catch e => fail .Input(Text.from(path), take e)
-    analyze(path, input, command)?
+    var file = File.open(path) catch e => fail .Input(Text.from(path), take e)
+    analyze(path, file.lines(crlf: true), command)?
 }
 
 fn collect(argv: Args, command: Query) -> Batch ! CliError {

@@ -664,6 +664,7 @@ mod file_io {
         // For files, `from self` prevents closing the borrowed descriptor.
         input: Input,
         limit: Result<usize, LineError>,
+        crlf: bool,
         bytes: Vec<u8>,
         start: usize,
         eof: bool,
@@ -685,7 +686,14 @@ mod file_io {
                     let newline = scan + i;
                     let start = self.start;
                     self.start = newline + 1;
-                    return Ok(Some(start..newline));
+                    // The byte budget counts raw bytes. Normalize only a
+                    // complete CRLF pair, never a bare CR at EOF.
+                    let end = if self.crlf && newline > start && self.bytes[newline - 1] == b'\r' {
+                        newline - 1
+                    } else {
+                        newline
+                    };
+                    return Ok(Some(start..end));
                 }
                 let pending = self.bytes.len() - self.start;
                 if pending > limit {
@@ -719,18 +727,19 @@ mod file_io {
     }
 
     #[unsafe(no_mangle)]
-    unsafe extern "C" fn __vero_file_lines(handle: i64, limit: u64) -> *mut LineCursor {
-        lines(Input::File(handle), limit)
+    unsafe extern "C" fn __vero_file_lines(handle: i64, limit: u64, crlf: i32) -> *mut LineCursor {
+        lines(Input::File(handle), limit, crlf != 0)
     }
 
     #[unsafe(no_mangle)]
-    extern "C" fn __vero_stdin_lines(limit: u64) -> *mut LineCursor {
-        lines(Input::Stdin, limit)
+    extern "C" fn __vero_stdin_lines(limit: u64, crlf: i32) -> *mut LineCursor {
+        lines(Input::Stdin, limit, crlf != 0)
     }
 
-    fn lines(input: Input, limit: u64) -> *mut LineCursor {
+    fn lines(input: Input, limit: u64, crlf: bool) -> *mut LineCursor {
         Box::into_raw(Box::new(LineCursor {
             input,
+            crlf,
             limit: Ok(usize::try_from(limit).unwrap_or(usize::MAX)),
             bytes: Vec::new(),
             start: 0,
