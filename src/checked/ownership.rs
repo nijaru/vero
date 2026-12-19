@@ -211,6 +211,7 @@ enum Event {
     BindProjection {
         local: LocalId,
         receiver: Slot,
+        map: Option<Footprint>,
     },
     EndProjection(LocalId),
     EndLocal(LocalId),
@@ -331,7 +332,7 @@ enum Cleanup {
     Local(LocalId),
     Defer(DeferId, Box<CheckedExpr>),
     Argument(ExprId),
-    Projection(LocalId, Vec<Slot>),
+    Projection(LocalId, Vec<Slot>, Option<Box<Event>>),
     GuardInput(ExprId),
     DrainScope(LocalId),
     DrainGpu(usize, Span),

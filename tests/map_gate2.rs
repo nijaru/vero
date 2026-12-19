@@ -610,6 +610,56 @@ fn main() {
         success(vero(root, &["run"])),
         "orders maintenance billing\n"
     );
+    // The provider commits the change before reporting a failed follow-up.
+    // The copied value must retain the new backing even after map teardown.
+    let edit = r#"pub fn update(mut routes: Map[Text, Str] <= value service, service: Str) -> ! int {
+    if let mut slot = routes.entry("east") {
+        slot = service
+        fail 7
+    }
+}
+pub fn read(routes: Map[Text, Str]) -> Str from value routes {
+    if let slot = routes.inspect("east") { return slot }
+    ""
+}
+"#;
+    let client = r#"import .routes.{read, update}
+fn main() {
+    var config = Text.from("new")
+    var routes = Map[Text, Str].new()
+    with mut slot = routes.entry_or_insert(Text.from("east"), "old") { assert(slot == "old") }
+    let Err(7) = update(mut routes, config.str()) else { assert(false); return }
+    let service = read(routes)
+    drop(take routes)
+    assert(service == "new")
+}
+"#;
+    write(root, provider, edit);
+    write(root, "src/main.vro", client);
+    success(vero(root, &["run"]));
+    write(root, provider, &edit.replace(" <= value service", ""));
+    let out = vero(root, &["check"]);
+    assert!(
+        !out.status.success()
+            && String::from_utf8_lossy(&out.stderr).contains("include 'value service'"),
+        "{out:?}"
+    );
+    write(root, provider, edit);
+    write(
+        root,
+        "src/main.vro",
+        &client.replace(
+            "drop(take routes)",
+            "drop(take routes); config = Text.from(\"expired\")",
+        ),
+    );
+    let out = vero(root, &["check"]);
+    assert!(
+        !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("live loan"),
+        "{out:?}"
+    );
+
+    write(root, provider, routes);
     for before in ["let old", "print(old"] {
         let invalid = caller.replace(before, &format!("config = Text.from(\"\")\n    {before}"));
         write(root, "src/main.vro", &invalid);
@@ -647,6 +697,28 @@ fn checker_rejects_map_loan_and_storage_violations() {
         );
         diagnostic
     };
+    for action in [
+        "with mut v = map.entry_or_insert(1, config.str()) { assert(v != \"\") }",
+        "if let mut v = map.entry(1) { v = config.str() }",
+    ] {
+        reject(
+            &format!(
+                "fn bad() {{\n    var config = Text.from(\"east\")\n    var map = Map[int, Str].new()\n    {action}\n    config = Text.from(\"west\")\n    assert(map.get(1) != None)\n}}"
+            ),
+            "config = Text.from(\"west\")",
+            "conflicts with a live loan",
+        );
+    }
+    reject(
+        r#"fn bad(mut map: Map[int, Str]) {
+    if let mut v = map.entry(1) {
+        map.remove(1)
+        v = "other"
+    }
+}"#,
+        "map.remove(1)",
+        "conflicts with a live loan",
+    );
     for (binding, op, effect) in [
         ("mut v", "entry", "map.insert(2, 3)"),
         ("mut v", "entry", "map.remove(2)"),

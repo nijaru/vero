@@ -779,12 +779,42 @@ impl Builder<'_> {
                     self.fork(yes, no);
                 }
                 self.current = Some(yes);
+                // A map lends a slot, not the bytes referenced by its value.
+                // Publish the final value on every exit, including failure.
+                let receiver = &args[0];
+                let map = (matches!(receiver.value.ty, Type::Map { .. })
+                    && receiver.value.ty.may_carry_view(self.program, self.env()))
+                .then(|| self.places[&receiver.value.id].clone());
+                let publish = map
+                    .as_ref()
+                    .filter(|_| receiver.acquisition == Acquisition::Mut)
+                    .and_then(|place| {
+                        self.writeback_event(
+                            place.clone(),
+                            &receiver.value,
+                            &[],
+                            vec![super::Transfer {
+                                slot: Slot::Local(*binding),
+                                component: vec![],
+                                mode: TransferMode::WholeValue,
+                                place: None,
+                                window: None,
+                                coerced: false,
+                            }],
+                            false,
+                        )
+                    })
+                    .map(Box::new);
                 self.emit(Event::BindProjection {
                     local: *binding,
                     receiver: source,
+                    map,
                 });
-                self.cleanup
-                    .push(vec![Cleanup::Projection(*binding, arguments.clone())]);
+                self.cleanup.push(vec![Cleanup::Projection(
+                    *binding,
+                    arguments.clone(),
+                    publish,
+                )]);
                 self.block(body, None, None);
                 self.run_cleanup(self.cleanup.len() - 1, false);
                 self.cleanup.pop();

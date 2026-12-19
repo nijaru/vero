@@ -200,7 +200,10 @@ impl Builder<'_> {
                     self.emit(Event::DrainGpu(scope, span));
                 }
                 Cleanup::EndCancelContext(id) => plan.push(CleanupStep::EndCancelContext(id)),
-                Cleanup::Projection(local, arguments) => {
+                Cleanup::Projection(local, arguments, publish) => {
+                    if let Some(event) = publish {
+                        self.emit(*event);
+                    }
                     self.emit(Event::EndProjection(local));
                     self.emit(Event::Use(arguments));
                     plan.push(CleanupStep::ResumeAccessor(local));

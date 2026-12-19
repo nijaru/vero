@@ -209,6 +209,11 @@ impl Checker<'_> {
                 vec![],
                 BuiltinOp::Map(EntryOrInsert, None),
             );
+            if name == "entry_or_insert" {
+                self.checked.functions[id.0].params[0]
+                    .writeback_from
+                    .push(DependencySource::inherited(2, vec![]));
+            }
             self.map_accessor(id);
         }
         let keep = search::callback(vec![(Read, key), (Read, value)], Type::Bool);
@@ -232,33 +237,7 @@ impl Checker<'_> {
     // Register after indexing the source-defined Key trait. Its associated
     // query is fixed by the receiver before checking the argument. Other
     // hashable keys continue to accept a read of the key itself.
-    pub(super) fn register_map_lookup(&mut self, key_trait: TraitId, provider: Span) {
-        // The text probe needs to replace a copy without acquiring a key or
-        // yielding a writable slot. Its writeback is checked like any other.
-        let item = Type::Param(0);
-        let owner = Type::map(Type::Text, item.clone());
-        let id = self.register_intrinsic(
-            "replace_present",
-            Some(owner.clone()),
-            1,
-            super::io::binder("V", vec![bound(self.checked.builtins.copy_trait)]),
-            vec![
-                ("self", ParamIntent::Mut, owner),
-                ("query", ParamIntent::Read, Type::Str),
-                ("item", ParamIntent::Read, item),
-            ],
-            Type::Bool,
-            None,
-            vec![],
-            BuiltinOp::Map(MapOp::ReplacePresent, None),
-        );
-        let f = &mut self.checked.functions[id.0];
-        f.span = provider;
-        f.is_pub = false;
-        f.params[0]
-            .writeback_from
-            .push(DependencySource::inherited(2, vec![]));
-
+    pub(super) fn register_map_lookup(&mut self, key_trait: TraitId) {
         let key = Type::Param(0);
         let value = Type::Param(1);
         let map = Type::map(key.clone(), value.clone());

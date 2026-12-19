@@ -144,6 +144,19 @@ impl Builder<'_> {
         incoming: Vec<Transfer>,
         rebind: bool,
     ) {
+        if let Some(event) = self.writeback_event(place, value, accesses, incoming, rebind) {
+            self.emit(event);
+        }
+    }
+
+    pub(super) fn writeback_event(
+        &self,
+        place: Footprint,
+        value: &CheckedExpr,
+        accesses: &[CaptureAccess],
+        incoming: Vec<Transfer>,
+        rebind: bool,
+    ) -> Option<Event> {
         let ty = &value.ty;
         let carriers = if accesses.is_empty() {
             carrier_paths(self.program, self.generics, ty)
@@ -158,7 +171,7 @@ impl Builder<'_> {
         };
         if !carriers.is_empty() {
             let sources = accesses.iter().map(|access| access.path.clone()).collect();
-            self.emit(Event::MutateArg {
+            Some(Event::MutateArg {
                 place: Some(place),
                 argument: Slot::Expr(value.id),
                 rebind: rebind.then_some(value.id),
@@ -174,7 +187,9 @@ impl Builder<'_> {
                 sources,
                 incoming,
                 span: value.span,
-            });
+            })
+        } else {
+            None
         }
     }
 }

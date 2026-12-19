@@ -224,14 +224,22 @@ impl Body<'_, '_> {
         }
         // A guard or span lends the storage-eligible payload it protects; its
         // dependency keeps the backing alive but is not a payload alias.
-        if (matches!(receiver.ty, Type::Map { .. })
-            && ty.may_carry_view(self.program(), &self.env.generics))
-            || ty.is_view_in(self.program(), &self.env.generics)
-            || (receiver.ty.is_view_in(self.program(), &self.env.generics)
-                && !matches!(
-                    receiver.ty,
-                    Type::Sync(SyncKind::MutexGuard, _) | Type::Span(_) | Type::MutSpan(_)
-                ))
+        let map_entry = matches!(receiver.ty, Type::Map { .. })
+            && self.program().functions[accessor.0].span == builtin_span()
+            && root == place.root
+            && !place
+                .projections
+                .iter()
+                .any(|p| matches!(p, Projection::Index(_)));
+        if !map_entry
+            && ((matches!(receiver.ty, Type::Map { .. })
+                && ty.may_carry_view(self.program(), &self.env.generics))
+                || ty.is_view_in(self.program(), &self.env.generics)
+                || (receiver.ty.is_view_in(self.program(), &self.env.generics)
+                    && !matches!(
+                        receiver.ty,
+                        Type::Sync(SyncKind::MutexGuard, _) | Type::Span(_) | Type::MutSpan(_)
+                    )))
         {
             return Err(unsupported(
                 span,

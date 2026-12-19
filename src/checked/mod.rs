@@ -1582,7 +1582,6 @@ pub enum TableOp {
 pub enum MapOp {
     Contains,
     Get,
-    ReplacePresent,
     Project,
     EntryOrInsert,
     Insert,

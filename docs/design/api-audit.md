@@ -93,8 +93,8 @@ bytes deliberately. Never imply that printing flushes a caller's buffer.
   A [map of borrowed values](../stdlib.md#map-entries) retains the original
   backing. A helper that stores a `Str` must declare that writeback even
   if it can later fail. The [routing example](../../tests/map_gate2.rs)
-  checks both the edit and its effect on callers. Yielding entry accessors
-  still require independent values.
+  checks both the edit and its effect on callers. A text probe updates a
+  hit through ordinary `entry`; only a miss needs a new key.
 - **Traverse or rearrange.** A span lends storage; a mutable span excludes
   other accesses. Keep `swap_remove` distinct from shifting, deque ends
   explicit and pool identities distinct from list indices. Table columns

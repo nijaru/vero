@@ -647,8 +647,10 @@ A `Map[Text, Str]` owns its keys but borrows the bytes of its values.
 the bytes. A result of `get` or `remove` can outlive the map but not that
 backing. A helper returning such a result declares `from value self`.
 Replacing or removing one key does not release a particular backing loan.
-For dependent values use `get` and `set` rather than yielding entry
-accessors.
+For a directly held map, a copy from `inspect` or `entry` keeps the value’s
+backing, not the slot. Writes through `entry` survive early return and
+failure. Declare the same writeback as for `set` in a helper that stores
+a borrowed value. An eager entry default also contributes its backing.
 
 ```vero
 fn new(capacity: int = 0) -> Map[K, V]

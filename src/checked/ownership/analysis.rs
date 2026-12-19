@@ -739,12 +739,21 @@ impl Analyzer<'_> {
                     refine_variant(values, &place.path, *tag, *matches);
                 }
             }
-            Event::BindProjection { local, receiver } => {
-                let values = state
+            Event::BindProjection {
+                local,
+                receiver,
+                map,
+            } => {
+                let mut values: Dependencies = state
                     .values
                     .get(receiver)
                     .into_iter()
                     .flatten()
+                    .filter(|dep| {
+                        map.as_ref().is_none_or(|place| {
+                            dep.loan.as_ref().is_some_and(|l| &l.backing == place)
+                        })
+                    })
                     .cloned()
                     .map(|mut dep| {
                         // Use the exported footprint, not the private field path.
@@ -753,6 +762,12 @@ impl Analyzer<'_> {
                         dep
                     })
                     .collect();
+                if let Some(place) = map {
+                    let prior = state.values.get(&Slot::Local(place.root));
+                    let mut carried = projected(prior, &place.path);
+                    self.annotate_loaded(prior, place, &mut carried);
+                    values.extend(carried);
+                }
                 state.values.insert(Slot::Local(*local), values);
             }
             Event::EndProjection(local) => {
@@ -3249,7 +3264,9 @@ impl Event {
             Self::Exit { payload, .. } => payload.iter().copied().collect(),
             Self::Use(slots) => slots.clone(),
             Self::BindAlias { source, .. } => vec![*source],
-            Self::BindProjection { receiver, .. } => vec![*receiver],
+            Self::BindProjection { receiver, map, .. } => std::iter::once(*receiver)
+                .chain(map.iter().map(|place| Slot::Local(place.root)))
+                .collect(),
             Self::Refine { source, place, .. } => std::iter::once(*source)
                 .chain(place.iter().map(|p| Slot::Local(p.root)))
                 .collect(),

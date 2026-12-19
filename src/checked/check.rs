@@ -422,7 +422,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     let Declaration::Trait(key_trait) = checker.declarations[&key] else {
         unreachable!("std.map.Key must be a trait")
     };
-    checker.register_map_lookup(key_trait, hir.declaration(key).span);
+    checker.register_map_lookup(key_trait);
 
     let declarations = checker.declarations.clone();
     // Pass 2a: Resolve generic parameter bounds on structs, enums, and traits.
