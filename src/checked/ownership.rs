@@ -648,6 +648,8 @@ pub(super) struct CapturePlace {
 
 #[derive(Default)]
 pub(super) struct CaptureBindings {
+    /// A closure cannot declare its own result sources, even with no captures.
+    pub is_closure: bool,
     /// Ordinary capture parameters, after any bound task input and before
     /// invocation arguments. Only these can publish capture writebacks.
     pub params: std::ops::Range<usize>,

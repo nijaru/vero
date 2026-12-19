@@ -347,7 +347,10 @@ impl Body<'_, '_> {
             registrar: None,
             borrowed: BTreeSet::new(),
         });
-        let mut bindings = ownership::CaptureBindings::default();
+        let mut bindings = ownership::CaptureBindings {
+            is_closure: true,
+            ..Default::default()
+        };
         if let Some(visit) = &child.visit {
             for pending in &visit.pending {
                 if let Some(value) = &pending.protected

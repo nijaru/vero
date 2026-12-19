@@ -1028,6 +1028,53 @@ fn removing_an_import_clears_the_unopened_dependency_report() {
 }
 
 #[test]
+fn retained_map_values_keep_the_same_loan_after_helper_extraction() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'routes'\nentry = 'src'\n",
+    );
+    let helper =
+        "pub fn save(mut map: Map[int, Str] <= value label, label: Str) { map.insert(1, label) }\n";
+    let imported = r#"import .routes.save
+fn main() {
+    var config = Text.from("east")
+    var map = Map[int, Str].new()
+    save(mut map, config.str())
+    config = Text.from("west")
+    assert(map.get(1) == Some("east"))
+}
+"#;
+    let local = imported.replace("save(mut map, ", "map.insert(1, ");
+    let main = uri(&write(root, "src/main.vro", &local));
+    write(root, "src/routes/routes.vro", helper);
+    let mut client = Client::launch(root);
+    client.open(&main, &local);
+    for version in 1..=2 {
+        if version == 2 {
+            client.change(&main, version, imported);
+        }
+        let report = client.diagnostics(&main);
+        let error = &report["diagnostics"][0];
+        assert_eq!(error["range"]["start"]["line"], 5, "{report}");
+        assert!(
+            error["message"].as_str().unwrap().contains("live loan"),
+            "{report}"
+        );
+        assert_eq!(
+            error["relatedInformation"][0]["location"]["range"]["start"]["line"], 4,
+            "{report}"
+        );
+    }
+    let fixed = imported.replace("    config = Text.from(\"west\")\n", "");
+    client.change(&main, 3, &fixed);
+    assert_eq!(client.diagnostics(&main)["diagnostics"], json!([]));
+    client.finish();
+}
+
+#[test]
 fn lsp_resolves_unsaved_cross_module_and_new_file_overlays() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();

@@ -1420,6 +1420,10 @@ impl Analyzer<'_> {
                                     format!(
                                         "the declared dependency on '{name}' does not cover this returned view"
                                     )
+                                } else if self.captures.is_closure {
+                                    format!(
+                                        "the callback signature does not allow its result to borrow from '{name}'"
+                                    )
                                 } else {
                                     let source = if dep.via.is_some() { "value " } else { "" };
                                     format!(
