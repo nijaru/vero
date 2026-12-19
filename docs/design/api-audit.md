@@ -118,7 +118,9 @@ bytes deliberately. Never imply that printing flushes a caller's buffer.
   overlaps scans but merges in argument order. `spawn_with` earns a separate
   contract by returning an input on refusal, unlike dropping a captured
   owner. [Admission tests](../../tests/scope_gate3.rs) distinguish joining a
-  task from draining descendants. Cancellation is a request, not a join.
+  task from draining descendants. A worker can destroy its own abandoned
+  result. Require `Send` at `join`, where delivery can cross workers, not at
+  admission for the result. Capture and input checks still apply.
 - **Wait.** A mutex `try_lock` reports immediate contention, not allocation
   refusal. Do not infer a family of polling or timed channel methods from
   it. Cancellation interrupts a channel wait, not a ready operation.

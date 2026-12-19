@@ -30,51 +30,65 @@ Use the [four cross-module cases](#language-design-review) to challenge
 the choices, including the cases where a capability is deliberately
 absent. Don't turn an excluded feature into a separate implementation queue.
 
+1. **Simplify one complete workflow.** Start with key updates below. Use
+   the caller to decide which language concepts, ownership checks and
+   compiler primitives earn their cost.
+2. **Check whether the findings generalize.** After qualification, compare
+   the same sources of friction in stream callbacks and service cleanup.
+   Prioritize repeated problems over a subsystem-by-subsystem rewrite.
+3. **Validate independent use.** Repeat the application edits and
+   [release checks](#what-would-make-v001-ready) outside the checkout.
+
 ### Active sprint · days
 
-**Migrate the warning command and counter through the same reader.**
-Start with the [input contract](design/reader.md#what-a-failed-read-leaves-behind):
-no preset cap, a checked optional byte limit, LF as the only delimiter
-and predictable recovery. Check explicit receiver access and defaults
-against named cursors and imported helpers.
-The [warning query](stdlib.md#stdquery) now uses the same pull operation
-as the command. Pass a fresh cursor directly or lend a named cursor
-with `mut` to resume after a recoverable error. The installed API still
-uses `IoError` for source failures.
+**Simplify how callers update borrowed data across modules.** Start with
+[Frequency](../examples/frequency/src/lib.vro) and the
+[sharded router](../tests/map_gate2.rs). Changing a count and retaining a
+borrowed route both update a key, but only one can extend a loan. Use
+that difference to decide which concepts callers really need before
+changing the checker.
 
-The [word counter](../examples/frequency/src/main/main.vro) now shares
-a reader with the command and an [update helper](../examples/frequency/src/lib.vro)
-with the in-memory case. Maps traverse in insertion order. [`set`](stdlib.md#stdmap)
-accepts both borrowed text and [integer order IDs](design/names.md#one-lookup-contract-for-names-and-order-ids).
-Generic helpers with `K: Key` can read and update using the same
-`K.Query`. `set` copies the value. If it borrows data, the map retains
-that dependency; [lookup and removal](stdlib.md#map-entries) can return
-the borrowed value without keeping the map alive.
+Work in order. Finish the current row before starting the next. A decision
+to keep two mechanisms needs a caller that distinguishes them. If a change
+is needed, migrate callers and test it before closing the row. A review
+alone does not fix a defect.
 
-[Untyped commands](spec/04-control-and-errors.md#errors-in-an-untyped-entry-point)
-now report each failed `?` before cleanup. The counter uses `for line?`
-and checked stdout without wrapping input, count and output errors.
-[`report`](stdlib.md#stdprocess) can continue after a failure.
-[`print`](stdlib.md#printing) streams format literals
-without inserting separators between fields. Generic reporters require [`Diagnostic`](spec/07-numerics-and-text.md#command-diagnostics).
-Direct line literals stream without an intermediate `Text`.
-[Named formats](spec/07-numerics-and-text.md#named-formats) borrow text
-and copy display fields. A generic `T: Display` accepts those formats across
-modules. Use `text(line)?` for an independent, recoverable snapshot.
-A single non-generic `Format` type remains a design target. The [server wrapper](design/callback-edits.md#extract-the-server-policy)
-makes diagnostics and overlap explicit while keeping error handling
-local to each request. These are design contracts, not qualification
-results. Reopen a choice for a concrete conflicting program or safety
-requirement, not just because existing code takes a different route.
+| Order | Question | Finish when |
+| --- | --- | --- |
+| 1. Caller contracts | When should a caller choose `get`/`set`, `entry` or an insertion default? | Compare a hit, a miss and a failed update in both programs. Record which differences in allocation, ownership or recovery justify separate operations in the [API audit](design/api-audit.md). |
+| 2. Ownership | Does extracting an update into a helper change what stays borrowed? | Direct, indexed and span-based updates agree on retained backing, conflicts and writes before failure. Share equivalent checker logic and test rejected edits as well as successful ones. |
+| 3. Compiler support | Which parts of that update need compiler support? | Trace each operation from [library source](../stdlib/map.vro) through lowering. Remove redundant special paths or identify the primitive each requires. Verify lookup counts, allocation refusal and cleanup in the [native tests](../src/backend/map_tests.rs). |
+| 4. Generic helpers | Can a caller change the update policy without learning another ownership rule? | Compare a named helper, callback and accessor on the same edit. Check inference, failure, escaped loans and diagnostic locations across modules. Resolve or explicitly bound the unsupported case. |
+| 5. Applications | Does the simpler path work outside the focused tests? | Run Frequency and [Logscope](../examples/logscope/README.md) before and after an imported helper edit. Check exact output, late failure and recovery. Keep regressions in the owning suite. |
+| 6. Cost and qualification | What did the change cost? | Compare with the starting revision on the same inputs and host. Record warm check, rebuild, execution and allocation results with variability. Investigate material regressions and run the [checkout checks](../tests/README.md#verify-a-checkout). |
 
-The [host trial](comparisons.md#what-can-the-current-warning-command-reuse)
-implemented optional constant defaults and pull loops. A scoped predicate
-can now default to a capture-free closure or function, so callers can
-supply `where:` without changing operations. Files, stdin and [in-memory views](stdlib.md#stdtext)
-preserve CR by default and accept `crlf: true` for CRLF text. File and
-stdin cursors take an optional `uint?` byte limit without a preset cap. The [streaming processor](specimens/streaming-processor/README.md)
-uses ordinary dot calls for mutation across modules. Moving a named
-affine receiver now requires `take`.
+**First action:** follow one repeated word through `add_words`, then change
+the router's existing key through `update` and observe the value after
+failure. Capture the starting revision and expected observations before
+editing either program. Do not start a compiler-wide rewrite, inventory
+unrelated intrinsics or add new syntax to complete this sprint. Defer
+unrelated findings unless they block the current check or expose a
+soundness, wrong-result or cleanup defect.
+
+### Implemented baseline
+
+The warning query and counter now use the same pull operation. The
+[reader design](design/reader.md#what-a-failed-read-leaves-behind) goes further.
+File and stdin cursors accept an optional byte limit without a preset cap.
+Line readers preserve CR unless given `crlf: true`. A buffered read reports
+copied bytes before a deferred fault. Source failures still use `IoError`;
+the broader [recovery question](#open-contracts) remains open.
+
+For reporting, generic `Display` accepts named formats across modules and
+`text(line)?` makes an independent snapshot. A single non-generic `Format`
+type remains a design target, not part of this sprint.
+
+The [API audit](design/api-audit.md) records the library review.
+Borrowed map entries work through arrays and spans, including writes
+before failure. [Fold steps](stdlib.md#stdcollections) can forward the
+accumulator’s backing, not the visited item’s storage. [Task results](spec/08-concurrency-and-compute.md#structured-concurrency)
+can be abandoned on the producing worker; joining requires `Send`.
+These are controls for the sprint, not a reason to reopen all three areas.
 
 ### Safety decisions for the candidate
 
@@ -195,6 +209,9 @@ establish that a kernel runs correctly on hardware.
   indirect calls and wrappers publishing a common bound can still retain
   all dependencies. See [paired updates](design-witnesses.md#paired-regional-updates)
   and the [region tests](../tests/regions.rs).
+- Built-in map entries can lend dependent values. This does not extend to
+  [user-defined accessors](../src/checked/check/header.rs) with view-bearing
+  receivers or yielded types.
 - Native SIMD reduces integer minima and maxima with vectors. Checked
   sums still add in order to preserve intermediate overflow traps.
   Strict floating-point sums must preserve rounding order.
