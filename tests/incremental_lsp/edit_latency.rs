@@ -4,7 +4,37 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-fn session() -> [Duration; 6] {
+fn compare_fresh(root: &std::path::Path, dep: &str, caller: &str, diagnostics: &Value) {
+    // Never save an overlay into the editor's workspace: an accidental
+    // fallback to disk on a later edit would hide an invalidation bug.
+    let handler = root.join("server/src/handler/lib.vro");
+    fs::write(&handler, caller).unwrap();
+    fs::write(root.join("checksum/src/lib.vro"), dep).unwrap();
+    let out = super::vero(
+        &root.join("server"),
+        &["check", "--no-cache", "--message-format", "json"],
+    );
+    if diagnostics == &json!([]) {
+        super::success(out);
+        return;
+    }
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let error: Value = serde_json::from_slice(&out.stderr).unwrap();
+    let primary = &error["primary"];
+    assert_eq!(
+        primary["file"],
+        handler.canonicalize().unwrap().to_str().unwrap()
+    );
+    let live = &diagnostics[0];
+    assert_eq!(live["code"], error["code"]);
+    assert_eq!(live["message"], error["message"]);
+    // The generated call site is ASCII, so columns equal UTF-16 offsets.
+    let start = &live["range"]["start"];
+    assert_eq!(primary["line"], start["line"].as_u64().unwrap() + 1);
+    assert_eq!(primary["col"], start["character"].as_u64().unwrap() + 1);
+}
+
+fn session(fresh: Option<&std::path::Path>) -> [Duration; 6] {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();
     copy_kv_server(root);
@@ -98,6 +128,9 @@ fn session() -> [Duration; 6] {
             &mut seen,
         );
         times[i + 1] = start.elapsed();
+        if let Some(root) = fresh {
+            compare_fresh(root, edit, &caller, &reports[&server]);
+        }
         // Target filtering trace: the edited document and its caller are
         // rechecked and republished; the unrelated storage document is
         // neither rechecked nor republished.
@@ -152,14 +185,16 @@ fn session() -> [Duration; 6] {
 
 #[test]
 fn kv_edits_propagate_inferred_suspension_and_clear_it_on_undo() {
-    session();
+    let fresh = TempDir::new(&std::env::temp_dir()).unwrap();
+    copy_kv_server(fresh.path());
+    session(Some(fresh.path()));
 }
 
 #[test]
 #[ignore = "latency measurement; run with --release -- --ignored --nocapture"]
 fn measure_edit_latency() {
-    session(); // warm filesystem; each measured session has a fresh server
-    let samples: Vec<_> = (0..30).map(|_| session()).collect();
+    session(None); // warm filesystem; each measured session has a fresh server
+    let samples: Vec<_> = (0..30).map(|_| session(None)).collect();
     for (i, phase) in [
         "open three documents",
         "whitespace",
