@@ -28,6 +28,7 @@ adopted target, not a claim of current compiler support.
 | What work remains? | [Engineering roadmap](roadmap.md#current-priorities), [language simplification](roadmap.md#language-simplification--weeks) and [active sprint](roadmap.md#active-sprint--days) |
 | How do I check, run, test or inspect a package? | [CLI commands](spec/09-representation-and-tooling.md#project-and-target-selection) |
 | How do I get syntax highlighting and editor support? | [Editor setup](../editors/README.md) |
+| What happened when we changed a real program? | [Application and compiler evidence](qualification.md) |
 | How do other languages handle the same workloads? | [Cross-language design comparisons](comparisons.md) |
 
 ## Complete programs

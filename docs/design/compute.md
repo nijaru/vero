@@ -413,7 +413,7 @@ carrying an odd tail and finally pairing 17 with the root. For lengths
 0, 1, 2 and 7 the expected results are 17, 526, 498 and 4294947325.
 Seven leaves distinguish combining the last two subtrees first from
 folding the three remaining subtrees left to right. See the
-[qualification record](../roadmap.md#reduction-order-checks) for tested
+[qualification record](../qualification.md#reduction-order-checks) for tested
 placements. These observations are not a portable guarantee.
 
 ## Change the workload before changing the default
