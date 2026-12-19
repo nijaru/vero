@@ -1929,7 +1929,9 @@ second
   so a later operation may report an earlier write's failure.
 - `ProgressWrite.write_some` also buffers an offer that fits, and returns
   its byte count as accepted. Otherwise it drains pending bytes through
-  `inner.write_some`, removing each accepted prefix before continuing.
+  `write_all_progress`. Short writes advance a view of the buffer.
+  A complete drain clears it; a stopped drain moves the remaining suffix
+  to the front at most once.
   The returned count covers only the current offer; draining previously
   buffered bytes adds nothing to it. If the inner writer fails during a
   drain, the wrapper retains the unaccepted buffered suffix and returns

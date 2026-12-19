@@ -179,7 +179,7 @@ impl[W: Write] Write for Writer[W] {
 
 impl[W: Write + ProgressWrite] ProgressWrite for Writer[W] {
     type Error = type[W as ProgressWrite].Error
-    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, type[W as ProgressWrite].Error]) {
+    fn write_some(mut self, input: Span[u8]) {
         if input.is_empty() {
             return (0, Ok(()))
         }
@@ -188,22 +188,15 @@ impl[W: Write + ProgressWrite] ProgressWrite for Writer[W] {
             self.bytes.extend(input)
             return (input.len(), Ok(()))
         }
-        # Drain with exact progress so an error retains only the unaccepted suffix.
-        while not self.bytes.is_empty() {
-            let (accepted, outcome) = self.inner.write_some(self.bytes.span())
-            assert(accepted >= 0 and accepted <= self.bytes.len())
-            if accepted > 0 {
-                self.drop_prefix(accepted)
-            }
-            match take outcome {
-                Err(err) => return (0, Err(take err)),
-                Ok(()) => {
-                    if accepted == 0 {
-                        return (0, Ok(()))
-                    }
-                },
+        # Progress on pending bytes never counts toward this offer.
+        io.write_all_progress(mut self.inner, self.bytes.span()) catch (error, accepted) => {
+            self.drop_prefix(accepted)
+            match take error {
+                .Write(err) => return (0, Err(take err)),
+                .NoProgress => return (0, Ok(())),
             }
         }
+        self.bytes.clear()
         if input.len() >= self.capacity {
             return self.inner.write_some(input)
         }

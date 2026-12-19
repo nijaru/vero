@@ -127,71 +127,85 @@ test "zero capacity bypasses buffering and propagates flush errors" -> ! Refusal
 }
 
 struct ProgressSink {
-    data: Bytes,
-    step: int,
-    fail_call: int?,
+    inner: Sink,
     calls: int,
-    failed: bool,
+    stall: int?,
+    refuse: int?,
 }
 
+# Exact progress has its own error type, independent of Write.Error.
 impl ProgressWrite for ProgressSink {
-    type Error = Refusal
-    fn write_some(mut self, input: Span[u8]) -> (int, Result[void, Refusal]) {
-        if input.is_empty() {
+    type Error = Text
+    fn write_some(mut self, input: Span[u8]) {
+        assert(not input.is_empty())
+        self.calls += 1
+        if self.stall == Some(self.calls) {
             return (0, Ok(()))
         }
-        self.calls += 1
-        let n = if input.len() < self.step { input.len() } else { self.step }
-        self.data.extend(input.slice(0..n))
-        if not self.failed and self.fail_call == Some(self.calls) {
-            self.failed = true
-            return (n, Err(.Partial))
+        self.inner.data.push(input[0])
+        if self.refuse == Some(self.calls) {
+            return (1, Err(Text.from("stopped")))
         }
-        (n, Ok(()))
+        (1, Ok(()))
     }
 }
 
 impl Write for ProgressSink {
     type Error = Refusal
     fn write_all(mut self, input: Span[u8]) -> ! Refusal {
-        var offset = 0
-        while offset < input.len() {
-            let remaining = input.slice(offset..)
-            let (n, outcome) = self.write_some(remaining)
-            assert(n >= 0 and n <= remaining.len())
-            offset += n
-            match take outcome {
-                Err(err) => fail err,
-                Ok(()) => {
-                    if n == 0 {
-                        fail .Partial
-                    }
-                },
-            }
-        }
+        self.inner.write_all(input)?
     }
 }
 
-test "progress retains the unaccepted suffix and resumes" -> ! (ProgressError[Refusal], int) {
-    var sink = ProgressSink {
-        data: Bytes.new(),
-        step: 1,
-        fail_call: Some(2),
-        calls: 0,
-        failed: false,
+impl Output for ProgressSink {
+    fn flush(mut self) -> ! Refusal {
+        self.inner.flush()?
     }
-    var out = Writer.new(take sink, 4)
-    assert(write_all_progress(mut out, b"abc")? == 3)
-    let .Err((.Write(.Partial), 0)) = write_all_progress(mut out, b"XYZW") else {
+}
+
+test "a stalled drain leaves only the suffix for ordinary flush" -> ! Refusal {
+    var out = Writer.new(ProgressSink { inner: sink(), calls: 0, stall: Some(3), refuse: None }, 4)
+    out.write_all(b"abc")?
+    let Err((.NoProgress, 0)) = write_all_progress(mut out, b"XYZ") else {
         assert(false)
         return
     }
+    out.flush()?
+    let done = (take out).discard()
+    assert(done.calls == 3 and done.inner.data.span() == b"abc")
+    assert(done.inner.writes == 1 and done.inner.flushes == 1)
+}
+
+test "an error on the last pending byte leaves nothing to flush" -> ! Refusal {
+    var out = Writer.new(ProgressSink { inner: sink(), calls: 0, stall: None, refuse: Some(3) }, 4)
+    out.write_all(b"abc")?
+    let Err((.Write(reason), 0)) = write_all_progress(mut out, b"XYZ") else {
+        assert(false)
+        return
+    }
+    assert(reason.str() == "stopped")
+    out.flush()?
+    let done = (take out).discard()
+    assert(done.calls == 3 and done.inner.data.span() == b"abc")
+    assert(done.inner.writes == 0 and done.inner.flushes == 1)
+}
+
+test "progress retains the unaccepted suffix and resumes" -> ! (ProgressError[Text], int) {
+    var out = Writer.new(ProgressSink { inner: sink(), calls: 0, stall: None, refuse: Some(2) }, 4)
+    assert(write_all_progress(mut out, b"abc")? == 3)
+    let Err((.Write(reason), 0)) = write_all_progress(mut out, b"XYZW") else {
+        assert(false)
+        return
+    }
+    assert(reason.str() == "stopped")
     assert(write_all_progress(mut out, b"XYZW")? == 4)
     let Ok(finished) = (take out).into_inner() else {
         assert(false)
         return
     }
-    assert(finished.data.span() == b"abcXYZW" and finished.calls == 7)
+    # Three pending bytes and X used progress. YZW fit and drained on unwrap.
+    assert(finished.inner.data.span() == b"abcXYZW")
+    assert(finished.calls == 4 and finished.inner.writes == 1)
 }
 
 test "drop and discard never write to a Write-only sink" -> ! Refusal {

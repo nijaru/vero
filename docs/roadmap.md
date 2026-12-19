@@ -49,18 +49,33 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Simplify buffered progress handling.** The [writer](../stdlib/buffer.vro)
-implements an exact-progress drain loop and moves the remaining bytes
-after every short write. Compare that with the existing
-[`write_all_progress`](../stdlib/write_all_progress.vro) contract.
+**Unify exact reads.** [Generic readers](../stdlib/read_exact.vro) and
+[native readers](../stdlib/reader_read_exact.vro) have nearly identical
+loops. A caller switching from a file to a buffered file has to learn
+which operation and error type are available.
 
-1. Follow a short write, a zero-progress return and a failure carrying
-   an accepted count. Check which bytes an outer caller may retry.
-2. Try sharing the loop and removing repeated suffix copies without
-   allocating a second buffer. Keep `Write`'s unknown progress distinct.
-3. Exercise a stream of small writes, a failed drain followed by a retry
-   and a switch to ordinary flush. Preserve the original error and never
-   replay an accepted prefix.
+1. Compare direct and generic reads in a framed application. Preserve
+   the distinction between early EOF and an underlying read error, and
+   check what happens to an already filled prefix.
+2. Try one checked implementation. Compare migrating callers to the
+   generic contract with keeping a small adapter for a genuine error
+   boundary. Do not duplicate a body at specialization.
+3. Verify short reads, empty offers, EOF and errors across a package
+   boundary and on a native stream. Update the affected contracts together.
+
+### Buffered progress
+
+The [writer](../stdlib/buffer.vro) uses [the same retry loop](../stdlib/write_all_progress.vro)
+as other progress-aware callers. A short write advances a view rather
+than shifting the remaining bytes. Only an interrupted drain can require
+one suffix move. [Tests](../tests/fixtures/buffered_writer.vro) distinguish
+a stall, an error on the last accepted byte and a retry, including a
+switch to ordinary flush with a different error type.
+
+A Darwin arm64 stress case drained 64 full 8 KiB buffers into a sink
+that checked and accepted one byte at a time. Median process time fell
+from 27.3 to 2.9 ms over eight alternating pairs after two warmups.
+This isolates short writes, not file or socket throughput.
 
 ### Word counting and buffered output
 
