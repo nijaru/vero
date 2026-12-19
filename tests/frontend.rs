@@ -149,7 +149,7 @@ fn real_manifest_graphs_and_standalone_hir() {
         (
             "kv-server/server",
             &["checksum", "server", "storage"][..],
-            3,
+            4,
         ),
         ("gpu-transpose", &["gpu-transpose"][..], 2),
         ("log-aggregator", &["log-aggregator"][..], 2),
@@ -192,8 +192,9 @@ fn real_manifest_graphs_and_standalone_hir() {
         if relative == "kv-server/server" {
             let server = graph.root_package();
             assert_eq!(server.dependencies.len(), 2);
-            assert_eq!(program.modules[&server.root].files.len(), 2);
-            assert_eq!(program.modules[&server.root].tests.len(), 2);
+            assert_eq!(server.modules.len(), 2);
+            assert_eq!(program.modules[&server.root].files.len(), 1);
+            assert_eq!(program.modules[&server.root].tests.len(), 3);
             let storage = &graph.packages[&server.dependencies["storage"]];
             assert_eq!(program.modules[&storage.root].files.len(), 2);
             assert!(program.modules[&storage.root].tests.is_empty());

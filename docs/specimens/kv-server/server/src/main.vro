@@ -81,7 +81,9 @@ test "lost_reply_does_not_undo_write" -> void ! FlowError {
         checksum: crc32("Zürich".bytes()),
     })
     rx.close()
-    let Err(.Closed(.Stored(1))) = tx.send(take reply) else { fail .UnexpectedReply }
+    let Err(.Closed(.Stored(1))) = tx.send(take reply) else {
+        fail .UnexpectedReply
+    }
     let .Value(Some(value)) = handle_command(mut store, .Get { key: Text.from("city") }) else {
         fail .UnexpectedReply
     }
