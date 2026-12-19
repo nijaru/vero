@@ -1042,20 +1042,25 @@ fn shared_and_arena_cannot_cross_workers_in_a_task_capture() {
             &[marker],
         );
     }
-    reject_source(
-        dir.path(),
-        r#"
+    // Admission cannot guarantee worker-local destruction, even without a join.
+    for consume in ["drop((take handle).join())", "drop(take handle)"] {
+        reject_source(
+            dir.path(),
+            &format!(
+                r#"
 import std.sync.Shared
-fn bad() -> void ! SpawnError {
-    scope s {
+fn bad() -> void ! SpawnError {{
+    scope s {{
         let handle = s.spawn(|| Shared.new(1))?
-        drop((take handle).join())
+        {consume}
+    }}
+}}
+"#
+            ),
+            "s.spawn(|| Shared.new(1))",
+            &["task result of type Shared[int] requires Send"],
+        );
     }
-}
-"#,
-        "s.spawn(|| Shared.new(1))",
-        &["task result of type Shared[int] requires Send"],
-    );
 }
 
 const STREAM_MANIFEST: &str = include_str!("../docs/specimens/streaming-processor/vero.toml");

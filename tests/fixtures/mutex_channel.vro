@@ -111,18 +111,24 @@ fn deadline_cancels_blocked_receive() {
 }
 
 fn already_cancelled_only_refuses_waits() {
-    var (tx, rx) = Channel[int].bounded(1) catch _ => { assert(false); return }
+    let drops = Arc.new(Atomic.new(0))
+    var (tx, rx) = Channel[Item].bounded(1) catch _ => { assert(false); return }
     scope s {
         s.cancel()
         let Err(.Cancelled) = rx.recv() else { assert(false); return }
-        tx.send(42) catch _ => assert(false)
-        let Err(.Cancelled(returned)) = tx.send(99) else { assert(false); return }
-        assert(returned == 99)
-        let Ok(Some(42)) = rx.recv() else { assert(false); return }
+        tx.send(item(drops, 1)) catch _ => assert(false)
+        let Err(.Cancelled(returned)) = tx.send(item(drops, 10)) else { assert(false); return }
+        assert(returned.weight == 10 and count(drops) == 0)
+        drop(take returned)
+        let Ok(Some(received)) = rx.recv() else { assert(false); return }
+        assert(received.weight == 1 and count(drops) == 10)
+        drop(take received)
         rx.close()
-        let Err(.Closed(99)) = tx.send(99) else { assert(false); return }
+        let Err(.Closed(closed)) = tx.send(item(drops, 100)) else { assert(false); return }
+        assert(closed.weight == 100 and count(drops) == 11)
         let Ok(None) = rx.recv() else { assert(false); return }
     }
+    assert(count(drops) == 111)
 }
 
 struct Zst {}

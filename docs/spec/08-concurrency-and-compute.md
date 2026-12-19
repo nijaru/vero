@@ -179,6 +179,9 @@ rules. On exit the enclosing cancellation context resumes.
 Bounded [channels](../stdlib.md#bounded-channels) support backpressure
 and cancellation-aware send and receive. Channels carry storage-eligible
 owned `T` without scoped view dependencies, with `T: Send` across workers.
+Cancellation applies only when the operation would wait. An immediately
+ready operation, including a closed-channel result, completes normally
+even when cancellation was already requested.
 A send transfers its item exactly once at acceptance by the queue or
 receiver. If closure or cancellation wins first, `SendError[T]` returns
 the actual unaccepted item in `.Closed(T)` or `.Cancelled(T)`.

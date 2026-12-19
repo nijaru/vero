@@ -622,12 +622,15 @@ Traversal failure propagates unchanged.
 The same receiver rules apply to folds. For infallible traversals:
 
 ```vero
-fn fold[Acc](self, take init: Acc, step: (take Acc, Item) -> Acc) -> Acc
-fn try_fold[Acc, F](self, take init: Acc, step: (take Acc, Item) -> Acc ! F) -> Acc ! F
+fn fold[Acc](self, take init: Acc, step: (take Acc, Item) -> Acc) -> Acc from value init
+fn try_fold[Acc, F](self, take init: Acc, step: (take Acc, Item) -> Acc ! F) -> Acc ! F from value init
 ```
 
 Each step takes the previous accumulator and borrows the next item. An
-empty traversal returns `init`. `try_fold` stops at the first step error.
+empty traversal returns `init`, so the result can retain the initial
+accumulator’s backing, not a loan of the traversal. The step signature
+does not let a callback return a view borrowed from its parameters.
+`try_fold` stops at the first step error.
 For fallible traversals, the traversal error `E` stays outermost: `fold`
 returns `Acc ! E` and `try_fold` returns `Result[Acc, F] ! E`. A step
 failure is `Ok(Err(f))`, distinct from a traversal failure `Err(e)`.
@@ -2607,6 +2610,10 @@ input; other captures follow the ordinary `spawn` rules. Pass a tuple if
 several owners must come back together. Neither operation retries.
 See [task preparation and cleanup](spec/08-concurrency-and-compute.md#structured-concurrency).
 
+The current compiler requires `R: Send` at admission for both operations,
+even if the handle will be dropped without joining. It cannot yet guarantee
+destruction of a worker-local result on its originating worker.
+
 Both admission results are `@must_use`. A successful `TaskHandle[void]` can be
 discarded without a binding once admission has been handled. Non-`void`
 handles are `@must_use`. Inside `s`, the affine `TaskHandle[R] from s`
@@ -2706,8 +2713,11 @@ fn Receiver.close(self) -> void
 ```
 
 A full queue parks senders. An empty, open queue parks its receiver.
-Both waits are `may_suspend` and preserve
-worker pinning. They observe cancellation of the current hosted scope.
+Cancellation interrupts waits, not immediately ready operations. Even in a
+cancelled scope, a send can fill a free slot and a receive can take a
+queued item. A closed sender path returns the item, and a closed,
+drained receiver returns `None`. Both waits are `may_suspend` and preserve
+worker pinning.
 Each send has one commit point when the queue or receiver accepts
 ownership. If close or cancellation wins before commit, return
 `.Closed(item)` or `.Cancelled(item)` with the actual unaccepted

@@ -429,6 +429,40 @@ fn main() {
 }
 
 #[test]
+fn empty_folds_retain_the_seed_not_the_collection() {
+    let source = r#"import std.collections.Each
+fn keep(xs: some Each[int], seed: Str) -> Str from value seed {
+    xs.fold(seed, |a, n| "visited")
+}
+fn main() {
+    var backing = Text.from("seed")
+    let xs = List[int].new()
+    let result = keep(xs, backing.str())
+    let Ok(other) = xs.try_fold(backing.str(), |a, n| -> Str ! int { "visited" }) else { assert(false); return }
+    drop(take xs)
+    assert(result == "seed" and other == result)
+}
+"#;
+    exercise(source);
+    for keep in ["result", "other"] {
+        let bad = source
+            .replace("drop(take xs)", "backing = Text.from(\"new\")")
+            .replace(
+                "result == \"seed\" and other == result",
+                &format!("{keep} == \"seed\""),
+            );
+        let out = vero(&project(&bad), &["check"]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success()
+                && err.contains("live loan")
+                && err.contains("backing = Text.from(\"new\")"),
+            "{err}"
+        );
+    }
+}
+
+#[test]
 fn folds_specialize_through_each_and_preserve_failure_source() {
     exercise(
         r#"

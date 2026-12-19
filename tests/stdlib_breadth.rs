@@ -107,6 +107,48 @@ impl Read for Source {
 }
 
 #[test]
+fn deferred_read_errors_have_one_owner() {
+    let dir = project(
+        r#"
+import std.buffer.Reader
+import std.io.Read
+struct Fault { id: int }
+impl Drop for Fault {
+    fn drop(mut self) { print(self.id) catch _ => assert(false) }
+}
+struct Source { id: int, first: bool }
+impl Read for Source {
+    type Error = Fault
+    fn read(mut self, mut buf: MutSpan[u8]) -> int ! Fault {
+        if not self.first { fail Fault { id: self.id } }
+        self.first = false
+        buf[0] = b'x'
+        1
+    }
+}
+fn main() {
+    for id in 1..4 {
+        var input = Reader.new(Source { id, first: true }, 1)
+        var buf: Array[u8, 2] = [0; 2]
+        let Ok(1) = input.read_line(mut buf) else { assert(false); return }
+        assert(buf[0] == b'x')
+        if id == 1 {
+            let Err(error) = input.read(mut buf) else { assert(false); return }
+            assert(error.id == id)
+            drop(take error)
+        } else if id == 2 {
+            let source = (take input).into_inner()
+            assert(not source.first)
+        }
+        # The third reader goes out of scope with its fault still pending.
+    }
+}
+"#,
+    );
+    assert_eq!(run(&dir), b"1\n2\n3\n");
+}
+
+#[test]
 fn stdin_and_tcp_are_generic_readers_and_report_eof() {
     let dir = project(
         r#"

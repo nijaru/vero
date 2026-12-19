@@ -48,8 +48,10 @@ bytes deliberately. Never imply that printing flushes a caller's buffer.
   switching to `lines` changes both memory use and when failure is observed.
 - **Consume a stream.** Keep `read`, `read_exact` and `read_line`: a short
   read, premature EOF and a delimiter are different stopping conditions.
-  The source-backed exact-read helpers and compiler-installed I/O traits
-  must agree on progress. `max_by` in [query](../../stdlib/query.vro) retains
+  Use `reader.read(mut buf)` on both concrete and generic readers. If a
+  [buffered line read](../../tests/stdlib_breadth.rs) reaches a fault after
+  copying bytes, return the count first. The next nonempty read reports
+  the fault before touching the destination. `max_by` in [query](../../stdlib/query.vro) retains
   one winner instead of collecting lines. `for line?` handles fallible pull;
   `Each`, `EachMut`, `EachTake` and `EachStream` govern distinct access or
   callback lifetimes, not four names to teach before the first loop.
@@ -60,7 +62,9 @@ bytes deliberately. Never imply that printing flushes a caller's buffer.
   for a required match, and `trim` for runs. ASCII and Unicode whitespace
   are not equivalent. `Str.try_from_bytes` validates a loan; making an
   independent `Text` changes allocation and lifetime. Preserve byte APIs for
-  non-UTF-8 paths, environment and arguments.
+  non-UTF-8 paths, environment and arguments. Use `crlf: true` to normalize
+  line endings in memory or on a stream. `Text.clone()` retains immutable
+  bytes in constant time, including through a generic `Clone` bound.
 - **Decode structure.** In [JSON configuration](../../tests/fixtures/e2e_apps/json_config.vro),
   `fields` validates a literal schema. [Inventory](../../tests/fixtures/inventory/src/manifest/lib.vro)
   reuses an index with `fields_with`. Keep the reusable path while schema
@@ -86,9 +90,11 @@ bytes deliberately. Never imply that printing flushes a caller's buffer.
   owners to `try_insert` and checks arithmetic before publishing a merge.
   Keep `get` for copies, `inspect` for a loan, `entry` for mutation and
   `remove` for transfer. Eager and lazy entry defaults differ on a hit.
-  [Borrowed values](names.md#one-lookup-contract-for-names-and-order-ids)
-  remain blocked: a lookup must retain the original backing and a write may
-  change the map even if the enclosing function later fails.
+  A [map of borrowed values](../stdlib.md#map-entries) retains the original
+  backing. A helper that stores a `Str` must declare that writeback even
+  if it can later fail. The [routing example](../../tests/map_gate2.rs)
+  checks both the edit and its effect on callers. Yielding entry accessors
+  still require independent values.
 - **Traverse or rearrange.** A span lends storage; a mutable span excludes
   other accesses. Keep `swap_remove` distinct from shifting, deque ends
   explicit and pool identities distinct from list indices. Table columns
@@ -115,8 +121,8 @@ bytes deliberately. Never imply that printing flushes a caller's buffer.
   task from draining descendants. Cancellation is a request, not a join.
 - **Wait.** A mutex `try_lock` reports immediate contention, not allocation
   refusal. Do not infer a family of polling or timed channel methods from
-  it. Bounded sends and receives observe scope cancellation; a cancelled
-  send before acceptance returns the item. Closed and drained is not a
+  it. Cancellation interrupts a channel wait, not a ready operation.
+  A cancelled send returns the unaccepted item. Closed and drained is not a
   timeout. [Channel tests](../../tests/mutex_channel.rs) cover cross-module
   errors. Keep relative sleep and absolute deadlines distinct, and don't
   substitute wall time for monotonic time. Process timeouts are a separate
