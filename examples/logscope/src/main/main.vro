@@ -13,6 +13,7 @@ enum CliError {
     Input(Text, IoError),
     Line(Text, int, ParseError),
     @from Index(IndexError),
+    @from Storage(AllocationError),
     @from Spawn(SpawnError),
     @from Output(IoError),
     @from Json(json.WriteError[IoError]),
@@ -37,6 +38,9 @@ impl Debug for CliError {
                 cause.debug(mut sink)?
             },
             .Argument(e) => {
+                e.debug(mut sink)?
+            },
+            .Storage(e) => {
                 e.debug(mut sink)?
             },
             .Index(e) => {
@@ -81,7 +85,7 @@ struct Batch {
 
 impl Batch {
     fn merge(take self, take other: Batch) -> Batch ! CliError {
-        self.matches.append(mut other.matches)
+        self.matches.try_append(mut other.matches)?
         Batch {
             summary: (take self.summary).merge(take other.summary)?,
             matches: take self.matches,
@@ -93,14 +97,14 @@ fn analyze[S: LineSource](path: Str, mut input: S, command: Query) -> Batch ! Cl
     var summary = Summary.new()
     var selected = TextBuilder.new()
     var number = 0
-    while let Some(line) = input.next() catch e => fail .Input(Text.from(path), take e) {
+    while let Some(line) = input.next() catch e => fail .Input(Text.try_from(path)?, take e) {
         number += 1
-        let record = LogRecord.parse(line) catch e => fail .Line(Text.from(path), number, take e)
+        let record = LogRecord.parse(line) catch e => fail .Line(Text.try_from(path)?, number, take e)
         match command {
             .Filter(name) => {
                 if record.service == name {
-                    selected.append(line)
-                    selected.append("\n")
+                    selected.try_append(line)?
+                    selected.try_append("\n")?
                 }
             },
             _ => {
@@ -110,13 +114,13 @@ fn analyze[S: LineSource](path: Str, mut input: S, command: Query) -> Batch ! Cl
     }
     var matches = List[Text].new()
     if not selected.is_empty() {
-        matches.push((take selected).finish())
+        matches.try_push((take selected).finish()) catch (e, _) => fail .Storage(e)
     }
     Batch { summary: take summary, matches: take matches }
 }
 
 fn scan(path: Str, command: Query) -> Batch ! CliError {
-    var file = File.open(path) catch e => fail .Input(Text.from(path), take e)
+    var file = File.open(path) catch e => fail .Input(Text.try_from(path)?, take e)
     analyze(path, file.lines(crlf: true), command)?
 }
 
@@ -150,13 +154,13 @@ fn main() -> ! CliError {
     let next = argv.get(1)? ?? fail .Usage
     let command = query(verb, next, argv.len())?
     let batch = collect(argv, command)?
-    var out = Writer.with_capacity(stdout(), 8192)
+    var out = Writer.try_with_capacity(stdout(), 8192) catch (e, _) => fail .Storage(e)
     match command {
         .Table => {
-            logscope.write_table(mut out, (take batch.summary).report())?
+            logscope.write_table(mut out, (take batch.summary).report()?)?
         },
         .Json => {
-            out = logscope.write_json(take out, (take batch.summary).report())?
+            out = logscope.write_json(take out, (take batch.summary).report()?)?
             out.write_str("\n")?
         },
         .Filter(_) => {

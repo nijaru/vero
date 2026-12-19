@@ -67,8 +67,11 @@ line without a terminator.
   and copies the name only on first use. `Summary.add` keeps counts, the
   latency sum and the first peak, not individual requests. Merging files
   in argument order keeps the first peak even when another file finishes
-  sooner. `(take summary).report()` moves the service names into a sorted
-  `List[ServiceRow]`.
+  sooner. If a new name or map slot cannot be allocated, `add` returns
+  `IndexError.Storage` without changing the summary. In contrast, `merge`
+  consumes both inputs and `(take summary).report()?` consumes the summary
+  even on failure. On success the report owns a sorted `List[ServiceRow]`
+  with the original service names.
 - [output](src/output/lib.vro) borrows a `Span[ServiceRow]` for either format.
   Pass the whole list or a slice for a preview. The table folds over just
   those rows to size the service column, then streams aligned cells

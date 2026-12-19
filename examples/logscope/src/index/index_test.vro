@@ -13,7 +13,7 @@ test "merge weights means by request and keeps the first peak" -> ! TestError {
     first.add(LogRecord.parse("12 WARN api 503 12 busy")?)?
     var second = Summary.new()
     second.add(LogRecord.parse("1 INFO api 200 12 ok")?)?
-    let report = (take first).merge(take second)?.report()
+    let report = (take first).merge(take second)?.report()?
     assert(report.len() == 2)
     assert(report.fold(0, |n, row| n + row.requests) == 4)
     for row in report {
@@ -27,7 +27,7 @@ test "equal peaks within a file keep the first request, not the earliest time" -
     var summary = Summary.new()
     summary.add(LogRecord.parse("9 INFO api 200 0 ok")?)?
     summary.add(LogRecord.parse("2 INFO api 200 0 ok")?)?
-    let report = (take summary).report()
+    let report = (take summary).report()?
     assert(report.fold(0, |_, row| row.peak_at) == 9)
 }
 
@@ -39,7 +39,7 @@ test "failed add leaves the previous totals intact" -> ! TestError {
         assert(false)
         return
     }
-    let report = (take index).report()
+    let report = (take index).report()?
     assert(report.fold(0, |n, row| n + row.errors) == 1)
 }
 
