@@ -612,12 +612,8 @@ fn discover(
     mode: Mode,
 ) -> Result<BTreeMap<PathBuf, Vec<PathBuf>>> {
     let mut pending = vec![root.to_owned()];
-    let mut visited = BTreeSet::new();
     let mut sources = selected.clone();
     while let Some(dir) = pending.pop() {
-        if !visited.insert(dir.clone()) {
-            continue;
-        }
         let entries = fs::read_dir(&dir).map_err(|e| error(format!("{}: {e}", dir.display())))?;
         for entry in entries {
             let entry = entry.map_err(|e| error(format!("{}: {e}", dir.display())))?;
@@ -625,12 +621,18 @@ fn discover(
             let kind = entry
                 .file_type()
                 .map_err(|e| error(format!("{}: {e}", path.display())))?;
-            if kind.is_symlink() && !is_source(&path) {
+            // The root was validated by read_manifest. Walk only real
+            // directories, checking each package boundary once on entry.
+            // Ordinary files inherit their parent's canonical path and owner.
+            if kind.is_dir() {
+                if belongs_to_package(&path, id) {
+                    pending.push(path);
+                }
+            } else if !is_source(&path) {
                 continue;
-            }
-            if kind.is_dir() && owned(&path, root, id) {
-                pending.push(path);
-            } else if is_source(&path) && (kind.is_file() || kind.is_symlink()) {
+            } else if kind.is_file() && !file_kind(&path).1 {
+                sources.insert(path);
+            } else if kind.is_symlink() {
                 let real = canonical(&path)?;
                 if real.starts_with(root)
                     && real.is_file()
@@ -677,10 +679,12 @@ fn owned(path: &Path, root: &Path, id: &Path) -> bool {
     };
     dir.ancestors()
         .take_while(|dir| dir.starts_with(root))
-        .all(|dir| {
-            let manifest = dir.join("vero.toml");
-            !manifest.is_file() || manifest.canonicalize().is_ok_and(|p| p == id)
-        })
+        .all(|dir| belongs_to_package(dir, id))
+}
+
+fn belongs_to_package(dir: &Path, id: &Path) -> bool {
+    let manifest = dir.join("vero.toml");
+    manifest == id || !manifest.is_file() || manifest.canonicalize().is_ok_and(|p| p == id)
 }
 
 fn file_kind(path: &Path) -> (bool, bool) {

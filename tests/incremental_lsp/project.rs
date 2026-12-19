@@ -193,6 +193,18 @@ fn watched_changes_are_batched_scoped_and_clear_deleted_reports() {
     assert!(!deleted[&caller].as_array().unwrap().is_empty());
     fs::write(&helper, good).unwrap();
     assert_eq!(watch(&mut client, &dep, 1)[&caller], json!([]));
+    // A new package boundary hides the unchanged source from its importer.
+    let nested = write(root, "src/helper/vero.toml", MANIFEST);
+    let boundary = uri(&nested);
+    let hidden = watch(&mut client, &boundary, 1);
+    let fresh = super::vero(root, &["check", "--no-cache", "--message-format", "json"]);
+    assert_eq!(fresh.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&fresh.stderr).unwrap();
+    assert_eq!(hidden[&caller][0]["code"], error["code"]);
+    assert_eq!(hidden[&caller][0]["message"], error["message"]);
+    fs::remove_file(nested).unwrap();
+    assert_eq!(watch(&mut client, &boundary, 3)[&caller], json!([]));
+    super::success(super::vero(root, &["check", "--no-cache"]));
     let renamed = root.join("src/helper/renamed.vro");
     fs::rename(&helper, &renamed).unwrap();
     client.notify(

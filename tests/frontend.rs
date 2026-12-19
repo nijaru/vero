@@ -728,6 +728,11 @@ fn manifest_paths_use_real_identity_and_reject_symlink_escapes() {
     write(root, "src/io.generated.vro", "");
     write(root, "src/main.vro", "");
     write(root, "outside.vro", "");
+    write(root, "src/nested/vero.toml", "[package]\nname = 'nested'");
+    write(root, "src/nested/src/lib.vro", "");
+    symlink("nested/src/lib.vro", root.join("src/foreign.vro")).unwrap();
+    symlink("main.vro", root.join("src/alias.vro")).unwrap();
+    symlink(".", root.join("src/loop")).unwrap();
     symlink("io.generated.vro", root.join("src/alias.generated.vro")).unwrap();
     symlink("../outside.vro", root.join("src/escape.generated.vro")).unwrap();
     write(
@@ -737,6 +742,7 @@ fn manifest_paths_use_real_identity_and_reject_symlink_escapes() {
     );
     let graph = pkg::load(root, None, None, target(), Mode::Compile).unwrap();
     let package = graph.root_package();
+    assert_eq!(package.modules.len(), 1);
     assert_eq!(package.modules[&package.root].len(), 2);
     write(
         root,
