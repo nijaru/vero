@@ -168,7 +168,7 @@ fn main() {
     let line = f"{city}: {left} left"
     left = 1
     print(line)?
-    let saved: Text = f"{city}: {left} left"
+    let saved = text(f"{city}: {left} left")?
     city = Text.from("Rome")
     print(saved)?
 }
@@ -182,7 +182,12 @@ Moving the city assignment before the first write would invalidate
 `line`. No string buffer is allocated for the capture. Each use renders
 the fields again, so a custom `Display` can run more than once.
 
-A `Text` destination instead renders through `Display` immediately and
+The prelude function `text` renders a `Display` value into independent
+storage, returning `AllocationError` on refusal. It does not retain any
+field loans. Use a generic `T: Display` parameter to pass a named format
+to another module without taking a snapshot.
+
+An explicit `Text` destination instead renders through `Display` immediately and
 traps on allocation refusal. A `Str` destination borrows that temporary
 owned rendering. Use the [standard text APIs](../stdlib.md#stdtext) for
 recoverable construction.

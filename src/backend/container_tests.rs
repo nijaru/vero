@@ -171,8 +171,8 @@ fn main() {
     # Streaming interpolation must leave the first text refusal pending.
     let line = f"reading: {input}"
     print(line)?
-    let Err(.Refused) = Text.try_from(input) else { assert(false); return }
-    let Ok(saved) = Text.try_from(input) else { assert(false); return }
+    let Err(.Refused) = text(f"reading: {input}") else { assert(false); return }
+    let Ok(saved) = text(input) else { assert(false); return }
     assert(saved.str() == input)
     exercise_arena(false)
     exercise_arena(true)

@@ -26,8 +26,8 @@ that choice before specialization. A [provider compiled against Write](../../tes
 must not switch methods or error types when a client supplies both traits.
 `print` still needs compiler support for the default destination and direct
 format arguments. `Display` is the ordinary generic parameter for rendering;
-it does not guarantee a retained snapshot. `text.try_build` can own the
-result today. A common format type still needs a caller that requires more
+it does not guarantee a retained snapshot. Use `text(line)?` to own the rendering or `text.try_build` for a sequence
+of writes. A common format type still needs a caller that requires more
 than generic dispatch, not just a second spelling of `Display`.
 
 Keep `append` for adding a string without presentation, `write_str` for

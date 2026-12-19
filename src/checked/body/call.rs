@@ -149,13 +149,22 @@ impl Body<'_, '_> {
                     Declaration::Function(_) | Declaration::Math(_) | Declaration::Report
                 )
             }),
-            None if let E::Name(name) = &inner_callee.kind
-                && matches!(name.as_str(), "replace" | "swap") =>
-            {
-                self.checker.resolve_prelude(name)
-            }
             _ => None,
-        };
+        }
+        .or_else(|| {
+            // A module qualifier does not occupy the callable namespace.
+            if let E::Name(name) = &inner_callee.kind
+                && self.find_local(name).is_none()
+                && (binding.is_none()
+                    || matches!(&binding, Some(Binding::Standard(path)) if path.len() == 1))
+            {
+                self.checker
+                    .resolve_prelude(name)
+                    .filter(|d| matches!(d, Declaration::Function(_)))
+            } else {
+                None
+            }
+        });
         let positional = || {
             args.iter()
                 .map(|arg| {

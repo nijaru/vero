@@ -774,7 +774,7 @@ still stand.
 use the process allocator. A collection's capacity describes its own
 storage, not allocations by elements or callbacks. For example,
 `rows.try_push(Text.from(s))` can trap while constructing the argument.
-Use `Text.try_from(s)` first to handle that refusal too.
+Use `text(s)` first to handle that refusal too.
 
 ### Concurrency markers
 
@@ -1220,8 +1220,12 @@ intrinsic rather than moving to pure Vero.
 
 `Text.from(s: Str) -> Text` copies runtime-backed text into an
 independent owner and traps on allocation refusal.
-`Text.try_from(s: Str) -> Text ! AllocationError` performs the same copy
-but returns the error on refusal, leaving the input with its caller.
+The prelude function `text[T: Display](value: T) -> Text ! AllocationError`
+renders once into an independent owner, with no separator or newline.
+For a `Str` this copies the bytes. For a named format or
+`text(f"{city}: {left} left")?` it renders the captured fields directly
+into the result builder. Refusal drops the partial output and leaves the
+input with its caller. A custom display can still perform its own effects.
 `Text.share()` and `Text.clone()` retain backing storage in O(1).
 Converting an arbitrary `Str` to owned `Text` may allocate and copy.
 A text substring can retain a larger backing allocation.

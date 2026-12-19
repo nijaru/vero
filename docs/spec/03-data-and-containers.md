@@ -276,8 +276,8 @@ recoverable operation to handle it:
 | `list.push(take x)` | `list.try_push(take x)` |
 | Capacity growth | `list.try_reserve(n)` |
 | `Box.new(take x)` | `Box.try_new(take x)` |
-| `Text.from(s)` | `Text.try_from(s)` |
-| `f"..."` | `text.try_build(...)` |
+| `Text.from(s)` | `text(s)` |
+| `let s: Text = f"..."` | `text(f"...")` |
 | `x.clone()` | `x.try_clone()` |
 
 ### Allocation guarantees
@@ -288,7 +288,7 @@ the actual unaccepted value in the error payload. `try_push` leaves
 the list ready and unchanged on allocation refusal, with the actual
 item available to retry. `try_reserve` preserves the existing
 collection on refusal. Borrowing operations such as
-`Text.try_from(s)` and `x.try_clone()` leave their source with
+`text(s)` and `x.try_clone()` leave their source with
 its caller. A fallible builder leaves its existing owner ready and
 returns any owner it refused to take. Completed work outside the
 operation's guarantee remains completed.

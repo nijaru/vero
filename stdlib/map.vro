@@ -17,7 +17,7 @@ impl Probe[Text] for Str {
         if let mut slot = map.entry(self) {
             slot = item
         } else {
-            let key = Text.try_from(self)?
+            let key = text(self)?
             map.try_insert(take key, item) catch (error, _, _) => fail error
         }
     }

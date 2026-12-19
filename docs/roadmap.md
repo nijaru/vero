@@ -57,7 +57,9 @@ and checked stdout without wrapping input, count and output errors.
 without inserting separators between fields. Generic reporters require [`Diagnostic`](spec/07-numerics-and-text.md#command-diagnostics).
 Direct line literals stream without an intermediate `Text`.
 [Named formats](spec/07-numerics-and-text.md#named-formats) borrow text
-and copy display fields. A common `Format` parameter remains a design target. The [server wrapper](design/callback-edits.md#extract-the-server-policy)
+and copy display fields. A generic `T: Display` accepts those formats across
+modules. Use `text(line)?` for an independent, recoverable snapshot.
+A single non-generic `Format` type remains a design target. The [server wrapper](design/callback-edits.md#extract-the-server-policy)
 makes diagnostics and overlap explicit while keeping error handling
 local to each request. These are design contracts, not qualification
 results. Reopen a choice for a concrete conflicting program or safety

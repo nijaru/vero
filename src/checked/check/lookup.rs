@@ -67,7 +67,11 @@ fn prelude(b: Builtins) -> impl Iterator<Item = Entry> {
     .into_iter()
     .chain(ops(b))
     .chain(collections(b))
-    .chain(text::declarations(b))
+    .chain(
+        text::declarations(b)
+            .into_iter()
+            .filter(|(_, d)| !matches!(d, Function(_))),
+    )
     .chain(
         Checker::sync_declarations(b)
             .into_iter()

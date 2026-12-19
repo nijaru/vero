@@ -97,9 +97,9 @@ fn analyze[S: LineSource](path: Str, mut input: S, command: Query) -> Batch ! Cl
     var summary = Summary.new()
     var selected = TextBuilder.new()
     var number = 0
-    while let Some(line) = input.next() catch e => fail .Input(Text.try_from(path)?, take e) {
+    while let Some(line) = input.next() catch e => fail .Input(text(path)?, take e) {
         number += 1
-        let record = LogRecord.parse(line) catch e => fail .Line(Text.try_from(path)?, number, take e)
+        let record = LogRecord.parse(line) catch e => fail .Line(text(path)?, number, take e)
         match command {
             .Filter(name) => {
                 if record.service == name {
@@ -120,7 +120,7 @@ fn analyze[S: LineSource](path: Str, mut input: S, command: Query) -> Batch ! Cl
 }
 
 fn scan(path: Str, command: Query) -> Batch ! CliError {
-    var file = File.open(path) catch e => fail .Input(Text.try_from(path)?, take e)
+    var file = File.open(path) catch e => fail .Input(text(path)?, take e)
     analyze(path, file.lines(crlf: true), command)?
 }
 

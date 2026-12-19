@@ -43,6 +43,36 @@ fn reject(source: &str, message: &str) {
 }
 
 #[test]
+fn a_borrowed_receipt_can_be_saved_without_retaining_its_inputs() {
+    let library = r#"import std.io.Write
+pub fn send[W: Write, T: Display](mut out: W, line: T) -> ! W.Error {
+    print(line, to: mut out)?
+}
+pub fn save[T: Display](line: T) -> Text ! AllocationError { text(line)? }
+"#;
+    let main = r#"import .log.{send, save}
+import std.io.stdout
+import std.text
+fn next(mut n: int) -> int { n += 1; n }
+fn main() {
+    var city = TextBuilder.new()
+    city.append("Lima")
+    var n = 0
+    let line = f"{city}: {next(mut n)}"
+    var out = stdout()
+    send(mut out, line)?
+    let saved = save(line)?
+    city.clear()
+    assert(n == 1 and saved.str() == "Lima: 1")
+    let copy = text(f"{saved}!")?
+    assert(copy.str() == "Lima: 1!")
+    print(saved)?
+}
+"#;
+    assert_eq!(run(&project(library, main)), "Lima: 1\nLima: 1\n");
+}
+
+#[test]
 fn print_uses_the_destination_contract_visible_in_the_provider() {
     let library = r#"import std.io.Write
 pub fn receipt[S: TextSink, ...T: Display](mut out: S, cells: ...T) -> ! S.Error {

@@ -279,6 +279,27 @@ impl Checker<'_> {
             self.io_impl(target, trait_ref(display), vec![], id);
             self.checked.impls.last_mut().unwrap().generics = fields;
         }
+
+        let mut snapshot = io_function(
+            "text",
+            params(&[("value", Read, Type::Param(0))]),
+            Type::Text,
+            Some(Type::Enum(b.allocation_error_enum, vec![])),
+        );
+        snapshot.generics = bound("T", display);
+        self.check_io_body(
+            &mut snapshot,
+            r#"fn body() {
+            var out = TextBuilder.new()
+            value.display(mut out)?
+            (take out).finish()
+        }"#,
+        );
+        let id = self.push_io_function(snapshot);
+        self.standard
+            .entry("prelude")
+            .or_default()
+            .insert("text".into(), Declaration::Function(id));
     }
 
     fn text_error(&mut self, name: &str, variants: &[&str]) -> EnumId {
@@ -664,22 +685,6 @@ impl Checker<'_> {
             "fn body() { self.len() == 0 }",
         );
         self.register_string_methods();
-        let mut copy = io_function(
-            "try_from",
-            params(&[("s", Read, str.clone())]),
-            text.clone(),
-            Some(alloc),
-        );
-        copy.inherent_on = Some(text.clone());
-        self.check_io_body(
-            &mut copy,
-            r#"fn body() {
-                var out = TextBuilder.new()
-                out.try_append(s)?
-                (take out).finish()
-            }"#,
-        );
-        self.push_io_function(copy);
         let error = Type::Enum(b.allocation_error_enum, vec![]);
         let callback = Type::Callable(Box::new(CallableSignature {
             effects: CallableEffects::default(),

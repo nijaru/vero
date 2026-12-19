@@ -236,8 +236,8 @@ fn main() {
     b.append("café")
     let Ok(()) = b.try_append("!") else { assert(false); return }
     assert(b.str() == "café!")
-    let Ok(saved) = Text.try_from(b.str()) else { assert(false); return }
-    let Ok(empty) = Text.try_from("") else { assert(false); return }
+    let Ok(saved) = text(b.str()) else { assert(false); return }
+    let Ok(empty) = text("") else { assert(false); return }
     assert(saved.str() == "café!" and empty.is_empty())
     let text = (take b).finish()
     let copy = text.clone()
