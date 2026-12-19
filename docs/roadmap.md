@@ -41,18 +41,18 @@ absent. Don't turn an excluded feature into a separate implementation queue.
 
 ### Active sprint · days
 
-**Investigate package discovery on editor edits.** Use the
-[dependency benchmark](#editing-a-dependency) and the existing fresh-check
-comparisons. The three-package goal is met. Do not weaken invalidation to
-improve the larger graph.
+**Check what Ledger callers need from batch errors.** Start with
+[the command](../examples/ledger/src/main/main.vro) and
+[batch recovery](../examples/ledger/README.md#retry-a-batch). Keep the
+existing error distinctions unless the caller shows they are redundant.
 
-1. Separate filesystem work from manifest parsing on the 32-package
-   chain. Look for repeated work within one refresh before retaining
-   anything across edits.
-2. Challenge any proposed reuse with an edited manifest, new or deleted
-   module, unsaved import and undo. Compare against uncached checks.
-3. Keep a change only if it preserves results and improves end-to-end
-   latency without a material regression on the three-package case.
+1. Trace a malformed posting, invalid argument text and failed output.
+   Check what the user can identify and what the caller can retry.
+2. Extract reporting into a helper. Compare forwarding the batch error
+   with translating its variants. Account for moved values, additional
+   conversions, rollback and output already accepted.
+3. Remove only demonstrated duplication. Verify complete command output,
+   failure diagnostics and the imported edit against the current example.
 
 ### Reduction order checks
 
@@ -438,3 +438,28 @@ graph on a body edit was 0.40, 1.22 and 3.12 ms respectively. The rest
 of caller analysis also grew (5.51, 6.11 and 7.36 ms). These timings
 exclude analysis of the edited package and delivery. This measures deeper
 dependencies, not more open files or larger function bodies.
+
+### Package discovery
+
+For the small forwarding packages, reading a manifest took a median
+13.4 µs, parsing TOML 1.6 µs, validating and resolving paths 40.6 µs and
+discovering sources 26.8 µs (5,890 instrumented loads across the 12- and
+32-package runs). [Source discovery](../src/pkg.rs) now checks directory
+ownership on entry. Ordinary files inherit the directory's canonical
+path and owner. Symlinks still require checking the resolved file.
+No discovery state survives the refresh.
+
+On the same M3 Max, 60 alternating pairs of fresh release sessions per
+size compared `8716c4b` with `98f67ef` after one warmup pair. These are
+body edits through the same hover barrier, not instrumented timings.
+
+| Packages | Before median / p90 (ms) | After median / p90 (ms) | Median paired change (ms) |
+| --- | --- | --- | --- |
+| 3 | 10.97 / 11.56 | 10.94 / 11.76 | +0.01 |
+| 12 | 12.71 / 14.50 | 12.32 / 13.95 | −0.28 |
+| 32 | 15.29 / 17.11 | 14.78 / 16.08 | −0.66 |
+
+The three-package result was effectively unchanged. At 32 packages
+the median improved but the p90 still exceeded 16 ms. The
+[watcher regression](../tests/incremental_lsp/project.rs) compares
+adding and removing a nested manifest with fresh CLI checks.
