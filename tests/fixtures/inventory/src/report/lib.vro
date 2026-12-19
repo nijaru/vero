@@ -19,6 +19,6 @@ impl Display for Filename {
 pub fn write_report[W: Write](mut out: W, rows: List[Entry]) -> ! W.Error {
     for row in rows {
         assert(row.size >= 0)
-        print(fmt.align_right(row.size, SIZE_WIDTH), Filename { text: row.name.str() }, to: mut out)?
+        print(fmt.align(row.size, SIZE_WIDTH, .Right), Filename { text: row.name.str() }, to: mut out)?
     }
 }

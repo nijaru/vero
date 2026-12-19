@@ -707,7 +707,7 @@ fn main() {
             assert(a[i] == b[i])
         }
         let descending = true
-        b.sort_unstable_by(|x, y| { if descending { Order.cmp(y, x) } else { Order.cmp(x, y) } })
+        b.sort_unstable(by: |x, y| { if descending { Order.cmp(y, x) } else { Order.cmp(x, y) } })
         for i in 0..n { assert(b[i] == a[n - 1 - i]) }
     }
     var pair = [2, 1]
@@ -755,11 +755,11 @@ fn main() {
     var small = [3, 2, 1]
     small.reverse()
     small.sort()
-    small.sort_by(|a, b| Order.cmp(b, a))
+    small.sort(by: |a, b| Order.cmp(b, a))
     assert(small[0] == 3 and small[2] == 1)
     var span = small.span_mut()
     span.reverse()
-    span.sort_by(|a, b| Order.cmp(a, b))
+    span.sort(by: |a, b| Order.cmp(a, b))
     assert(span[0] == 1 and span[2] == 3)
     var empty = List[int].from([])
     empty.sort()
@@ -776,11 +776,11 @@ fn main() {
     items.push(Item { key: 2, id: 30 })
     items.push(Item { key: 1, id: 40 })
     let descending = false
-    items.sort_by(|a, b| { if descending { compare(b, a) } else { compare(a, b) } })
+    items.sort(by: |a, b| { if descending { compare(b, a) } else { compare(a, b) } })
     assert(items[0].id == 20 and items[1].id == 40 and items[2].id == 10 and items[3].id == 30)
     let pointer: fn(Item, Item) -> Ordering = compare
-    items.sort_by(pointer)
-    let Ok(()) = items.try_sort_by(pointer) else { assert(false); return }
+    items.sort(by: pointer)
+    let Ok(()) = items.try_sort(by: pointer) else { assert(false); return }
     assert(items[0].id == 20 and items[1].id == 40 and items[2].id == 10 and items[3].id == 30)
     items.reverse()
     assert(items[0].id == 30 and items[3].id == 20)
@@ -876,16 +876,16 @@ fn main() {
     assert(b'5'.is_ascii_alphanumeric() and b'k'.is_ascii_alphanumeric())
     assert(not b'_'.is_ascii_alphanumeric() and not 255u8.is_ascii_alphabetic())
     assert(255u8.to_ascii_lowercase() == 255 and b'?'.to_ascii_uppercase() == b'?')
-    assert(i64.min.to_text_radix(16).str() == "-8000000000000000")
-    assert(u64.max.to_text_radix(36).str() == "3w5e11264sgsf")
-    assert(u64.max.to_text_radix(10).str() == "18446744073709551615")
-    assert(i8.min.to_text_radix(2).str() == "-10000000")
-    assert(i16.min.to_text_radix(16).str() == "-8000")
-    assert(i32.min.to_text_radix(16).str() == "-80000000")
-    assert(u8.max.to_text_radix(16).str() == "ff")
-    assert(u16.max.to_text_radix(16).str() == "ffff")
-    assert(u32.max.to_text_radix(16).str() == "ffffffff")
-    assert(0.to_text_radix(10).str() == "0" and uint.max.to_text_radix(36).str() == "3w5e11264sgsf")
+    assert(i64.min.to_text(radix: 16).str() == "-8000000000000000")
+    assert(u64.max.to_text(radix: 36).str() == "3w5e11264sgsf")
+    assert(u64.max.to_text(radix: 10).str() == "18446744073709551615")
+    assert(i8.min.to_text(radix: 2).str() == "-10000000")
+    assert(i16.min.to_text(radix: 16).str() == "-8000")
+    assert(i32.min.to_text(radix: 16).str() == "-80000000")
+    assert(u8.max.to_text(radix: 16).str() == "ff")
+    assert(u16.max.to_text(radix: 16).str() == "ffff")
+    assert(u32.max.to_text(radix: 16).str() == "ffffffff")
+    assert(0.to_text(radix: 10).str() == "0" and uint.max.to_text(radix: 36).str() == "3w5e11264sgsf")
 }
 "#,
     );
@@ -895,7 +895,7 @@ fn main() {
     for radix in [-1, 0, 1, 37] {
         source(
             root,
-            &format!("fn main() {{ print(10.to_text_radix({radix})) catch _ => assert(false) }}"),
+            &format!("fn main() {{ print(10.to_text({radix})) catch _ => assert(false) }}"),
         );
         failure(vero(root, &["run", "main.vro"]), "radix must be in 2..=36");
     }

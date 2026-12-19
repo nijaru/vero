@@ -206,12 +206,6 @@ impl Body<'_, '_> {
                     None,
                 )
             }
-            "to_text_radix" if base.ty.integer_bounds().is_some() => (
-                BuiltinOp::Text(TextOp::FormatRadix),
-                Type::Text,
-                Acquisition::Read,
-                Some(&Type::Int),
-            ),
             "is_ascii_digit"
             | "is_ascii_whitespace"
             | "is_ascii_alphabetic"
@@ -381,7 +375,6 @@ impl Body<'_, '_> {
             value: base.clone(),
         }];
         let labels: &[&str] = match op {
-            BuiltinOp::Text(TextOp::FormatRadix) => &["radix"],
             BuiltinOp::SequenceContains(_) => &["target"],
             BuiltinOp::Get if base.ty == Type::Str => &["i"],
             BuiltinOp::Get => &["index"],

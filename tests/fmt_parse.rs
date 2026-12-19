@@ -90,16 +90,16 @@ fn alignment_and_radix_compose_without_truncating_utf8_or_signed_minima() {
     let source = r#"
 import std.fmt
 fn main() {
-    print(fmt.align_left("é", 3), fmt.align_right_with(-21, 5, b'.'), fmt.align_left_with("long", 2, b'_'), sep: "|")?
-    let field = fmt.align_left_with(fmt.hex(255u8), 4, b'_')
-    print(fmt.align_right_with(field, 6, b'='), fmt.bin(0), fmt.oct(64), fmt.radix(35, 36))?
-    print(fmt.radix(i64.min, 10), fmt.hex(u64.max), fmt.bin(i64.min))?
-    print(fmt.align_right(i8.min, 5), fmt.align_left(i16.min, 6), fmt.hex(i32.min), fmt.hex(uint.max))?
-    print(fmt.radix(7u16, 7), fmt.radix(12u32, 12), fmt.align_left(0u64, 0))?
-    let s = f"[{fmt.align_right(fmt.fixed(-0.125, 2), 7)}]"
+    print(fmt.align("é", 3, .Left), fmt.align(-21, 5, .Right, fill: b'.'), fmt.align("long", 2, .Left, fill: b'_'), sep: "|")?
+    let field = fmt.align(fmt.radix(255u8, 16), 4, .Left, fill: b'_')
+    print(fmt.align(field, 6, .Right, fill: b'='), fmt.radix(0, 2), fmt.radix(64, 8), fmt.radix(35, 36))?
+    print(fmt.radix(i64.min, 10), fmt.radix(u64.max, 16), fmt.radix(i64.min, 2))?
+    print(fmt.align(i8.min, 5, .Right), fmt.align(i16.min, 6, .Left), fmt.radix(i32.min, 16), fmt.radix(uint.max, 16))?
+    print(fmt.radix(7u16, 7), fmt.radix(12u32, 12), fmt.align(0u64, 0, .Left))?
+    let s = f"[{fmt.align(fmt.fixed(-0.125, 2), 7, .Right)}]"
     print(s)?
-    print(fmt.align_right_with(fmt.fixed(9.999, 2), 7, b'_'), fmt.align_left_with(fmt.fixed(-0.0, 3), 8, b'.'))?
-    print(fmt.align_right(fmt.align_left_with(fmt.fixed(1.375, 2), 5, b'_'), 7))?
+    print(fmt.align(fmt.fixed(9.999, 2), 7, .Right, fill: b'_'), fmt.align(fmt.fixed(-0.0, 3), 8, .Left, fill: b'.'))?
+    print(fmt.align(fmt.align(fmt.fixed(1.375, 2), 5, .Left, fill: b'_'), 7, .Right))?
 }
 "#;
     assert_eq!(
@@ -129,7 +129,7 @@ fn main() {
         for precision in [0, 17, 325, 1080] {
             let field = fmt.fixed(f64.from_bits(bits), precision)
             print(field)?
-            print(fmt.align_right(field, 27))?
+            print(fmt.align(field, 27, .Right))?
         }
     }
 }
@@ -176,16 +176,16 @@ fn stopped[T: Display](item: T, accepted: int, size: int) {
     assert(n == size and sink.remaining == -1)
 }
 fn main() {
-    stopped(fmt.align_right_with(Never {}, int.max, b'_'), 1, 32)
-    stopped(fmt.align_left_with("ok", int.max, b'_'), 0, 2)
-    stopped(fmt.align_left_with("ok", int.max, b'_'), 1, 32)
+    stopped(fmt.align(Never {}, int.max, .Right, fill: b'_'), 1, 32)
+    stopped(fmt.align("ok", int.max, .Left, fill: b'_'), 0, 2)
+    stopped(fmt.align("ok", int.max, .Left, fill: b'_'), 1, 32)
     stopped(fmt.fixed(1.0, int.max), 0, 2)
     stopped(fmt.fixed(1.0, int.max), 2, 32)
-    stopped(fmt.align_right(fmt.fixed(1.0, 2), int.max), 0, 32)
-    stopped(fmt.align_right(fmt.fixed(1.0, int.max), int.max), 0, 2)
-    stopped(fmt.align_left(fmt.fixed(1.0, int.max), int.max), 1, 32)
-    stopped(fmt.align_left(fmt.fixed(1.0, 2), 7), 2, 3)
-    stopped(fmt.hex(255), 0, 2)
+    stopped(fmt.align(fmt.fixed(1.0, 2), int.max, .Right), 0, 32)
+    stopped(fmt.align(fmt.fixed(1.0, int.max), int.max, .Right), 0, 2)
+    stopped(fmt.align(fmt.fixed(1.0, int.max), int.max, .Left), 1, 32)
+    stopped(fmt.align(fmt.fixed(1.0, 2), 7, .Left), 2, 3)
+    stopped(fmt.radix(255, 16), 0, 2)
 }
 "#;
     assert_eq!(run(source), "");
@@ -197,8 +197,8 @@ fn adapter_preconditions_trap_even_before_display() {
         "radix(1, 1)",
         "radix(1, 37)",
         "fixed(1.0, -1)",
-        "align_right(0, -1)",
-        "align_left_with(0, 1, 128)",
+        "align(0, -1, .Right)",
+        "align(0, 1, .Left, fill: 128)",
     ] {
         let out = vero(
             "run",
@@ -220,7 +220,7 @@ fn aligned_str_keeps_the_original_loan() {
 import std.fmt
 fn main() {
     var s = Text.from("before")
-    let field = fmt.align_right(s.str(), 8)
+    let field = fmt.align(s.str(), 8, .Right)
     s = Text.from("after")
     print(field) catch _ => assert(false)
 }

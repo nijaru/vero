@@ -1,5 +1,5 @@
 import ..index.ServiceRow
-import std.fmt.{align_left, align_right, fixed}
+import std.fmt.{align, fixed}
 import std.json
 
 fn write_row[S: TextSink, ...T: Display](mut sink: S, cells: ...T) -> ! S.Error {
@@ -19,22 +19,22 @@ pub fn write_table[S: TextSink](mut sink: S, report: Span[ServiceRow]) -> ! S.Er
     let width = report.fold(heading.len(), |width, row| max(width, row.service.len()))
     write_row(
         mut sink,
-        align_left(heading, width),
+        align(heading, width, .Left),
         "REQUESTS",
         "5XX",
-        align_right("MEAN_MS", 10),
-        align_right("MAX_MS", 10),
-        align_right("PEAK_AT_MS", 13),
+        align("MEAN_MS", 10, .Right),
+        align("MAX_MS", 10, .Right),
+        align("PEAK_AT_MS", 13, .Right),
     )?
     for row in report {
         write_row(
             mut sink,
-            align_left(row.service.str(), width),
-            align_right(row.requests, 8),
-            align_right(row.errors, 3),
-            align_right(fixed(row.mean_ms, 2), 10),
-            align_right(fixed(row.max_ms, 2), 10),
-            align_right(row.peak_at, 13),
+            align(row.service.str(), width, .Left),
+            align(row.requests, 8, .Right),
+            align(row.errors, 3, .Right),
+            align(fixed(row.mean_ms, 2), 10, .Right),
+            align(fixed(row.max_ms, 2), 10, .Right),
+            align(row.peak_at, 13, .Right),
         )?
     }
 }

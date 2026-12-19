@@ -17,12 +17,18 @@ impl Body<'_, '_> {
         let op = match name {
             "reverse" => ReorderOp::Reverse,
             "swap" => ReorderOp::Swap,
-            "sort" => ReorderOp::Sort(SortKind::Stable, None),
-            "sort_by" => ReorderOp::SortBy(SortKind::Stable, None),
-            "try_sort" => ReorderOp::Sort(SortKind::TryStable, None),
-            "try_sort_by" => ReorderOp::SortBy(SortKind::TryStable, None),
-            "sort_unstable" => ReorderOp::Sort(SortKind::Unstable, None),
-            "sort_unstable_by" => ReorderOp::SortBy(SortKind::Unstable, None),
+            "sort" | "try_sort" | "sort_unstable" => {
+                let kind = match name {
+                    "try_sort" => SortKind::TryStable,
+                    "sort_unstable" => SortKind::Unstable,
+                    _ => SortKind::Stable,
+                };
+                if args.is_empty() {
+                    ReorderOp::Sort(kind, None)
+                } else {
+                    ReorderOp::SortBy(kind, None)
+                }
+            }
             _ => return Ok(None),
         };
         self.writable_expr(base)?;
@@ -36,7 +42,7 @@ impl Body<'_, '_> {
             args,
             match op {
                 ReorderOp::Swap => &["i", "j"],
-                ReorderOp::SortBy(..) => &["cmp"],
+                ReorderOp::SortBy(..) => &["by"],
                 _ => &[],
             },
         )?;

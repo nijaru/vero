@@ -44,7 +44,7 @@ fn main() {
         print("overflow")?
         return
     }
-    print(sum, fmt.hex(sum))?
+    print(sum, fmt.radix(sum, 16))?
 }
 ```
 

@@ -193,15 +193,15 @@ fn main() {
     for i in 0..4 { assert(a[i].id == 16 - i) }
     let Ok(()) = a.try_append(mut b) else { assert(false); return }
     assert(a.len() == 5 and b.len() == 0)
-    let Err(.Refused) = a.try_sort_by(|x, y| { assert(false); Order.cmp(x.id, y.id) }) else {
+    let Err(.Refused) = a.try_sort(by: |x, y| { assert(false); Order.cmp(x.id, y.id) }) else {
         assert(false)
         return
     }
     for i in 0..5 { assert(a[i].id == 16 - i) }
-    let Ok(()) = a.try_sort_by(|x, y| Order.cmp(x.id, y.id)) else { assert(false); return }
+    let Ok(()) = a.try_sort(by: |x, y| Order.cmp(x.id, y.id)) else { assert(false); return }
     for i in 0..5 { assert(a[i].id == 12 + i) }
     a.reverse()
-    a.sort_unstable_by(|x, y| Order.cmp(x.id, y.id))
+    a.sort_unstable(by: |x, y| Order.cmp(x.id, y.id))
     for i in 0..5 { assert(a[i].id == 12 + i) }
 
     {

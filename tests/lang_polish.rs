@@ -45,14 +45,14 @@ import std.simd.Simd
 fn mark(mut order: int, n: int) -> int { order = order * 10 + n; n }
 fn main() {
     let Ok(3) = int.parse(s: "3") else { assert(false); return }
-    let Ok(31) = int.parse_radix(radix: 16, s: "1f") else { assert(false); return }
+    let Ok(31) = int.parse(radix: 16, s: "1f") else { assert(false); return }
     assert(f64.parse(s: "1.5").is_ok())
     assert(1.wrapping_add(other: 2) == 3)
     assert(1.wrapping_shl(count: 2) == 4)
     assert(1.saturating_add(rhs: 2) == 3)
     assert(1.try_mul(rhs: 2).is_ok())
     assert("abc".slice(range: 0..1) == "a")
-    assert(123.to_text_radix(radix: 10).str() == "123")
+    assert(123.to_text(radix: 10).str() == "123")
     assert(math.sqrt(x: 9.0) == 3.0)
     var order = 0
     assert(math.clamp(hi: mark(mut order, 4), x: mark(mut order, 9), lo: mark(mut order, 2)) == 4)
@@ -64,9 +64,9 @@ fn main() {
     assert(v.extract(lane: i) == 7)
     var xs = List.from(items: [2, 1])
     xs.push(item: 3)
-    xs.sort_by(cmp: |a, b| a.cmp(other: b))
-    xs.sort_unstable_by(cmp: |a, b| a.cmp(b))
-    assert(xs.try_sort_by(cmp: |a, b| a.cmp(b)).is_ok())
+    xs.sort(by: |a, b| a.cmp(other: b))
+    xs.sort_unstable(by: |a, b| a.cmp(b))
+    assert(xs.try_sort(by: |a, b| a.cmp(b)).is_ok())
     assert(xs.span().try_slice(range: 0..1).is_ok())
     assert(xs.contains(target: 1))
     var m = Map[int, int].new()
@@ -77,10 +77,7 @@ fn main() {
     ));
     for (expr, reason) in [
         ("1.wrapping_add(rhs: 2)", "unknown parameter label rhs"),
-        (
-            "int.parse_radix(s: \"3\", s: \"4\")",
-            "parameter supplied twice",
-        ),
+        ("int.parse(s: \"3\", s: \"4\")", "parameter supplied twice"),
         ("math.pow(exponent: 2.0, 3.0)", "parameter supplied twice"),
         (
             "\"abc\".slice(bounds: 0..1)",

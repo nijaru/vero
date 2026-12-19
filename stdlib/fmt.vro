@@ -4,29 +4,22 @@ pub trait Width {
 }
 
 @derive(Copy)
+pub enum Alignment {
+    Left,
+    Right
+}
+
+@derive(Copy)
 pub view struct Aligned[T: Copy] {
     value: T,
     width: int,
     fill: u8,
-    right: bool,
+    side: Alignment,
 }
 
-pub fn align_right[T: Copy + Width + Display](item: T, width: int) -> Aligned[T] from value item {
-    align_right_with(item, width, b' ')
-}
-
-pub fn align_left[T: Copy + Width + Display](item: T, width: int) -> Aligned[T] from value item {
-    align_left_with(item, width, b' ')
-}
-
-pub fn align_right_with[T: Copy + Width + Display](item: T, width: int, fill: u8) -> Aligned[T] from value item {
+pub fn align[T: Copy + Width + Display](item: T, width: int, side: Alignment, fill: u8 = b' ') -> Aligned[T] from value item {
     assert(width >= 0 and fill < 128)
-    Aligned { value: item, width: width, fill: fill, right: true }
-}
-
-pub fn align_left_with[T: Copy + Width + Display](item: T, width: int, fill: u8) -> Aligned[T] from value item {
-    assert(width >= 0 and fill < 128)
-    Aligned { value: item, width: width, fill: fill, right: false }
+    Aligned { value: item, width, fill, side }
 }
 
 fn repeat[S: TextSink](mut sink: S, block: Str, count: int) -> ! S.Error {
@@ -59,11 +52,11 @@ fn pad[S: TextSink](mut sink: S, fill: u8, count: int) -> ! S.Error {
 impl[T: Copy] Aligned[T] {
     fn write_field[U: Width + Display, S: TextSink](self, item: U, mut sink: S) -> ! S.Error {
         let padding = self.width - item.display_width()
-        if self.right {
+        if let .Right = self.side {
             pad(mut sink, self.fill, padding)?
         }
         item.display(mut sink)?
-        if not self.right {
+        if let .Left = self.side {
             pad(mut sink, self.fill, padding)?
         }
     }
@@ -242,18 +235,6 @@ pub fn radix[T: Integer](value: T, base: int) -> Radix {
     assert(base >= 2 and base <= 36)
     let (negative, magnitude) = value.sign_magnitude()
     Radix { negative: negative, magnitude: magnitude, base: u64.from(base) }
-}
-
-pub fn hex[T: Integer](value: T) -> Radix {
-    radix(value, 16)
-}
-
-pub fn oct[T: Integer](value: T) -> Radix {
-    radix(value, 8)
-}
-
-pub fn bin[T: Integer](value: T) -> Radix {
-    radix(value, 2)
 }
 
 impl Width for Radix {

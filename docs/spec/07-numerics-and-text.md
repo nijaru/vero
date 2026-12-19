@@ -39,9 +39,8 @@ traps if `x` is outside the destination integer range. `T.try_from(x)`
 returns a `NumericError` instead. Wrapping and saturating arithmetic do
 not change conversion rules.
 
-Integer types also provide `parse(s: Str) -> T ! ParseIntError` and
-`parse_radix(s: Str, radix: int) -> T ! ParseIntError` for strict decimal
-and radix-`2..=36` ASCII text parsing without implicit whitespace trimming
+Integer types provide `parse(s: Str, radix: int = 10) -> T ! ParseIntError`
+for strict ASCII text parsing in bases `2..=36` without implicit whitespace trimming
 or allocation (see [integer parsing](../stdlib.md#integer-parsing)).
 
 For floating-point inputs, an integer destination’s `try_from` requires
@@ -203,7 +202,7 @@ stops rendering and preserves earlier accepted output. See
 [printing](../stdlib.md#printing).
 
 [`std.fmt`](../stdlib.md#stdfmt) adapters implement `Display`. After
-`import std.fmt`, `print(fmt.align_right(fmt.hex(255u8), 4))` streams
+`import std.fmt`, `print(fmt.align(fmt.radix(255u8, 16), 4, .Right))?` streams
 two spaces followed by `ff` and a newline. The adapter does not build an
 intermediate `Text`.
 

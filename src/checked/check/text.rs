@@ -194,7 +194,25 @@ impl Checker<'_> {
             f.generics = bound("S", sink);
             let id = self.primitive(BuiltinOp::DisplayScalar(None), None, f, None);
             self.io_impl(ty.clone(), trait_ref(display), vec![], id);
-            if ty.integer_layout().is_some() || matches!(ty, Type::F32 | Type::F64) {
+            if ty.integer_layout().is_some() {
+                let f = io_function(
+                    "to_text",
+                    params(&[("self", Read, ty.clone()), ("radix", Read, Type::Int)]),
+                    Type::Text,
+                    None,
+                );
+                let id = self.primitive(BuiltinOp::Text(TextOp::FormatRadix), Some(ty), f, None);
+                self.checked.parameter_defaults.insert(
+                    id,
+                    vec![
+                        None,
+                        Some(ParameterDefault::Scalar(ConstExpr {
+                            ty: Type::Int,
+                            kind: ConstExprKind::Integer(10),
+                        })),
+                    ],
+                );
+            } else if matches!(ty, Type::F32 | Type::F64) {
                 self.text_body("to_text", ty, Type::Text, r#"fn body() { f"{self}" }"#);
             }
         }

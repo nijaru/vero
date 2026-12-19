@@ -531,7 +531,7 @@ fn main() {
     # Leave a single owner in the unpaired run until the final merge.
     items.push(Item { key: 16, ordinal: 2048 })
     var rows = items.span_mut()
-    rows.sort_by(|a, b| { print("compare") catch _ => assert(false); Order.cmp(a.key, b.key) })
+    rows.sort(by: |a, b| { print("compare") catch _ => assert(false); Order.cmp(a.key, b.key) })
     print("sorted") catch _ => assert(false)
     var ints = numbers.span_mut()
     ints.sort()

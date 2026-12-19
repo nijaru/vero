@@ -32,7 +32,7 @@ This example bounds directory enumeration and manifest rows at 256, names at 255
 The [ordinary source](src/report/lib.vro) prepares the two arguments to `print` before writing:
 
 ```vero
-print(fmt.align_right(row.size, SIZE_WIDTH), Filename { text: row.name.str() }, to: mut out)?
+print(fmt.align(row.size, SIZE_WIDTH, .Right), Filename { text: row.name.str() }, to: mut out)?
 ```
 
 During rendering, `std.fmt` counts decimal digits, writes leading spaces from a static 32-byte block (slicing the last offer as needed), then delegates to integer `Display`, which uses fixed scalar scratch space on the native route. `print` writes the separator, renders the filename, then writes LF. There is no width-sized buffer or staged row. Once `write_all` returns an error, formatting stops without retry, rollback or flush. The [sink tests](src/report/report_test.vro) cut a two-row report at every byte, including inside padding and digits. A probe using `int.max` as the width accepts 33 spaces before refusing and asserts that a later `Display` never runs.

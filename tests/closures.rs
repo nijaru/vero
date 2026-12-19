@@ -985,7 +985,7 @@ fn via_for(input: Str) -> Str? from value input {
 fn via_sort(input: Str) -> Str? from value input {
     var saved: Str? = None
     var xs = [3, 1, 2]
-    xs.sort_by(|a, b| {
+    xs.sort(by: |a, b| {
         if a > b {
             saved = Some(input)
         }
@@ -1212,7 +1212,7 @@ fn main() {
     var saved: Str? = None
     var step = 0
     var xs = [3, 1, 2]
-    xs.sort_by(|a, b| {
+    xs.sort(by: |a, b| {
         if step == 0 { saved = Some(buf.str()) } else { buf = Text.from("freed") }
         step += 1
         a.cmp(b)

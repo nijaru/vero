@@ -81,13 +81,13 @@ impl Body<'_, '_> {
     pub(super) fn parse_number(
         &mut self,
         target: Type,
-        radix: bool,
         args: &[ast::Argument],
         span: Span,
     ) -> Result<(Type, C)> {
-        let labels: &[&str] = if radix { &["s", "radix"] } else { &["s"] };
+        let integer = target.integer_bounds().is_some();
+        let labels: &[&str] = if integer { &["s", "radix"] } else { &["s"] };
         let indices = super::call::intrinsic_indices(args, labels)?;
-        if args.len() != labels.len() {
+        if !indices.contains(&0) || args.len() > labels.len() {
             return Err(invalid(
                 span,
                 "incorrect number of numeric parsing arguments",
@@ -99,10 +99,8 @@ impl Body<'_, '_> {
             arguments.push(self.argument(&arg.value, index, ParamIntent::Read, Some(&ty))?);
         }
         let b = self.program().builtins;
-        let error = if matches!(target, Type::F32 | Type::F64) {
-            b.parse_float_error()
-        } else {
-            if !radix {
+        let error = if integer {
+            if args.len() == 1 {
                 arguments.push(CheckedArgument {
                     parameter: 1,
                     acquisition: Acquisition::Read,
@@ -110,6 +108,8 @@ impl Body<'_, '_> {
                 });
             }
             b.parse_int_error
+        } else {
+            b.parse_float_error()
         };
         // The scalar parse operation is specialized by its checked success type.
         Ok((

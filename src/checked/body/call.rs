@@ -383,10 +383,10 @@ impl Body<'_, '_> {
                                 }
                                 _ => return Err(invalid(callee.span, "unresolved callable")),
                             }
-                        } else if matches!(name.as_str(), "parse" | "parse_radix")
+                        } else if name == "parse"
                             && let Some(target) = self.scalar_head(base)?
                             && (target.integer_bounds().is_some()
-                                || (name == "parse" && matches!(target, Type::F32 | Type::F64)))
+                                || matches!(target, Type::F32 | Type::F64))
                         {
                             if written.is_some() {
                                 return Err(invalid(
@@ -394,7 +394,7 @@ impl Body<'_, '_> {
                                     "numeric parsers take no type arguments",
                                 ));
                             }
-                            self.parse_number(target, name == "parse_radix", args, span)?
+                            self.parse_number(target, args, span)?
                         } else if matches!(
                             name.as_str(),
                             "from"

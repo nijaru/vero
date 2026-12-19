@@ -184,7 +184,7 @@ fn verify_parse() {
     assert(n == i64.min)
     let Ok(n) = u64.parse("+18446744073709551615") else { assert(false); return }
     assert(n == u64.max)
-    let Ok(n) = i8.parse_radix("-80", 16) else { assert(false); return }
+    let Ok(n) = i8.parse("-80", radix: 16) else { assert(false); return }
     assert(n == i8.min)
     let Err(.Overflow) = i8.parse("128") else { assert(false); return }
     let Err(.Empty) = int.parse("") else { assert(false); return }

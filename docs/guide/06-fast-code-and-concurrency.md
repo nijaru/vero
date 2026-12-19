@@ -123,7 +123,7 @@ fn main() -> ! IoError {
     var chunk: Array[u8, 64] = [0; 64]
     let n = input.read_line(mut chunk)?
     if n > 0 {
-        print("bytes", n, "first", fmt.hex(chunk[0]), to: mut out)?
+        print("bytes", n, "first", fmt.radix(chunk[0], 16), to: mut out)?
     }
     out.flush()?
 }

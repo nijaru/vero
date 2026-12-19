@@ -90,7 +90,7 @@ impl Summary {
                 peak_at: totals.peak_at,
             })
         }
-        rows.sort_unstable_by(|a, b| Order.cmp(a.service, b.service))
+        rows.sort_unstable(by: |a, b| Order.cmp(a.service, b.service))
         take rows
     }
 }

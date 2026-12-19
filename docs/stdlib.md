@@ -523,12 +523,9 @@ still-owned fields in reverse declaration order within each row.
 ```vero
 fn swap(mut self, i: int, j: int) -> void
 fn reverse(mut self) -> void
-fn sort(mut self) -> void                              # Requires T: Order.
-fn sort_by(mut self, cmp: (T, T) -> Ordering) -> void
-fn try_sort(mut self) -> ! AllocationError
-fn try_sort_by(mut self, cmp: (T, T) -> Ordering) -> ! AllocationError
-fn sort_unstable(mut self) -> void
-fn sort_unstable_by(mut self, cmp: (T, T) -> Ordering) -> void
+fn sort(mut self, by: (T, T) -> Ordering = Order.cmp) -> void
+fn try_sort(mut self, by: (T, T) -> Ordering = Order.cmp) -> ! AllocationError
+fn sort_unstable(mut self, by: (T, T) -> Ordering = Order.cmp) -> void
 ```
 
 `swap` exchanges two elements in constant time. It traps if either index
@@ -536,18 +533,19 @@ is out of bounds, even if the indices are equal. Equal in-bounds indices
 leave the element untouched. `reverse` takes linear time. Neither operation
 allocates.
 
-`sort` and `sort_by` are stable: elements that compare `.Equal` keep their relative
-order. They take O(n log n) time and O(n) scratch storage for `n` elements,
-and trap on scratch allocation refusal. They allocate nothing for fewer
-than two elements. `sort` uses `Order.cmp`; `sort_by` calls the scoped
-comparator with two read borrows whose backing cannot escape the call.
-`try_sort` and `try_sort_by` have the same stability and cost. They
-prepare scratch before any comparison or rearrangement. On allocation
-refusal they return the error without calling the comparator or changing
-the sequence. This guarantee does not cover effects of the comparator.
-`sort_unstable` and `sort_unstable_by` may reorder equal elements. They
-use no heap scratch, at most O(log n) stack and O(n log n) worst-case
-comparisons. Each form without `_by` requires `T: Order`.
+All three sorts require `T: Order` only when `by` is omitted. A supplied
+comparator, as in `rows.sort(by: |a, b| Order.cmp(a.name, b.name))`,
+gets two read borrows whose backing cannot escape the call.
+
+`sort` is stable: elements that compare `.Equal` keep their relative
+order. It takes O(n log n) time and O(n) scratch storage for `n` elements,
+traps on allocation refusal and allocates nothing for fewer than two
+elements. `try_sort` has the same stability and cost. It prepares scratch
+before any comparison or rearrangement. On refusal it returns the error
+without calling the comparator or changing the sequence. This guarantee
+does not cover effects of the comparator.
+`sort_unstable` may reorder equal elements. It uses no heap scratch,
+at most O(log n) stack and O(n log n) worst-case comparisons.
 All reordering operations exclusively borrow the receiver and relocate elements
 without copying or dropping them, including affine elements.
 
@@ -1128,15 +1126,14 @@ Size overflow and allocation refusal trap.
 @derive(Copy, Clone, Equal, Debug)
 pub enum ParseIntError { Empty, InvalidDigit, Overflow }
 
-fn T.parse(s: Str) -> T ! ParseIntError
-fn T.parse_radix(s: Str, radix: int) -> T ! ParseIntError
+fn T.parse(s: Str, radix: int = 10) -> T ! ParseIntError
 ```
 
 Each built-in integer scalar type `T` (`int`, `uint`, `i8`, `i16`, `i32`,
-`i64`, `u8`, `u16`, `u32`, `u64`) provides `parse` (base 10) and
-`parse_radix`. `parse_radix` traps unless `2 <= radix <= 36` and accepts
+`i64`, `u8`, `u16`, `u32`, `u64`) provides `parse`. For example,
+`u8.parse("ff", radix: 16)` returns `Ok(255)`. Parsing traps unless `2 <= radix <= 36` and accepts
 ASCII `'0'..'9'`, `'a'..'z'`, and `'A'..'Z'` with digit value strictly
-less than `radix`. Neither trims whitespace, accepts `_` separators, or
+less than `radix`. It never trims whitespace, accepts `_` separators, or
 strips `0x`/`0b`/`0o` prefixes; call `s.trim()` or `strip_prefix`
 explicitly. Empty input returns `Err(.Empty)`. An optional leading `+` is
 accepted for all integer types and an optional leading `-` is accepted for
@@ -1183,7 +1180,7 @@ This returns the same spelling as `Display`, including base-ten integers,
 in owned storage. It can allocate and traps on allocation refusal. To stream
 without creating an owner, call `value.display(mut sink)` instead.
 
-Every built-in integer type provides `to_text_radix(self, radix: int) -> Text`.
+Integers accept an optional base: `to_text(self, radix: int = 10) -> Text`.
 It formats exactly, including `i64.min` and `u64.max`. It uses lowercase
 `a` through `z` for digits above 9 and a `-` prefix for negative signed
 values. It writes no radix prefix or padding. It allocates an owned `Text`
@@ -1336,7 +1333,7 @@ its owner must check completion separately.
 ```vero
 import std.fmt
 
-print(fmt.align_right(83, 5), fmt.align_left_with(fmt.hex(255), 4, b'.'), fmt.fixed(1.375, 2))
+print(fmt.align(83, 5, .Right), fmt.align(fmt.radix(255, 16), 4, .Left, fill: b'.'), fmt.fixed(1.375, 2))?
 # Writes "   83 ff.. 1.38\n".
 ```
 
@@ -1348,10 +1345,8 @@ later fragments or flushing. The sink can retain an accepted prefix.
 
 ```vero
 pub trait Width { fn display_width(self) -> int }
-fn align_right[T: Copy + Width + Display](item: T, width: int) -> Aligned[T] from value item
-fn align_left[T: Copy + Width + Display](item: T, width: int) -> Aligned[T] from value item
-fn align_right_with[T: Copy + Width + Display](item: T, width: int, fill: u8) -> Aligned[T] from value item
-fn align_left_with[T: Copy + Width + Display](item: T, width: int, fill: u8) -> Aligned[T] from value item
+pub enum Alignment { Left, Right }
+fn align[T: Copy + Width + Display](item: T, width: int, side: Alignment, fill: u8 = b' ') -> Aligned[T] from value item
 ```
 
 Width is a minimum in UTF-8 **bytes**, not scalars or terminal columns.
@@ -1372,9 +1367,6 @@ of the rounded digits. Trailing zeros and padding need no growing buffer.
 ```vero
 pub trait Integer { fn sign_magnitude(self) -> (bool, u64) }
 fn radix[T: Integer](value: T, base: int) -> Radix
-fn bin[T: Integer](value: T) -> Radix
-fn oct[T: Integer](value: T) -> Radix
-fn hex[T: Integer](value: T) -> Radix
 
 pub trait Float { fn as_f64(self) -> f64 }
 fn fixed[T: Float](value: T, decimals: int) -> Fixed
@@ -1382,8 +1374,7 @@ fn fixed[T: Float](value: T, decimals: int) -> Fixed
 
 All built-in integers supply `(negative, magnitude)`, including signed
 minima. `radix` traps outside `2..=36` and writes lowercase digits without
-a prefix, with a leading `-` for negative values. `bin`, `oct` and `hex`
-select bases 2, 8 and 16.
+a prefix, with a leading `-` for negative values.
 
 `fixed` accepts `f32` and `f64`. It rounds the exact binary value to the
 requested number of decimal places, nearest with ties to even. It preserves
