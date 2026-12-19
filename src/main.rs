@@ -79,7 +79,7 @@ struct Init {
 struct Check {
     #[usage(flatten)]
     compile: Compile,
-    /// Check every participating module, including unimported modules.
+    /// Include unimported modules. Use `vero test` for test files.
     #[usage(long, conflicts("target"))]
     all: bool,
 }

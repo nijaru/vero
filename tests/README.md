@@ -44,7 +44,10 @@ and specimens. A full run replaces the frontend-only test command with
 `cargo test --locked`. Use `--suite NAME` on either host or Linux to run
 just `tests/NAME.rs`. On either host, `--installed` installs a
 release build into a temporary directory, runs the README example and
-tests a new package outside the checkout. It leaves your installed CLI alone.
+tests a new package outside the checkout. It moves the generated greeting
+into a submodule, checks both diagnostic locations after a breaking edit,
+then restores the signature and runs the tests. `check --all` includes
+unimported modules, not test files. The verifier leaves your installed CLI alone.
 
 **Host (macOS or Linux).** Prefer the host for repeated runs: Cargo can
 reuse the checkout's build artifacts, and hardware tests exercise the

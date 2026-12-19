@@ -41,19 +41,34 @@ absent. Don't turn an excluded feature into a separate implementation queue.
 
 ### Active sprint · days
 
-**Verify independent use outside the checkout.** The key-update,
-[stream callback](comparisons.md#what-can-the-current-warning-command-reuse)
-and service comparisons below are controls. Do not reopen their APIs
-without a failing caller or measured regression.
+**Resolve the remaining input recovery question.** Start with the
+[reader contract](design/reader.md#what-a-failed-read-leaves-behind) and
+the [warning command](comparisons.md#what-can-the-current-warning-command-reuse).
+Do not add an API until an existing caller needs a distinction it cannot
+currently make.
 
-1. Follow the [source install](../tests/README.md#verify-a-checkout) in
-   an isolated prefix. Check a single file without relying on checkout
-   paths. Record actual prerequisites and missing-tool diagnostics.
-2. Create a package outside the checkout, extract a helper and change its
-   public contract. Check, format, test and run it. Verify that the CLI
-   and editor agree on an invalid edit and clear it after repair.
-3. Correct reproducible setup issues and repeat on a clean host. Record
-   which targets ran. This is not release or publishing authorization.
+1. Compare a malformed record, an over-limit record and a source failure
+   after a prefix. Record what was delivered, what was consumed and
+   whether the caller can safely resume.
+2. Move recovery into an imported helper. Check that it can decide whether
+   to retry from the public contract, without inspecting the concrete reader.
+3. Resolve any demonstrated gap in the contract or implementation. Verify
+   progress, cleanup and output in the complete command and counter.
+
+### Independent use
+
+The [source install check](../tests/README.md#verify-a-checkout) passed
+on macOS arm64 and in a clean Linux amd64 container with Rust 1.100.1
+and LLVM 23. Both ran the generated package, Ledger and Logscope outside
+the checkout. Extracting the greeting into a submodule and adding a
+required parameter produced V1010 at the call with the parameter as a
+related location. Restoring the signature cleared the error.
+
+On macOS the installed language server agreed with the CLI on the edit
+and repair. With an explicit missing LLVM directory, checking and
+formatting still worked and native build reported V0606 with tool setup
+instructions. These editor and missing-tool checks were not repeated on
+Linux. This is local qualification, not an independent user study.
 
 ### Service cleanup comparison
 

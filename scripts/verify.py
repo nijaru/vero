@@ -254,11 +254,39 @@ def installed(temp, examples):
     run(vero, "fmt", "--check", hello, cwd=temp)
     run(vero, "init", "demo", cwd=temp)
     demo = temp / "demo"
-    # Exercise a bundled source module, not just built-in operations.
+    # Exercise bundled source, then extract the generated greeting into a
+    # separate module. Imports are file-local, including in test files.
     (demo / "src/path_test.vro").write_text(
         'import std.path\n\ntest "join" {\n    assert(path.join("a", "b").str() == "a/b")\n}\n',
         encoding="utf-8",
     )
+    caller = demo / "src/main.vro"
+    test = demo / "src/main_test.vro"
+    helper = demo / "src/message/lib.vro"
+    helper.parent.mkdir()
+    greeting, main = caller.read_text(encoding="utf-8").split("\n\n", 1)
+    source = f"pub {greeting}\n"
+    helper.write_text(source, encoding="utf-8")
+    imports = "import .message.greeting\n\n"
+    caller.write_text(imports + main, encoding="utf-8")
+    test.write_text(imports + test.read_text(encoding="utf-8"), encoding="utf-8")
+    run(vero, "fmt", "--check", cwd=demo)
+    run(vero, "check", "--all", cwd=demo)
+    helper.write_text(source.replace("greeting()", "greeting(name: Str)"), encoding="utf-8")
+    invalid = subprocess.run(
+        [vero, "check", "--all", "--message-format", "json"],
+        cwd=demo, capture_output=True, text=True,
+    )
+    if invalid.returncode != 1:
+        sys.exit(f"expected a missing argument after editing {helper}: {invalid}")
+    error = json.loads(invalid.stderr)
+    if (
+        error["code"] != "V1010"
+        or Path(error["primary"]["file"]) != caller.resolve()
+        or not any(Path(site["file"]) == helper.resolve() for site in error["related"])
+    ):
+        sys.exit(f"expected caller and parameter locations: {error}")
+    helper.write_text(source, encoding="utf-8")
     run(vero, "check", "--all", cwd=demo)
     installed_tests(vero, demo, 2)
 
