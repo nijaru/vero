@@ -167,13 +167,6 @@ impl Checker<'_> {
             ("value", Take, value.clone()),
         ];
         for (name, op, inputs, ret, error) in [
-            (
-                "len",
-                Len,
-                vec![("self", Read, map.clone())],
-                Type::Int,
-                None,
-            ),
             ("insert", Insert, insert.clone(), Type::Void, None),
             ("try_insert", TryInsert, insert, Type::Void, Some(refusal)),
         ] {

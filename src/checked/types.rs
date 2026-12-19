@@ -1424,6 +1424,15 @@ impl Type {
         Some((if signed { -high } else { 0 }, high - 1))
     }
 
+    /// Hash and equality dispatch use the resident key, not the probe type.
+    pub(crate) fn hash_table_key(&self) -> &Self {
+        match self {
+            Self::Map { key, .. } => key,
+            Self::Struct(_, args) => &args[0], // Set
+            _ => unreachable!("checked map or set receiver"),
+        }
+    }
+
     pub(crate) fn element(&self) -> Option<&Self> {
         match self {
             Self::Array { elem, .. }

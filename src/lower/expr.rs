@@ -753,18 +753,8 @@ impl Specializer<'_> {
                             }
                         }
                         crate::checked::BuiltinOp::Set(op, None) => {
-                            use crate::checked::{BuiltinOp, SetOp};
-                            let dispatch = if matches!(op, SetOp::Len) {
-                                None
-                            } else {
-                                let Type::Struct(_, type_args) =
-                                    self.concrete(&args[0].value.ty, src_subst)
-                                else {
-                                    unreachable!()
-                                };
-                                Some(self.map_dispatch(&type_args[0]))
-                            };
-                            BuiltinOp::Set(*op, dispatch)
+                            let key = self.concrete(args[0].value.ty.hash_table_key(), src_subst);
+                            crate::checked::BuiltinOp::Set(*op, Some(self.map_dispatch(&key)))
                         }
                         crate::checked::BuiltinOp::SequenceReorder(op) => {
                             use crate::checked::{BuiltinOp, ReorderOp};
@@ -806,14 +796,8 @@ impl Specializer<'_> {
                             crate::checked::BuiltinOp::SequenceContains(Some(equal))
                         }
                         crate::checked::BuiltinOp::Map(op, None) => {
-                            use crate::checked::{BuiltinOp, MapOp};
-                            let dispatch = if matches!(op, MapOp::Len) {
-                                None
-                            } else {
-                                let key = self.concrete(&args[1].value.ty, src_subst);
-                                Some(self.map_dispatch(&key))
-                            };
-                            BuiltinOp::Map(*op, dispatch)
+                            let key = self.concrete(args[0].value.ty.hash_table_key(), src_subst);
+                            crate::checked::BuiltinOp::Map(*op, Some(self.map_dispatch(&key)))
                         }
                         crate::checked::BuiltinOp::Raw(crate::checked::RawOp::Offset(elem)) => {
                             let concrete = self.concrete(elem, src_subst);

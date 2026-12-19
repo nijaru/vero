@@ -334,30 +334,17 @@ impl Calls<'_> {
                     None
                 },
             );
-            if let Some(CheckedExprKind::Call(CallTarget::Builtin(op), _)) =
-                operation.map(|expr| &expr.kind)
-                && matches!(
-                    op,
-                    BuiltinOp::Map(
-                        MapOp::Contains
-                            | MapOp::Get
-                            | MapOp::Project
-                            | MapOp::EntryOrInsert
-                            | MapOp::Insert
-                            | MapOp::TryInsert
-                            | MapOp::Remove,
-                        _
-                    ) | BuiltinOp::Set(
-                        SetOp::Contains
-                            | SetOp::Insert
-                            | SetOp::TryInsert
-                            | SetOp::Remove
-                            | SetOp::Equal,
-                        _
-                    )
-                )
+            if let Some(CheckedExprKind::Call(
+                CallTarget::Builtin(BuiltinOp::Map(..) | BuiltinOp::Set(..)),
+                args,
+            )) = operation.map(|expr| &expr.kind)
             {
-                let key = type_args[0].normalize(self.program, self.env);
+                let key = args[0]
+                    .value
+                    .ty
+                    .hash_table_key()
+                    .substitute(type_args)
+                    .normalize(self.program, self.env);
                 self.map_dispatch(&key, site);
                 return;
             }
@@ -701,14 +688,8 @@ impl Calls<'_> {
                     CallTarget::Builtin(BuiltinOp::Traverse { visit: None, .. }) => {
                         self.unknown_dispatch(site)
                     }
-                    CallTarget::Builtin(BuiltinOp::Map(op, _)) if !matches!(op, MapOp::Len) => {
-                        self.map_dispatch(&args[1].value.ty, site);
-                    }
-                    CallTarget::Builtin(BuiltinOp::Set(op, _)) if !matches!(op, SetOp::Len) => {
-                        let Type::Struct(_, types) = &args[0].value.ty else {
-                            unreachable!()
-                        };
-                        self.map_dispatch(&types[0], site);
+                    CallTarget::Builtin(BuiltinOp::Map(..) | BuiltinOp::Set(..)) => {
+                        self.map_dispatch(args[0].value.ty.hash_table_key(), site);
                     }
                     CallTarget::Builtin(BuiltinOp::HashTraverse { .. }) => {
                         self.callable(&args[1].value, None, site)

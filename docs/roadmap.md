@@ -47,13 +47,15 @@ a reader with the command and an [update helper](../examples/frequency/src/lib.v
 with the in-memory case. Maps traverse in insertion order. [`set`](stdlib.md#stdmap)
 accepts both borrowed text and [integer order IDs](design/names.md#one-lookup-contract-for-names-and-order-ids).
 Generic helpers with `K: Key` can read and update using the same
-`K.Query`. Values must still be independent and copyable.
+`K.Query`. `set` copies the value. If it borrows data, the map retains
+that dependency; [lookup and removal](stdlib.md#map-entries) can return
+the borrowed value without keeping the map alive.
 
 [Untyped commands](spec/04-control-and-errors.md#errors-in-an-untyped-entry-point)
 now report each failed `?` before cleanup. The counter uses `for line?`
 and checked stdout without wrapping input, count and output errors.
 [`report`](stdlib.md#stdprocess) can continue after a failure.
-[`print`](stdlib.md#printing) stream format literals
+[`print`](stdlib.md#printing) streams format literals
 without inserting separators between fields. Generic reporters require [`Diagnostic`](spec/07-numerics-and-text.md#command-diagnostics).
 Direct line literals stream without an intermediate `Text`.
 [Named formats](spec/07-numerics-and-text.md#named-formats) borrow text

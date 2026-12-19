@@ -115,8 +115,9 @@ fn main() {
     let config = Text.from("orders")
     var routes = Map[int, Str].new()
     let Err((.Refused, key, pending)) = routes.try_insert(7, config.str()) else { assert(false); return }
-    assert(routes.len() == 0 and key == 7 and pending == "orders")
+    assert(routes.is_empty() and key == 7 and pending == "orders")
     routes.insert(key, pending)
+    assert(not routes.is_empty())
     let Some(service) = routes.remove(key) else { assert(false); return }
     drop(take routes)
     assert(service == "orders")

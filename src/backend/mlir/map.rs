@@ -59,9 +59,6 @@ impl<'p> Function<'_, 'p> {
         };
         let len_ptr = self.gep(&map, layout::MAP, "0, 1", "");
         let len = self.load(&len_ptr, "i64");
-        if op == Len {
-            return Some(len);
-        }
         let slots = self.map_slots(key, value);
         let table = self.map_table(&map);
         let dispatch = dispatch.expect("specialized Map key operations");
@@ -248,7 +245,6 @@ impl<'p> Function<'_, 'p> {
                     )
                 }
             }
-            Len => unreachable!(),
         }
     }
 

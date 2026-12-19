@@ -240,12 +240,21 @@ impl<'p> Function<'_, 'p> {
                 self.select(&first, &a, &b)
             }
             Len | IsEmpty => {
-                let len = if let Type::Array { len, .. } = &receiver.ty {
-                    self.address(receiver)?;
-                    self.int("i64", len.array_length())
-                } else {
-                    let view = self.sequence(receiver)?;
-                    self.extract(&view, 1, "i64")
+                let len = match &receiver.ty {
+                    Type::Array { len, .. } => {
+                        self.address(receiver)?;
+                        self.int("i64", len.array_length())
+                    }
+                    // Set wraps a map as its only field.
+                    Type::Map { .. } | Type::Struct(..) => {
+                        let map = self.address(receiver)?;
+                        let count = self.gep(&map, layout::MAP, "0, 1", "");
+                        self.load(&count, "i64")
+                    }
+                    _ => {
+                        let view = self.sequence(receiver)?;
+                        self.extract(&view, 1, "i64")
+                    }
                 };
                 if matches!(operation, IsEmpty) {
                     let zero = self.int("i64", 0);

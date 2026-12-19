@@ -579,7 +579,8 @@ fn main() {
     record(mut routes, "east", "maintenance")?
     let current = routes.remove("east") ?? return
     let west = resolve(routes, "west") ?? return
-    assert(resolve(routes, "east") == None)
+    assert(resolve(routes, "east") == None and routes.len() == 1)
+    assert(not routes.is_empty())
     drop(take routes)
     print(old, current, west)?
     config = Text.from("")

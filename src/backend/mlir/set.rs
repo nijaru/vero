@@ -43,7 +43,6 @@ impl<'p> Function<'_, 'p> {
         span: Span,
     ) -> Option<Value> {
         let map_op = match op {
-            SetOp::Len => MapOp::Len,
             SetOp::Contains => MapOp::Contains,
             SetOp::Insert => MapOp::Insert,
             SetOp::TryInsert => MapOp::TryInsert,

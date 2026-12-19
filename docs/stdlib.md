@@ -643,7 +643,7 @@ the bytes. A result of `get` or `remove` can outlive the map but not that
 backing. A helper returning such a result declares `from value self`.
 Replacing or removing one key does not release a particular backing loan.
 For dependent values use `get` and `set` rather than yielding entry
-accessors, and `len() == 0` rather than `is_empty()`.
+accessors.
 
 ```vero
 fn new(capacity: int = 0) -> Map[K, V]

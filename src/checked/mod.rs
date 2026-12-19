@@ -1310,7 +1310,6 @@ pub enum EntryVisit {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SetOp {
-    Len,
     Contains,
     Insert,
     TryInsert,
@@ -1584,7 +1583,6 @@ pub enum TableOp {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MapOp {
-    Len,
     Contains,
     Get,
     ReplacePresent,

@@ -64,7 +64,7 @@ impl Checker<'_> {
             );
         }
         self.default_capacity(new);
-        if !matches!(owner, Type::Deque(_) | Type::List(_)) {
+        if matches!(owner, Type::Table(..) | Type::Pool(..)) {
             let mut stored = generics.clone();
             for p in &mut stored.params {
                 p.bounds
@@ -147,46 +147,36 @@ impl Checker<'_> {
             );
         }
         for (name, op, intent, ret, error) in [
-            ("len", SetOp::Len, Some(Read), Type::Int, None),
-            ("contains", SetOp::Contains, Some(Read), Type::Bool, None),
-            ("insert", SetOp::Insert, Some(Mut), Type::Bool, None),
+            ("contains", SetOp::Contains, Read, Type::Bool, None),
+            ("insert", SetOp::Insert, Mut, Type::Bool, None),
             (
                 "try_insert",
                 SetOp::TryInsert,
-                Some(Mut),
+                Mut,
                 Type::Bool,
                 Some(self.allocation_refusal(key.clone())),
             ),
             (
                 "remove",
                 SetOp::Remove,
-                Some(Mut),
+                Mut,
                 Type::Option(Box::new(key.clone())),
                 None,
             ),
-            ("eq", SetOp::Equal, Some(Read), Type::Bool, None),
+            ("eq", SetOp::Equal, Read, Type::Bool, None),
         ] {
-            let mut ps = intent
-                .into_iter()
-                .map(|i| ("self", i, set.clone()))
-                .collect::<Vec<_>>();
-            if op != SetOp::Len {
-                if op == SetOp::Equal {
-                    ps.push(("other", Read, set.clone()));
-                } else {
-                    ps.push((
-                        "item",
-                        if matches!(op, SetOp::Insert | SetOp::TryInsert) {
-                            Take
-                        } else {
-                            Read
-                        },
-                        key.clone(),
-                    ));
-                }
-            }
-            let mut f = io_function(name, params(&ps), ret, error);
             let equal = op == SetOp::Equal;
+            let operand = match op {
+                SetOp::Equal => ("other", Read, set.clone()),
+                SetOp::Insert | SetOp::TryInsert => ("item", Take, key.clone()),
+                _ => ("item", Read, key.clone()),
+            };
+            let mut f = io_function(
+                name,
+                params(&[("self", intent, set.clone()), operand]),
+                ret,
+                error,
+            );
             f.generics = set_gen.clone();
             f.impl_generic_count = 1;
             let id = self.primitive(
@@ -201,8 +191,25 @@ impl Checker<'_> {
         }
         self.checked.structs[set_id.0].is_debug = true;
         let map_gen = self.hash_generics(true);
-        self.register_capacity_methods(&map, &map_gen);
-        self.register_capacity_methods(&set, &set_gen);
+        for (owner, generics) in [(&map, &map_gen), (&set, &set_gen)] {
+            self.register_capacity_methods(owner, generics);
+            for (name, op, result) in [
+                ("len", BuiltinOp::Len, Type::Int),
+                ("is_empty", BuiltinOp::IsEmpty, Type::Bool),
+            ] {
+                self.register_intrinsic(
+                    name,
+                    Some(owner.clone()),
+                    generics.params.len(),
+                    generics.clone(),
+                    vec![("self", Read, owner.clone())],
+                    result,
+                    None,
+                    vec![],
+                    op,
+                );
+            }
+        }
         let mut unbounded = set_gen.clone();
         unbounded.params[0].bounds.clear();
         for owner in [
