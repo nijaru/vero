@@ -21,19 +21,9 @@ fn success(out: Output) -> Vec<u8> {
     out.stdout
 }
 
-fn copy_dir(src: &Path, dst: &Path) {
-    fs::create_dir_all(dst).unwrap();
-    for entry in fs::read_dir(src).unwrap() {
-        let entry = entry.unwrap();
-        let ty = entry.file_type().unwrap();
-        let target = dst.join(entry.file_name());
-        if ty.is_dir() {
-            copy_dir(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
+#[path = "support/specimen.rs"]
+mod specimen;
+use specimen::copy_dir;
 
 #[test]
 fn kv_server_all_packages_check_test_run_and_build() {
@@ -93,7 +83,8 @@ fn kv_server_all_packages_check_test_run_and_build() {
     assert!(
         server_tests.contains("server_put_get_flow")
             && server_tests.contains("deadline_cancels_blocked_send")
-            && server_tests.contains("2 passed, 0 failed"),
+            && server_tests.contains("lost_reply_does_not_undo_write")
+            && server_tests.contains("3 passed, 0 failed"),
         "{server_tests}"
     );
 
@@ -248,7 +239,7 @@ fn bypass(mut store: MemoryStore, take replacement: Text) {
     // 2. The ordinary enum itself rejects a dependent view, before any send.
     let view_case = root.join("channel-view");
     copy_dir(&specimens.join("kv-server"), &view_case);
-    let handler_path = view_case.join("server/src/handler.vro");
+    let handler_path = view_case.join("server/src/handler/lib.vro");
     let handler_src = fs::read_to_string(&handler_path).unwrap();
     let mutated_handler = handler_src.replace("Get { key: Text }", "Get { key: Str }");
     assert_ne!(mutated_handler, handler_src);

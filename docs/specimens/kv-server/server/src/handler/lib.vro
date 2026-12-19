@@ -14,10 +14,6 @@ pub enum Reply {
     Failed(StoreError)
 }
 
-struct Lookup {
-    key: Text,
-}
-
 pub fn handle_command(mut store: dyn Store[Error = StoreError], take cmd: Command) -> Reply {
     match take cmd {
         .Put { key, val, checksum } => {
@@ -28,9 +24,7 @@ pub fn handle_command(mut store: dyn Store[Error = StoreError], take cmd: Comman
             .Stored(store.len())
         },
         .Get { key } => {
-            var arena = Arena.new(256)
-            let request = arena.alloc(Lookup { key: take key })
-            let value = store.get(request.key) catch e => return .Failed(e)
+            let value = store.get(key) catch e => return .Failed(e)
             .Value(take value)
         },
         .Stop => .Failed(.InvalidFrame),

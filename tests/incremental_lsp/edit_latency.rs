@@ -13,7 +13,7 @@ fn session() -> [Duration; 6] {
         (uri(&path), fs::read_to_string(path).unwrap())
     };
     let (storage, store) = load("storage/src/lib.vro");
-    let (server, handler) = load("server/src/handler.vro");
+    let (server, handler) = load("server/src/handler/lib.vro");
     let (dep, source) = load("checksum/src/lib.vro");
     let caller = format!(
         "import checksum.empty\n{handler}\nstruct Guard {{}}\nimpl Drop for Guard {{ fn drop(mut self) {{ assert(empty(b\"\")) }} }}\n"

@@ -41,23 +41,44 @@ absent. Don't turn an excluded feature into a separate implementation queue.
 
 ### Active sprint · days
 
-**Check service cleanup when a request handler moves into a helper.**
-Use the [key-value server](specimens/kv-server/README.md). The
-[stream callback comparison](comparisons.md#what-can-the-current-warning-command-reuse)
-found no need for a separate selection API. Keep its refill and failure
-checks as controls rather than reopening the reader design.
+**Verify independent use outside the checkout.** The key-update,
+[stream callback](comparisons.md#what-can-the-current-warning-command-reuse)
+and service comparisons below are controls. Do not reopen their APIs
+without a failing caller or measured regression.
 
-1. Pin the response, committed storage and connection state for a
-   successful request, a malformed request and a disconnect after a write.
-2. Extract the handler across a module boundary. Compare observable
-   results and verify cleanup on early return, failure and cancellation.
-   Check that retained request views cannot escape buffer reuse.
-3. Fix demonstrated differences and rerun the complete service. Compare
-   allocation, request latency and edit costs on the same workload.
-   Record tested targets and unresolved limits.
+1. Follow the [source install](../tests/README.md#verify-a-checkout) in
+   an isolated prefix. Check a single file without relying on checkout
+   paths. Record actual prerequisites and missing-tool diagnostics.
+2. Create a package outside the checkout, extract a helper and change its
+   public contract. Check, format, test and run it. Verify that the CLI
+   and editor agree on an invalid edit and clear it after repair.
+3. Correct reproducible setup issues and repeat on a clean host. Record
+   which targets ran. This is not release or publishing authorization.
 
-Defer scheduler changes and load scaling unless the checks expose a
-correctness issue or a measured regression.
+### Service cleanup comparison
+
+The [KV server](specimens/kv-server/README.md) uses channels, not TCP.
+Moving dispatch into a submodule preserved the original value after a
+bad checksum. Closing the reply receiver after a successful write returned
+the unaccepted acknowledgement without rolling back storage. The owned
+lookup result survived store destruction. The [integration tests](../tests/kv_server.rs)
+also cover cancellation of a parked worker and rejection of a borrowed
+command payload.
+
+Against `e9ef7c0`, borrowing the existing request key removed both
+arena allocations and frees in the four-request flow (instrumented runtime).
+This does not count text or channel allocations. On macOS arm64, LLVM 23,
+opt 2, two workers, 12 alternating samples after two warmups:
+
+| Median ms (min–max) | Same module with arena | Imported handler without arena |
+| --- | --- | --- |
+| CLI check after checksum expression edit | 142 (135–180) | 139 (134–162) |
+| Build after check | 422 (355–634) | 428 (341–721) |
+| Process with 10,000 additional sequential hit round trips | 371 (190–509) | 357 (285–488) |
+
+Each hit checked the returned value. Process times include startup and
+drain, not individual request percentiles. The ranges overlap and the two
+changes were measured together; there is no isolated latency claim.
 
 ### Key update measurements
 

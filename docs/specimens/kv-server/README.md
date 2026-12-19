@@ -11,14 +11,14 @@ zlib available to the native linker.
 | --- | --- |
 | [storage](storage/vero.toml) | [Store and MemoryStore](storage/src/lib.vro) and their [private record codec](storage/src/codec.vro). |
 | [checksum](checksum/vero.toml) | [Safe CRC-32 wrapper](checksum/src/lib.vro) over the native zlib library. |
-| [server](server/vero.toml) | [Client and worker](server/src/main.vro) with [request dispatch](server/src/handler.vro). |
+| [server](server/vero.toml) | [Client and worker](server/src/main.vro) with [request dispatch](server/src/handler/lib.vro). |
 
 The two files in `storage/src` form one root module. `lib.vro` calls the
 private codec helpers directly, and tests in either file can see those helpers.
 Test declarations are checked when testing their own package. Testing the
 server compiles storage as an ordinary dependency.
-The collection imports in `codec.vro` are file-local. The server files also
-share a module, so each file imports the external names it uses.
+The collection imports in `codec.vro` are file-local. The server imports `Command`, `Reply` and
+`handle_command` from its `handler` submodule.
 Cross-package access enters through a dependency root's `pub` declarations
 and `pub import` re-exports. Both libraries expose their APIs directly with
 `pub`. [Module and import rules](../../spec/01-syntax-and-modules.md#modules-imports-and-visibility)
@@ -32,11 +32,10 @@ of the value’s bytes before handing both `Text` owners to `put`.
 must be nonempty and neither field may exceed 65,535 bytes. Validation
 precedes insertion, so a refused replacement leaves the old value intact.
 
-On `Get`, the handler moves the key into a request-local arena.
-`Store.get` borrows it as a `Str`. `Map[Text, Text].inspect` looks up
+On `Get`, `Store.get` borrows the command’s existing key as a `Str`. `Map[Text, Text].inspect` looks up
 that view without copying the key or allocating another `Text`. On a hit,
 `value.clone()` gives the reply its own handle to the same bytes. No
-loan of the map or the arena crosses the reply channel.
+loan of the map or request key crosses the reply channel.
 
 The storage tests exercise the codec separately. A frame contains a `K`
 tag, two big-endian 16-bit byte lengths, then the UTF-8 key and value.
@@ -55,6 +54,9 @@ synchronously without retaining the pointer.
   `Value(None)` for a missing key. The command queue closes, the worker
   drains it, and the client joins the worker. The executable exits
   successfully without output on normal completion.
+- `lost_reply_does_not_undo_write` closes the reply receiver after dispatch.
+  The sender recovers `Stored(1)` in the channel error. The write remains
+  visible, and the lookup reply survives destruction of the store.
 - A separate integration test makes the client leave the scope with an
   error while the worker is parked in `recv`. Cancellation wakes the
   worker before the scope drains, even though the command sender belongs
@@ -67,7 +69,8 @@ synchronously without retaining the pointer.
 Run `vero test` in each package. `storage` checks a value at the size limit,
 refuses an oversized replacement, round-trips UTF-8 and rejects a truncated
 frame. `checksum` checks the empty CRC and a known vector. `server` runs
-`server_put_get_flow` and `deadline_cancels_blocked_send`.
+`server_put_get_flow`, `lost_reply_does_not_undo_write` and
+`deadline_cancels_blocked_send`.
 
 The [integration suite](../../../tests/kv_server.rs) checks the packages,
 runs the server, and exercises the rejection cases below.

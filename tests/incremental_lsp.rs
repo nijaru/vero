@@ -453,26 +453,12 @@ fn dependency_body_rechecks_only_dependency_and_rebuilds_native_output() {
     );
 }
 
+#[path = "support/specimen.rs"]
+mod specimen;
+
 fn copy_kv_server(root: &Path) {
-    let specimen = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specimens/kv-server");
-    for package in ["server", "storage", "checksum"] {
-        let manifest = format!("{package}/vero.toml");
-        write(
-            root,
-            &manifest,
-            &fs::read_to_string(specimen.join(&manifest)).unwrap(),
-        );
-        for entry in fs::read_dir(specimen.join(package).join("src")).unwrap() {
-            let file = entry.unwrap().path();
-            if file.extension().is_some_and(|ext| ext == "vro") {
-                write(
-                    root,
-                    file.strip_prefix(&specimen).unwrap().to_str().unwrap(),
-                    &fs::read_to_string(&file).unwrap(),
-                );
-            }
-        }
-    }
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specimens/kv-server");
+    specimen::copy_dir(&source, root);
 }
 
 #[test]
