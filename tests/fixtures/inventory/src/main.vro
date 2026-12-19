@@ -3,9 +3,9 @@ import .entries.scan
 import .error.Failure
 import .manifest.{encode, load}
 import .report.write_report
-import std.buffer.Writer
+import std.buffer
 import std.env.{Args, args}
-import std.io.{Output, stdout}
+import std.io.Output
 
 fn arg(argv: Args, index: int) -> Str ! Failure from argv {
     (argv.get(index) catch _ => fail .Usage) ?? fail .Usage
@@ -32,7 +32,7 @@ fn main() -> ! Failure {
     }
     if command == "report" and argv.len() == 2 {
         let rows = scan(arg(argv, 1)?)?
-        var out = Writer.new(stdout(), 8192)
+        var out = buffer.stdout()?
         write_report(mut out, rows) catch err => fail .Output(err)
         out.flush() catch err => fail .Output(err)
         return

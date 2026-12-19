@@ -83,8 +83,14 @@ fn stream_writes_propagate_closed_pipes() {
     fs::write(
         root.join("main.vro"),
         r#"
-import std.io.{stdout, stderr, Write}
+import std.buffer
+import std.io.{stdout, stderr, Output, Write}
 fn main() {
+    let Err(.Refused) = buffer.stdout(int.max) else { assert(false); return }
+    var buffered = buffer.stdout()?
+    buffered.write_str("pending")?
+    let Err(.Write) = buffered.flush() else { assert(false); return }
+    buffered.flush()?
     var out = stdout()
     var err = stderr()
     let Err(.Write) = out.write_all("out".bytes()) else { assert(false); return }

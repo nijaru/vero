@@ -861,10 +861,10 @@ fn main() {
 }
 ```
 
-The [word counter](../examples/frequency/src/lib.vro) reads the old
-count with [`get`](#map-entries), checks for overflow, then calls
-`set`. These are separate lookups. For a single lookup on a hit,
-lend the entry directly with `if let mut n = map.entry(word)`.
+The [word counter](../examples/frequency/src/lib.vro) borrows an existing
+count with [`entry(word)`](#map-entries) and checks for overflow before
+assigning. On a miss it calls `try_insert(text(word)?, 1)` directly.
+`set` would check for an existing key again before copying the word.
 
 ## `std.ffi`
 
@@ -1894,16 +1894,28 @@ it also implements `ProgressWrite`; progress-aware `write_some` drains
 pending bytes through the inner writer and retains only an unaccepted
 suffix on failure.
 
-```vero
-import std.buffer.Writer
-import std.io.{IoError, Output, stdout}
+For command output, `buffer.stdout(capacity: int = 8192)` returns
+`Writer[Stdout] ! AllocationError`. It obtains the process handle itself,
+so there is no caller-owned writer to return on refusal. Each call creates
+a separate buffer. Flush it before switching to direct output.
 
-fn report() -> ! IoError {
-    var out = Writer.new(stdout(), 8192)
+```vero
+import std.buffer
+import std.io.Output
+
+fn main() {
+    var out = buffer.stdout()?
     print("first", to: mut out)?
     print("second", to: mut out)?
     out.flush()?
 }
+```
+
+Output:
+
+```text
+first
+second
 ```
 
 - `Writer.new(take inner, capacity)` reserves space once, in

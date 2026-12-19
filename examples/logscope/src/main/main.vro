@@ -1,9 +1,9 @@
 import ".." as logscope
 import logscope.{IndexError, LogRecord, ParseError, Summary}
-import std.buffer.Writer
+import std.buffer
 import std.env.{Args, args}
 import std.fs.File
-import std.io.{IoError, LineSource, Output, stdout}
+import std.io.{IoError, LineSource, Output}
 import std.json
 
 enum CliError {
@@ -162,7 +162,7 @@ fn main() -> ! CliError {
     let next = argv.get(1)? ?? fail .Usage
     let command = query(verb, next, argv.len())?
     let batch = collect(argv, command)?
-    var out = Writer.try_new(stdout(), 8192) catch (e, _) => fail .Storage(e)
+    var out = buffer.stdout()?
     match command {
         .Table => {
             logscope.write_table(mut out, (take batch.summary).report()?)?

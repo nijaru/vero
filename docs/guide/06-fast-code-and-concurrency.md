@@ -113,13 +113,13 @@ Run this example with `printf '42\n' | vero run main.vro`. It reports the
 byte count and the first byte of the first chunk in hexadecimal.
 
 ```vero
-import std.buffer.{Reader, Writer}
+import std.buffer
 import std.fmt
-import std.io.{IoError, Output, stdin, stdout}
+import std.io.{Output, stdin}
 
-fn main() -> ! IoError {
-    var input = Reader.new(stdin(), 4096)
-    var out = Writer.new(stdout(), 4096)
+fn main() {
+    var input = buffer.Reader.new(stdin(), 4096)
+    var out = buffer.stdout(4096)?
     var chunk: Array[u8, 64] = [0; 64]
     let n = input.read_line(mut chunk)?
     if n > 0 {

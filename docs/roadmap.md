@@ -49,19 +49,38 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Trace the cost of a missing word in [Frequency](../examples/frequency/src/lib.vro).**
-The caller already knows the key is absent when it calls `set`. The
-[borrowed-key implementation](../stdlib/map.vro) checks again before
-copying the key and inserting it.
+**Simplify buffered progress handling.** The [writer](../stdlib/buffer.vro)
+implements an exact-progress drain loop and moves the remaining bytes
+after every short write. Compare that with the existing
+[`write_all_progress`](../stdlib/write_all_progress.vro) contract.
 
-1. Compare that path with Logscope's direct insertion on a miss. Count
-   lookups, copies and allocations on hits and misses separately.
-2. Try an ordinary Vero edit before changing a library or compiler
-   interface. Keep existing-key updates allocation-free and preserve
-   the original count on overflow or allocation refusal.
-3. Keep the clearer caller unless the extra work is consequential. Test
-   repeated and unique input and distinguish user hash calls from bucket
-   probes. Do not add another spelling of insertion.
+1. Follow a short write, a zero-progress return and a failure carrying
+   an accepted count. Check which bytes an outer caller may retry.
+2. Try sharing the loop and removing repeated suffix copies without
+   allocating a second buffer. Keep `Write`'s unknown progress distinct.
+3. Exercise a stream of small writes, a failed drain followed by a retry
+   and a switch to ordinary flush. Preserve the original error and never
+   replay an accepted prefix.
+
+### Word counting and buffered output
+
+[Frequency](../examples/frequency/src/lib.vro) borrows an existing count
+once. On a miss, copying the word and calling `try_insert` directly cuts
+three hashes to two. A rebuild can still probe multiple buckets. The
+[allocation tests](../src/backend/map_tests.rs) refuse both key storage
+and table growth. No new map operation was needed.
+
+Output mattered more. [`buffer.stdout()?`](stdlib.md#writer) returns
+only an allocation error on refusal because it acquires the handle itself.
+Frequency, Ledger, Logscope and Inventory explicitly flush the result.
+
+On Darwin arm64, 12 alternating pairs after two warmups read 150,000
+distinct words from a file and wrote identical ordered counts to a file.
+Direct insertion alone changed median elapsed time from 691 to 686 ms.
+In a separate comparison against the original command, direct insertion
+plus buffering changed 766 ms (705–917) to 37 ms (33–50). For 250,000
+lines of `red blue red tea`, both medians were about 23 ms. These are
+whole commands, not map timings or durable writes.
 
 ### Consuming receivers
 

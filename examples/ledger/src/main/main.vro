@@ -1,8 +1,8 @@
 import ".." as ledger
 import ledger.Ledger
-import std.buffer.Writer
+import std.buffer
 import std.env.args
-import std.io.{Output, stdout}
+import std.io.Output
 import std.process.report
 
 enum CliError {
@@ -17,7 +17,7 @@ fn main() {
     }
     var book = Ledger.new()
     book.post_batch(argv)?
-    var out = Writer.new(stdout(), 4096)
+    var out = buffer.stdout(4096)?
     for entry in book.entries() {
         print(f"{entry.label()}: {entry.cents()} cents", to: mut out)?
     }

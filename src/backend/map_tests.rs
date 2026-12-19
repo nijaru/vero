@@ -115,6 +115,28 @@ fn main() -> ! AllocationError {
 }
 
 #[test]
+fn frequency_preserves_counts_on_key_and_table_refusal() {
+    let source = concat!(
+        include_str!("../../examples/frequency/src/lib.vro"),
+        r#"
+fn main() {
+    var counts = Map[Text, int].new()
+    let Err(.Storage(.Refused)) = add_words(mut counts, "red red blue") else { assert(false); return }
+    assert(counts.len() == 1 and counts.get("red") == Some(2))
+    var other = Map[Text, int].new()
+    let Err(.Storage(.Refused)) = add_words(mut other, "green") else { assert(false); return }
+    assert(other.is_empty())
+    add_words(mut other, "green")?
+    assert(other.get("green") == Some(1))
+}
+"#,
+    );
+    let mut frees = run_ledger(source, &[2], &refuse_second_text_header());
+    frees.sort_unstable();
+    assert_eq!(frees, [1, 3]);
+}
+
+#[test]
 fn refused_borrowed_insert_returns_the_view_for_retry() {
     let source = r#"
 fn main() {
