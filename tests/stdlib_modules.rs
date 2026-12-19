@@ -353,8 +353,7 @@ fn main() {
     );
 }
 
-#[test]
-fn warning_selection_survives_policy_extraction() {
+fn warning_package() -> TempDir {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     fs::create_dir_all(root.join("src/policy")).unwrap();
@@ -363,6 +362,83 @@ fn warning_selection_survives_policy_extraction() {
         "[package]\nname = 'warnings'\nentry = 'src'\n",
     )
     .unwrap();
+    dir
+}
+
+fn build_warning_command(root: &Path) -> impl Fn(&[u8]) -> Output + '_ {
+    success(cli(root).args(["build", "-o", "app"]).output().unwrap());
+    move |input: &[u8]| {
+        fs::write(root.join("input"), input).unwrap();
+        Command::new(root.join("app"))
+            .stdin(fs::File::open(root.join("input")).unwrap())
+            .output()
+            .unwrap()
+    }
+}
+
+#[test]
+fn imported_warning_policy_skips_only_consumed_records() {
+    let dir = warning_package();
+    let root = dir.path();
+    // The policy needs the standard cursor's progress guarantee. Retrying
+    // max_by after an error would lose the winner from the previous prefix.
+    fs::write(
+        root.join("src/policy/lib.vro"),
+        r#"import std.io.Stdin
+import std.query.QueryError
+
+pub fn best(take input: Stdin) -> Text? ! QueryError {
+    var lines = (take input).lines(limit: 16)
+    var winner: Text? = None
+    var longest = 0
+    loop {
+        let next = lines.next() catch e => {
+            if let .InvalidUtf8 = e {
+                continue
+            }
+            fail .Read(take e)
+        }
+        let Some(line) = next else { break }
+        if line.starts_with("WARN ") and line.len() > longest {
+            longest = line.len()
+            winner = Some(text(line) catch e => fail .Save(take e))
+        }
+    }
+    take winner
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"import std.io.stdin
+import .policy.best
+fn main() {
+    if let Some(line) = best(stdin())? { print(line.str())? }
+}
+"#,
+    )
+    .unwrap();
+    let run = build_warning_command(root);
+    for (input, expected) in [
+        (&b"WARN first\n\xff\nWARN other\n"[..], "WARN first\n"),
+        (b"WARN x\n\xff\n\xff\nWARN longer", "WARN longer\n"),
+        (b"INFO x\n\xff", ""),
+    ] {
+        assert_eq!(success(run(input)).stdout, expected.as_bytes());
+    }
+    let out = run(b"WARN first\n\xff1234567890123456\nWARN longer\n");
+    assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("TooLarge"),
+        "{out:?}"
+    );
+}
+
+#[test]
+fn warning_selection_survives_policy_extraction() {
+    let dir = warning_package();
+    let root = dir.path();
     let policy = r#"import std.io.LineSource
 import std.query.{max_by, QueryError}
 pub fn best(mut lines: some LineSource, prefix: Str = "WARN ") -> Text? ! QueryError {
@@ -383,14 +459,7 @@ fn main() {
     );
     for source in [inline, &imported] {
         fs::write(root.join("src/main.vro"), source).unwrap();
-        success(cli(root).args(["build", "-o", "app"]).output().unwrap());
-        let run = |input: &[u8]| {
-            fs::write(root.join("input"), input).unwrap();
-            Command::new(root.join("app"))
-                .stdin(fs::File::open(root.join("input")).unwrap())
-                .output()
-                .unwrap()
-        };
+        let run = build_warning_command(root);
         for (input, expected) in [
             ("", ""),
             ("INFO longest\n", ""),
