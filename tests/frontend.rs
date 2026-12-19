@@ -45,6 +45,73 @@ fn diagnostic(result: vero::diag::Result<ast::File>, text: &str) -> ast::File {
     result.unwrap_or_else(|error| panic!("{}", error.render_human(&map)))
 }
 
+// Reproduce an edit from the seed and byte offset. Never run edited programs:
+// valid syntax says nothing about their behavior.
+#[test]
+fn partial_edits_agree_across_parser_editor_and_formatter() {
+    fn check(text: &str) {
+        let mut sources = SourceMap::default();
+        let file = sources
+            .add(repo().join("edit.vro"), None, text.into())
+            .unwrap();
+        let errors = match ast::File::parse_recovering(text, file) {
+            Ok((_, errors)) => errors,
+            Err(error) => vec![error],
+        };
+        match syntax::parse(text, file) {
+            Ok(_) => {
+                assert!(errors.is_empty(), "{text:?}: {errors:?}");
+                let formatted = syntax::format(text, file).unwrap();
+                assert_eq!(
+                    syntax::format(&formatted, file).unwrap(),
+                    formatted,
+                    "{text:?}"
+                );
+            }
+            Err(error) => {
+                let first = errors
+                    .first()
+                    .unwrap_or_else(|| panic!("editor accepted {text:?}"));
+                assert_eq!(
+                    (&first.code, first.primary),
+                    (&error.code, error.primary),
+                    "{text:?}"
+                );
+                assert!(syntax::format(text, file).is_err(), "{text:?}");
+            }
+        }
+        for error in errors {
+            for span in error
+                .primary
+                .iter()
+                .chain(error.related.iter().map(|(span, _)| span))
+            {
+                assert_eq!(span.file, file);
+                assert!(
+                    text.get(span.start as usize..span.end as usize).is_some(),
+                    "{span:?} in {text:?}"
+                );
+            }
+            assert!(!error.render_human(&sources).is_empty());
+            serde_json::from_str::<Value>(&error.render_json_line(&sources)).unwrap();
+        }
+    }
+
+    for seed in [
+        include_str!("../examples/readings.vro"),
+        include_str!("../examples/views.vro"),
+        "fn main() { let n = 3; print(f\"Zürich 界 {n + 1}\")? }\n",
+    ] {
+        check(seed);
+        for (at, _) in seed.char_indices() {
+            check(&seed[..at]);
+            let mut deleted = seed.to_owned();
+            deleted.remove(at);
+            check(&deleted);
+        }
+    }
+}
+
 #[test]
 fn unicode_scalar_columns_and_diagnostic_jsonl_schema() {
     let mut sources = SourceMap::default();

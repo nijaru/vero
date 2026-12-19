@@ -15,6 +15,12 @@ Run `--quick` locally before pushing. [GitHub Actions](../.github/workflows/ci.y
 runs the same check on pull requests and manual dispatch, not on direct pushes.
 A newer run cancels the previous one for the same pull request or ref.
 
+The [frontend gate](frontend.rs) truncates small programs and deletes one
+Unicode scalar at every boundary. It compares strict parsing with editor
+recovery, checks diagnostic spans and formatting stability, and never
+runs the mutations. This is deterministic edit coverage, not continuous
+coverage-guided fuzzing or a check of native behavior.
+
 Run affected suites locally from the repository root. Add checks by change:
 
 | Change | Additional checks |
