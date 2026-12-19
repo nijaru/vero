@@ -2611,9 +2611,9 @@ input; other captures follow the ordinary `spawn` rules. Pass a tuple if
 several owners must come back together. Neither operation retries.
 See [task preparation and cleanup](spec/08-concurrency-and-compute.md#structured-concurrency).
 
-The current compiler requires `R: Send` at admission for both operations,
-even if the handle will be dropped without joining. It cannot yet guarantee
-destruction of a worker-local result on its originating worker.
+Both operations can return a worker-local result. Dropping the handle
+leaves destruction to the producing worker before drain completes.
+`join` requires `R: Send` because delivery can cross workers.
 
 Both admission results are `@must_use`. A successful `TaskHandle[void]` can be
 discarded without a binding once admission has been handled. Non-`void`

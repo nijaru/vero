@@ -127,12 +127,22 @@ impl Body<'_, '_> {
                 Acquisition::Read,
                 receiver,
             ),
-            (Type::TaskHandle(result), "join", []) => (
-                *result,
-                BuiltinOp::TaskJoin,
-                Acquisition::Move,
-                self.consume_receiver(receiver)?,
-            ),
+            (Type::TaskHandle(result), "join", []) => {
+                // Abandoned results are destroyed by the pinned producer.
+                // Only delivery can move the result to another worker.
+                self.require_task_marker(
+                    &result,
+                    self.program().builtins.send_trait,
+                    "task result",
+                    span,
+                )?;
+                (
+                    *result,
+                    BuiltinOp::TaskJoin,
+                    Acquisition::Move,
+                    self.consume_receiver(receiver)?,
+                )
+            }
             _ => return Err(invalid(span, "invalid task method or argument list")),
         };
         Ok((
@@ -209,12 +219,6 @@ impl Body<'_, '_> {
             unreachable!()
         };
         let result = self.normalize(&shape.signature.result);
-        self.require_task_marker(
-            &result,
-            self.program().builtins.send_trait,
-            "task result",
-            source.span,
-        )?;
         let direct = shape.function;
         Ok((
             Type::result(Type::TaskHandle(Box::new(result)), error),

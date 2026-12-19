@@ -198,9 +198,6 @@ establish that a kernel runs correctly on hardware.
 - Native SIMD reduces integer minima and maxima with vectors. Checked
   sums still add in order to preserve intermediate overflow traps.
   Strict floating-point sums must preserve rounding order.
-- Hosted spawn currently requires `Send` for every task result, even when
-  the handle is dropped. Supporting worker-local results would require
-  [destruction on the originating worker](spec/08-concurrency-and-compute.md#structured-concurrency).
 - Blocked-I/O cancellation and mixed socket load have regression tests.
   100,000 concurrent connections is a measurement goal, not a capacity claim.
 

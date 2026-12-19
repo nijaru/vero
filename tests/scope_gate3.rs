@@ -1042,25 +1042,49 @@ fn shared_and_arena_cannot_cross_workers_in_a_task_capture() {
             &[marker],
         );
     }
-    // Admission cannot guarantee worker-local destruction, even without a join.
-    for consume in ["drop((take handle).join())", "drop(take handle)"] {
-        reject_source(
-            dir.path(),
-            &format!(
-                r#"
+    reject_source(
+        dir.path(),
+        r#"
 import std.sync.Shared
-fn bad() -> void ! SpawnError {{
-    scope s {{
+fn bad() -> void ! SpawnError {
+    scope s {
         let handle = s.spawn(|| Shared.new(1))?
-        {consume}
-    }}
-}}
-"#
-            ),
-            "s.spawn(|| Shared.new(1))",
-            &["task result of type Shared[int] requires Send"],
-        );
+        drop((take handle).join())
     }
+}
+"#,
+        "(take handle).join()",
+        &["task result of type Shared[int] requires Send"],
+    );
+}
+
+#[test]
+fn abandoned_worker_local_results_drop_once_before_drain_returns() {
+    let dir = temp();
+    let source = format!(
+        "import std.sync.Shared\n{DROP_COUNTER}\n{}",
+        r#"
+fn main() -> void ! SpawnError {
+    let count = Arc.new(Atomic.new(0))
+    scope s {
+        for i in 0..32 {
+            let token = Token { drops: count.share() }
+            let handle = s.spawn(once || Shared.new(take token))?
+            drop(take handle)
+        }
+    }
+    assert_drops(count, 32)
+}
+"#
+    );
+    check_run(dir.path(), &source);
+    success(
+        cli(dir.path())
+            .args(["run", "main.vro"])
+            .env("VERO_WORKERS", "1")
+            .output()
+            .unwrap(),
+    );
 }
 
 const STREAM_MANIFEST: &str = include_str!("../docs/specimens/streaming-processor/vero.toml");
