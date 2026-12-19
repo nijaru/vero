@@ -8,8 +8,10 @@ pub enum Problem {
 
 pub fn add_words(mut counts: Map[Text, int], source: Str) -> ! Problem {
     for word in source.split() {
-        let count = counts.get(word) ?? 0
-        let next = count.try_add(1) catch _ => fail .Overflow
-        counts.set(word, next)?
+        if let mut count = counts.entry(word) {
+            count = count.try_add(1) catch _ => fail .Overflow
+        } else {
+            counts.set(word, 1)?
+        }
     }
 }

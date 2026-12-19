@@ -85,16 +85,26 @@ bytes deliberately. Never imply that printing flushes a caller's buffer.
   owner. An optional boolean cannot change the result type or tell a caller
   which owner to destroy. `try_append` on two lists instead preserves both
   lists. A recoverable outer call cannot recover a trapping argument.
-- **Update a key.** Frequency lends a query to `set`; a text hit needs no
-  new key. [Logscope](../../examples/logscope/src/index/lib.vro) transfers
-  owners to `try_insert` and checks arithmetic before publishing a merge.
-  Keep `get` for copies, `inspect` for a loan, `entry` for mutation and
-  `remove` for transfer. Eager and lazy entry defaults differ on a hit.
-  A [map of borrowed values](../stdlib.md#map-entries) retains the original
-  backing. A helper that stores a `Str` must declare that writeback even
-  if it can later fail. The [routing example](../../tests/map_gate2.rs)
-  checks both the edit and its effect on callers. A text probe updates a
-  hit through ordinary `entry`; only a miss needs a new key.
+- **Update a key.** [Frequency](../../examples/frequency/src/lib.vro) uses
+  `entry(word)` to increment an existing count in one lookup. Previously
+  `get` copied the count and `set` looked up the word again. On a miss,
+  `set(word, 1)?` still checks for a hit before acquiring a key and
+  trying insertion. This repeats the miss but keeps allocation failure
+  recoverable without making the caller manage an unaccepted key.
+  [Logscope](../../examples/logscope/src/index/lib.vro) already owns
+  its inputs and uses `try_insert` instead.
+  The [router](../../tests/map_gate2.rs) shows why a writable slot is not
+  a transaction: failure after assignment leaves the new service in the
+  map. Frequency checks overflow *before* assigning, so the old count
+  survives. A helper storing a borrowed service declares its writeback
+  on both exits.
+  Keep `get` for a copy that outlives the slot, `inspect` for a read
+  without a copy and `remove` for transfer. Neither insertion default
+  replaces the counter’s borrowed probe: both take an owned key and
+  neither returns an allocation error. On a hit `entry_or_insert`
+  drops an already supplied default, while
+  [`entry_or_insert_with`](../../tests/stdlib_contracts.rs) skips the
+  factory. On a miss both install the default before lending the slot.
 - **Traverse or rearrange.** A span lends storage; a mutable span excludes
   other accesses. Keep `swap_remove` distinct from shifting, deque ends
   explicit and pool identities distinct from list indices. Table columns
