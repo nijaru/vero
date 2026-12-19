@@ -329,6 +329,11 @@ fn logscope_checks_tests_and_reports_in_argument_order() {
             "\"missing.log\": NotFound\n",
         ),
         (&["json", "huge.log", "huge.log"], "LatencyOverflow\n"),
+        // The third file overflows the running total before the fourth error is observed.
+        (
+            &["json", "huge.log", "quiet.log", "huge.log", "bad.log"],
+            "LatencyOverflow\n",
+        ),
         (&["summary", "bare.log"], "\"bare.log\":1: InvalidMessage\n"),
         (
             &["filter", "api", "east.log", "invalid.log"],

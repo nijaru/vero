@@ -49,16 +49,29 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Review consuming receivers in complete callers.** Start with
-[Logscope's collection loop](../examples/logscope/src/main/main.vro).
-It repeatedly takes a batch, merges a scan and assigns the result back.
+**Trace the cost of a missing word in [Frequency](../examples/frequency/src/lib.vro).**
+The caller already knows the key is absent when it calls `set`. The
+[borrowed-key implementation](../stdlib/map.vro) checks again before
+copying the key and inserting it.
 
-1. Compare the taking operation with a mutable one. Trace who owns the
-   accumulated summary if the next scan fails or a merge overflows.
-2. Check whether a caller can simplify the loop using existing operations
-   without a dummy replacement, an extra allocation or weaker rollback.
-3. Retain the clearest contract and test an edit across the index boundary.
-   Keep any proposed receiver syntax separate from accepted behavior.
+1. Compare that path with Logscope's direct insertion on a miss. Count
+   lookups, copies and allocations on hits and misses separately.
+2. Try an ordinary Vero edit before changing a library or compiler
+   interface. Keep existing-key updates allocation-free and preserve
+   the original count on overflow or allocation refusal.
+3. Keep the clearer caller unless the extra work is consequential. Test
+   repeated and unique input and distinguish user hash calls from bucket
+   probes. Do not add another spelling of insertion.
+
+### Consuming receivers
+
+[Logscope](../examples/logscope/src/main/main.vro) merges each pair
+in argument order without assigning the first result back to the batch.
+A failed first merge wins even if the worker also fails. The batch owns
+its summary: a merge may consume it without returning a replacement.
+Changing the receiver to `mut self` would leave a borrowed field empty
+on that exit. The checker now points to the borrowing parameter as well
+as the move and explains why ownership matters.
 
 ### Generic error conversions
 

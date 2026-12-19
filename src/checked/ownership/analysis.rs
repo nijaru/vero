@@ -912,14 +912,23 @@ impl Analyzer<'_> {
                         }
                     }
                     if moving
-                        && let Some((_, param)) = self.parameter(place.root)
+                        && let Some((index, param)) = self.parameter(place.root)
                         && param.intent != ParamIntent::Take
                     {
-                        return Err(Diagnostic::invalid(
-                            "V1002",
-                            "cannot move out of a borrowed parameter",
-                        )
-                        .at(*span));
+                        let mut error =
+                            Diagnostic::invalid("V1002", "cannot move out of a borrowed parameter")
+                                .at(*span);
+                        if let Some(site) =
+                            self.origin_related(BackingOrigin::Known(Origin::Param(index)))
+                        {
+                            error.related.push(site);
+                        }
+                        if param.intent == ParamIntent::Mut
+                            && !self.captures.params.contains(&index)
+                        {
+                            error = error.hint("A `mut` parameter must stay initialized even on failure. Use `take` if the caller should give up ownership.");
+                        }
+                        return Err(error);
                     }
                     if moving && self.locals[place.root.0].borrowed {
                         return Err(Diagnostic::invalid(

@@ -104,6 +104,36 @@ fn main() {
 }
 
 #[test]
+fn fallible_receiver_replacement_requires_an_owned_batch() {
+    let dir = fixture();
+    let root = dir.path();
+    let program = r#"
+struct Batch { text: Text }
+fn update(take text: Text) -> Text ! int { fail 7 }
+impl Batch {
+    fn apply(mut self) -> ! int {
+        self.text = update(take self.text)?
+    }
+}
+fn main() {}
+"#;
+    source(root, program);
+    let out = vero(root, &["check", "main.vro"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("parameter 'self' is declared here"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("must stay initialized even on failure"),
+        "{stderr}"
+    );
+    failure(out, "V1002");
+    source(root, &program.replace("mut self", "take self"));
+    success(vero(root, &["check", "main.vro"]));
+}
+
+#[test]
 fn variant_arguments_require_the_same_transfer_as_consuming_calls() {
     let dir = fixture();
     let root = dir.path();

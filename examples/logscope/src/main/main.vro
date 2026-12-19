@@ -142,17 +142,14 @@ fn collect(argv: Args, command: Query) -> Batch ! CliError {
         1
     }
     var result = Batch { summary: Summary.new(), matches: List[Text].new() }
-    while i < argv.len() {
-        let first = argv.get(i)? ?? fail .Usage
-        if let Some(second) = argv.get(i + 1)? {
-            # Bound input memory to two files. Merge in argv order even if the second finishes first.
-            scope jobs {
-                let pending = jobs.spawn(|| scan(second, command))?
-                result = (take result).merge(scan(first, command)?)?
-                result = (take result).merge((take pending).join()?)?
-            }
-        } else {
-            result = (take result).merge(scan(first, command)?)?
+    while let Some(first) = argv.get(i)? {
+        let Some(second) = argv.get(i + 1)? else {
+            return (take result).merge(scan(first, command)?)?
+        }
+        # Scan in pairs, but merge in argument order.
+        scope jobs {
+            let pending = jobs.spawn(|| scan(second, command))?
+            result = (take result).merge(scan(first, command)?)?.merge((take pending).join()?)?
         }
         i += 2
     }
