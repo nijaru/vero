@@ -174,7 +174,7 @@ fn deque_rejects_invalid_storage_and_element_access() {
         ("let _ = Deque[Str].new()", "V1006"),
         (
             "let q = Deque[Text].new(); let _ = q.front()",
-            "unknown method front",
+            "method front requires Text to implement Copy",
         ),
         (
             "let q = Deque[int].new(); let _ = q.span()",
