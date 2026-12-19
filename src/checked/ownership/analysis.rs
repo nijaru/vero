@@ -750,8 +750,9 @@ impl Analyzer<'_> {
                     .into_iter()
                     .flatten()
                     .filter(|dep| {
-                        map.as_ref().is_none_or(|place| {
-                            dep.loan.as_ref().is_some_and(|l| &l.backing == place)
+                        map.as_ref().is_none_or(|(place, _)| {
+                            dep.role == DependencyRole::IndirectStorage
+                                || dep.loan.as_ref().is_some_and(|l| &l.backing == place)
                         })
                     })
                     .cloned()
@@ -762,9 +763,10 @@ impl Analyzer<'_> {
                         dep
                     })
                     .collect();
-                if let Some(place) = map {
+                if let Some((place, derefs)) = map {
                     let prior = state.values.get(&Slot::Local(place.root));
-                    let mut carried = projected(prior, &place.path);
+                    let resolved = self.load_through(state, prior, &place.path, derefs);
+                    let mut carried = self.loaded_values(prior, place, &resolved);
                     self.annotate_loaded(prior, place, &mut carried);
                     values.extend(carried);
                 }
@@ -858,27 +860,7 @@ impl Analyzer<'_> {
                 // fallback for unresolved or externally symbolic targets.
                 let resolved_load = self.load_through(state, prior, &place.path, deref_projections);
                 let mut values = if *carry {
-                    match &resolved_load {
-                        Some((loaded, _, true)) if !loaded.is_empty() => {
-                            let mut values = loaded.clone();
-                            values.extend(
-                                regions::projected_access(self.program, prior, &place.path)
-                                    .into_iter()
-                                    .filter(|dep| dep.role.is_token()),
-                            );
-                            values
-                        }
-                        Some((loaded, _, false)) if !loaded.is_empty() => {
-                            let mut values = loaded.clone();
-                            values.extend(regions::projected_access(
-                                self.program,
-                                prior,
-                                &place.path,
-                            ));
-                            values
-                        }
-                        _ => regions::projected_access(self.program, prior, &place.path),
-                    }
+                    self.loaded_values(prior, place, &resolved_load)
                 } else {
                     Dependencies::new()
                 };
@@ -2628,6 +2610,26 @@ impl Analyzer<'_> {
         Some((finals, all, complete))
     }
 
+    /// Prefer landed cell facts. Keep descriptor facts for unresolved targets
+    /// and preserve ownership tokens even when the target is known.
+    fn loaded_values(
+        &self,
+        prior: Option<&Dependencies>,
+        place: &Footprint,
+        resolved: &Option<(Dependencies, ResolvedTargets, bool)>,
+    ) -> Dependencies {
+        let mut values = regions::projected_access(self.program, prior, &place.path);
+        if let Some((loaded, _, complete)) = resolved
+            && !loaded.is_empty()
+        {
+            if *complete {
+                values.retain(|dep| dep.role.is_token());
+            }
+            values.extend(loaded.iter().cloned());
+        }
+        values
+    }
+
     /// Load the value at `path` by walking descriptor targets to their
     /// current stored cells and projecting the landed components. Returns
     /// the loaded facts (possibly empty for a known empty cell), every
@@ -3265,7 +3267,7 @@ impl Event {
             Self::Use(slots) => slots.clone(),
             Self::BindAlias { source, .. } => vec![*source],
             Self::BindProjection { receiver, map, .. } => std::iter::once(*receiver)
-                .chain(map.iter().map(|place| Slot::Local(place.root)))
+                .chain(map.iter().map(|(place, _)| Slot::Local(place.root)))
                 .collect(),
             Self::Refine { source, place, .. } => std::iter::once(*source)
                 .chain(place.iter().map(|p| Slot::Local(p.root)))

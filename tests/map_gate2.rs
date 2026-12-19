@@ -659,6 +659,59 @@ fn main() {
         "{out:?}"
     );
 
+    let sharded = r#"pub fn update(mut shards: MutSpan[Map[int, Str]] <= value service, index: int, service: Str) -> ! int {
+    if let mut slot = shards[index].entry(1) {
+        slot = service
+        fail 7
+    }
+}
+"#;
+    let client = r#"import .routes.update
+fn main() {
+    var config = Text.from("new")
+    var shards = [Map[int, Str].new(), Map[int, Str].new()]
+    with mut v = shards[1].entry_or_insert(1, "old") { assert(v == "old") }
+    var window = shards.span_mut()
+    let Err(7) = update(mut window, 1, config.str()) else { assert(false); return }
+    let rows = shards.span()
+    var result = ""
+    if let v = rows[1].inspect(1) { result = v }
+    drop(take shards)
+    assert(result == "new")
+}
+"#;
+    write(root, provider, sharded);
+    write(root, "src/main.vro", client);
+    success(vero(root, &["run"]));
+    for (module, caller, message) in [
+        (
+            sharded.replace(" <= value service", ""),
+            client.to_owned(),
+            "include 'value service'",
+        ),
+        (
+            sharded.to_owned(),
+            client.replace(
+                "drop(take shards)",
+                "drop(take shards); config = Text.from(\"expired\")",
+            ),
+            "live loan",
+        ),
+        (
+            sharded.replace("slot = service", "shards[index].remove(1); slot = service"),
+            client.to_owned(),
+            "live loan",
+        ),
+    ] {
+        write(root, provider, &module);
+        write(root, "src/main.vro", &caller);
+        let out = vero(root, &["check"]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(message),
+            "{out:?}"
+        );
+    }
+
     write(root, provider, routes);
     for before in ["let old", "print(old"] {
         let invalid = caller.replace(before, &format!("config = Text.from(\"\")\n    {before}"));

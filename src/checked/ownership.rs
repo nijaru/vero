@@ -211,7 +211,7 @@ enum Event {
     BindProjection {
         local: LocalId,
         receiver: Slot,
-        map: Option<Footprint>,
+        map: Option<(Footprint, Vec<usize>)>,
     },
     EndProjection(LocalId),
     EndLocal(LocalId),

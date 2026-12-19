@@ -808,7 +808,12 @@ impl Builder<'_> {
                 self.emit(Event::BindProjection {
                     local: *binding,
                     receiver: source,
-                    map,
+                    map: map.map(|place| {
+                        (
+                            place,
+                            self.deref_projections(receiver.value.place().unwrap()),
+                        )
+                    }),
                 });
                 self.cleanup.push(vec![Cleanup::Projection(
                     *binding,

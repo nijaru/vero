@@ -226,11 +226,7 @@ impl Body<'_, '_> {
         // dependency keeps the backing alive but is not a payload alias.
         let map_entry = matches!(receiver.ty, Type::Map { .. })
             && self.program().functions[accessor.0].span == builtin_span()
-            && root == place.root
-            && !place
-                .projections
-                .iter()
-                .any(|p| matches!(p, Projection::Index(_)));
+            && root == place.root;
         if !map_entry
             && ((matches!(receiver.ty, Type::Map { .. })
                 && ty.may_carry_view(self.program(), &self.env.generics))
