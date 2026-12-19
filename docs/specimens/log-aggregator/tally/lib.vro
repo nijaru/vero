@@ -1,4 +1,5 @@
-import std.io.{File, IoError}
+import std.fs.File
+import std.io.IoError
 import std.mem.AllocationError
 
 @derive(Debug)

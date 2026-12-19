@@ -910,6 +910,7 @@ pub(crate) mod print_slot {
     pub const VALUE: usize = 2;
     pub const WRITER: usize = 3;
     pub const CONTINUATION: usize = 4;
+    pub const SINK: usize = 5;
 
     pub fn renders(slot: usize) -> bool {
         matches!(slot, VALUE | CONTINUATION)

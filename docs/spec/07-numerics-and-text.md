@@ -196,8 +196,11 @@ and durability are distinct operations. See
 [exact write progress](../stdlib.md#exact-write-progress).
 
 `Display` renders validated UTF-8 to a `TextSink`. The prelude operation
-`print` returns `void ! IoError` for stdout. With `to: mut out`, where
-`out` has type `W: Write`, it returns `void ! W.Error`. The first error
+`print` returns `void ! IoError` for stdout. With `to: mut out`, it calls
+`TextSink.write_str` if the static type or declared bounds provide it,
+otherwise `Write.write_all` with UTF-8 bytes. The result is `void` with
+the selected trait's error type. Specialization cannot change this choice.
+The first error
 stops rendering and preserves earlier accepted output. See
 [printing](../stdlib.md#printing).
 

@@ -327,7 +327,8 @@ An outgoing transfer from inside the body resumes after producer
 cleanup, before either operator can act on a loop result.
 
 ```vero
-import std.io.{File, IoError}
+import std.fs.File
+import std.io.IoError
 
 fn print_lines(mut file: File) -> ! IoError {
     for line in mut file.lines() {

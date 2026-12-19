@@ -738,6 +738,8 @@ impl Calls<'_> {
                                 || crate::checked::print_slot::renders(arg.parameter)
                             {
                                 self.trait_call(b.display_trait, 0, &arg.value.ty, &[], site);
+                            } else if arg.parameter == crate::checked::print_slot::SINK {
+                                self.trait_call(b.text_sink_trait, 0, &arg.value.ty, &[], site);
                             } else if arg.parameter == crate::checked::print_slot::WRITER {
                                 self.trait_call(b.write_trait, 0, &arg.value.ty, &[], site);
                             }

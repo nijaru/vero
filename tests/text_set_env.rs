@@ -176,7 +176,7 @@ fn text_bytes_and_real_args() {
         root.join("main.vro"),
         r#"
 import std.env.args
-import std.io.read_file
+import std.fs.read_bytes
 import std.text.{Bytes, Text, Str, ParseIntError}
 
 fn verify_parse() {
@@ -195,13 +195,13 @@ fn verify_parse() {
 }
 
 fn verify_file() {
-    let Err(.InvalidPath) = read_file("", 0) else { assert(false); return }
-    let Err(.InvalidPath) = read_file("text.txt\0", 0) else { assert(false); return }
-    let Err(.Argument) = read_file("missing", -1) else { assert(false); return }
-    let Err(.NotFound) = read_file("missing", 0) else { assert(false); return }
+    let Err(.InvalidPath) = read_bytes("", 0) else { assert(false); return }
+    let Err(.InvalidPath) = read_bytes("text.txt\0", 0) else { assert(false); return }
+    let Err(.Argument) = read_bytes("missing", -1) else { assert(false); return }
+    let Err(.NotFound) = read_bytes("missing", 0) else { assert(false); return }
     for _ in 0..90 {
-        let Err(.TooLarge) = read_file("text.txt", 6) else { assert(false); return }
-        let Ok(bytes) = read_file("text.txt", 7) else { assert(false); return }
+        let Err(.TooLarge) = read_bytes("text.txt", 6) else { assert(false); return }
+        let Ok(bytes) = read_bytes("text.txt", 7) else { assert(false); return }
         let Ok(s) = Str.try_from_bytes(bytes) else { assert(false); return }
         assert(s == "Zürich")
     }
@@ -280,10 +280,10 @@ fn repeated_prefix_search_and_split_preserve_exact_views() {
     fs::write(
         root.join("main.vro"),
         r#"
-import std.io.read_file
+import std.fs.read_bytes
 fn main() {
-    let Ok(h) = read_file("haystack", 5000000) else { assert(false); return }
-    let Ok(n) = read_file("needle", 2000000) else { assert(false); return }
+    let Ok(h) = read_bytes("haystack", 5000000) else { assert(false); return }
+    let Ok(n) = read_bytes("needle", 2000000) else { assert(false); return }
     let Ok(text) = Str.try_from_bytes(h) else { assert(false); return }
     let Ok(needle) = Str.try_from_bytes(n) else { assert(false); return }
     assert(text.contains(needle))

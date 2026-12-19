@@ -170,7 +170,8 @@ fn main() -> ! IoError {
 
 const CLEANUP: &str = r#"
 import std.fs.{entries, read_dir}
-import std.io.{File, IoError}
+import std.fs.File
+import std.io.IoError
 
 fn descriptors() -> int ! IoError {
     read_dir("/dev/fd")?.len()

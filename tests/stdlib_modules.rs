@@ -699,7 +699,6 @@ mod hosted {
     import .input.load
     import .paths.{parent, file_name, extension, stem, final_part}
     import std.fs
-    import std.io as legacy
     import std.io.IoError
     import std.path.{join, is_absolute}
 
@@ -758,15 +757,15 @@ mod hosted {
         let Err(.InvalidPath) = fs.rename("tree/nested/bytes", "") else { assert(false); return }
         fs.rename(from: "tree/nested/bytes", to: "tree/nested/名")?
         assert(not fs.exists("tree/nested/bytes") and fs.is_file("tree/nested/名"))
-        let text = legacy.read_text("tree/nested/名", 2)?
+        let text = fs.read("tree/nested/名", 2)?
         let current = load("tree/nested/名")?
         assert(text.str() == "é" and current.str() == "é")
         {
-            var f: legacy.File = fs.File.open("tree/nested/名")?
+            var f: fs.File = fs.File.open("tree/nested/名")?
             f.close()?
         }
-        let old = legacy.read_file("tree/nested/名")?
-        assert(old.len() == 2)
+        let raw = fs.read_bytes("tree/nested/名")?
+        assert(raw.len() == 2)
         let Err(.Argument) = fs.read_dir("missing", -1) else { assert(false); return }
         let Err(.TooLarge) = fs.read_dir("tree/nested", max_entries: 1) else { assert(false); return }
         let items = fs.read_dir("tree/nested", max_entries: 2)?

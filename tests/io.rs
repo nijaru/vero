@@ -20,7 +20,7 @@ fn success(out: Output) {
     );
 }
 
-const IMPORTS: &str = "import std.io.{File, IoError, Output}\n";
+const IMPORTS: &str = "import std.fs.File\nimport std.io.{IoError, Output}\n";
 
 #[test]
 fn file_io_and_cleanup() {

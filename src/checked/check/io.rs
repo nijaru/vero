@@ -23,11 +23,9 @@ impl Builtins {
 pub(super) fn declarations(b: Builtins) -> impl IntoIterator<Item = (&'static str, Declaration)> {
     use Declaration::*;
     [
-        ("File", File),
         ("IoError", Enum(b.io_error_enum)),
         ("Read", Trait(b.read_trait())),
         ("LineSource", Trait(b.line_source_trait())),
-        ("SeekFrom", Enum(b.seek_from())),
         ("ReadExactError", Enum(b.read_exact_error())),
         ("read_exact", Function(b.read_exact())),
         ("Write", Trait(b.write_trait)),
@@ -41,8 +39,6 @@ pub(super) fn declarations(b: Builtins) -> impl IntoIterator<Item = (&'static st
         ("stdin", Function(b.streams[0].constructor)),
         ("stdout", Function(b.streams[1].constructor)),
         ("stderr", Function(b.streams[2].constructor)),
-        ("read_file", Function(b.read_bytes)),
-        ("read_text", Function(b.read_text)),
     ]
 }
 

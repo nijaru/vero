@@ -529,6 +529,20 @@ fn named_formats_cannot_outlive_their_fields() {
 
 #[test]
 fn printing_checks_results_and_destination_loans() {
+    for call in [
+        "print(b.str(), to: mut b)?",
+        r#"print("x", to: mut b, end: b.str())?"#,
+    ] {
+        let source = format!("fn main() {{ var b = TextBuilder.new(); {call} }}");
+        reject(
+            call,
+            &source,
+            "V1004",
+            "conflicts with a live loan",
+            1,
+            Some(1),
+        );
+    }
     for (call, code, message) in [
         ("print(1)", "V1010", "Result must be used"),
         ("print(1, to: out)?", "V1003", "argument intent"),

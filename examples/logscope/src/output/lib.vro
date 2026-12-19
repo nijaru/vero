@@ -2,39 +2,29 @@ import ..index.ServiceRow
 import std.fmt.{align, fixed}
 import std.json
 
-fn write_row[S: TextSink, ...T: Display](mut sink: S, cells: ...T) -> ! S.Error {
-    var first = true
-    comptime for cell in cells {
-        if not first {
-            sink.write_str("  ")?
-        }
-        cell.display(mut sink)?
-        first = false
-    }
-    sink.write_str("\n")?
-}
-
 pub fn write_table[S: TextSink](mut sink: S, report: Span[ServiceRow]) -> ! S.Error {
     let heading = "SERVICE"
     let width = report.fold(heading.len(), |width, row| max(width, row.service.len()))
-    write_row(
-        mut sink,
+    print(
         align(heading, width, .Left),
         "REQUESTS",
         "5XX",
         align("MEAN_MS", 10, .Right),
         align("MAX_MS", 10, .Right),
         align("PEAK_AT_MS", 13, .Right),
+        sep: "  ",
+        to: mut sink,
     )?
     for row in report {
-        write_row(
-            mut sink,
+        print(
             align(row.service.str(), width, .Left),
             align(row.requests, 8, .Right),
             align(row.errors, 3, .Right),
             align(fixed(row.mean_ms, 2), 10, .Right),
             align(fixed(row.max_ms, 2), 10, .Right),
             align(row.peak_at, 13, .Right),
+            sep: "  ",
+            to: mut sink,
         )?
     }
 }

@@ -1,5 +1,6 @@
 import std.collections.EachStream
-import std.io.{File, IoError}
+import std.fs.File
+import std.io.IoError
 
 pub struct Processor {
     scanned_bytes: int,

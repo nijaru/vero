@@ -224,17 +224,28 @@ impl Body<'_, '_> {
                     if destination.is_some() {
                         return Err(invalid(arg.value.span, "duplicate printing option"));
                     }
-                    let writer = self.argument(&arg.value, WRITER, ParamIntent::Mut, None)?;
-                    let tr = TraitRef {
-                        trait_id: b.write_trait,
-                        args: vec![],
-                    };
-                    if !writer
-                        .value
-                        .ty
-                        .implements_trait(self.program(), &self.env.generics, &tr)
-                    {
-                        return Err(invalid(arg.value.span, "print destination requires Write"));
+                    let mut writer = self.argument(&arg.value, WRITER, ParamIntent::Mut, None)?;
+                    // Choose against declared bounds, never the specialized type.
+                    let tr = [b.text_sink_trait, b.write_trait]
+                        .into_iter()
+                        .map(|trait_id| TraitRef {
+                            trait_id,
+                            args: vec![],
+                        })
+                        .find(|tr| {
+                            writer
+                                .value
+                                .ty
+                                .implements_trait(self.program(), &self.env.generics, tr)
+                        })
+                        .ok_or_else(|| {
+                            invalid(
+                                arg.value.span,
+                                "print destination requires Write or TextSink",
+                            )
+                        })?;
+                    if tr.trait_id == b.text_sink_trait {
+                        writer.parameter = crate::checked::print_slot::SINK;
                     }
                     destination = Some(self.normalize(&Type::AssocProj {
                         base: Box::new(writer.value.ty.clone()),

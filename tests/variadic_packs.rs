@@ -43,6 +43,44 @@ fn reject(source: &str, message: &str) {
 }
 
 #[test]
+fn print_uses_the_destination_contract_visible_in_the_provider() {
+    let library = r#"import std.io.Write
+pub fn receipt[S: TextSink, ...T: Display](mut out: S, cells: ...T) -> ! S.Error {
+    print(...cells, sep: ": ", to: mut out)?
+}
+pub fn bytes[W: Write](mut out: W) -> ! W.Error {
+    print("bytes", to: mut out)?
+}
+"#;
+    let main = r#"import .log.{receipt, bytes}
+import std.io.Write
+import std.text
+struct Both { count: int }
+impl TextSink for Both {
+    type Error = int
+    fn write_str(mut self, s: Str) -> ! int {
+        self.count += 1
+        if self.count == 2 { fail s.len() }
+    }
+}
+impl Write for Both {
+    type Error = bool
+    fn write_all(mut self, data: Span[u8]) -> ! bool { fail true }
+}
+fn main() {
+    var out = Both { count: 0 }
+    let Err(2) = print("a", "b", sep: "--", to: mut out) else { assert(false); return }
+    let Err(true) = bytes(mut out) else { assert(false); return }
+    assert(out.count == 2)
+    let saved = text.try_build(|mut b| receipt(mut b, "total", 42))?
+    assert(saved.str() == "total: 42\n")
+    print(saved, end: "")?
+}
+"#;
+    assert_eq!(run(&project(library, main)), "total: 42\n");
+}
+
+#[test]
 fn separate_module_visits_and_forwards_in_place() {
     let library = r#"import std.io.Write
 fn line[W: Write, ...U: Display](mut out: W, items: ...U, separator: Str) -> void ! W.Error {

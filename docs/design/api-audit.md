@@ -1,0 +1,142 @@
+# One operation or two?
+
+Start with the edit a caller wants to make. If only a policy changes, try
+changing an argument. If the caller must now supply different evidence,
+recover an owner, preserve a prefix or wait for completion, show that
+change at the call. A short name isn't a substitute for a contract.
+
+This review groups the [library reference](../stdlib.md) by intent, not
+module. It compares public declarations in [library source](../../stdlib/),
+[prelude and module registration](../../src/checked/check/lookup.rs),
+[installed methods](../../src/checked/check/) and [special calls](../../src/checked/body/).
+It is a review of families, not a compatibility promise or a claim that
+every combination has run on every target.
+
+## Produce a report
+
+[Logscope](../../examples/logscope/src/output/lib.vro) used to implement
+spacing, iteration over a heterogeneous pack, failure propagation and the
+final newline just to print to a text sink. The table tests use a builder;
+the command uses a buffered writer. The row algorithm should know neither.
+Use `print(..., sep: "  ", to: mut sink)?` for both. A builder must not
+accept arbitrary bytes just to receive valid text.
+
+The checker chooses text when available, otherwise a byte writer. It records
+that choice before specialization. A [provider compiled against Write](../../tests/variadic_packs.rs)
+must not switch methods or error types when a client supplies both traits.
+`print` still needs compiler support for the default destination and direct
+format arguments. `Display` is the ordinary generic parameter for rendering;
+it does not guarantee a retained snapshot. `text.try_build` can own the
+result today. A common format type still needs a caller that requires more
+than generic dispatch, not just a second spelling of `Display`.
+
+Keep `append` for adding a string without presentation, `write_str` for
+implementing a sink and `write_all` for arbitrary bytes. A writer accepting
+a prefix, a buffer draining, a device flushing and a file syncing are not
+interchangeable. [Writer tests](../../tests/io.rs) exercise failures between
+those points. Keep `discard` distinct from `into_inner`: one loses pending
+bytes deliberately. Never imply that printing flushes a caller's buffer.
+
+## Read and transform input
+
+- **Open a file.** `std.fs` owns `File`, `SeekFrom`, `read` and `read_bytes`.
+  Remove the alternate imports in `std.io`. Keep `create`, `create_new`
+  and `open_append` visibly distinct: replacing an existing file, refusing
+  an existing file and preserving it are consequentially different edits.
+  The [filesystem caller](../../tests/stdlib_modules.rs) compares a helper's
+  text read with a local byte read. Whole-file reads have a default bound;
+  switching to `lines` changes both memory use and when failure is observed.
+- **Consume a stream.** Keep `read`, `read_exact` and `read_line`: a short
+  read, premature EOF and a delimiter are different stopping conditions.
+  The source-backed exact-read helpers and compiler-installed I/O traits
+  must agree on progress. `max_by` in [query](../../stdlib/query.vro) retains
+  one winner instead of collecting lines. `for line?` handles fallible pull;
+  `Each`, `EachMut`, `EachTake` and `EachStream` govern distinct access or
+  callback lifetimes, not four names to teach before the first loop.
+- **Extract text.** [Frequency](../../examples/frequency/src/lib.vro) needs
+  whitespace runs; a delimited record needs empty fields. Use `split` with
+  an optional separator. Keep `split_once` and `rsplit_once` for a pair of
+  slices, `find` and `rfind` for positions, `strip_prefix` and `strip_suffix`
+  for a required match, and `trim` for runs. ASCII and Unicode whitespace
+  are not equivalent. `Str.try_from_bytes` validates a loan; making an
+  independent `Text` changes allocation and lifetime. Preserve byte APIs for
+  non-UTF-8 paths, environment and arguments.
+- **Decode structure.** In [JSON configuration](../../tests/fixtures/e2e_apps/json_config.vro),
+  `fields` validates a literal schema. [Inventory](../../tests/fixtures/inventory/src/manifest/lib.vro)
+  reuses an index with `fields_with`. Keep the reusable path while schema
+  checking is quadratic. A single operation must not silently rebuild it.
+  Path joining and normalization operate on components, not text separators.
+- **Run a process.** `status`, `output` and `stream` differ in retained data
+  and early stopping. Use one `IoError`; remove the `ProcessError` synonym.
+  Keep `report` distinct from `print`: it records failure status. Network
+  `connect`, `accept` and datagram operations have different endpoint and
+  message boundaries; don't model a packet as an arbitrary stream prefix.
+
+## Store and change values
+
+- **Allocate.** One `new` with a capacity option suffices for empty owners.
+  `reserve` changes an existing owner; `filled` creates live elements.
+  [Capacity tests](../../tests/map_gate2.rs) distinguish invalid counts from
+  refusal. Keep `try_push` and `try_insert` when failure returns an unaccepted
+  owner. An optional boolean cannot change the result type or tell a caller
+  which owner to destroy. `try_append` on two lists instead preserves both
+  lists. A recoverable outer call cannot recover a trapping argument.
+- **Update a key.** Frequency lends a query to `set`; a text hit needs no
+  new key. [Logscope](../../examples/logscope/src/index/lib.vro) transfers
+  owners to `try_insert` and checks arithmetic before publishing a merge.
+  Keep `get` for copies, `inspect` for a loan, `entry` for mutation and
+  `remove` for transfer. Eager and lazy entry defaults differ on a hit.
+  [Borrowed values](names.md#one-lookup-contract-for-names-and-order-ids)
+  remain blocked: a lookup must retain the original backing and a write may
+  change the map even if the enclosing function later fails.
+- **Traverse or rearrange.** A span lends storage; a mutable span excludes
+  other accesses. Keep `swap_remove` distinct from shifting, deque ends
+  explicit and pool identities distinct from list indices. Table columns
+  are loans, not copied lists. Set algebra is not ordered map traversal.
+  Use `sort(by: ...)` for a custom order; unstable sorting may change equal
+  rows and has a different scratch-space contract. A binary search requires
+  sorted input. Keep lazy map/filter apart from collecting or folding.
+- **Convert and calculate.** Use a radix argument for integer parsing and
+  conversion. `fmt.radix` streams; `to_text` owns. Hex is familiar but a
+  second function would not make a dynamic base clearer. Revisit named
+  bases if repeated numeric literals obscure protocol code. Alignment uses
+  direction and optional fill. Keep fixed precision separate from integer
+  bases. Checked, saturating and wrapping arithmetic disagree at overflow;
+  numeric conversion, truncation and bit reinterpretation disagree even on
+  valid inputs. The [numeric specification](../spec/07-numerics-and-text.md)
+  owns compiler-only conversions, not the formatting module.
+
+## Wait, share and release
+
+- **Admit work.** [Logscope](../../examples/logscope/src/main/main.vro)
+  overlaps scans but merges in argument order. `spawn_with` earns a separate
+  contract by returning an input on refusal, unlike dropping a captured
+  owner. [Admission tests](../../tests/scope_gate3.rs) distinguish joining a
+  task from draining descendants. Cancellation is a request, not a join.
+- **Wait.** A mutex `try_lock` reports immediate contention, not allocation
+  refusal. Do not infer a family of polling or timed channel methods from
+  it. Bounded sends and receives observe scope cancellation; a cancelled
+  send before acceptance returns the item. Closed and drained is not a
+  timeout. [Channel tests](../../tests/mutex_channel.rs) cover cross-module
+  errors. Keep relative sleep and absolute deadlines distinct, and don't
+  substitute wall time for monotonic time. Process timeouts are a separate
+  interface to review against scope deadlines.
+- **Choose storage and execution.** Boxes, arenas, shared handles, weak
+  upgrades and atomic operations expose different destruction, aliasing or
+  ordering guarantees. FFI integer aliases encode target layout rather than
+  alternate imports. SIMD masks exclude lanes; device upload, submission,
+  waiting and host access cross memory or completion boundaries. Retain
+  explicit operations. This review does not qualify a device backend.
+
+## Where an operation belongs
+
+Prefer a receiver when the defining module owns the operation and the
+caller already has that value. `counts.set(...)` is an ordinary library
+function with a typed receiver. Importing a helper must not silently change
+method resolution. Use module functions for paths, selection over arbitrary
+sources and adapters without a distinguished owner. Keep defaults in the
+provider. Evaluate special forms such as `of`, `print`, numeric conversions,
+pack expansion and scope admission against inference, evaluation order and
+lifetime requirements before copying their behavior into more intrinsics.
+Names in registration code alone are not public APIs: cursor steps and
+socket formatting helpers can be private implementation details.

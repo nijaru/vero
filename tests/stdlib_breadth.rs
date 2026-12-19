@@ -202,8 +202,9 @@ fn main() -> ! IoError {
 fn process_configuration_survives_full_duplex_capture_stream_and_status() {
     let dir = project(
         r#"
-import std.process.{Command, ProcessError}
-fn main() -> ! ProcessError {
+import std.io.IoError
+import std.process.Command
+fn main() -> ! IoError {
     var cmd = Command.new("/bin/sh")
     cmd.cwd("child")
     cmd.env("BREADTH", "old")

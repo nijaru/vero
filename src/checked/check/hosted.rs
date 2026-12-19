@@ -152,10 +152,6 @@ impl Checker<'_> {
             false,
             &[("handle", Type::RawPtr(true, Box::new(Type::CVoid)))],
         );
-        self.standard.entry("process").or_default().insert(
-            "ProcessError".into(),
-            Declaration::Enum(self.checked.builtins.io_error_enum),
-        );
         let byte_list = Type::List(Box::new(Type::U8));
         let output = self.host_struct(
             Some("process"),

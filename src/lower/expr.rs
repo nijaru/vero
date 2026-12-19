@@ -700,17 +700,18 @@ impl Specializer<'_> {
                         }
                         crate::checked::BuiltinOp::Print { .. } => {
                             let b = self.src.builtins;
-                            let sink = if let Some(writer) = args
+                            use crate::checked::print_slot::{SINK, WRITER};
+                            let sink = args
                                 .iter()
-                                .find(|a| a.parameter == crate::checked::print_slot::WRITER)
-                            {
-                                Type::Struct(
-                                    b.writer_sink,
-                                    vec![self.concrete(&writer.value.ty, src_subst)],
-                                )
-                            } else {
-                                Type::Struct(b.stdout_sink, vec![])
-                            };
+                                .find_map(|a| match a.parameter {
+                                    SINK => Some(self.concrete(&a.value.ty, src_subst)),
+                                    WRITER => Some(Type::Struct(
+                                        b.writer_sink,
+                                        vec![self.concrete(&a.value.ty, src_subst)],
+                                    )),
+                                    _ => None,
+                                })
+                                .unwrap_or_else(|| Type::Struct(b.stdout_sink, vec![]));
                             let write = self.resolve_trait_dispatch(
                                 b.text_sink_trait,
                                 0,

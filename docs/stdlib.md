@@ -9,10 +9,10 @@
 | [`std.mem`](#stdmem) | Allocation errors, boxes, arenas, pools, and raw span construction | Re-exports the raw pointer types from `std.ffi`. |
 | [`std.ffi`](#stdffi) | Raw pointer types and C ABI types | Raw pointer operations are also described under `std.mem`. |
 | [`std.ops`](#core-traits) | Core comparison, hashing, and cloning traits and comparison `Ordering` | `Hasher` is in `std.collections`. |
-| [`std.text`](#stdtext) | UTF-8 and byte text types, text sinks, parsing, presentation, and formatting | `Bytes` is `List[u8]`; `print` accepts a destination implementing `std.io.Write`. |
+| [`std.text`](#stdtext) | UTF-8 and byte text types, text sinks, parsing, presentation, and formatting | `Bytes` is `List[u8]`; `print` accepts a `TextSink` or `std.io.Write`. |
 | [`std.fmt`](#stdfmt) | Streaming alignment, radix and fixed-point adapters | Implements `std.text.Display` for use with any `TextSink`. |
 | [`std.json`](#stdjson) | Bounded validation, indexed views, and streaming JSON output | Borrows UTF-8 `Str`; file I/O and typed interpretation are separate. |
-| [`std.io`](#stdio) | `IoError`, reader and writer traits, progress helpers, and process standard streams | Re-exports `File` and provides legacy whole-file read aliases. |
+| [`std.io`](#stdio) | `IoError`, reader and writer traits, progress helpers, and process standard streams | Files in `std.fs` implement the stream traits. |
 | [`std.query`](#stdquery) | Streaming line selection | `max_by` accepts any `std.io.LineSource` and returns independent text. |
 | [`std.buffer`](#stdbuffer) | Bounded input and output buffering | `Reader[R]` implements `Read`; `Writer[W]` implements `Write` and `TextSink`, plus `ProgressWrite` when `W` does. |
 | [`std.fs`](#stdfs) | Files, directory operations, and filesystem metadata | Uses `std.io.IoError`, `Write`, and `Output`. |
@@ -1302,9 +1302,13 @@ use the same contract. Formatting has no implicit flush.
 ### Printing
 
 Use `print(value)?` for stdout or `print(value, to: mut out)?` for a
-writer. The default destination returns `IoError`; a destination of type
-`W: Write` returns `W.Error`. Both are checked results, including when
-there are no values. This is one built-in operation. Ordinary parameter
+text sink or byte writer. Stdout reports `IoError`. A supplied destination
+reports its `TextSink.Error` if that implementation is visible at the call,
+otherwise its `Write.Error`. A generic `W: Write` therefore always receives
+bytes, even when a caller supplies a type that also implements `TextSink`.
+Use `text.try_build(|mut b| print(value, to: mut b))` to keep an owned
+line and handle allocation failure. Even an empty print returns a checked
+result. This is one built-in operation. Ordinary parameter
 defaults cannot yet supply a mutable writer with its own error type.
 
 Values implement `Display`. The named options `sep:` and `end:` default
@@ -1912,7 +1916,7 @@ when the host denies access. `File.create_new` opens
 for writing only if it can create the file exclusively. An existing path
 returns `AlreadyExists` without truncation.
 
-`SeekFrom` is available from `std.io` and `std.fs`. `seek` changes the byte
+Import `SeekFrom` from `std.fs`. `seek` changes the byte
 position relative to the beginning, current position or end and returns the
 new absolute position. A negative `Start`, a negative resulting position or
 a closed handle gives `InvalidInput`. Seeking past EOF does not extend a
@@ -2004,9 +2008,6 @@ including any BOM or line endings. Invalid UTF-8 returns
 `IoError.InvalidUtf8`. `read_bytes` returns the raw bytes without validation.
 Failure drops partial storage and releases the file.
 
-`std.io.File` still refers to `File`. The legacy `std.io.read_text` and
-`std.io.read_file` names are aliases for `std.fs.read` and
-`std.fs.read_bytes`, respectively. Use `std.fs` in new code.
 File operations are synchronous and can block the calling worker.
 
 ### Filesystem operations
@@ -2342,7 +2343,7 @@ fn arg(mut self, arg: Str) -> void
 fn env(mut self, key: Str, val: Str) -> void
 fn cwd(mut self, dir: Str) -> void
 fn stdin_bytes(mut self, input: Span[u8]) -> void
-fn status(self, timeout_ms: int = 30000) -> int ! ProcessError
+fn status(self, timeout_ms: int = 30000) -> int ! IoError
 fn output(mut self, max_bytes: int = 67108864, timeout_ms: int = 30000) -> ProcessOutput ! IoError
 fn stream(mut self, visit: (OutputChannel, Span[u8]) -> Control ! IoError, timeout_ms: int = 30000) -> Option[i32] ! IoError
 
@@ -2361,7 +2362,7 @@ changes the parent. For a program without a slash, lookup uses `PATH`.
 can allocate and the last setting wins, per key for `env`.
 
 `status` inherits stdout and stderr and returns the exit status without
-capturing output. `ProcessError` is an alias of `IoError`. By default
+capturing output. By default
 `status` also inherits stdin; `output` and `stream` use the null device.
 With configured input all three write to a pipe and close it after the last
 byte, immediately for empty input. Input writes share the deadline and are

@@ -45,7 +45,7 @@ impl<'p> Function<'_, 'p> {
     }
 
     pub(super) fn print(&mut self, op: &BuiltinOp, args: &'p [CheckedArgument]) -> Option<Value> {
-        use crate::checked::print_slot::{CONTINUATION, VALUE, WRITER};
+        use crate::checked::print_slot::{CONTINUATION, SINK, VALUE, WRITER};
         let BuiltinOp::Print {
             sink: Some(sink),
             write: Some(write),
@@ -55,15 +55,18 @@ impl<'p> Function<'_, 'p> {
         else {
             unreachable!()
         };
-        let mut sink_value = self.zero(&self.ty(sink));
+        let mut destination = None;
         let mut options = [None, None];
         let mut values = Vec::new();
         let mut methods = renders.iter();
         for arg in args {
             match arg.parameter {
+                SINK => destination = Some(self.address(&arg.value)?),
                 WRITER => {
                     let writer = self.address(&arg.value)?;
-                    sink_value = self.insert(&sink_value, 0, &writer);
+                    let adapter = self.zero(&self.ty(sink));
+                    let adapter = self.insert(&adapter, 0, &writer);
+                    destination = Some(self.spill(&adapter));
                 }
                 VALUE | CONTINUATION => {
                     let method = *methods.next().unwrap();
@@ -76,7 +79,10 @@ impl<'p> Function<'_, 'p> {
                 parameter => options[parameter] = Some(self.expr(&arg.value)?),
             }
         }
-        let sink = self.spill(&sink_value);
+        let sink = destination.unwrap_or_else(|| {
+            let stdout = self.zero(&self.ty(sink));
+            self.spill(&stdout)
+        });
         let [sep, end] = options.map(Option::unwrap);
         let ir = self.ty(&self.module.program.functions[write.0].call_type());
         let result = self.slot(&ir);

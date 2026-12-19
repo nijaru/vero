@@ -913,6 +913,13 @@ fn main() {
 fn whole_file_operations_have_one_canonical_fs_spelling() {
     let dir = fixture();
     let root = dir.path();
+    for name in ["File", "SeekFrom", "read_file", "read_text"] {
+        source(root, &format!("import std.io.{name}\nfn main() {{}}"));
+        failure(
+            vero(root, &["check", "main.vro"]),
+            "unresolved standard import",
+        );
+    }
     for (name, args) in [
         ("read_file", r#""unused""#),
         ("read_text", r#""unused""#),
