@@ -470,7 +470,7 @@ impl Checker<'_> {
             Type::Text,
             GenericParams::default(),
             try_clone,
-            "fn body() { self.share() }",
+            "fn body() { self.clone() }",
         );
         let bounds = bounded(&[try_clone, b.storable_trait]);
         self.collection_method(

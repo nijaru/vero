@@ -1238,7 +1238,7 @@ For a `Str` this copies the bytes. For a named format or
 `text(f"{city}: {left} left")?` it renders the captured fields directly
 into the result builder. Refusal drops the partial output and leaves the
 input with its caller. A custom display can still perform its own effects.
-`Text.share()` and `Text.clone()` retain backing storage in O(1).
+`Text.clone()` retains the same immutable backing storage in O(1).
 Converting an arbitrary `Str` to owned `Text` may allocate and copy.
 A text substring can retain a larger backing allocation.
 `compact()` acquires the text and returns compact storage, copying

@@ -34,8 +34,8 @@ impl Store for MemoryStore {
     }
 
     fn get(self, key: Str) -> Text? ! StoreError {
-        if let slot = self.entries.inspect(Text.from(key)) {
-            return Some(slot.share())
+        if let slot = self.entries.inspect(key) {
+            return Some(slot.clone())
         }
         None
     }

@@ -910,6 +910,17 @@ fn main() {
 }
 
 #[test]
+fn text_retention_uses_the_clone_trait_spelling() {
+    let dir = fixture();
+    let root = dir.path();
+    source(
+        root,
+        r#"fn main() { let t = Text.from("value"); let _ = t.share() }"#,
+    );
+    failure(vero(root, &["check", "main.vro"]), "unknown method share");
+}
+
+#[test]
 fn standard_readers_use_the_read_trait_spelling() {
     let dir = fixture();
     let root = dir.path();

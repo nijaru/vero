@@ -35,7 +35,7 @@ precedes insertion, so a refused replacement leaves the old value intact.
 On `Get`, the handler moves the key into a request-local arena.
 `Store.get` borrows it as a `Str`. `Map[Text, Text].inspect` looks up
 that view without copying the key or allocating another `Text`. On a hit,
-`value.share()` gives the reply its own handle to the same bytes. No
+`value.clone()` gives the reply its own handle to the same bytes. No
 loan of the map or the arena crosses the reply channel.
 
 The storage tests exercise the codec separately. A frame contains a `K`

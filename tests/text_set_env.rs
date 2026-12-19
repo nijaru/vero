@@ -187,6 +187,8 @@ import std.env.args
 import std.fs.read_bytes
 import std.text.{Bytes, Text, Str, ParseIntError}
 
+fn retain[T: Clone](value: T) -> T { value.clone() }
+
 fn verify_parse() {
     let Ok(n) = i64.parse("-9223372036854775808") else { assert(false); return }
     assert(n == i64.min)
@@ -249,12 +251,12 @@ fn main() {
     assert(saved.str() == "café!" and empty.is_empty())
     let text = (take b).finish()
     let copy = text.clone()
-    let third = text.share()
+    let third = retain(text)
     assert(copy == third and copy.len() == 6 and not copy.is_empty())
     let Ok(bytes) = (take text).try_into_bytes() else { assert(false); return }
     assert(bytes.len() == 6 and bytes[0] == b'c')
     let compact = (take copy).compact()
-    assert(compact.str() == "café!")
+    assert(compact.str() == "café!" and third.str() == "café!")
     let str: Text = f"{compact} {true}:{42}"
     assert(str.str() == "café! true:42")
     let argv = args()

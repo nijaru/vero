@@ -121,7 +121,7 @@ See [standard SIMD APIs](../stdlib.md#stdsimd).
 
 ## Bytes and validated UTF-8 text
 
-`Text` owns immutable UTF-8. `.share()` and `.clone()` retain the backing
+`Text` owns immutable UTF-8. `.clone()` retains the backing
 storage in O(1). `.compact()` explicitly compacts retained storage and
 may copy. `.try_into_bytes()` reuses storage where possible and returns
 the original text if a needed allocation is refused. `Str` is a

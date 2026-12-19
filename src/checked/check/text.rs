@@ -404,15 +404,6 @@ impl Checker<'_> {
             None,
             Some(0),
         );
-        make(
-            "share",
-            Retain,
-            Some(text.clone()),
-            &read_text,
-            text.clone(),
-            None,
-            None,
-        );
         let clone = make(
             "clone",
             Retain,
