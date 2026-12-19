@@ -283,6 +283,7 @@ pub(super) fn only_shared_backing(
     let shared = |ty: &Type| only_shared_backing(program, generics, ty);
     match ty {
         Type::Str | Type::Span(_) | Type::Table(TableKind::Shared, _) => true,
+        Type::Map { value, .. } => shared(value),
         Type::Array { elem, .. } | Type::Option(elem) => shared(elem),
         Type::Struct(id, args)
             if program.structs[id.0].is_view && program.gpu.kind(ty).is_none() =>

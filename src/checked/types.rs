@@ -1100,6 +1100,7 @@ impl Type {
             // actual fields, not on phantom type arguments.
             Self::Struct(id, _) => program.structs[id.0].is_view,
             Self::Enum(id, _) => program.enums[id.0].is_view,
+            Self::Map { value, .. } => carries(&value),
             Self::Array { elem, .. } | Self::Option(elem) => carries(&elem),
             Self::Tuple(types) => types.iter().any(carries),
             Self::Result { ok, err } => carries(&ok) || carries(&err),

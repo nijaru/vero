@@ -666,7 +666,9 @@ impl Checker<'_> {
                                 .try_into()
                                 .map_err(|_| invalid(span, "Map expects two type arguments"))?;
                             self.require_storage("Map", &key, env, span)?;
-                            self.require_storage("Map", &value, env, span)?;
+                            if !value.is_copy_in(&self.checked, &env.generics) {
+                                self.require_storage("Map", &value, env, span)?;
+                            }
                             if self.validate_bounds {
                                 self.check_map_arguments(&key, &value, &env.generics, span)?;
                             } else {
@@ -973,7 +975,9 @@ impl Checker<'_> {
                 }
                 Type::Map { key, value } => {
                     self.require_storage("Map", &key, env, span)?;
-                    self.require_storage("Map", &value, env, span)?;
+                    if !value.is_copy_in(&self.checked, &env.generics) {
+                        self.require_storage("Map", &value, env, span)?;
+                    }
                     if self.validate_bounds {
                         self.check_map_arguments(&key, &value, &env.generics, span)?;
                     }

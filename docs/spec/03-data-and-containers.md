@@ -93,7 +93,14 @@ case. Even an empty `List[Str]` is invalid. Use `Text` for independently
 retained text, or keep checked ranges with the owning document.
 
 Retaining heap collections, boxes, shared owners and channel payloads
-require `Storable`. An escaping closure must have an independent
+require `Storable`, with one exception: a map may retain a `Copy` value
+that borrows its backing. Keys still require `Storable`. A map with
+dependent values is itself dependent, even when empty. Insertion and
+replacement add the incoming value’s backing to the map’s dependencies.
+Removal and lookup can return values with that backing, not a loan of the
+table itself. The checker does not track dependencies by key.
+
+An escaping closure must have an independent
 environment under the [capture rules](06-callables-and-erasure.md#closures-and-captures).
 See [generic requirements](05-generics-and-traits.md#check-once-generics-inference-and-defaults).
 

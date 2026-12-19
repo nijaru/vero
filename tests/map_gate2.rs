@@ -547,6 +547,86 @@ fn gate_two_through_check_run_build_and_test() {
 }
 
 #[test]
+fn borrowed_routes_survive_updates_but_not_expired_configuration() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'router'\nentry = 'src'\n",
+    );
+    write(root, "routes.txt", "east=orders\nwest=billing\n");
+    let provider = "src/routes/routes.vro";
+    let routes = r#"import std.map.Key
+pub fn record[K: Key](mut routes: Map[K, Str] <= value service, host: K.Query, service: Str) -> ! AllocationError {
+    routes.set(host, service)?
+}
+pub fn resolve[K: Key](routes: Map[K, Str], host: K.Query) -> Str? from value routes {
+    routes.get(host)
+}
+"#;
+    let caller = r#"import .routes.{record, resolve}
+import std.fs
+fn main() {
+    var config = fs.read("routes.txt")?
+    var routes = Map[Text, Str].new()
+    var rest = config.str()
+    while let Some(line) = rest.next_line() {
+        let (host, service) = line.split_once("=") ?? continue
+        record(mut routes, host, service)?
+    }
+    let old = resolve(routes, "east") ?? return
+    record(mut routes, "east", "maintenance")?
+    let current = routes.remove("east") ?? return
+    let west = resolve(routes, "west") ?? return
+    assert(resolve(routes, "east") == None)
+    drop(take routes)
+    print(old, current, west)?
+    config = Text.from("")
+}
+"#;
+    write(root, "src/main.vro", caller);
+    let undeclared = routes.replace(" <= value service", "");
+    let immediate = undeclared.replace(
+        "routes.set(host, service)?",
+        "assert(service != \"\")\n    routes.set(host, \"checked\")?",
+    );
+    write(root, provider, &immediate);
+    assert_eq!(success(vero(root, &["run"])), "checked checked checked\n");
+
+    write(root, provider, &undeclared);
+    let out = vero(root, &["check"]);
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && error.contains("include 'value service'"),
+        "{error}"
+    );
+
+    write(root, provider, routes);
+    assert_eq!(
+        success(vero(root, &["run"])),
+        "orders maintenance billing\n"
+    );
+    for before in ["let old", "print(old"] {
+        let invalid = caller.replace(before, &format!("config = Text.from(\"\")\n    {before}"));
+        write(root, "src/main.vro", &invalid);
+        let out = vero(root, &["check", "--message-format", "json"]);
+        assert!(!out.status.success());
+        let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+        let line = invalid
+            .lines()
+            .position(|s| s.contains("config = Text"))
+            .unwrap()
+            + 1;
+        assert_eq!(diag["primary"]["line"], line, "{diag}");
+        assert!(
+            diag["message"].as_str().unwrap().contains("live loan"),
+            "{diag}"
+        );
+    }
+}
+
+#[test]
 fn checker_rejects_map_loan_and_storage_violations() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
@@ -596,14 +676,14 @@ fn checker_rejects_map_loan_and_storage_violations() {
         assert!(hint.contains(operation), "{error}");
     }
     reject(
-        "fn bad() {\n    let m = Map[int, Span[u8]].new()\n}",
-        "let m",
-        "Map cannot store a dependent view",
+        "fn bad() -> Map[int, Str] {\n    let config = Text.from(\"a\")\n    Map.of((1, config.str()))\n}",
+        "Map.of",
+        "returned view would escape",
     );
     reject(
         "struct Bad {\n    m: Map[int, (int, Span[u8])]\n}",
         "m: Map",
-        "Map cannot store a dependent view",
+        "an owning struct cannot store a dependent view",
     );
     reject(
         "fn bad(map: Map[Str, int]) {}",

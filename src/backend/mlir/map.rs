@@ -117,6 +117,18 @@ impl<'p> Function<'_, 'p> {
         let hit = self.icmp("ne", &probe.hit, &null);
         match op {
             Contains => Some(hit),
+            ReplacePresent => {
+                let item = self.expr(&args[2].value)?;
+                let replace = self.label();
+                let done = self.label();
+                self.conditional(&hit, replace, done);
+                self.begin(replace);
+                let field = self.map_slot_field(&probe.hit, &slots, VALUE);
+                self.store(&field, &item);
+                self.jump(done);
+                self.begin(done);
+                Some(hit)
+            }
             Project | Get | Remove => self.choose(
                 &hit,
                 &self.ty(ty),

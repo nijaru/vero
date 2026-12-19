@@ -633,8 +633,17 @@ failure is `Ok(Err(f))`, distinct from a traversal failure `Err(e)`.
 
 ### Map entries
 
-For `Map[K, V]`, keys implement `Equal` and `Hash`. The operations
-below borrow the lookup key and take ownership of insertion arguments.
+For `Map[K, V]`, keys implement `Equal`, `Hash` and `Storable`. Values must
+be `Storable` or `Copy`. Lookup borrows the query; insertion takes the key
+and value.
+
+A `Map[Text, Str]` owns its keys but borrows the bytes of its values.
+`set`, `insert` and `try_insert` retain the value’s backing, not a copy of
+the bytes. A result of `get` or `remove` can outlive the map but not that
+backing. A helper returning such a result declares `from value self`.
+Replacing or removing one key does not release a particular backing loan.
+For dependent values use `get` and `set` rather than yielding entry
+accessors, and `len() == 0` rather than `is_empty()`.
 
 ```vero
 fn new(capacity: int = 0) -> Map[K, V]
@@ -793,7 +802,7 @@ Use `text(s)` first to handle that refusal too.
 ## `std.map`
 
 ```vero
-fn set[K: Key, V: Copy + Storable](mut self: Map[K, V], query: K.Query, item: V) -> ! AllocationError
+fn set[K: Key, V: Copy](mut self: Map[K, V] <= value item, query: K.Query, item: V) -> ! AllocationError
 ```
 
 Call `orders.set(id, value)?` on a writable map. The prelude supplies

@@ -32,7 +32,7 @@ fn exercise(source: &str) {
 fn text_probes_borrow_utf8_bytes_and_never_replace_the_resident_key() {
     exercise(
         r#"
-fn lookup[V: Copy](m: Map[Text, V], key: Str) -> V? { m.get(key) }
+fn lookup[V: Copy](m: Map[Text, V], key: Str) -> V? from value m { m.get(key) }
 fn main() {
     var m = Map[Text, int].new()
     var s = Set[Text].new()

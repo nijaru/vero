@@ -73,18 +73,21 @@ fn native_refusal_preserves_owners_and_drops_entries_once() {
     assert_eq!(frees, (1..=27).filter(|&i| i != 17).collect::<Vec<_>>());
 }
 
-#[test]
-fn set_only_allocates_keys_on_misses_and_preserves_rows_on_refusal() {
-    // Refuse the second text header. A hit must leave that refusal pending
-    // for the next distinct key.
+fn refuse_second_text_header() -> String {
     let text = include_str!("runtime_text.rs").replace(
         "unsafe { alloc(layout) }",
         "if crate::HEADERS.fetch_add(1, Ordering::Relaxed) == 1 { ptr::null_mut() } else { unsafe { alloc(layout) } }",
     );
-    let runtime = include_str!("runtime.rs").replace(
+    include_str!("runtime.rs").replace(
         "mod runtime_text;",
         &format!("static HEADERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0); mod runtime_text {{ {text} }}"),
-    );
+    )
+}
+
+#[test]
+fn set_only_allocates_keys_on_misses_and_preserves_rows_on_refusal() {
+    // A hit must leave the second header refusal pending for the next key.
+    let runtime = refuse_second_text_header();
     let source = r#"
 import std.mem.AllocationError
 fn main() -> ! AllocationError {
@@ -103,6 +106,25 @@ fn main() -> ! AllocationError {
     let mut frees = run_ledger(source, &[2], &runtime);
     frees.sort_unstable();
     assert_eq!(frees, [1, 3]);
+}
+
+#[test]
+fn refused_borrowed_insert_returns_the_view_for_retry() {
+    let source = r#"
+fn main() {
+    let config = Text.from("orders")
+    var routes = Map[int, Str].new()
+    let Err((.Refused, key, pending)) = routes.try_insert(7, config.str()) else { assert(false); return }
+    assert(routes.len() == 0 and key == 7 and pending == "orders")
+    routes.insert(key, pending)
+    let Some(service) = routes.remove(key) else { assert(false); return }
+    drop(take routes)
+    assert(service == "orders")
+    # Only the configuration should have needed a text header.
+    let Err(.Refused) = text(service) else { assert(false); return }
+}
+"#;
+    assert_eq!(run_ledger(source, &[1], &refuse_second_text_header()), [2]);
 }
 
 #[test]

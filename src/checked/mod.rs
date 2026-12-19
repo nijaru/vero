@@ -1587,6 +1587,7 @@ pub enum MapOp {
     Len,
     Contains,
     Get,
+    ReplacePresent,
     Project,
     EntryOrInsert,
     Insert,

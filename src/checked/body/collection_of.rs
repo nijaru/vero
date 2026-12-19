@@ -50,10 +50,10 @@ impl Body<'_, '_> {
                 "cannot infer collection item type; supply type arguments or an expected type",
             )
         })?;
-        let (owner, insert, insert_result) = match decl {
+        let (owner, target, insert_result) = match decl {
             Declaration::List => (
                 Type::List(Box::new(item)),
-                BuiltinOp::List(ListOp::Push),
+                CallTarget::Builtin(BuiltinOp::List(ListOp::Push)),
                 Type::Void,
             ),
             Declaration::Map => {
@@ -65,18 +65,17 @@ impl Body<'_, '_> {
                 };
                 self.checker
                     .check_map_arguments(key, value, &self.env.generics, span)?;
-                (
-                    Type::map(key.clone(), value.clone()),
-                    BuiltinOp::Map(MapOp::Insert, None),
-                    Type::Void,
-                )
+                // Keep the writeback contract of an explicit Map.insert.
+                let owner = Type::map(key.clone(), value.clone());
+                let (id, _) = self.inherent(&owner, "insert", span)?.expect("Map.insert");
+                (owner, CallTarget::Function(id, fields.clone()), Type::Void)
             }
             _ => {
                 self.checker
                     .check_map_arguments(&item, &Type::Void, &self.env.generics, span)?;
                 (
                     Type::Struct(set, vec![item]),
-                    BuiltinOp::Set(SetOp::Insert, None),
+                    CallTarget::Builtin(BuiltinOp::Set(SetOp::Insert, None)),
                     Type::Bool,
                 )
             }
@@ -152,7 +151,7 @@ impl Body<'_, '_> {
             let expr = self.node(
                 span,
                 insert_result.clone(),
-                C::Call(CallTarget::Builtin(insert.clone()), operands),
+                C::Call(target.clone(), operands),
             );
             statements.push(CheckedStmt::Expression(expr));
         }

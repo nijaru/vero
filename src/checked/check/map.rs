@@ -147,6 +147,10 @@ impl Checker<'_> {
                 );
                 if op == Project {
                     self.map_accessor(id);
+                } else if op == Remove {
+                    self.checked.functions[id.0]
+                        .from_sources
+                        .push(DependencySource::inherited(0, vec![]));
                 }
             }
         }
@@ -173,7 +177,7 @@ impl Checker<'_> {
             ("insert", Insert, insert.clone(), Type::Void, None),
             ("try_insert", TryInsert, insert, Type::Void, Some(refusal)),
         ] {
-            self.register_intrinsic(
+            let id = self.register_intrinsic(
                 name,
                 Some(map.clone()),
                 2,
@@ -184,6 +188,15 @@ impl Checker<'_> {
                 vec![],
                 BuiltinOp::Map(op, None),
             );
+            if matches!(op, Insert | TryInsert) {
+                let f = &mut self.checked.functions[id.0];
+                f.params[0]
+                    .writeback_from
+                    .push(DependencySource::inherited(2, vec![]));
+                if op == TryInsert {
+                    f.from_sources.push(DependencySource::inherited(2, vec![]));
+                }
+            }
         }
         for (name, default) in [
             ("entry_or_insert", ("default", Take, value.clone())),
@@ -226,7 +239,33 @@ impl Checker<'_> {
     // Register after indexing the source-defined Key trait. Its associated
     // query is fixed by the receiver before checking the argument. Other
     // hashable keys continue to accept a read of the key itself.
-    pub(super) fn register_map_lookup(&mut self, key_trait: TraitId) {
+    pub(super) fn register_map_lookup(&mut self, key_trait: TraitId, provider: Span) {
+        // The text probe needs to replace a copy without acquiring a key or
+        // yielding a writable slot. Its writeback is checked like any other.
+        let item = Type::Param(0);
+        let owner = Type::map(Type::Text, item.clone());
+        let id = self.register_intrinsic(
+            "replace_present",
+            Some(owner.clone()),
+            1,
+            super::io::binder("V", vec![bound(self.checked.builtins.copy_trait)]),
+            vec![
+                ("self", ParamIntent::Mut, owner),
+                ("query", ParamIntent::Read, Type::Str),
+                ("item", ParamIntent::Read, item),
+            ],
+            Type::Bool,
+            None,
+            vec![],
+            BuiltinOp::Map(MapOp::ReplacePresent, None),
+        );
+        let f = &mut self.checked.functions[id.0];
+        f.span = provider;
+        f.is_pub = false;
+        f.params[0]
+            .writeback_from
+            .push(DependencySource::inherited(2, vec![]));
+
         let key = Type::Param(0);
         let value = Type::Param(1);
         let map = Type::map(key.clone(), value.clone());
@@ -253,7 +292,7 @@ impl Checker<'_> {
                 ],
                 Type::Option(Box::new(value.clone())),
                 None,
-                vec![],
+                vec![DependencySource::inherited(0, vec![])],
                 BuiltinOp::Map(MapOp::Get, None),
             );
         }
@@ -329,9 +368,9 @@ impl Checker<'_> {
         generics: &GenericParams,
         span: Span,
     ) -> Result<()> {
-        if [key, value]
-            .iter()
-            .any(|ty| !ty.is_storable(&self.checked, generics))
+        if !key.is_storable(&self.checked, generics)
+            || !(value.is_storable(&self.checked, generics)
+                || value.is_copy_in(&self.checked, generics))
         {
             return Err(Diagnostic::invalid(
                 "V1006",
