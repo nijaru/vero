@@ -49,19 +49,25 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Check generic error conversions at the module boundary.** Ledger
-[wraps input errors explicitly](../examples/ledger/src/store/lib.vro)
-but propagates posting errors with `?`. Can a reader predict why?
+**Review consuming receivers in complete callers.** Start with
+[Logscope's collection loop](../examples/logscope/src/main/main.vro).
+It repeatedly takes a batch, merges a scan and assigns the result back.
 
-1. Compare the real batch with a provider that marks both variants
-   `@from`. Check disjoint and overlapping concrete errors, including
-   an input source that itself reports `LedgerError`.
-2. Compare the diagnostic with the [conversion rule](spec/04-control-and-errors.md).
-   Check that it identifies the conflict and shows where the provider
-   can choose a variant explicitly.
-3. Fix any mismatch without selecting an error conversion by declaration
-   order or rechecking the generic body. Keep explicit context where
-   the same cause can mean two different things.
+1. Compare the taking operation with a mutable one. Trace who owns the
+   accumulated summary if the next scan fails or a merge overflows.
+2. Check whether a caller can simplify the loop using existing operations
+   without a dummy replacement, an extra allocation or weaker rollback.
+3. Retain the clearest contract and test an edit across the index boundary.
+   Keep any proposed receiver syntax separate from accepted behavior.
+
+### Generic error conversions
+
+[Ledger's input source](../examples/ledger/src/main/main_test.vro) can
+report the same `LedgerError.BalanceOverflow` as a posting. Both failures
+roll back the batch. The caller can still tell them apart because
+`post_batch` explicitly wraps input errors and only posting errors use
+`@from`. Marking both variants is rejected in either order. The diagnostic
+names the conflicting types and points to both variants.
 
 ### Discarding rejected owners
 

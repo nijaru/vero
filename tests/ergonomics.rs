@@ -529,7 +529,7 @@ test "fallible header can use from" -> ! AppError[Detail] {
         ),
         (
             "enum Bad { @from A(Array[int, 1 + 1]), @from B(Array[int, 2]) }",
-            "duplicate @from payload type",
+            "duplicate @from payload type: Array[int, 2]",
         ),
         (
             "enum E[T, U] { @from A(T), @from B(U) }",
@@ -537,7 +537,7 @@ test "fallible header can use from" -> ! AppError[Detail] {
         ),
         (
             "enum E[T] { @from Dynamic(T), @from Fixed(int) }",
-            "overlapping @from payload types",
+            "overlapping @from payload types: T and int are not guaranteed to be distinct",
         ),
         (
             "enum E[T] { @from A((T, int)), @from B((bool, int)) }",

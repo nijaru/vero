@@ -291,8 +291,8 @@ def installed(temp, examples):
     installed_tests(vero, demo, 2)
 
     # Rebuild the supplied applications without reformatting or reusing artifacts.
-    # Older compatibility checkouts predate Ledger's two batch tests.
-    ledger_tests = 5 if examples.resolve() == ROOT / "examples" else 3
+    # Older compatibility checkouts predate Ledger's batch tests.
+    ledger_tests = 6 if examples.resolve() == ROOT / "examples" else 3
     for app, tests in [("ledger", ledger_tests), ("logscope", 13)]:
         cwd = shutil.copytree(
             examples / app,

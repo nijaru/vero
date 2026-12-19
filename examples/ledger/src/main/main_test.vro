@@ -25,6 +25,33 @@ test "input failure rolls back a batch" {
     assert(book.balance() == 0 and book.entries().is_empty())
 }
 
+view struct Feed {
+    line: Str
+}
+
+impl Each[Str, ledger.LedgerError] for Feed {
+    fn each(self, visit) {
+        if let .Stop = visit(self.line) {
+            return
+        }
+        fail .BalanceOverflow
+    }
+}
+
+test "input and posting errors stay distinct even with the same type" -> ! ledger.LedgerError {
+    var book = ledger.Ledger.new()
+    book.post(ledger.Entry.parse("opening:1")?)?
+    let Err(.Input(.BalanceOverflow)) = book.post_batch(Feed { line: "deposit:1" }) else {
+        assert(false)
+        return
+    }
+    let Err(.Posting(.BalanceOverflow)) = book.post_batch(Feed { line: "deposit:9223372036854775807" }) else {
+        assert(false)
+        return
+    }
+    assert(book.balance() == 1 and book.entries().len() == 1)
+}
+
 test "signed postings use integer cents" -> ! ledger.LedgerError {
     var book = ledger.Ledger.new()
     book.post(ledger.Entry.parse(" deposit : 1250")?)?

@@ -163,6 +163,10 @@ fn ledger_package_checks_tests_builds_and_runs_as_documented() {
     }
     let manifest = root.join("vero.toml").canonicalize().unwrap();
     let ids = [
+        (
+            "main",
+            "input and posting errors stay distinct even with the same type",
+        ),
         ("main", "input failure rolls back a batch"),
         ("main", "invalid amounts keep their parse error"),
         ("main", "signed postings use integer cents"),
@@ -188,7 +192,7 @@ fn ledger_package_checks_tests_builds_and_runs_as_documented() {
             text
         })
         .collect();
-    assert_eq!(lines.pop(), Some("5 passed, 0 failed, 0 trapped"));
+    assert_eq!(lines.pop(), Some("6 passed, 0 failed, 0 trapped"));
     lines.sort_unstable();
     assert_eq!(lines, ids.map(|id| format!("pass {id}")));
     let api: Value =

@@ -11,12 +11,17 @@ impl Checker<'_> {
             let normalized = types[0].normalize(&self.checked, &item.generics);
             for (prior, span) in &seen {
                 if types::payloads_overlap(prior, &normalized, item.generics.params.len()) {
+                    let payload = normalized.display_in(&self.checked, &item.generics);
                     let message = if prior == &normalized {
-                        "duplicate @from payload type"
+                        format!("duplicate @from payload type: {payload}")
                     } else {
-                        "overlapping @from payload types; wrap one case explicitly"
+                        let first = prior.display_in(&self.checked, &item.generics);
+                        format!(
+                            "overlapping @from payload types: {first} and {payload} are not guaranteed to be distinct"
+                        )
                     };
-                    let mut error = invalid(source.span, message);
+                    let mut error = invalid(source.span, message)
+                        .hint("Remove `@from` from one variant and construct it explicitly in a `catch` handler.");
                     error.related.push((*span, "first @from case here".into()));
                     return Err(error);
                 }
