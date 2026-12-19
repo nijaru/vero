@@ -619,7 +619,7 @@ fn only_the_untyped_entry_can_report_directly() {
             body,
             &format!("fn read() -> ! int {{ fail 1 }}\n{body}"),
             "V1010",
-            "compatible Result",
+            "cannot propagate int here: no enclosing error result",
             2,
             None,
         );

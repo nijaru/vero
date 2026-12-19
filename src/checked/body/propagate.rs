@@ -84,12 +84,6 @@ impl Body<'_, '_> {
                 Type::Result { err, .. } => Some(((**err).clone(), Exit::ReturnErr)),
                 _ => None,
             });
-        let incompatible = || {
-            invalid(
-                span,
-                "? requires an enclosing compatible Result or Option return",
-            )
-        };
         let mut conversion = None;
         let (ty, failure) = match self.normalize(&value.ty) {
             Type::Result { ok, err } if *err == Type::Never => (*ok, None),
@@ -115,16 +109,37 @@ impl Body<'_, '_> {
                 );
             }
             Type::Result { ok, err } => {
-                let (target, exit) = enclosing_error.ok_or_else(incompatible)?;
+                let error_name = || err.display_in(self.program(), &self.env.generics);
+                let (target, exit) = enclosing_error.ok_or_else(|| {
+                    invalid(
+                        span,
+                        format!(
+                            "cannot propagate {} here: no enclosing error result",
+                            error_name()
+                        ),
+                    )
+                    .hint(if exact {
+                        "Declare a fallible return type or read the cursor explicitly to handle errors."
+                    } else {
+                        "Handle the error with `catch` or declare a fallible return type."
+                    })
+                })?;
                 if *err != target {
-                    if exact {
-                        return Err(invalid(
-                            span,
-                            "fallible loop requires the same error type; use an explicit read to convert it",
-                        ));
-                    }
-                    let (target, id, index) =
-                        self.error_variant(target, &err).ok_or_else(incompatible)?;
+                    let variant = if exact {
+                        None
+                    } else {
+                        self.error_variant(&target, &err)
+                    };
+                    let Some((id, index)) = variant else {
+                        let source = error_name();
+                        let target = target.display_in(self.program(), &self.env.generics);
+                        return Err(invalid(span, format!("cannot propagate {source} as {target}"))
+                            .hint(if exact {
+                                "A fallible loop requires the same error type. Read the cursor explicitly to convert it."
+                            } else {
+                                "Use `catch` to handle the error or map it to the declared error type."
+                            }));
+                    };
                     // The parser ends the propagation span at the ASCII `?`.
                     self.checker.note_from_variant(
                         Span {
@@ -141,7 +156,13 @@ impl Body<'_, '_> {
             Type::Option(elem) if self.err.is_none() && matches!(ret, Type::Option(_)) => {
                 (*elem, Some(Exit::ReturnNone))
             }
-            _ => return Err(incompatible()),
+            Type::Option(_) => {
+                return Err(invalid(
+                    span,
+                    "cannot propagate None without an Option return",
+                ));
+            }
+            _ => return Err(invalid(span, "? requires a Result or Option operand")),
         };
         if let Some(exit) = failure
             && (self.visit.is_some() || conversion.is_some())
@@ -161,8 +182,8 @@ impl Body<'_, '_> {
         )
     }
 
-    fn error_variant(&self, target: Type, source: &Type) -> Option<ErrorVariant> {
-        let Type::Enum(id, args) = &target else {
+    fn error_variant(&self, target: &Type, source: &Type) -> Option<(EnumId, usize)> {
+        let Type::Enum(id, args) = target else {
             return None;
         };
         let mut matches = self.program().enums[id.0]
@@ -182,8 +203,7 @@ impl Body<'_, '_> {
         if matches.next().is_some() {
             return None;
         }
-        let id = *id;
-        Some((target, id, index))
+        Some((*id, index))
     }
 
     fn match_propagation(

@@ -503,7 +503,15 @@ test "fallible header can use from" -> ! AppError[Detail] {
         ),
         (
             "fn f() -> int ! int { fail 1 }\nfn g[E]() -> int ! E { f()? }",
-            "compatible Result",
+            "cannot propagate int as E",
+        ),
+        (
+            "fn read(x: int?) -> int { x? }",
+            "cannot propagate None without an Option return",
+        ),
+        (
+            "import std.io.stdin\nfn scan() -> ! int { for line? in stdin().lines() {} }",
+            "cannot propagate IoError as int",
         ),
         (
             "enum E { @from Wrap(int) }\nfn g() -> int ! E { fail 1 }",
