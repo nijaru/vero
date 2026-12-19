@@ -29,8 +29,7 @@ pub fn write_table[S: TextSink](mut sink: S, report: Span[ServiceRow]) -> ! S.Er
     }
 }
 
-pub fn write_json[S: TextSink + Storable](take sink: S, report: Span[ServiceRow]) -> S ! json.WriteError[S.Error] {
-    var out = json.Writer.new(take sink)
+pub fn write_json[S: TextSink](mut out: json.Writer[S], report: Span[ServiceRow]) -> ! json.WriteError[S.Error] {
     out.begin_array()?
     for row in report {
         out.begin_object()?
@@ -49,5 +48,4 @@ pub fn write_json[S: TextSink + Storable](take sink: S, report: Span[ServiceRow]
         out.end_object()?
     }
     out.end_array()?
-    (take out).finish()?
 }

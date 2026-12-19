@@ -75,8 +75,10 @@ line without a terminator.
 - [output](src/output/lib.vro) borrows a `Span[ServiceRow]` for either format.
   Pass the whole list or a slice for a preview. The table folds over just
   those rows to size the service column, then streams aligned cells
-  to a buffered writer without building a string per row. The JSON writer
-  takes the sink and returns it on `finish`. The CLI explicitly flushes it.
+  to a buffered writer without building a string per row. `write_json`
+  borrows a JSON writer and emits one array, even inside a larger document.
+  The caller finishes the document and flushes the sink. After a sink
+  error it can recover the sink with `into_inner`, not replay the report.
 
 [vero.toml](vero.toml) selects `src/main` as the entry point. Inspect `src`
 to see the reusable API exported by [the package facade](src/lib.vro):

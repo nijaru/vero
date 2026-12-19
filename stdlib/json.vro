@@ -483,9 +483,9 @@ impl[S: TextSink] Writer[S] {
     }
     # A sink refusal can leave an arbitrary prefix. Do not let a later
     # write or finish mistake it for a complete token.
-    fn emit(mut self, text: Str) -> ! WriteError[S.Error] {
+    fn emit[T: Display](mut self, token: T) -> ! WriteError[S.Error] {
         self.failed = true
-        self.sink.write_str(text) catch e => fail .Sink(take e)
+        token.display(mut self.sink) catch e => fail .Sink(take e)
         self.failed = false
     }
     fn quoted(mut self, text: Str) -> ! WriteError[S.Error] {
@@ -513,26 +513,18 @@ impl[S: TextSink] Writer[S] {
     }
     pub fn boolean(mut self, v: bool) -> ! WriteError[S.Error] {
         self.value()?
-        self.emit(if v {
-            "true"
-        } else {
-            "false"
-        })?
+        self.emit(v)?
     }
     pub fn integer(mut self, v: int) -> ! WriteError[S.Error] {
         self.value()?
-        self.failed = true
-        v.display(mut self.sink) catch e => fail .Sink(take e)
-        self.failed = false
+        self.emit(v)?
     }
     pub fn float(mut self, v: f64) -> ! WriteError[S.Error] {
         if not v.is_finite() {
             fail .NonFinite
         }
         self.value()?
-        self.failed = true
-        v.display(mut self.sink) catch e => fail .Sink(take e)
-        self.failed = false
+        self.emit(v)?
     }
     pub fn str(mut self, v: Str) -> ! WriteError[S.Error] {
         self.value()?

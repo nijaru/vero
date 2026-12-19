@@ -49,20 +49,29 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Compare ownership in the two [Logscope reports](../examples/logscope/src/output/lib.vro).**
-The table borrows a sink. JSON takes it, returns it on success and
-requires `Storable`. Start with the edit where a caller must still
-account for a partially written report.
+**Review failure syntax in complete commands.** Start with Logscope's
+`catch (e, _) => fail .Storage(e)` when an operation returns an owner
+alongside an error.
 
-1. Trace both paths through [the command](../examples/logscope/src/main/main.vro).
-   Check what the caller retains after an invalid value, sink failure
-   and flush failure. Distinguish finishing a document from flushing.
-2. Compare an imported helper borrowing the JSON writer with the current
-   take-and-return helper. Check whether the generic bounds and conversions
-   express requirements of the operation or of its implementation.
-3. Keep the simpler interface that makes incomplete output and ownership
-   clear. Check the complete reports and failures before changing the
-   standard library. Do not introduce a second writer for convenience.
+1. Compare the [command](../examples/logscope/src/main/main.vro) with
+   Ledger and Frequency. Separate handlers that add useful context from
+   those that only discard a returned value.
+2. Check what existing propagation and pattern matching express across
+   a module boundary. Verify cleanup when the discarded value owns a
+   resource. Don't make dropping part of an error implicit in `?`.
+3. Remove redundant conversions where possible. Keep necessary decisions
+   visible and isolate any proposed syntax from the implementation.
+
+### Report ownership
+
+[Logscope](../examples/logscope/src/output/lib.vro) borrows a table sink
+or a JSON writer. The JSON helper writes one array, not necessarily a
+whole document. Its caller can nest the report, finish the document or
+recover the sink after failure. [Output tests](../examples/logscope/src/output/output_test.vro)
+distinguish a failed drain during rendering from a failed flush after
+completion. Both attempt the write once. The standard writer now uses
+one `Display` path for punctuation, booleans and numbers; strings still
+need JSON escaping.
 
 ### Generic output
 
