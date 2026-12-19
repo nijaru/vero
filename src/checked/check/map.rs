@@ -343,6 +343,46 @@ impl Checker<'_> {
         f.project_item(Type::Param(1), always);
     }
 
+    pub(super) fn require_map_storage(
+        &self,
+        key: &Type,
+        value: &Type,
+        env: &mut TypeEnv,
+        span: Span,
+    ) -> Result<()> {
+        self.infer_storage(key, env);
+        if !value.is_copy_in(&self.checked, &env.generics) {
+            self.infer_storage(value, env);
+        }
+        self.check_map_storage(key, value, &env.generics, span)
+    }
+
+    fn check_map_storage(
+        &self,
+        key: &Type,
+        value: &Type,
+        generics: &GenericParams,
+        span: Span,
+    ) -> Result<()> {
+        let (ty, problem) = if !key.is_storable(&self.checked, generics) {
+            (key, "Map keys must be Storable")
+        } else if !value.is_storable(&self.checked, generics)
+            && !value.is_copy_in(&self.checked, generics)
+        {
+            (value, "Map values must be Copy or Storable")
+        } else {
+            return Ok(());
+        };
+        Err(Diagnostic::invalid(
+            "V1006",
+            format!(
+                "{problem}; found {}",
+                ty.display_in(&self.checked, generics)
+            ),
+        )
+        .at(span))
+    }
+
     pub(in crate::checked) fn check_map_arguments(
         &self,
         key: &Type,
@@ -350,16 +390,16 @@ impl Checker<'_> {
         generics: &GenericParams,
         span: Span,
     ) -> Result<()> {
-        if !key.is_storable(&self.checked, generics)
-            || !(value.is_storable(&self.checked, generics)
-                || value.is_copy_in(&self.checked, generics))
-        {
-            return Err(Diagnostic::invalid(
-                "V1006",
-                "Map cannot store a dependent view or a type that may carry one",
-            )
-            .at(span));
-        }
+        self.check_map_storage(key, value, generics, span)?;
+        self.check_map_key_traits(key, generics, span)
+    }
+
+    pub(super) fn check_map_key_traits(
+        &self,
+        key: &Type,
+        generics: &GenericParams,
+        span: Span,
+    ) -> Result<()> {
         for id in [
             self.checked.builtins.equal_trait,
             self.checked.builtins.hash_trait,

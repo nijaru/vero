@@ -752,6 +752,25 @@ impl Specializer<'_> {
                                 visit,
                             }
                         }
+                        crate::checked::BuiltinOp::HashTableEqual(None) => {
+                            let owner = self.concrete(&args[0].value.ty, src_subst);
+                            let mut equal = |ty: &Type| {
+                                self.resolve_trait_dispatch(
+                                    self.src.builtins.equal_trait,
+                                    0,
+                                    ty,
+                                    &[],
+                                    &[],
+                                    Self::request_fn,
+                                )
+                            };
+                            let key = equal(owner.hash_table_key());
+                            let value = match &owner {
+                                Type::Map { value, .. } => Some(equal(value)),
+                                _ => None,
+                            };
+                            crate::checked::BuiltinOp::HashTableEqual(Some((key, value)))
+                        }
                         crate::checked::BuiltinOp::Set(op, None) => {
                             let key = self.concrete(args[0].value.ty.hash_table_key(), src_subst);
                             crate::checked::BuiltinOp::Set(*op, Some(self.map_dispatch(&key)))

@@ -665,12 +665,9 @@ impl Checker<'_> {
                                 .resolve_type_args(args, env, span)?
                                 .try_into()
                                 .map_err(|_| invalid(span, "Map expects two type arguments"))?;
-                            self.require_storage("Map", &key, env, span)?;
-                            if !value.is_copy_in(&self.checked, &env.generics) {
-                                self.require_storage("Map", &value, env, span)?;
-                            }
+                            self.require_map_storage(&key, &value, env, span)?;
                             if self.validate_bounds {
-                                self.check_map_arguments(&key, &value, &env.generics, span)?;
+                                self.check_map_key_traits(&key, &env.generics, span)?;
                             } else {
                                 // Key implementations may be declared later in this package.
                                 self.pending_maps.push((
@@ -974,12 +971,9 @@ impl Checker<'_> {
                     (vec![*elem], None)
                 }
                 Type::Map { key, value } => {
-                    self.require_storage("Map", &key, env, span)?;
-                    if !value.is_copy_in(&self.checked, &env.generics) {
-                        self.require_storage("Map", &value, env, span)?;
-                    }
+                    self.require_map_storage(&key, &value, env, span)?;
                     if self.validate_bounds {
-                        self.check_map_arguments(&key, &value, &env.generics, span)?;
+                        self.check_map_key_traits(&key, &env.generics, span)?;
                     }
                     (vec![*key, *value], None)
                 }

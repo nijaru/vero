@@ -316,6 +316,14 @@ impl Calls<'_> {
         self.suspends = Some(site.span);
     }
 
+    fn table_equality(&mut self, owner: &Type, site: Site) {
+        let equal = self.program.builtins.equal_trait;
+        self.trait_call(equal, 0, owner.hash_table_key(), &[], site);
+        if let Type::Map { value, .. } = owner {
+            self.trait_call(equal, 0, value, &[], site);
+        }
+    }
+
     fn map_dispatch(&mut self, key: &Type, site: Site) {
         let b = self.program.builtins;
         self.trait_call(b.hash_trait, 0, key, &[], site);
@@ -334,19 +342,31 @@ impl Calls<'_> {
                     None
                 },
             );
-            if let Some(CheckedExprKind::Call(
-                CallTarget::Builtin(BuiltinOp::Map(..) | BuiltinOp::Set(..)),
-                args,
-            )) = operation.map(|expr| &expr.kind)
+            if let Some(CheckedExprKind::Call(CallTarget::Builtin(op), args)) =
+                operation.map(|expr| &expr.kind)
             {
-                let key = args[0]
-                    .value
-                    .ty
-                    .hash_table_key()
-                    .substitute(type_args)
-                    .normalize(self.program, self.env);
-                self.map_dispatch(&key, site);
-                return;
+                match op {
+                    BuiltinOp::HashTableEqual(_) => {
+                        let owner = args[0]
+                            .value
+                            .ty
+                            .substitute(type_args)
+                            .normalize(self.program, self.env);
+                        self.table_equality(&owner, site);
+                        return;
+                    }
+                    BuiltinOp::Map(..) | BuiltinOp::Set(..) => {
+                        let key = args[0]
+                            .value
+                            .ty
+                            .hash_table_key()
+                            .substitute(type_args)
+                            .normalize(self.program, self.env);
+                        self.map_dispatch(&key, site);
+                        return;
+                    }
+                    _ => {}
+                }
             }
         }
         self.edges.push((id, site));
@@ -687,6 +707,9 @@ impl Calls<'_> {
                     }) => self.edges.push((*id, site)),
                     CallTarget::Builtin(BuiltinOp::Traverse { visit: None, .. }) => {
                         self.unknown_dispatch(site)
+                    }
+                    CallTarget::Builtin(BuiltinOp::HashTableEqual(_)) => {
+                        self.table_equality(&args[0].value.ty, site);
                     }
                     CallTarget::Builtin(BuiltinOp::Map(..) | BuiltinOp::Set(..)) => {
                         self.map_dispatch(args[0].value.ty.hash_table_key(), site);

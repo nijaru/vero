@@ -168,11 +168,8 @@ impl Checker<'_> {
                 Type::Option(Box::new(key.clone())),
                 None,
             ),
-            ("eq", SetOp::Equal, Read, Type::Bool, None),
         ] {
-            let equal = op == SetOp::Equal;
             let operand = match op {
-                SetOp::Equal => ("other", Read, set.clone()),
                 SetOp::Insert | SetOp::TryInsert => ("item", Take, key.clone()),
                 _ => ("item", Read, key.clone()),
             };
@@ -184,15 +181,7 @@ impl Checker<'_> {
             );
             f.generics = set_gen.clone();
             f.impl_generic_count = 1;
-            let id = self.primitive(
-                BuiltinOp::Set(op, None),
-                (!equal).then_some(set.clone()),
-                f,
-                None,
-            );
-            if equal {
-                self.collection_impl(set.clone(), io::trait_ref(b.equal_trait), id);
-            }
+            self.primitive(BuiltinOp::Set(op, None), Some(set.clone()), f, None);
         }
         self.checked.structs[set_id.0].is_debug = true;
         let map_gen = self.hash_generics(true);
@@ -395,24 +384,22 @@ impl Checker<'_> {
             None,
         );
         let mut equality = map_gen;
-        for p in &mut equality.params {
-            p.bounds.push(io::trait_ref(b.storable_trait));
-        }
         equality.params[1].bounds.push(io::trait_ref(b.equal_trait));
-        self.collection_method(
-            map,
-            equality,
-            b.equal_trait,
-            r#"fn body() {
-            if self.len() != other.len() { return false }
-            for (key, value) in self {
-                if let found = other.inspect(key) {
-                    if value != found { return false }
-                } else { return false }
-            }
-            true
-        }"#,
-        );
+        for (owner, generics) in [(set, self.hash_generics(false)), (map, equality)] {
+            let mut f = io_function(
+                "eq",
+                params(&[
+                    ("self", Read, owner.clone()),
+                    ("other", Read, owner.clone()),
+                ]),
+                Type::Bool,
+                None,
+            );
+            f.impl_generic_count = generics.params.len();
+            f.generics = generics;
+            let id = self.primitive(BuiltinOp::HashTableEqual(None), None, f, None);
+            self.collection_impl(owner, io::trait_ref(b.equal_trait), id);
+        }
         self.register_sequence_traits();
         self.register_owner_operations();
     }

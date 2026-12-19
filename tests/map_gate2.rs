@@ -561,11 +561,12 @@ fn borrowed_routes_survive_updates_but_not_expired_configuration() {
 pub fn record[K: Key](mut routes: Map[K, Str] <= value service, host: K.Query, service: Str) -> ! AllocationError {
     routes.set(host, service)?
 }
+pub fn same[K: Key](a: Map[K, Str], b: Map[K, Str]) -> bool { a == b }
 pub fn resolve[K: Key](routes: Map[K, Str], host: K.Query) -> Str? from value routes {
     routes.get(host)
 }
 "#;
-    let caller = r#"import .routes.{record, resolve}
+    let caller = r#"import .routes.{record, resolve, same}
 import std.fs
 fn main() {
     var config = fs.read("routes.txt")?
@@ -581,6 +582,7 @@ fn main() {
     let west = resolve(routes, "west") ?? return
     assert(resolve(routes, "east") == None and routes.len() == 1)
     assert(not routes.is_empty())
+    assert(same(routes, Map.of((Text.from("west"), west))))
     drop(take routes)
     print(old, current, west)?
     config = Text.from("")
@@ -689,7 +691,12 @@ fn checker_rejects_map_loan_and_storage_violations() {
     reject(
         "fn bad(map: Map[Str, int]) {}",
         "fn bad",
-        "Map cannot store a dependent view",
+        "Map keys must be Storable; found Str",
+    );
+    reject(
+        "fn bad(map: Map[int, MutSpan[u8]]) {}",
+        "fn bad",
+        "Map values must be Copy or Storable",
     );
     reject(
         "@derive(Equal)\nstruct Key { n: int }\nfn bad(map: Map[Key, int]) {}",

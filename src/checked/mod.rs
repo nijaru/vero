@@ -1314,7 +1314,6 @@ pub enum SetOp {
     Insert,
     TryInsert,
     Remove,
-    Equal,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1381,6 +1380,7 @@ pub enum BuiltinOp {
     WriteSink(Option<FnId>),
     Text(TextOp),
     Set(SetOp, Option<MapDispatch>),
+    HashTableEqual(Option<(FnId, Option<FnId>)>),
     MapView,
     HashTraverse {
         item: EntryVisit,

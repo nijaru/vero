@@ -48,6 +48,11 @@ impl Checker<'_> {
         env: &mut TypeEnv,
         span: Span,
     ) -> Result<()> {
+        self.infer_storage(elem, env);
+        self.check_region_item(name, elem, env, span)
+    }
+
+    pub(super) fn infer_storage(&self, elem: &Type, env: &mut TypeEnv) {
         if env.infer_signature_constraints {
             let mut pending = vec![elem.clone()];
             while let Some(ty) = pending.pop() {
@@ -70,7 +75,6 @@ impl Checker<'_> {
                 }
             }
         }
-        self.check_region_item(name, elem, env, span)
     }
 
     pub(super) fn check_region_item(

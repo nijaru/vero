@@ -47,16 +47,25 @@ impl<'p> Function<'_, 'p> {
             SetOp::Insert => MapOp::Insert,
             SetOp::TryInsert => MapOp::TryInsert,
             SetOp::Remove => MapOp::Remove,
-            SetOp::Equal => return self.set_equal(args, dispatch.unwrap()),
         };
         self.hash_table_operation(map_op, dispatch, args, ty, span, true)
     }
 
-    fn set_equal(&mut self, args: &'p [CheckedArgument], dispatch: MapDispatch) -> Option<Value> {
+    pub(super) fn hash_table_equal(
+        &mut self,
+        args: &'p [CheckedArgument],
+        key_eq: FnId,
+        value_eq: Option<FnId>,
+    ) -> Option<Value> {
         let a = self.address(&args[0].value)?;
         let b = self.address(&args[1].value)?;
-        let Type::Map { key, value } = layout::field(self.module.program, &args[0].value.ty, 0)
-        else {
+        let owner = &args[0].value.ty;
+        let table = if value_eq.is_some() {
+            owner
+        } else {
+            layout::field(self.module.program, owner, 0)
+        };
+        let Type::Map { key, value } = table else {
             unreachable!()
         };
         let slots = self.map_slots(key, value);
@@ -77,9 +86,26 @@ impl<'p> Function<'_, 'p> {
                     let key = this.map_slot_field(&slot, &slots, KEY);
                     let hash = this.map_slot_field(&slot, &slots, HASH);
                     let hash = this.load(&hash, "i64");
-                    let probe = this.map_probe(&b, &slots, &hash, Some((&key, dispatch.equal)));
+                    let probe = this.map_probe(&b, &slots, &hash, Some((&key, key_eq)));
                     let null = this.zero("!llvm.ptr");
                     let found = this.icmp("ne", &probe.hit, &null);
+                    let found = if let Some(eq) = value_eq {
+                        this.choose(
+                            &found,
+                            "i1",
+                            |this| {
+                                let lhs = this.map_slot_field(&slot, &slots, VALUE);
+                                let rhs = this.map_slot_field(&probe.hit, &slots, VALUE);
+                                let lhs = this.read_argument_at(eq, 0, &lhs);
+                                let rhs = this.read_argument_at(eq, 1, &rhs);
+                                Some(this.call(&format!("vero_fn_{}", eq.0), &[lhs, rhs], "i1"))
+                            },
+                            |this| Some(this.int("i1", 0)),
+                        )
+                        .unwrap()
+                    } else {
+                        found
+                    };
                     this.store(&result, &found);
                     let advance = this.label();
                     this.conditional(&found, advance, end);

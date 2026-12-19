@@ -82,6 +82,10 @@ impl<'p> Function<'_, 'p> {
             DisplayScalar(write) => return self.display_scalar(write.unwrap(), args, ty),
             WriteSink(write) => return self.write_sink(write.unwrap(), args, ty),
             Text(op) => return self.text_operation(*op, args, ty, span),
+            HashTableEqual(dispatch) => {
+                let (key, value) = dispatch.expect("specialized hash table equality");
+                return self.hash_table_equal(args, key, value);
+            }
             Set(op, dispatch) => return self.set_operation(*op, *dispatch, args, ty, span),
             MapView => return self.map_view(args, ty),
             HashTraverse {
@@ -121,6 +125,7 @@ impl<'p> Function<'_, 'p> {
             | Print { .. }
             | Text(_)
             | Set(..)
+            | HashTableEqual(..)
             | MapView
             | HashTraverse { .. }
             | ParseInt
