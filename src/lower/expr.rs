@@ -802,18 +802,6 @@ impl Specializer<'_> {
                                 }
                             })
                         }
-                        crate::checked::BuiltinOp::SequenceContains(None) => {
-                            let elem = self.concrete(&args[1].value.ty, src_subst);
-                            let equal = self.resolve_trait_dispatch(
-                                self.src.builtins.equal_trait,
-                                0,
-                                &elem,
-                                &[],
-                                &[],
-                                Self::request_fn,
-                            );
-                            crate::checked::BuiltinOp::SequenceContains(Some(equal))
-                        }
                         crate::checked::BuiltinOp::Map(op, None) => {
                             let key = self.concrete(args[0].value.ty.hash_table_key(), src_subst);
                             crate::checked::BuiltinOp::Map(*op, Some(self.map_dispatch(&key)))

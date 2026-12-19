@@ -273,8 +273,8 @@ pub(crate) fn build_tracking(
         builder.load_module(module)?;
     }
 
-    // Map is a prelude type. Its declaring module supplies receiver
-    // operations even when the caller never imports the module by name.
+    // Prelude receiver methods are available without a module import.
+    builder.load_module(&pkg::core_module())?;
     builder.load_module(&pkg::standard_module("map").unwrap())?;
 
     // Imports may use aliases introduced later in the same file or through cycles

@@ -1389,7 +1389,6 @@ pub enum BuiltinOp {
     },
     /// Direct invocation of a specialized Each environment with its visitor.
     TraverseAdapter(FnId),
-    SequenceContains(Option<FnId>),
     SequenceReorder(ReorderOp),
     Ascii(AsciiOp),
     ParseInt,

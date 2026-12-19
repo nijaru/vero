@@ -728,13 +728,6 @@ impl Calls<'_> {
                     CallTarget::Builtin(BuiltinOp::SequenceReorder(ReorderOp::SortBy(..))) => {
                         self.callable(&args[1].value, None, site);
                     }
-                    CallTarget::Builtin(BuiltinOp::SequenceContains(_)) => self.trait_call(
-                        self.program.builtins.equal_trait,
-                        0,
-                        &args[1].value.ty,
-                        &[],
-                        site,
-                    ),
                     CallTarget::Builtin(BuiltinOp::Print { .. } | BuiltinOp::Interpolate(_)) => {
                         let b = self.program.builtins;
                         for arg in args {

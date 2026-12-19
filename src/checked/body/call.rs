@@ -502,6 +502,7 @@ impl Body<'_, '_> {
                             } else {
                                 (base, recv_ty)
                             };
+                            let mut missing_bound = None;
                             if matches!(recv_ty, Type::Scope | Type::TaskHandle(_)) {
                                 self.scope_method(
                                     base,
@@ -516,7 +517,7 @@ impl Body<'_, '_> {
                             {
                                 res
                             } else if let Some((id, impl_subst)) =
-                                self.inherent(&recv_ty, name, span)?
+                                self.inherent(&recv_ty, name, span, &mut missing_bound)?
                             {
                                 let field = matches!(
                                     self.field(&recv_ty, name, span),
@@ -627,7 +628,15 @@ impl Body<'_, '_> {
                             {
                                 res
                             } else {
-                                self.dot_trait_method(base, name, written, args, expected, span)?
+                                self.dot_trait_method(
+                                    base,
+                                    missing_bound,
+                                    name,
+                                    written,
+                                    args,
+                                    expected,
+                                    span,
+                                )?
                             }
                         }
                     }

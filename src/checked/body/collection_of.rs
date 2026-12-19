@@ -67,7 +67,9 @@ impl Body<'_, '_> {
                     .check_map_arguments(key, value, &self.env.generics, span)?;
                 // Keep the writeback contract of an explicit Map.insert.
                 let owner = Type::map(key.clone(), value.clone());
-                let (id, _) = self.inherent(&owner, "insert", span)?.expect("Map.insert");
+                let (id, _) = self
+                    .inherent(&owner, "insert", span, &mut None)?
+                    .expect("Map.insert");
                 (owner, CallTarget::Function(id, fields.clone()), Type::Void)
             }
             _ => {

@@ -231,17 +231,6 @@ impl Body<'_, '_> {
             }
             "len" if sequence => (BuiltinOp::Len, Type::Int, Acquisition::Read, None),
             "is_empty" if sequence => (BuiltinOp::IsEmpty, Type::Bool, Acquisition::Read, None),
-            "contains" if let Some(elem) = elem => {
-                if !elem.is_equal_in(self.program(), &self.env.generics) {
-                    return Err(invalid(span, "contains requires Equal elements"));
-                }
-                (
-                    BuiltinOp::SequenceContains(None),
-                    Type::Bool,
-                    Acquisition::Read,
-                    Some(elem),
-                )
-            }
             "span" | "as_span"
                 if matches!(base.ty, Type::MutSpan(_))
                     || (name == "span"
@@ -375,7 +364,6 @@ impl Body<'_, '_> {
             value: base.clone(),
         }];
         let labels: &[&str] = match op {
-            BuiltinOp::SequenceContains(_) => &["target"],
             BuiltinOp::Get if base.ty == Type::Str => &["i"],
             BuiltinOp::Get => &["index"],
             BuiltinOp::Slice { .. } => &["range"],

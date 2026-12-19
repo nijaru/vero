@@ -55,6 +55,64 @@ fn expect_reject(name: &str, source: &str, code: &str, needle: &str) {
 }
 
 #[test]
+fn sequence_search_borrows_affine_elements_and_uses_the_declared_bound() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'search'\nentry = 'src'\n",
+    );
+    let storage = r#"import std.ops.Equal
+pub struct Token { pub name: Text }
+impl Equal for Token {
+    fn eq(self, other: Self) -> bool {
+        assert(self.name.str() != "stop")
+        self.name == other.name
+    }
+}
+pub fn has[T: Equal](items: Span[T], needle: T) -> bool {
+    items.contains(target: needle)
+}
+"#;
+    write(root, "src/storage/lib.vro", storage);
+    write(
+        root,
+        "src/main.vro",
+        r#"import .storage.{Token, has}
+fn main() {
+    let target = Token { name: Text.from("hit") }
+    var xs = [Token { name: Text.from("miss") }, Token { name: Text.from("hit") }, Token { name: Text.from("stop") }]
+    assert(xs.contains(target))
+    assert(has(xs, target))
+    assert(xs.span_mut().contains(target))
+    var list = List[Token].new()
+    assert(not list.contains(target))
+    list.push(Token { name: Text.from("hit") })
+    assert(list.contains(target))
+    assert(xs[0].name.str() == "miss" and target.name.str() == "hit")
+}
+"#,
+    );
+    expect_ok(vero(root, &["run"]));
+
+    // Concrete callers must not lend their own Equal witness to an unbounded body.
+    let unbounded = storage.replace("T: Equal", "T");
+    write(root, "src/storage/lib.vro", &unbounded);
+    let out = vero(root, &["check", "--message-format", "json"]);
+    assert!(!out.status.success());
+    let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(
+        diag["message"],
+        "method contains requires T to implement Equal"
+    );
+    assert_eq!(
+        diag["primary"]["byte_start"],
+        unbounded.find("items.contains").unwrap()
+    );
+}
+
+#[test]
 fn imported_operator_witnesses_read_affine_values_and_preserve_partial_order() {
     let dir = temp();
     let root = dir.path();

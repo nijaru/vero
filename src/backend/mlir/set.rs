@@ -5,35 +5,6 @@ use super::{Function, Span, Type, Value, VariantId, layout};
 use crate::checked::{CheckedArgument, EntryVisit, FnId, MapDispatch, MapOp, ParamIntent, SetOp};
 
 impl<'p> Function<'_, 'p> {
-    pub(super) fn sequence_contains(
-        &mut self,
-        receiver: &'p crate::checked::CheckedExpr,
-        target: &'p crate::checked::CheckedExpr,
-        equal: FnId,
-    ) -> Option<Value> {
-        let view = self.sequence(receiver)?;
-        let (base, len) = self.view_parts(&view);
-        let target = self.address(target)?;
-        let needle = self.read_argument_at(equal, 1, &target);
-        let ir = self.ty(receiver.ty.element().unwrap());
-        let no = self.int("i1", 0);
-        let result = self.spill(&no);
-        self.counted_until(&len, |this, index, end| {
-            let ptr = this.element_ptr(&base, &ir, &index);
-            let element = this.read_argument_at(equal, 0, &ptr);
-            let hit = this.call(
-                &format!("vero_fn_{}", equal.0),
-                &[element, needle.clone()],
-                "i1",
-            );
-            this.store(&result, &hit);
-            let advance = this.label();
-            this.conditional(&hit, end, advance);
-            this.begin(advance);
-        });
-        Some(self.load(&result, "i1"))
-    }
-
     pub(super) fn set_operation(
         &mut self,
         op: SetOp,

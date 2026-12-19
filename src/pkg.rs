@@ -23,6 +23,12 @@ const STD_SOURCES: &[(&str, &str)] = &[
     ("query", include_str!("../stdlib/query.vro")),
 ];
 
+// The declaring module of prelude primitives is loaded implicitly.
+// It supplies inherent methods, not a new importable namespace.
+pub(crate) fn core_module() -> PathBuf {
+    Path::new(STD_ROOT).join("core")
+}
+
 pub(crate) fn standard_modules() -> impl Iterator<Item = PathBuf> {
     STD_SOURCES
         .iter()
@@ -41,6 +47,9 @@ pub(crate) fn embedded_source(path: &Path) -> Option<&'static str> {
         return None;
     }
     let module = path.file_stem()?.to_str()?;
+    if module == "core" {
+        return Some(include_str!("../stdlib/core.vro"));
+    }
     STD_SOURCES
         .iter()
         .find_map(|(name, text)| (*name == module).then_some(*text))
@@ -180,6 +189,7 @@ pub(crate) fn standard_library() -> &'static Package {
             dependencies: BTreeMap::new(),
             links: Vec::new(),
             modules: standard_modules()
+                .chain([core_module()])
                 .map(|module| {
                     let source = module.with_extension("vro");
                     (module, vec![source])

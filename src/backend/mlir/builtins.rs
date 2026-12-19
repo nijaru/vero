@@ -196,9 +196,6 @@ impl<'p> Function<'_, 'p> {
                 let byte = self.expr(receiver)?;
                 self.ascii(*op, &byte)
             }
-            SequenceContains(equal) => {
-                return self.sequence_contains(receiver, argument(), equal.unwrap());
-            }
             Assert => {
                 let valid = self.expr(receiver)?;
                 self.require(&valid, span, "assertion failed");

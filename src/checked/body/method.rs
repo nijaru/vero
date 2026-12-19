@@ -181,8 +181,9 @@ impl Body<'_, '_> {
         ty: &Type,
         name: &str,
         span: Span,
+        missing_bound: &mut Option<Diagnostic>,
     ) -> Result<Option<(FnId, Vec<Option<Type>>)>> {
-        for (idx, f) in self.program().functions.iter().enumerate() {
+        'candidate: for (idx, f) in self.program().functions.iter().enumerate() {
             if f.name != name || (f.is_builtin && !f.is_pub && f.span.file != span.file) {
                 continue;
             }
@@ -202,30 +203,36 @@ impl Body<'_, '_> {
             // A module receiver's generics belong to the function; ordinary
             // argument inference binds them from self, as in a direct call.
             bindings.truncate(f.impl_generic_count);
-            // Check impl-level bounds if already solved.
+            let visible = f.is_pub
+                || f.span.file == span.file
+                || self.checker.module(f.span.file) == self.checker.module(span.file);
+            // A trait method or callable field can still win. Keep the reason
+            // this receiver failed only for the final no-candidate diagnostic.
             if let Some(subst) = bindings.iter().cloned().collect::<Option<Vec<_>>>() {
-                let mut bounds_ok = true;
                 for (i, gp) in f.generics.params[..f.impl_generic_count].iter().enumerate() {
-                    for b in &gp.bounds {
-                        let sub_b =
-                            b.substitute_and_normalize(self.program(), &self.env.generics, &subst);
-                        if !subst[i].implements_trait(self.program(), &self.env.generics, &sub_b) {
-                            bounds_ok = false;
-                            break;
+                    for bound in &gp.bounds {
+                        let bound = bound.substitute_and_normalize(
+                            self.program(),
+                            &self.env.generics,
+                            &subst,
+                        );
+                        if !subst[i].implements_trait(self.program(), &self.env.generics, &bound) {
+                            if visible {
+                                *missing_bound = Some(invalid(
+                                    span,
+                                    format!(
+                                        "method {name} requires {} to implement {}",
+                                        subst[i].display_in(self.program(), &self.env.generics),
+                                        bound.display_in(self.program(), &self.env.generics)
+                                    ),
+                                ));
+                            }
+                            continue 'candidate;
                         }
                     }
-                    if !bounds_ok {
-                        break;
-                    }
-                }
-                if !bounds_ok {
-                    continue;
                 }
             }
-            if !f.is_pub
-                && f.span.file != span.file
-                && self.checker.module(f.span.file) != self.checker.module(span.file)
-            {
+            if !visible {
                 return Err(invalid(span, format!("method {name} is private")));
             }
             return Ok(Some((FnId(idx), bindings)));
@@ -468,9 +475,11 @@ impl Body<'_, '_> {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn dot_trait_method(
         &mut self,
         mut base: CheckedExpr,
+        missing_bound: Option<Diagnostic>,
         name: &str,
         explicit_fn_args: Option<&[TypeArgument]>,
         args: &[ast::Argument],
@@ -486,6 +495,9 @@ impl Body<'_, '_> {
                     "Drop.drop cannot be called directly; use drop(take x)",
                 )
                 .at(span));
+            }
+            if let Some(reason) = missing_bound {
+                return Err(reason);
             }
             return Err(invalid(
                 span,

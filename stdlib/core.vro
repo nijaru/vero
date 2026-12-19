@@ -1,0 +1,30 @@
+import std.ops.Equal
+
+impl[T] Span[T] {
+    pub fn contains(self, target: T) -> bool where T: Equal {
+        for item in self {
+            if item == target {
+                return true
+            }
+        }
+        false
+    }
+}
+
+impl[T] MutSpan[T] {
+    pub fn contains(self, target: T) -> bool where T: Equal {
+        self.as_span().contains(target)
+    }
+}
+
+impl[T, const N: int] Array[T, N] {
+    pub fn contains(self, target: T) -> bool where T: Equal {
+        self.span().contains(target)
+    }
+}
+
+impl[T] List[T] {
+    pub fn contains(self, target: T) -> bool where T: Equal {
+        self.span().contains(target)
+    }
+}
