@@ -275,7 +275,7 @@ pub(super) fn dereferenced(
 // Mutating a descriptor may replace it but cannot grant write access to
 // bytes it only lends for reading. This also holds for aggregate descriptors
 // whose view-bearing components all lend shared access.
-pub(super) fn only_shared_backing(
+pub(in crate::checked) fn only_shared_backing(
     program: &CheckedProgram,
     generics: &GenericParams,
     ty: &Type,

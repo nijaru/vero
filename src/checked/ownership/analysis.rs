@@ -768,10 +768,10 @@ impl Analyzer<'_> {
                     let resolved = self.load_through(state, prior, &place.path, derefs);
                     values.extend(self.loaded_values(prior, place, &resolved));
                 } else {
-                    // A read projection can expose a descriptor without revealing
+                    // A projection can expose a descriptor without revealing
                     // its backing. Even a copy must end with the activation.
                     let binding = &self.locals[local.0];
-                    if !binding.mutable && binding.ty.may_carry_view(self.program, self.generics) {
+                    if binding.ty.may_carry_view(self.program, self.generics) {
                         values.extend(incoming_views(
                             self.program,
                             self.generics,
@@ -2770,6 +2770,18 @@ impl Analyzer<'_> {
                 })
                 .collect(),
             TransferMode::Whole => projected(slot_deps, &[]),
+            // The receiver already retains the original backing. The
+            // symbolic incoming descriptor is scoped to this activation;
+            // only replacements add dependencies at resumption.
+            TransferMode::ReplacedValue(local) => projected(slot_deps, &[])
+                .into_iter()
+                .filter(|dep| {
+                    let incoming = LoanId::Projection(*local);
+                    !dep.loan
+                        .as_ref()
+                        .is_some_and(|loan| loan.id == incoming || loan.parents.contains(&incoming))
+                })
+                .collect(),
             TransferMode::WholeValue => projected(slot_deps, &[])
                 .into_iter()
                 .filter(|dep| {

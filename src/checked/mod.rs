@@ -636,6 +636,8 @@ pub struct CheckedFunction {
 /// void return.
 #[derive(Clone, Debug)]
 pub struct CheckedAccessor {
+    /// Publish a replaced shared descriptor to every possible receiver carrier.
+    pub publish_receiver: bool,
     /// Every normal completion lends a place exactly once.
     pub always: bool,
     pub intent: ProjectionIntent,

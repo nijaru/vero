@@ -785,18 +785,33 @@ impl Builder<'_> {
                 let map = (matches!(receiver.value.ty, Type::Map { .. })
                     && receiver.value.ty.may_carry_view(self.program, self.env()))
                 .then(|| self.places[&receiver.value.id].clone());
-                let publish = map
+                let contract = self.program.functions[accessor.0]
+                    .accessor
                     .as_ref()
+                    .unwrap();
+                let destination = if contract.publish_receiver {
+                    Some(&self.places[&receiver.value.id])
+                } else {
+                    map.as_ref()
+                };
+                let publish = destination
                     .filter(|_| receiver.acquisition == Acquisition::Mut)
                     .and_then(|place| {
                         self.writeback_event(
                             place.clone(),
                             &receiver.value,
-                            &[],
+                            &regions::receiver_accesses(
+                                &self.program.functions[accessor.0].params[0].regions,
+                                receiver.value.span,
+                            ),
                             vec![super::Transfer {
                                 slot: Slot::Local(*binding),
                                 component: vec![],
-                                mode: TransferMode::WholeValue,
+                                mode: if contract.publish_receiver {
+                                    TransferMode::ReplacedValue(*binding)
+                                } else {
+                                    TransferMode::WholeValue
+                                },
                                 place: None,
                                 window: None,
                                 coerced: false,

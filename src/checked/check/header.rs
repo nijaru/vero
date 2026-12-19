@@ -487,7 +487,16 @@ impl Checker<'_> {
                     )
                 })
             };
+            // With no other arguments or writable referents, one receiver
+            // grant covers every possible destination after resumption.
+            let publish_receiver = intent == ProjectionIntent::Mut
+                && params.len() == 1
+                && receiver.regions.len() <= 1
+                && matches!(ret, Type::Str | Type::Span(_))
+                && receiver.ty.may_carry_view(&self.checked, &env.generics)
+                && ownership::only_shared_backing(&self.checked, &env.generics, &receiver.ty);
             if receiver.intent != ParamIntent::Read
+                && !publish_receiver
                 && (ret.may_carry_view(&self.checked, &env.generics) || dependent_access())
             {
                 return Err(unsupported(
@@ -497,6 +506,7 @@ impl Checker<'_> {
             }
             (
                 Some(CheckedAccessor {
+                    publish_receiver,
                     always,
                     intent,
                     ty: ret,

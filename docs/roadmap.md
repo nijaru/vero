@@ -62,11 +62,19 @@ interface over shorter syntax or more special collection methods.
    failure the caller's deferred increment precedes the provider's
    doubling. Replacing the disjoint payload frees its old backing;
    leaving the descriptor in place keeps the backing borrowed.
-3. **Dependent mutation.** A mutable descriptor can acquire new backing
-   inside the caller body. Check which storage must retain it after
-   failure, deferred cleanup and generic forwarding. Compare private
-   field substitutions before extending the built-in map rule to user
-   accessors. Keep unsettled contracts in design notes.
+3. **Shared descriptor replacement (implemented).** A generic helper
+   replaces a route name during failure cleanup. Provider cleanup copies
+   it into another private field. Swapping those fields preserves the
+   caller contract. An indexed span edit checks that the actual record
+   retains the replacement, not just the temporary span.
+4. **Regional writeback (implemented).** A single named grant confines
+   replacement to that region. Later use of the other field does not
+   retain the replacement. Provider cleanup cannot copy it outside the
+   grant.
+5. **Multiple destinations.** Check how a provider could publish a
+   replacement through a second mutable argument or writable referent
+   during cleanup. Keep those cases unsupported until callers can
+   account for every surviving destination from the interface.
 
 ### Read accessors
 
@@ -437,9 +445,9 @@ establish that a kernel runs correctly on hardware.
   all dependencies. See [paired updates](design-witnesses.md#paired-regional-updates)
   and the [region tests](../tests/regions.rs).
 - [Read accessors](../tests/accessors.rs) on shared receivers can lend
-  views. A user-defined mutable accessor requires an independent yielded
-  type and independent granted regions (the whole receiver by default). Built-in map entries have separate writeback tracking
-  for dependent values.
+  views. A sole mutable receiver with shared backing can lend a
+  replaceable `Str` or `Span[T]` through one named region or the whole
+  receiver. Built-in map entries track dependent values separately.
 - Native SIMD reduces integer minima and maxima with vectors. Checked
   sums still add in order to preserve intermediate overflow traps.
   Strict floating-point sums must preserve rounding order.

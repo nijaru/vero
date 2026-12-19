@@ -808,6 +808,7 @@ impl Specializer<'_> {
             .as_ref()
             .map(|a| crate::checked::CheckedAccessor {
                 always: a.always,
+                publish_receiver: a.publish_receiver,
                 ty: self.mono_type(&self.concrete(&a.ty, src_subst)),
                 intent: a.intent,
             });

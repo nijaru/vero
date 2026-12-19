@@ -4,6 +4,7 @@ impl CheckedFunction {
     pub(super) fn project_item(&mut self, ty: Type, always: bool) {
         let address = *self.body.tail.take().expect("intrinsic projection");
         self.accessor = Some(CheckedAccessor {
+            publish_receiver: false,
             always,
             intent: if self.params[0].intent == ParamIntent::Mut {
                 ProjectionIntent::Mut

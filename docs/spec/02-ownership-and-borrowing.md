@@ -537,9 +537,26 @@ function with a [result source](#component-result-sources) instead.
 A mutable accessor can lend an independent field of a view record
 through a named region. For example, `mut(stats) self` can lend a
 counter while the caller replaces a span in a separate data region.
-The provider cannot access that span, even in deferred cleanup. The
-checker currently requires every granted region and the yielded type
-of a user-defined mutable accessor to be free of view dependencies.
+The provider cannot access that span, even in deferred cleanup.
+
+Replacing a shared view through a mutable place changes what the
+receiver can depend on. For example, after
+`with mut name = route.target() { name = owner.str() }`, the caller
+must keep `owner` alive while the route can still use the new name.
+Caller cleanup can change the final value. Provider cleanup can copy it
+to a different field. On every exit, including failure, the checker
+therefore retains existing backing and adds the final value's backing
+to every possible component within the receiver grant. No private field
+path is promised.
+An enclosing function that publishes the change through a parameter
+must declare the corresponding `<=` source.
+
+For user-defined mutable accessors the checker supports this writeback
+for `mut Str` and `mut Span[T]` when the only parameter is a mutable
+receiver with shared backing. It can grant the whole receiver or one
+named region. In the latter case, reading an unrelated region need not
+keep the replacement alive. Otherwise the granted regions and yielded
+type must be independent.
 
 Both forms bind one name. Write `mut` exactly when the projection is
 writable. A `with` block produces no value; if its body never falls

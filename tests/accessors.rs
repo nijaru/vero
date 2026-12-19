@@ -430,6 +430,168 @@ fn main() {}
 }
 
 #[test]
+fn replaced_descriptor_reaches_private_storage_after_both_cleanups() {
+    let storage = r#"pub view struct Route {
+    primary: Str,
+    backup: Str,
+}
+impl Route {
+    pub fn new(name: Str) -> Route from value name {
+        Route { primary: name, backup: "" }
+    }
+    pub accessor always target(mut self) -> mut Str {
+        defer { self.backup = self.primary }
+        yield mut self.primary
+    }
+    pub fn saved(self) -> Str from value self { self.backup }
+}
+"#;
+    let caller = r#"import .storage.Route
+enum Stop { Done }
+fn replace[T: Copy](mut dst: T <= value src, src: T) { dst = src }
+fn change(mut route: Route <= value name, name: Str) -> ! Stop {
+    with mut slot = route.target() {
+        defer { replace(mut slot, name) }
+        fail .Done
+    }
+}
+fn main() {
+    let owner = Text.from("new")
+    var route = Route.new("old")
+    change(mut route, owner.str()) catch _ => {}
+    assert(route.saved() == "new")
+    with mut slot = route.target() { slot = slot.slice(1..) }
+    assert(route.saved() == "ew")
+}
+"#;
+    let dir = package(storage, caller);
+    success(vero(dir.path(), &["run"]));
+
+    // Neither the caller nor its writeback contract names the field.
+    let swapped = storage
+        .replace("self.backup = self.primary", "self.primary = self.backup")
+        .replace("yield mut self.primary", "yield mut self.backup")
+        .replace("{ self.backup }", "{ self.primary }");
+    write(dir.path(), "src/storage/slot.vro", &swapped);
+    success(vero(dir.path(), &["run"]));
+
+    let undeclared = caller.replace("Route <= value name", "Route");
+    write(dir.path(), "src/main.vro", &undeclared);
+    reject(&dir, "V1005", "undeclared", line(caller, "with mut slot"));
+
+    let local = caller.replace(
+        "defer { replace(mut slot, name) }",
+        "let temp = Text.from(name); slot = temp.str()",
+    );
+    write(dir.path(), "src/main.vro", &local);
+    reject(&dir, "V1004", "live loan", line(&local, "let temp"));
+
+    let dangling = caller
+        .replace(
+            "change(mut route, owner.str())",
+            "change(mut route, \"new\")",
+        )
+        .replace(
+            "slot = slot.slice(1..)",
+            "slot = owner.str(); slot = slot.slice(0..)",
+        )
+        .replace(
+            "    assert(route.saved() == \"ew\")",
+            "    drop(take owner); assert(route.saved() == \"new\")",
+        );
+    write(dir.path(), "src/main.vro", &dangling);
+    reject(
+        &dir,
+        "V1004",
+        "live loan",
+        line(&dangling, "drop(take owner)"),
+    );
+
+    write(dir.path(), "src/main.vro", caller);
+    let exclusive = storage.replace("primary: Str,", "primary: Str, scratch: MutSpan[u8],");
+    write(dir.path(), "src/storage/slot.vro", &exclusive);
+    reject(
+        &dir,
+        "V0501",
+        "mutable accessors",
+        line(storage, "pub accessor"),
+    );
+}
+
+#[test]
+fn descriptor_writeback_stays_in_the_granted_region() {
+    let storage = r#"pub view struct Pair {
+    pub left: Str,
+    pub right: Str,
+    region first { left }
+    region second { right }
+}
+impl Pair {
+    pub accessor always edit(mut(first) self) -> mut Str {
+        yield mut self.left
+    }
+}
+"#;
+    let caller = r#"import .storage.Pair
+fn main() {
+    let owner = Text.from("new")
+    var pair = Pair { left: "old", right: "fixed" }
+    with mut item = pair.edit() { item = owner.str() }
+    assert(pair.left == "new")
+    drop(take owner)
+    assert(pair.right == "fixed")
+}
+"#;
+    let dir = package(storage, caller);
+    success(vero(dir.path(), &["run"]));
+
+    let retained = caller.replace("pair.right == \"fixed\"", "pair.left == \"new\"");
+    write(dir.path(), "src/main.vro", &retained);
+    reject(&dir, "V1004", "live loan", line(caller, "drop(take owner)"));
+
+    write(dir.path(), "src/main.vro", caller);
+    let cross = storage.replace(
+        "yield mut self.left",
+        "defer { self.right = self.left }; yield mut self.left",
+    );
+    write(dir.path(), "src/storage/slot.vro", &cross);
+    reject(&dir, "V1003", "requires mut(second)", line(&cross, "defer"));
+}
+
+#[test]
+fn replaced_span_reaches_the_indexed_receiver_not_just_its_descriptor() {
+    let storage = r#"pub view struct Route {
+    primary: Span[u8],
+    backup: Span[u8],
+}
+impl Route {
+    pub fn new(name: Span[u8]) -> Route from value name {
+        Route { primary: name, backup: b"" }
+    }
+    pub accessor always target(mut self) -> mut Span[u8] {
+        defer { self.backup = self.primary }
+        yield mut self.primary
+    }
+    pub fn saved(self) -> Span[u8] from value self { self.backup }
+}
+"#;
+    let caller = r#"import .storage.Route
+fn main() {
+    var bytes: Array[u8, 2] = [65, 66]
+    var routes = [Route.new(b"old")]
+    var entries = routes.span_mut()
+    with mut slot = entries[0].target() { slot = bytes.span() }
+    assert(routes[0].saved()[1] == b'B')
+}
+"#;
+    let dir = package(storage, caller);
+    success(vero(dir.path(), &["run"]));
+    let dangling = caller.replace("    assert", "    bytes[0] = 0\n    assert");
+    write(dir.path(), "src/main.vro", &dangling);
+    reject(&dir, "V1004", "live loan", line(&dangling, "bytes[0] ="));
+}
+
+#[test]
 fn mutable_projection_borrows_only_the_independent_region_across_callbacks() {
     let storage = r#"pub view struct Page {
     pub bytes: Span[u8],

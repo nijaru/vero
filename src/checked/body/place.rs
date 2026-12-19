@@ -229,6 +229,7 @@ impl Body<'_, '_> {
             && root == place.root;
         let receiver_param = &self.program().functions[accessor.0].params[0];
         if !map_entry
+            && !contract.publish_receiver
             && receiver_param.intent != ParamIntent::Read
             && ((matches!(receiver.ty, Type::Map { .. })
                 && ty.may_carry_view(self.program(), &self.env.generics))
