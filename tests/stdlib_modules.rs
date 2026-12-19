@@ -307,6 +307,52 @@ fn main() -> ! QueryError {
     assert_eq!(out.stdout, b"WARN x\n");
 }
 
+#[cfg(unix)]
+#[test]
+fn interrupted_record_is_not_a_final_line() {
+    use std::io::Write;
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("main.vro"),
+        r#"import std.io.stdin
+import std.query.max_by
+fn main() {
+    var lines = stdin().lines()
+    var visits = 0
+    let Err(.Read(.Read)) = max_by(mut lines, |s| {
+        visits += 1
+        assert(s == "ok")
+        s.len()
+    }) else { assert(false); return }
+    assert(visits == 1)
+    let Err(.Read) = lines.next() else { assert(false); return }
+}
+"#,
+    )
+    .unwrap();
+    success(
+        cli(root)
+            .args(["build", "main.vro", "-o", "app"])
+            .output()
+            .unwrap(),
+    );
+    // Keep the peer open: after the prefix the refill fails with EAGAIN,
+    // rather than returning zero and completing an unterminated record.
+    let (input, mut peer) = UnixStream::pair().unwrap();
+    input.set_nonblocking(true).unwrap();
+    peer.write_all(b"ok\npartial").unwrap();
+    success(
+        Command::new(root.join("app"))
+            .stdin(OwnedFd::from(input))
+            .output()
+            .unwrap(),
+    );
+}
+
 #[test]
 fn warning_selection_survives_policy_extraction() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
