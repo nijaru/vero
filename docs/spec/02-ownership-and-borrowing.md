@@ -84,6 +84,17 @@ including the receiver of a qualified call (`Finish.finish(take x)`),
 even on its last use. Within a body, an owned affine result can leave
 through a tail or `return`.
 
+Parenthesized variant constructors take their payload arguments. Write
+`Some(take text)`, `Err(take cause)` or `.Input(take cause)` for a named
+affine value, just as for a consuming function. A fresh expression
+(`Some(Text.from("ok"))`) or a proved copy (`Some(7)`) needs no marker.
+This rule applies even when another branch supplies the result type.
+It does not apply to patterns: `Err(cause)` binds a payload there.
+
+A direct `return cause` or `fail cause` has no argument list. Like a
+tuple element or a field in a brace literal, the expression is already
+in an owning position. It can move an owned value, never a borrowed one.
+
 The receiver or callee is evaluated first. Each supplied argument is
 evaluated and its access or ownership acquired strictly left to right in
 written order. Each loan starts at that argument, with no reservation

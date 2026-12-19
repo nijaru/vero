@@ -20,11 +20,11 @@ pub fn handle_command(mut store: dyn Store[Error = StoreError], take cmd: Comman
             if crc32(val.bytes()) != checksum {
                 return .Failed(.InvalidFrame)
             }
-            store.put(take key, take val) catch e => return .Failed(e)
+            store.put(take key, take val) catch e => return .Failed(take e)
             .Stored(store.len())
         },
         .Get { key } => {
-            let value = store.get(key) catch e => return .Failed(e)
+            let value = store.get(key) catch e => return .Failed(take e)
             .Value(take value)
         },
         .Stop => .Failed(.InvalidFrame),

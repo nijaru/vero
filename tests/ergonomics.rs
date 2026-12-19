@@ -104,6 +104,52 @@ fn main() {
 }
 
 #[test]
+fn variant_arguments_require_the_same_transfer_as_consuming_calls() {
+    let dir = fixture();
+    let root = dir.path();
+    let program = r#"
+enum Problem[E] { Input(E), Pair(E, E) }
+struct Fault { id: int }
+impl Drop for Fault { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
+fn forward(take e: Fault) -> Fault { return e }
+fn wrap[E](take e: E) -> Problem[E] { .Input(take e) }
+fn stop() -> Fault ! int { fail 7 }
+fn interrupted() -> ! int {
+    let e = Fault { id: 2 }
+    let pair = Problem.Pair(take e, stop()?)
+}
+fn main() {
+    let e = forward(Fault { id: 1 })
+    let wrapped = wrap(take e)
+    let code = 7
+    let copy = Problem.Input(code)
+    assert(code == 7)
+    assert(interrupted().is_err())
+}
+"#;
+    source(root, program);
+    assert_eq!(success(vero(root, &["run", "main.vro"])), "2\n1\n");
+    for expr in [
+        "wrap(e)",
+        "Problem.Input(e)",
+        "Problem[Fault].Input(e)",
+        "Some((e))",
+        "if true { Ok(e) } else { Err(0) }",
+        "if true { Ok(0) } else { Err(e) }",
+    ] {
+        source(root, &program.replace("wrap(take e)", expr));
+        failure(vero(root, &["check", "main.vro"]), "V1002");
+    }
+    source(root, &program.replace(".Input(take e)", ".Input(e)"));
+    failure(vero(root, &["check", "main.vro"]), "V1002");
+    source(
+        root,
+        &program.replace("wrap(take e)", "Some(take e); print(e.id)?"),
+    );
+    failure(vero(root, &["check", "main.vro"]), "V1001");
+}
+
+#[test]
 fn branch_context_flows_back_without_reordering_effects() {
     let dir = fixture();
     let root = dir.path();

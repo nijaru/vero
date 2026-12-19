@@ -191,7 +191,7 @@ impl[W: Write + ProgressWrite] ProgressWrite for Writer[W] {
                 self.drop_prefix(accepted)
             }
             match take outcome {
-                Err(err) => return (0, Err(err)),
+                Err(err) => return (0, Err(take err)),
                 Ok(()) => {
                     if accepted == 0 {
                         return (0, Ok(()))

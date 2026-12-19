@@ -4969,7 +4969,7 @@ fn match_and_escape_diagnostics_point_to_declarations() {
         (
             "task handle escapes scope drain",
             "V1005",
-            "import std.sync.SpawnError\nfn bad() -> void ! SpawnError {\n    var leaked: TaskHandle[int]? = None\n    scope s {\n        let h = s.spawn(|| 1)?\n        leaked = Some(h)\n    }\n    if let Some(h) = leaked { let _ = (take h).join() }\n}\nfn main() { assert(true) }\n",
+            "import std.sync.SpawnError\nfn bad() -> void ! SpawnError {\n    var leaked: TaskHandle[int]? = None\n    scope s {\n        let h = s.spawn(|| 1)?\n        leaked = Some(take h)\n    }\n    if let Some(h) = leaked { let _ = (take h).join() }\n}\nfn main() { assert(true) }\n",
             "s.spawn(|| 1)",
             &[("scope s", "Scope registrar is declared here")],
         ),

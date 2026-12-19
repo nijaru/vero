@@ -49,18 +49,27 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Make ownership predictable when forwarding a failure.** Start with
-[Ledger's batch operation](../examples/ledger/src/store/lib.vro) and its
-[caller with a private error](../examples/ledger/src/main/main_test.vro).
+**Simplify generic output code.** Start with
+[Ledger's buffered report](../examples/ledger/src/main/main.vro) and
+[Logscope's output helpers](../examples/logscope/src/output/lib.vro).
 
-1. Trace the same non-copyable error through a variant constructor,
-   an imported function taking ownership and a direct return. Compare
-   explicit and omitted `take`, then try to use the original error again.
-2. Check whether the [ownership rules](spec/02-ownership-and-borrowing.md)
-   explain every difference. Keep transfers visible at call boundaries.
-   Fix an implementation mismatch or propose a smaller rule if necessary.
-3. Check the generic and concrete caller, including cleanup on early
-   failure. Update callers and examples together for accepted changes.
+1. Move the Ledger report into an imported helper. Compare the concrete
+   writer with a generic output parameter and a fallible text sink.
+   Identify which imports, bounds and error conversions the caller needs.
+2. Check that extraction preserves formatting, order of writes, error
+   identity and ownership of the partially written buffer. Distinguish
+   a necessary capability from a compiler special case.
+3. Remove demonstrated duplication in the language or standard library.
+   Check the original and extracted caller on success and a failed write.
+
+### Ownership at constructors
+
+[Parenthesized variant arguments](spec/02-ownership-and-borrowing.md#three-parameter-intents)
+follow the same transfer rule as consuming functions. Extracting
+`.Input(take e)` into `wrap(take e)` does not change who owns the error.
+The [constructor tests](../tests/ergonomics.rs) check generic and concrete
+payloads, result inference across branches, reuse after transfer and
+cleanup when a later argument fails.
 
 ### Batch errors and borrowing
 

@@ -33,7 +33,7 @@ impl Ledger {
         }
         for input in inputs {
             self.post(Entry.parse(input)?)?
-        } catch e => fail .Input(e)
+        } catch e => fail .Input(take e)
         committed = true
     }
     pub fn entries(self) -> Span[Entry] {

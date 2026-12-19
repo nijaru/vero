@@ -42,7 +42,7 @@ enum Branch<'a> {
     Checked(CheckedExpr),
     Tail(&'a ast::Expr),
     Tuple(Span, Vec<Branch<'a>>),
-    Result(Span, &'a str, Box<Branch<'a>>),
+    Result(Span, &'a str, Option<ParamIntent>, Box<Branch<'a>>),
     Block(
         Box<Branch<'a>>,
         CheckedBlock,
@@ -152,7 +152,13 @@ impl Body<'_, '_> {
             if let (Some(ok), Some(err)) = (&parts[0].known, &parts[1].known) {
                 context.known = Some(Type::result(ok.clone(), err.clone()));
             }
-            return Ok(Some(Branch::Result(expr.span, name, Box::new(payload))));
+            let (_, written) = super::call::argument_intent(&arg.value);
+            return Ok(Some(Branch::Result(
+                expr.span,
+                name,
+                written,
+                Box::new(payload),
+            )));
         }
         if let E::Tuple(items) = &inner.kind
             && !items.is_empty()
@@ -242,7 +248,7 @@ impl Body<'_, '_> {
         match value {
             Branch::Checked(body) => Ok(body),
             Branch::Tail(expr) => self.value(expr, hint),
-            Branch::Result(span, name, payload) => {
+            Branch::Result(span, name, written, payload) => {
                 let parts = context.result.as_ref().unwrap();
                 let inferred;
                 let expected = if let Some(ty) = hint {
@@ -272,6 +278,7 @@ impl Body<'_, '_> {
                 };
                 let field = &parts[usize::from(name == "Err")];
                 let value = self.finish_branch(*payload, want, field)?;
+                self.require_take(&value, written, None)?;
                 self.expect(value.span, &value.ty, Some(want))?;
                 let result = self.node(span, ty, C::Variant(id, vec![(0, value)]));
                 self.own(result)

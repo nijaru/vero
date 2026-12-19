@@ -1865,19 +1865,38 @@ impl Body<'_, '_> {
         if &value.ty != inner.as_ref() {
             return Ok(value);
         }
-        if value.place().is_some() && !self.is_copy(&value.ty) && written != Some(ParamIntent::Take)
-        {
-            return Err(
-                Diagnostic::invalid("V1002", "passing a named affine value requires take")
-                    .at(value.span),
-            );
-        }
+        self.require_take(&value, written, None)?;
         let payload = self.own(value)?;
         Ok(self.node(
             source.span,
             option.clone(),
             C::Variant(VariantId::Some, vec![(0, payload)]),
         ))
+    }
+
+    // Also used by variant payloads. They consume like take parameters
+    // without enabling call-only conversions such as optional lifting.
+    pub(super) fn require_take(
+        &self,
+        value: &CheckedExpr,
+        written: Option<ParamIntent>,
+        param_decl: Option<(Span, &str)>,
+    ) -> Result<()> {
+        if written != Some(ParamIntent::Take) && value.place().is_some() && !self.is_copy(&value.ty)
+        {
+            let mut error =
+                Diagnostic::invalid("V1002", "passing a named affine value requires take")
+                    .at(value.span);
+            if let Some((span, name)) = param_decl {
+                error = with_related(
+                    error,
+                    span,
+                    format!("parameter '{name}' takes ownership here"),
+                );
+            }
+            return Err(error);
+        }
+        Ok(())
     }
 
     pub(super) fn argument(
@@ -2094,19 +2113,7 @@ impl Body<'_, '_> {
             }
             ParamIntent::Take if self.is_copy(&value.ty) => Acquisition::Copy,
             ParamIntent::Take => {
-                if value.place().is_some() && written != Some(ParamIntent::Take) {
-                    let mut error =
-                        Diagnostic::invalid("V1002", "passing a named affine value requires take")
-                            .at(value.span);
-                    if let Some((span, name)) = param_decl {
-                        error = with_related(
-                            error,
-                            span,
-                            format!("parameter '{name}' takes ownership here"),
-                        );
-                    }
-                    return Err(error);
-                }
+                self.require_take(&value, written, param_decl)?;
                 value = self.own(value)?;
                 Acquisition::Move
             }

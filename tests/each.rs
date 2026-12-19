@@ -211,7 +211,7 @@ fn drain_wrapped(mut reader: Reader) -> void ! BodyError {
     } catch e => {
         # Producer cleanup runs before the catch error handler executes.
         assert(reader.cleanups() == 5)
-        fail .Wrapped(e)
+        fail .Wrapped(take e)
     }
 }
 

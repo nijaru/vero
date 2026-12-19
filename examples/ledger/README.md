@@ -39,7 +39,9 @@ list keeps its capacity. There is no second list or copy of the book.
 
 - `BatchError.Posting` preserves the parsing or balance error. Fix the
   bad posting and submit the **whole batch** again, including its valid prefix.
-- `BatchError.Input` preserves the source error. The book rolls back, but
+- `BatchError.Input` preserves the source error. The store writes
+  `fail .Input(take e)` because the source may return an owner, not a
+  copy. The book rolls back, but
   the source does not rewind. Replay from the start of the batch, not from
   the point where reading stopped.
 

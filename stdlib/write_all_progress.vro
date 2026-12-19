@@ -10,7 +10,7 @@ fn body() {
         assert(count >= 0 and count <= remaining.len())
         accepted += count
         match take outcome {
-            Err(err) => fail (.Write(err), accepted),
+            Err(err) => fail (.Write(take err), accepted),
             Ok(()) => {
                 if count == 0 {
                     fail (.NoProgress, accepted)

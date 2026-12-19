@@ -475,7 +475,7 @@ impl Body<'_, '_> {
                 let mut values = Vec::with_capacity(args.len());
                 for (i, (arg, ty)) in args.iter().zip(types).enumerate() {
                     let hint = partial_subst(ty, &solved);
-                    let value = self.value(arg, hint.as_ref())?;
+                    let value = self.variant_argument(arg, hint.as_ref())?;
                     unify_pattern(ty, &self.normalize(&value.ty), &mut solved);
                     values.push((i, value));
                 }
@@ -609,6 +609,17 @@ impl Body<'_, '_> {
         Ok((ty, id, payload, owner))
     }
 
+    fn variant_argument(
+        &mut self,
+        source: &ast::Expr,
+        expected: Option<&Type>,
+    ) -> Result<CheckedExpr> {
+        let value = self.expr(source, expected)?;
+        let (_, written) = super::call::argument_intent(source);
+        self.require_take(&value, written, None)?;
+        self.own(value)
+    }
+
     pub(super) fn construct_variant(
         &mut self,
         constructor: &ast::Expr,
@@ -623,7 +634,7 @@ impl Body<'_, '_> {
             && matches!(&constructor.kind, E::Name(name) | E::Case(name) if name == "Some")
             && let [source] = args.as_slice()
         {
-            let value = self.value(source, None)?;
+            let value = self.variant_argument(source, None)?;
             return Ok(self.node(
                 span,
                 Type::Option(Box::new(value.ty.clone())),
@@ -651,7 +662,7 @@ impl Body<'_, '_> {
             .into_iter()
             .zip(&types)
             .enumerate()
-            .map(|(i, (arg, ty))| Ok((i, self.value(arg, Some(ty))?)))
+            .map(|(i, (arg, ty))| Ok((i, self.variant_argument(arg, Some(ty))?)))
             .collect::<Result<_>>()?;
         Ok(self.node(span, ty, C::Variant(id, values)))
     }
