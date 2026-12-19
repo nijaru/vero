@@ -41,19 +41,36 @@ absent. Don't turn an excluded feature into a separate implementation queue.
 
 ### Active sprint · days
 
-**Resolve the remaining input recovery question.** Start with the
-[reader contract](design/reader.md#what-a-failed-read-leaves-behind) and
-the [warning command](comparisons.md#what-can-the-current-warning-command-reuse).
-Do not add an API until an existing caller needs a distinction it cannot
-currently make.
+**Check reduction order in a complete caller.** Start with the
+[physics table](specimens/physics-table/README.md) and the
+[proposed grouping rule](design/compute.md#what-fixed-tree-fixes).
 
-1. Compare a malformed record, an over-limit record and a source failure
-   after a prefix. Record what was delivered, what was consumed and
-   whether the caller can safely resume.
-2. Move recovery into an imported helper. Check that it can decide whether
-   to retry from the public contract, without inspecting the concrete reader.
-3. Resolve any demonstrated gap in the contract or implementation. Verify
-   progress, cleanup and output in the complete command and counter.
+1. Identify the order a caller can rely on today. Compare an inline
+   reduction with an imported helper on inputs that expose regrouping.
+2. Check empty, singleton and uneven inputs. Separate differences caused
+   by grouping from differences in supported arithmetic or target features.
+3. Record observed results and the smallest contract the caller needs.
+   Keep proposed semantics out of the compiler pending review.
+
+### Input recovery
+
+The [warning policy](../tests/stdlib_modules.rs) takes `Stdin` and
+creates its own cursor. It can skip malformed records and preserve the
+first longest match across them. An oversized record stops the command
+without output, even if it also contains invalid text. A generic
+`LineSource` doesn't guarantee progress on error. Repeating `max_by`
+would also discard the earlier winner. Neither caller needs a new error
+type or a generic retry operation.
+
+On macOS arm64 a nonblocking socket delivered a complete record and a
+prefix before a read fault. Only the complete record was ranked. The
+cursor repeated the fault rather than treating the prefix as a final
+line. [Frequency](../examples/frequency/src/main/main.vro) stopped without
+output on either a late decoding error or a read fault. Both standard
+library suites and the counter ran under ASan and UBSan, without leak
+detection. The [buffered byte tests](../tests/stdlib_breadth.rs) check
+a different contract: deliver the copied prefix before reporting the
+deferred error once.
 
 ### Independent use
 
@@ -123,8 +140,8 @@ The warning query and counter now use the same pull operation. The
 [reader design](design/reader.md#what-a-failed-read-leaves-behind) goes further.
 File and stdin cursors accept an optional byte limit without a preset cap.
 Line readers preserve CR unless given `crlf: true`. A buffered read reports
-copied bytes before a deferred fault. Source failures still use `IoError`;
-the broader [recovery question](#open-contracts) remains open.
+copied bytes before a deferred fault. The [recovery checks](#input-recovery)
+distinguish a delivered prefix from a consumed record.
 
 For reporting, generic `Display` accepts named formats across modules and
 `text(line)?` makes an independent snapshot. A single non-generic `Format`
@@ -178,10 +195,11 @@ checks, not proof of every possible interleaving.
 
 ### Open contracts
 
-The current model leaves two guarantees weaker than the design:
+The current model does not guarantee everything in the design:
 
 - [Input recovery](design/reader.md#what-a-failed-read-leaves-behind)
-  distinguishes bytes delivered, records consumed and permission to retry.
+  is source-specific. A portable progress guarantee for arbitrary sources
+  would need a caller that cannot use the standard cursor contract.
 - [Reduction order](design/compute.md#what-fixed-tree-fixes) specifies
   grouping across targets separately from floating-point support.
 

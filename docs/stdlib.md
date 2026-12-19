@@ -1804,8 +1804,13 @@ fn main() {
 }
 ```
 
-To resume after a recoverable read error, bind `var input = stdin().lines()`
-and pass `mut input` instead.
+To keep the cursor after an error, bind `var input = stdin().lines()`
+and pass `mut input`. On this cursor, `Read(.InvalidUtf8)` consumes one
+malformed record. Calling `max_by` again ranks only the remaining input.
+To skip bad records **without losing the earlier winner**, keep the
+winner outside the call to `next()` and continue only on `.InvalidUtf8`.
+Stop on `.TooLarge` or `.Read`: either would repeat indefinitely.
+A generic `LineSource` need not advance on any error, even `.InvalidUtf8`.
 
 The predicate runs once per line, then the key once per match. The
 first match wins even with a negative score or an empty line. Only a
