@@ -155,11 +155,12 @@ fn main() -> ! IoError {
     var file = File.create("output.txt")?
     var buf: Array[u8, 2] = [0, 99]
     let .Err(.Read) = file.read(mut buf) else { assert(false); return }
-    file.write_all("abc".bytes())?
+    file.write_str("abc")?
     flush_output(mut file)?
     file.close()?
     file.close()?
     let .Err(.Write) = file.write_all("!".bytes()) else { assert(false); return }
+    let .Err(.Write) = file.write_str("!") else { assert(false); return }
     let .Err(.Write) = file.flush() else { assert(false); return }
     let .Err(.Read) = file.read(mut buf) else { assert(false); return }
     let .Err(.Read) = (for _ in mut file.lines() { assert(false) }) else { assert(false); return }

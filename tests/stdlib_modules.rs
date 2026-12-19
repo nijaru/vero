@@ -50,7 +50,7 @@ fn main() -> ! IoError {
     drop(take output)
     print("still open") catch _ => assert(false)
     var error: Stderr = stderr()
-    print("stderr", to: mut error)?
+    error.write_str("stderr\n")?
     finish(mut error)?
     drop(take error)
     var again = stderr()
@@ -89,6 +89,9 @@ fn main() {
     var err = stderr()
     let Err(.Write) = out.write_all("out".bytes()) else { assert(false); return }
     let Err(.Write) = err.write_all("err".bytes()) else { assert(false); return }
+    let Err(.Write) = print("default") else { assert(false); return }
+    let Err(.Write) = out.write_str("out") else { assert(false); return }
+    let Err(.Write) = print("err", to: mut err) else { assert(false); return }
 }
 "#,
     )

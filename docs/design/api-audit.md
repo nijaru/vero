@@ -21,6 +21,11 @@ the command uses a buffered writer. The row algorithm should know neither.
 Use `print(..., sep: "  ", to: mut sink)?` for both. A builder must not
 accept arbitrary bytes just to receive valid text.
 
+Removing the buffer must not force a different report signature.
+Standard output, standard error, files and TCP streams implement
+`TextSink` directly. Default printing uses the same stdout implementation
+as an imported helper taking a text sink.
+
 The checker chooses text when available, otherwise a byte writer. It records
 that choice before specialization. A [provider compiled against Write](../../tests/variadic_packs.rs)
 must not switch methods or error types when a client supplies both traits.

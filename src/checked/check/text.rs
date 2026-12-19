@@ -119,13 +119,6 @@ impl Checker<'_> {
         self.primitive_flag(id, true);
         self.io_impl(Type::Param(0), trait_ref(b.structural_debug()), vec![], id);
         self.checked.impls.last_mut().unwrap().generics = provider;
-        let stdout = self.collection_wrapper(
-            "$stdout_sink",
-            false,
-            false,
-            GenericParams::default(),
-            Type::Void,
-        );
         let writer_generics = bound("W", b.write_trait);
         let adapter = self.collection_wrapper(
             "$writer_sink",
@@ -134,19 +127,12 @@ impl Checker<'_> {
             writer_generics.clone(),
             Type::CaptureAddress,
         );
-        self.checked.builtins.stdout_sink = stdout;
         self.checked.builtins.writer_sink = adapter;
         for (target, error, op, generics) in [
             (
                 Type::TextBuilder,
                 Type::Enum(b.allocation_error_enum, vec![]),
                 BuiltinOp::Text(TextOp::BuilderTryAppend),
-                GenericParams::default(),
-            ),
-            (
-                Type::Struct(stdout, vec![]),
-                Type::Enum(b.io_error_enum, vec![]),
-                BuiltinOp::Text(TextOp::SinkStdout),
                 GenericParams::default(),
             ),
             (

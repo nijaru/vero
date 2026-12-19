@@ -5,7 +5,6 @@ import std.env.{Args, args}
 import std.fs.File
 import std.io.{IoError, LineSource, Output, stdout}
 import std.json
-import std.text.{Display, TextSink}
 
 enum CliError {
     Usage,

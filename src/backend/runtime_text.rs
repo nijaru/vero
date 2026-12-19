@@ -43,11 +43,6 @@ pub(super) unsafe fn bytes<'a>(data: *const u8, len: usize) -> &'a [u8] {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_print_bytes(data: *const u8, len: usize) -> i32 {
-    unsafe { __vero_standard_write(1, data, len) }
-}
-
-#[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_standard_write(fd: c_int, data: *const u8, len: usize) -> i32 {
     unsafe extern "C" {
         fn write(fd: c_int, data: *const c_void, len: usize) -> isize;

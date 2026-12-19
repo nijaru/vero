@@ -711,7 +711,7 @@ impl Specializer<'_> {
                                     )),
                                     _ => None,
                                 })
-                                .unwrap_or_else(|| Type::Struct(b.stdout_sink, vec![]));
+                                .unwrap_or_else(|| Type::Struct(b.streams[1].ty, vec![]));
                             let write = self.resolve_trait_dispatch(
                                 b.text_sink_trait,
                                 0,

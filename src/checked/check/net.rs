@@ -190,36 +190,12 @@ impl Checker<'_> {
         self.checked.functions[format.0].is_pub = false;
         self.register_reader(stream.clone(), BuiltinOp::Net(ReadInto));
 
-        let error_binding = vec![("Error".into(), error.clone())];
-        let write_all = self.primitive(
-            BuiltinOp::Net(WriteAll),
-            None,
-            io_function(
-                "write_all",
-                params(&[stream_mut.clone(), input.clone()]),
-                Type::Void,
-                fallible.clone(),
-            ),
-            None,
-        );
-        self.io_impl(
+        self.register_output(
             stream.clone(),
-            trait_ref(b.write_trait),
-            error_binding.clone(),
-            write_all,
-        );
-        let flush = self.primitive(
+            BuiltinOp::Net(WriteAll),
             BuiltinOp::Net(Flush),
-            None,
-            io_function(
-                "flush",
-                params(std::slice::from_ref(&stream_mut)),
-                Type::Void,
-                fallible,
-            ),
-            None,
         );
-        self.io_impl(stream.clone(), trait_ref(b.output_trait), vec![], flush);
+        let error_binding = vec![("Error".into(), error.clone())];
         let write_some = self.primitive(
             BuiltinOp::Net(WriteSome),
             None,

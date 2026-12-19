@@ -226,6 +226,7 @@ impl BuiltinContext {
         checker.register_io();
         checker.register_text();
         checker.register_presentation();
+        checker.register_io_outputs();
         checker.register_net();
         checker.register_hosted();
         checker.register_set_and_map_traversals();

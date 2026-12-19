@@ -1,10 +1,9 @@
 use super::{FnId, Function, Span, Type, UNIT, Value, VariantId, layout};
-use crate::checked::{BuiltinOp, CheckedArgument, IoErrorTag, TextOp};
+use crate::checked::{BuiltinOp, CheckedArgument, TextOp};
 
 const PTR: &str = "!llvm.ptr";
 
 pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_env_init(i32, !llvm.ptr)
-  llvm.func @__vero_print_bytes(!llvm.ptr, i64) -> i32
   llvm.func @__vero_format_integer(!llvm.ptr, i64, i32) -> i64
   llvm.func @__vero_format_float(!llvm.ptr, i64, i32) -> i64
   llvm.func @__vero_text_view(!llvm.ptr, !llvm.ptr)
@@ -339,12 +338,6 @@ impl<'p> Function<'_, 'p> {
         use TextOp::*;
         let arg = |index: usize| &args[index].value;
         Some(match op {
-            SinkStdout => {
-                let text = self.expr(arg(1))?;
-                let (ptr, len) = self.view_parts(&text);
-                let status = self.call("__vero_print_bytes", &[ptr, len], "i32");
-                return self.io_result(ty, &status, IoErrorTag::Write, |_| None);
-            }
             Args => self.unit(),
             ArgsByteTraversal => self.zero(&self.ty(ty)),
             Split if args.len() == 3 => {

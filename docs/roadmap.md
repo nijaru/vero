@@ -49,18 +49,30 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Simplify generic output code.** Start with
-[Ledger's buffered report](../examples/ledger/src/main/main.vro) and
-[Logscope's output helpers](../examples/logscope/src/output/lib.vro).
+**Compare ownership in the two [Logscope reports](../examples/logscope/src/output/lib.vro).**
+The table borrows a sink. JSON takes it, returns it on success and
+requires `Storable`. Start with the edit where a caller must still
+account for a partially written report.
 
-1. Move the Ledger report into an imported helper. Compare the concrete
-   writer with a generic output parameter and a fallible text sink.
-   Identify which imports, bounds and error conversions the caller needs.
-2. Check that extraction preserves formatting, order of writes, error
-   identity and ownership of the partially written buffer. Distinguish
-   a necessary capability from a compiler special case.
-3. Remove demonstrated duplication in the language or standard library.
-   Check the original and extracted caller on success and a failed write.
+1. Trace both paths through [the command](../examples/logscope/src/main/main.vro).
+   Check what the caller retains after an invalid value, sink failure
+   and flush failure. Distinguish finishing a document from flushing.
+2. Compare an imported helper borrowing the JSON writer with the current
+   take-and-return helper. Check whether the generic bounds and conversions
+   express requirements of the operation or of its implementation.
+3. Keep the simpler interface that makes incomplete output and ownership
+   clear. Check the complete reports and failures before changing the
+   standard library. Do not introduce a second writer for convenience.
+
+### Generic output
+
+An imported Ledger statement needed only `S: TextSink` and returned
+`S.Error`. A builder, a buffered writer, stdout and a file accepted the
+same helper. Removing the buffer previously broke the latter two calls.
+[Native outputs](stdlib.md#printing) now use the same write operation
+for text and bytes. Default printing no longer needs a private stdout
+type. A provider checked against [`Write` alone](../tests/variadic_packs.rs)
+still uses the byte contract even if the concrete type also accepts text.
 
 ### Ownership at constructors
 

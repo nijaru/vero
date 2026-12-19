@@ -83,7 +83,7 @@ pub fn bytes[W: Write](mut out: W) -> ! W.Error {
 }
 "#;
     let main = r#"import .log.{receipt, bytes}
-import std.io.Write
+import std.io.{Write, stdout}
 import std.text
 struct Both { count: int }
 impl TextSink for Both {
@@ -104,7 +104,7 @@ fn main() {
     assert(out.count == 2)
     let saved = text.try_build(|mut b| receipt(mut b, "total", 42))?
     assert(saved.str() == "total: 42\n")
-    print(saved, end: "")?
+    receipt(stdout(), "total", 42)?
 }
 "#;
     assert_eq!(run(&project(library, main)), "total: 42\n");

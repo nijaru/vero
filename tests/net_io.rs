@@ -369,6 +369,7 @@ fn socket_api_effects_and_affinity_rejections() {
     }
     assert!(effect("TcpStream", "Read", "read"));
     assert!(effect("TcpStream", "Write", "write_all"));
+    assert!(effect("TcpStream", "TextSink", "write_str"));
     assert!(!effect("TcpStream", "Output", "flush"));
     assert!(effect("TcpStream", "ProgressWrite", "write_some"));
     assert!(effect("TcpStream", "ProgressWrite", "write_progress"));
@@ -704,7 +705,7 @@ fn parked_tcp() -> ! RunError {
         let Err(.Cancelled) = reader.read(mut buf) else { assert(false); return }
     }
     assert(buf[0] == 42 and buf[1] == 42)
-    writer.write_all("!".bytes())?
+    writer.write_str("!")?
     assert(reader.read(mut buf)? == 1 and buf[0] == b'!' and buf[1] == 42)
 }
 

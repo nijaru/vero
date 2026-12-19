@@ -388,31 +388,6 @@ impl Checker<'_> {
         );
         self.io_impl(FileLines, trait_ref(source), vec![], next);
 
-        let write = self.io_primitive(
-            "write_all",
-            IoOp::Write,
-            None,
-            &[("self", Mut, File), ("input", Read, bytes.clone())],
-            Type::Void,
-            Some(io_error.clone()),
-            false,
-        );
-        self.io_impl(
-            File,
-            trait_ref(b.write_trait),
-            vec![("Error".into(), io_error.clone())],
-            write,
-        );
-        let flush = self.io_primitive(
-            "flush",
-            IoOp::Flush,
-            None,
-            &file_receiver,
-            Type::Void,
-            Some(io_error.clone()),
-            false,
-        );
-        self.io_impl(File, trait_ref(output_trait), vec![], flush);
         let drop_file = self.io_primitive(
             "drop",
             IoOp::DropFile,
@@ -433,7 +408,7 @@ impl Checker<'_> {
             false,
         );
         self.io_impl(FileLines, trait_ref(b.drop_trait), vec![], drop_lines);
-        self.register_standard_streams(opaque_lines, &io_error, &bytes);
+        self.register_standard_streams(opaque_lines);
 
         let visit = self.checked.traits[b.each_stream_trait.0].methods[0].params[1]
             .ty
@@ -512,8 +487,7 @@ impl Checker<'_> {
         self.push_io_function(exact);
     }
 
-    fn register_standard_streams(&mut self, lines: Type, error: &Type, bytes: &Type) {
-        let b = self.checked.builtins;
+    fn register_standard_streams(&mut self, lines: Type) {
         for (index, (name, constructor)) in [
             ("Stdin", "stdin"),
             ("Stdout", "stdout"),
@@ -558,41 +532,68 @@ impl Checker<'_> {
                 ty: id,
                 constructor,
             };
-            let receiver = [("self", Mut, stream.clone())];
             if index == 0 {
                 self.register_reader(stream.clone(), BuiltinOp::Io(IoOp::StdinRead));
                 self.register_lines(stream, ParamIntent::Take, IoOp::StdinLines, lines.clone());
-            } else {
-                let write = self.io_primitive(
-                    "write_all",
-                    IoOp::StandardWrite { stderr: index == 2 },
-                    None,
-                    &[
-                        ("self", Mut, stream.clone()),
-                        ("input", Read, bytes.clone()),
-                    ],
-                    Type::Void,
-                    Some(error.clone()),
-                    false,
-                );
-                self.io_impl(
-                    stream.clone(),
-                    trait_ref(b.write_trait),
-                    vec![("Error".into(), error.clone())],
-                    write,
-                );
-                let flush = self.io_primitive(
-                    "flush",
-                    IoOp::StandardFlush,
-                    None,
-                    &receiver,
-                    Type::Void,
-                    Some(error.clone()),
-                    false,
-                );
-                self.io_impl(stream, trait_ref(b.output_trait), vec![], flush);
             }
         }
+    }
+
+    pub(super) fn register_io_outputs(&mut self) {
+        let [_, stdout, stderr] = self.checked.builtins.streams;
+        self.register_output(
+            Type::File,
+            BuiltinOp::Io(IoOp::Write),
+            BuiltinOp::Io(IoOp::Flush),
+        );
+        for (stream, stderr) in [(stdout, false), (stderr, true)] {
+            self.register_output(
+                Type::Struct(stream.ty, vec![]),
+                BuiltinOp::Io(IoOp::StandardWrite { stderr }),
+                BuiltinOp::Io(IoOp::StandardFlush),
+            );
+        }
+    }
+
+    // Native outputs write the same byte range for Str and Span[u8].
+    // Register both contracts on these types, not on arbitrary Write impls.
+    pub(super) fn register_output(&mut self, owner: Type, write: BuiltinOp, flush: BuiltinOp) {
+        let b = self.checked.builtins;
+        let error = Type::Enum(b.io_error_enum, vec![]);
+        let receiver = ("self", Mut, owner.clone());
+        for (id, name, input) in [
+            (
+                b.write_trait,
+                "write_all",
+                ("input", Read, Type::Span(Box::new(Type::U8))),
+            ),
+            (b.text_sink_trait, "write_str", ("text", Read, Type::Str)),
+        ] {
+            let method = self.primitive(
+                write.clone(),
+                None,
+                io_function(
+                    name,
+                    params(&[receiver.clone(), input]),
+                    Type::Void,
+                    Some(error.clone()),
+                ),
+                None,
+            );
+            self.io_impl(
+                owner.clone(),
+                trait_ref(id),
+                vec![("Error".into(), error.clone())],
+                method,
+            );
+        }
+        let method = self.primitive(
+            flush,
+            None,
+            io_function("flush", params(&[receiver]), Type::Void, Some(error)),
+            None,
+        );
+        self.io_impl(owner, trait_ref(b.output_trait), vec![], method);
     }
 
     pub(super) fn crlf_default() -> ParameterDefault {

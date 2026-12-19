@@ -1322,6 +1322,35 @@ carries no scoped dependency on the sink. `Debug.debug` and
 while streaming fragments in order. The [standard formatting adapters](#stdfmt)
 use the same contract. Formatting has no implicit flush.
 
+Use `TextSink` when a helper only emits text. It needs no I/O import
+and forwards the destination's error without wrapping it:
+
+```vero
+import std.io.stdout
+
+fn balance[S: TextSink](mut out: S, cents: i64) -> ! S.Error {
+    print(f"balance: {cents} cents", to: mut out)?
+}
+
+fn main() {
+    var saved = TextBuilder.new()
+    balance(mut saved, 775)?
+    assert(saved.str() == "balance: 775 cents\n")
+    balance(stdout(), 775)?
+}
+```
+
+Output:
+
+```text
+balance: 775 cents
+```
+
+`Stdout`, `Stderr`, `File` and `TcpStream` implement both `TextSink` and
+`Write` with `IoError`. On these outputs, `write_str(text)` writes the
+same bytes as `write_all(text.bytes())`. A user-defined `Write` need not
+implement `TextSink`, and a text builder need not accept arbitrary bytes.
+
 ### Printing
 
 Use `print(value)?` for stdout or `print(value, to: mut out)?` for a
@@ -1776,8 +1805,8 @@ read from the same descriptor: avoid other reads while a line cursor is
 holding unread buffered input. Standard stream I/O can block the calling
 worker; it does not park a fiber or report scope cancellation.
 
-`Stdout` and `Stderr` both implement `Write` with `type Error = IoError`
-and implement `Output`. As with `print`, writes go directly to the OS
+`Stdout` and `Stderr` implement `TextSink`, `Write` and `Output` with
+`IoError` as their error type. As with `print`, writes go directly to the OS
 and retry interrupts. They may report `IoError.Write` after accepting a
 prefix. `flush` succeeds without further I/O because there is no Vero
 buffer; it does not imply delivery or durability. Use [`std.buffer.Writer`](#stdbuffer) to batch small writes.
@@ -1932,6 +1961,11 @@ fn close(mut self) -> void ! IoError
 impl Write for File {
     type Error = IoError
     fn write_all(mut self, input: Span[u8]) -> void ! IoError
+}
+
+impl TextSink for File {
+    type Error = IoError
+    fn write_str(mut self, text: Str) -> void ! IoError
 }
 
 impl Output for File {
@@ -2255,10 +2289,11 @@ one datagram per call. `recv_from` returns the number of bytes copied and
 the sender's address; bytes beyond the buffer are discarded by the OS.
 A zero count is not an EOF marker for UDP.
 
-`TcpStream` implements `Write`, `Output`, and `ProgressWrite` with
-`IoError` as its writer error:
+`TcpStream` implements `TextSink`, `Write`, `Output`, and `ProgressWrite`
+with `IoError` as its writer error:
 
 ```vero
+fn write_str(mut self, text: Str) -> void ! IoError
 fn write_all(mut self, input: Span[u8]) -> void ! IoError
 fn flush(mut self) -> void ! IoError
 fn write_some(mut self, input: Span[u8]) -> (int, Result[void, IoError])
