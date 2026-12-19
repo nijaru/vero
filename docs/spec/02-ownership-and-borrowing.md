@@ -526,6 +526,14 @@ can yield at most once. The declaration determines how callers bind the place:
   `if let`, even if the current implementation always yields. Callers
   cannot infer a stronger guarantee from the body.
 
+A read accessor on a shared receiver can lend a field that is itself
+a view. The loan covers the caller body, not an independent return
+value. Copying a descriptor, selecting a field of a yielded record or
+passing it through a generic helper does not extend that loan. A caller
+can keep an independent result such as a byte count or a `text(value)?`
+snapshot. To let a caller keep a borrowed result beyond the body, use a
+function with a [result source](#component-result-sources) instead.
+
 Both forms bind one name. Write `mut` exactly when the projection is
 writable. A `with` block produces no value; if its body never falls
 through, neither does the block.

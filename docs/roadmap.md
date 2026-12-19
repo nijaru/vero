@@ -49,18 +49,37 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Remove duplicate checks on I/O error types.** `Read`, `Write`,
-`ProgressWrite` and `TextSink` declare `Error: Storable`. The checker also
-lists them by name and calls every rejected implementation a sink.
+**Make borrowed data usable across library boundaries.** A module
+should be able to hide the storage of a record without forcing callers
+to copy it or leaking a borrow. Prioritize correctness of the published
+interface over shorter syntax or more special collection methods.
 
-1. Compare a reader and writer that return an owned error with ones
-   returning a borrowed view. Repeat with a user-defined trait declaring
-   the same associated bound.
-2. Check whether ordinary associated-type validation enforces the rule at
-   the right phase and points to the binding. Preserve rejection through
-   generic implementations, imports and projections.
-3. Retain one authority for the bound. Verify diagnostics and a successful
-   buffered caller without changing what an error may retain.
+1. **Shared projections (implemented).** Check the same field as a concrete
+   and a generic view. Reject escapes through success, failure, a saved
+   copy or an indirect field. See [read accessors](#read-accessors).
+2. **Mutable projections.** Compare updating a borrowed field directly
+   and through an imported accessor. Require a public description of which
+   backing can survive a write, including failure and deferred cleanup.
+   Check the private-field substitution and parent-loan counterexamples
+   before admitting a new case. Keep unsettled contracts in design notes.
+3. **Generic forwarding.** Follow the same edit through a callback or a
+   trait. A helper should not acquire stronger rights than a direct
+   caller. Test both an unrelated owner that should be free and a retained
+   owner that must stay live.
+
+### Read accessors
+
+A [generic field and a borrowed page](../tests/accessors.rs) can now
+expose read-only places without copying their contents. The checker
+tracks every view in the projected type as it does incoming parameters,
+but ends the loan at the accessor boundary. A snapshot survives;
+returning the descriptor or keeping it in an outer binding does not.
+The provider's private field paths are not part of the proof.
+
+[Associated bounds](../tests/generics.rs) also use one rule: a reader,
+writer and application trait declaring `type Error: Storable` reject the
+same unconstrained projection at the binding. The checker no longer
+needs a list of special I/O traits.
 
 ### Exact reads
 
@@ -416,9 +435,10 @@ establish that a kernel runs correctly on hardware.
   indirect calls and wrappers publishing a common bound can still retain
   all dependencies. See [paired updates](design-witnesses.md#paired-regional-updates)
   and the [region tests](../tests/regions.rs).
-- Built-in map entries can lend dependent values. This does not extend to
-  [user-defined accessors](../src/checked/check/header.rs) with view-bearing
-  receivers or yielded types.
+- [Read accessors](../tests/accessors.rs) on shared receivers can lend
+  views. User-defined mutable accessors still require independent receivers
+  and yielded types. Built-in map entries have separate writeback tracking
+  for dependent values.
 - Native SIMD reduces integer minima and maxima with vectors. Checked
   sums still add in order to preserve intermediate overflow traps.
   Strict floating-point sums must preserve rounding order.

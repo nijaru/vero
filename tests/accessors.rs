@@ -430,6 +430,103 @@ fn main() {}
 }
 
 #[test]
+fn imported_read_accessors_scope_every_view_in_the_yielded_value() {
+    let storage = r#"pub view struct Field[T] { pub value: T }
+
+impl[T] Field[T] {
+    pub accessor always inspect(self) -> read T { yield self.value }
+}
+
+pub view struct Page {
+    pub payload: Span[u8],
+    pub label: Str,
+}
+impl Page {
+    pub accessor name(self) -> read Str {
+        if not self.label.is_empty() { yield self.label }
+    }
+    pub fn bytes(self) -> Span[u8] from value self.payload { self.payload }
+}
+"#;
+    let caller = r#"import .storage.{Field, Page}
+fn snapshot[T: Display](field: Field[T]) -> Text ! AllocationError {
+    with value = field.inspect() { return text(value)? }
+}
+fn main() {
+    var bytes: Array[u8, 2] = [65, 66]
+    let owner = Text.from("head")
+    let field = Field[Page] { value: Page { payload: bytes.span(), label: owner.str() } }
+    with page = field.inspect() {
+        let payload = page.bytes()
+        assert(payload[0] == b'A')
+        if let name = page.name() { print(name)? } else { assert(false) }
+    }
+    let saved = snapshot(Field[Str] { value: owner.str() })?
+    drop(take owner)
+    bytes[0] = 0
+    assert(saved.str() == "head")
+}
+"#;
+    let dir = package(storage, caller);
+    assert_eq!(success(vero(dir.path(), &["run"])), "head\n");
+
+    for body in [
+        r#"fn escape[T: Copy](field: Field[T]) -> T from value field {
+    with item = field.inspect() { return item }
+}"#,
+        r#"fn escape(field: Field[Page]) -> Span[u8] from field {
+    with page = field.inspect() { return page.bytes() }
+}"#,
+        r#"fn escape(field: Field[Span[Str]]) -> Str from field {
+    with item = field.inspect() { let copy = item; return copy[0] }
+}"#,
+        r#"fn escape(page: Page) -> ! Str from page {
+    if let name = page.name() { fail name }
+}"#,
+    ] {
+        let program = format!("import .storage.{{Field, Page}}\n{body}\nfn main() {{}}\n");
+        write(dir.path(), "src/main.vro", &program);
+        reject(&dir, "V1005", "view of a yielded place", 3);
+    }
+
+    let retained = r#"import .storage.Page
+fn escape(page: Page) {
+    var saved = ""
+    if let name = page.name() { saved = name }
+    assert(saved.len() == 1)
+}
+fn main() {}
+"#;
+    write(dir.path(), "src/main.vro", retained);
+    reject(&dir, "V1005", "view of a yielded place", 4);
+
+    let conflict = caller.replace(
+        "let payload = page.bytes()",
+        "drop(take owner); let payload = page.bytes()",
+    );
+    write(dir.path(), "src/main.vro", &conflict);
+    reject(
+        &dir,
+        "V1004",
+        "live loan",
+        line(&conflict, "drop(take owner)"),
+    );
+
+    write(dir.path(), "src/main.vro", caller);
+    let mutable = storage.replace(
+        "inspect(self) -> read T { yield self.value",
+        "inspect(mut self) -> mut T { yield mut self.value",
+    );
+    write(dir.path(), "src/storage/slot.vro", &mutable);
+    reject(
+        &dir,
+        "V0501",
+        "mutable accessors with view-bearing",
+        line(&mutable, "pub accessor always"),
+    );
+}
+
+#[test]
 fn guaranteed_projection_preserves_transfers_and_publishes_its_contract() {
     let caller = r#"import .storage.Counter
 fn get(c: Counter) -> int { with v = c.read_value() { return v } }

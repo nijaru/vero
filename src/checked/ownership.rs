@@ -62,6 +62,7 @@ enum LoanId {
     IndexBase(ExprId),
     Update(ExprId),
     Parameter(usize),
+    Projection(LocalId),
     Split(ExprId, usize),
 }
 
@@ -378,6 +379,40 @@ pub(super) struct Effects {
     pub writebacks: BTreeMap<LocalId, Vec<CaptureWriteback>>,
 }
 
+// Parameter and projection carriers both refer to opaque external storage.
+// Only the public type determines the paths, never the provider's body.
+fn incoming_views(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+    root: LocalId,
+    span: Span,
+    origin: BackingOrigin,
+    id: LoanId,
+) -> Dependencies {
+    carrier_paths(program, generics, ty)
+        .into_iter()
+        .map(|component| {
+            let mut path = component.clone();
+            path.push(Part::Referent);
+            Dependency {
+                origin,
+                loan: Some(Loan {
+                    id,
+                    backing: Footprint { root, path },
+                    exclusive: false,
+                    lifetime_only: matches!(ty, Type::ArenaVal(_)),
+                    span: span_key(span),
+                    parents: BTreeSet::new(),
+                }),
+                component,
+                role: DependencyRole::Provenance,
+                via: None,
+            }
+        })
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn check(
     program: &mut CheckedProgram,
@@ -411,30 +446,15 @@ pub(super) fn check(
     let liveness = liveness(&builder.graph);
     let mut initial = State::default();
     for (index, param) in params.iter().enumerate() {
-        let dependencies = carrier_paths(program, generics, &param.ty)
-            .into_iter()
-            .map(|component| {
-                let mut backing = component.clone();
-                backing.push(Part::Referent);
-                Dependency {
-                    origin: BackingOrigin::Known(Origin::Param(index)),
-                    loan: Some(Loan {
-                        id: LoanId::Parameter(index),
-                        backing: Footprint {
-                            root: param.local,
-                            path: backing,
-                        },
-                        exclusive: false,
-                        lifetime_only: matches!(param.ty, Type::ArenaVal(_)),
-                        span: span_key(param.span),
-                        parents: BTreeSet::new(),
-                    }),
-                    component,
-                    role: DependencyRole::Provenance,
-                    via: None,
-                }
-            })
-            .collect();
+        let dependencies = incoming_views(
+            program,
+            generics,
+            &param.ty,
+            param.local,
+            param.span,
+            BackingOrigin::Known(Origin::Param(index)),
+            LoanId::Parameter(index),
+        );
         initial
             .values
             .insert(Slot::Local(param.local), dependencies);

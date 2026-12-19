@@ -767,6 +767,21 @@ impl Analyzer<'_> {
                     let prior = state.values.get(&Slot::Local(place.root));
                     let resolved = self.load_through(state, prior, &place.path, derefs);
                     values.extend(self.loaded_values(prior, place, &resolved));
+                } else {
+                    // A read projection can expose a descriptor without revealing
+                    // its backing. Even a copy must end with the activation.
+                    let binding = &self.locals[local.0];
+                    if !binding.mutable && binding.ty.may_carry_view(self.program, self.generics) {
+                        values.extend(incoming_views(
+                            self.program,
+                            self.generics,
+                            &binding.ty,
+                            *local,
+                            binding.span,
+                            BackingOrigin::Projection(*local),
+                            LoanId::Projection(*local),
+                        ));
+                    }
                 }
                 state.values.insert(Slot::Local(*local), values);
             }

@@ -468,13 +468,16 @@ impl Checker<'_> {
                     "accessor result must describe a place type",
                 ));
             }
-            if err.is_some()
-                || ret.is_view_in(&self.checked, &env.generics)
-                || params[0].ty.is_view_in(&self.checked, &env.generics)
+            if err.is_some() {
+                return Err(unsupported(pending.decl.span, "fallible accessors"));
+            }
+            if params[0].intent != ParamIntent::Read
+                && (ret.may_carry_view(&self.checked, &env.generics)
+                    || params[0].ty.may_carry_view(&self.checked, &env.generics))
             {
                 return Err(unsupported(
                     pending.decl.span,
-                    "fallible accessors or accessors with view-bearing receivers or yielded types",
+                    "mutable accessors with view-bearing receivers or yielded types",
                 ));
             }
             (

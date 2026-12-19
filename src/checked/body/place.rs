@@ -228,6 +228,7 @@ impl Body<'_, '_> {
             && self.program().functions[accessor.0].span == builtin_span()
             && root == place.root;
         if !map_entry
+            && self.program().functions[accessor.0].params[0].intent != ParamIntent::Read
             && ((matches!(receiver.ty, Type::Map { .. })
                 && ty.may_carry_view(self.program(), &self.env.generics))
                 || ty.is_view_in(self.program(), &self.env.generics)
