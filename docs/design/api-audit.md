@@ -12,6 +12,15 @@ module. It compares public declarations in [library source](../../stdlib/),
 It is a review of families, not a compatibility promise or a claim that
 every combination has run on every target.
 
+## Where the implementation belongs
+
+| Boundary | Evidence and decision |
+| --- | --- |
+| Ordinary module | [JSON](../../stdlib/json.vro) and [buffering](../../stdlib/buffer.vro) own signatures and bodies. Their callers need no special dispatch. |
+| Methods on built-in types | [Core](../../stdlib/core.vro) declares sequence search and ASCII methods. The compiler grants the module ownership of the receiver types, not a special call path. The [generic test](../../tests/generics.rs) uses a non-copyable element and stops before a forbidden comparison. The [byte test](../../tests/ergonomics.rs) covers all 256 values. |
+| Split declarations | [Stream registration](../../src/checked/check/io.rs) supplies Rust signatures to Vero bodies such as [exact reads](../../stdlib/read_exact.vro). This is not yet an ordinary source module. A migration must preserve named, wildcard and qualified imports, associated errors and visibility in tooling. |
+| Representation or system boundary | Keep storage layout, raw allocation, OS interaction and target-specific instructions below the library. An operation that merely calls these primitives need not itself be primitive. |
+
 ## Produce a report
 
 [Logscope](../../examples/logscope/src/output/lib.vro) used to implement

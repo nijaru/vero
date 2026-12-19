@@ -3,16 +3,15 @@
 Vero is experimental and unreleased. Work on `main` and preserve concurrent changes.
 
 - For open-ended work, follow the [active sprint](docs/roadmap.md#active-sprint--days).
-  The active [redesign](docs/design/README.md) starts from complete programs.
-  Current semantics are evidence, not requirements for candidates. Keep
-  sketches separate from the specification and compiler until approval.
+  [Design 10](docs/design/README.md) is adopted. Implement accepted changes;
+  keep alternatives in `docs/design/` until adopted. Current behavior is
+  evidence, not a constraint on alternatives.
 - Judge changes in a complete application and a realistic edit across modules.
   Readers and coding agents should be able to predict ownership, failure and
   cost from the interface. Check the resulting code, diagnostics and measured
   performance, not just the shortest spelling or fastest kernel.
 - For unsettled design, use [language-contracts](.agents/skills/language-contracts/SKILL.md).
-  Start with the [constitution](docs/constitution.md) and [owner map](docs/README.md).
-  Challenge alternatives with the [cross-module soundness gates](docs/roadmap.md#language-design-review).
+  Check the [constitution](docs/constitution.md) and [contract owners](docs/README.md).
 - For accepted behavior, use [compiler-implementation](.agents/skills/compiler-implementation/SKILL.md).
   Lower [one authoritative checked program](docs/spec/09-representation-and-tooling.md#one-authoritative-checked-program).
   Never rescan source for semantics or recheck specialized bodies.

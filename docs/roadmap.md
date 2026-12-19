@@ -54,27 +54,29 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Make ordinary algorithms ordinary library code.** Start with a borrowed
-search, not another accessor variant. [Prior application results](qualification.md)
-record the cases that motivated the existing guarantees.
+**Find the next compiler boundary that costs callers something.** The
+[library audit](design/api-audit.md#where-the-implementation-belongs)
+distinguishes ordinary source modules, implicit receiver methods, split
+declarations and primitives. Sequence search and ASCII operations now
+use checked Vero. The [fast gate](../tests/README.md#verify-a-checkout)
+also covers incomplete edits; it does not exercise native lowering.
 
-1. **Sequence search.** Replace the dedicated native `contains` loop
-   and its equality dispatch with checked generic Vero. Keep named
-   arguments, short-circuiting, no element copies or temporary collection,
-   and useful rejection for missing equality. Check imported affine
-   elements, arrays, lists and both span types.
-2. **Edit robustness.** Exercise incomplete programs in the fast frontend
-   gate. Reproduce failures from a small input and edit, without executing
-   generated source. Keep independent native differential tests for
-   valid programs.
-3. **Second library boundary.** Try the same source mechanism on ASCII
-   byte operations used by Logscope. Check every byte against an independent
-   expectation. Then assess the split between Vero bodies and Rust signatures
-   for generic stream helpers before adding another registration path.
+1. **Stream interfaces.** Compare the same fallible helper as an ordinary
+   imported function and a registered standard operation. Can its public
+   signature, body and associated errors live together without adding
+   import exceptions or checking unused modules? Test a user reader and
+   a file through named, wildcard and qualified calls.
+2. **Chunked Frequency.** Reuse the existing [counter](../examples/frequency/src/lib.vro)
+   and compare all split positions with whole-input counting. Include a
+   split scalar, an unterminated last word, invalid input and a read fault.
+   Explain when a word must be copied and which counts survive failure.
+3. **Collection updates.** Compare Frequency and [Logscope](../examples/logscope/src/index/lib.vro)
+   on hits, misses, overflow and allocation refusal. Remove repeated
+   ownership handling only if borrowed hits remain allocation-free and
+   callers can still recover rejected inputs when needed.
 
-Keep native layout, allocation primitives, OS calls and target instructions
-behind narrow interfaces. Replacing an opcode with a new compiler exception
-does not meet the goal.
+Use the [prior application results](qualification.md) as controls.
+Replacing an opcode with another compiler exception does not meet the goal.
 
 ### Safety decisions for the candidate
 
