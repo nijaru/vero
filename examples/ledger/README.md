@@ -60,9 +60,12 @@ a later output error does not undo the batch.
   `?` propagates it. Each `Entry` owns its label.
 - [store](src/store/lib.vro) takes ownership of the entry. If `try_add`
   detects overflow, `post` drops that entry and leaves both the balance and
-  the list unchanged. `entries()` returns a `Span[Entry] from self`: the
-  caller can read the list without copying it but cannot post another
-  entry while the view is still in use.
+  the list unchanged. `entries()` returns a `Span[Entry]` and `label()`
+  returns a `Str`. Both borrow their receiver by default. The caller can
+  read a label without copying it but cannot post another entry while the
+  label is still in use. `vero inspect --api src` shows the inferred
+  `from self` and the `Storable` requirement that `BatchError[E]` places
+  on `E`. A library caller can handle a private error without reporting it.
 - [main](src/main/main.vro) imports the facade, reads `std.env` arguments
   through `post_batch` and explicitly flushes buffered stdout. In
   `fn main()`, `?` reports the original error and stops the command.

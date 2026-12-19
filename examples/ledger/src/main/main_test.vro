@@ -2,21 +2,26 @@ import ".." as ledger
 
 struct Interrupted {}
 
-impl Each[Str, int] for Interrupted {
+struct Fault {
+    message: Text
+}
+
+impl Each[Str, Fault] for Interrupted {
     fn each(self, visit) {
         if let .Stop = visit("deposit:50") {
             return
         }
-        fail 7
+        fail Fault { message: Text.from("disconnected") }
     }
 }
 
 test "input failure rolls back a batch" {
     var book = ledger.Ledger.new()
-    let Err(.Input(7)) = book.post_batch(Interrupted {}) else {
+    let Err(.Input(fault)) = book.post_batch(Interrupted {}) else {
         assert(false)
         return
     }
+    assert(fault.message.str() == "disconnected")
     assert(book.balance() == 0 and book.entries().is_empty())
 }
 

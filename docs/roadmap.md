@@ -49,16 +49,31 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Remove redundant error handling from [Ledger](../examples/ledger/README.md#retry-a-batch).**
+**Make ownership predictable when forwarding a failure.** Start with
+[Ledger's batch operation](../examples/ledger/src/store/lib.vro) and its
+[caller with a private error](../examples/ledger/src/main/main_test.vro).
 
-1. Compare the command's error enum and per-variant translation with
-   reporting the library's batch error directly. Preserve meaningful
-   differences between bad input, rejected postings and output failure.
-2. Check which requirements belong on the generic batch operation and
-   which belong only where an error is reported. Exercise an imported
-   caller with an owned error that has no diagnostic representation.
-3. Verify rollback, retry, cleanup and complete command output. Use the
-   remaining ownership friction to choose the next language change.
+1. Trace the same non-copyable error through a variant constructor,
+   an imported function taking ownership and a direct return. Compare
+   explicit and omitted `take`, then try to use the original error again.
+2. Check whether the [ownership rules](spec/02-ownership-and-borrowing.md)
+   explain every difference. Keep transfers visible at call boundaries.
+   Fix an implementation mismatch or propose a smaller rule if necessary.
+3. Check the generic and concrete caller, including cleanup on early
+   failure. Update callers and examples together for accepted changes.
+
+### Batch errors and borrowing
+
+[Ledger](../examples/ledger/README.md#retry-a-batch) now reports batch and
+output errors directly from `fn main()`. Only usage belongs to the command.
+The library can still return a private, owned input failure without making
+it printable. A typed helper that tries to propagate the wrong error now
+gets both type names, not a request for a “compatible Result or Option”.
+
+The public API still exposes `E: Storable` through `BatchError[E]` and
+`from self` on both view accessors. None needs a repeated annotation.
+The [caller checks](../tests/e2e_apps.rs) cover the live label conflict,
+repair and command failures.
 
 ### Reduction order checks
 

@@ -21,7 +21,7 @@ impl Ledger {
         self.entries.push(take entry)
         self.balance = balance
     }
-    pub fn post_batch[E: Storable](mut self, inputs: some Each[Str, E]) -> ! BatchError[E] {
+    pub fn post_batch[E](mut self, inputs: some Each[Str, E]) -> ! BatchError[E] {
         let start = self.entries.len()
         let balance = self.balance
         var committed = false
@@ -36,7 +36,7 @@ impl Ledger {
         } catch e => fail .Input(e)
         committed = true
     }
-    pub fn entries(self) -> Span[Entry] from self {
+    pub fn entries(self) -> Span[Entry] {
         self.entries.span()
     }
     pub fn balance(self) -> i64 {

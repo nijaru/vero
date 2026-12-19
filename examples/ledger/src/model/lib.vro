@@ -29,7 +29,7 @@ impl Entry {
         }
         Entry { label: Text.from(label), cents }
     }
-    pub fn label(self) -> Str from self {
+    pub fn label(self) -> Str {
         self.label.str()
     }
     pub fn cents(self) -> i64 {
