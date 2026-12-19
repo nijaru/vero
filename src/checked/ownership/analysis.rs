@@ -766,9 +766,7 @@ impl Analyzer<'_> {
                 if let Some((place, derefs)) = map {
                     let prior = state.values.get(&Slot::Local(place.root));
                     let resolved = self.load_through(state, prior, &place.path, derefs);
-                    let mut carried = self.loaded_values(prior, place, &resolved);
-                    self.annotate_loaded(prior, place, &mut carried);
-                    values.extend(carried);
+                    values.extend(self.loaded_values(prior, place, &resolved));
                 }
                 state.values.insert(Slot::Local(*local), values);
             }
@@ -864,7 +862,6 @@ impl Analyzer<'_> {
                 } else {
                     Dependencies::new()
                 };
-                self.annotate_loaded(prior, place, &mut values);
                 let aliases: Vec<_> = prior
                     .into_iter()
                     .flatten()
@@ -2627,6 +2624,7 @@ impl Analyzer<'_> {
             }
             values.extend(loaded.iter().cloned());
         }
+        self.annotate_loaded(prior, place, &mut values);
         values
     }
 

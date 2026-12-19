@@ -1036,41 +1036,63 @@ fn retained_map_values_keep_the_same_loan_after_helper_extraction() {
         "vero.toml",
         "[package]\nname = 'routes'\nentry = 'src'\n",
     );
-    let helper =
-        "pub fn save(mut map: Map[int, Str] <= value label, label: Str) { map.insert(1, label) }\n";
-    let imported = r#"import .routes.save
-fn main() {
-    var config = Text.from("east")
-    var map = Map[int, Str].new()
-    save(mut map, config.str())
-    config = Text.from("west")
-    assert(map.get(1) == Some("east"))
-}
-"#;
-    let local = imported.replace("save(mut map, ", "map.insert(1, ");
-    let main = uri(&write(root, "src/main.vro", &local));
+    let helper = "pub fn save(mut map: Map[int, Str] <= value label, label: Str) { if let mut v = map.entry(1) { v = label } }\n";
     write(root, "src/routes/routes.vro", helper);
+    let main = uri(&write(root, "src/main.vro", "fn main() {}\n"));
     let mut client = Client::launch(root);
-    client.open(&main, &local);
-    for version in 1..=2 {
-        if version == 2 {
-            client.change(&main, version, imported);
+    for (index, (setup, receiver)) in [
+        ("var map = Map[int, Str].new()", "map"),
+        ("var maps = [Map[int, Str].new()]", "maps[0]"),
+        (
+            "var maps = [Map[int, Str].new()]; var rows = maps.span_mut()",
+            "rows[0]",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let imported = format!(
+            r#"import .routes.save
+fn main() {{
+    var config = Text.from("east")
+    {setup}
+    {receiver}.insert(1, "old")
+    save(mut {receiver}, config.str())
+    config = Text.from("west")
+    assert({receiver}.get(1) == Some("east"))
+}}
+"#
+        );
+        let local = imported.replace(
+            &format!("save(mut {receiver}, config.str())"),
+            &format!("if let mut v = {receiver}.entry(1) {{ v = config.str() }}"),
+        );
+        let version = 1 + 3 * index as u64;
+        if index == 0 {
+            client.open(&main, &local);
+        } else {
+            client.change(&main, version, &local);
         }
-        let report = client.diagnostics(&main);
-        let error = &report["diagnostics"][0];
-        assert_eq!(error["range"]["start"]["line"], 5, "{report}");
-        assert!(
-            error["message"].as_str().unwrap().contains("live loan"),
-            "{report}"
-        );
-        assert_eq!(
-            error["relatedInformation"][0]["location"]["range"]["start"]["line"], 4,
-            "{report}"
-        );
+        for extracted in [false, true] {
+            if extracted {
+                client.change(&main, version + 1, &imported);
+            }
+            let report = client.diagnostics(&main);
+            let error = &report["diagnostics"][0];
+            assert_eq!(error["range"]["start"]["line"], 6, "{report}");
+            assert!(
+                error["message"].as_str().unwrap().contains("live loan"),
+                "{report}"
+            );
+            assert_eq!(
+                error["relatedInformation"][0]["location"]["range"]["start"]["line"], 5,
+                "{report}"
+            );
+        }
+        let fixed = imported.replace("    config = Text.from(\"west\")\n", "");
+        client.change(&main, version + 2, &fixed);
+        assert_eq!(client.diagnostics(&main)["diagnostics"], json!([]));
     }
-    let fixed = imported.replace("    config = Text.from(\"west\")\n", "");
-    client.change(&main, 3, &fixed);
-    assert_eq!(client.diagnostics(&main)["diagnostics"], json!([]));
     client.finish();
 }
 
