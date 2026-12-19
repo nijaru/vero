@@ -206,29 +206,6 @@ impl Body<'_, '_> {
                     None,
                 )
             }
-            "is_ascii_digit"
-            | "is_ascii_whitespace"
-            | "is_ascii_alphabetic"
-            | "is_ascii_alphanumeric"
-            | "to_ascii_lowercase"
-            | "to_ascii_uppercase"
-                if base.ty == Type::U8 =>
-            {
-                let op = match name {
-                    "is_ascii_digit" => AsciiOp::Digit,
-                    "is_ascii_whitespace" => AsciiOp::Whitespace,
-                    "is_ascii_alphabetic" => AsciiOp::Alphabetic,
-                    "is_ascii_alphanumeric" => AsciiOp::Alphanumeric,
-                    "to_ascii_lowercase" => AsciiOp::Lowercase,
-                    _ => AsciiOp::Uppercase,
-                };
-                let ty = if matches!(op, AsciiOp::Lowercase | AsciiOp::Uppercase) {
-                    Type::U8
-                } else {
-                    Type::Bool
-                };
-                (BuiltinOp::Ascii(op), ty, Acquisition::Read, None)
-            }
             "len" if sequence => (BuiltinOp::Len, Type::Int, Acquisition::Read, None),
             "is_empty" if sequence => (BuiltinOp::IsEmpty, Type::Bool, Acquisition::Read, None),
             "span" | "as_span"

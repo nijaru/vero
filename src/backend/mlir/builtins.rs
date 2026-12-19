@@ -192,10 +192,6 @@ impl<'p> Function<'_, 'p> {
                 }
             }
             SequenceReorder(op) => return self.sequence_reorder(*op, args, ty),
-            Ascii(op) => {
-                let byte = self.expr(receiver)?;
-                self.ascii(*op, &byte)
-            }
             Assert => {
                 let valid = self.expr(receiver)?;
                 self.require(&valid, span, "assertion failed");

@@ -1,5 +1,34 @@
 import std.ops.Equal
 
+impl u8 {
+    pub fn is_ascii_digit(self) -> bool {
+        self >= b'0' and self <= b'9'
+    }
+    pub fn is_ascii_whitespace(self) -> bool {
+        self == b' ' or self == b'\t' or self == b'\n' or self == 12 or self == b'\r'
+    }
+    pub fn is_ascii_alphabetic(self) -> bool {
+        (self >= b'A' and self <= b'Z') or (self >= b'a' and self <= b'z')
+    }
+    pub fn is_ascii_alphanumeric(self) -> bool {
+        self.is_ascii_alphabetic() or self.is_ascii_digit()
+    }
+    pub fn to_ascii_lowercase(self) -> u8 {
+        if self >= b'A' and self <= b'Z' {
+            self + 32
+        } else {
+            self
+        }
+    }
+    pub fn to_ascii_uppercase(self) -> u8 {
+        if self >= b'a' and self <= b'z' {
+            self - 32
+        } else {
+            self
+        }
+    }
+}
+
 impl[T] Span[T] {
     pub fn contains(self, target: T) -> bool where T: Equal {
         for item in self {

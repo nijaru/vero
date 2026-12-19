@@ -941,6 +941,39 @@ fn main() {
 }
 
 #[test]
+fn ascii_matches_the_byte_contract_over_the_full_domain() {
+    let dir = fixture();
+    let root = dir.path();
+    source(
+        root,
+        r#"fn main() {
+    var byte = 0u8
+    loop {
+        print(byte.is_ascii_digit(), byte.is_ascii_whitespace(), byte.is_ascii_alphabetic(), byte.is_ascii_alphanumeric(), byte.to_ascii_lowercase(), byte.to_ascii_uppercase())?
+        if byte == 255 { break }
+        byte += 1
+    }
+}
+"#,
+    );
+    let output = success(vero(root, &["run", "main.vro"]));
+    let mut lines = output.lines();
+    for byte in u8::MIN..=u8::MAX {
+        let expected = format!(
+            "{} {} {} {} {} {}",
+            byte.is_ascii_digit(),
+            byte.is_ascii_whitespace(),
+            byte.is_ascii_alphabetic(),
+            byte.is_ascii_alphanumeric(),
+            byte.to_ascii_lowercase(),
+            byte.to_ascii_uppercase()
+        );
+        assert_eq!(lines.next(), Some(expected.as_str()), "byte {byte}");
+    }
+    assert_eq!(lines.next(), None);
+}
+
+#[test]
 fn ascii_radix_and_logical_continuations() {
     let dir = fixture();
     let root = dir.path();

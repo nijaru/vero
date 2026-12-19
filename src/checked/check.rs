@@ -107,7 +107,7 @@ impl Checker<'_> {
             Type::Enum(id, _) if !self.checked.enums[id.0].is_builtin => {
                 self.checked.enums[id.0].span
             }
-            Type::Span(_) | Type::MutSpan(_) | Type::Array { .. } | Type::List(_)
+            Type::U8 | Type::Span(_) | Type::MutSpan(_) | Type::Array { .. } | Type::List(_)
                 if self.module(span.file) == crate::pkg::core_module() =>
             {
                 return Ok(());

@@ -1390,7 +1390,6 @@ pub enum BuiltinOp {
     /// Direct invocation of a specialized Each environment with its visitor.
     TraverseAdapter(FnId),
     SequenceReorder(ReorderOp),
-    Ascii(AsciiOp),
     ParseInt,
     Interpolate(Vec<FnId>),
     Arena(ArenaOp),
@@ -1601,16 +1600,6 @@ pub enum SortKind {
     Stable,
     TryStable,
     Unstable,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum AsciiOp {
-    Digit,
-    Whitespace,
-    Alphabetic,
-    Alphanumeric,
-    Lowercase,
-    Uppercase,
 }
 
 #[derive(Clone, Copy, Debug)]
