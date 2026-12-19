@@ -619,6 +619,13 @@ impl Checker<'_> {
         }
     }
 
+    pub(super) fn crlf_default() -> ParameterDefault {
+        ParameterDefault::Scalar(ConstExpr {
+            ty: Type::Bool,
+            kind: ConstExprKind::Bool(false),
+        })
+    }
+
     fn register_lines(&mut self, owner: Type, intent: ParamIntent, op: IoOp, lines: Type) {
         let id = self.io_primitive(
             "lines",
@@ -638,10 +645,7 @@ impl Checker<'_> {
             vec![
                 None,
                 Some(ParameterDefault::Absent),
-                Some(ParameterDefault::Scalar(ConstExpr {
-                    ty: Type::Bool,
-                    kind: ConstExprKind::Bool(false),
-                })),
+                Some(Self::crlf_default()),
             ],
         );
     }

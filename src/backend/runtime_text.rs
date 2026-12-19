@@ -491,7 +491,8 @@ unsafe extern "C" fn __vero_split_next(
         unsafe { out.write(View::of(&word.as_bytes()[..end])); }
         return if end == word.len() { -1 } else { (len - word.len() + end) as i64 };
     }
-    let delimiter = if mode == 1 {
+    // 0: exact separator, 1: LF, 2: Unicode whitespace, 3: CRLF normalization.
+    let delimiter = if matches!(mode, 1 | 3) {
         &b"\n"[..]
     } else {
         unsafe { bytes(sep, n) }
@@ -499,7 +500,7 @@ unsafe extern "C" fn __vero_split_next(
     let (part, next) = match find_subslice(rest, delimiter) {
         Some(end) => {
             let mut part = &rest[..end];
-            if mode == 1 {
+            if mode == 3 {
                 part = part.strip_suffix(b"\r").unwrap_or(part);
             }
             (part, (start + end + delimiter.len()) as i64)

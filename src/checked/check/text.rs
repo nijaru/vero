@@ -980,7 +980,7 @@ impl Checker<'_> {
     fn register_split(&mut self, item: Type, separator: Type) {
         let mut line = io_function(
             "next_line",
-            params(&[("self", Mut, item.clone())]),
+            params(&[("self", Mut, item.clone()), ("crlf", Read, Type::Bool)]),
             Type::Option(Box::new(item.clone())),
             None,
         );
@@ -993,33 +993,51 @@ impl Checker<'_> {
             include_str!("../../../stdlib/bytes_next_line.vro")
         };
         self.check_io_body(&mut line, source);
-        self.push_io_function(line);
+        let id = self.push_io_function(line);
+        self.checked
+            .parameter_defaults
+            .insert(id, vec![None, Some(Self::crlf_default())]);
 
         let cursor = Type::Tuple(vec![item.clone(), separator.clone(), Type::U8]);
         let view = self.text_opaque(&cursor, &item, true);
-        for (name, op) in [("lines", TextOp::Lines), ("split", TextOp::Split)] {
-            let mut ps = vec![("self", Read, item.clone())];
-            let text_split = op == TextOp::Split && item == Type::Str;
-            if text_split {
-                ps.push(("sep", Read, Type::Option(Box::new(Type::Str))));
-            } else if op == TextOp::Split {
-                ps.push(("sep", Read, separator.clone()));
-            }
-            // A Str separator is also retained in the cursor.
-            let id = self.primitive(
-                BuiltinOp::Text(op),
-                Some(item.clone()),
-                io_function(name, params(&ps), view.clone(), None),
-                Some(0),
-            );
-            if text_split {
-                self.checked
-                    .parameter_defaults
-                    .insert(id, vec![None, Some(ParameterDefault::Absent)]);
-                self.checked.functions[id.0]
-                    .from_sources
-                    .push(DependencySource::broad(1));
-            }
+        let lines = self.primitive(
+            BuiltinOp::Text(TextOp::Lines),
+            Some(item.clone()),
+            io_function(
+                "lines",
+                params(&[("self", Read, item.clone()), ("crlf", Read, Type::Bool)]),
+                view.clone(),
+                None,
+            ),
+            Some(0),
+        );
+        self.checked
+            .parameter_defaults
+            .insert(lines, vec![None, Some(Self::crlf_default())]);
+
+        let sep = if item == Type::Str {
+            Type::Option(Box::new(separator))
+        } else {
+            separator
+        };
+        let split = self.primitive(
+            BuiltinOp::Text(TextOp::Split),
+            Some(item.clone()),
+            io_function(
+                "split",
+                params(&[("self", Read, item.clone()), ("sep", Read, sep)]),
+                view,
+                None,
+            ),
+            Some(0),
+        );
+        if item == Type::Str {
+            self.checked
+                .parameter_defaults
+                .insert(split, vec![None, Some(ParameterDefault::Absent)]);
+            self.checked.functions[split.0]
+                .from_sources
+                .push(DependencySource::broad(1));
         }
         let next = self.primitive(
             BuiltinOp::Text(TextOp::SplitNext),

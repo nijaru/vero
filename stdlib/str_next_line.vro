@@ -9,5 +9,8 @@ fn body() {
         return Some(last)
     }
     self = tail
-    Some(head.strip_suffix("\r") ?? head)
+    if crlf {
+        return Some(head.strip_suffix("\r") ?? head)
+    }
+    Some(head)
 }

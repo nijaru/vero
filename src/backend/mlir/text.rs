@@ -364,9 +364,12 @@ impl<'p> Function<'_, 'p> {
                 let item = self.expr(arg(0))?;
                 let text = arg(0).ty == Type::Str;
                 let (sep, mode) = if op == Lines {
+                    let normalize = self.expr(arg(1))?;
+                    let lf = self.int("i8", 1);
+                    let crlf = self.int("i8", 3);
                     (
                         self.zero(if text { layout::VIEW } else { "i8" }),
-                        self.int("i8", 1),
+                        self.select(&normalize, &crlf, &lf),
                     )
                 } else if text {
                     let value = self.expr(arg(1))?;

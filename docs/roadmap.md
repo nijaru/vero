@@ -70,10 +70,9 @@ requirement, not just because existing code takes a different route.
 The [host trial](comparisons.md#what-can-the-current-warning-command-reuse)
 implemented optional constant defaults and pull loops. A scoped predicate
 can now default to a capture-free closure or function, so callers can
-supply `where:` without changing operations. File and stdin
-cursors preserve CR by default, accept `crlf: true` for CRLF text, and
-take an optional `uint?` byte limit without
-a preset cap. The [streaming processor](specimens/streaming-processor/README.md)
+supply `where:` without changing operations. Files, stdin and [in-memory views](stdlib.md#stdtext)
+preserve CR by default and accept `crlf: true` for CRLF text. File and
+stdin cursors take an optional `uint?` byte limit without a preset cap. The [streaming processor](specimens/streaming-processor/README.md)
 uses ordinary dot calls for mutation across modules. Moving a named
 affine receiver now requires `take`.
 

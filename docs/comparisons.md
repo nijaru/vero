@@ -1705,11 +1705,11 @@ after a successful scan. The empty sentinel works because the prefix
 is nonempty. This tests the [proposed command](design/candidate.md#a-command-that-reports-the-longest-warning)
 against existing behavior, not candidate syntax or allocation recovery.
 
-| Input or edit | Observed today | Proposed contract |
+| Input or edit | Observed during the audit | Proposed contract |
 | --- | --- | --- |
 | No match, equal lengths, final match without LF | No output, first winner, final line accepted, respectively. | Same. |
 | Invalid UTF-8 after a warning | Exit 1, `InvalidUtf8`, empty stdout. | Still no output on late failure. |
-| `WARN a\nWARN b\r\n` | Prints `WARN a\n`. The [cursor](../src/backend/runtime.rs) strips CR before LF, creating a tie. | Prints `WARN b\r\n`. Only LF is a delimiter. |
+| `WARN a\nWARN b\r\n` | Prints `WARN a\n`. The cursor stripped CR before LF, creating a tie. [Current readers](stdlib.md#stdtext) do this only with `crlf: true`. | Prints `WARN b\r\n`. Only LF is a delimiter. |
 | Six-byte limit | `WARN a\n` succeeds. `WARN a\r\n` and a seven-byte second warning both give `TooLarge` without output. | Same. Count before decoding or stripping anything. |
 | Save the line directly in a `Str` winner | V1005 at the assignment in the imported helper, identifying the visit. | A saved view cannot outlive refill. Keep independent text or swap owned buffers. |
 | Change only the imported prefix default to `"INFO "` | Normal and uncached builds both printed `INFO b` instead of selecting the warning on mixed input. | Keep declaration-owned defaults. |

@@ -1040,7 +1040,7 @@ fn strip_prefix(self, prefix: Str) -> Option[Str] from self
 fn strip_suffix(self, suffix: Str) -> Option[Str] from self
 fn split_once(self, sep: Str) -> Option[(Str, Str)] from self
 fn rsplit_once(self, sep: Str) -> (Str, Str)? from self
-fn lines(self) -> opaque Each[Str] from self
+fn lines(self, crlf: bool = false) -> opaque Each[Str] from self
 fn split(self, sep: Str? = None) -> opaque Each[Str] from self, sep
 ```
 
@@ -1063,8 +1063,9 @@ remaining slice on a match and `None` otherwise. `split_once` returns the
 take worst-case linear time in the combined byte lengths of the input
 and search string, including when they share long repeated prefixes.
 
-`lines` visits each line with `\n` and optional preceding `\r` omitted:
-an empty `Str` yields zero visits, a final trailing `\n` does not yield an
+`lines()` splits on LF and preserves CR, just like file and stdin lines.
+Use `lines(crlf: true)` to remove one CR immediately before LF.
+An empty `Str` yields zero visits, a final trailing `\n` does not yield an
 extra empty line, and a nonempty final line without `\n` is yielded.
 
 `split()` yields nonempty slices separated by runs of Unicode whitespace,
@@ -1082,7 +1083,7 @@ the number of input bytes. Both `lines` and `split` follow the [scoped iteration
 `Span[u8]` provides matching byte-oriented views without UTF-8 validation:
 
 ```vero
-fn lines(self) -> opaque Each[Span[u8]] from self
+fn lines(self, crlf: bool = false) -> opaque Each[Span[u8]] from self
 fn split(self, sep: u8) -> opaque Each[Span[u8]] from self
 fn split_once(self, sep: u8) -> Option[(Span[u8], Span[u8])] from self
 ```
@@ -1099,14 +1100,15 @@ a scoped visit. These methods are on the views, not their owners:
 ```vero
 # Str
 fn next_char(mut self) -> u32?
-fn next_line(mut self) -> Str? from value self
+fn next_line(mut self, crlf: bool = false) -> Str? from value self
 # Span[u8]
-fn next_line(mut self) -> Span[u8]? from value self
+fn next_line(mut self, crlf: bool = false) -> Span[u8]? from value self
 ```
 
 With `var rest = text.str()` or `var rest = bytes.span()`, each
 `rest.next_line()` returns the next line under the same rules as `lines()`
-and replaces `rest` with the unconsumed suffix. A final lone `\r` stays
+and replaces `rest` with the unconsumed suffix. Pass `crlf: true` to
+normalize CRLF on that call. A final lone `\r` stays
 in the line. An empty view returns `None` and stays empty. Returned lines
 depend on the original backing storage, not the cursor, so advancing
 `rest` keeps earlier lines valid but mutating their backing is forbidden
@@ -1966,7 +1968,7 @@ operation requests `fsync`, not `F_FULLFSYNC`.
 It may read ahead and validates UTF-8. Only LF ends a record and is
 omitted. By default CR is data, even immediately before LF. Use
 `file.lines(crlf: true)` or `stdin().lines(crlf: true)` to remove one CR
-immediately before LF, as `Str.lines()` does. A bare CR at EOF remains data.
+immediately before LF, as `Str.lines(crlf: true)` does. A bare CR at EOF remains data.
 Both file and standard input cursors expose `next(mut self) -> Str? ! IoError`
 in addition to `EachStream`. A successful read gives `Some(line)` (even
 for an empty line) or `None` at EOF. Finish using a borrowed line before

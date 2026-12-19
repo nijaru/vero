@@ -41,7 +41,7 @@ entry = "src"
     rest.next_line()
 }
 pub fn raw(mut rest: Span[u8]) -> Span[u8]? from value rest {
-    rest.next_line()
+    rest.next_line(crlf: true)
 }
 "#,
     )
@@ -49,15 +49,15 @@ pub fn raw(mut rest: Span[u8]) -> Span[u8]? from value rest {
     let main = root.join("src/main.vro");
     let source = r#"import .scan.{line, raw}
 import std.text.Text
-fn compare(input: Str) {
+fn compare(input: Str, crlf: bool = false) {
     var rest = input
     var data = input.bytes()
-    for expected in input.lines() {
-        let Some(actual) = rest.next_line() else { assert(false); return }
+    for expected in input.lines(crlf: crlf) {
+        let Some(actual) = rest.next_line(crlf: crlf) else { assert(false); return }
         assert(actual == expected)
     }
-    for expected in input.bytes().lines() {
-        let Some(actual) = data.next_line() else { assert(false); return }
+    for expected in input.bytes().lines(crlf: crlf) {
+        let Some(actual) = data.next_line(crlf: crlf) else { assert(false); return }
         assert(actual.len() == expected.len())
         for i in 0..expected.len() { assert(actual[i] == expected[i]) }
     }
@@ -71,11 +71,19 @@ fn main() {
     compare("\r\n\n")
     compare("a\rb\rc")
     compare("a\r\r\nb\n")
+    compare("a\r\r\nb\n\r\nlast\r", crlf: true)
     compare("é\nlast\r")
+    var original = "x\r\n"
+    assert(line(mut original) == Some("x\r"))
+    var seen = 0
+    for part in "x\r\n".lines() { assert(part == "x\r"); seen += 1 }
+    for part in "x\r\n".bytes().lines() { assert(part.len() == 2); seen += 1 }
+    for part in "x\r\r\n".lines(crlf: true) { assert(part == "x\r"); seen += 1 }
+    assert(seen == 3)
     var owner = Text.from("one\ntwo\r\nthree\r")
     var rest = owner.str()
     let first = line(mut rest) ?? ""
-    let second = rest.next_line() ?? ""
+    let second = rest.next_line(crlf: true) ?? ""
     assert(second == "two" and rest == "three\r")
     assert(first == "one")
     var bytes: Array[u8, 4] = [255, 13, 10, 1]
@@ -228,7 +236,7 @@ fn main() {
     var count = 0
     for part in "a,,c,".split(",") { count += 1; print(part, end: "|") catch _ => assert(false) }
     assert(count == 4)
-    for line in "é\r\nok\n".bytes().lines() { assert(line.len() == 2); count += 1 }
+    for line in "é\r\nok\n".bytes().lines(crlf: true) { assert(line.len() == 2); count += 1 }
     for line in "\nend\r".lines() { count += 1; assert(line == "" or line == "end\r") }
     for part in "0x1x".bytes().split(b'x') { assert(part.len() <= 1); count += 1 }
     assert(count == 11)
