@@ -106,9 +106,9 @@ fn main() {
     }
     for row in rows {
         match row {
-            InvalidGroup => try_print("Invalid group")?
-            NoFit => try_print("No fit")?
-            Booked(sale) => try_print(f"{sale.city}: {sale.left} left")?
+            InvalidGroup => print("Invalid group")?
+            NoFit => print("No fit")?
+            Booked(sale) => print(f"{sale.city}: {sale.left} left")?
         }
     }
 }
@@ -175,9 +175,9 @@ fn main() {
     }
     for row in rows {
         match row {
-            InvalidGroup => try_print("Invalid group")?
-            NoFit => try_print("No fit")?
-            Booked(sale) => try_print(f"{sale.city}: {sale.left} left")?
+            InvalidGroup => print("Invalid group")?
+            NoFit => print("No fit")?
+            Booked(sale) => print(f"{sale.city}: {sale.left} left")?
         }
     }
 }

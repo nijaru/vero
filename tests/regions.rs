@@ -230,7 +230,7 @@ fn rejects_overlapping_loan_footprints_but_not_disjoint_fields() {
         "if let mut value = ledger.entry() { ledger.set_limit(2); value += 2 }",
         "if let mut value = ledger.entry() { let _ = ledger.totals(); value += 2 }",
         "var b = Box.new(take ledger); if let mut v = b.entry() { b.set_limit(2); v += 1 }",
-        "var b = Box.new(take ledger); if let n = b.limit_entry() { b = Box.new(Ledger.new()); print(n) }",
+        "var b = Box.new(take ledger); if let n = b.limit_entry() { b = Box.new(Ledger.new()); print(n) catch _ => assert(false) }",
     ] {
         reject(
             &format!("{LEDGER}\nfn main() {{ var ledger = Ledger.new(); {expr} }}"),
@@ -1535,7 +1535,7 @@ fn main() {
             .replace("    assert(saved == \"first\")\n", "")
             .replace(
                 "    backing = Text.from(\"released\")",
-                "    backing = Text.from(\"released\")\n    print(saved)",
+                "    backing = Text.from(\"released\")\n    print(saved) catch _ => assert(false)",
             );
         write(root, "src/main.vro", &bad);
         let out = vero(root, &["check", "--no-cache"]);
@@ -1563,7 +1563,8 @@ fn native_cross_module_regional_methods_and_accessors() {
         r#"
 import .processor.{Ledger, run_two}
 
-fn main() {
+fn main() { exercise() }
+fn exercise() {
     var ledger = Ledger.new()
     run_two(|| { run_two(|| { ledger.charge() }, || { assert(ledger.policy_limit() == 9) }) },
             || { ledger.record() })
@@ -1593,7 +1594,7 @@ fn main() {
     write(
         root,
         "src/regions_test.vro",
-        "test \"regional receiver loans\" { main() }\n",
+        "test \"regional receiver loans\" { exercise() }\n",
     );
     for args in [
         &["check"][..],

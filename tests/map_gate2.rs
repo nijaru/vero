@@ -444,8 +444,8 @@ fn main() {
         } else {
             rows.retain(|k, v| k.code % 4 != key.code % 4)
         }
-        for (k, v) in rows { print(k.code, k.stamp, v, end: ";") }
-        print()
+        for (k, v) in rows { print(k.code, k.stamp, v, end: ";")? }
+        print()?
         step += 1
     }
 }

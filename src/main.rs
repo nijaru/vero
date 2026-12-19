@@ -445,7 +445,7 @@ impl Init {
             manifest.push_str("entry = \"src\"\n");
             (
                 "main",
-                "fn greeting() -> Str {\n    \"Hello, Vero!\"\n}\n\nfn main() {\n    print(greeting())\n}\n",
+                "fn greeting() -> Str {\n    \"Hello, Vero!\"\n}\n\nfn main() {\n    print(greeting())?\n}\n",
                 "test \"greeting\" {\n    assert(greeting() == \"Hello, Vero!\")\n}\n",
             )
         };

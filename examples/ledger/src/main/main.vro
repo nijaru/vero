@@ -24,8 +24,8 @@ fn main() -> ! CliError {
     }
     var out = Writer.with_capacity(stdout(), 4096)
     for entry in book.entries() {
-        print_to(mut out, f"{entry.label()}: {entry.cents()} cents")?
+        print(f"{entry.label()}: {entry.cents()} cents", to: mut out)?
     }
-    print_to(mut out, f"balance: {book.balance()} cents")?
+    print(f"balance: {book.balance()} cents", to: mut out)?
     out.flush()?
 }

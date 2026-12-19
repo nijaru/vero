@@ -41,10 +41,10 @@ fn main() {
     import std.fmt
     let samples = [10, 12, 20]
     let sum = total(samples) catch _ => {
-        print("overflow")
+        print("overflow")?
         return
     }
-    print(sum, fmt.hex(sum))
+    print(sum, fmt.hex(sum))?
 }
 ```
 

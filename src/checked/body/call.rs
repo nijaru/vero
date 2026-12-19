@@ -630,11 +630,8 @@ impl Body<'_, '_> {
                             }
                         }
                     }
-                    E::Name(name)
-                        if binding.is_none()
-                            && matches!(name.as_str(), "print" | "try_print" | "print_to") =>
-                    {
-                        self.print_arguments(name, args, span)?
+                    E::Name(name) if binding.is_none() && name == "print" => {
+                        self.print_arguments(args, span)?
                     }
                     E::Name(name)
                         if (binding.is_none() && self.find_local(name).is_none()

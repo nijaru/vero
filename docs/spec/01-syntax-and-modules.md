@@ -354,8 +354,7 @@ for access and dependency rules.
 - Text and errors: `Bytes`, `Text`, `Str`, `TextBuilder`, `Utf8Error`,
   `SliceError`, `NumericError`, `ParseIntError`, `ParseFloatError`,
   `AllocationError`, `PoolError`, `SpawnError`.
-- Functions: `drop`, `replace`, `swap`, `assert`, `print`, `try_print`,
-  `print_to`, and the scalar helpers `min` and `max`.
+- Functions: `drop`, `replace`, `swap`, `assert`, `print`, and the scalar helpers `min` and `max`.
 
 Use the prelude constructors `Some(x)`, `None`, `Ok(x)`, and `Err(e)`
 directly in expressions and patterns. Dotted forms such as `.Ok(x)`

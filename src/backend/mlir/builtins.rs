@@ -68,7 +68,7 @@ impl<'p> Function<'_, 'p> {
                 self.report(&value, ty, context);
                 return Some(self.unit());
             }
-            Print { .. } => return self.print(operation, args, span),
+            Print { .. } => return self.print(operation, args),
             DisplayScalar(write) if args.len() == 3 => {
                 return self.debug_to(write.unwrap(), args, ty);
             }

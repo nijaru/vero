@@ -352,7 +352,7 @@ fn main() {
 fn inferred_callbacks_still_require_a_consistent_contract() {
     let send = "fn send[T: Storable](sink: (T) -> void, source: () -> T) { sink(source()) }";
     reject(
-        &format!("{send}\nfn main() {{ send(|n| print(n), || 3u8) }}"),
+        &format!("{send}\nfn main() {{ send(|n| print(n) catch _ => assert(false), || 3u8) }}"),
         "V1010",
         "cannot infer the type of closure parameter 'n'",
     );
@@ -430,19 +430,20 @@ pub fn forward[T](x: T, visit: (T) -> void) {
     fs::write(
         root.join("app/main.vro"),
         r#"import .visits.forward
-fn main() {
+fn exercise() {
     var total = 1
     forward(10, |n| { total += n })
     assert(total == 21)
     forward(3, |n| { total *= n })
     assert(total == 189)
 }
+fn main() { exercise() }
 "#,
     )
     .unwrap();
     fs::write(
         root.join("app/callbacks_test.vro"),
-        "test \"serial callback forwarding\" { main() }\n",
+        "test \"serial callback forwarding\" { exercise() }\n",
     )
     .unwrap();
     success(vero(root, &["check", "--manifest", "vero.toml"]));
@@ -778,7 +779,7 @@ pub fn discard(f: own once () -> int) {}
         root.join("src/main.vro"),
         r#"import .actions.{twice, advance, finish, forward, keep, discard}
 struct Token { n: int }
-impl Drop for Token { fn drop(mut self) { print("drop", self.n) } }
+impl Drop for Token { fn drop(mut self) { print("drop", self.n) catch _ => assert(false) } }
 fn use_token(take t: Token) -> int { t.n }
 fn read_token(t: Token) -> int { t.n }
 fn bump(mut t: Token) -> int { t.n += 1; t.n }
@@ -798,7 +799,7 @@ fn main() {
     let e = Token { n: 11 }
     let saved = keep(own || read_token(e))
     assert(saved() == 11)
-    print("done")
+    print("done") catch _ => assert(false)
 }
 "#,
     )

@@ -295,7 +295,7 @@ import std.io.stdin
 fn main() {
     for line? in stdin().lines() {
         let value = int.parse(line)?
-        try_print(value)?
+        print(value)?
     }
 }
 ```

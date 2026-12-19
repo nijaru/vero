@@ -23,9 +23,9 @@ fn main() {
     var trips = [Trip("Oslo", 0), Trip("Lima", 3), Trip("Porto", 4)]
     for group in [2, 1] {
         match book(mut trips, group) {
-            InvalidGroup => try_print("Invalid group")?
-            NoFit => try_print("No fit")?
-            Booked(sale) => try_print(f"{sale.city}: {sale.left} left")?
+            InvalidGroup => print("Invalid group")?
+            NoFit => print("No fit")?
+            Booked(sale) => print(f"{sale.city}: {sale.left} left")?
         }
     }
 }
@@ -83,7 +83,7 @@ fn main() {
         report(problem)
     }
     for row in rows {
-        try_print(row)?
+        print(row)?
     }
 }
 ```
@@ -370,7 +370,7 @@ Moving an existing owner with `take` is different: it keeps the storage
 as it stands. Neither operation promises to shrink a reusable buffer
 in place.
 
-| Input | `try_print(input)?` | `text(input)?` |
+| Input | `print(input)?` | `text(input)?` |
 | --- | --- | --- |
 | Plain text (`Str`, including a read of `Text`) | Write its bytes then LF. | Produce independent text without adding LF. |
 | [Format literal](formatting.md) | Stream fixed pieces, borrowed bytes and copied integers, then LF. | Render the same pieces into independent storage without LF. |

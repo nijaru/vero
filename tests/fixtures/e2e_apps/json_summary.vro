@@ -44,9 +44,9 @@ fn main() -> ! CliError {
         })
     }
     fields.sort_by(|a, b| Order.cmp(a.name.str(), b.name.str()))
-    try_print(f"keys: {fields.len()}")?
+    print(f"keys: {fields.len()}")?
     for field in fields {
         let key = input.str().slice(field.key_start..field.key_end)
-        try_print(key, "=", input.str().slice(field.start..field.end), sep: "")?
+        print(key, "=", input.str().slice(field.start..field.end), sep: "")?
     }
 }

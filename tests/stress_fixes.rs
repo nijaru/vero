@@ -60,7 +60,7 @@ fn put[T](take src: Slots[T], take item: T) -> Slots[T] {
     take dst
 }
 struct Item { id: int }
-impl Drop for Item { fn drop(mut self) { print(self.id) } }
+impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
 fn main() {
     let initial = Slots[Item] { items: [Some(Item { id: 1 })] }
     let next = put(take initial, Item { id: 2 })
@@ -294,12 +294,12 @@ fn collection_of_owns_arguments_and_drops_overwrites() {
         r#"
 import std.collections.Hasher
 struct Item { id: int }
-impl Drop for Item { fn drop(mut self) { print("item", self.id) } }
+impl Drop for Item { fn drop(mut self) { print("item", self.id) catch _ => assert(false) } }
 struct Key { id: int }
-impl Drop for Key { fn drop(mut self) { print("key", self.id) } }
+impl Drop for Key { fn drop(mut self) { print("key", self.id) catch _ => assert(false) } }
 impl Equal for Key { fn eq(self, other: Self) -> bool { self.id / 10 == other.id / 10 } }
 impl Hash for Key { fn hash[H: Hasher](self, mut h: H) { (self.id / 10).hash(mut h) } }
-fn item(id: int) -> Item { print("make", id); Item { id } }
+fn item(id: int) -> Item { print("make", id) catch _ => assert(false); Item { id } }
 fn stop() -> Item ! int { fail 99 }
 fn partial() -> void ! int { let xs = List.of(item(30), stop()?) }
 fn partial_map() -> void ! int {
@@ -424,7 +424,7 @@ fn sequence_swap_transfers_affine_slots_and_checks_both_indices() {
     f.source(
         r#"
 struct Item { id: int }
-impl Drop for Item { fn drop(mut self) { print(self.id) } }
+impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
 fn item(id: int) -> Item { Item { id } }
 fn main() {
     var xs = List.of(item(1), item(2), item(3))
@@ -498,7 +498,7 @@ fn bad() {
     var sep = Text.from(",")
     let parts = "a,b".split(sep)
     sep = Text.from(":")
-    for part in parts { print(part) }
+    for part in parts { print(part) catch _ => assert(false) }
 }
 "#,
         "conflicts with a live loan",
@@ -507,7 +507,7 @@ fn bad() {
         r#"
 fn bad() {
     let words = Text.from("temporary words").split()
-    for word in words { print(word) }
+    for word in words { print(word) catch _ => assert(false) }
 }
 "#,
         "temporary storage",
@@ -520,7 +520,7 @@ fn large_stable_sort_keeps_affine_drop_owners() {
     f.source(
         r#"
 struct Item { key: int, ordinal: int }
-impl Drop for Item { fn drop(mut self) { print(self.ordinal) } }
+impl Drop for Item { fn drop(mut self) { print(self.ordinal) catch _ => assert(false) } }
 fn main() {
     var items = List[Item].new()
     var numbers = List[int].new()
@@ -531,8 +531,8 @@ fn main() {
     # Leave a single owner in the unpaired run until the final merge.
     items.push(Item { key: 16, ordinal: 2048 })
     var rows = items.span_mut()
-    rows.sort_by(|a, b| { print("compare"); Order.cmp(a.key, b.key) })
-    print("sorted")
+    rows.sort_by(|a, b| { print("compare") catch _ => assert(false); Order.cmp(a.key, b.key) })
+    print("sorted") catch _ => assert(false)
     var ints = numbers.span_mut()
     ints.sort()
     for i in 0..2048 {

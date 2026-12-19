@@ -1,9 +1,11 @@
 import .tally.{LogError, Tally, checked_total, scan}
+import std.io.IoError
 
 @derive(Debug)
 enum RunError {
     Spawn,
-    @from Log(LogError)
+    @from Log(LogError),
+    @from Output(IoError),
 }
 
 fn check_limit(count: int) -> ! LogError {
@@ -55,7 +57,7 @@ fn main() -> ! RunError {
         let south = (take south_task).join()?
         let info = checked_total(north.0, south.0)?
         let errors = checked_total(north.1, south.1)?
-        print("I", info)
-        print("E", errors)
+        print("I", info)?
+        print("E", errors)?
     }
 }

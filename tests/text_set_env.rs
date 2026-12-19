@@ -145,14 +145,14 @@ fn log_aggregator_and_storage_specimens() {
 }
 
 #[test]
-fn try_print_reports_closed_stdout_instead_of_receiving_sigpipe() {
+fn print_reports_closed_stdout_instead_of_receiving_sigpipe() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     fs::write(
         root.join("main.vro"),
         r#"
 fn main() {
-    let Err(.Write) = try_print("closed pipe") else { assert(false); return }
+    let Err(.Write) = print("closed pipe") else { assert(false); return }
 }
 "#,
     )
@@ -226,7 +226,7 @@ fn main() {
     let Some((a, b)) = "abc".bytes().split_once(b'b') else { assert(false); return }
     assert(a.len() == 1 and a[0] == b'a' and b.len() == 1 and b[0] == b'c')
     var count = 0
-    for part in "a,,c,".split(",") { count += 1; print(part, end: "|") }
+    for part in "a,,c,".split(",") { count += 1; print(part, end: "|") catch _ => assert(false) }
     assert(count == 4)
     for line in "é\r\nok\n".bytes().lines() { assert(line.len() == 2); count += 1 }
     for line in "\nend\r".lines() { count += 1; assert(line == "" or line == "end\r") }
@@ -259,10 +259,10 @@ fn main() {
     let None = argv.get_bytes(2) else { assert(false); return }
     let Ok(Some(first)) = argv.get(0) else { assert(false); return }
     assert(first == "hello")
-    for a in argv { print(a, end: "|") } catch _ => assert(false)
-    for a in argv.bytes() { print(a.len(), end: "|") }
-    let Ok(()) = try_print() else { assert(false); return }
-    print("a", 1, true, end: "!", sep: ":")
+    for a in argv { print(a, end: "|") catch _ => assert(false) } catch _ => assert(false)
+    for a in argv.bytes() { print(a.len(), end: "|") catch _ => assert(false) }
+    let Ok(()) = print() else { assert(false); return }
+    print("a", 1, true, end: "!", sep: ":") catch _ => assert(false)
 }
 "#,
     )
@@ -368,27 +368,27 @@ fn consuming_traversal_destroys_each_owner_once() {
 @derive(Equal, Hash)
 struct Key { id: int }
 impl Drop for Key {
-    fn drop(mut self) { print("key", self.id) }
+    fn drop(mut self) { print("key", self.id) catch _ => assert(false) }
 }
 struct Value { id: int }
 impl Drop for Value {
-    fn drop(mut self) { print("value", self.id) }
+    fn drop(mut self) { print("value", self.id) catch _ => assert(false) }
 }
 fn main() {
     var set = Set[Key].new()
     set.insert(Key { id: 1 })
     set.insert(Key { id: 2 })
     for key in set { assert(key.id >= 1) }
-    print("consume set")
+    print("consume set") catch _ => assert(false)
     for key in take set { assert(key.id >= 1); break }
-    print("set drained")
+    print("set drained") catch _ => assert(false)
     var map = Map[Key, Value].new()
     map.insert(Key { id: 3 }, Value { id: 3 })
     map.insert(Key { id: 4 }, Value { id: 4 })
     for (key, value) in map { assert(key.id == value.id) }
-    print("consume map")
+    print("consume map") catch _ => assert(false)
     for (key, value) in take map { assert(key.id == value.id); break }
-    print("map drained")
+    print("map drained") catch _ => assert(false)
 }
 "#,
     )
@@ -440,19 +440,19 @@ impl Write for Writer {
 fn main() {
     var w = Writer { seen: TextBuilder.new(), calls: 0 }
     let label = Label { number: 83 }
-    let Err(.Full) = print_to(mut w, label, false, sep: ";", end: ".") else { assert(false); return }
+    let Err(.Full) = print(label, false, sep: ";", end: ".", to: mut w) else { assert(false); return }
     assert(w.calls == 3 and w.seen.str() == "#83")
     w = Writer { seen: TextBuilder.new(), calls: 0 }
     let a = "a"
     let b = "b"
-    let Err(.Full) = print_to(mut w, f"{a}{b}") else { assert(false); return }
+    let Err(.Full) = print(f"{a}{b}", to: mut w) else { assert(false); return }
     assert(w.calls == 3 and w.seen.str() == "ab")
     w = Writer { seen: TextBuilder.new(), calls: 0 }
-    let Err(.Full) = print_to(mut w, f"id={label}!") else { assert(false); return }
+    let Err(.Full) = print(f"id={label}!", to: mut w) else { assert(false); return }
     assert(w.calls == 3 and w.seen.str() == "id=#")
     let rendered: Text = f"{label}"
     assert(rendered.str() == "#83")
-    try_print(label)?
+    print(label)?
 }
 "##).unwrap();
     assert_eq!(success(vero(root, &["run", "main.vro"])), b"#83\n");

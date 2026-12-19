@@ -80,7 +80,7 @@ pub fn sum[T: Add](take initial: T, xs: Span[T]) -> T {
     take acc
 }
 pub struct Token { pub n: int }
-impl Drop for Token { fn drop(mut self) { print(self.n) } }
+impl Drop for Token { fn drop(mut self) { print(self.n) catch _ => assert(false) } }
 impl Add for Token { fn add(self, other: Self) -> Self { Token { n: self.n + other.n } } }
 pub fn le[T: PartialOrder](a: T, b: T) -> bool { a <= b }
 pub fn compare[T: PartialOrder](a: T, b: T) -> Ordering? { PartialOrder.partial_cmp(a, b) }

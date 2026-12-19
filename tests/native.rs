@@ -54,7 +54,7 @@ fn runtime_cache_repairs_truncation_and_same_size_corruption() {
     let root = directory.path();
     let build = |n| {
         // Source edits miss the project artifact cache while keeping the same runtime.
-        write(root, "main.vro", &format!("fn main() {{ print({n}) }}"));
+        write(root, "main.vro", &format!("fn main() {{ print({n})? }}"));
         let out = output(vero(root, &["run", "main.vro"]).env("TMPDIR", root));
         expect_code(&out, 0);
         assert_eq!(out.stdout, format!("{n}\n").as_bytes());
@@ -84,7 +84,7 @@ fn runtime_cache_repairs_truncation_and_same_size_corruption() {
 fn runtime_cache_tracks_macos_deployment_target() {
     let directory = temp();
     let root = directory.path();
-    write(root, "main.vro", "fn main() { print(42) }");
+    write(root, "main.vro", "fn main() { print(42)? }");
     for version in ["15.0", "13.0"] {
         silent_success(output(
             vero(root, &["build", "main.vro", "-o", "app"])
@@ -604,20 +604,20 @@ pub fn check(input: Str) -> ! Rejected from input {
     if not input.is_empty() { fail .Bad(input, -42) }
 }
 pub enum Problem { Refused(Text) }
-impl Drop for Problem { fn drop(mut self) { print("drop") } }
+impl Drop for Problem { fn drop(mut self) { print("drop") catch _ => assert(false) } }
 pub fn save() -> ! Problem { fail .Refused(Text.from("sensitive")) }
 "#,
     );
     let main = r#"
 import .service.{check, save}
 fn main() {
-    defer print("outer")
+    defer print("outer") catch _ => assert(false)
     check(Text.from("").str())?
     for i in [1, 2] {
-        defer print(i)
+        defer print(i) catch _ => assert(false)
         save()?
     }
-    print("unreachable")
+    print("unreachable")?
 }
 "#;
     write(root, "src/main.vro", main);
@@ -662,7 +662,7 @@ fn named_format_captures_once_and_borrows_through_an_imported_writer() {
         r#"
 import std.io.IoError
 pub fn announce[T: Display](line: T) -> ! IoError {
-    try_print(line)?
+    print(line)?
 }
 "#,
     );
@@ -671,7 +671,7 @@ pub fn announce[T: Display](line: T) -> ! IoError {
         "src/main.vro",
         r#"
 import .output.announce
-fn count(n: int) -> int { print("capture"); n }
+fn count(n: int) -> int { print("capture") catch _ => assert(false); n }
 fn main() {
     var city = Text.from("Lima")
     var left = 2
@@ -721,7 +721,7 @@ view enum Issue { Rejected(Str) }
 fn main() {
     note(Issue.Rejected(Text.from("secret").str()))
     note((3, 42))
-    try_print("done")?
+    print("done")?
 }
 "#,
     );
@@ -749,7 +749,7 @@ fn main() {
     record(path.str())
     drop(take path)
     report(false)
-    try_print("kept", 2)?
+    print("kept", 2)?
 }
 "#;
     write(root, "main.vro", src);
@@ -776,7 +776,7 @@ fn untyped_main_bounds_diagnostics_and_fails_even_when_stderr_is_closed() {
         root,
         "main.vro",
         &format!(
-            "enum E {{ {case} }}\nfn bad() -> ! E {{ fail .{case} }}\nfn main() {{ defer print(7); bad()? }}"
+            "enum E {{ {case} }}\nfn bad() -> ! E {{ fail .{case} }}\nfn main() {{ defer print(7) catch _ => assert(false); bad()? }}"
         ),
     );
     silent_success(output(&mut vero(root, &["build", "main.vro", "-o", "app"])));

@@ -16,15 +16,19 @@ struct Batch {
 
 impl Drop for Batch {
     fn drop(mut self) {
-        print("released", self.id)
+        let _ = print("released", self.id)
     }
 }
 
 fn total(line: Str) -> int ! BatchError {
     var count = 0
-    defer print("accepted", count)
+    defer {
+        let _ = print("accepted", count)
+    }
     let batch = Batch { id: 7 }
-    defer print("closing", batch.id)
+    defer {
+        let _ = print("closing", batch.id)
+    }
     var sum = 0
     for field in line.split(",") {
         let n = int.parse(field)?
@@ -39,10 +43,10 @@ fn total(line: Str) -> int ! BatchError {
 
 fn main() {
     match total("10,12,broken,20") {
-        Ok(sum) => print("total", sum),
-        Err(.Invalid(_)) => print("invalid number"),
-        Err(.Overflow(_)) => print("total too large"),
-        Err(.Negative) => print("negative reading"),
+        Ok(sum) => print("total", sum)?,
+        Err(.Invalid(_)) => print("invalid number")?,
+        Err(.Overflow(_)) => print("total too large")?,
+        Err(.Negative) => print("negative reading")?,
     }
 }
 ```
@@ -60,6 +64,9 @@ invalid number
 the cleanup trace stays the same, but the last line changes.
 
 ## Read the trace backward from the exit
+
+The cleanup messages are best effort: `let _ =` explicitly discards a
+write failure rather than replacing the error being returned.
 
 Vero protects the outgoing error first. Then it runs defers and destroys
 initialized locals in reverse registration order. The last `defer` can
@@ -100,11 +107,11 @@ fn main() {
     var queue = List.of(Text.from("west"))
     let pending = Text.from("east")
     let receipt = enqueue(mut queue, take pending, 1) catch returned => {
-        print("retry", returned)
+        print("retry", returned)?
         let _ = queue.pop()
         enqueue(mut queue, take returned, 1) catch _ => return
     }
-    print(receipt.position, queue[0])
+    print(receipt.position, queue[0])?
 }
 ```
 

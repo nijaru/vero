@@ -320,7 +320,7 @@ fn main() { var xs = List.of(1); let p = forward(xs.span()); xs.clear(); for n i
         "live loan",
     );
     reject(
-        "fn main() { var s = \"\"; for x in \"a\".lines().map(|line| line) { s = x }; print(s) }",
+        "fn main() { var s = \"\"; for x in \"a\".lines().map(|line| line) { s = x }; print(s) catch _ => assert(false) }",
         "escape",
     );
 }

@@ -104,7 +104,7 @@ import std.json.quote
 enum Error { @from File(IoError), @from Alloc(AllocationError) }
 fn main() -> ! Error {
     let input = fs.read("input")?
-    try_print(quote(input)?, end: "")?
+    print(quote(input)?, end: "")?
 }
 "#,
     )
@@ -447,7 +447,7 @@ fn bounds() -> ! JsonError {
 fn main() -> ! Error {
     bounds()?
     let cfg = load("config.json")?
-    print(cfg.port, cfg.enabled, cfg.labels[0], cfg.labels[1], cfg.labels[2])
+    print(cfg.port, cfg.enabled, cfg.labels[0], cfg.labels[1], cfg.labels[2]) catch _ => assert(false)
 }
 "#,
     )

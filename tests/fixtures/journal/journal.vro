@@ -39,7 +39,7 @@ fn scan(data: Span[u8], emit: bool) -> Scan ! Error {
             }
             if emit {
                 let message = (value.decode_string() catch e => fail record_error(start, e)) ?? fail .BadRecord(start)
-                try_print(message.len(), ":", message, sep: "")?
+                print(message.len(), ":", message, sep: "")?
             }
             count += 1
             start = i + 1
@@ -51,9 +51,9 @@ fn scan(data: Span[u8], emit: bool) -> Scan ! Error {
 pub fn replay(path: Str, limit: int) -> ! Error {
     let bytes = fs.read_bytes(path, max_bytes: limit)?
     let result = scan(bytes.span(), true)?
-    try_print("records:", result.count)?
+    print("records:", result.count)?
     if result.end < bytes.len() {
-        try_print("tail:", result.end)?
+        print("tail:", result.end)?
     }
 }
 

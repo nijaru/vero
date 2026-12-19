@@ -90,16 +90,16 @@ fn alignment_and_radix_compose_without_truncating_utf8_or_signed_minima() {
     let source = r#"
 import std.fmt
 fn main() {
-    print(fmt.align_left("é", 3), fmt.align_right_with(-21, 5, b'.'), fmt.align_left_with("long", 2, b'_'), sep: "|")
+    print(fmt.align_left("é", 3), fmt.align_right_with(-21, 5, b'.'), fmt.align_left_with("long", 2, b'_'), sep: "|")?
     let field = fmt.align_left_with(fmt.hex(255u8), 4, b'_')
-    print(fmt.align_right_with(field, 6, b'='), fmt.bin(0), fmt.oct(64), fmt.radix(35, 36))
-    print(fmt.radix(i64.min, 10), fmt.hex(u64.max), fmt.bin(i64.min))
-    print(fmt.align_right(i8.min, 5), fmt.align_left(i16.min, 6), fmt.hex(i32.min), fmt.hex(uint.max))
-    print(fmt.radix(7u16, 7), fmt.radix(12u32, 12), fmt.align_left(0u64, 0))
+    print(fmt.align_right_with(field, 6, b'='), fmt.bin(0), fmt.oct(64), fmt.radix(35, 36))?
+    print(fmt.radix(i64.min, 10), fmt.hex(u64.max), fmt.bin(i64.min))?
+    print(fmt.align_right(i8.min, 5), fmt.align_left(i16.min, 6), fmt.hex(i32.min), fmt.hex(uint.max))?
+    print(fmt.radix(7u16, 7), fmt.radix(12u32, 12), fmt.align_left(0u64, 0))?
     let s = f"[{fmt.align_right(fmt.fixed(-0.125, 2), 7)}]"
-    print(s)
-    print(fmt.align_right_with(fmt.fixed(9.999, 2), 7, b'_'), fmt.align_left_with(fmt.fixed(-0.0, 3), 8, b'.'))
-    print(fmt.align_right(fmt.align_left_with(fmt.fixed(1.375, 2), 5, b'_'), 7))
+    print(s)?
+    print(fmt.align_right_with(fmt.fixed(9.999, 2), 7, b'_'), fmt.align_left_with(fmt.fixed(-0.0, 3), 8, b'.'))?
+    print(fmt.align_right(fmt.align_left_with(fmt.fixed(1.375, 2), 5, b'_'), 7))?
 }
 "#;
     assert_eq!(
@@ -122,14 +122,14 @@ fn fixed_rounds_the_binary_value_ties_to_even_and_streams_exact_tails() {
     let source = r#"
 import std.fmt
 fn main() {
-    print(fmt.fixed(2.5, 0), fmt.fixed(3.5, 0), fmt.fixed(-0.0, 3), fmt.fixed(-0.001, 2), fmt.fixed(9.999, 2))
-    print(fmt.fixed(1.25f32, 1), fmt.fixed(1.375f32, 2), fmt.fixed(0.1f32, 10), fmt.fixed(2.675, 2))
-    print(fmt.fixed(f64.from_bits(0xfff8000000000001u64), 5), fmt.fixed(f32.from_bits(0x7f800000u32), 3), fmt.fixed(f64.from_bits(0xfff0000000000000u64), 0))
+    print(fmt.fixed(2.5, 0), fmt.fixed(3.5, 0), fmt.fixed(-0.0, 3), fmt.fixed(-0.001, 2), fmt.fixed(9.999, 2))?
+    print(fmt.fixed(1.25f32, 1), fmt.fixed(1.375f32, 2), fmt.fixed(0.1f32, 10), fmt.fixed(2.675, 2))?
+    print(fmt.fixed(f64.from_bits(0xfff8000000000001u64), 5), fmt.fixed(f32.from_bits(0x7f800000u32), 3), fmt.fixed(f64.from_bits(0xfff0000000000000u64), 0))?
     for bits in [1u64, 0x000fffffffffffffu64, 0x0010000000000000u64, 0x3fefffffffffffffu64, 0x7fefffffffffffffu64] {
         for precision in [0, 17, 325, 1080] {
             let field = fmt.fixed(f64.from_bits(bits), precision)
-            print(field)
-            print(fmt.align_right(field, 27))
+            print(field)?
+            print(fmt.align_right(field, 27))?
         }
     }
 }
@@ -222,7 +222,7 @@ fn main() {
     var s = Text.from("before")
     let field = fmt.align_right(s.str(), 8)
     s = Text.from("after")
-    print(field)
+    print(field) catch _ => assert(false)
 }
 "#,
     );

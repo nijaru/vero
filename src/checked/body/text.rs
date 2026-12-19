@@ -209,55 +209,41 @@ impl Body<'_, '_> {
 
     pub(super) fn print_arguments(
         &mut self,
-        name: &str,
-        mut args: &[ast::Argument],
+        args: &[ast::Argument],
         span: Span,
     ) -> Result<(Type, C)> {
         let b = self.program().builtins;
-        let trap = name == "print";
         use crate::checked::print_slot::{CONTINUATION, VALUE, WRITER};
-        let to = name == "print_to";
         let mut values = Vec::new();
-        let error = if to {
-            let Some((writer, rest)) = args.split_first() else {
-                return Err(invalid(span, format!("{name} requires a writer")));
-            };
-            if matches!(writer.value.kind, E::Spread(_)) {
-                return Err(invalid(
-                    writer.value.span,
-                    "spread requires a pack parameter",
-                ));
-            }
-            if writer.name.is_some() {
-                return Err(invalid(writer.value.span, "writer must come first"));
-            }
-            let arg = self.argument(&writer.value, WRITER, ParamIntent::Mut, None)?;
-            let tr = TraitRef {
-                trait_id: b.write_trait,
-                args: vec![],
-            };
-            if !arg
-                .value
-                .ty
-                .implements_trait(self.program(), &self.env.generics, &tr)
-            {
-                return Err(invalid(writer.value.span, format!("{name} requires Write")));
-            }
-            let error = self.normalize(&Type::AssocProj {
-                base: Box::new(arg.value.ty.clone()),
-                trait_ref: tr,
-                assoc: "Error".into(),
-            });
-            values.push(arg);
-            args = rest;
-            error
-        } else {
-            Type::Enum(b.io_error_enum, vec![])
-        };
+        let mut destination = None;
         let mut options = [false; 2];
         for arg in args {
             let parameter = match arg.name.as_deref() {
                 None => VALUE,
+                Some("to") => {
+                    if destination.is_some() {
+                        return Err(invalid(arg.value.span, "duplicate printing option"));
+                    }
+                    let writer = self.argument(&arg.value, WRITER, ParamIntent::Mut, None)?;
+                    let tr = TraitRef {
+                        trait_id: b.write_trait,
+                        args: vec![],
+                    };
+                    if !writer
+                        .value
+                        .ty
+                        .implements_trait(self.program(), &self.env.generics, &tr)
+                    {
+                        return Err(invalid(arg.value.span, "print destination requires Write"));
+                    }
+                    destination = Some(self.normalize(&Type::AssocProj {
+                        base: Box::new(writer.value.ty.clone()),
+                        trait_ref: tr,
+                        assoc: "Error".into(),
+                    }));
+                    values.push(writer);
+                    continue;
+                }
                 Some("sep") => 0,
                 Some("end") => 1,
                 Some(_) => return Err(invalid(arg.value.span, "unknown printing option")),
@@ -305,17 +291,11 @@ impl Body<'_, '_> {
                 });
             }
         }
-        let ty = if trap {
-            Type::Void
-        } else {
-            Type::result(Type::Void, error)
-        };
+        let error = destination.unwrap_or_else(|| Type::Enum(b.io_error_enum, vec![]));
         Ok((
-            ty,
+            Type::result(Type::Void, error),
             C::Call(
                 CallTarget::Builtin(BuiltinOp::Print {
-                    trap,
-                    to,
                     sink: None,
                     write: None,
                     renders: vec![],

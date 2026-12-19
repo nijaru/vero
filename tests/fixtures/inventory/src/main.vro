@@ -13,7 +13,7 @@ fn arg(argv: Args, index: int) -> Str ! Failure from argv {
 
 fn write_json(output: Text) -> ! Failure {
     # The caller finishes validation and encoding before writing to stdout.
-    try_print(output) catch err => fail .Output(err)
+    print(output) catch err => fail .Output(err)
 }
 
 fn main() -> ! Failure {

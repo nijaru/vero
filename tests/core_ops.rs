@@ -237,11 +237,11 @@ fn invalidated_owners_and_mask_coordinates_are_rejected() {
             "moved",
         ),
         (
-            r#"fn bad() { var b = TextBuilder.new(); let s = b.str(); b.clear(); print(s) }"#,
+            r#"fn bad() { var b = TextBuilder.new(); let s = b.str(); b.clear(); print(s) catch _ => assert(false) }"#,
             "live loan",
         ),
         (
-            r#"fn bad() { var b = TextBuilder.new(); let s = b.str(); b.reserve(1); print(s) }"#,
+            r#"fn bad() { var b = TextBuilder.new(); let s = b.str(); b.reserve(1); print(s) catch _ => assert(false) }"#,
             "live loan",
         ),
         (

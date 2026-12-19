@@ -44,15 +44,9 @@ impl<'p> Function<'_, 'p> {
         self.call("__vero_env_init", &[argc, argv], UNIT);
     }
 
-    pub(super) fn print(
-        &mut self,
-        op: &BuiltinOp,
-        args: &'p [CheckedArgument],
-        span: Span,
-    ) -> Option<Value> {
+    pub(super) fn print(&mut self, op: &BuiltinOp, args: &'p [CheckedArgument]) -> Option<Value> {
         use crate::checked::print_slot::{CONTINUATION, VALUE, WRITER};
         let BuiltinOp::Print {
-            trap,
             sink: Some(sink),
             write: Some(write),
             renders,
@@ -105,14 +99,7 @@ impl<'p> Function<'_, 'p> {
         self.store(&result, &end);
         self.jump(done);
         self.begin(done);
-        let outcome = self.load(&result, &ir);
-        if *trap {
-            let accepted = self.tag_is(&outcome, VariantId::Ok);
-            self.require(&accepted, span, "stdout write failed");
-            Some(self.unit())
-        } else {
-            Some(outcome)
-        }
+        Some(self.load(&result, &ir))
     }
 
     fn format_argument(

@@ -16,7 +16,7 @@ fn main() {
 
     for trip in trips {
         if trip.seats >= 2 {
-            try_print(trip.city)?
+            print(trip.city)?
         }
     }
 }
@@ -67,7 +67,7 @@ fn main() {
     if reserve(mut trips, group) {
         for trip in trips {
             if trip.fits(group) {
-                try_print(trip.city)?
+                print(trip.city)?
             }
         }
     }
@@ -129,7 +129,7 @@ fn main() {
         Booked(0) => "Booked the last seats"
         Booked(_) => "Booked"
     }
-    try_print(message)?
+    print(message)?
 }
 ```
 
@@ -144,7 +144,7 @@ The count is a snapshot, not a live view or a reservation identifier.
 The caller can save the outcome, change the timetable and still report
 what happened. The operation checks the group before scanning, stops at
 the first fit and returns a tag with at most one integer. It needs no
-second search, city copy or result allocation. A failed `try_print` must
+second search, city copy or result allocation. A failed `print` must
 not trigger another booking. If the product later needs cancellation, the
 count alone will not identify which reservation to cancel.
 
@@ -196,9 +196,9 @@ fn main() {
     var trips = [Trip("Oslo", 0), Trip("Lima", 3), Trip("Porto", 4)]
     for group in [2, 1] {
         match book(mut trips, group) {
-            InvalidGroup => try_print("Invalid group")?
-            NoFit => try_print("No fit")?
-            Booked(sale) => try_print(f"{sale.city}: {sale.left} left")?
+            InvalidGroup => print("Invalid group")?
+            NoFit => print("No fit")?
+            Booked(sale) => print(f"{sale.city}: {sale.left} left")?
         }
     }
 }
@@ -228,7 +228,7 @@ fn main() {
     let first = book(mut trips, 2)
     let second = book(mut trips, 1)
     if let Booked(sale) = first {
-        try_print(f"{sale.city}: {sale.left} left")?
+        print(f"{sale.city}: {sale.left} left")?
     }
 }
 ```

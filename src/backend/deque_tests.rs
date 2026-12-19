@@ -48,7 +48,7 @@ struct Item { id: int, text: Text }
 impl Drop for Item {
     fn drop(mut self) {
         assert(self.text.str() == "kept")
-        print(self.id, end: ",")
+        print(self.id, end: ",") catch _ => assert(false)
     }
 }
 fn make(id: int) -> Item { Item { id: id, text: Text.from("kept") } }

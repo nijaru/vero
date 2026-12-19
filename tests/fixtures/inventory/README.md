@@ -29,12 +29,12 @@ This example bounds directory enumeration and manifest rows at 256, names at 255
 
 ## Formatting workload
 
-The [ordinary source](src/report/lib.vro) prepares the two arguments to `print_to` before writing:
+The [ordinary source](src/report/lib.vro) prepares the two arguments to `print` before writing:
 
 ```vero
-print_to(mut out, fmt.align_right(row.size, SIZE_WIDTH), Filename { text: row.name.str() })?
+print(fmt.align_right(row.size, SIZE_WIDTH), Filename { text: row.name.str() }, to: mut out)?
 ```
 
-During rendering, `std.fmt` counts decimal digits, writes leading spaces from a static 32-byte block (slicing the last offer as needed), then delegates to integer `Display`, which uses fixed scalar scratch space on the native route. `print_to` writes the separator, renders the filename, then writes LF. There is no width-sized buffer or staged row. Once `write_all` returns an error, formatting stops without retry, rollback or flush. The [sink tests](src/report/report_test.vro) cut a two-row report at every byte, including inside padding and digits. A probe using `int.max` as the width accepts 33 spaces before refusing and asserts that a later `Display` never runs.
+During rendering, `std.fmt` counts decimal digits, writes leading spaces from a static 32-byte block (slicing the last offer as needed), then delegates to integer `Display`, which uses fixed scalar scratch space on the native route. `print` writes the separator, renders the filename, then writes LF. There is no width-sized buffer or staged row. Once `write_all` returns an error, formatting stops without retry, rollback or flush. The [sink tests](src/report/report_test.vro) cut a two-row report at every byte, including inside padding and digits. A probe using `int.max` as the width accepts 33 spaces before refusing and asserts that a later `Display` never runs.
 
 A **hypothetical** sink-format call could spell the same line as `format_to(mut out, "{:>19} {}\n", row.size, Filename { text: row.name.str() })?`. Neither that API nor `:>19` is implemented. It would put the width and alignment in the template instead of constructing a size adapter at the call site; filename quoting would still use the same adapter. To match this report, it would need to define the width unit, argument preparation order and first-error boundary, and stream instead of buffering the row. Today's `f"..."` interpolation builds an owned `Text` before an outer write, so it isn't an equivalent shorthand: later fields can render before stdout refuses, and the temporary can grow with the padding. Here the adapter keeps the policy in ordinary code and can take a runtime width without changing the sink contract.

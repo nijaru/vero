@@ -53,8 +53,8 @@ fn max_by[S: LineSource](mut input: S, key: fn(Str) -> Int, where: fn(Str) -> Bo
 fn read_line(mut input: Stdin, mut line: Text, limit: UInt? = None) -> Result[Bool, ReadError]
 fn swap[T](mut a: T from(b), mut b: T from(a)) -> Unit
 fn is_empty(self: Str) -> Bool
-fn try_print(line: Format) -> Result[Unit, IoError]
-fn print_to(mut out: Writer, line: Format) -> Result[Unit, IoError]
+fn print(line: Format) -> Result[Unit, IoError]
+
 fn report[E: Diagnostic](problem: E, context: Format = "") -> Unit
 fn text(source: Format) -> Result[Text, StorageError]
 fn decoder(take input: Stdin, limit: UInt? = None) -> Decoder

@@ -9,7 +9,7 @@
 | [`std.mem`](#stdmem) | Allocation errors, boxes, arenas, pools, and raw span construction | Re-exports the raw pointer types from `std.ffi`. |
 | [`std.ffi`](#stdffi) | Raw pointer types and C ABI types | Raw pointer operations are also described under `std.mem`. |
 | [`std.ops`](#core-traits) | Core comparison, hashing, and cloning traits and comparison `Ordering` | `Hasher` is in `std.collections`. |
-| [`std.text`](#stdtext) | UTF-8 and byte text types, text sinks, parsing, presentation, and formatting | `Bytes` is `List[u8]`; `print_to` writes through `std.io.Write`. |
+| [`std.text`](#stdtext) | UTF-8 and byte text types, text sinks, parsing, presentation, and formatting | `Bytes` is `List[u8]`; `print` accepts a destination implementing `std.io.Write`. |
 | [`std.fmt`](#stdfmt) | Streaming alignment, radix and fixed-point adapters | Implements `std.text.Display` for use with any `TextSink`. |
 | [`std.json`](#stdjson) | Bounded validation, indexed views, and streaming JSON output | Borrows UTF-8 `Str`; file I/O and typed interpretation are separate. |
 | [`std.io`](#stdio) | `IoError`, reader and writer traits, progress helpers, and process standard streams | Re-exports `File` and provides legacy whole-file read aliases. |
@@ -1311,25 +1311,22 @@ use the same contract. Formatting has no implicit flush.
 
 ### Printing
 
-```vero
-fn print[...T: Display](values: ...T, sep: Str = " ", end: Str = "\n") -> void
-fn try_print[...T: Display](values: ...T, sep: Str = " ", end: Str = "\n") -> void ! IoError
-fn print_to[W: Write, ...T: Display](mut w: W, values: ...T, sep: Str = " ", end: Str = "\n") -> void ! W.Error
-```
+Use `print(value)?` for stdout or `print(value, to: mut out)?` for a
+writer. The default destination returns `IoError`; a destination of type
+`W: Write` returns `W.Error`. Both are checked results, including when
+there are no values. This is one built-in operation. Ordinary parameter
+defaults cannot yet supply a mutable writer with its own error type.
 
-`print` and `try_print` write to stdout, and `print_to` streams through
-`w.write_all`. All three accept named arguments `sep:` and `end:` for
-the separator and terminator, which default to a space and LF. An empty
-pack writes just the terminator. Arguments are prepared in written order
-and rendered left to right through `Display`. The first sink failure ends
-rendering and preserves earlier accepted output. `print_to` and `try_print`
-return the error; `print` traps on it, terminating without unwinding.
-Hosted Vero executables ignore `SIGPIPE` so writes to a closed pipe
+Values implement `Display`. The named options `sep:` and `end:` default
+to a space and LF. An empty pack writes just the terminator. Arguments,
+including the exclusive destination loan, are prepared in written order.
+Values render left to right. The first sink failure stops rendering and
+preserves earlier accepted output.
 can report `IoError.Write` rather than terminating by signal.
 
-A format literal is one argument. `try_print(f"total: {count}")?` writes
-the same line as `try_print("total:", count)?`. Use
-`print_to(mut out, f"total: {count}")?` for a supplied writer and
+A format literal is one argument. `print(f"total: {count}")?` writes
+the same line as `print("total:", count)?`. Use
+`print(f"total: {count}", to: mut out)?` for a supplied writer and
 `end: ""` to omit the newline. Direct literals [stream their fields](spec/07-numerics-and-text.md#io-and-formatting)
 without building owned text. Printing does not flush a buffered writer;
 its owner must check completion separately.
@@ -1668,7 +1665,7 @@ fails.
 
 `Write.Error` and `ProgressWrite.Error` are independent storage-eligible
 types (carrying no scoped view dependency on the writer), so a `Write`
-can supply the error type for the `TextSink` used by `print_to` and
+can supply the error type for the `TextSink` used by `print` and
 `ProgressWrite` can store its error in `ProgressError.Write`.
 `write_all` accepts the whole request on success. Failure may leave
 some or all of the input accepted. Input loans end with the call,
@@ -1791,7 +1788,7 @@ import std.query.max_by
 
 fn main() {
     let best = max_by(stdin().lines(), |line| line.len(), where: |line| line.starts_with("WARN "))?
-    if let Some(line) = best { try_print(line.str())? }
+    if let Some(line) = best { print(line.str())? }
 }
 ```
 
@@ -1853,8 +1850,8 @@ import std.io.{IoError, Output, stdout}
 
 fn report() -> ! IoError {
     var out = Writer.with_capacity(stdout(), 8192)
-    print_to(mut out, "first")?
-    print_to(mut out, "second")?
+    print("first", to: mut out)?
+    print("second", to: mut out)?
     out.flush()?
 }
 ```
@@ -2346,7 +2343,7 @@ fn main() {
             report(problem, context: "reading a count")
             continue
         }
-        try_print(n)?
+        print(n)?
     }
 }
 ```

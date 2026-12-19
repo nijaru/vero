@@ -38,7 +38,7 @@ impl Feed {
         Some(self.pos)
     }
 }
-impl Drop for Feed { fn drop(mut self) { print(self.pos) } }
+impl Drop for Feed { fn drop(mut self) { print(self.pos) catch _ => assert(false) } }
 pub fn open() -> Feed { Feed { pos: 0 } }
 "#;
     let provider = root.join("src/feed/lib.vro");
@@ -54,7 +54,7 @@ fn scan(stop: int) -> ! int {
         if stop == 3 { return }
         assert(n < 3)
     }
-    print(0)
+    print(0) catch _ => assert(false)
 }
 fn main() -> ! int {
     scan(1)?
@@ -435,7 +435,7 @@ fn main() {
 
     for (source, message) in [
         (
-            "fn bad(mut r: Reader, take x: Text) -> Text { for line in mut r { let s = x.str(); defer { print(s) }; return take x } catch _ => {}; take x }",
+            "fn bad(mut r: Reader, take x: Text) -> Text { for line in mut r { let s = x.str(); defer { print(s) catch _ => assert(false) }; return take x } catch _ => {}; take x }",
             "conflicts with a live loan",
         ),
         (
@@ -728,7 +728,7 @@ fn traversal_exit_moves_only_the_selected_outer_field() {
     let dir = project(
         PRODUCER,
         r#"struct Token { id: int }
-impl Drop for Token { fn drop(mut self) { print(self.id) } }
+impl Drop for Token { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
 struct Pair { answer: Token, other: Token }
 struct Request { pair: Pair, needle: u8 }
 fn choose(mut reader: Reader, take request: Request) -> Token {
@@ -745,7 +745,7 @@ fn run_one(needle: u8) {
     let pair = Pair { answer: Token { id: 1 }, other: Token { id: 2 } }
     let result = choose(mut reader, Request { pair: take pair, needle: needle })
     assert(reader.cleanups() == 1)
-    print(result.id)
+    print(result.id) catch _ => assert(false)
 }
 fn first(xs: Span[int], take pair: Pair) -> Token {
     for n in xs { return take pair.answer }
@@ -757,7 +757,7 @@ fn main() {
     let xs = [1]
     let pair = Pair { answer: Token { id: 3 }, other: Token { id: 4 } }
     let result = first(xs.slice(0..0), take pair)
-    print(result.id)
+    print(result.id) catch _ => assert(false)
 }
 "#,
     );
@@ -1455,7 +1455,7 @@ pub fn discard[R](callback: (int) -> R) { let _ = callback(1) }
             "after .Stop",
         ),
         (
-            "for n in xs { if let .Stop = visit(n) { break } }; print(1)",
+            "for n in xs { if let .Stop = visit(n) { break } }; print(1) catch _ => assert(false)",
             "after .Stop",
         ),
         (
@@ -1463,11 +1463,11 @@ pub fn discard[R](callback: (int) -> R) { let _ = callback(1) }
             "after .Stop",
         ),
         (
-            "for n in xs { if n == 0 { return }; if let .Stop = visit(n) { break } }; print(1)",
+            "for n in xs { if n == 0 { return }; if let .Stop = visit(n) { break } }; print(1) catch _ => assert(false)",
             "after .Stop",
         ),
         (
-            "for n in xs { if n == 0 { if let .Stop = visit(n) { return } } else { if let .Stop = visit(n) { break } } }; print(1)",
+            "for n in xs { if n == 0 { if let .Stop = visit(n) { return } } else { if let .Stop = visit(n) { break } } }; print(1) catch _ => assert(false)",
             "after .Stop",
         ),
         (

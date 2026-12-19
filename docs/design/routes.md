@@ -55,7 +55,7 @@ fn main() {
     for sale in rows {
         let name = sale.city()
         let left = sale.remaining()
-        try_print(f"{name}: {left} left")?
+        print(f"{name}: {left} left")?
     }
 }
 ```

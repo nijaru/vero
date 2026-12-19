@@ -200,12 +200,12 @@ fn indexed_receiver_suspends_once_and_deferred_access_uses_the_final_index() {
 import std.collections.{List, Map}
 fn refuse() -> void ! int { fail 7 }
 struct IndexOwner { i: int }
-impl Drop for IndexOwner { fn drop(mut self) { print("index") } }
+impl Drop for IndexOwner { fn drop(mut self) { print("index") catch _ => assert(false) } }
 fn index(mut count: int) -> IndexOwner { count += 1; IndexOwner { i: 0 } }
 fn update(mut records: List[Counter], mut count: int) -> void ! int {
-    defer { records[0].mark(6); print("outer") }
+    defer { records[0].mark(6); print("outer") catch _ => assert(false) }
     with mut n = records[index(mut count).i].value() {
-        defer { n = n * 10 + 3; print("caller") }
+        defer { n = n * 10 + 3; print("caller") catch _ => assert(false) }
         n += 1
         refuse()?
     }
@@ -215,7 +215,7 @@ fn late(mut records: List[Counter], mut maps: List[Map[int, int]]) {
     defer {
         with mut n = records[i].value() { n += 2 }
         if let mut v = maps[i].entry(3) { v += 4 } else { assert(false) }
-        if let _v = maps[i].inspect(2) { assert(false) } else { print("miss") }
+        if let _v = maps[i].inspect(2) { assert(false) } else { print("miss") catch _ => assert(false) }
     }
     i = 1
     records[i].mark(2)
@@ -374,8 +374,8 @@ fn main() {{
 fn indexed_receiver_checks_bounds_before_activation() {
     let caller = r#"import .storage.Counter
 fn read(xs: Array[Counter, 1], i: int) {
-    defer print("cleanup")
-    with n = xs[i].read_value() { print(n) }
+    defer print("cleanup") catch _ => assert(false)
+    with n = xs[i].read_value() { print(n) catch _ => assert(false) }
 }
 fn main() { read([Counter.new()], 1) }
 "#;
@@ -511,7 +511,7 @@ fn main() {
 fn guarded_match_resumes_only_the_selected_arm_before_dropping_its_binding() {
     let storage = r#"pub struct Pair { left: int, right: int }
 struct Choice { left: bool }
-impl Drop for Choice { fn drop(mut self) { print("drop") } }
+impl Drop for Choice { fn drop(mut self) { print("drop") catch _ => assert(false) } }
 impl Pair {
     pub fn new() -> Pair { Pair { left: 1, right: 2 } }
     pub fn values(self) -> (int, int) { (self.left, self.right) }
@@ -524,19 +524,19 @@ impl Pair {
         yield mut self.right
     }
     pub accessor always select(mut self, side: Option[bool]) -> mut int {
-        defer { print("outer") }
+        defer { print("outer") catch _ => assert(false) }
         let choice = match side {
             Some(left) => Some(Choice { left: left }),
             None => None,
         }
         match take choice {
             Some(c) if c.left => {
-                defer { print("left") }
+                defer { print("left") catch _ => assert(false) }
                 yield mut self.left
             },
             Some(c) => {
                 yield mut self.right
-                defer { assert(not c.left); print("right") }
+                defer { assert(not c.left); print("right") catch _ => assert(false) }
             },
             None => { yield mut self.left },
         }
@@ -546,7 +546,7 @@ impl Pair {
     let caller = r#"import .storage.Pair
 fn update(mut pair: Pair, side: Option[bool]) {
     with mut n = pair.select(side) {
-        defer { print("caller") }
+        defer { print("caller") catch _ => assert(false) }
         n += 10
         return
     }

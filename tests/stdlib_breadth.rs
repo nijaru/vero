@@ -263,7 +263,7 @@ import std.text
 fn main() {
     let clock = SystemTime.now()
     assert(clock.unix_secs() == clock.unix_nanos() / 1000000000)
-    print(clock.unix_secs())
+    print(clock.unix_secs()) catch _ => assert(false)
     let d = Duration.ns(2999999999)
     assert(d.as_secs() == 2 and d.as_us() == 2999999 and d.as_ms() == 2999)
     assert(Duration.ns(u64.max).as_us() == 18446744073709551)
@@ -347,7 +347,7 @@ fn main() {
     let Ok(builder) = emit(TextBuilder.new()) else { assert(false); return }
     let text = (take builder).finish()
     # Rendering borrows the temporary; parsing still needs the original owner.
-    print(f"{text}")
+    print(f"{text}") catch _ => assert(false)
     let Ok(doc) = json.parse(text) else { assert(false); return }
     let Some(m) = doc.root().members() else { assert(false); return }
     var members = take m
@@ -442,7 +442,7 @@ fn main() {
     run(&dir);
     for method in ["chunks", "windows"] {
         let src = format!(
-            "fn main() {{\n var xs = List.of(1, 2)\n let groups = xs.span().{method}(1)\n xs.clear()\n for x in groups {{ print(x[0]) }}\n}}"
+            "fn main() {{\n var xs = List.of(1, 2)\n let groups = xs.span().{method}(1)\n xs.clear()\n for x in groups {{ print(x[0]) catch _ => assert(false) }}\n}}"
         );
         let rejection = vero(&project(&src), "check");
         assert!(!rejection.status.success());

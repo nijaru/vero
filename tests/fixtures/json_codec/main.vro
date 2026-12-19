@@ -19,5 +19,5 @@ fn main() -> ! Failure {
     # Both the document and its input have been dropped before encoding.
     let route = load()?
     let wire = encode(route)?
-    try_print(wire)?
+    print(wire)?
 }

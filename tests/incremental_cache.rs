@@ -85,7 +85,7 @@ fn changing_a_borrow_to_a_move_requires_a_caller_edit() {
         "vero.toml",
         "[package]\nname='reader'\nentry='src/main'\n",
     );
-    let code = "import .feed.open\nfn main() { var feed = open(); print(feed.count()) }\n";
+    let code = "import .feed.open\nfn main() { var feed = open(); print(feed.count())? }\n";
     let caller = write(root, "src/main/main.vro", code);
     let api = r#"pub struct Feed { data: Text }
 pub fn open() -> Feed { Feed { data: Text.from("abc") } }
@@ -122,7 +122,7 @@ fn imported_callback_defaults_use_the_provider_scope_and_specialize_once_checked
 fn warning(line: Str) -> bool { false }
 fn main() {
     let prefix = "INFO"
-    print(accepts("WARN a"), accepts("INFO", where: |s| s.starts_with(prefix)))
+    print(accepts("WARN a"), accepts("INFO", where: |s| s.starts_with(prefix)))?
     assert(keep(7) and keep("ok"))
 }
 "#,
@@ -167,7 +167,7 @@ fn main() {
     let configured: int? = None
     assert(not accepts(line, limit: 0))
     assert(accepts(line, limit: configured))
-    print(accepts(line), accepts(line, limit: Some(0)), accepts(line, limit: None))
+    print(accepts(line), accepts(line, limit: Some(0)), accepts(line, limit: None))?
 }
 "#,
     );
@@ -201,7 +201,7 @@ fn large_package_reuses_only_the_selected_import_closure() {
     write(
         root,
         "src/report/main.vro",
-        "import ..part0\nfn main() { print(part0.value()) }\n",
+        "import ..part0\nfn main() { print(part0.value())? }\n",
     );
     // 32 sibling modules, 12 reached transitively from the entry. Separate
     // files in each directory share private declarations.
@@ -317,7 +317,7 @@ fn native_reuse_distinguishes_routes_with_the_same_loaded_files() {
 import .a
 import .b
 import "./selected" as selected
-fn main() { print(a.value(), b.value(), selected.value()) }
+fn main() { print(a.value(), b.value(), selected.value())? }
 "#,
     );
     write(root, "src/a/lib.vro", "pub fn value() -> int { 1 }");
@@ -345,7 +345,7 @@ fn dependency_body_revalidation_tracks_the_new_import_route() {
     write(
         root,
         "src/main.vro",
-        "import lib.result\nfn main() { print(result()) }\n",
+        "import lib.result\nfn main() { print(result()) catch _ => assert(false) }\n",
     );
     write(root, "lib/vero.toml", "[package]\nname = 'lib'\n");
     let body = "pub fn result() -> int { import .x.value; value() }\n";

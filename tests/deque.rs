@@ -121,7 +121,7 @@ struct Tracked { id: int, text: Text }
 impl Drop for Tracked {
     fn drop(mut self) {
         assert(self.text.str() == "owned")
-        print(self.id, end: ",")
+        print(self.id, end: ",") catch _ => assert(false)
     }
 }
 fn item(id: int) -> Tracked { Tracked { id: id, text: Text.from("owned") } }

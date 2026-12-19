@@ -614,7 +614,7 @@ fn bad(i: int) {
     var words = ["first", "second"]
     let borrowed = words.span()
     words[i] = "overwrite"
-    print(borrowed[0])
+    print(borrowed[0]) catch _ => assert(false)
 }
 "#,
     )
@@ -635,7 +635,7 @@ fn bad(input: Str) {
         words[0] = word
         break
     }
-    print(words[0])
+    print(words[0]) catch _ => assert(false)
 }
 "#,
     )

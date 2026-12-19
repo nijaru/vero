@@ -297,15 +297,23 @@ fn field_liveness_includes_other_paths_cleanup_and_indirect_reads() {
         (
             "branch",
             "",
-            "if flag { print(row.key) } else { print(row.value) }",
+            "if flag { print(row.key) catch _ => assert(false) } else { print(row.value) catch _ => assert(false) }",
         ),
-        ("defer", "defer print(row.value)", "print(row.key)"),
+        (
+            "defer",
+            "defer print(row.value) catch _ => assert(false)",
+            "print(row.key) catch _ => assert(false)",
+        ),
         ("whole row", "", "consume(row)"),
-        ("backedge", "loop { print(row.value)", "if flag { break } }"),
+        (
+            "backedge",
+            "loop { print(row.value) catch _ => assert(false)",
+            "if flag { break } }",
+        ),
     ] {
         let source = format!(
             r#"view struct Row {{ key: Str, value: Str }}
-fn consume(row: Row) {{ print(row.key) }}
+fn consume(row: Row) {{ print(row.key) catch _ => assert(false) }}
 fn check(flag: bool) {{
     var text = Text.from("value")
     let row = Row {{ key: "key", value: text.str() }}
@@ -443,7 +451,7 @@ fn fresh_mutable_arguments_do_not_hide_places_or_leak_storage() {
 fn main() {
     var dst: Str = ""
     let _ = save(mut dst, Text.from("abc"))
-    print(dst)
+    print(dst) catch _ => assert(false)
 }"#,
         "V1005",
         "writeback would retain",
@@ -458,7 +466,7 @@ fn main() {
     var slots: Array[Span[u8], 1] = [b""]
     let _ = save(slots.span_mut(), backing.span())
     backing[0] = 2
-    print(slots[0][0])
+    print(slots[0][0]) catch _ => assert(false)
 }"#,
         "V1004",
         "live loan",
@@ -499,7 +507,7 @@ fn named_formats_cannot_outlive_their_fields() {
     var city = Text.from("Lima")
     let line = f"{city}: {2} left"
     city = Text.from("Rome")
-    try_print(line)?
+    print(line)?
 }"#,
         "V1004",
         "access conflicts with a live loan",
@@ -510,7 +518,7 @@ fn named_formats_cannot_outlive_their_fields() {
         "temporary field",
         r#"fn main() {
     let line = f"{Text.from("abc")}"
-    print(line)
+    print(line) catch _ => assert(false)
 }"#,
         "V1005",
         "view of temporary storage",
@@ -520,13 +528,35 @@ fn named_formats_cannot_outlive_their_fields() {
 }
 
 #[test]
+fn printing_checks_results_and_destination_loans() {
+    for (call, code, message) in [
+        ("print(1)", "V1010", "Result must be used"),
+        ("print(1, to: out)?", "V1003", "argument intent"),
+        (
+            "print(1, to: mut out, to: mut out)?",
+            "V1010",
+            "duplicate printing option",
+        ),
+        (
+            "print(1, to: mut n)?",
+            "V1010",
+            "destination requires Write",
+        ),
+    ] {
+        let source =
+            format!("import std.io.stdout\nfn main() {{ var out = stdout(); var n = 0; {call} }}");
+        reject(call, &source, code, message, 2, None);
+    }
+}
+
+#[test]
 fn direct_line_fields_remain_borrowed_until_the_write() {
     reject(
         "later argument invalidates a captured text field",
         r#"fn reset(mut t: Text) -> int { t = Text.from("bye"); 2 }
 fn main() {
     var t = Text.from("hi")
-    try_print(f"{t}",
+    print(f"{t}",
         reset(mut t))?
 }"#,
         "V1004",
@@ -592,7 +622,7 @@ fn only_the_untyped_entry_can_report_directly() {
     }
     reject(
         "success still borrows its backing",
-        "fn keep(s: Str) -> Str ! int from s { s }\nfn main() { let held = keep(Text.from(\"temp\").str())?; print(held) }",
+        "fn keep(s: Str) -> Str ! int from s { s }\nfn main() { let held = keep(Text.from(\"temp\").str())?; print(held) catch _ => assert(false) }",
         "V1005",
         "view of temporary storage",
         2,
@@ -2916,7 +2946,7 @@ pub fn word(take t: Token) -> Str from value t {
     }
 }
 pub struct Guard { pub id: int }
-impl Drop for Guard { fn drop(mut self) { print(self.id) } }
+impl Drop for Guard { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
 pub view enum Event[T] { Data(Guard, T), End }
 pub fn event(s: Str) -> Event[Str] from value s { .Data(Guard { id: 73 }, s) }
 "#;
@@ -2979,7 +3009,7 @@ fn main() {{
         let owner = Text.from("local")
         {body}
     }}
-    print(saved)
+    print(saved) catch _ => assert(false)
 }}"#
         );
         let (ok, diag) = probe_pkg(helper, &main);

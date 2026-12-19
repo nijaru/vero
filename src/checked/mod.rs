@@ -1375,8 +1375,6 @@ pub enum BuiltinOp {
     Net(NetOp),
     Hosted(HostedOp),
     Print {
-        trap: bool,
-        to: bool,
         sink: Option<Type>,
         write: Option<FnId>,
         renders: Vec<FnId>,

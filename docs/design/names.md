@@ -101,7 +101,7 @@ pub fn record(mut counts: Counts, name: Str) -> Result[Unit, Problem] {
 
 pub fn print_rows(counts: Counts) -> Result[Unit, IoError] {
     for row in counts.data {
-        try_print(f"{row.key} {row.value}")?
+        print(f"{row.key} {row.value}")?
     }
     Ok(())
 }

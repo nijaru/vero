@@ -7,7 +7,7 @@ fn recursive(input: Span[u8], at: int, take ledger: Ledger) -> Ledger ! int {
     if at == input.len() {
         return take ledger
     }
-    defer print(at, end: " ")
+    defer print(at, end: " ") catch _ => assert(false)
     apply(mut ledger, input[at], at)?
     recursive(input, at + 1, take ledger)?
 }
@@ -82,13 +82,13 @@ fn nested(depth: int, parent: Array[int, 1], take ledger: Ledger, refuse: bool) 
 fn report(take result: Result[Ledger, int]) {
     match take result {
         Ok(ledger) => {
-            print("ok:", ledger.balance, sep: "", end: " ")
+            print("ok:", ledger.balance, sep: "", end: " ") catch _ => assert(false)
         },
         Err(at) => {
-            print("bad:", at, sep: "", end: " ")
+            print("bad:", at, sep: "", end: " ") catch _ => assert(false)
         },
     }
-    print("")
+    print("") catch _ => assert(false)
 }
 
 fn main() -> ! IoError {

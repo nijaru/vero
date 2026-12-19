@@ -20,7 +20,7 @@ while input.read_line(mut line, limit: 65536)? {
         swap(mut best, mut line)
     }
 }
-if not best.is_empty() { try_print(best)? }
+if not best.is_empty() { print(best)? }
 ```
 
 The two owners exchange buffers. No copy of a winning line, no saved view,
@@ -57,7 +57,7 @@ pub fn with_queue[E](a: Queue, b: Queue, use: scoped fn(Queue) throws E) throws 
 }
 
 // client
-with_queue(a, b, |q| try_print(q.name))?
+with_queue(a, b, |q| print(q.name))?
 ```
 
 One consumer works well. Now print **after** replacing `a`. The callback

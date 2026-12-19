@@ -53,7 +53,7 @@ Generic helpers with `K: Key` can read and update using the same
 now report each failed `?` before cleanup. The counter uses `for line?`
 and checked stdout without wrapping input, count and output errors.
 [`report`](stdlib.md#stdprocess) can continue after a failure.
-[`try_print` and `print_to`](stdlib.md#printing) stream format literals
+[`print`](stdlib.md#printing) stream format literals
 without inserting separators between fields. Generic reporters require [`Diagnostic`](spec/07-numerics-and-text.md#command-diagnostics).
 Direct line literals stream without an intermediate `Text`.
 [Named formats](spec/07-numerics-and-text.md#named-formats) borrow text

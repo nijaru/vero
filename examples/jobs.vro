@@ -12,7 +12,7 @@ fn main() {
     )
     for job in take jobs {
         match take job {
-            .Run { name } => print(name.str()),
+            .Run { name } => print(name.str())?,
             .Stop => break,
         }
     }

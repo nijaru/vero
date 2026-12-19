@@ -170,7 +170,7 @@ fn main() {
     let input = "retry 猫"
     # Streaming interpolation must leave the first text refusal pending.
     let line = f"reading: {input}"
-    try_print(line)?
+    print(line)?
     let Err(.Refused) = Text.try_from(input) else { assert(false); return }
     let Ok(saved) = Text.try_from(input) else { assert(false); return }
     assert(saved.str() == input)

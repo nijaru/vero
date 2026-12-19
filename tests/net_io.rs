@@ -296,7 +296,7 @@ fn main() -> ! RunError {
     addresses()?
     roundtrip(loopback())?
     roundtrip(SocketAddr.parse("[::1]:0")?)?
-    print(SocketAddr.parse("127.0.0.1:4321")?, SocketAddr.parse("[::1]:4321")?)
+    print(SocketAddr.parse("127.0.0.1:4321")?, SocketAddr.parse("[::1]:4321")?) catch _ => assert(false)
 }
 
 test "socket address and UDP" -> ! RunError {

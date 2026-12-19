@@ -8,6 +8,6 @@ fn main() {
         add_words(mut counts, line)?
     }
     for (word, count) in counts {
-        try_print(f"{word} {count}")?
+        print(f"{word} {count}")?
     }
 }

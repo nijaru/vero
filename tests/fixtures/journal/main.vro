@@ -20,7 +20,7 @@ fn main() -> ! Error {
         let sync = mode == "append-sync"
         append(path, fs.read("message", max_bytes: limit)?, limit, sync: sync)?
         if sync {
-            try_print("file synced")?
+            print("file synced")?
         }
     } else {
         fail .Usage

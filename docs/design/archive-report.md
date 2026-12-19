@@ -28,7 +28,7 @@ import warnings.warning
 
 fn emit(mut out: Writer, path: Str, found: Text?) -> Result[Unit, IoError] {
     if let Some(line) = found {
-        return print_to(mut out, f"{path}: {line}")
+        return print(f"{path}: {line}", to: mut out)
     }
     Ok(())
 }

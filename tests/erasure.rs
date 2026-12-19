@@ -108,7 +108,7 @@ fn main() {
     var xs = List.from([1, 3, 2])
     xs.sort_by(descending())
     assert(xs[0] == 3 and xs[2] == 1)
-    let first: Box[own (int) -> Control] = Box.new(own |x| { print(x); .Stop })
+    let first: Box[own (int) -> Control] = Box.new(own |x| { print(x) catch _ => assert(false); .Stop })
     xs.each(first)
 }
 "#,
@@ -123,7 +123,7 @@ fn boxed_callbacks_drop_once_on_call_abandonment_and_argument_failure() {
     fs::write(
         dir.path().join("main.vro"),
         r#"struct Token { n: int }
-impl Drop for Token { fn drop(mut self) { print("drop", self.n) } }
+impl Drop for Token { fn drop(mut self) { print("drop", self.n) catch _ => assert(false) } }
 fn get(t: Token) -> int { t.n }
 fn consume(take x: Token) -> int { x.n }
 fn finish(f: own once () -> int) -> int { f() }
@@ -150,7 +150,7 @@ fn main() {
     assert(early() == Err(8))
     assert(read(make(5)) == 13)
     assert(make(-1)(3) == 4)
-    print("done")
+    print("done") catch _ => assert(false)
 }
 "#,
     )

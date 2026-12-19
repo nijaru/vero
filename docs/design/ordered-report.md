@@ -20,7 +20,7 @@ import archives.ordered
 
 fn run(mut out: Writer, paths: [Text], matches: shared fn(Str) -> Bool) -> Result[Unit, IoError] {
     ordered(paths, matches,
-        |path, line| print_to(mut out, f"{path}: {line}"),
+        |path, line| print(f"{path}: {line}", to: mut out),
         |path, problem| report(problem, context: path))
 }
 

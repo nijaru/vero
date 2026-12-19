@@ -41,16 +41,16 @@ fn main() -> ! IoError {
     var lines = stdin().lines()
     assert(lines.find(|line| line == "first\r", |_| {})?)
     var output: Stdout = stdout()
-    for line? in mut lines { print_to(mut output, line)? }
+    for line? in mut lines { print(line, to: mut output)? }
     drop(take lines)
     var rest = stdin()
     assert(rest.read_into(mut one)? == 0 and one[0] == b'!')
     output.write_all("stdout\n".bytes())?
     finish(mut output)?
     drop(take output)
-    print("still open")
+    print("still open") catch _ => assert(false)
     var error: Stderr = stderr()
-    print_to(mut error, "stderr")?
+    print("stderr", to: mut error)?
     finish(mut error)?
     drop(take error)
     var again = stderr()
@@ -292,7 +292,7 @@ fn main() -> ! QueryError {
     })?
     assert(tested == 3 and ranked == 2)
     drop(take lines)
-    if let Some(line) = winner { print(line.str()) }
+    if let Some(line) = winner { print(line.str()) catch _ => assert(false) }
 }
 "#,
     )
@@ -422,7 +422,7 @@ pub fn grow[T](mut xs: List[T], n: int) -> ! AllocationError { xs.try_reserve(n)
         r#"
 import .buffers.{repeated, grow, add}
 struct Item { id: int }
-impl Drop for Item { fn drop(mut self) { print(self.id) } }
+impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
 fn tick(mut calls: int) -> int { calls += 1; calls }
 fn main() {
     var calls = 0
@@ -488,7 +488,7 @@ fn main() {
             "V1004",
         ),
         (
-            "var xs = List.of(1); let saved = xs.span(); xs.reserve(10); print(saved[0])",
+            "var xs = List.of(1); let saved = xs.span(); xs.reserve(10); print(saved[0]) catch _ => assert(false)",
             "V1004",
         ),
     ] {
@@ -507,7 +507,7 @@ fn list_mutators_transfer_and_destroy_only_the_owned_elements() {
         root.join("lists.vro"),
         r#"
 struct Item { id: int, label: Text }
-impl Drop for Item { fn drop(mut self) { print(self.id, end: ",") } }
+impl Drop for Item { fn drop(mut self) { print(self.id, end: ",") catch _ => assert(false) } }
 fn item(id: int) -> Item { Item { id, label: f"item:{id}" } }
 
 fn main() {
@@ -585,7 +585,7 @@ fn swap_remove_moves_owned_table_fields_out_and_reuses_the_slot() {
 import std.collections.Table
 
 struct Marker { id: int }
-impl Drop for Marker { fn drop(mut self) { print(self.id, end: ",") } }
+impl Drop for Marker { fn drop(mut self) { print(self.id, end: ",") catch _ => assert(false) } }
 struct Row { name: Text, value: Text, marker: Marker }
 fn row(id: int, name: Str) -> Row {
     Row { name: Text.from(name), value: f"value:{name}", marker: Marker { id } }
@@ -860,7 +860,7 @@ mod hosted {
         var owner = Text.from("a/b")
         let Some(name) = final_part(owner) else { return }
         owner = Text.from("moved")
-        print(name)
+        print(name) catch _ => assert(false)
     }
     "#,
                 "owner = Text.from(\"moved\")",
@@ -1111,8 +1111,8 @@ mod hosted {
     import std.process.exit
     fn stop() -> i64 { exit(code: 47) }
     fn main() -> i64 {
-        defer print("must not run")
-        print("before exit")
+        defer print("must not run") catch _ => assert(false)
+        print("before exit") catch _ => assert(false)
         stop()
     }
     "#,

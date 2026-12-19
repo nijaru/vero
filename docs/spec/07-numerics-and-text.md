@@ -168,10 +168,10 @@ fn main() {
     var left = 2
     let line = f"{city}: {left} left"
     left = 1
-    try_print(line)?
+    print(line)?
     let saved: Text = f"{city}: {left} left"
     city = Text.from("Rome")
-    try_print(saved)?
+    print(saved)?
 }
 ```
 
@@ -196,11 +196,10 @@ the caller needs to resume after partial acceptance. Acceptance, flush,
 and durability are distinct operations. See
 [exact write progress](../stdlib.md#exact-write-progress).
 
-`Display` renders validated UTF-8 to a `TextSink`. `print_to` writes to
-a supplied sink through `Write`, and `try_print` writes to stdout. Both
-stop at the first error and preserve earlier accepted output. `print`
-also writes to stdout but traps on `IoError` instead of returning it,
-terminating immediately without unwinding, as `assert` does. See
+`Display` renders validated UTF-8 to a `TextSink`. The prelude operation
+`print` returns `void ! IoError` for stdout. With `to: mut out`, where
+`out` has type `W: Write`, it returns `void ! W.Error`. The first error
+stops rendering and preserves earlier accepted output. See
 [printing](../stdlib.md#printing).
 
 [`std.fmt`](../stdlib.md#stdfmt) adapters implement `Display`. After

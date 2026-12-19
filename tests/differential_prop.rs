@@ -61,18 +61,18 @@ fn consume(x: int) {
             .Sub(n) => { result -= n },
         }
     }
-    print(result)
+    print(result) catch _ => assert(false)
 }"#,
     r#"fn require(x: int) -> int ! int { if x < 0 { fail x }; x * 2 }
 fn checked(x: int) -> int ! int {
-    defer print("leave", x)
+    defer print("leave", x) catch _ => assert(false)
     let y = require(x)?
     y + 1
 }
 fn consume(x: int) {
     for i in [x, -x] {
         let result = checked(i) catch code => code - 1
-        print(result)
+        print(result) catch _ => assert(false)
     }
 }"#,
     r#"fn apply[T, R: Storable](x: T, f: (T) -> R) -> R { f(x) }
@@ -80,7 +80,7 @@ fn consume(x: int) {
     var bias = 1
     for i in 0..4 {
         let result = apply(i, |k| { bias += k; x * bias })
-        print(result, bias)
+        print(result, bias) catch _ => assert(false)
     }
 }"#,
     r#"trait Weight { fn weight(self) -> int }
@@ -90,7 +90,7 @@ impl Weight for Scale { fn weight(self) -> int { self.factor * 3 } }
 fn weigh[...T: Weight](items: ...T) {
     var result = 0
     comptime for item in items { result += item.weight() }
-    print(result)
+    print(result) catch _ => assert(false)
 }
 fn consume(x: int) {
     weigh()
@@ -111,15 +111,15 @@ fn consume(x: int) {
             v += i
         }
     }
-    print(row.x, row.offset)
+    print(row.x, row.offset) catch _ => assert(false)
 }"#,
     r#"struct Token { id: int }
-impl Drop for Token { fn drop(mut self) { print("drop", self.id) } }
+impl Drop for Token { fn drop(mut self) { print("drop", self.id) catch _ => assert(false) } }
 fn consume(x: int) {
     var tokens = List[Token].new()
     for i in 0..4 { tokens.push(Token { id: x + i }) }
-    defer print("leaving")
-    for t in take tokens { if t.id == x + 2 { break }; print(t.id) }
+    defer print("leaving") catch _ => assert(false)
+    for t in take tokens { if t.id == x + 2 { break }; print(t.id) catch _ => assert(false) }
 }"#,
 ];
 
@@ -274,8 +274,16 @@ fn malformed_programs_report_source_errors_without_panicking() {
         ("fn main() { let x: int = true }", "V1010", "true"),
         ("fn main() { let n = 1; n += 1 }", "V1003", "n"),
         ("fn main() { let x: u8 = 256 }", "V1010", "256"),
-        ("fn main() { print(missing) }", "V1010", "missing"),
-        ("fn main() { if 7 { print(1) } }", "V1010", "7"),
+        (
+            "fn main() { print(missing) catch _ => assert(false) }",
+            "V1010",
+            "missing",
+        ),
+        (
+            "fn main() { if 7 { print(1) catch _ => assert(false) } }",
+            "V1010",
+            "7",
+        ),
         ("fn main() { let x = 1; let y = x[0] }", "V1010", "x[0]"),
     ] {
         fs::write(dir.path().join("main.vro"), source).unwrap();

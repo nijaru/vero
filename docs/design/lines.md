@@ -352,7 +352,7 @@ import std.text.byte_len
 fn main() {
     var input = Log(open_stream()?)
     let best = max_by(mut input, byte_len, where: |line| line.starts_with("WARN "))?
-    if let Some(line) = best { try_print(line)? }
+    if let Some(line) = best { print(line)? }
 }
 ```
 
@@ -441,7 +441,7 @@ import std.io.stdin
 fn main() {
     var selected = matching(stdin().lines(), "WARN ")
     let best = max_by(mut selected, byte_len)?
-    if let Some(line) = best { try_print(line)? }
+    if let Some(line) = best { print(line)? }
 }
 ```
 
@@ -562,7 +562,7 @@ fn main() {
     var selected = Filtered(stdin().lines(), Short(prefix.view(), 7))
     let best = max_by(mut selected, byte_len)?
     prefix = text("INFO ")?
-    if let Some(line) = best { try_print(line)? }
+    if let Some(line) = best { print(line)? }
 }
 ```
 
@@ -620,9 +620,9 @@ import std.io.stdin
 
 fn main() {
     var selected = matching(stdin().lines(), "WARN", exact: true)
-    if let Some(first) = read_one(mut selected)? { try_print(first)? }
+    if let Some(first) = read_one(mut selected)? { print(first)? }
     let best = max_by(mut selected, byte_len)?
-    if let Some(line) = best { try_print(line)? }
+    if let Some(line) = best { print(line)? }
 }
 ```
 

@@ -11,7 +11,7 @@ import warnings.warning
 
 fn main() {
     if let Some(line) = warning("today.gz")? {
-        try_print(line)?
+        print(line)?
     }
 }
 ```
@@ -38,7 +38,7 @@ fn run(mut out: Writer, paths: [Text], matches: shared fn(Str) -> Bool) -> Resul
     var number = 0
     ordered(paths, matches, |path, line| {
         number += 1
-        print_to(mut out, f"{number} {path}: {line}")
+        print(f"{number} {path}: {line}", to: mut out)
     }, |path, error| {
         number += 1
         report(error, context: f"{number} {path}")
@@ -112,7 +112,7 @@ fn main() {
     let written = deliver(args(), |line| line.starts_with("WARN "), mut number,
         |n, path, line| {
             n += 1
-            print_to(mut out, f"{n} {path}: {line}")
+            print(f"{n} {path}: {line}", to: mut out)
         },
         |n, path, error| {
             n += 1

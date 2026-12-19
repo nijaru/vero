@@ -4,7 +4,7 @@ struct Token {
 
 impl Drop for Token {
     fn drop(mut self) {
-        print(self.id, end: ",")
+        print(self.id, end: ",") catch _ => assert(false)
     }
 }
 
@@ -70,11 +70,11 @@ fn failed_restore() -> ! int {
 }
 
 fn consume(take selected: Token, n: int) {
-    print("call", end: ":")
+    print("call", end: ":") catch _ => assert(false)
 }
 
 fn next(refuse: bool) -> int ! int {
-    print("next", end: ":")
+    print("next", end: ":") catch _ => assert(false)
     if refuse {
         fail 8
     }
@@ -104,7 +104,7 @@ impl Slot {
 fn take_projection() {
     let m = mail(70)
     let part = (take m).payload.right
-    print("kept", end: ":")
+    print("kept", end: ":") catch _ => assert(false)
     drop(take part)
 }
 
@@ -113,13 +113,13 @@ fn main() {
         assert(false);
         return
     }
-    print("error", end: ":")
+    print("error", end: ":") catch _ => assert(false)
     drop(take refused)
     let Ok(delivered) = deliver(mail(4), false) else {
         assert(false);
         return
     }
-    print("ok", end: ":")
+    print("ok", end: ":") catch _ => assert(false)
     drop(take delivered)
     overwrite(true)
     overwrite(false)
@@ -131,7 +131,7 @@ fn main() {
     var slot = Slot { value: 0 }
     if let mut field = slot.field() {
         field = 1;
-        print("yield", end: ":")
+        print("yield", end: ":") catch _ => assert(false)
     }
     assert(slot.value == 1)
     {

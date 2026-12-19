@@ -28,11 +28,11 @@ fn main() {
     var last: Str = "unknown"
     match parse(line) {
         .Reading(field) => remember(mut last, field.name),
-        .Invalid => print("missing separator"),
+        .Invalid => print("missing separator")?,
     }
-    print(last)
+    print(last)?
     line = Text.from("east=7")
-    print(line)
+    print(line)?
 }
 ```
 
@@ -78,7 +78,7 @@ fn first(samples: Span[int]) -> int? {
 fn main() {
     var data = [10, 12, 20]
     calibrate(mut data, 2)
-    print(first(data) ?? 0, data[2])
+    print(first(data) ?? 0, data[2])?
 }
 ```
 
@@ -125,12 +125,12 @@ fn main() {
     var meter = Meter { value: 0, limit: 5 }
     with limit = meter.ceiling() {
         meter.tick()
-        print("limit", limit)
+        print("limit", limit)?
     }
     if let mut value = meter.positive() {
         value += 2
     }
-    print(meter.value)
+    print(meter.value)?
 }
 ```
 

@@ -27,7 +27,7 @@ fn main() {
             push(mut names, text(name)?)?
         }
     }
-    for name in names { try_print(name)? }
+    for name in names { print(name)? }
 }
 ```
 

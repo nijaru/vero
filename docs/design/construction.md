@@ -13,7 +13,7 @@ fn main() {
     var desk = Desk(seats: 1)
     let reply = book(mut desk, Order(id: 7, group: 1))
     if let Booked(left) = reply {
-        try_print(f"Booked: {left} left")?
+        print(f"Booked: {left} left")?
     }
 }
 ```

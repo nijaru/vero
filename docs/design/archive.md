@@ -21,7 +21,7 @@ import std.io.{stdin, find}
 fn main() {
     var lines = stdin().lines()
     if let Some(line) = find(mut lines, |s| s.starts_with("WARN "))? {
-        try_print(line)?
+        print(line)?
     }
 }
 ```
@@ -45,7 +45,7 @@ import report.warning
 
 fn main() {
     if let Some(line) = warning(open(stdin())?)? {
-        try_print(line)?
+        print(line)?
     }
 }
 ```

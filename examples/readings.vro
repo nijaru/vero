@@ -15,9 +15,9 @@ fn total(line: Str) -> int ! ReadingError {
 fn main() {
     for line in ["10,12,20", "8,missing,6"] {
         let sum = total(line) catch _ => {
-            print("Invalid reading")
+            print("Invalid reading")?
             continue
         }
-        print(sum)
+        print(sum)?
     }
 }

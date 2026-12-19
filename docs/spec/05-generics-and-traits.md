@@ -69,7 +69,7 @@ the closure determines the type of `8`.
 A later callback can supply types for an earlier one. Use the signature
 of a named non-generic function or a local callable, or the written
 parameter and result types of a closure. For example, if `send` takes
-`(T) -> void` and `() -> T`, `send(|n| print(n), || -> u8 { 3 })` gives
+`(T) -> void` and `() -> T`, `send(|n| { let _ = print(n) }, || -> u8 { 3 })` gives
 `n` the type `u8`. With `|| 3u8` instead, the checker would have to inspect
 a later body to infer `n`. Annotate `n` or bind the second closure to a
 local before the call.
@@ -158,12 +158,14 @@ the binder nor the parameter can have a default. The parameter
 is valid, and the pack cannot be a backing source in `from` or `<=`.
 
 ```vero
-fn log[...T: Display](values: ...T, sep: Str = " ") {
-    print(...values, sep: sep)
+import std.io.IoError
+
+fn log[...T: Display](values: ...T, sep: Str = " ") -> ! IoError {
+    print(...values, sep: sep)?
 }
 
 fn main() {
-    log("count", 3, sep: ": ")
+    log("count", 3, sep: ": ")?
 }
 ```
 
@@ -329,7 +331,7 @@ import std.io.{File, IoError}
 
 fn print_lines(mut file: File) -> ! IoError {
     for line in mut file.lines() {
-        try_print(line)?
+        print(line)?
     }?
 }
 ```

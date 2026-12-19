@@ -23,14 +23,14 @@ fn main() {
     for mut n in samples {
         n += 1
     }
-    print(above(samples, 12), above(10..15, 12))
+    print(above(samples, 12), above(10..15, 12))?
     let sum = total(samples.span()) catch _ => {
-        print("overflow")
+        print("overflow")?
         return
     }
-    print(sum)
+    print(sum)?
     for n in take samples {
-        print(n)
+        print(n)?
     }
 }
 ```
@@ -90,11 +90,11 @@ impl EachStream[int] for Cursor {
 fn main() {
     var ids = Cursor { next: 1, end: 4 }
     for id in mut ids {
-        print("first", id)
+        print("first", id)?
         break
     }
     for id in mut ids {
-        print("next", id)
+        print("next", id)?
     }
 }
 ```
@@ -150,15 +150,17 @@ fn make_scale(factor: int) -> opaque own (int) -> int {
     own |n| n * factor
 }
 
-fn row[...T: Display](fields: ...T) {
-    print(...fields, sep: ",")
+import std.io.IoError
+
+fn row[...T: Display](fields: ...T) -> ! IoError {
+    print(...fields, sep: ",")?
 }
 
 fn main() {
     let rule = calibration()
     let scale = make_scale(10)
     let value = measure(rule, 40)
-    row("west", value, scale(value))
+    row("west", value, scale(value))?
 }
 ```
 

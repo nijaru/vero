@@ -119,14 +119,14 @@ import io.{Socket, OutputError, write_buffered}
 pub fn reply(take socket: Socket, label: Str, payload: Str)
     -> Result[Unit, OutputError] {
     write_buffered(take socket, |out| {
-        print_to(mut out, label)?
-        print_to(mut out, payload)
+        print(label, to: mut out)?
+        print(payload, to: mut out)
     })
 }
 ```
 
-Here `print_to` accepts bytes into a writer. It does not promise a
-flush. Keep [the command's `try_print`](candidate.md#when-the-caller-needs-to-recover)
+Here `print` accepts bytes into a writer. It does not promise a
+flush. Keep [the command's `print`](candidate.md#when-the-caller-needs-to-recover)
 for the common case where a single call should also check completion.
 
 The proposed library call takes ownership of the connection. Its callback
@@ -164,9 +164,9 @@ A protocol helper might try to replace a failed line on the same socket:
 import io.{Writer, IoError}
 
 fn label(mut out: Writer, name: Str) -> Result[Unit, IoError] {
-    match print_to(mut out, name) {
+    match print(name, to: mut out) {
         Ok(()) => Ok(())
-        Err(e) => print_to(mut out, "unknown")
+        Err(e) => print("unknown", to: mut out)
     }
 }
 ```

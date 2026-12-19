@@ -18,7 +18,7 @@ fn main() {
             totals.insert(Text.from(name), value)
         }
     }
-    print(samples.len(), totals.get("west") ?? 0)
+    print(samples.len(), totals.get("west") ?? 0)?
 }
 ```
 
@@ -58,7 +58,7 @@ fn main() {
     let zero = Simd[i32, 4].splat(0)
     let lanes = Simd.masked_load(values, 0, active, zero)
     let high = lanes.gt(Simd.splat(11))
-    print(Simd.select(high, lanes, zero).reduce_sum())
+    print(Simd.select(high, lanes, zero).reduce_sum())?
 }
 ```
 
@@ -91,8 +91,8 @@ fn main() {
     var saved = Pool[int].new()
     let id = saved.try_insert(sample.value) catch _ => return
     scratch.reset()
-    print(saved.remove(id) ?? 0)
-    print(saved.get(id).is_none())
+    print(saved.remove(id) ?? 0)?
+    print(saved.get(id).is_none())?
 }
 ```
 
@@ -123,7 +123,7 @@ fn main() -> ! IoError {
     var chunk: Array[u8, 64] = [0; 64]
     let n = input.read_line(mut chunk)?
     if n > 0 {
-        print_to(mut out, "bytes", n, "first", fmt.hex(chunk[0]))?
+        print("bytes", n, "first", fmt.hex(chunk[0]), to: mut out)?
     }
     out.flush()?
 }
@@ -170,7 +170,7 @@ fn main() {
             for n in values {
                 sum += n
             }
-            print(sum)
+            print(sum)?
         }
     }
 }
@@ -210,8 +210,8 @@ fn total(take batch: List[int]) -> int ! (SpawnError, List[int]) {
 
 fn main() {
     match total(List.of(10, 12, 20)) {
-        Ok(sum) => print(sum),
-        Err((_, pending)) => print("not started", pending.len()),
+        Ok(sum) => print(sum)?,
+        Err((_, pending)) => print("not started", pending.len())?,
     }
 }
 ```
@@ -240,7 +240,7 @@ fn main() {
     let n = unsafe {
         strlen(name.as_ptr().cast[CChar]())
     }
-    print(n)
+    print(n)?
 }
 ```
 

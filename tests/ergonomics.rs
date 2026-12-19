@@ -65,7 +65,7 @@ pub enum Entry[T: Storable] { Pair { first: T, second: T }, Single(T) }
         r#"
 import .model.Entry
 struct Item { id: int }
-impl Drop for Item { fn drop(mut self) { print(self.id) } }
+impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
 fn item(id: int) -> Item { Item { id } }
 fn stop() -> Item ! int { fail 7 }
 fn interrupted() -> void ! int {
@@ -162,7 +162,7 @@ fn array_context_preserves_element_order_scope_and_ownership() {
     let dir = fixture();
     let root = dir.path();
     let program = r#"struct Item { id: int }
-impl Drop for Item { fn drop(mut self) { print(self.id) } }
+impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
 fn main() {
     let empty = [None, Some(7)]
     let full = [Some(7), None]
@@ -411,14 +411,14 @@ fn from_variants_check_once_and_wrap_affine_errors() {
         r#"
 @derive(Debug)
 struct Detail { id: int }
-impl Drop for Detail { fn drop(mut self) { print(self.id) } }
+impl Drop for Detail { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
 @derive(Debug)
 pub enum AppError[T] { @from
     Inner(T), Empty }
 fn parse() -> int ! Detail { fail Detail { id: 71 } }
 fn success() -> int ! Detail { 2 }
 fn run() -> int ! AppError[Detail] {
-    defer print("leaving")
+    defer print("leaving") catch _ => assert(false)
     parse()?
 }
 fn explicit() -> Result[int, AppError[Detail]] { Ok(parse()?) }
@@ -609,9 +609,9 @@ fn main() {
     assert(large.len() == 67108865)
     let Ok(file) = File.create("output") else { assert(false); return }
     var writer = take file
-    let Ok(()) = print_to(mut writer, "file") else { assert(false); return }
-    let Ok(()) = try_print("try", 1, sep: ":", end: " ") else { assert(false); return }
-    print("default")
+    let Ok(()) = print("file", to: mut writer) else { assert(false); return }
+    let Ok(()) = print("try", 1, sep: ":", end: " ") else { assert(false); return }
+    print("default")?
 }
 "#,
     );
@@ -621,8 +621,8 @@ fn main() {
     source(
         root,
         r#"fn main() {
-        let Err(.Write) = try_print("fallible") else { assert(false); return }
-        print("trap")
+        let Err(.Write) = print("fallible") else { assert(false); return }
+        print("propagated")?
     }"#,
     );
     success(vero(root, &["build", "main.vro", "-o", "printer"]));
@@ -630,7 +630,7 @@ fn main() {
         .stdout(Stdio::from(fs::File::open(root.join("valid")).unwrap()))
         .output()
         .unwrap();
-    failure(out, "stdout write failed");
+    failure(out, "Write");
 }
 
 #[test]
@@ -645,22 +645,22 @@ import std.ops.Hash
 struct Key { key: int, stamp: int }
 impl Equal for Key { fn eq(self, other: Self) -> bool { self.key == other.key } }
 impl Hash for Key {
-    fn hash[H: Hasher](self, mut h: H) { print("hash", self.stamp); h.write(b"collision") }
+    fn hash[H: Hasher](self, mut h: H) { print("hash", self.stamp) catch _ => assert(false); h.write(b"collision") }
 }
-impl Drop for Key { fn drop(mut self) { print("key", self.stamp) } }
+impl Drop for Key { fn drop(mut self) { print("key", self.stamp) catch _ => assert(false) } }
 struct Item { value: int }
-impl Drop for Item { fn drop(mut self) { print("value", self.value) } }
+impl Drop for Item { fn drop(mut self) { print("value", self.value) catch _ => assert(false) } }
 fn main() {
     var map = Map[Key, Item].new()
     let first = Key { key: 1, stamp: 10 }
     let original = Item { value: 100 }
     with mut item = map.entry_or_insert(take first, take original) { item.value += 1 }
-    print("inserted")
+    print("inserted") catch _ => assert(false)
     let duplicate = Key { key: 1, stamp: 20 }
     let unused = Item { value: 200 }
     with mut item = map.entry_or_insert(take duplicate, default: take unused) { item.value += 1 }
     assert(map.len() == 1)
-    print("updated")
+    print("updated") catch _ => assert(false)
     drop(take map)
 }
 "#,
@@ -734,7 +734,7 @@ fn reorder_affine_elements_stably_and_copy_spans_into_lists() {
         r#"
 struct Cell { value: int }
 struct Item { key: int, id: int }
-impl Drop for Item { fn drop(mut self) { print(self.id) } }
+impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
 fn compare(a: Item, b: Item) -> Ordering { Order.cmp(a.key, b.key) }
 fn sort_generic[T: Order](mut span: MutSpan[T]) { span.sort() }
 fn main() {
@@ -784,7 +784,7 @@ fn main() {
     assert(items[0].id == 20 and items[1].id == 40 and items[2].id == 10 and items[3].id == 30)
     items.reverse()
     assert(items[0].id == 30 and items[3].id == 20)
-    print("drop")
+    print("drop") catch _ => assert(false)
     drop(take items)
 }
 "#,
@@ -895,7 +895,7 @@ fn main() {
     for radix in [-1, 0, 1, 37] {
         source(
             root,
-            &format!("fn main() {{ print(10.to_text_radix({radix})) }}"),
+            &format!("fn main() {{ print(10.to_text_radix({radix})) catch _ => assert(false) }}"),
         );
         failure(vero(root, &["run", "main.vro"]), "radix must be in 2..=36");
     }
@@ -953,7 +953,7 @@ fn main() -> ! Error {
     left.sort(); right.sort()
     var distance = 0
     for i in 0..left.len() { distance += max(left[i], right[i]) - min(left[i], right[i]) }
-    print(distance)
+    print(distance) catch _ => assert(false)
 }
 "#;
     assert_eq!(DAY_ONE.lines().count(), 18);

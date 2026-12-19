@@ -6,15 +6,15 @@ get an owned string.
 
 | Task | Earlier parts call | Working proposal |
 | --- | --- | --- |
-| Print now | `try_print(sale.city, ": ", sale.left, " left", sep: "")?` | `try_print(f"{sale.city}: {sale.left} left")?` |
+| Print now | `print(sale.city, ": ", sale.left, " left", sep: "")?` | `print(f"{sale.city}: {sale.left} left")?` |
 | Keep the line | `text(sale.city, ": ", sale.left, " left")?` | `text(f"{sale.city}: {sale.left} left")?` |
 
 The second form puts the spaces and punctuation where they appear to
 the customer. A format literal is one argument, not another family of
-output functions. Use `try_print` for checked stdout or `print_to` for a
+output functions. Use `print` for checked stdout or `to: mut out` for a
 supplied writer. Neither needs a separate line variant: LF is the default
 and `end: ""` omits it. Plain strings
-stay literal. `try_print("{name}")` prints the braces and the word
+stay literal. `print("{name}")` prints the braces and the word
 `name`. Inside a format literal, `{{` and `}}` print single braces.
 
 ## What happens before the first byte?
@@ -27,7 +27,7 @@ record with those fields. No callback, captured expression or owned
 copy of the city is required. The implementation can specialize the
 layout per literal. Don't assume different layouts have the same type.
 
-`try_print` writes literal text and field values, then LF. Integers
+`print` writes literal text and field values, then LF. Integers
 use decimal without grouping. The operation can stream to its writer;
 it doesn't promise a single system call or a zero-allocation I/O stack.
 `text` builds independent UTF-8 without LF and can fail to allocate.
@@ -42,11 +42,11 @@ import std.text.clear
 fn show(mut city: Text, left: Int) -> Result[Unit, IoError] {
     let line = f"{city}: {left} left"
     clear(mut city)
-    try_print(line)
+    print(line)
 }
 ```
 
-Reject the clear: “`line` still reads `city` at `try_print`. Write it
+Reject the clear: “`line` still reads `city` at `print`. Write it
 first or build owned text before clearing.” The repair inside `main` is
 `let line = text(f"{city}: {left} left")?`. In a helper that currently
 returns only `IoError`, also account for allocation failure. By contrast,
@@ -74,7 +74,7 @@ import std.text.Format
 import std.io.IoError
 
 pub fn announce(line: Format) -> Result[Unit, IoError] {
-    try_print(line)
+    print(line)
 }
 ```
 
@@ -113,9 +113,9 @@ import std.io.IoError
 
 fn print_sale(sale: Saved, compact: Bool) -> Result[Unit, IoError] {
     if compact {
-        return try_print(f"{sale.city} ({sale.left})")
+        return print(f"{sale.city} ({sale.left})")
     }
-    try_print(f"{sale.city}: {sale.left} left")
+    print(f"{sale.city}: {sale.left} left")
 }
 ```
 

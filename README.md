@@ -20,7 +20,7 @@ fn heading(bytes: Span[u8]) -> Str? ! Utf8Error from bytes {
 
 fn main() {
     let title = heading(b"Vero") catch _ => None
-    print(title ?? "Untitled")
+    print(title ?? "Untitled")?
 }
 ```
 

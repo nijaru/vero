@@ -69,7 +69,7 @@ fn main() {
         report(problem)
     }
     for row in rows {
-        try_print(row)?
+        print(row)?
     }
 }
 ```
@@ -252,7 +252,7 @@ in the public API of a simple counter just to save short string copies.
 
 **Keep one booking operation for both commands.** Leave presentation
 with the caller. Use the [same format literal](formatting.md) with
-`try_print` for immediate output and `text` for storage. Only the latter
+`print` for immediate output and `text` for storage. Only the latter
 must produce an owned string. Saving after mutation can fail. A product
 requiring a statement for every completed sale would need to secure
 storage before committing it.

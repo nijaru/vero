@@ -79,7 +79,7 @@ fn public_alias_precedes_a_physical_child_in_either_file_order() {
     put(
         root,
         "src/app/main.vro",
-        "import .x.value\nfn main() { print(value()) }\n",
+        "import .x.value\nfn main() { print(value())? }\n",
     );
     for export in [
         "pub import .real as x",
@@ -112,7 +112,7 @@ fn unordered_file_imports_shadow_exports_and_explicit_paths_beat_wildcards() {
         put(
             root,
             "src/app/main.vro",
-            &format!("{imports}\nfn main() {{ print(answer()) }}\n"),
+            &format!("{imports}\nfn main() {{ print(answer())? }}\n"),
         );
         for file in ["src/app/a.vro", "src/app/z.vro"] {
             put(root, file, export);

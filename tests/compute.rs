@@ -115,7 +115,7 @@ fn portable_ceiling_rejects_effects_and_unbounded_calls() {
     const CHECK: &[&str] = &["check", "main.vro", "--message-format", "json"];
     for (text, message) in [
         (
-            "portable fn bad() { print(17) }",
+            "portable fn bad() { print(17) catch _ => assert(false) }",
             "nontrapping portable operation",
         ),
         (

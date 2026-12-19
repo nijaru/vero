@@ -673,12 +673,15 @@ impl Specializer<'_> {
                             );
                             crate::checked::BuiltinOp::WriteSink(Some(write))
                         }
-                        crate::checked::BuiltinOp::Print { trap, to, .. } => {
+                        crate::checked::BuiltinOp::Print { .. } => {
                             let b = self.src.builtins;
-                            let sink = if *to {
+                            let sink = if let Some(writer) = args
+                                .iter()
+                                .find(|a| a.parameter == crate::checked::print_slot::WRITER)
+                            {
                                 Type::Struct(
                                     b.writer_sink,
-                                    vec![self.concrete(&args[0].value.ty, src_subst)],
+                                    vec![self.concrete(&writer.value.ty, src_subst)],
                                 )
                             } else {
                                 Type::Struct(b.stdout_sink, vec![])
@@ -699,8 +702,6 @@ impl Specializer<'_> {
                                 &sink,
                             );
                             crate::checked::BuiltinOp::Print {
-                                trap: *trap,
-                                to: *to,
                                 sink: Some(self.mono_type(&sink)),
                                 write: Some(write),
                                 renders,

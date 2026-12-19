@@ -46,16 +46,16 @@ fn reject(source: &str, message: &str) {
 fn separate_module_visits_and_forwards_in_place() {
     let library = r#"import std.io.Write
 fn line[W: Write, ...U: Display](mut out: W, items: ...U, separator: Str) -> void ! W.Error {
-    print_to(mut out, ...items, sep: separator, end: "!")?
+    print(...items, to: mut out, sep: separator, end: "!")?
 }
 pub fn log[W: Write, ...T: Display](mut out: W, values: ...T, sep: Str) -> void ! W.Error {
-    print_to(mut out, f"sep={sep}:", ...values, sep: "|")?
+    print(f"sep={sep}:", ...values, sep: "|", to: mut out)?
     line(mut out, "[", ...values, "]", separator: sep)?
     comptime for v in values {
         let item: Text = f"{v}"
-        print_to(mut out, item, end: ";")?
+        print(item, end: ";", to: mut out)?
     }
-    print(...values, sep: sep)
+    print(...values, sep: sep) catch _ => assert(false)
 }
 "#;
     let main = r#"import .log.log
@@ -106,11 +106,11 @@ struct A { n: int }
 struct B { n: int }
 impl Weight for A { fn weight(self) -> int { self.n } }
 impl Weight for B { fn weight(self) -> int { self.n * 10 } }
-fn arg(i: int) -> int { print(i); i }
+fn arg(i: int) -> int { print(i) catch _ => assert(false); i }
 fn sum[P: Display, ...T: Weight](prefix: P, values: ...T, first: int, second: int) {
     var total = 0
     comptime for v in values { total += v.weight() }
-    print(prefix, total, first, second)
+    print(prefix, total, first, second) catch _ => assert(false)
 }
 fn main() {
     sum[int](arg(1), A { n: arg(2) }, B { n: arg(3) }, second: arg(4), first: arg(5))
@@ -124,13 +124,13 @@ fn nested_visits_have_independent_types_and_borrow_affine_inputs() {
     let source = r#"fn copies[...T: Copy + Display](xs: ...T) {
     comptime for x in xs {
         let item = x
-        defer print(item, end: "!")
+        defer print(item, end: "!") catch _ => assert(false)
     }
 }
 fn pairs[...T: Display](values: ...T, end: Str = ";") {
     comptime for left in values {
         comptime for right in values {
-            print(left, right, sep: ":", end: end)
+            print(left, right, sep: ":", end: end) catch _ => assert(false)
         }
     }
 }
@@ -150,28 +150,28 @@ fn main() {
 #[test]
 fn preparation_and_visits_have_ordinary_exit_cleanup() {
     let source = r#"struct Token { id: int }
-impl Drop for Token { fn drop(mut self) { print("drop", self.id) } }
-fn token(n: int) -> Token { print("make", n); Token { id: n } }
-fn stop() -> int ! int { print("stop"); fail 9 }
-fn emit[...T: Display](take t: Token, xs: ...T, tail: int) { print(t.id, ...xs, tail) }
-fn number(n: int) -> int { print(n); n }
+impl Drop for Token { fn drop(mut self) { print("drop", self.id) catch _ => assert(false) } }
+fn token(n: int) -> Token { print("make", n) catch _ => assert(false); Token { id: n } }
+fn stop() -> int ! int { print("stop") catch _ => assert(false); fail 9 }
+fn emit[...T: Display](take t: Token, xs: ...T, tail: int) { print(t.id, ...xs, tail) catch _ => assert(false) }
+fn number(n: int) -> int { print(n) catch _ => assert(false); n }
 fn prepare() -> void ! int {
-    defer print("outer")
+    defer print("outer") catch _ => assert(false)
     emit(token(1), number(2), token(3).id, stop()?, tail: number(4))
 }
 fn visit[...T: Display](mode: int, xs: ...T) -> void ! int {
-    defer print("done")
+    defer print("done") catch _ => assert(false)
     var n = 0
     comptime for v in xs {
-        defer print("after", v)
+        defer print("after", v) catch _ => assert(false)
         n += 1
         if n == 1 { continue }
         if mode == 1 { break }
         if mode == 2 { return }
         if mode == 3 { let _ = stop()? }
-        print(v)
+        print(v) catch _ => assert(false)
     }
-    print("end")
+    print("end") catch _ => assert(false)
 }
 fn main() {
     let Err(9) = prepare() else { assert(false); return }
@@ -210,11 +210,11 @@ fn checks_bounds_even_for_zero_visits_and_never_treats_a_pack_as_a_value() {
             "cannot move",
         ),
         (
-            "fn f[...T: Copy](xs: ...T) { comptime for x in xs { print(x) } }",
+            "fn f[...T: Copy](xs: ...T) { comptime for x in xs { print(x) catch _ => assert(false) } }",
             "requires Display",
         ),
         (
-            "fn f[...T: Display](xs: ...T) { print(xs) }",
+            "fn f[...T: Display](xs: ...T) { print(xs) catch _ => assert(false) }",
             "only be spread",
         ),
         (

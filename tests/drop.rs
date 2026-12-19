@@ -114,9 +114,9 @@ fn fresh_mutable_arguments_drop_the_current_owner_once_on_every_exit() {
         dir.path().join("main.vro"),
         r#"
 struct Token { id: int }
-impl Drop for Token { fn drop(mut self) { print(self.id) } }
-fn make() -> Token { print("make"); Token { id: 1 } }
-fn later() -> int ! int { print("later"); fail 7 }
+impl Drop for Token { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
+fn make() -> Token { print("make") catch _ => assert(false); Token { id: 1 } }
+fn later() -> int ! int { print("later") catch _ => assert(false); fail 7 }
 fn replace(mut t: Token, n: int) -> ! int {
     t = Token { id: 2 }
     if n == 0 { fail 8 }
@@ -126,7 +126,7 @@ fn main() {
     let Ok(_) = replace(make(), 1) else { assert(false); return }
     let Err(8) = replace(make(), 0) else { assert(false); return }
     let Err(7) = interrupted() else { assert(false); return }
-    print("done")
+    print("done") catch _ => assert(false)
 }
 "#,
     )
@@ -463,7 +463,7 @@ fn rejects_drop_copy_conflicts_and_retains_backing_until_destruction() {
 fn restoring_a_moved_hook_receiver_requires_a_whole_value() {
     let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
     let dir = tmp.path();
-    let prefix = "struct Handle { fd: int }\nimpl Drop for Handle { fn drop(mut self) { print(self.fd) } }\nstruct Envelope { handle: Handle, other: Handle }\nfn go(branch: bool) {\n    var packet = Envelope { handle: Handle { fd: 1 }, other: Handle { fd: 2 } }\n";
+    let prefix = "struct Handle { fd: int }\nimpl Drop for Handle { fn drop(mut self) { print(self.fd) catch _ => assert(false) } }\nstruct Envelope { handle: Handle, other: Handle }\nfn go(branch: bool) {\n    var packet = Envelope { handle: Handle { fd: 1 }, other: Handle { fd: 2 } }\n";
     for movement in [
         "drop(take packet)",
         "drop(take packet.handle)",

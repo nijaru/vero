@@ -5,6 +5,8 @@ and reports malformed input. A missing reading and a broken one have
 separate paths through the program.
 
 ```vero
+import std.io.IoError
+
 fn reading(field: Str) -> int? ! ParseIntError {
     if field.is_empty() {
         return None
@@ -12,17 +14,17 @@ fn reading(field: Str) -> int? ! ParseIntError {
     Some(int.parse(field)?)
 }
 
-fn collect(mut values: List[int], line: Str) {
+fn collect(mut values: List[int], line: Str) -> ! IoError {
     for field in line.split(",") {
         let value = reading(field) catch _ => {
-            print("bad reading:", field)
+            print("bad reading:", field)?
             continue
         }
         values.push(value ?? continue)
     }
 }
 
-fn report(take values: List[int]) {
+fn report(take values: List[int]) -> ! IoError {
     var sum = 0
     let count = values.len()
     for value in take values {
@@ -32,14 +34,14 @@ fn report(take values: List[int]) {
         1 => "reading",
         _ => "readings",
     }
-    print(count, unit, end: ": ")
-    print("total", sum, sep: "=")
+    print(count, unit, end: ": ")?
+    print("total", sum, sep: "=")?
 }
 
 fn main() {
     var values = List[int].new()
-    collect(mut values, "10,,bad,12,20")
-    report(take values)
+    collect(mut values, "10,,bad,12,20")?
+    report(take values)?
 }
 ```
 
@@ -74,7 +76,8 @@ a success value directly. Its last expression supplies that value.
 `_` ignores the error payload. In a `match` pattern it also matches any
 remaining case. The arms must cover every possibility. Here `match`
 produces the string to print. `print` separates arguments with a space
-and ends with a newline unless you set `sep:` or `end:`.
+and ends with a newline unless you set `sep:` or `end:`. Writing can
+fail, so `print(...)?` propagates an output error just like a parse error.
 
 ## Who can still use the list?
 
@@ -94,7 +97,7 @@ fn main() {
         capacity *= 2
         steps += 1
     }
-    print(steps, capacity)
+    print(steps, capacity)?
 }
 ```
 
