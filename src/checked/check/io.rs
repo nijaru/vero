@@ -263,10 +263,7 @@ impl Checker<'_> {
                 name: "read".into(),
                 portable: false,
                 generics: GenericParams::default(),
-                params: params(&[
-                    ("self", Mut, Type::Param(0)),
-                    ("buf", Mut, mut_bytes.clone()),
-                ]),
+                params: params(&[("self", Mut, Type::Param(0)), ("buf", Mut, mut_bytes)]),
                 return_ty: Type::Int,
                 result_header_err: Some(error_projection(read)),
                 from_sources: vec![],
@@ -378,15 +375,6 @@ impl Checker<'_> {
                 false,
             );
         }
-        self.io_primitive(
-            "read_into",
-            IoOp::Read,
-            Some(File),
-            &[("self", Mut, File), ("buffer", Mut, mut_bytes)],
-            Type::Int,
-            Some(io_error.clone()),
-            false,
-        );
         self.register_reader(File, BuiltinOp::Io(IoOp::Read));
         self.register_lines(File, Mut, IoOp::Lines, opaque_lines.clone());
         let next = self.io_primitive(
@@ -572,18 +560,6 @@ impl Checker<'_> {
             };
             let receiver = [("self", Mut, stream.clone())];
             if index == 0 {
-                self.io_primitive(
-                    "read_into",
-                    IoOp::StdinRead,
-                    Some(stream.clone()),
-                    &[
-                        ("self", Mut, stream.clone()),
-                        ("buffer", Mut, Type::MutSpan(Box::new(Type::U8))),
-                    ],
-                    Type::Int,
-                    Some(error.clone()),
-                    false,
-                );
                 self.register_reader(stream.clone(), BuiltinOp::Io(IoOp::StdinRead));
                 self.register_lines(stream, ParamIntent::Take, IoOp::StdinLines, lines.clone());
             } else {

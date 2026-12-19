@@ -85,7 +85,7 @@ const TCP: &str = r#"
 fn echo(mut stream: TcpStream, addr: SocketAddr) -> ! IoError {
     assert(stream.peer_addr()? == addr)
     var buf: Array[u8, 1] = [0]
-    assert(stream.read_into(mut buf)? == 1)
+    assert(stream.read(mut buf)? == 1)
     stream.write_all(buf.span())?
     stream.flush()?
 }
@@ -97,8 +97,8 @@ fn client(addr: SocketAddr, byte: u8) -> ! IoError {
     let msg = [byte]
     assert(socket.write_progress(msg.span())? == 1)
     var echo: Array[u8, 1] = [0]
-    assert(socket.read_into(mut echo)? == 1 and echo[0] == byte)
-    assert(socket.read_into(mut echo)? == 0)
+    assert(socket.read(mut echo)? == 1 and echo[0] == byte)
+    assert(socket.read(mut echo)? == 0)
 }
 
 fn concurrent() -> ! RunError {
@@ -166,7 +166,7 @@ fn cancel_waits(explicit: bool) -> ! RunError {
         })?;
         s.spawn(|| {
             started.fetch_add(1);
-            let Err(.Cancelled) = reader.read_into(mut buf) else { assert(false); return }
+            let Err(.Cancelled) = reader.read(mut buf) else { assert(false); return }
         })?;
         if explicit {
             while started.load() != 2 { sleep(Duration.ms(1)) catch _ => assert(false) }
@@ -183,7 +183,7 @@ fn cancel_waits(explicit: bool) -> ! RunError {
             sleep(Duration.ms(5)) catch _ => assert(false)
             writer.write_all("!".bytes()) catch _ => assert(false)
         })?;
-        assert(reader.read_into(mut buf)? == 1 and buf[0] == b'!' and buf[1] == 42)
+        assert(reader.read(mut buf)? == 1 and buf[0] == b'!' and buf[1] == 42)
     }
 }
 
@@ -217,7 +217,7 @@ fn cancel_progress() -> ! RunError {
             let Err(.Write) = outcome else { assert(false); return }
         })?;
         loop {
-            let n = reader.read_into(mut buf)?
+            let n = reader.read(mut buf)?
             if n == 0 { break }
             received += n
             assert(buf[0] == b'z' and buf[n - 1] == b'z')
@@ -334,7 +334,7 @@ fn socket_api_effects_and_affinity_rejections() {
         ("TcpStream.connect", true),
         ("TcpStream.local_addr", false),
         ("TcpStream.peer_addr", false),
-        ("TcpStream.read_into", true),
+        ("TcpStream.read", true),
         ("TcpStream.close", false),
         ("UdpSocket.bind", false),
         ("UdpSocket.local_addr", false),
@@ -367,6 +367,7 @@ fn socket_api_effects_and_affinity_rejections() {
         assert_eq!(info(resource)["fields"], serde_json::json!([]));
         assert!(!effect(resource, "Drop", "drop"));
     }
+    assert!(effect("TcpStream", "Read", "read"));
     assert!(effect("TcpStream", "Write", "write_all"));
     assert!(!effect("TcpStream", "Output", "flush"));
     assert!(effect("TcpStream", "ProgressWrite", "write_some"));
@@ -415,7 +416,7 @@ fn bad(sock: TcpStream) { dup(sock) }
             r#"
 fn bad(mut sock: TcpStream, mut buf: MutSpan[u8]) -> ! RunError {
     scope s {
-        s.spawn(|| { let _ = sock.read_into(mut buf) })?;
+        s.spawn(|| { let _ = sock.read(mut buf) })?;
         buf[0] = 42
     }
 }
@@ -563,7 +564,7 @@ fn accept_read_cycle(explicit: bool) -> ! RunError {
         })?;
         s.spawn(|| {
             started.fetch_add(1);
-            let Err(.Cancelled) = reader.read_into(mut buf) else { assert(false); return }
+            let Err(.Cancelled) = reader.read(mut buf) else { assert(false); return }
         })?;
         if explicit {
             while started.load() != 2 { sleep(Duration.ms(1)) catch _ => assert(false) }
@@ -578,7 +579,7 @@ fn accept_read_cycle(explicit: bool) -> ! RunError {
             sleep(Duration.ms(5)) catch _ => assert(false)
             writer.write_all("!".bytes()) catch _ => assert(false)
         })?;
-        assert(reader.read_into(mut buf)? == 1 and buf[0] == b'!' and buf[1] == 42)
+        assert(reader.read(mut buf)? == 1 and buf[0] == b'!' and buf[1] == 42)
     }
     reader.close()?
     writer.close()?
@@ -613,7 +614,7 @@ fn partial_write_cycle() -> ! RunError {
             writer.close() catch _ => assert(false)
         })?;
         loop {
-            let n = reader.read_into(mut buf)?
+            let n = reader.read(mut buf)?
             if n == 0 { break }
             received += n
             assert(buf[0] == b'z' and buf[n - 1] == b'z')
@@ -652,7 +653,7 @@ fn connect_cancel_cycle() -> ! RunError {
     var (peer, _) = listener.accept()?
     assert(client.write_progress("x".bytes())? == 1)
     var buf: Array[u8, 1] = [0]
-    assert(peer.read_into(mut buf)? == 1 and buf[0] == b'x')
+    assert(peer.read(mut buf)? == 1 and buf[0] == b'x')
     client.close()?
     peer.close()?
     listener.close()?
@@ -689,7 +690,7 @@ fn atomic_value(counter: Arc[Atomic[int]]) -> int {
 fn echo_once(mut stream: TcpStream, addr: SocketAddr) -> ! IoError {
     assert(stream.peer_addr()? == addr)
     var buf: Array[u8, 1] = [0]
-    assert(stream.read_into(mut buf)? == 1)
+    assert(stream.read(mut buf)? == 1)
     stream.write_all(buf.span())?
     stream.flush()?
 }
@@ -700,11 +701,11 @@ fn parked_tcp() -> ! RunError {
     var (reader, _) = listener.accept()?
     var buf: Array[u8, 2] = [42; 2]
     scope mine(deadline: Instant.now().after(Duration.ms(250))) {
-        let Err(.Cancelled) = reader.read_into(mut buf) else { assert(false); return }
+        let Err(.Cancelled) = reader.read(mut buf) else { assert(false); return }
     }
     assert(buf[0] == 42 and buf[1] == 42)
     writer.write_all("!".bytes())?
-    assert(reader.read_into(mut buf)? == 1 and buf[0] == b'!' and buf[1] == 42)
+    assert(reader.read(mut buf)? == 1 and buf[0] == b'!' and buf[1] == 42)
 }
 
 fn parked_udp() -> ! RunError {
@@ -763,9 +764,9 @@ fn mixed() -> ! RunError {
                 let written = socket.write_progress(msg.span()) catch _ => 0
                 assert(written == 1)
                 var echo_buf: Array[u8, 1] = [0]
-                let got = socket.read_into(mut echo_buf) catch _ => 0
+                let got = socket.read(mut echo_buf) catch _ => 0
                 assert(got == 1 and echo_buf[0] == byte)
-                let eof = socket.read_into(mut echo_buf) catch _ => -1
+                let eof = socket.read(mut echo_buf) catch _ => -1
                 assert(eof == 0)
                 if let counter = echoed_counter.inspect() { counter.fetch_add(1); }
             })?;

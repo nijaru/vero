@@ -910,6 +910,24 @@ fn main() {
 }
 
 #[test]
+fn standard_readers_use_the_read_trait_spelling() {
+    let dir = fixture();
+    let root = dir.path();
+    for (module, reader) in [("fs", "File"), ("io", "Stdin"), ("net", "TcpStream")] {
+        let program = format!(
+            "import std.{module}.{reader}\nfn consume(mut input: {reader}, mut buf: MutSpan[u8]) {{ let _ = input.read(mut buf) }}\nfn main() {{}}"
+        );
+        source(root, &program);
+        success(vero(root, &["check", "main.vro"]));
+        source(root, &program.replace("input.read(", "input.read_into("));
+        failure(
+            vero(root, &["check", "main.vro"]),
+            "unknown method read_into",
+        );
+    }
+}
+
+#[test]
 fn whole_file_operations_have_one_canonical_fs_spelling() {
     let dir = fixture();
     let root = dir.path();

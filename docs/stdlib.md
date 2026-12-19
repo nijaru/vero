@@ -31,7 +31,7 @@
 ## Naming and API conventions
 
 Use short names that read well with their package or receiver. Name a type
-for what it represents and a method for what it does. Prefer `File.read_into`
+for what it represents and a method for what it does. Prefer `File.read`
 and `List.push` to names that repeat the receiver. Use `snake_case` for
 functions and methods and `UpperCamelCase` for types.
 
@@ -1638,8 +1638,9 @@ pub trait ProgressWrite {
 `Read` fills an initialized byte buffer and reports a count in
 `0..=buf.len()`. A short read is not an error. Zero on a nonempty offer
 means EOF. The suffix beyond the count stays untouched. `File`, `Stdin`
-and `TcpStream` implement `Read` with `Error = IoError`; their `read`
-methods perform the same operation as `read_into`. Implement `Read` on
+and `TcpStream` implement `Read` with `Error = IoError`. Use the same
+`reader.read(mut buf)` call on a concrete reader or a generic `R: Read`.
+Implement `Read` on
 other sources to use `read_exact` and [`buffer.Reader`](#stdbuffer).
 
 `read_exact` retries positive short reads on the unfilled suffix. It
@@ -1752,7 +1753,7 @@ fn stdout() -> Stdout
 fn stderr() -> Stderr
 
 # Stdin methods
-fn read_into(mut self, mut buffer: MutSpan[u8]) -> int ! IoError
+fn read(mut self, mut buf: MutSpan[u8]) -> int ! IoError
 fn lines(take self, limit: uint? = None, crlf: bool = false) -> opaque EachStream[Str, IoError]
 ```
 
@@ -1908,7 +1909,7 @@ fn create_new(path: Str) -> File ! IoError
 fn create(path: Str) -> File ! IoError
 fn open_append(path: Str) -> File ! IoError
 fn sync_all(mut self) -> void ! IoError
-fn read_into(mut self, mut buffer: MutSpan[u8]) -> int ! IoError
+fn read(mut self, mut buf: MutSpan[u8]) -> int ! IoError
 fn lines(mut self, limit: uint? = None, crlf: bool = false) -> opaque EachStream[Str, IoError] from self
 fn close(mut self) -> void ! IoError
 
@@ -1922,7 +1923,7 @@ impl Output for File {
 }
 ```
 
-`File.open` opens a read-mode file. `read_into` initializes no new
+`File.open` opens a read-mode file. `read` initializes no new
 slots. It fills a prefix of an initialized buffer and leaves the
 remainder untouched. A zero count on a nonempty offer means EOF.
 An empty offer performs no I/O.
@@ -1996,7 +1997,7 @@ for explicit propagation or recovery. Unread buffered bytes remain with
 the live cursor between traversals. Dropping the cursor
 discards unread buffered bytes and leaves the file at the position reached
 by read-ahead. For exact byte resumption, keep the cursor for subsequent
-traversals or use `File.read_into` directly.
+traversals or use `File.read` directly.
 
 `close` relinquishes the underlying handle and leaves the `File`
 closed on either outcome. Closing an already closed file succeeds.
@@ -2216,7 +2217,7 @@ fn close(mut self) -> void ! IoError
 fn connect(addr: SocketAddr) -> TcpStream ! IoError
 fn local_addr(self) -> SocketAddr ! IoError
 fn peer_addr(self) -> SocketAddr ! IoError
-fn read_into(mut self, mut buf: MutSpan[u8]) -> int ! IoError
+fn read(mut self, mut buf: MutSpan[u8]) -> int ! IoError
 fn close(mut self) -> void ! IoError
 
 # UdpSocket
@@ -2232,7 +2233,7 @@ optional numeric scope ID) and returns `IoError.Argument` for invalid
 input. Bind with port zero to request an OS-assigned port, then use
 `local_addr` to retrieve it. `TcpListener.bind` also starts listening;
 `accept` returns an independent connected stream and its peer address.
-`TcpStream.read_into` fills only the returned prefix. Zero on a nonempty
+`TcpStream.read` fills only the returned prefix. Zero on a nonempty
 buffer means EOF; an empty buffer performs no read. UDP sends and receives
 one datagram per call. `recv_from` returns the number of bytes copied and
 the sender's address; bytes beyond the buffer are discarded by the OS.

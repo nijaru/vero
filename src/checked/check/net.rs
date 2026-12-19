@@ -172,14 +172,6 @@ impl Checker<'_> {
             fallible.clone(),
         );
         method(
-            &stream,
-            "read_into",
-            ReadInto,
-            &[stream_mut.clone(), buffer.clone()],
-            Type::Int,
-            fallible.clone(),
-        );
-        method(
             &udp,
             "send_to",
             SendTo,

@@ -21,7 +21,7 @@ impl Wire {
         var bytes = Bytes.new()
         while bytes.len() < 512 {
             if self.pos == self.end {
-                self.end = self.stream.read_into(mut self.chunk)?
+                self.end = self.stream.read(mut self.chunk)?
                 self.pos = 0
                 if self.end == 0 {
                     if bytes.len() != 0 { fail .Read }

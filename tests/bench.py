@@ -84,10 +84,10 @@ fn channel() -> ! BenchError {
 fn echo(mut peer: TcpStream) -> ! IoError {
     var byte: Array[u8, 1] = [0]
     for _ in 0..(operations / clients) {
-        assert(peer.read_into(mut byte)? == 1)
+        assert(peer.read(mut byte)? == 1)
         peer.write_all(byte.span())?
     }
-    assert(peer.read_into(mut byte)? == 0)
+    assert(peer.read(mut byte)? == 0)
 }
 
 fn serve(take listener: TcpListener) -> ! BenchError {
@@ -108,7 +108,7 @@ fn request(addr: SocketAddr) -> ! IoError {
     for i in 0..(operations / clients) {
         let byte = [u8.from(i % 251)]
         peer.write_all(byte.span())?
-        assert(peer.read_into(mut reply)? == 1 and reply[0] == byte[0])
+        assert(peer.read(mut reply)? == 1 and reply[0] == byte[0])
     }
     peer.close()?
 }

@@ -65,7 +65,7 @@ fn main() -> ! IoError {
     a.write_all(b"C")?
     a.flush()?
     var buf: Array[u8, 1] = [0]
-    let Err(.Read) = a.read_into(mut buf) else { assert(false); return }
+    let Err(.Read) = a.read(mut buf) else { assert(false); return }
     a.close()?
     let Err(.Write) = a.write_all(b"D") else { assert(false); return }
     let large: Array[u8, 4096] = [b'x'; 4096]
@@ -113,7 +113,7 @@ fn main() -> ! IoError {
     var input = File.open("data")?
     let Err(.Sync) = input.sync_all() else { assert(false); return }
     var buf: Array[u8, 1] = [0]
-    assert(input.read_into(mut buf)? == 1 and buf[0] == b'f')
+    assert(input.read(mut buf)? == 1 and buf[0] == b'f')
 
     var sink = File.open_append("/dev/fd/1")?
     sink.write_all(b"PQ")?
@@ -154,31 +154,31 @@ fn read_bad() -> ! IoError {
 fn main() -> ! IoError {
     var file = File.create("output.txt")?
     var buf: Array[u8, 2] = [0, 99]
-    let .Err(.Read) = file.read_into(mut buf) else { assert(false); return }
+    let .Err(.Read) = file.read(mut buf) else { assert(false); return }
     file.write_all("abc".bytes())?
     flush_output(mut file)?
     file.close()?
     file.close()?
     let .Err(.Write) = file.write_all("!".bytes()) else { assert(false); return }
     let .Err(.Write) = file.flush() else { assert(false); return }
-    let .Err(.Read) = file.read_into(mut buf) else { assert(false); return }
+    let .Err(.Read) = file.read(mut buf) else { assert(false); return }
     let .Err(.Read) = (for _ in mut file.lines() { assert(false) }) else { assert(false); return }
 
     var input = File.open("output.txt")?
     drop(take file)  # Must not close input even if the OS reused the descriptor.
     var empty: Array[u8, 0] = []
-    assert(input.read_into(mut empty)? == 0)
+    assert(input.read(mut empty)? == 0)
     let .Err(.Write) = input.write_all("!".bytes()) else { assert(false); return }
     let .Err(.Write) = input.flush() else { assert(false); return }
-    assert(input.read_into(mut buf)? == 2 and buf[0] == b'a' and buf[1] == b'b')
-    assert(input.read_into(mut buf)? == 1 and buf[0] == b'c' and buf[1] == b'b')
-    assert(input.read_into(mut buf)? == 0)
+    assert(input.read(mut buf)? == 2 and buf[0] == b'a' and buf[1] == b'b')
+    assert(input.read(mut buf)? == 1 and buf[0] == b'c' and buf[1] == b'b')
+    assert(input.read(mut buf)? == 0)
 
     let .Err(.NotFound) = File.open("does-not-exist") else { assert(false); return }
     let .Err(.InvalidPath) = File.open("output.txt\0ignored") else { assert(false); return }
     for _ in 0..128 {
         var scoped = File.open("output.txt")?
-        assert(scoped.read_into(mut buf)? == 2)
+        assert(scoped.read(mut buf)? == 2)
         let .Err(.InvalidUtf8) = read_bad() else { assert(false); return }
     }
 }
@@ -240,7 +240,7 @@ fn exercise() -> ! IoError {
     assert(next_is_y)
     drop(take remainder)  # seven was read ahead and is discarded.
     var buf: Array[u8, 1] = [0]
-    assert(resume.read_into(mut buf)? == 0)
+    assert(resume.read(mut buf)? == 0)
 
     var long = File.open("long.log")?
     var long_lines = long.lines()
@@ -318,10 +318,10 @@ fn file_cursor_loans_and_affine_file() {
             r#"
             var lines = file.lines()
             var buf: Array[u8, 2] = [0; 2]
-            let _ = file.read_into(mut buf)?
+            let _ = file.read(mut buf)?
             for _ in mut lines {}?
         "#,
-            "file.read_into(mut buf)",
+            "file.read(mut buf)",
             "loan",
         ),
         (

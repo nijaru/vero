@@ -34,9 +34,9 @@ fn finish[W: Output](mut out: W) -> ! W.Error { out.flush()? }
 fn main() -> ! IoError {
     var input: Stdin = stdin()
     var empty: Array[u8, 0] = []
-    assert(input.read_into(mut empty)? == 0)
+    assert(input.read(mut empty)? == 0)
     var one: Array[u8, 1] = [0]
-    assert(input.read_into(mut one)? == 1 and one[0] == b'!')
+    assert(input.read(mut one)? == 1 and one[0] == b'!')
     drop(take input)
     var lines = stdin().lines()
     assert(lines.find(|line| line == "first\r", |_| {})?)
@@ -44,7 +44,7 @@ fn main() -> ! IoError {
     for line? in mut lines { print(line, to: mut output)? }
     drop(take lines)
     var rest = stdin()
-    assert(rest.read_into(mut one)? == 0 and one[0] == b'!')
+    assert(rest.read(mut one)? == 0 and one[0] == b'!')
     output.write_all("stdout\n".bytes())?
     finish(mut output)?
     drop(take output)
@@ -142,7 +142,7 @@ fn main() -> ! IoError {
     drop(take lines)
     var next: Array[u8, 1] = [0]
     var input = stdin()
-    assert(input.read_into(mut next)? == 1 and next[0] == b'g')
+    assert(input.read(mut next)? == 1 and next[0] == b'g')
     var normalized = (take input).lines(crlf: true)
     assert(normalized.next()? == Some("er"))
     assert(normalized.next()? == Some(""))
@@ -318,7 +318,7 @@ fn main() -> ! IoError {
     var input = stdin()
     var lines = (take input).lines()
     var one: Array[u8, 1] = [0]
-    let _ = input.read_into(mut one)?
+    let _ = input.read(mut one)?
     for _ in mut lines {}?
 }
 "#,
@@ -327,7 +327,7 @@ fn main() -> ! IoError {
     let out = cli(dir.path()).args(["check", "bad.vro"]).output().unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
-        !out.status.success() && err.contains("input.read_into(mut one)") && err.contains("moved"),
+        !out.status.success() && err.contains("input.read(mut one)") && err.contains("moved"),
         "{err}"
     );
 }

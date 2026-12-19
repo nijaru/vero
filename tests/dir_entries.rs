@@ -197,7 +197,7 @@ fn main() -> ! IoError {
         assert(descriptors()? == baseline)
     }
     var buf: Array[u8, 1] = [0]
-    assert(guard.read_into(mut buf)? == 1 and buf[0] == b'g')
+    assert(guard.read(mut buf)? == 1 and buf[0] == b'g')
 }
 "#;
 
