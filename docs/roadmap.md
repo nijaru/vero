@@ -22,37 +22,43 @@ a problem, not to accommodate the current compiler.
 | III. Language finalization | Review the [language baseline](design/candidate.md#language-boundary) as a unit. Each public operation must explain access, failure, retention and cost without relying on its implementation. |
 | **IV. Implementation (active)** | Migrate the compiler, specification, standard library and callers together. Qualify the [same programs](design/README.md#same-work-same-observations) and their failure paths. |
 
-### Validation milestones · weeks
+### Language simplification · weeks
 
-The [programs](design/candidate.md) define the target experience. The
-[design review](design/README.md#core-decisions) explains the trade-offs.
-Use the [four cross-module cases](#language-design-review) to challenge
-the choices, including the cases where a capability is deliberately
-absent. Don't turn an excluded feature into a separate implementation queue.
+Start each sprint with code a Vero programmer should no longer have
+to write, or a rule they should no longer have to learn. Show the
+complete caller before and after an edit across modules. Preserve
+observable ownership, failure, cleanup and cost. A smaller example
+doesn't count if the same complexity moved into a helper or compiler
+exception.
 
-1. **Key updates (qualified on macOS arm64).** See the
-   [caller contracts](design/api-audit.md#what-a-key-update-needs-from-the-compiler)
-   and [measurements](#key-update-measurements).
-2. **Check whether the findings generalize.** Compare the same sources
-   of friction in stream callbacks, then service cleanup. Prioritize
-   repeated problems over a subsystem-by-subsystem rewrite.
-3. **Validate independent use.** Repeat the application edits and
-   [release checks](#what-would-make-v001-ready) outside the checkout.
+1. **Errors and cleanup.** Remove repeated translation at command and
+   library boundaries. Keep context that changes how a caller recovers.
+2. **Ownership.** Check which annotations communicate a real transfer
+   or retained dependency. Eliminate ones the interface already settles.
+3. **Generics and traits.** Use the same operation directly and through
+   a bound. Remove special cases that make callers spell it differently.
+4. **Standard library.** Consolidate operations with the same ownership,
+   allocation and failure contract. Keep materially different choices.
+5. **Syntax.** Reread the resulting applications together. Prefer
+   removing a rule over adding a shorter spelling for a workaround.
+
+Use the [qualification criteria](#current-compiler-evidence-to-retain)
+to check each change. Tooling, installation and benchmarks support these
+decisions; they don't set the next sprint unless a real caller is blocked
+or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Check what Ledger callers need from batch errors.** Start with
-[the command](../examples/ledger/src/main/main.vro) and
-[batch recovery](../examples/ledger/README.md#retry-a-batch). Keep the
-existing error distinctions unless the caller shows they are redundant.
+**Remove redundant error handling from [Ledger](../examples/ledger/README.md#retry-a-batch).**
 
-1. Trace a malformed posting, invalid argument text and failed output.
-   Check what the user can identify and what the caller can retry.
-2. Extract reporting into a helper. Compare forwarding the batch error
-   with translating its variants. Account for moved values, additional
-   conversions, rollback and output already accepted.
-3. Remove only demonstrated duplication. Verify complete command output,
-   failure diagnostics and the imported edit against the current example.
+1. Compare the command's error enum and per-variant translation with
+   reporting the library's batch error directly. Preserve meaningful
+   differences between bad input, rejected postings and output failure.
+2. Check which requirements belong on the generic batch operation and
+   which belong only where an error is reported. Exercise an imported
+   caller with an owned error that has no diagnostic representation.
+3. Verify rollback, retry, cleanup and complete command output. Use the
+   remaining ownership friction to choose the next language change.
 
 ### Reduction order checks
 

@@ -25,7 +25,7 @@ adopted target, not a claim of current compiler support.
 | What do standard APIs promise about behavior and cost? | [Standard library](stdlib.md) |
 | What small edits distinguish acceptance from rejection? | [Design witnesses](design-witnesses.md) |
 | What should keep working across updates? | [Compatibility and migration](roadmap.md#compatibility) |
-| What work remains? | [Engineering roadmap](roadmap.md#current-priorities), [milestones](roadmap.md#validation-milestones--weeks) and [active sprint](roadmap.md#active-sprint--days) |
+| What work remains? | [Engineering roadmap](roadmap.md#current-priorities), [language simplification](roadmap.md#language-simplification--weeks) and [active sprint](roadmap.md#active-sprint--days) |
 | How do I check, run, test or inspect a package? | [CLI commands](spec/09-representation-and-tooling.md#project-and-target-selection) |
 | How do I get syntax highlighting and editor support? | [Editor setup](../editors/README.md) |
 | How do other languages handle the same workloads? | [Cross-language design comparisons](comparisons.md) |
