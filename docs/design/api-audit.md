@@ -146,6 +146,25 @@ bytes deliberately. Never imply that printing flushes a caller's buffer.
   waiting and host access cross memory or completion boundaries. Retain
   explicit operations. This review does not qualify a device backend.
 
+## What a key update needs from the compiler
+
+[`set`](../../stdlib/map.vro) combines a borrowed probe, checked key
+creation and recoverable insertion. It needs no dedicated instruction.
+[`get` and `inspect`](../../src/checked/check/map.rs) share a lookup
+but differ in the checker: `get` accepts `K.Query` under `K: Key`, whereas
+generic `inspect` expects `K`. Implementing `get` as a call to `inspect`
+would reject the imported router. Keep the shared lookup until the
+accessor accepts the same query without losing exact-key support.
+
+[Native lowering](../../src/backend/mlir/map.rs) probes once, then copies,
+lends or retires the slot. Both insertion defaults share one operation:
+it retains the vacant position while deciding whether to call the factory.
+An `entry` followed by `insert` would hash twice on a miss. The
+[hash counter](../../tests/stdlib_contracts.rs) checks calls to user code,
+not the number of buckets examined. Insertion shares the same slot write
+whether refusal traps or returns the unaccepted owners; the
+[allocation ledger](../../src/backend/map_tests.rs) checks that distinction.
+
 ## Where an operation belongs
 
 Prefer a receiver when the defining module owns the operation and the

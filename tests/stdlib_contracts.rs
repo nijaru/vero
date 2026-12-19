@@ -321,6 +321,33 @@ fn main() {
 }
 
 #[test]
+fn key_updates_hash_once_per_operation() {
+    exercise(
+        r#"
+import std.collections.Hasher
+struct Key { calls: Arc[Atomic[int]] }
+impl Equal for Key { fn eq(self, other: Self) -> bool { true } }
+impl Hash for Key {
+    fn hash[H: Hasher](self, mut h: H) {
+        with n = self.calls.inspect() { n.fetch_add(1); }
+        h.write(b"same")
+    }
+}
+fn main() {
+    let calls = Arc.new(Atomic.new(0))
+    var m = Map[Key, int].new(capacity: 4)
+    with mut v = m.entry_or_insert(Key { calls: calls.share() }, 1) { v += 1 }
+    with mut v = m.entry_or_insert_with(Key { calls: calls.share() }, || 0) { v += 1 }
+    let key = Key { calls: calls.share() }
+    if let mut v = m.entry(key) { v += 1 }
+    assert(m.get(key) == Some(4))
+    with n = calls.inspect() { assert(n.load() == 4) }
+}
+"#,
+    );
+}
+
+#[test]
 fn lazy_entries_and_retention_with_collisions_and_affine_keys() {
     exercise(
         r#"
