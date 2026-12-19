@@ -64,9 +64,10 @@ a later output error does not undo the batch.
   caller can read the list without copying it but cannot post another
   entry while the view is still in use.
 - [main](src/main/main.vro) imports the facade, reads `std.env` arguments
-  through `post_batch`, maps source and posting errors separately,
-  and explicitly flushes a buffered stdout writer so an output failure
-  reaches the caller.
+  through `post_batch` and explicitly flushes buffered stdout. In
+  `fn main()`, `?` reports the original error and stops the command.
+  Invalid argument bytes give `Input(InvalidUtf8)`; a broken output pipe
+  gives `Write`. Only the usage message belongs to the command.
 
 `vero check src/store` checks the store and model. `vero check --all` adds
 the facade and CLI. Run `vero test` for the [store](src/store/store_test.vro)

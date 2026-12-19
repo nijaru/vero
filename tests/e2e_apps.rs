@@ -198,15 +198,27 @@ fn ledger_package_checks_tests_builds_and_runs_as_documented() {
         assert!(declarations.iter().any(|d| d["name"] == name), "{name}");
     }
     assert_eq!(success(vero(root, &["build"])), "");
+    let ledger = root.join("build/bin/ledger");
+    let usage = Command::new(&ledger).output().unwrap();
+    assert_eq!(usage.status.code(), Some(1));
+    assert!(usage.stdout.is_empty());
+    assert_eq!(usage.stderr, b"Usage: ledger label:cents ...\n");
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let out = Command::new(&ledger)
+            .arg("deposit:1250")
+            .arg(std::ffi::OsStr::from_bytes(b"\xff"))
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        assert_eq!(out.stderr, b"Input(InvalidUtf8)\n");
+    }
     let args = ["deposit:1250", "lunch:-475"];
     let expected = "deposit: 1250 cents\nlunch: -475 cents\nbalance: 775 cents\n";
     assert_eq!(
-        success(
-            Command::new(root.join("build/bin/ledger"))
-                .args(args)
-                .output()
-                .unwrap()
-        ),
+        success(Command::new(&ledger).args(args).output().unwrap()),
         expected
     );
     assert_eq!(

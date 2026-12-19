@@ -1,27 +1,22 @@
 import ".." as ledger
-import ledger.{Ledger, LedgerError}
+import ledger.Ledger
 import std.buffer.Writer
 import std.env.args
-import std.io.{IoError, Output, stdout}
+import std.io.{Output, stdout}
+import std.process.report
 
-@derive(Debug)
 enum CliError {
-    Usage,
-    Argument(Utf8Error),
-    Posting(LedgerError),
-    @from Output(IoError),
+    Usage
 }
 
-fn main() -> ! CliError {
+fn main() {
     let argv = args()
     if argv.is_empty() {
-        fail .Usage
+        report(CliError.Usage, context: "ledger label:cents ...")
+        return
     }
     var book = Ledger.new()
-    book.post_batch(argv) catch error => match take error {
-        .Input(e) => fail .Argument(e),
-        .Posting(e) => fail .Posting(e),
-    }
+    book.post_batch(argv)?
     var out = Writer.new(stdout(), 4096)
     for entry in book.entries() {
         print(f"{entry.label()}: {entry.cents()} cents", to: mut out)?
