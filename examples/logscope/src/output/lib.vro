@@ -1,4 +1,4 @@
-import ..index.Report
+import ..index.ServiceRow
 import std.fmt.{align_left, align_right, fixed}
 import std.json
 
@@ -14,16 +14,12 @@ fn write_row[S: TextSink, ...T: Display](mut sink: S, cells: ...T) -> ! S.Error 
     sink.write_str("\n")?
 }
 
-pub fn write_table[S: TextSink](mut sink: S, report: Report) -> ! S.Error {
-    let longest = report.service_width()
-    let width = if longest > 7 {
-        longest
-    } else {
-        7
-    }
+pub fn write_table[S: TextSink](mut sink: S, report: Span[ServiceRow]) -> ! S.Error {
+    let heading = "SERVICE"
+    let width = report.fold(heading.len(), |width, row| max(width, row.service.len()))
     write_row(
         mut sink,
-        align_left("SERVICE", width),
+        align_left(heading, width),
         "REQUESTS",
         "5XX",
         align_right("MEAN_MS", 10),
@@ -43,7 +39,7 @@ pub fn write_table[S: TextSink](mut sink: S, report: Report) -> ! S.Error {
     }
 }
 
-pub fn write_json[S: TextSink + Storable](take sink: S, report: Report) -> S ! json.WriteError[S.Error] {
+pub fn write_json[S: TextSink + Storable](take sink: S, report: Span[ServiceRow]) -> S ! json.WriteError[S.Error] {
     var out = json.Writer.new(take sink)
     out.begin_array()?
     for row in report {

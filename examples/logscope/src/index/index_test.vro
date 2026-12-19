@@ -14,7 +14,7 @@ test "merge weights means by request and keeps the first peak" -> ! TestError {
     var second = Summary.new()
     second.add(LogRecord.parse("1 INFO api 200 12 ok")?)?
     let report = (take first).merge(take second)?.report()
-    assert(report.service_width() == 3)
+    assert(report.len() == 2)
     assert(report.fold(0, |n, row| n + row.requests) == 4)
     for row in report {
         assert(row.service.str() == "api" and row.requests == 3 and row.errors == 1)

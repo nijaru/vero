@@ -1,5 +1,4 @@
 import ..record.LogRecord
-import std.collections.Each
 
 @derive(Debug)
 pub enum IndexError {
@@ -75,7 +74,7 @@ impl Summary {
         }
         take self
     }
-    pub fn report(take self) -> Report {
+    pub fn report(take self) -> List[ServiceRow] {
         var rows = List[ServiceRow].with_capacity(self.totals.len())
         for (name, totals) in take self.totals {
             rows.push(ServiceRow {
@@ -88,7 +87,7 @@ impl Summary {
             })
         }
         rows.sort_unstable_by(|a, b| Order.cmp(a.service, b.service))
-        Report { rows: take rows }
+        take rows
     }
 }
 
@@ -99,28 +98,4 @@ pub struct ServiceRow {
     pub mean_ms: f64,
     pub max_ms: f64,
     pub peak_at: int,
-}
-
-pub struct Report {
-    rows: List[ServiceRow],
-}
-
-impl Each[ServiceRow] for Report {
-    fn each(self, visit) {
-        for row in self.rows {
-            if let .Stop = visit(row) {
-                return
-            }
-        }
-    }
-}
-
-impl Report {
-    pub fn service_width(self) -> int {
-        self.fold(0, |width, row| if row.service.len() > width {
-            row.service.len()
-        } else {
-            width
-        })
-    }
 }

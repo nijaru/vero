@@ -65,6 +65,20 @@ test "JSON preserves numeric precision and types" -> ! OutputError {
     assert(checked == 2 and rows.next().is_none())
 }
 
+test "a table preview leaves the full sorted report available for JSON" -> ! OutputError {
+    var summary = Summary.new()
+    summary.add(LogRecord.parse("1 INFO warehouse 200 2 ok")?)?
+    summary.add(LogRecord.parse("2 INFO api 200 3 ok")?)?
+    let rows = (take summary).report()
+    var preview = TextBuilder.new()
+    write_table(mut preview, rows.slice(0..1))?
+    assert(preview.str().starts_with("SERVICE  REQUESTS"))
+    assert(preview.str().contains("\napi ") and not preview.str().contains("warehouse"))
+    let all = write_json(TextBuilder.new(), rows)?
+    assert(all.str().starts_with("[{\"service\":\"api\""))
+    assert(all.str().contains("},{\"service\":\"warehouse\""))
+}
+
 test "empty report is an empty JSON array" -> ! OutputError {
     let text = write_json(TextBuilder.new(), Summary.new().report())?
     assert(text.str() == "[]")
