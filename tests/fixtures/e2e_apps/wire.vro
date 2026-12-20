@@ -12,11 +12,9 @@ impl Wire {
     pub fn new(take stream: TcpStream) -> Wire {
         Wire { stream: take stream, chunk: [0; 256], pos: 0, end: 0 }
     }
-
     pub fn send(mut self, msg: Str) -> ! IoError {
         self.stream.write_all(msg.bytes())?
     }
-
     pub fn line(mut self) -> Text? ! IoError {
         var bytes = Bytes.new()
         while bytes.len() < 512 {
@@ -24,7 +22,9 @@ impl Wire {
                 self.end = self.stream.read(mut self.chunk)?
                 self.pos = 0
                 if self.end == 0 {
-                    if bytes.len() != 0 { fail .Read }
+                    if bytes.len() != 0 {
+                        fail .Read
+                    }
                     return None
                 }
             }

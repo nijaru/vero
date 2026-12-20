@@ -136,7 +136,7 @@ highlighter.dispose();
 ## Regenerate and test
 
 [`tree-sitter-vero`](tree-sitter-vero/) includes the generated C parser and
-headers, so editors can build it without Node. Use Node and Tree-sitter CLI **0.27.2**
+headers, so editors can build it without Node. Use Node and Tree-sitter CLI **0.27.3**
 (ABI 15) for the parser and query checks:
 
 ```sh

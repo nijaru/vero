@@ -1,29 +1,44 @@
 import std.sync.{Arc, Atomic, Channel, ChannelError, Mutex, MutexGuard, Receiver, RecvError, SendError}
 import std.time.{Duration, Instant, sleep}
 
-fn pause() { sleep(Duration.ms(1)) catch _ => assert(false) }
+fn pause() {
+    sleep(Duration.ms(1)) catch _ => assert(false)
+}
 
 fn add(m: Mutex[int], n: int) {
     var guard = m.lock()
-    if let mut value = guard.access() { value += n }
+    if let mut value = guard.access() {
+        value += n
+    }
 }
 
 fn read_value(m: Mutex[int]) -> int {
     let guard = m.lock()
-    if let value = guard.inspect() { return value }
+    if let value = guard.inspect() {
+        return value
+    }
     assert(false)
     return 0
 }
 
-fn pick(m: Mutex[int]) -> MutexGuard[int]? from m { m.try_lock() }
+fn pick(m: Mutex[int]) -> MutexGuard[int]? from m {
+    m.try_lock()
+}
 
 fn mutex_operations() {
     let m = Mutex.new(1)
     {
-        let Some(guard) = pick(m) else { assert(false); return }
-        if let value = guard.inspect() { assert(value == 1) }
+        let Some(guard) = pick(m) else {
+            assert(false);
+            return
+        }
+        if let value = guard.inspect() {
+            assert(value == 1)
+        }
         # A failed try_lock must neither release the lock nor change pin depth.
-        if let Some(_) = m.try_lock() { assert(false) }
+        if let Some(_) = m.try_lock() {
+            assert(false)
+        }
         (take guard).unlock()
     }
     add(m, 2)
@@ -43,153 +58,274 @@ fn contention() {
                 add(m, 1)
                 assert(published.load(order: .Relaxed) == 42)
                 acquired.store(true)
-            }) catch _ => { assert(false); return };
-            while not attempting.load() { pause() }
+            }) catch _ => {
+                assert(false);
+                return
+            };
+            while not attempting.load() {
+                pause()
+            }
             # On one worker the contender gets to lock before we resume.
             pause()
             assert(not acquired.load())
             s.cancel()
             published.store(42, order: .Relaxed)
             (take guard).unlock()
-        }) catch _ => { assert(false); return };
+        }) catch _ => {
+            assert(false);
+            return
+        };
     }
     assert(acquired.load() and read_value(m) == 1)
 }
 
-struct Item { drops: Arc[Atomic[int]], weight: int }
+struct Item {
+    drops: Arc[Atomic[int]],
+    weight: int
+}
+
 impl Drop for Item {
     fn drop(mut self) {
-        if let counter = self.drops.inspect() { counter.fetch_add(self.weight); }
+        if let counter = self.drops.inspect() {
+            counter.fetch_add(self.weight);
+        }
     }
 }
+
 fn item(drops: Arc[Atomic[int]], weight: int) -> Item {
     Item { drops: drops.share(), weight: weight }
 }
+
 fn count(drops: Arc[Atomic[int]]) -> int {
-    if let counter = drops.inspect() { return counter.load() }
+    if let counter = drops.inspect() {
+        return counter.load()
+    }
     assert(false)
     return -1
 }
 
-enum Command { Stop, Put { value: Item } }
+enum Command {
+    Stop,
+    Put { value: Item }
+}
 
 fn deadline_cancels_blocked_send() {
     let drops = Arc.new(Atomic.new(0))
-    var (tx, rx) = Channel[Command].bounded(1) catch _ => { assert(false); return }
+    var (tx, rx) = Channel[Command].bounded(1) catch _ => {
+        assert(false);
+        return
+    }
     tx.send(.Stop) catch _ => assert(false)
     let owned: Command = .Put { value: item(drops, 10) }
     let end = Instant.now().after(Duration.ms(20))
     scope s(deadline: end) {
-        let Err(.Cancelled(returned)) = tx.send(take owned) else { assert(false); return }
+        let Err(.Cancelled(returned)) = tx.send(take owned) else {
+            assert(false);
+            return
+        }
         assert(Instant.now() >= end)
-        let .Put { value } = take returned else { assert(false); return }
+        let .Put { value } = take returned else {
+            assert(false);
+            return
+        }
         assert(value.weight == 10 and count(drops) == 0)
         drop(take value)
         assert(count(drops) == 10)
     }
-    let Some(.Stop) = rx.recv() catch _ => { assert(false); return } else { assert(false); return }
+    let Some(.Stop) = rx.recv() catch _ => {
+        assert(false);
+        return
+    } else {
+        assert(false);
+        return
+    }
     assert(count(drops) == 10)
 }
 
 fn deadline_cancels_blocked_receive() {
-    var (tx, rx) = Channel[int].bounded(1) catch _ => { assert(false); return }
+    var (tx, rx) = Channel[int].bounded(1) catch _ => {
+        assert(false);
+        return
+    }
     let finish = Atomic.new(false)
     scope producers {
         producers.spawn(|| {
-            while not finish.load() { pause() }
+            while not finish.load() {
+                pause()
+            }
             tx.send(42) catch _ => assert(false)
-        }) catch _ => { assert(false); return };
+        }) catch _ => {
+            assert(false);
+            return
+        };
         let end = Instant.now().after(Duration.ms(20))
         scope s(deadline: end) {
-            let Err(.Cancelled) = rx.recv() else { assert(false); return }
+            let Err(.Cancelled) = rx.recv() else {
+                assert(false);
+                return
+            }
             assert(Instant.now() >= end)
         }
         finish.store(true)
-        let Some(value) = rx.recv() catch _ => { assert(false); return } else { assert(false); return }
+        let Some(value) = rx.recv() catch _ => {
+            assert(false);
+            return
+        } else {
+            assert(false);
+            return
+        }
         assert(value == 42)
     }
 }
 
 fn already_cancelled_only_refuses_waits() {
     let drops = Arc.new(Atomic.new(0))
-    var (tx, rx) = Channel[Item].bounded(1) catch _ => { assert(false); return }
+    var (tx, rx) = Channel[Item].bounded(1) catch _ => {
+        assert(false);
+        return
+    }
     scope s {
         s.cancel()
-        let Err(.Cancelled) = rx.recv() else { assert(false); return }
+        let Err(.Cancelled) = rx.recv() else {
+            assert(false);
+            return
+        }
         tx.send(item(drops, 1)) catch _ => assert(false)
-        let Err(.Cancelled(returned)) = tx.send(item(drops, 10)) else { assert(false); return }
+        let Err(.Cancelled(returned)) = tx.send(item(drops, 10)) else {
+            assert(false);
+            return
+        }
         assert(returned.weight == 10 and count(drops) == 0)
         drop(take returned)
-        let Ok(Some(received)) = rx.recv() else { assert(false); return }
+        let Ok(Some(received)) = rx.recv() else {
+            assert(false);
+            return
+        }
         assert(received.weight == 1 and count(drops) == 10)
         drop(take received)
         rx.close()
-        let Err(.Closed(closed)) = tx.send(item(drops, 100)) else { assert(false); return }
+        let Err(.Closed(closed)) = tx.send(item(drops, 100)) else {
+            assert(false);
+            return
+        }
         assert(closed.weight == 100 and count(drops) == 11)
-        let Ok(None) = rx.recv() else { assert(false); return }
+        let Ok(None) = rx.recv() else {
+            assert(false);
+            return
+        }
     }
     assert(count(drops) == 111)
 }
 
 struct Zst {}
-impl Drop for Zst { fn drop(mut self) {} }
+
+impl Drop for Zst {
+    fn drop(mut self) {}
+}
 
 fn zst() {
-    var (tx, rx) = Channel[Zst].bounded(2) catch _ => { assert(false); return }
+    var (tx, rx) = Channel[Zst].bounded(2) catch _ => {
+        assert(false);
+        return
+    }
     tx.send(Zst {}) catch _ => assert(false)
     tx.send(Zst {}) catch _ => assert(false)
-    let Ok(Some(value)) = rx.recv() else { assert(false); return }
+    let Ok(Some(value)) = rx.recv() else {
+        assert(false);
+        return
+    }
     drop(take value)
 }
 
 fn fiber_waits() {
-    let (tx, rx) = Channel[int].bounded(1) catch _ => { assert(false); return }
+    let (tx, rx) = Channel[int].bounded(1) catch _ => {
+        assert(false);
+        return
+    }
     scope s {
         s.spawn(own || {
             var consumer = take rx
-            let Ok(Some(42)) = consumer.recv() else { assert(false); return }
-            let Ok(None) = consumer.recv() else { assert(false); return }
-        }) catch _ => { assert(false); return };
+            let Ok(Some(42)) = consumer.recv() else {
+                assert(false);
+                return
+            }
+            let Ok(None) = consumer.recv() else {
+                assert(false);
+                return
+            }
+        }) catch _ => {
+            assert(false);
+            return
+        };
         pause()
         tx.send(42) catch _ => assert(false)
         (take tx).close()
-        s.spawn(|| deadline_cancels_blocked_send()) catch _ => { assert(false); return };
-        s.spawn(|| deadline_cancels_blocked_receive()) catch _ => { assert(false); return };
+        s.spawn(|| deadline_cancels_blocked_send()) catch _ => {
+            assert(false);
+            return
+        };
+        s.spawn(|| deadline_cancels_blocked_receive()) catch _ => {
+            assert(false);
+            return
+        };
     }
 }
 
 fn receiver_close_drains() {
     let drops = Arc.new(Atomic.new(0))
-    var (tx, rx) = Channel[Item].bounded(1) catch _ => { assert(false); return }
+    var (tx, rx) = Channel[Item].bounded(1) catch _ => {
+        assert(false);
+        return
+    }
     tx.send(item(drops, 1)) catch _ => assert(false)
     let attempting = Atomic.new(false)
     let finished = Atomic.new(false)
     scope s {
         s.spawn(|| {
             attempting.store(true)
-            let Err(.Closed(returned)) = tx.send(item(drops, 10)) else { assert(false); return }
+            let Err(.Closed(returned)) = tx.send(item(drops, 10)) else {
+                assert(false);
+                return
+            }
             assert(returned.weight == 10)
             drop(take returned)
             finished.store(true)
-        }) catch _ => { assert(false); return };
-        while not attempting.load() { pause() }
+        }) catch _ => {
+            assert(false);
+            return
+        };
+        while not attempting.load() {
+            pause()
+        }
         pause()
         assert(not finished.load())
         rx.close()
         rx.close()
     }
     assert(finished.load() and count(drops) == 10)
-    let Some(buffered) = rx.recv() catch _ => { assert(false); return } else { assert(false); return }
+    let Some(buffered) = rx.recv() catch _ => {
+        assert(false);
+        return
+    } else {
+        assert(false);
+        return
+    }
     assert(buffered.weight == 1)
     drop(take buffered)
-    let Ok(None) = rx.recv() else { assert(false); return }
+    let Ok(None) = rx.recv() else {
+        assert(false);
+        return
+    }
     assert(count(drops) == 11)
 }
 
 fn receiver_drop_destroys_buffer_and_wakes_sender() {
     let drops = Arc.new(Atomic.new(0))
     let m = Mutex.new(item(drops, 1000))
-    let (tx, rx) = Channel[Item].bounded(2) catch _ => { assert(false); return }
+    let (tx, rx) = Channel[Item].bounded(2) catch _ => {
+        assert(false);
+        return
+    }
     tx.send(item(drops, 1)) catch _ => assert(false)
     tx.send(item(drops, 2)) catch _ => assert(false)
     let attempting = Atomic.new(false)
@@ -197,12 +333,20 @@ fn receiver_drop_destroys_buffer_and_wakes_sender() {
     scope s {
         s.spawn(|| {
             attempting.store(true)
-            let Err(.Closed(returned)) = tx.send(item(drops, 10)) else { assert(false); return }
+            let Err(.Closed(returned)) = tx.send(item(drops, 10)) else {
+                assert(false);
+                return
+            }
             assert(returned.weight == 10)
             drop(take returned)
             finished.store(true)
-        }) catch _ => { assert(false); return };
-        while not attempting.load() { pause() }
+        }) catch _ => {
+            assert(false);
+            return
+        };
+        while not attempting.load() {
+            pause()
+        }
         pause()
         assert(not finished.load() and count(drops) == 0)
         drop(take rx)
@@ -213,15 +357,24 @@ fn receiver_drop_destroys_buffer_and_wakes_sender() {
 }
 
 fn last_sender_drop_wakes_receiver() {
-    var (tx, rx) = Channel[int].bounded(1) catch _ => { assert(false); return }
+    var (tx, rx) = Channel[int].bounded(1) catch _ => {
+        assert(false);
+        return
+    }
     let other = tx.clone()
     (take tx).close()
     scope s {
         s.spawn(own || {
             pause()
             drop(take other)
-        }) catch _ => { assert(false); return };
-        let Ok(None) = rx.recv() else { assert(false); return }
+        }) catch _ => {
+            assert(false);
+            return
+        };
+        let Ok(None) = rx.recv() else {
+            assert(false);
+            return
+        }
     }
 }
 
@@ -231,9 +384,18 @@ fn error_traits[T: Copy + Clone + Equal + Debug + Send + Share](err: SendError[T
 }
 
 fn invalid_capacity_and_errors() {
-    let Err(.InvalidCapacity) = Channel[int].bounded(0) else { assert(false); return }
-    let Err(.InvalidCapacity) = Channel[int].bounded(-1) else { assert(false); return }
-    let Err(.Allocation) = Channel[int].bounded(9223372036854775807) else { assert(false); return }
+    let Err(.InvalidCapacity) = Channel[int].bounded(0) else {
+        assert(false);
+        return
+    }
+    let Err(.InvalidCapacity) = Channel[int].bounded(-1) else {
+        assert(false);
+        return
+    }
+    let Err(.Allocation) = Channel[int].bounded(9223372036854775807) else {
+        assert(false);
+        return
+    }
     let err: SendError[int] = .Closed(42)
     assert(err.clone() == .Closed(42))
     error_traits(err)
@@ -244,12 +406,21 @@ fn invalid_capacity_and_errors() {
 }
 
 fn next(mut rx: Receiver[(int, int)]) -> (int, int) {
-    let Some(pair) = rx.recv() catch _ => { assert(false); return (-1, -1) } else { assert(false); return (-1, -1) }
+    let Some(pair) = rx.recv() catch _ => {
+        assert(false);
+        return (-1, -1)
+    } else {
+        assert(false);
+        return (-1, -1)
+    }
     return pair
 }
 
 fn fifo() {
-    var (tx, rx) = Channel[(int, int)].bounded(3) catch _ => { assert(false); return }
+    var (tx, rx) = Channel[(int, int)].bounded(3) catch _ => {
+        assert(false);
+        return
+    }
     let clone = tx.clone()
     let progress = Atomic.new(0)
     scope s {
@@ -258,20 +429,37 @@ fn fifo() {
                 clone.send((0, n)) catch _ => assert(false)
                 progress.fetch_add(1);
             }
-        }) catch _ => { assert(false); return };
-        while progress.load() < 3 { pause() }
+        }) catch _ => {
+            assert(false);
+            return
+        };
+        while progress.load() < 3 {
+            pause()
+        }
         pause()
         assert(progress.load() == 3)
         assert(next(mut rx) == (0, 0))
-        while progress.load() < 4 { pause() }
+        while progress.load() < 4 {
+            pause()
+        }
         pause()
         assert(progress.load() == 4)
         s.spawn(|| {
-            for n in 0..12 { tx.send((1, n)) catch _ => assert(false) }
-        }) catch _ => { assert(false); return };
+            for n in 0..12 {
+                tx.send((1, n)) catch _ => assert(false)
+            }
+        }) catch _ => {
+            assert(false);
+            return
+        };
         s.spawn(|| {
-            for n in 0..12 { tx.send((2, n)) catch _ => assert(false) }
-        }) catch _ => { assert(false); return };
+            for n in 0..12 {
+                tx.send((2, n)) catch _ => assert(false)
+            }
+        }) catch _ => {
+            assert(false);
+            return
+        };
         var counts = [1, 0, 0]
         for _ in 0..35 {
             let (producer, sequence) = next(mut rx)
@@ -283,7 +471,10 @@ fn fifo() {
 }
 
 fn stress() {
-    var (tx, rx) = Channel[int].bounded(8) catch _ => { assert(false); return }
+    var (tx, rx) = Channel[int].bounded(8) catch _ => {
+        assert(false);
+        return
+    }
     let m = Arc.new(Mutex.new(0))
     var sum = 0
     var seen = [false; 521]
@@ -292,55 +483,104 @@ fn stress() {
             let share = m.share()
             let sender = tx.clone()
             s.spawn(own || {
-                if let mutex = share.inspect() { add(mutex, 1) }
+                if let mutex = share.inspect() {
+                    add(mutex, 1)
+                }
                 sender.send(i) catch _ => assert(false)
-            }) catch _ => { assert(false); return };
+            }) catch _ => {
+                assert(false);
+                return
+            };
         }
         for _ in 0..520 {
-            let Some(n) = rx.recv() catch _ => { assert(false); return } else { assert(false); return }
+            let Some(n) = rx.recv() catch _ => {
+                assert(false);
+                return
+            } else {
+                assert(false);
+                return
+            }
             assert(n > 0 and n <= 520 and not seen[n])
             seen[n] = true
             sum += n
         }
     }
     assert(sum == 135460)
-    if let mutex = m.inspect() { assert(read_value(mutex) == 520) }
+    if let mutex = m.inspect() {
+        assert(read_value(mutex) == 520)
+    }
 }
 
 fn marker(a: Arc[Atomic[int]]) -> int {
-    if let m = a.inspect() { return m.load(order: .Relaxed) }
+    if let m = a.inspect() {
+        return m.load(order: .Relaxed)
+    }
     assert(false)
     return -1
 }
 
 # A free slot proves dequeue, not processing. Only the reply confirms the write.
 fn prefetch() {
-    let (tx, commands) = Channel[int].bounded(1) catch _ => { assert(false); return }
-    let (open, gate) = Channel[int].bounded(1) catch _ => { assert(false); return }
-    var (reply, replies) = Channel[int].bounded(1) catch _ => { assert(false); return }
+    let (tx, commands) = Channel[int].bounded(1) catch _ => {
+        assert(false);
+        return
+    }
+    let (open, gate) = Channel[int].bounded(1) catch _ => {
+        assert(false);
+        return
+    }
+    var (reply, replies) = Channel[int].bounded(1) catch _ => {
+        assert(false);
+        return
+    }
     let applied = Arc.new(Atomic.new(0))
     let worker = applied.share()
     scope s {
         s.spawn(own || {
             var input = take commands
             var start = take gate
-            let Ok(Some(41)) = input.recv() else { assert(false); return }
-            let Ok(Some(42)) = input.recv() else { assert(false); return }
-            let Ok(Some(1)) = start.recv() else { assert(false); return }
-            if let m = worker.inspect() { m.store(41, order: .Relaxed) }
+            let Ok(Some(41)) = input.recv() else {
+                assert(false);
+                return
+            }
+            let Ok(Some(42)) = input.recv() else {
+                assert(false);
+                return
+            }
+            let Ok(Some(1)) = start.recv() else {
+                assert(false);
+                return
+            }
+            if let m = worker.inspect() {
+                m.store(41, order: .Relaxed)
+            }
             reply.send(1) catch _ => assert(false)
-            let Ok(Some(43)) = input.recv() else { assert(false); return }
-        }) catch _ => { assert(false); return };
-        for n in 41..44 { tx.send(n) catch _ => assert(false) }
+            let Ok(Some(43)) = input.recv() else {
+                assert(false);
+                return
+            }
+        }) catch _ => {
+            assert(false);
+            return
+        };
+        for n in 41..44 {
+            tx.send(n) catch _ => assert(false)
+        }
         assert(marker(applied) == 0)
         open.send(1) catch _ => assert(false)
-        let Ok(Some(1)) = replies.recv() else { assert(false); return }
+        let Ok(Some(1)) = replies.recv() else {
+            assert(false);
+            return
+        }
         assert(marker(applied) == 41)
     }
 }
 
 fn natural_eof() {
-    var (tx, rx) = Channel[int].bounded(1) catch _ => { assert(false); return }
+    var (tx, rx) = Channel[int].bounded(1) catch _ => {
+        assert(false);
+        return
+    }
     let other = tx.clone()
     let first = Arc.new(Atomic.new(0))
     let second = Arc.new(Atomic.new(0))
@@ -349,25 +589,47 @@ fn natural_eof() {
     scope s {
         s.spawn(own || {
             tx.send(1) catch _ => assert(false)
-            if let m = a.inspect() { m.store(1, order: .Relaxed) }
+            if let m = a.inspect() {
+                m.store(1, order: .Relaxed)
+            }
             (take tx).close()
-        }) catch _ => { assert(false); return };
+        }) catch _ => {
+            assert(false);
+            return
+        };
         s.spawn(own || {
             other.send(2) catch _ => assert(false)
-            if let m = b.inspect() { m.store(2, order: .Relaxed) }
-        }) catch _ => { assert(false); return };
+            if let m = b.inspect() {
+                m.store(2, order: .Relaxed)
+            }
+        }) catch _ => {
+            assert(false);
+            return
+        };
         for _ in 0..2 {
-            let Ok(Some(_)) = rx.recv() else { assert(false); return }
+            let Ok(Some(_)) = rx.recv() else {
+                assert(false);
+                return
+            }
         }
-        let Ok(None) = rx.recv() else { assert(false); return }
+        let Ok(None) = rx.recv() else {
+            assert(false);
+            return
+        }
         assert(marker(first) == 1 and marker(second) == 2)
     }
 }
 
 # Neither form of EOF waits for the producer to finish.
 fn eof_before_completion(local: bool) {
-    var (tx, rx) = Channel[int].bounded(1) catch _ => { assert(false); return }
-    let (open, gate) = Channel[int].bounded(1) catch _ => { assert(false); return }
+    var (tx, rx) = Channel[int].bounded(1) catch _ => {
+        assert(false);
+        return
+    }
+    let (open, gate) = Channel[int].bounded(1) catch _ => {
+        assert(false);
+        return
+    }
     let done = Arc.new(Atomic.new(0))
     let worker = done.share()
     scope s {
@@ -375,17 +637,39 @@ fn eof_before_completion(local: bool) {
             var start = take gate
             tx.send(42) catch _ => assert(false)
             if local {
-                let Ok(Some(1)) = start.recv() else { assert(false); return }
-                let Err(.Closed(43)) = tx.send(43) else { assert(false); return }
+                let Ok(Some(1)) = start.recv() else {
+                    assert(false);
+                    return
+                }
+                let Err(.Closed(43)) = tx.send(43) else {
+                    assert(false);
+                    return
+                }
             } else {
                 (take tx).close()
-                let Ok(Some(1)) = start.recv() else { assert(false); return }
+                let Ok(Some(1)) = start.recv() else {
+                    assert(false);
+                    return
+                }
             }
-            if let m = worker.inspect() { m.store(1, order: .Relaxed) }
-        }) catch _ => { assert(false); return }
-        let Ok(Some(42)) = rx.recv() else { assert(false); return }
-        if local { rx.close() }
-        let Ok(None) = rx.recv() else { assert(false); return }
+            if let m = worker.inspect() {
+                m.store(1, order: .Relaxed)
+            }
+        }) catch _ => {
+            assert(false);
+            return
+        }
+        let Ok(Some(42)) = rx.recv() else {
+            assert(false);
+            return
+        }
+        if local {
+            rx.close()
+        }
+        let Ok(None) = rx.recv() else {
+            assert(false);
+            return
+        }
         assert(marker(done) == 0)
         open.send(1) catch _ => assert(false)
         (take producer).join()
@@ -413,4 +697,6 @@ fn main() {
     stress()
 }
 
-test "deadline_cancels_blocked_send" { deadline_cancels_blocked_send() }
+test "deadline_cancels_blocked_send" {
+    deadline_cancels_blocked_send()
+}

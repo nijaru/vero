@@ -21,7 +21,9 @@ fn reply(service: Mutex[Box[dyn Store[Error = StoreError] + Send]], line: Str) -
     var words = List[Text].new()
     for word in line.split() {
         words.push(Text.from(word))
-        if words.len() == 4 { break }
+        if words.len() == 4 {
+            break
+        }
     }
     let n = words.len()
     var guard = service.lock()
@@ -31,13 +33,21 @@ fn reply(service: Mutex[Box[dyn Store[Error = StoreError] + Send]], line: Str) -
             return Text.from("OK\n")
         }
         if n == 2 and words[0].str() == "GET" {
-            let Some(value) = store.get(words[1])? else { return Text.from("MISS\n") }
+            let Some(value) = store.get(words[1])? else {
+                return Text.from("MISS\n")
+            }
             return f"VALUE {value}\n"
         }
         if n == 2 and words[0].str() == "DEL" {
-            return if store.delete(words[1]) { Text.from("DELETED\n") } else { Text.from("MISS\n") }
+            return if store.delete(words[1]) {
+                Text.from("DELETED\n")
+            } else {
+                Text.from("MISS\n")
+            }
         }
-        if n == 1 and words[0].str() == "STATS" { return store.stats() }
+        if n == 1 and words[0].str() == "STATS" {
+            return store.stats()
+        }
     }
     Text.from("ERR command\n")
 }
@@ -56,7 +66,9 @@ fn serve(take stream: TcpStream, service: Mutex[Box[dyn Store[Error = StoreError
 
 fn expect(mut wire: Wire, expected: Str) -> ! RunError {
     let line = wire.line()? ?? fail .Protocol
-    if line.str() != expected { fail .Protocol }
+    if line.str() != expected {
+        fail .Protocol
+    }
 }
 
 fn client(addr: SocketAddr, id: int, done: Sender[int], connected: Atomic[int], prefix: Str) -> ! RunError {
@@ -80,7 +92,9 @@ fn client(addr: SocketAddr, id: int, done: Sender[int], connected: Atomic[int], 
     let (keys, writes) = counts.split_once(" ") ?? fail .Protocol
     let keys = int.parse(keys) catch _ => fail .Protocol
     let writes = int.parse(writes) catch _ => fail .Protocol
-    if keys < 0 or keys > 8 or writes < 2 or writes > 16 { fail .Protocol }
+    if keys < 0 or keys > 8 or writes < 2 or writes > 16 {
+        fail .Protocol
+    }
     if id < 4 {
         wire.send("QUIT\n")?
         expect(mut wire, "BYE")?
@@ -90,7 +104,9 @@ fn client(addr: SocketAddr, id: int, done: Sender[int], connected: Atomic[int], 
     done.send(id) catch _ => fail .Notify
     # QUIT or cancellation must close the server side, including clients
     # that deliberately leave an incomplete line in the server's buffer.
-    let None = wire.line()? else { fail .Protocol }
+    let None = wire.line()? else {
+        fail .Protocol
+    }
 }
 
 fn exercise(prefix: Str, use_deadline: bool) -> Text ! RunError {
@@ -105,24 +121,39 @@ fn exercise(prefix: Str, use_deadline: bool) -> Text ! RunError {
     let accept_cancelled = Atomic.new(false)
     var (done, completed) = Channel[int].bounded(2)?
     let start = Instant.now()
-    let server_budget = if use_deadline { Duration.secs(2) } else { Duration.secs(5) }
+    let server_budget = if use_deadline {
+        Duration.secs(2)
+    } else {
+        Duration.secs(5)
+    }
     scope clients(deadline: start.after(Duration.secs(8))) {
         scope s(deadline: start.after(server_budget)) {
             s.spawn(once || {
                 let listener = take listener
                 loop {
                     let (stream, _) = listener.accept() catch e => {
-                        let .Cancelled = e else { assert(false); return }
+                        let .Cancelled = e else {
+                            assert(false);
+                            return
+                        }
                         accept_cancelled.store(true)
                         break
                     }
                     s.spawn(once || {
-                        defer { drained.fetch_add(1); }
+                        defer {
+                            drained.fetch_add(1);
+                        }
                         serve(take stream, service) catch e => {
-                            let .Io(.Cancelled) = e else { assert(false); return }
+                            let .Io(.Cancelled) = e else {
+                                assert(false);
+                                return
+                            }
                             cancelled.fetch_add(1);
                         }
-                    }) catch _ => { assert(false); return };
+                    }) catch _ => {
+                        assert(false);
+                        return
+                    };
                 }
             })?;
             # Spawn siblings in the outer scope: they must see EOF, not
@@ -131,7 +162,9 @@ fn exercise(prefix: Str, use_deadline: bool) -> Text ! RunError {
                 let request = (addr, id, done.clone(), Text.from(prefix))
                 clients.spawn(once || {
                     let (addr, id, notify, expected) = take request
-                    client(addr, id, notify, connected, expected) catch _ => { assert(false) }
+                    client(addr, id, notify, connected, expected) catch _ => {
+                        assert(false)
+                    }
                 })?;
             }
             var seen = [false; 8]
@@ -152,7 +185,9 @@ fn exercise(prefix: Str, use_deadline: bool) -> Text ! RunError {
         assert(accept_cancelled.load() and cancelled.load() == 4 and drained.load() == 8)
     }
     let guard = service.lock()
-    if let store = guard.inspect() { return store.stats() }
+    if let store = guard.inspect() {
+        return store.stats()
+    }
     fail .Protocol
 }
 

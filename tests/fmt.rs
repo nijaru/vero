@@ -443,18 +443,16 @@ fn check_result(root: &Path, target: &[&str]) -> (bool, Vec<(String, String, Str
 }
 
 #[test]
-fn all_seven_specimens_roundtrip_in_copies() {
+fn specimens_roundtrip_in_copies() {
     let temp = fixture();
     let specimens = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specimens");
-    for name in [
-        "fixed-page",
-        "request-arena",
-        "streaming-processor",
-        "log-aggregator",
-        "kv-server",
-        "physics-table",
-        "gpu-transpose",
-    ] {
+    for entry in fs::read_dir(&specimens).unwrap() {
+        let entry = entry.unwrap();
+        if !entry.file_type().unwrap().is_dir() {
+            continue;
+        }
+        let filename = entry.file_name();
+        let name = filename.to_str().unwrap();
         let root = temp.path().join(name);
         let mut files = Vec::new();
         copy_sources(&specimens.join(name), &root, &mut files);

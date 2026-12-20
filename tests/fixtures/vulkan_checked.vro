@@ -11,18 +11,24 @@ struct Record {
 }
 
 kernel[gpu] fn fill[T: Transfer + Copy](grid: gpu.Grid[1, 1], mut dst: DeviceMutSpan[T], config: T) {
-    for mut cell in grid.partition(mut dst) { cell = config }
+    for mut cell in grid.partition(mut dst) {
+        cell = config
+    }
 }
 
 portable fn bits(input: (f64, f64, f64, u64)) -> (u64, u64, u64) {
     let (a, b, c, kind) = input
-    if kind == 0 { return ((a + b).to_bits(), (a - b).to_bits(), (a * b).to_bits()) }
+    if kind == 0 {
+        return ((a + b).to_bits(), (a - b).to_bits(), (a * b).to_bits())
+    }
     let quotient = match kind {
         1u64 => a / b,
         _ => a / c,
     }
     var converted = 0.0f64
-    for _ in 0..2 { converted = f64.round_from(f32.round_from(c)) }
+    for _ in 0..2 {
+        converted = f64.round_from(f32.round_from(c))
+    }
     (quotient.to_bits(), a.mul_add(b, c).to_bits(), converted.to_bits())
 }
 
@@ -36,10 +42,17 @@ fn verify() -> ! compute.Error {
     let inf = f64.from_bits(0x7ff0000000000000u64)
     let peak = f64.from_bits(0x7fefffffffffffffu64)
     let dataset = compute.Tensor.from_span([
-        (tiny, tiny, 0.0f64, 0u64), (tiny, -tiny, -0.0, 0), (-0.0, -0.0, 0.0, 0),
-        (edge, 0.5, 0.0, 0), (peak, 1.5, 0.0, 0), (inf, -inf, 0.0, 0),
-        (33.0, 17.0, 0.1, 1), (edge, 3.0, tiny, 1), (-tiny, 2.0, 0.0, 1),
-        (inf, 0.0, 0.0, 1), (peak, 2.0, -peak, 1),
+        (tiny, tiny, 0.0f64, 0u64),
+        (tiny, -tiny, -0.0, 0),
+        (-0.0, -0.0, 0.0, 0),
+        (edge, 0.5, 0.0, 0),
+        (peak, 1.5, 0.0, 0),
+        (inf, -inf, 0.0, 0),
+        (33.0, 17.0, 0.1, 1),
+        (edge, 3.0, tiny, 1),
+        (-tiny, 2.0, 0.0, 1),
+        (inf, 0.0, 0.0, 1),
+        (peak, 2.0, -peak, 1),
         (f64.from_bits(0x3ff0000000000001u64), f64.from_bits(0x3feffffffffffffeu64), -1.0, 2),
     ])?
     let cpu = compute.map_to_host(.Cpu, dataset, bits)?
@@ -62,9 +75,13 @@ fn main() -> ! gpu.Error {
     var b = d.allocate_filled[Record](5, initial)?
     var span = b.span_mut()
     # Discarding the ticket must quiesce before the loan retires.
-    { let _ = d.submit(fill, gpu.linear(2), mut span, config)? }
+    {
+        let _ = d.submit(fill, gpu.linear(2), mut span, config)?
+    }
     var out = [initial; 5]
-    { let _ = d.download_async(b.span(), mut out)? }
+    {
+        let _ = d.download_async(b.span(), mut out)?
+    }
     for cell in out {
         assert(cell.flag and cell.lanes[0] == 42 and cell.lanes[1] == -1 and cell.wide == -1099511627776)
     }

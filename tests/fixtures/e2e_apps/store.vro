@@ -1,5 +1,7 @@
 @derive(Debug)
-pub enum StoreError { EmptyKey }
+pub enum StoreError {
+    EmptyKey
+}
 
 pub trait Store {
     type Error
@@ -20,33 +22,33 @@ impl MemoryStore {
     }
 }
 
-fn stats_prefix() -> Str { "STATS" }
+fn stats_prefix() -> Str {
+    "STATS"
+}
 
 impl Store for MemoryStore {
     type Error = StoreError
-
     fn put(mut self, key: Str, value: Str) -> ! StoreError {
-        if key.is_empty() { fail .EmptyKey }
+        if key.is_empty() {
+            fail .EmptyKey
+        }
         with mut slot = self.entries.entry_or_insert(Text.from(key), Text.from("")) {
             slot = Text.from(value)
         }
         self.writes += 1
     }
-
     fn get(self, key: Str) -> Text? ! StoreError {
         if let slot = self.entries.inspect(key) {
             return Some(slot.clone())
         }
         None
     }
-
     fn delete(mut self, key: Str) -> bool {
         match self.entries.remove(Text.from(key)) {
             Some(_) => true,
             None => false,
         }
     }
-
     fn stats(self) -> Text {
         let counts = List.of(self.entries.len(), self.writes)
         f"{stats_prefix()} {counts[0]} {counts[1]}\n"

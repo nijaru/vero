@@ -58,8 +58,8 @@ python3 scripts/verify.py --doctests             # Complete Markdown examples
 ```
 
 `--quick` runs Rust formatting and Clippy, the link checker, Python tests, the
-`frontend` suite and `vero fmt --check` on examples, the standard library
-and specimens. A full run replaces the frontend-only test command with
+`frontend` suite and `vero fmt --check` on examples, the standard library,
+specimens and fixtures. A full run replaces the frontend-only test command with
 `cargo test --locked`. Use `--suite NAME` on either host or Linux to run
 just `tests/NAME.rs`. On either host, `--installed` installs a
 release build into a temporary directory, runs the README example and
@@ -114,13 +114,14 @@ requests that backend. `--sanitizers` does not run these GPU suites.
 ### Editors
 
 Full runs check the [grammar and queries](../editors/README.md)
-when Node and Tree-sitter CLI 0.27.2 are available and build the Zed adapter
+when Node and Tree-sitter CLI 0.27.3 are available, run the VS Code grammar
+test after `npm ci` in `editors/vscode-vero`, and build the Zed adapter
 when the Rust `wasm32-wasip2` target is installed. For editor changes, run
-`python3 scripts/verify.py --editors` to require both checks.
+`python3 scripts/verify.py --editors` to require all three checks.
 
 ## Compatibility check
 
-`--installed` builds Ledger and Logscope from the current checkout with
+`--installed` builds Frequency, Ledger and Logscope from the current checkout with
 the installed compiler. It runs their tests, compares output and checks
 the ownership information in Ledger's public API. Update these checks
 alongside intentional changes.

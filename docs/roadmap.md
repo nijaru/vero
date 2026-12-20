@@ -60,21 +60,30 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Check ordinary programs beyond text pipelines.** The [library audit](design/api-audit.md#where-the-implementation-belongs)
-and [streaming application](qualification.md#word-counting-and-buffered-output)
-now cover mixed source modules, fallible reads and owned updates.
+**Build a small interpreter in Vero.** The [streaming applications](qualification.md#word-counting-and-buffered-output)
+exercise input and aggregation well. An interpreter instead tests recursive
+data, source locations and values that outlive a single input line.
+Prefer established solutions that fit together. A new feature needs a
+caller that is worse off without it.
 
-1. **Contrasting workload.** Use a small interpreter with a parser and
-   evaluator in separate modules. Change its expression representation
-   and check what callers must know about recursion, allocation, failure
-   and cleanup. Compare it with the existing text tools before extending
-   the standard library.
-2. **Library coverage.** Trace missing capabilities from real callers to
-   the [module map](stdlib.md#module-map). Separate language restrictions
-   from missing algorithms and services better left to packages.
-3. **Compiler assurance.** Seed the [local frontend run](../tests/README.md#verify-a-checkout)
-   with the new workload. Keep minimized regressions in the fast suite.
-   Never execute generated input.
+1. **Expressions.** Parse arithmetic in one module and evaluate it in another.
+   Check precedence, parentheses, malformed input and arithmetic overflow
+   through the CLI. Preserve byte offsets and bound recursion. Compare
+   representation choices before changing ownership rules.
+2. **Persistent state.** Add names, nested scopes and functions. Keep a
+   closure alive across input lines, then change how bindings are stored.
+   Check shadowing, failed definitions, cleanup and diagnostics without
+   requiring the evaluator to know parser internals.
+3. **Complete the tool.** Run files and an interactive loop through the
+   same evaluator. A bad expression must not lose earlier definitions.
+   Seed the [frontend checks](../tests/README.md#verify-a-checkout) with
+   the Vero implementation, not the interpreted input.
+
+At each step, remove unnecessary caller work before expanding the API.
+Compare recurring gaps with the [module map](stdlib.md#module-map):
+collections, text, serialization, files and processes first; then services,
+cancellation and time. Choose further workloads only for unresolved
+questions. Reuse the evidence for the first self-hosted compiler components.
 
 Use the [prior application results](qualification.md) as controls.
 Replacing an opcode with another compiler exception does not meet the goal.

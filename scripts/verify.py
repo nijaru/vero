@@ -109,7 +109,8 @@ def configure_llvm(args, temp):
     )
 
 
-def sources(*trees):
+def sources():
+    trees = ("examples", "stdlib", "docs/specimens", "tests/fixtures")
     return sorted(path for tree in trees for path in Path(tree).rglob("*.vro"))
 
 
@@ -126,7 +127,7 @@ def checks():
         "--",
         "fmt",
         "--check",
-        *sources("examples", "stdlib", "docs/specimens"),
+        *sources(),
     )
 
 
@@ -145,7 +146,7 @@ def check_grammar(temp):
             sys.exit(f"Stale generated grammar: {original.relative_to(ROOT)}")
     run("tree-sitter", "test", cwd=copy)
     run("node", "test/queries.js", cwd=copy)
-    files = sources("examples", "stdlib", "docs/specimens", "tests/fixtures")
+    files = sources()
     paths = temp / "paths"
     paths.write_text("".join(f"{ROOT / path}\n" for path in files))
     run("tree-sitter", "parse", "--paths", paths, "--stat", "--quiet", cwd=copy)
@@ -153,7 +154,15 @@ def check_grammar(temp):
 
 def editors(required):
     # Even patch releases can change the generated C headers.
-    version = "0.27.2"
+    vscode = ROOT / "editors/vscode-vero"
+    if shutil.which("node") and (vscode / "node_modules").is_dir():
+        run("node", "test/validate_grammar.mjs", cwd=vscode)
+    elif required:
+        sys.exit("VS Code grammar requires Node and npm ci in editors/vscode-vero")
+    else:
+        print("Skipping VS Code grammar (need Node and npm ci in editors/vscode-vero)")
+
+    version = "0.27.3"
     installed = (
         output("tree-sitter", "--version")
         if shutil.which("tree-sitter")
@@ -291,9 +300,10 @@ def installed(temp, examples):
     installed_tests(vero, demo, 2)
 
     # Rebuild the supplied applications without reformatting or reusing artifacts.
-    # Older compatibility checkouts predate Ledger's batch tests.
-    ledger_tests = 6 if examples.resolve() == ROOT / "examples" else 3
-    for app, tests in [("ledger", ledger_tests), ("logscope", 13)]:
+    # Older compatibility checkouts predate Frequency and later application tests.
+    current = examples.resolve() == ROOT / "examples"
+    apps = {"ledger": 6, "logscope": 17, "frequency": 4} if current else {"ledger": 3, "logscope": 13}
+    for app, tests in apps.items():
         cwd = shutil.copytree(
             examples / app,
             temp / app,
@@ -301,6 +311,13 @@ def installed(temp, examples):
         )
         run(vero, "check", "--all", cwd=cwd)
         installed_tests(vero, cwd, tests)
+
+    if current:
+        actual = subprocess.check_output(
+            [vero, "run"], cwd=temp / "frequency", input="red 茶 red".encode()
+        )
+        if actual != "red 2\n茶 1\n".encode():
+            sys.exit(f"unexpected Frequency output: {actual!r}")
 
     # An API client should still see the same loans and ownership transfers.
     api = json.loads(

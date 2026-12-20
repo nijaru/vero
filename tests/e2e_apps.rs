@@ -282,7 +282,7 @@ fn logscope_checks_tests_and_reports_in_argument_order() {
     for id in listed.lines() {
         assert!(tests.contains(&format!("pass {id} (")), "{tests}");
     }
-    assert!(!listed.is_empty());
+    assert_eq!(listed.lines().count(), 17, "{listed}");
     assert_eq!(success(vero(root, &["build"])), "");
     let run = |args: &[&str]| vero(root, &[&["run", "--"], args].concat());
     let summary = concat!(
@@ -599,13 +599,19 @@ fn tcp_kv_editor_queries_follow_checked_cross_package_symbols_and_overlays() {
             "RunError", "reply", "serve", "expect", "client", "exercise", "main"
         ]
     );
+    // Introduce a formatting-only edit without keeping a noncanonical fixture.
+    let unformatted = NETKV.replace("fn main(", "fn main(  ");
+    assert_ne!(NETKV, unformatted);
+    lsp.change(&main_uri, 2, &unformatted);
+    assert_eq!(lsp.diagnostics(&main_uri)["diagnostics"], json!([]));
     let edits = lsp.request("textDocument/formatting", doc);
     assert_eq!(edits.as_array().unwrap().len(), 1);
     let canonical = edits[0]["newText"].as_str().unwrap();
     assert_eq!(fs::read_to_string(&main).unwrap(), NETKV);
+    assert_eq!(canonical, NETKV);
+    fs::write(&main, unformatted).unwrap();
     success(vero(&root.join("netkv"), &["fmt"]));
     assert_eq!(fs::read_to_string(&main).unwrap(), canonical);
-    fs::write(&main, NETKV).unwrap();
 
     // Shift the dependency's declaration in an unsaved overlay and verify the
     // consumer follows it. Then make the consumer pass the wrong argument.
@@ -619,18 +625,18 @@ fn tcp_kv_editor_queries_follow_checked_cross_package_symbols_and_overlays() {
     );
     let invalid = NETKV.replace("store.put(words[1], words[2])", "store.put(words[1], true)");
     assert_ne!(NETKV, invalid);
-    lsp.change(&main_uri, 2, &invalid);
+    lsp.change(&main_uri, 3, &invalid);
     let params = lsp.diagnostics(&main_uri);
     let (line, col) = token(&invalid, "store.put(words[1], true)", "true");
     let errors = params["diagnostics"].as_array().unwrap();
-    assert_eq!(params["version"], 2);
+    assert_eq!(params["version"], 3);
     assert_eq!(errors.len(), 1);
     assert_eq!(errors[0]["code"], "V1010");
     assert_eq!(errors[0]["message"], "expected Str, found bool");
     assert_eq!(errors[0]["range"], range(line, col, col + 4));
-    lsp.change(&main_uri, 3, NETKV);
+    lsp.change(&main_uri, 4, NETKV);
     let params = lsp.diagnostics(&main_uri);
-    assert_eq!(params["version"], 3);
+    assert_eq!(params["version"], 4);
     assert_eq!(params["diagnostics"], json!([]));
     assert_eq!(fs::read_to_string(main).unwrap(), NETKV);
     assert_eq!(

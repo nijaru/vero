@@ -129,7 +129,7 @@ fn specimen_files(root: &Path, files: &mut Vec<PathBuf>) {
 }
 
 #[test]
-fn all_seven_specimen_workloads_parse() {
+fn specimen_workloads_parse() {
     let root = repo().join("docs/specimens");
     let mut files = Vec::new();
     specimen_files(&root, &mut files);
