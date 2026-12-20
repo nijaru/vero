@@ -3,6 +3,7 @@ import std.io.{Output, ProgressError, ProgressWrite, Write, write_all_progress}
 
 @derive(Debug)
 enum Refusal {
+    @from Storage(AllocationError),
     Partial,
     Flush,
 }
@@ -26,10 +27,10 @@ impl Write for Sink {
         self.writes += 1
         if let Some(n) = self.fail_at {
             self.fail_at = None
-            self.data.extend(input.slice(0..n))
+            self.data.extend(input.slice(0..n))?
             fail .Partial
         }
-        self.data.extend(input)
+        self.data.extend(input)?
     }
 }
 
@@ -52,7 +53,7 @@ impl Write for NoIo {
 }
 
 test "small writes coalesce and flush forwards even when empty" -> ! Refusal {
-    var batch = Writer.new(sink(), 4)
+    var batch = Writer.new(sink(), 4)?
     batch.write_all(b"ab")?
     batch.write_all(b"cd")?
     batch.write_all(b"")?
@@ -65,8 +66,8 @@ test "small writes coalesce and flush forwards even when empty" -> ! Refusal {
         return
     }
     assert(done.data.span() == b"abcdlarge!" and done.writes == 3 and done.flushes == 2)
-    var inner = Writer.new(sink(), 16)
-    var outer = Writer.new(take inner, 8)
+    var inner = Writer.new(sink(), 16)?
+    var outer = Writer.new(take inner, 8)?
     outer.write_all(b"nested")?
     outer.flush()?
     let nested = (take outer).discard().discard()
@@ -76,7 +77,7 @@ test "small writes coalesce and flush forwards even when empty" -> ! Refusal {
 test "failed drains neither retry nor flush the inner output" -> ! Refusal {
     var broken = sink()
     broken.fail_at = Some(2)
-    var out = Writer.new(take broken, 8)
+    var out = Writer.new(take broken, 8)?
     out.write_all(b"abcd")?
     let Err(.Partial) = out.flush() else {
         assert(false);
@@ -87,7 +88,7 @@ test "failed drains neither retry nor flush the inner output" -> ! Refusal {
     assert(recovered.data.span() == b"ab" and recovered.writes == 1 and recovered.flushes == 1)
     var blocked = sink()
     blocked.fail_at = Some(1)
-    var batch = Writer.new(take blocked, 3)
+    var batch = Writer.new(take blocked, 3)?
     batch.write_all(b"ab")?
     let Err(.Partial) = batch.write_all(b"later") else {
         assert(false);
@@ -103,7 +104,7 @@ test "failed drains neither retry nor flush the inner output" -> ! Refusal {
 test "unwrapping returns the owner on refusal" -> ! Refusal {
     var partial = sink()
     partial.fail_at = Some(1)
-    var pending = Writer.new(take partial, 4)
+    var pending = Writer.new(take partial, 4)?
     pending.write_all(b"ab")?
     let Err((.Partial, owner)) = (take pending).into_inner() else {
         assert(false);
@@ -115,7 +116,7 @@ test "unwrapping returns the owner on refusal" -> ! Refusal {
 test "zero capacity bypasses buffering and propagates flush errors" -> ! Refusal {
     var refused = sink()
     refused.fail_flush = true
-    var direct = Writer.new(take refused, 0)
+    var direct = Writer.new(take refused, 0)?
     direct.write_all(b"")?
     direct.write_all(b"x")?
     let Err(.Flush) = direct.flush() else {
@@ -164,7 +165,7 @@ impl Output for ProgressSink {
 }
 
 test "a stalled drain leaves only the suffix for ordinary flush" -> ! Refusal {
-    var out = Writer.new(ProgressSink { inner: sink(), calls: 0, stall: Some(3), refuse: None }, 4)
+    var out = Writer.new(ProgressSink { inner: sink(), calls: 0, stall: Some(3), refuse: None }, 4)?
     out.write_all(b"abc")?
     let Err((.NoProgress, 0)) = write_all_progress(mut out, b"XYZ") else {
         assert(false)
@@ -177,7 +178,7 @@ test "a stalled drain leaves only the suffix for ordinary flush" -> ! Refusal {
 }
 
 test "an error on the last pending byte leaves nothing to flush" -> ! Refusal {
-    var out = Writer.new(ProgressSink { inner: sink(), calls: 0, stall: None, refuse: Some(3) }, 4)
+    var out = Writer.new(ProgressSink { inner: sink(), calls: 0, stall: None, refuse: Some(3) }, 4)?
     out.write_all(b"abc")?
     let Err((.Write(reason), 0)) = write_all_progress(mut out, b"XYZ") else {
         assert(false)
@@ -191,7 +192,7 @@ test "an error on the last pending byte leaves nothing to flush" -> ! Refusal {
 }
 
 test "progress retains the unaccepted suffix and resumes" -> ! (ProgressError[Text], int) {
-    var out = Writer.new(ProgressSink { inner: sink(), calls: 0, stall: None, refuse: Some(2) }, 4)
+    var out = Writer.new(ProgressSink { inner: sink(), calls: 0, stall: None, refuse: Some(2) }, 4) catch _ => { assert(false); return }
     assert(write_all_progress(mut out, b"abc")? == 3)
     let Err((.Write(reason), 0)) = write_all_progress(mut out, b"XYZW") else {
         assert(false)
@@ -209,10 +210,10 @@ test "progress retains the unaccepted suffix and resumes" -> ! (ProgressError[Te
 }
 
 test "drop and discard never write to a Write-only sink" -> ! Refusal {
-    var dirty = Writer.new(NoIo {}, 8)
+    var dirty = Writer.new(NoIo {}, 8)?
     dirty.write_all(b"pending")?
     drop(take dirty)
-    var abandoned = Writer.new(NoIo {}, 8)
+    var abandoned = Writer.new(NoIo {}, 8)?
     abandoned.write_all(b"drop")?
     let _ = (take abandoned).discard()
 }

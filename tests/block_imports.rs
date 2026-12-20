@@ -135,7 +135,7 @@ fn explicit_names_hide_standard_wildcard_traits() {
 import std.buffer.Reader
 struct Read {}
 fn main() {
-    var input = Reader.new(stdin(), 4)
+    var input = Reader.new(stdin(), 4)?
     var bytes = [0u8]
     let _ = input.read(mut bytes)?
 }

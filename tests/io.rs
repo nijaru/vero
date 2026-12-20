@@ -294,7 +294,7 @@ impl Write for Borrowed {
     type Error = int
     fn write_all(mut self, input: Span[u8]) -> ! int {}
 }
-fn main() { let out = Writer.new(Borrowed { data: "test" }, 4) }
+fn main() { let out = Writer.new(Borrowed { data: "test" }, 4)? }
 "#,
     )
     .unwrap();
@@ -416,10 +416,10 @@ impl ProgressWrite for Sink {
     fn write_some(mut self, input: Span[u8]) -> (int, Result[void, int]) {
         self.calls += 1
         if self.calls == 1 {
-            self.data.extend(input.slice(0..self.stop))
+            self.data.extend(input.slice(0..self.stop)) catch _ => assert(false)
             return (self.stop, Err(7))
         }
-        self.data.extend(input)
+        self.data.extend(input) catch _ => assert(false)
         (input.len(), Ok(()))
     }
 }

@@ -9,39 +9,38 @@ impl Checker<'_> {
         let elem = Type::Param(0);
         let list = Type::List(Box::new(elem.clone()));
         let allocation_error = Type::Enum(self.checked.builtins.allocation_error_enum, vec![]);
-        for (name, fallible, op) in [
-            ("filled", "try_filled", Filled),
-            ("resize", "try_resize", Resize),
-            ("extend", "try_extend", Extend),
-            ("append", "try_append", Append),
+        for (name, op) in [
+            ("filled", Filled),
+            ("resize", Resize),
+            ("extend", Extend),
+            ("extend_reserved", ExtendReserved),
+            ("append", Append),
         ] {
             let mut inputs = Vec::new();
-            let mutates = matches!(op, Resize | Extend | Append);
+            let mutates = op != Filled;
             if mutates {
                 inputs.push(("self", Mut, list.clone()));
             }
             inputs.push(match op {
                 Append => ("other", Mut, list.clone()),
-                Extend => ("items", Read, Type::Span(Box::new(elem.clone()))),
+                Extend | ExtendReserved => ("items", Read, Type::Span(Box::new(elem.clone()))),
                 _ => ("n", Read, Type::Int),
             });
             if matches!(op, Filled | Resize) {
                 inputs.push(("value", Read, elem.clone()));
             }
-            for (method, error) in [(name, None), (fallible, Some(allocation_error.clone()))] {
-                self.register_container_intrinsic(
-                    method,
-                    list.clone(),
-                    Some("T"),
-                    inputs.clone(),
-                    if mutates { Type::Void } else { list.clone() },
-                    error,
-                    vec![],
-                    BuiltinOp::List(op),
-                );
-                if matches!(op, Filled | Resize | Extend) {
-                    self.require_copy_element();
-                }
+            self.register_container_intrinsic(
+                name,
+                list.clone(),
+                Some("T"),
+                inputs,
+                if mutates { Type::Void } else { list.clone() },
+                (op != ExtendReserved).then(|| allocation_error.clone()),
+                vec![],
+                BuiltinOp::List(op),
+            );
+            if op != Append {
+                self.require_copy_element();
             }
         }
         for (name, op, inputs, ret, error) in [

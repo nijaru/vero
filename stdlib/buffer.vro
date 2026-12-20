@@ -10,11 +10,11 @@ pub struct Reader[R: Read] {
 }
 
 impl[R: Read] Reader[R] {
-    pub fn new(take inner: R, capacity: int) -> Self {
-        Self { pending: None, inner: take inner, bytes: Bytes.filled(capacity, 0), start: 0, end: 0 }
+    pub fn new(take inner: R, capacity: int) -> Self ! AllocationError {
+        Self.new_recover(take inner, capacity) catch (error, _) => fail error
     }
-    pub fn try_new(take inner: R, capacity: int) -> Self ! (AllocationError, R) {
-        let bytes = Bytes.try_filled(capacity, 0) catch e => fail (e, take inner)
+    pub fn new_recover(take inner: R, capacity: int) -> Self ! (AllocationError, R) {
+        let bytes = Bytes.filled(capacity, 0) catch e => fail (e, take inner)
         Self { pending: None, inner: take inner, bytes: take bytes, start: 0, end: 0 }
     }
     pub fn into_inner(take self) -> R {
@@ -107,7 +107,7 @@ impl[R: Read] Read for Reader[R] {
 }
 
 pub fn stdout(capacity: int = 8192) -> Writer[io.Stdout] ! AllocationError {
-    Writer.try_new(io.stdout(), capacity) catch (error, _) => fail error
+    Writer.new(io.stdout(), capacity)?
 }
 
 pub struct Writer[W] {
@@ -117,10 +117,10 @@ pub struct Writer[W] {
 }
 
 impl[W: Write] Writer[W] {
-    pub fn new(take inner: W, capacity: int) -> Self {
-        Self { inner: take inner, bytes: Bytes.new(capacity: capacity), capacity }
+    pub fn new(take inner: W, capacity: int) -> Self ! AllocationError {
+        Self.new_recover(take inner, capacity) catch (error, _) => fail error
     }
-    pub fn try_new(take inner: W, capacity: int) -> Self ! (AllocationError, W) {
+    pub fn new_recover(take inner: W, capacity: int) -> Self ! (AllocationError, W) {
         let bytes = Bytes.try_new(capacity: capacity) catch err => fail (err, take inner)
         Self { inner: take inner, bytes: take bytes, capacity }
     }
@@ -172,7 +172,7 @@ impl[W: Write] Write for Writer[W] {
         if input.len() >= self.capacity {
             self.inner.write_all(input)?
         } else {
-            self.bytes.extend(input)
+            self.bytes.extend_reserved(input)
         }
     }
 }
@@ -185,7 +185,7 @@ impl[W: Write + ProgressWrite] ProgressWrite for Writer[W] {
         }
         let remaining = self.capacity - self.bytes.len()
         if input.len() <= remaining {
-            self.bytes.extend(input)
+            self.bytes.extend_reserved(input)
             return (input.len(), Ok(()))
         }
         # Progress on pending bytes never counts toward this offer.
@@ -200,7 +200,7 @@ impl[W: Write + ProgressWrite] ProgressWrite for Writer[W] {
         if input.len() >= self.capacity {
             return self.inner.write_some(input)
         }
-        self.bytes.extend(input)
+        self.bytes.extend_reserved(input)
         (input.len(), Ok(()))
     }
 }

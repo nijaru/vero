@@ -1989,6 +1989,20 @@ Making every caller unpack that pair repeated the same discard in the
 parser, importer and interpreter. Reserving before transfer is useful
 for a batch but shouldn't be necessary to retry one insertion.
 
+For bulk operations, look at what the caller already owns. In
+`left.append(mut right)?` both lists stay with the caller. Preparing
+capacity before moving any elements makes the same call safe to retry.
+Returning a third value to recover the source would serve no purpose.
+
+Zig 0.17.1's `std/array_list.zig` distinguishes growing `appendSlice`,
+asserting `appendSliceAssumeCapacity` and fallible `appendSliceBounded`.
+In Vero the [frequency scanner](../examples/frequency/src/lib.vro) needs
+growth: the next read can continue a word. The [buffered writer](../stdlib/buffer.vro)
+already checks available space and drains or bypasses a full buffer.
+Its `extend_reserved` checks that decision without a growth path or a
+new error for every writer. A recoverable “no room” result would mean
+checking the same condition twice in this caller.
+
 Vero's `push_recover` and `Arena.try_alloc` return the unaccepted owner on
 allocation refusal. A pool checks identity separately: reusing a slot must
 never revive a stale ID. See the [request arena](specimens/request-arena/README.md).

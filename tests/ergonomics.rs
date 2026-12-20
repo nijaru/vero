@@ -808,7 +808,7 @@ fn main() {
     success(vero(root, &["run", "main.vro"]));
     source(
         root,
-        "fn bad(mut xs: List[int]) -> ! AllocationError { xs.try_append(mut xs)? }",
+        "fn bad(mut xs: List[int]) -> ! AllocationError { xs.append(mut xs)? }",
     );
     failure(vero(root, &["check", "main.vro"]), "loan");
 }
@@ -854,7 +854,7 @@ fn main() {
     empty.sort_unstable()
     let Ok(()) = empty.try_sort() else { assert(false); return }
     var other = List[int].new()
-    let Ok(()) = empty.try_append(mut other) else { assert(false); return }
+    let Ok(()) = empty.append(mut other) else { assert(false); return }
     empty.reverse()
     assert(empty.is_empty())
 

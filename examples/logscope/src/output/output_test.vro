@@ -43,7 +43,7 @@ impl Output for ClosedPipe {
 }
 
 test "finishing JSON does not drain a buffered report" -> ! OutputError {
-    var out = json.Writer.new(Writer.new(ClosedPipe { attempts: 0 }, 16))
+    var out = json.Writer.new(Writer.new(ClosedPipe { attempts: 0 }, 16)?)
     write_json(mut out, Summary.new().report()?)?
     var sink = (take out).finish()?
     let Err(.Write) = sink.flush() else {
@@ -57,7 +57,7 @@ test "a failed drain stops the table while writing the first row" -> ! OutputErr
     var index = Summary.new()
     index.add(LogRecord.parse("1 INFO api 200 2 ok")?)?
     # The header fits. The first data row forces a drain.
-    var out = Writer.new(ClosedPipe { attempts: 0 }, 64)
+    var out = Writer.new(ClosedPipe { attempts: 0 }, 64)?
     let Err(.Write) = write_table(mut out, (take index).report()?) else {
         assert(false)
         return
@@ -68,7 +68,7 @@ test "a failed drain stops the table while writing the first row" -> ! OutputErr
 test "a failed JSON drain leaves the writer with the caller" -> ! OutputError {
     var index = Summary.new()
     index.add(LogRecord.parse("1 INFO api 200 2 ok")?)?
-    var out = json.Writer.new(Writer.new(ClosedPipe { attempts: 0 }, 16))
+    var out = json.Writer.new(Writer.new(ClosedPipe { attempts: 0 }, 16)?)
     let Err(.Sink(.Write)) = write_json(mut out, (take index).report()?) else {
         assert(false)
         return

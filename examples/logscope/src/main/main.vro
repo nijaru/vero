@@ -95,7 +95,6 @@ impl Batch {
             },
             .Matches(text) => {
                 if not text.is_empty() {
-                    self.matches.try_reserve(1)?
                     self.matches.push(take text)?
                 }
             },

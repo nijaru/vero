@@ -60,7 +60,10 @@ controls, not a separate backlog.
 **Make allocation failure predictable across APIs.** Compare the
 [implemented policy](spec/03-data-and-containers.md#allocation-guarantees)
 with the [collection study](design/collections.md#construction-access-and-failure).
-List insertion now reports refusal by default. Constructors, bulk growth,
+List insertion, bulk growth and buffered I/O construction now report
+refusal by default. The [wire encoder](../tests/fixtures/inventory/src/wire/lib.vro)
+and [buffered writer](../stdlib/buffer.vro) use `extend_reserved` where
+growth would violate their contracts. Capacity constructors, reservation,
 tables, deques and maps still mix trapping and recoverable operations.
 
 1. Follow one owner from construction through insertion and replacement.

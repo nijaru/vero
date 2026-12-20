@@ -35,7 +35,7 @@ fn finish(mut counts: Map[Text, int], mut pending: Bytes, tail: Span[u8]) -> ! P
             add_word(mut counts, Str.try_from_bytes(tail)?)?
         }
     } else {
-        pending.try_extend(tail)?
+        pending.extend(tail)?
         add_word(mut counts, Str.try_from_bytes(pending.span())?)?
         pending.clear()
     }
@@ -72,7 +72,7 @@ fn consume(mut counts: Map[Text, int], mut pending: Bytes, bytes: Span[u8]) -> i
         }
         i = next
     }
-    pending.try_extend(bytes.slice(start..i))?
+    pending.extend(bytes.slice(start..i))?
     i
 }
 

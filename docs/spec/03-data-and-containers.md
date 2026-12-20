@@ -294,7 +294,17 @@ List insertion reports allocation refusal by default. `push` and
 keeps its length, capacity and contents; the rejected item is destroyed
 before the caller handles the error. `push_recover` instead returns
 `(AllocationError, T)` with that exact item. These rules include `Bytes`.
-An invalid insertion index traps before growth. `try_reserve` preserves the existing
+An invalid insertion index traps before growth.
+
+`filled`, `resize`, `extend` and `append` report capacity overflow or allocation
+refusal as `AllocationError.Refused`. Negative sizes trap. Refusal preserves
+the length, capacity and contents of every input list. `extend` copies
+from a borrowed span of copyable elements. `append` moves from a second
+exclusively borrowed list, emptying it only on success. Neither needs to
+return an owner in its error. `extend_reserved` copies without growth;
+exceeding spare capacity traps before the first copy.
+
+`try_reserve` preserves the existing
 collection on refusal. Borrowing operations such as
 `text(s)` and `x.try_clone()` leave their source with
 its caller. A fallible builder leaves its existing owner ready and

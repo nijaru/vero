@@ -105,6 +105,8 @@ fn native_arena_and_list_cleanup_ledger() {
             "drop 19",
             "refused",
             "drop 20",
+            "refused",
+            "drop 21",
             "drop 18",
             "buffer 17 freed",
             "buffer 8 freed",
@@ -194,10 +196,13 @@ fn main() {
     var a = List[Tracked].new()
     for i in 0..4 { a.push(Tracked { id: 16 - i }) catch _ => assert(false) }
     var b = singleton(12)
-    let Err(.Refused) = a.try_append(mut b) else { assert(false); return }
+    let cap_a = a.capacity()
+    let cap_b = b.capacity()
+    let Err(.Refused) = a.append(mut b) else { assert(false); return }
+    assert(a.capacity() == cap_a and b.capacity() == cap_b)
     assert(a.len() == 4 and b.len() == 1 and b[0].id == 12)
     for i in 0..4 { assert(a[i].id == 16 - i) }
-    let Ok(()) = a.try_append(mut b) else { assert(false); return }
+    let Ok(()) = a.append(mut b) else { assert(false); return }
     assert(a.len() == 5 and b.len() == 0)
     let Err(.Refused) = a.try_sort(by: |x, y| { assert(false); Order.cmp(x.id, y.id) }) else {
         assert(false)
@@ -212,14 +217,14 @@ fn main() {
 
     {
         var bytes = Bytes.new(capacity: 2)
-        bytes.extend(b"AB")
+        bytes.extend_reserved(b"AB")
         let suffix = b"CDE"
-        let Err(.Refused) = bytes.try_extend(suffix) else { assert(false); return }
+        let Err(.Refused) = bytes.extend(suffix) else { assert(false); return }
         assert(bytes.span() == b"AB" and suffix == b"CDE")
-        let Ok(()) = bytes.try_extend(suffix) else { assert(false); return }
+        let Ok(()) = bytes.extend(suffix) else { assert(false); return }
         assert(bytes.span() == b"ABCDE")
     }
-    let Err((.Refused, writer)) = Writer.try_new(Tracked { id: 17 }, 8) else {
+    let Err((.Refused, writer)) = Writer.new_recover(Tracked { id: 17 }, 8) else {
         assert(false)
         return
     }
@@ -231,6 +236,7 @@ fn main() {
     let Err(.Refused) = prefix.push(Tracked { id: 19 }) else { assert(false); return }
     let Err(.Refused) = prefix.insert(0, Tracked { id: 20 }) else { assert(false); return }
     assert(prefix.len() == 1 and prefix[0].id == 18 and prefix.capacity() == 1)
+    let Err(.Refused) = Writer.new(Tracked { id: 21 }, 8) else { assert(false); return }
 }
 "#;
 
@@ -257,7 +263,7 @@ unsafe extern "C" fn __test_arena_free(ptr: *mut ArenaHeader) {
 #[unsafe(no_mangle)]
 extern "C" fn __test_alloc_zeroed(size: usize, align: usize) -> *mut u8 {
     let id = ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    if matches!(id, 2 | 9 | 11 | 14 | 16 | 18 | 19) {
+    if matches!(id, 2 | 9 | 11 | 14 | 16 | 18 | 19 | 20) {
         println!("refused");
         return std::ptr::null_mut();
     }

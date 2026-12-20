@@ -138,7 +138,7 @@ impl<'p> Function<'_, 'p> {
             self.store(&len_ptr, &last);
             return Some(removed);
         }
-        if matches!(op, Append | Extend) {
+        if matches!(op, Append | Extend | ExtendReserved) {
             // append transfers ownership; extend only reads a disjoint span.
             let (source, moved) = if op == Append {
                 let other = self.address(&args[1].value)?;
@@ -149,8 +149,18 @@ impl<'p> Function<'_, 'p> {
             let (from, count) = self.view_parts(&source);
             // Both lengths are at most int.max, so the sum fits unsigned i64.
             let required = self.op("add", &len, &count);
-            let (target, accepted) = self.prepare_list(&receiver, &list, &required, elem)?;
-            return self.on_allocation(&accepted, ty, span, "List allocation refused", |this| {
+            let (target, accepted, message) = if op == ExtendReserved {
+                let capacity = self.extract(&list, 2, "i64");
+                (
+                    base,
+                    self.icmp("ule", &required, &capacity),
+                    "List extension exceeds capacity",
+                )
+            } else {
+                let (target, accepted) = self.prepare_list(&receiver, &list, &required, elem)?;
+                (target, accepted, "List allocation refused")
+            };
+            return self.on_allocation(&accepted, ty, span, message, |this| {
                 let dest = this.element_ptr(&target, &elem_ir, &len);
                 let stride = layout::of(this.module.program, elem).size;
                 this.copy_elements(&dest, &from, &count, stride);

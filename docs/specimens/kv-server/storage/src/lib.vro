@@ -55,7 +55,7 @@ test "memory_store_roundtrip" -> void ! StoreError {
 
 test "oversized_replacement_preserves_record" -> ! StoreError {
     var store = MemoryStore.new()
-    let bytes = Bytes.filled(max_field_size + 1, b'x')
+    let bytes = Bytes.filled(max_field_size + 1, b'x')?
     let Ok(text) = Str.try_from_bytes(bytes) else {
         fail .InvalidFrame
     }

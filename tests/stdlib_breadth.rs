@@ -31,7 +31,7 @@ import std.io.{Read, read_exact}
 import std.buffer.Reader
 import .input.{Source, Fault}
 
-fn main() -> ! Fault {
+fn main() {
     var src = Source { at: 0, stop: 4 }
     var empty: Array[u8, 0] = []
     assert(read_exact(mut src, mut empty).is_ok() and src.at == 0)
@@ -42,7 +42,7 @@ fn main() -> ! Fault {
     assert(buf.span().slice(0..3) == b"d\ne")
     for cap in [0, 1, 3, 8] {
         for raw in [false, true] {
-            var interrupted = Reader.new(Source { at: 0, stop: 2 }, cap)
+            var interrupted = Reader.new(Source { at: 0, stop: 2 }, cap)?
             var dst: Array[u8, 4] = [33; 4]
             assert(interrupted.read_line(mut dst)? == 2 and dst.span() == b"ab!!")
             assert(interrupted.read(mut empty)? == 0 and interrupted.read_line(mut empty)? == 0)
@@ -54,7 +54,7 @@ fn main() -> ! Fault {
             assert(dst.span() == b"ab!!")
             assert(interrupted.read_line(mut dst)? == 2 and dst.span() == b"c\n!!")
         }
-        var r = Reader.new(Source { at: 0, stop: -1 }, cap)
+        var r = Reader.new(Source { at: 0, stop: -1 }, cap)?
         assert(r.read_line(mut empty)? == 0 and r.read(mut empty)? == 0)
         var pair: Array[u8, 2] = [0; 2]
         assert(r.read_line(mut pair)? == 2 and pair.span() == b"ab")
@@ -65,7 +65,7 @@ fn main() -> ! Fault {
         let inner = (take r).into_inner()
         assert(inner.at == 7)
     }
-    let Err((_, back)) = Reader.try_new(Source { at: 2, stop: -1 }, int.max) else { assert(false); return }
+    let Err((_, back)) = Reader.new_recover(Source { at: 2, stop: -1 }, int.max) else { assert(false); return }
     assert(back.at == 2)
 }
 "#,
@@ -128,7 +128,7 @@ impl Read for Source {
 }
 fn main() {
     for id in 1..4 {
-        var input = Reader.new(Source { id, first: true }, 1)
+        var input = Reader.new(Source { id, first: true }, 1)?
         var buf: Array[u8, 2] = [0; 2]
         let Ok(1) = input.read_line(mut buf) else { assert(false); return }
         assert(buf[0] == b'x')
@@ -188,7 +188,7 @@ impl Read for Broken {
 fn main() {
     var input = stdin()
     assert(frame(mut input)?.span() == b"hi")
-    var buffered = Reader.new(take input, 5)
+    var buffered = Reader.new(take input, 5)?
     assert(frame(mut buffered)?.span() == b"ok")
     let Err(.UnexpectedEof) = frame(mut buffered) else { assert(false); return }
     var tail: Array[u8, 1] = [0]
@@ -274,7 +274,7 @@ fn main() -> ! IoError {
     assert(f.seek(.End(-1))? == 6)
     let Err(.UnexpectedEof) = read_exact(mut f, mut pair) else { assert(false); return }
     assert(pair.span() == b"fc" and f.seek(.Start(0))? == 0)
-    var buffered = Reader.new(take f, 16)
+    var buffered = Reader.new(take f, 16) catch _ => fail .Allocation
     var line: Array[u8, 8] = [0; 8]
     assert(buffered.read_line(mut line)? == 4 and line.span().slice(0..4) == b"aBc\n")
     assert(buffered.read(mut pair)? == 2 and pair.span() == b"de")
@@ -312,7 +312,7 @@ fn main() -> ! IoError {
     var big = Command.new("/bin/sh")
     big.arg("-c")
     big.arg("dd if=/dev/zero bs=4096 count=64 2>/dev/null; cat")
-    let bytes = Bytes.filled(262144, 123)
+    let bytes = Bytes.filled(262144, 123) catch _ => fail .Allocation
     big.stdin_bytes(bytes.span())
     let captured = big.output()?
     assert(captured.stdout.len() == 524288 and captured.stdout.span().slice(262144..) == bytes.span())
@@ -445,7 +445,7 @@ fn main() {
     let Ok(Some(name)) = key.decode_string() else { assert(false); return }
     assert(name.str() == "a\"\n" and array.kind() == .Array)
     let Ok(file) = File.create("out.json") else { assert(false); return }
-    let Ok(out) = emit(buffer.Writer.new(take file, 3)) else { assert(false); return }
+    let Ok(out) = emit(buffer.Writer.new(take file, 3)?) else { assert(false); return }
     assert((take out).into_inner().is_ok())
     var w = json.Writer.new(Limited { n: 0 })
     let Err(.Sink(1)) = w.str("hello") else { assert(false); return }

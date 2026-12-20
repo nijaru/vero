@@ -366,19 +366,16 @@ fn retain(mut self, keep: (T) -> bool) -> void
 fn clear(mut self) -> void
 fn truncate(mut self, new_len: int) -> void
 fn swap_remove(mut self, index: int) -> T
-fn append(mut self, mut other: List[T]) -> void
-fn try_append(mut self, mut other: List[T]) -> void ! AllocationError
+fn append(mut self, mut other: List[T]) -> void ! AllocationError
 ```
 
 For `T: Copy`, a list can repeat an element or copy a span:
 
 ```vero
-fn filled(n: int, value: T) -> List[T]
-fn try_filled(n: int, value: T) -> List[T] ! AllocationError
-fn resize(mut self, n: int, value: T) -> void
-fn try_resize(mut self, n: int, value: T) -> void ! AllocationError
-fn extend(mut self, items: Span[T]) -> void
-fn try_extend(mut self, items: Span[T]) -> void ! AllocationError
+fn filled(n: int, value: T) -> List[T] ! AllocationError
+fn resize(mut self, n: int, value: T) -> void ! AllocationError
+fn extend(mut self, items: Span[T]) -> void ! AllocationError
+fn extend_reserved(mut self, items: Span[T]) -> void
 ```
 
 Spare slots are not accessible. `filled(n, value)`
@@ -386,8 +383,8 @@ returns `n` copies of `value`. `resize(n, value)` preserves the common
 prefix, filling only new slots and retaining capacity when shrinking.
 Arguments evaluate once in written order, even when no copies are needed.
 
-Negative counts trap, including in the `try_` forms. Capacity overflow and
-allocation refusal trap in the plain operations; `try_` returns
+Negative counts trap. On capacity overflow or allocation refusal,
+`filled`, `resize`, `extend` and `append` return
 `AllocationError.Refused` without changing an existing list. Constructors
 allocate at most once and allocate nothing for zero elements. Reserving or
 resizing within capacity does not allocate. Growth costs O(new capacity)
@@ -398,9 +395,13 @@ of filling new elements. These costs treat each element as fixed size.
 The source stays usable and must not borrow the destination. Unlike
 `append`, this operation does not move any source element. It takes
 linear time in the number of copies plus relocation if the list grows.
-It allocates at most once and never within capacity. On capacity overflow
-or allocation refusal, `extend` traps and `try_extend` returns
-`AllocationError.Refused` without changing the list.
+It allocates at most once and never within capacity.
+
+Use `out.extend(bytes)?` when the output size is unknown. If the caller
+has already reserved the entire output, `out.extend_reserved(bytes)`
+checks that the input fits and traps before copying if it doesn't. It
+cannot grow the list. The [binary encoder](../tests/fixtures/inventory/src/wire/lib.vro)
+uses this to catch a miscount rather than silently allocating again.
 
 `insert` shifts the suffix right and accepts indices from zero through
 `len()` inclusive. `remove` returns the element at an existing index and
@@ -414,11 +415,10 @@ nothing when the requested length is at least the current length.
 fills its slot with the last element, if different, in O(1) time.
 `append` moves all elements of `other` to the end of `self` in order, leaving
 `other` empty with its capacity unchanged. It takes linear time in the
-number of moved elements, plus relocation of `self` if it grows. It traps
-on capacity overflow or allocation refusal. The two lists must be distinct
-places and both are exclusively borrowed. `try_append` prepares capacity
-before moving any item. On refusal both lists are unchanged; on success
-it has the same effects and cost as `append`.
+number of moved elements, plus relocation of `self` if it grows. The two
+lists must be distinct places and both are exclusively borrowed.
+`left.append(mut right)?` prepares capacity before moving any item.
+On refusal both lists are unchanged, ready for retry.
 
 `std.collections` exports `Control`, `Each`, `EachStream`, `EachMut`,
 and `EachTake`. Arrays, lists, and spans implement the applicable stable
@@ -1247,7 +1247,7 @@ a fixed-width type rather than the target-sized `int` or `uint`.
 
 ```vero
 var packet = Bytes.new()
-packet.extend(u16.from(258).to_be_bytes())
+packet.extend(u16.from(258).to_be_bytes())?
 assert(packet.span() == b"\x01\x02")
 ```
 
@@ -1942,8 +1942,8 @@ a partial winner or rewinds the cursor.
 
 ```vero
 # Reader[R] for R: Read + Storable
-fn new(take inner: R, capacity: int) -> Self
-fn try_new(take inner: R, capacity: int) -> Self ! (AllocationError, R)
+fn new(take inner: R, capacity: int) -> Self ! AllocationError
+fn new_recover(take inner: R, capacity: int) -> Self ! (AllocationError, R)
 fn read(mut self, mut buf: MutSpan[u8]) -> int ! R.Error
 fn read_line(mut self, mut buf: MutSpan[u8]) -> int ! R.Error
 fn into_inner(take self) -> R
@@ -1951,8 +1951,9 @@ fn into_inner(take self) -> R
 
 `Reader` owns its input and an initialized byte buffer. It implements
 `Read` with the inner error type. Construction traps on negative capacity;
-allocation refusal traps or returns the error and original reader in the
-`try_` form. The wrapper never allocates after construction. `read` serves
+on allocation refusal `new` drops the input and reports `AllocationError`.
+`new_recover` returns the original reader with the error. The wrapper
+never allocates after construction. `read` serves
 buffered bytes first. When empty it can read directly into an offer at
 least as large as the buffer. A zero capacity disables read-ahead.
 
@@ -2004,8 +2005,8 @@ second
 
 - `Writer.new(take inner, capacity)` reserves space once, in
   bytes. Negative capacity traps. Zero passes nonempty writes straight
-  through. Allocation refusal traps; `try_new` instead fails
-  with `(AllocationError, W)`, returning the original writer.
+  through. On refusal `new` drops the writer and reports `AllocationError`.
+  `new_recover` returns `(AllocationError, W)` with the original writer.
 - `write_all` ignores empty input. If the next offer will not fit, it
   drains pending bytes first. It sends offers at least as large as the
   capacity directly to the inner writer and copies smaller ones into

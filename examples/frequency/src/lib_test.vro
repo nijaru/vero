@@ -64,7 +64,7 @@ test "every read boundary agrees with whole text" -> ! ScanError[Fault] {
     add_words(mut expected, sample)?
     for cut in 0..sample.len() + 1 {
         var data = Bytes.new()
-        data.extend(sample.bytes())
+        data.extend(sample.bytes()) catch e => fail .Count(.Storage(e))
         var input = Input { data: take data, at: 0, cut, stop: false }
         var actual = Map[Text, int].new()
         count(mut actual, mut input)?
@@ -72,9 +72,9 @@ test "every read boundary agrees with whole text" -> ! ScanError[Fault] {
     }
 }
 
-test "only EOF finishes an unterminated word" {
+test "only EOF finishes an unterminated word" -> ! AllocationError {
     var data = Bytes.new()
-    data.extend(b"first partial")
+    data.extend(b"first partial")?
     var input = Input { data: take data, at: 0, cut: 8, stop: true }
     var counts = Map[Text, int].new()
     let Err(.Read(.Stop)) = count(mut counts, mut input) else {

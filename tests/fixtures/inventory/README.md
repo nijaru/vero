@@ -21,8 +21,9 @@ vero build --manifest tests/fixtures/inventory/vero.toml -o "$tmp/inventory"
 `Entry` rows in a fixed length-prefixed layout (`u32le` count, then
 `u16le` name length, name bytes, `i64le` size per row), decoded strictly
 (truncation, trailing bytes, oversize counts, negative sizes, invalid
-UTF-8, and duplicates all refuse). The encoder uses `to_le_bytes` and `try_extend` without
-an intermediate list or a format-specific compiler feature;
+UTF-8, and duplicates all refuse). The encoder validates the rows and reserves the exact
+length once. It uses `to_le_bytes` and `extend_reserved` without an
+intermediate list or further growth;
 the `wire_test` cases assert the exact byte layout and every refusal.
 
 This example bounds directory enumeration and manifest rows at 256, names at 255 UTF-8 bytes and manifest input at 512 KiB. It sorts each input once and merges the two sorted lists in a single pass. The [native tests](../../inventory.rs) exercise exact output, refusal and these limits.

@@ -118,7 +118,7 @@ import std.fmt
 import std.io.{Output, stdin}
 
 fn main() {
-    var input = buffer.Reader.new(stdin(), 4096)
+    var input = buffer.Reader.new(stdin(), 4096)?
     var out = buffer.stdout(4096)?
     var chunk: Array[u8, 64] = [0; 64]
     let n = input.read_line(mut chunk)?

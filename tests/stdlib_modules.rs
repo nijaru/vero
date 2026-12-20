@@ -775,9 +775,9 @@ fn sized_lists_initialize_once_preserve_owners_and_recover_on_refusal() {
     fs::write(
         root.join("src/buffers/lib.vro"),
         r#"
-pub fn repeated[T: Copy](n: int, value: T) -> List[T] { List[T].filled(n, value) }
+pub fn repeated[T: Copy](n: int, value: T) -> List[T] ! AllocationError { List[T].filled(n, value)? }
 pub fn add[T: Copy](mut xs: List[T], items: Span[T]) -> ! AllocationError {
-    xs.try_extend(items)?
+    xs.extend(items)?
 }
 pub fn grow[T](mut xs: List[T], n: int) -> ! AllocationError { xs.try_reserve(n)? }
 "#,
@@ -793,34 +793,35 @@ impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false)
 fn tick(mut calls: int) -> int { calls += 1; calls }
 fn main() {
     var calls = 0
-    var xs = List.filled(0, tick(mut calls))
+    var xs = List.filled(0, tick(mut calls))?
     xs.reserve(0)
     assert(xs.is_empty() and calls == 1)
-    xs.resize(6, tick(mut calls))
+    xs.resize(6, tick(mut calls))?
     xs[3] = 99
     assert(xs.len() == 6 and xs[2] == 2 and xs[4] == 2)
-    xs.resize(4, tick(mut calls))
-    let Ok(()) = xs.try_resize(8, tick(mut calls)) else { assert(false); return }
+    xs.resize(4, tick(mut calls))?
+    let Ok(()) = xs.resize(8, tick(mut calls)) else { assert(false); return }
     assert(calls == 4 and xs[3] == 99 and xs[4] == 4 and xs[7] == 4)
-    let Err(.Refused) = xs.try_resize(int.max, 0) else { assert(false); return }
+    let Err(.Refused) = xs.resize(int.max, 0) else { assert(false); return }
     assert(xs.len() == 8 and xs[3] == 99)
     let Err(.Refused) = grow(mut xs, int.max) else { assert(false); return }
     assert(xs.len() == 8 and xs[7] == 4)
-    let ys = repeated(9, -1)
+    let ys = repeated(9, -1)?
     assert(ys[0] == -1 and ys[8] == -1)
     var tail = [6, 7, 8]
     let Ok(()) = add(mut xs, tail.span().slice(1..)) else { assert(false); return }
     tail[1] = 0
     assert(xs.len() == 10 and xs[7] == 4 and xs[8] == 7 and xs[9] == 8)
-    xs.extend(ys)
+    xs.extend(ys)?
     assert(xs.len() == 19 and xs[10] == -1 and ys.len() == 9)
     var bytes = Bytes.new()
-    bytes.extend(b"")
-    bytes.extend(b"a\x00b")
+    bytes.extend_reserved(b"")
+    assert(bytes.capacity() == 0)
+    bytes.extend(b"a\x00b")?
     assert(bytes.span() == b"a\x00b")
-    let Ok(zs) = List[int].try_filled(3, 5) else { assert(false); return }
+    let Ok(zs) = List[int].filled(3, 5) else { assert(false); return }
     assert(zs.len() == 3 and zs[2] == 5)
-    let Err(.Refused) = List[int].try_filled(int.max, 5) else { assert(false); return }
+    let Err(.Refused) = List[int].filled(int.max, 5) else { assert(false); return }
     let Err(.Refused) = List[int].try_new(capacity: int.max) else { assert(false); return }
     let Ok(empty) = List[Item].try_new(capacity: 0) else { assert(false); return }
     assert(empty.is_empty())
@@ -851,7 +852,19 @@ fn main() {
             "Copy",
         ),
         (
-            "var xs = List.of(1); let saved = xs.span(); xs.extend(saved)",
+            "var xs = List[Text].new(); let ys = List[Text].new(); xs.extend_reserved(ys)",
+            "Copy",
+        ),
+        (
+            "var xs = Bytes.new(); xs.extend(b\"x\")",
+            "Result must be used",
+        ),
+        (
+            "var xs = Bytes.new(); xs.extend_reserved(xs.span())",
+            "V1004",
+        ),
+        (
+            "var xs = List.of(1); let saved = xs.span(); xs.extend(saved)?",
             "V1004",
         ),
         (
@@ -880,9 +893,9 @@ fn item(id: int) -> Item { Item { id, label: f"item:{id}" } }
 fn main() {
     var left = List.of(item(1), item(2), item(3))
     var right = List.of(item(4), item(5), item(6))
-    left.append(mut right)
+    left.append(mut right)?
     assert(right.len() == 0 and left.len() == 6 and left[3].id == 4)
-    left.append(mut right)
+    left.append(mut right)?
     right.push(item(7))?
     right.clear()
     right.clear()
@@ -907,7 +920,7 @@ fn main() {
 
     fs::write(
         root.join("bad.vro"),
-        "fn main() { var list = List.of(1); list.append(mut list) }\n",
+        "fn main() { var list = List.of(1); list.append(mut list)? }\n",
     )
     .unwrap();
     let bad = cli(root).args(["check", "bad.vro"]).output().unwrap();
@@ -922,7 +935,7 @@ fn main() {
         r#"
 test "negative length" { var list = List.of(1); list.truncate(int.min) }
 test "negative reserve" { var list = List.of(1); let _ = list.try_reserve(-1) }
-test "size overflow" { let _ = List[int].filled(int.max, 0) }
+test "exceed reservation" { var bytes = Bytes.new(); bytes.extend_reserved(b"x") }
 test "invalid removal" { var list = List.of(1); let end = list.len(); let _ = list.swap_remove(end) }
 "#,
     )
@@ -937,7 +950,7 @@ test "invalid removal" { var list = List.of(1); let end = list.len(); let _ = li
     assert!(
         report.contains("negative List truncation length")
             && report.contains("negative List size")
-            && report.contains("List allocation refused")
+            && report.contains("List extension exceeds capacity")
             && report.contains("List removal index out of bounds"),
         "{report}"
     );
