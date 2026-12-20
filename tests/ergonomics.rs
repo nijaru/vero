@@ -1067,7 +1067,7 @@ fn whole_file_operations_have_one_canonical_fs_spelling() {
         source(root, &format!("import std.io.{name}\nfn main() {{}}"));
         failure(
             vero(root, &["check", "main.vro"]),
-            "unresolved standard import",
+            &format!("std.io has no public member {name:?}"),
         );
     }
     for (name, args) in [

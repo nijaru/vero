@@ -358,6 +358,9 @@ impl ImportFailure {
         match self {
             Self::Root(name) => unresolved(span, format!("unresolved import root {name:?}"))
                 .hint("Declare the alias in [dependencies], import a module alias, or use a leading dot for a local module."),
+            Self::Member(path, name) if let Some(module) = pkg::standard_namespace(path) =>
+                unresolved(span, format!("std.{module} has no public member {name:?}"))
+                    .hint("Check the spelling and the standard library module."),
             Self::Member(path, name) => unresolved(span, format!("{} has no public member {name:?}", path.display()))
                 .hint("Check the spelling and module path. A dependency must expose the item through its public facade."),
             Self::Invalid(error) => error.clone(),
@@ -764,8 +767,7 @@ impl Builder<'_> {
                 },
             );
         }
-        if package.id == pkg::standard_library().id {
-            let namespace = path.file_name().unwrap().to_str().unwrap();
+        if let Some(namespace) = pkg::standard_namespace(path) {
             for name in crate::checked::intrinsic_names(namespace) {
                 assert!(!module.declarations.contains_key(name));
                 module.exports.insert(

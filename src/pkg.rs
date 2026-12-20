@@ -36,6 +36,10 @@ pub(crate) fn standard_modules() -> impl Iterator<Item = PathBuf> {
         .map(|(module, _)| Path::new(STD_ROOT).join(module))
 }
 
+pub(crate) fn standard_namespace(path: &Path) -> Option<&str> {
+    (path.parent()? == Path::new(STD_ROOT)).then_some(path.file_name()?.to_str()?)
+}
+
 pub(crate) fn standard_module(name: &str) -> Option<PathBuf> {
     STD_SOURCES
         .iter()

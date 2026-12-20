@@ -389,6 +389,13 @@ fn completions_enumerate_checked_intrinsic_modules() {
         let mut expected = members.keys().map(String::as_str).collect::<BTreeSet<_>>();
         if module == "prelude" {
             expected.extend(vero::checked::PRELUDE_TYPES);
+        } else if module == "io" {
+            expected.extend([
+                "read_exact",
+                "write_all_progress",
+                "ReadExactError",
+                "ProgressError",
+            ]);
         }
         assert_eq!(labels, expected, "std.{module}");
     }
