@@ -124,7 +124,7 @@ fn main() -> ! AllocationError {
     with n = drops.inspect() { assert(n.load() == 3) }
     let bytes = Bytes.of(1u8, 2u8)
     var other = bytes.try_clone()?
-    other.push(3)
+    other.push(3)?
     assert(bytes.len() == 2 and other.len() == 3)
     let words = List.of(Text.from("yes"), Text.from("no"))
     var owners = words.clone()

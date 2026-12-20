@@ -11,7 +11,7 @@ fn main() {
     var samples = List[int].new(capacity: 3)
     var totals = Map[Text, int].new(capacity: 2)
     for (name, value) in [("west", 10), ("east", 12), ("west", 20)] {
-        samples.push(value)
+        samples.push(value)?
         if let mut sum = totals.entry(name) {
             sum += value
         } else {

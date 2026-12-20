@@ -280,7 +280,6 @@ recoverable operation to handle it:
 
 | Hosted convenience | Recoverable operation |
 | --- | --- |
-| `list.push(take x)` | `list.try_push(take x)` |
 | Capacity growth | `list.try_reserve(n)` |
 | `Box.new(take x)` | `Box.try_new(take x)` |
 | `Text.from(s)` | `text(s)` |
@@ -290,10 +289,12 @@ recoverable operation to handle it:
 ### Allocation guarantees
 
 A recovery primitive reports refusal without allocating an error.
-If it takes an owner for insertion or construction, refusal returns
-the actual unaccepted value in the error payload. `try_push` leaves
-the list ready and unchanged on allocation refusal, with the actual
-item available to retry. `try_reserve` preserves the existing
+List insertion reports allocation refusal by default. `push` and
+`insert` consume the supplied item on both paths. On refusal the list
+keeps its length, capacity and contents; the rejected item is destroyed
+before the caller handles the error. `push_recover` instead returns
+`(AllocationError, T)` with that exact item. These rules include `Bytes`.
+An invalid insertion index traps before growth. `try_reserve` preserves the existing
 collection on refusal. Borrowing operations such as
 `text(s)` and `x.try_clone()` leave their source with
 its caller. A fallible builder leaves its existing owner ready and
@@ -301,7 +302,7 @@ returns any owner it refused to take. Completed work outside the
 operation's guarantee remains completed.
 
 For example, if a map refuses a populated list, the error owns the key
-and the entire list. If a later push into a resident list refuses an
+and the entire list. If a later `push_recover` into a resident list refuses an
 item, the list stays in the map and only the item comes back with the
 error. Neither guarantee covers allocation in argument expressions,
 callbacks or a retry.

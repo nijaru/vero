@@ -8,6 +8,7 @@ import .wire.Wire
 
 @derive(Debug)
 enum RunError {
+    @from Storage(AllocationError),
     @from Io(IoError),
     @from Store(StoreError),
     @from Admission(SpawnError),
@@ -20,7 +21,7 @@ enum RunError {
 fn reply(service: Mutex[Box[dyn Store[Error = StoreError] + Send]], line: Str) -> Text ! RunError {
     var words = List[Text].new()
     for word in line.split() {
-        words.push(Text.from(word))
+        words.push(text(word)?)?
         if words.len() == 4 {
             break
         }

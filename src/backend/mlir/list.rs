@@ -178,7 +178,7 @@ impl<'p> Function<'_, 'p> {
             this.store(&slot, &item);
             this.store(&len_ptr, &required);
         };
-        if op == Push {
+        if op == PushLiteral {
             self.require(&accepted, span, "List allocation refused");
             insert(self);
             return Some(self.unit());

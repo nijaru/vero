@@ -335,7 +335,7 @@ fn main() {
     with n = pair.left.read_value() { assert(n == 2345) }
     with n = pair.right.read_value() { assert(n == 18) }
     var rows = List[Box[Counter]].new()
-    rows.push(take pair.left)
+    rows.push(take pair.left)?
     with mut n = rows[0].value() { n = 6 }
     with n = rows[0].read_value() { assert(n == 645) }
 }
@@ -390,7 +390,7 @@ fn main() { read([Counter.new()], 1) }
 #[test]
 fn indexed_receiver_freezes_parent_through_body_and_deferred_cleanup() {
     for conflict in [
-        "maps.push(Map[int, int].new())",
+        "maps.push(Map[int, int].new()) catch _ => assert(false)",
         "maps[j].insert(4, 1)",
         "let _ = maps[j].len()",
         "defer { if let mut other = maps[j].entry(3) { other += 1 } }",

@@ -204,7 +204,7 @@ fn verify_parse() {
     let Err(.InvalidDigit) = u16.parse("-0") else { assert(false); return }
 }
 
-fn verify_file() {
+fn verify_file() -> ! AllocationError {
     let Err(.InvalidPath) = read_bytes("", 0) else { assert(false); return }
     let Err(.InvalidPath) = read_bytes("text.txt\0", 0) else { assert(false); return }
     let Err(.Argument) = read_bytes("missing", -1) else { assert(false); return }
@@ -216,14 +216,14 @@ fn verify_file() {
         assert(s == "Zürich")
     }
     var bytes: Bytes = Bytes.new()
-    bytes.push(255)
+    bytes.push(255)?
     assert(bytes.len() == 1 and bytes[0] == 255 and bytes.contains(255))
     let Err(_) = Str.try_from_bytes(bytes.span()) else { assert(false); return }
 }
 
 fn main() {
     verify_parse()
-    verify_file()
+    verify_file()?
     assert("\u{2003} xx \u{00A0}".trim() == "xx")
     assert("\r\tx \n".trim_ascii() == "x")
     assert("abc".starts_with("a") and "abc".ends_with("bc") and "abc".contains("b"))
@@ -479,7 +479,7 @@ fn dependent_views_cannot_escape() {
         ),
         (
             "bytes",
-            "fn escape() -> Str ! Utf8Error { var bytes = Bytes.new(); bytes.push(65); Str.try_from_bytes(bytes)? }",
+            "fn escape() -> Str ! Utf8Error { var bytes = Bytes.new(); bytes.push(65) catch _ => assert(false); Str.try_from_bytes(bytes)? }",
         ),
         (
             "builder",

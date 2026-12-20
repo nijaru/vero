@@ -84,7 +84,7 @@ test "only EOF finishes an unterminated word" {
     assert(counts.len() == 1 and counts.get("first") == Some(1))
     input.stop = false
     input.at = 0
-    input.data.push(226)
+    input.data.push(226) catch _ => assert(false)
     let Err(.Count(.Invalid(_))) = count(mut counts, mut input) else {
         assert(false);
         return

@@ -38,7 +38,7 @@ pub fn scan(dir: Str) -> List[Entry] ! Failure {
             continue
         }
         let size = fs.file_size(full) catch err => fail .Metadata(take name, err)
-        rows.try_push(Entry { name: take name, size: size }) catch (err, _) => fail .Allocation(err)
+        rows.push(Entry { name: take name, size: size })?
     }
     normalize(mut rows)?
     take rows

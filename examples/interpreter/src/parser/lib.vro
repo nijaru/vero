@@ -6,7 +6,7 @@ pub enum ParseError {
     Unexpected(int),
     LiteralOverflow(int),
     TooDeep(int),
-    Storage(AllocationError),
+    @from Storage(AllocationError),
 }
 
 @derive(Copy, Debug)
@@ -61,7 +61,7 @@ impl Parser {
         self.pos += 1
     }
     fn emit(mut self, take op: Op) -> ! ParseError {
-        self.code.try_push(take op) catch (error, _) => fail .Storage(error)
+        self.code.push(take op)?
     }
     fn space(mut self, input: Str) {
         while self.pos < input.len() and input.bytes()[self.pos].is_ascii_whitespace() {
@@ -97,7 +97,7 @@ impl Parser {
             }
         }
         let slot = self.free.len()
-        self.free.try_push(name) catch (e, _) => fail .Storage(e)
+        self.free.push(name)?
         self.emit(.Capture(slot))?
     }
     fn function(mut self, input: Str, depth: int) -> ! ParseError {

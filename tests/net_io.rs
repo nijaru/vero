@@ -12,7 +12,7 @@ import std.io.{IoError, Output, ProgressWrite, Write, write_all_progress}
 import std.time.{Duration, Instant, sleep}
 import std.sync.Atomic
 @derive(Debug)
-enum RunError { @from Io(IoError), @from Admission(SpawnError) }
+enum RunError { @from Storage(AllocationError), @from Io(IoError), @from Admission(SpawnError) }
 fn loopback() -> SocketAddr { SocketAddr.v4(127, 0, 0, 1, 0) }
 "#;
 
@@ -193,7 +193,7 @@ fn cancel_progress() -> ! RunError {
     var (reader, _) = listener.accept()?
     let size = 16 * 1024 * 1024
     var payload: Bytes = Bytes.new()
-    for _ in 0..size { payload.push(b'z') }
+    for _ in 0..size { payload.push(b'z')? }
     var accepted = 0
     scope s(deadline: Instant.now().after(Duration.ms(150))) {
         s.spawn(|| {
@@ -595,7 +595,7 @@ fn partial_write_cycle() -> ! RunError {
     var (reader, _) = listener.accept()?
     let size = 8 * 1024 * 1024
     var payload: Bytes = Bytes.new()
-    for _ in 0..size { payload.push(b'z') }
+    for _ in 0..size { payload.push(b'z')? }
     var accepted = 0
     scope s(deadline: Instant.now().after(Duration.ms(150))) {
         s.spawn(|| {

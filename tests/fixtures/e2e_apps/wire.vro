@@ -34,7 +34,7 @@ impl Wire {
                 let line = Str.try_from_bytes(bytes.span()) catch _ => fail .InvalidUtf8
                 return Some(Text.from(line))
             }
-            bytes.push(byte)
+            bytes.push(byte) catch _ => fail .Allocation
         }
         fail .TooLarge
     }

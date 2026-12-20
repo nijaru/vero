@@ -59,7 +59,8 @@ a later output error does not undo the batch.
 - [model](src/model/lib.vro) splits the input, trims the label and amount,
   and rejects empty labels, embedded CR or LF, and zero amounts.
   `@from` wraps the integer parser’s error in `LedgerError.Amount` when
-  `?` propagates it. Each `Entry` owns its label.
+  `?` propagates it. Each `Entry` owns its label. Both copying the label
+  and growing the entry list can return `LedgerError.Storage`.
 - [store](src/store/lib.vro) takes ownership of the entry. If `try_add`
   detects overflow, `post` drops that entry and leaves both the balance and
   the list unchanged. `entries()` returns a `Span[Entry]` and `label()`

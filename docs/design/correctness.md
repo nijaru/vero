@@ -346,6 +346,12 @@ for entry in take pending.entries {
 self.balance = next
 ```
 
+This historical loop predates fallible list insertion. Simply adding
+`?` to that final push would allow a partial commit: an earlier entry
+could already be in the book while its balance still held the old value.
+The [current store](../../examples/ledger/src/store/lib.vro) restores
+both on a returned failure.
+
 Both versions passed all six package tests, including a generic producer
 failing after its first visit. In the same package directory, `vero inspect
 src/store --api` returned byte-identical output before and after the edit,

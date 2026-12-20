@@ -101,6 +101,12 @@ fn native_arena_and_list_cleanup_ledger() {
             "buffer 15 freed",
             "refused",
             "drop 17",
+            "refused",
+            "drop 19",
+            "refused",
+            "drop 20",
+            "drop 18",
+            "buffer 17 freed",
             "buffer 8 freed",
             "drop 16",
             "drop 15",
@@ -141,28 +147,28 @@ fn exercise_arena(explicit: bool) {
 }
 
 fn append[T](mut xs: List[T], take item: T) -> void ! (AllocationError, T) {
-    xs.try_push(take item)?
+    xs.push_recover(take item)?
 }
 
 fn buffer() {
     var xs = List[Tracked].new()
-    for id in 1..5 { xs.push(Tracked { id: id }) }
+    for id in 1..5 { xs.push(Tracked { id: id }) catch _ => assert(false) }
     append(mut xs, Tracked { id: 5 }) catch (.Refused, owner) => {
         assert(owner.id == 5 and xs.len() == 4 and xs[3].id == 4)
-        xs.push(take owner)
+        xs.push(take owner) catch _ => assert(false)
     }
     assert(xs.len() == 5)
-    xs.push(Tracked { id: 6 })
+    xs.push(Tracked { id: 6 }) catch _ => assert(false)
     let Some(popped) = xs.pop() else { assert(false); return }
     assert(popped.id == 6)
     drop(take popped)
-    xs.push(Tracked { id: 7 })
+    xs.push(Tracked { id: 7 }) catch _ => assert(false)
     for item in take xs { if item.id == 2 { break } }
 }
 
 fn singleton(id: int) -> List[Tracked] {
     var xs = List[Tracked].new()
-    xs.push(Tracked { id: id })
+    xs.push(Tracked { id: id }) catch _ => assert(false)
     xs
 }
 
@@ -179,14 +185,14 @@ fn main() {
     buffer()
     {
         var xs = List[Tracked].new()
-        xs.push(Tracked { id: 8 })
-        xs.push(Tracked { id: 9 })
+        xs.push(Tracked { id: 8 }) catch _ => assert(false)
+        xs.push(Tracked { id: 9 }) catch _ => assert(false)
     }
     assert(singleton(10).len() == 1)
     for item in singleton(11) { assert(item.id == 11) }
 
     var a = List[Tracked].new()
-    for i in 0..4 { a.push(Tracked { id: 16 - i }) }
+    for i in 0..4 { a.push(Tracked { id: 16 - i }) catch _ => assert(false) }
     var b = singleton(12)
     let Err(.Refused) = a.try_append(mut b) else { assert(false); return }
     assert(a.len() == 4 and b.len() == 1 and b[0].id == 12)
@@ -219,6 +225,12 @@ fn main() {
     }
     assert(writer.id == 17)
     drop(take writer)
+
+    var prefix = List[Tracked].new(capacity: 1)
+    prefix.push(Tracked { id: 18 })?
+    let Err(.Refused) = prefix.push(Tracked { id: 19 }) else { assert(false); return }
+    let Err(.Refused) = prefix.insert(0, Tracked { id: 20 }) else { assert(false); return }
+    assert(prefix.len() == 1 and prefix[0].id == 18 and prefix.capacity() == 1)
 }
 "#;
 
@@ -245,7 +257,7 @@ unsafe extern "C" fn __test_arena_free(ptr: *mut ArenaHeader) {
 #[unsafe(no_mangle)]
 extern "C" fn __test_alloc_zeroed(size: usize, align: usize) -> *mut u8 {
     let id = ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    if matches!(id, 2 | 9 | 11 | 14 | 16) {
+    if matches!(id, 2 | 9 | 11 | 14 | 16 | 18 | 19) {
         println!("refused");
         return std::ptr::null_mut();
     }

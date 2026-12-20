@@ -75,6 +75,69 @@ fn package_ledger(
 }
 
 #[test]
+fn ledger_rolls_back_a_batch_on_label_or_list_refusal() {
+    let source = r#"
+import .model.{Entry, LedgerError}
+import .store.Ledger
+fn main() -> ! LedgerError {
+    var book = Ledger.new()
+    book.post(Entry.parse("opening:10")?)?
+    let batch = "a:1 b:2 c:3 d:4"
+    for _ in 0..2 {
+        let Err(.Posting(.Storage(.Refused))) = book.post_batch(batch.split()) else {
+            assert(false)
+            return
+        }
+        assert(book.balance() == 10 and book.entries().len() == 1)
+        assert(book.entries()[0].label() == "opening")
+    }
+    book.post_batch(batch.split()) catch _ => assert(false)
+    assert(book.balance() == 20 and book.entries().len() == 5)
+}
+"#;
+    let modules = [
+        (
+            "model",
+            include_str!("../../examples/ledger/src/model/lib.vro"),
+        ),
+        (
+            "store",
+            include_str!("../../examples/ledger/src/store/lib.vro"),
+        ),
+    ];
+    // First reject label b after posting a. Then refuse growth for d.
+    let mut frees = package_ledger(source, &[2], &refuse_text_header(3), &modules);
+    frees.sort_unstable();
+    assert_eq!(frees, [1, 3]);
+}
+
+#[test]
+fn refused_label_growth_leaves_the_original_patch_target_ready_for_retry() {
+    let (decoder, _) = include_str!("../../tests/fixtures/json_patch.vro")
+        .split_once("fn main()")
+        .unwrap();
+    let source = decoder.to_owned()
+        + r#"
+fn main() -> ! PatchError {
+    var config = BoardConfig {
+        title: Some(Text.from("Sprint board")),
+        labels: Some(List.of(Text.from("triage"), Text.from("planned"))),
+    }
+    let input = "{\"labels\":[\"a\",\"b\",\"c\",\"d\",\"e\"]}"
+    let Err(.Storage(.Refused)) = update(mut config, input) else { assert(false); return }
+    expect_original(config)
+    update(mut config, input)?
+    expect_labels(config, ["a", "b", "c", "d", "e"])
+}
+"#;
+    // Original labels, two tape buffers, four labels, refused fifth.
+    // A successful retry allocates two tape and two label buffers.
+    let mut frees = allocation_ledger(&source, &[5]);
+    frees.sort_unstable();
+    assert_eq!(frees, [1, 2, 3, 4, 6, 7, 8, 9]);
+}
+
+#[test]
 fn inventory_wire_retries_buffer_row_and_sort_refusal() {
     let source = r#"
 import .wire.{encode, decode}
@@ -247,13 +310,13 @@ fn nested_refusal_returns_the_batch_then_the_row() {
 import std.mem.AllocationError
 
 fn add(mut rows: List[List[int]], take row: List[int]) -> ! (AllocationError, List[int]) {
-    rows.try_push(take row)?
+    rows.push_recover(take row)?
 }
 
 fn main() {
     var groups = Map[Text, List[List[int]]].new()
     var rows = List[List[int]].new(capacity: 1)  # 1
-    rows.push(List.of(10))  # 2
+    rows.push(List.of(10)) catch _ => assert(false)  # 2
     let Err((.Refused, key, pending)) = groups.try_insert(Text.from("north"), take rows) else { assert(false); return }  # 3
     assert(groups.is_empty() and key.str() == "north" and pending[0][0] == 10)
     groups.insert(take key, take pending)  # 4

@@ -6,6 +6,7 @@ pub enum LedgerError {
     @from Amount(ParseIntError),
     ZeroAmount,
     BalanceOverflow,
+    @from Storage(AllocationError),
 }
 
 pub struct Entry {
@@ -27,7 +28,7 @@ impl Entry {
         if cents == 0 {
             fail .ZeroAmount
         }
-        Entry { label: Text.from(label), cents }
+        Entry { label: text(label)?, cents }
     }
     pub fn label(self) -> Str {
         self.label.str()

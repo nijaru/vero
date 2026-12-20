@@ -784,8 +784,8 @@ fn main() {
         var b = List[int].new()
         for i in 0..n {
             let v = (i * 17 + n) % 23
-            a.push(v)
-            b.push(v)
+            a.push(v)?
+            b.push(v)?
         }
         let Ok(()) = a.try_sort() else { assert(false); return }
         sort(mut b)
@@ -859,10 +859,10 @@ fn main() {
     assert(empty.is_empty())
 
     var items = List[Item].new()
-    items.push(Item { key: 2, id: 10 })
-    items.push(Item { key: 1, id: 20 })
-    items.push(Item { key: 2, id: 30 })
-    items.push(Item { key: 1, id: 40 })
+    items.push(Item { key: 2, id: 10 })?
+    items.push(Item { key: 1, id: 20 })?
+    items.push(Item { key: 2, id: 30 })?
+    items.push(Item { key: 1, id: 40 })?
     let descending = false
     items.sort(by: |a, b| { if descending { compare(b, a) } else { compare(a, b) } })
     assert(items[0].id == 20 and items[1].id == 40 and items[2].id == 10 and items[3].id == 30)
@@ -1096,7 +1096,7 @@ fn whole_file_operations_have_one_canonical_fs_spelling() {
 fn modern_day_one_program_runs_natively() {
     const DAY_ONE: &str = r#"import std.{fs, io}
 @derive(Debug)
-enum Error { @from File(io.IoError), @from Number(ParseIntError), Columns }
+enum Error { @from File(io.IoError), @from Number(ParseIntError), @from Storage(AllocationError), Columns }
 
 fn main() -> ! Error {
     let input = fs.read("input.txt")?
@@ -1104,8 +1104,8 @@ fn main() -> ! Error {
     var right = List[int].new()
     for line in input.lines() {
         let Some((a, b)) = line.split_once("   ") else { fail .Columns }
-        left.push(int.parse(a)?)
-        right.push(int.parse(b)?)
+        left.push(int.parse(a)?)?
+        right.push(int.parse(b)?)?
     }
     left.sort(); right.sort()
     var distance = 0

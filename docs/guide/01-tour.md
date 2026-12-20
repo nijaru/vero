@@ -20,7 +20,7 @@ fn collect(mut values: List[int], line: Str) -> ! IoError {
             print("bad reading:", field)?
             continue
         }
-        values.push(value ?? continue)
+        values.push(value ?? continue) catch _ => fail .Allocation
     }
 }
 
@@ -81,8 +81,9 @@ fail, so `print(...)?` propagates an output error just like a parse error.
 
 ## Who can still use the list?
 
-`collect` gets exclusive access with `mut` and appends in place. When it
-returns, `main` still owns the list. `report` takes that owner and gives it
+`collect` gets exclusive access with `mut` and appends in place. If the list
+cannot grow, it reports `IoError.Allocation`. On return, `main` still owns
+the list. `report` takes that owner and gives it
 to the loop. That's why it reads the count **before** the loop. A plain
 `for value in values` would only read the list.
 

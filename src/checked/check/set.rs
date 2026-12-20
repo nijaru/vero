@@ -468,7 +468,7 @@ impl Checker<'_> {
             var out = List[T].try_new(capacity: self.len())?
             for i in 0..self.len() {
                 let item = self[i].try_clone() catch _ => fail .Refused
-                out.push(take item)
+                out.push(take item)?
             }
             take out
         }"#,

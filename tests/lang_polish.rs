@@ -63,7 +63,7 @@ fn main() {
     v = v.replace(value: 7, lane: i)
     assert(v.extract(lane: i) == 7)
     var xs = List.from(items: [2, 1])
-    xs.push(item: 3)
+    xs.push(item: 3)?
     xs.sort(by: |a, b| a.cmp(other: b))
     xs.sort_unstable(by: |a, b| a.cmp(b))
     assert(xs.try_sort(by: |a, b| a.cmp(b)).is_ok())
@@ -384,7 +384,7 @@ fn main() {
         "scoped traversal adapter cannot escape",
     );
     reject(
-        "fn main() { var xs = List.of(1); let p = xs.filter(|x| true); xs.push(2); for x in p {} }",
+        "fn main() { var xs = List.of(1); let p = xs.filter(|x| true); xs.push(2)?; for x in p {} }",
         "live loan",
     );
     reject(

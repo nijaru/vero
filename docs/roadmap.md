@@ -57,22 +57,23 @@ controls, not a separate backlog.
 
 ### Active sprint · days
 
-**Decode an inventory without guessing its size.** Compare the
-[binary decoder](../tests/fixtures/inventory/src/wire/lib.vro) with the
-[JSON importer](../tests/fixtures/inventory/src/manifest/lib.vro). A wire
-count, a limit and a reservation answer different questions.
+**Make allocation failure predictable across APIs.** Compare the
+[implemented policy](spec/03-data-and-containers.md#allocation-guarantees)
+with the [collection study](design/collections.md#construction-access-and-failure).
+List insertion now reports refusal by default. Constructors, bulk growth,
+tables, deques and maps still mix trapping and recoverable operations.
 
-[Counting before validation](comparisons.md#should-an-importer-count-before-decoding)
-reduced growth steps but moving the limit check changed the first error.
-Keep incremental insertion as the control. Peak memory remains unmeasured.
-
-1. Refuse growth after decoding a name. Check the resident prefix, the
-   rejected owner and what gets published. Contrast discarding a failed
-   import with retrying the same owner. Repeat the edit in the
-   [patch decoder](../tests/fixtures/json_patch.vro) before generalizing.
-2. Choose the simplest interface that preserves the required outcomes.
-   Compare against the [collection study](design/collections.md#construction-access-and-failure).
-   Update callers and diagnostics together if the contract changes.
+1. Follow one owner from construction through insertion and replacement.
+   Compare a consumed input, an owner returned for retry and a borrowed
+   input that remains usable. Check the argument before the outer call.
+2. Compare declared error conversions with explicit mapping in the
+   [inventory importer](../tests/fixtures/inventory/src/manifest/lib.vro)
+   and a caller that must distinguish two failures of the same type.
+   Check a new error case across modules. Measure both spelling and the
+   information lost on propagation before changing the rule.
+3. Migrate each settled family with its callers. Keep invalid indices,
+   allocation refusal and application limits distinct. Verify diagnostics,
+   cleanup, publication order and native cost before closing the review.
 
 ### Review coverage
 
@@ -116,6 +117,13 @@ error from a read error and reject escaping a refillable view.
 shared predicates, cleanup and static dispatch. The
 [inventory ledger](../src/backend/map_tests.rs) retries after refusal of
 the encoded buffer, decoded row list, second name and sort scratch.
+[Counting JSON items](comparisons.md#should-an-importer-count-before-decoding)
+reduced growth steps but moving the limit check changed the first error.
+Peak memory remains unmeasured. The [cleanup ledger](../src/backend/container_tests.rs)
+checks release versus [owner recovery](comparisons.md#recover-the-actual-item-on-refusal).
+The [application tests](../src/backend/map_tests.rs) refuse the fifth
+patch label and fail a ledger batch at label creation and list growth.
+Both check the original state before retrying.
 These are specific compiler results, not proof of general soundness.
 
 ### Safety decisions for the adopted target

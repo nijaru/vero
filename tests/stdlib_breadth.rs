@@ -359,8 +359,8 @@ fn main() {
     assert(Duration.ns(u64.max).as_us() == 18446744073709551)
     assert(path.is_absolute("/a") and not path.is_absolute("") and not path.is_absolute("a"))
     for p in [("", "."), ("/..//a/./../", "/"), ("x/..", "."), ("../../a/b/../..", "../.."), ("é//.//../猫/foo/", "猫/foo"), ("a/../../b", "../b")] {
-        let normalized = path.clean(p.0)
-        assert(normalized.str() == p.1 and path.clean(normalized).str() == p.1)
+        let normalized = path.clean(p.0)?
+        assert(normalized.str() == p.1 and path.clean(normalized)?.str() == p.1)
     }
     assert(path.with_extension("a/.profile", "txt").str() == "a/.profile.txt")
     assert(path.with_extension("é/foo.tar.gz/", "z").str() == "é/foo.tar.z/")

@@ -53,15 +53,8 @@ impl Checker<'_> {
                 None,
             ),
             (
-                "push",
-                Push,
-                vec![("self", Mut, list.clone()), ("item", Take, elem.clone())],
-                Type::Void,
-                None,
-            ),
-            (
-                "try_push",
-                TryPush,
+                "push_recover",
+                PushRecover,
                 vec![("self", Mut, list.clone()), ("item", Take, elem.clone())],
                 Type::Void,
                 Some(self.allocation_refusal(elem.clone())),
@@ -191,6 +184,17 @@ impl Checker<'_> {
         );
         let predicate = search::callback(vec![(Read, elem.clone())], Type::Bool);
         if list {
+            let allocation = Type::Enum(b.allocation_error_enum, vec![]);
+            self.collection_body(
+                io_function(
+                    "push",
+                    params(&[write.clone(), ("item", Take, elem.clone())]),
+                    Type::Void,
+                    Some(allocation.clone()),
+                ),
+                bounds(None),
+                "fn body() { self.push_recover(take item) catch (err, _) => fail err }",
+            );
             self.collection_body(
                 io_function(
                     "insert",
@@ -200,13 +204,13 @@ impl Checker<'_> {
                         ("value", Take, elem.clone()),
                     ]),
                     Type::Void,
-                    None,
+                    Some(allocation),
                 ),
                 bounds(None),
                 r#"fn body() {
                     var i = self.len()
                     assert(index >= 0 and index <= i)
-                    self.push(take value)
+                    self.push(take value)?
                     while i > index {
                         self.swap(i, i - 1)
                         i -= 1
@@ -384,7 +388,7 @@ impl Checker<'_> {
                     b.clone_trait,
                     r#"fn body() {
                     var out = List[T].new(capacity: self.len())
-                    for i in 0..self.len() { out.push(self[i].clone()) }
+                    for i in 0..self.len() { out.push(self[i].clone()) catch _ => assert(false) }
                     take out
                 }"#,
                 );

@@ -99,7 +99,7 @@ fn enqueue(mut queue: List[Text], take item: Text, limit: int) -> Receipt ! Text
     if queue.len() >= limit {
         fail item
     }
-    queue.push(take item)
+    queue.push_recover(take item) catch (_, rejected) => fail rejected
     Receipt { position: queue.len() }
 }
 
@@ -122,7 +122,8 @@ retry east
 
 The first call returns the original `Text`. The handler makes room and
 transfers it again. `let _ =` deliberately discards the popped item.
-The policy check only handles a full batch. For allocation refusal too,
-use `List.try_push`, whose error carries both the cause and the item.
+`push_recover` returns both the cause and the item on allocation refusal.
+Here the caller needs the item in either case. Ordinary `push` instead
+drops the rejected item and reports just the allocation error.
 
 [Error and cleanup rules](../spec/04-control-and-errors.md) · Next: [Generic traversal](04-generics-traits-and-iteration.md).

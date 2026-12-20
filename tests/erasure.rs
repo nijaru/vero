@@ -88,8 +88,8 @@ fn consume(take f: Box[own (int) -> int]) -> int { f(4) }
 fn read(f: Box[own (int) -> int]) -> int { f(4) }
 fn main() {
     var fs = List[Box[own (int) -> int]].new()
-    fs.push(choose(0))
-    fs.push(choose(7))
+    fs.push(choose(0))?
+    fs.push(choose(7))?
     assert(apply(fs[0]) == 4 and (fs[1])(3) == 10)
     let doubled = apply(Box.new(own |x| x * 2))
     let negated = finish(4u8, Box.new(own once |n| -int.from(n)))
@@ -229,7 +229,7 @@ const STORAGE: &str = r#"
 import std.sync.{Atomic, Arc}
 
 @derive(Debug)
-pub enum StoreError { Unavailable }
+pub enum StoreError { Unavailable, @from Storage(AllocationError) }
 pub trait SizedStore { fn len(self) -> int }
 pub trait Store[T]: SizedStore {
     type Error
@@ -313,8 +313,8 @@ fn flow() -> void ! StoreError {
         let b: Box[dyn Store[int, Error = StoreError] + Send] = alternate(drops)
         assert(forward[int](a, 0)? == 6)
         var list = List[Box[dyn Store[int, Error = StoreError] + Send]].new()
-        list.push(take a)
-        list.push(take b)
+        list.push(take a)?
+        list.push(take b)?
         assert(handle(mut list[1], 8)? == 18)
         let Some(b) = list.pop() else { assert(false); return }
         scope s {

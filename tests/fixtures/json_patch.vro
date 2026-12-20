@@ -10,6 +10,7 @@ enum Key {
 enum PatchError {
     @from Fields(FieldsError),
     @from Json(JsonError),
+    @from Storage(AllocationError),
     InvalidValue(int),
 }
 
@@ -38,7 +39,7 @@ fn read_labels(value: Value) -> List[Text] ! PatchError {
     var labels = List[Text].new()
     for item in mut items {
         let label = read_text(item)?
-        labels.try_push(take label) catch (err, _) => fail .Json(.Allocation(err))
+        labels.push(take label)?
     }
     take labels
 }
@@ -155,8 +156,8 @@ fn reject_patches(mut config: BoardConfig) {
 
 fn main() -> ! PatchError {
     var labels = List[Text].new()
-    labels.push(Text.from("triage"))
-    labels.push(Text.from("planned"))
+    labels.push(Text.from("triage"))?
+    labels.push(Text.from("planned"))?
     var config = BoardConfig { title: Some(Text.from("Sprint board")), labels: Some(take labels) }
     reject_patches(mut config)
     update(mut config, "{}")?

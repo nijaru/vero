@@ -18,7 +18,7 @@ impl Ledger {
         let Ok(balance) = self.balance.try_add(entry.cents()) else {
             fail .BalanceOverflow
         }
-        self.entries.push(take entry)
+        self.entries.push(take entry)?
         self.balance = balance
     }
     pub fn post_batch[E](mut self, inputs: some Each[Str, E]) -> ! BatchError[E] {

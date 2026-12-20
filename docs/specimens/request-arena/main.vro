@@ -10,6 +10,7 @@ struct Node {
 @derive(Debug)
 enum RequestError {
     ArenaFull,
+    @from Storage(AllocationError),
     PoolFull,
     MissingNode
 }
@@ -50,7 +51,7 @@ fn breadth_first(graph: Pool[Node], start: Id[Node]) -> List[Id[Node]] ! Request
         for edge in n.edges {
             let next = edge ?? continue
             if seen.insert(next) {
-                queue.push(next)
+                queue.push(next)?
             }
         }
     }

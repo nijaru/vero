@@ -250,7 +250,7 @@ impl Tape {
             fail .Nodes(start)
         }
         let node = Node { kind: kind, start: start, end: end, width: 1, escaped: escaped }
-        self.nodes.try_push(node) catch (reason, _) => fail .Allocation(reason)
+        self.nodes.push(node)?
         index
     }
     fn close(mut self, index: int, end: int) {

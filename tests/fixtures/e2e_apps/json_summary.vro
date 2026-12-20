@@ -5,6 +5,7 @@ import std.json.{JsonError, parse}
 
 @derive(Debug)
 enum CliError {
+    @from Storage(AllocationError),
     @from File(IoError),
     @from Json(JsonError),
     ObjectRequired,
@@ -41,7 +42,7 @@ fn main() -> ! CliError {
             key_end: key.offset() + key.raw().len() - 1,
             start: start,
             end: start + value.raw().len(),
-        })
+        })?
     }
     fields.sort(by: |a, b| Order.cmp(a.name.str(), b.name.str()))
     print(f"keys: {fields.len()}")?

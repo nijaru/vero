@@ -338,15 +338,18 @@ without changing the contents. Neither requires `Copy`. A zero count
 needs no storage, and reserving within capacity does not allocate.
 
 Negative counts trap even in `try_` calls. Size overflow and allocation
-refusal trap in the plain operations. `try_new` and `try_reserve`
+refusal trap in `new(capacity: n)` and `reserve(k)`. `try_new` and `try_reserve`
 return `AllocationError.Refused` instead and leave an existing collection
 unchanged. Growth may relocate all items. Reserve before borrowing an
 entry, element, or column, not while that borrow is live.
 
 ### List
 
-`List[T]` provides the following operations. `push` and `try_push` add
-one logical element, and `pop` transfers the last element if present.
+Use `rows.push(take row)?` to append an owner. If the list cannot grow,
+`push` and `insert` leave the list unchanged, drop the incoming item and
+report `AllocationError.Refused`. Use `push_recover` when the caller needs
+the same item back on refusal. Neither operation copies it for retry.
+`pop` transfers the last element if present.
 
 ```vero
 fn new(capacity: int = 0) -> List[T]
@@ -354,10 +357,10 @@ fn capacity(self) -> int
 fn try_new(capacity: int) -> List[T] ! AllocationError
 fn reserve(mut self, additional: int) -> void
 fn try_reserve(mut self, additional: int) -> void ! AllocationError
-fn push(mut self, take item: T) -> void
-fn try_push(mut self, take item: T) -> void ! (AllocationError, T)
+fn push(mut self, take item: T) -> void ! AllocationError
+fn push_recover(mut self, take item: T) -> void ! (AllocationError, T)
 fn pop(mut self) -> Option[T]
-fn insert(mut self, index: int, take value: T) -> void
+fn insert(mut self, index: int, take value: T) -> void ! AllocationError
 fn remove(mut self, index: int) -> T
 fn retain(mut self, keep: (T) -> bool) -> void
 fn clear(mut self) -> void
@@ -814,7 +817,7 @@ Set iteration order is unspecified.
 
 Hosted constructors and growth methods may trap on allocation refusal.
 Recoverable variants include `Box.try_new`, `List.try_reserve`,
-`List.try_push`, and `Map.try_insert`. They preserve the original
+`List.push_recover`, and `Map.try_insert`. They preserve the original
 collection on allocation refusal and return unaccepted owners with a
 nonallocating error. Each operation checks required size before
 publishing changes. Completed user effects from preparing arguments
@@ -823,8 +826,8 @@ still stand.
 [Hosted collections](spec/03-data-and-containers.md#allocation-policy-hosted-convenience-over-recoverable-primitives)
 use the process allocator. A collection's capacity describes its own
 storage, not allocations by elements or callbacks. For example,
-`rows.try_push(Text.from(s))` can trap while constructing the argument.
-Use `text(s)` first to handle that refusal too.
+`rows.push(Text.from(s))?` can trap while constructing the argument.
+Use `rows.push(text(s)?)?` to propagate both failures.
 
 ### Concurrency markers
 
@@ -2301,7 +2304,7 @@ fn file_name(p: Str) -> Option[Str] from p
 fn extension(p: Str) -> Option[Str] from p
 fn stem(p: Str) -> Option[Str] from p
 fn is_absolute(p: Str) -> bool
-fn clean(path: Str) -> Text
+fn clean(path: Str) -> Text ! AllocationError
 fn with_extension(path: Str, ext: Str) -> Text
 ```
 
@@ -2317,7 +2320,7 @@ empty argument contributes no bytes. Other separators are left intact.
 `clean` collapses repeated separators, drops `.` and cancels `..` against
 preceding ordinary components. It keeps unmatched parents on relative paths
 and never climbs above `/`. Empty relative results become `.`. For example,
-`clean("a//b/../../..")` returns `..`. It takes linear time, allocates an
+`clean("a//b/../../..")?` returns `..`. It takes linear time, allocates an
 owned result and uses a stack of component offsets proportional to the
 maximum unresolved depth.
 

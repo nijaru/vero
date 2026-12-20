@@ -36,7 +36,7 @@ fn main() {
     var x: i64 = 123456789
     for _ in 0..8388608 {
         x = x * 48271 % 2147483647
-        hay.push(u8.from((x >> 16) & 255))
+        hay.push(u8.from((x >> 16) & 255))?
     }
     let needle: Array[u8, 8] = [222, 173, 190, 239, 1, 2, 3, 4]
     var at = 0
@@ -87,7 +87,7 @@ fn main() {
     var x: i64 = 123456789
     for _ in 0..1000000 {
         x = x * 48271 % 2147483647
-        xs.push(x)
+        xs.push(x)?
     }
     let start = Instant.now()
     xs.sort_by(|a, b| Order.cmp(a, b))

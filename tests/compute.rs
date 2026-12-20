@@ -119,7 +119,7 @@ fn portable_ceiling_rejects_effects_and_unbounded_calls() {
             "nontrapping portable operation",
         ),
         (
-            "portable fn bad() { var xs = List[u8].new(); xs.push(1) }",
+            "portable fn bad() { var xs = List[u8].new(); let _ = xs.push(1) }",
             "portable storage or cleanup",
         ),
         (

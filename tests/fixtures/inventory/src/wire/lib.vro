@@ -55,7 +55,7 @@ pub fn decode(bytes: Span[u8]) -> List[Entry] ! Failure {
             fail .NegativeSize
         }
         pos += 8
-        rows.push(Entry { name: text(name)?, size: int.from(size) })
+        rows.push(Entry { name: text(name)?, size: int.from(size) })?
     }
     if pos != bytes.len() {
         fail .TrailingBytes

@@ -17,8 +17,8 @@ fn check_record(key: Str, val: Str) -> void ! StoreError {
 
 fn encode_record(key: Str, val: Str) -> Bytes ! StoreError {
     check_record(key, val)?
-    var frame = List[u8].new(capacity: header_size + key.len() + val.len())
-    frame.push(record_tag)
+    var frame = List[u8].try_new(capacity: header_size + key.len() + val.len())?
+    frame.push(record_tag)?
     frame.extend(u16.from(key.len()).to_be_bytes())
     frame.extend(u16.from(val.len()).to_be_bytes())
     frame.extend(key.bytes())

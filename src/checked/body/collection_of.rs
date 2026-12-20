@@ -53,7 +53,7 @@ impl Body<'_, '_> {
         let (owner, target, insert_result) = match decl {
             Declaration::List => (
                 Type::List(Box::new(item)),
-                CallTarget::Builtin(BuiltinOp::List(ListOp::Push)),
+                CallTarget::Builtin(BuiltinOp::List(ListOp::PushLiteral)),
                 Type::Void,
             ),
             Declaration::Map => {

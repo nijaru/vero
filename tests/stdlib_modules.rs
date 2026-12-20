@@ -826,9 +826,9 @@ fn main() {
     assert(empty.is_empty())
     var items = List[Item].new(capacity: 1)
     assert(items.is_empty())
-    items.push(Item { id: 1 })
+    items.push(Item { id: 1 })?
     items.reserve(20)
-    items.push(Item { id: 2 })
+    items.push(Item { id: 2 })?
     let Err(.Refused) = items.try_reserve(int.max) else { assert(false); return }
     assert(items[0].id == 1 and items[1].id == 2)
 }
@@ -883,7 +883,7 @@ fn main() {
     left.append(mut right)
     assert(right.len() == 0 and left.len() == 6 and left[3].id == 4)
     left.append(mut right)
-    right.push(item(7))
+    right.push(item(7))?
     right.clear()
     right.clear()
     let removed = left.swap_remove(1)
@@ -895,7 +895,7 @@ fn main() {
     assert(left.len() == 3 and left[2].id == 3)
     left.clear()
     assert(left.len() == 0)
-    left.push(item(8))
+    left.push(item(8))?
     let only = left.swap_remove(0)
     assert(only.id == 8 and left.len() == 0)
 }

@@ -142,7 +142,7 @@ impl ProgressWrite for ProgressSink {
         if self.stall == Some(self.calls) {
             return (0, Ok(()))
         }
-        self.inner.data.push(input[0])
+        self.inner.data.push(input[0]) catch _ => assert(false)
         if self.refuse == Some(self.calls) {
             return (1, Err(Text.from("stopped")))
         }

@@ -51,7 +51,7 @@ fn decode(input: Str) -> List[Entry] ! Failure {
             fail .TooManyRows
         }
         let row = read_entry(item, index)?
-        rows.try_push(take row) catch (err, _) => fail .Allocation(err)
+        rows.push(take row)?
     }
     normalize(mut rows)?
     take rows

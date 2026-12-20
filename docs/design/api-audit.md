@@ -98,7 +98,7 @@ bytes deliberately. Never imply that printing flushes a caller's buffer.
 - **Allocate.** One `new` with a capacity option suffices for empty owners.
   `reserve` changes an existing owner; `filled` creates live elements.
   [Capacity tests](../../tests/map_gate2.rs) distinguish invalid counts from
-  refusal. Keep `try_push` and `try_insert` when failure returns an unaccepted
+  refusal. Use `List.push_recover` and `Map.try_insert` when failure returns an unaccepted
   owner. An optional boolean cannot change the result type or tell a caller
   which owner to destroy. `try_append` on two lists instead preserves both
   lists. A recoverable outer call cannot recover a trapping argument.

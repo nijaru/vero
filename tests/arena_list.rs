@@ -85,13 +85,13 @@ fn split(mut xs: List[int], mid: int) -> (MutSpan[int], MutSpan[int]) from xs {
 }
 fn make_view(xs: List[int]) -> Span[int] from xs { xs.span() }
 
-fn exercise() {
+fn exercise() -> ! AllocationError {
     var xs: Items[int] = Items.new()
     assert(xs.is_empty())
     assert(xs.pop() == None)
     let (empty_a, empty_b) = xs.split_at(0)
     assert(empty_a.is_empty() and empty_b.is_empty())
-    for i in 0..25 { xs.try_push(i) catch _ => assert(false) }
+    for i in 0..25 { xs.push(i)? }
     assert(xs.len() == 25 and size(xs) == 25)
     xs[0] = 40
     let shared = make_view(xs)
@@ -109,15 +109,15 @@ fn exercise() {
     assert(total == 300)
     for mut i in xs { i += 1 }
     assert(xs.pop() == Some(25))
-    xs.push(80)
+    xs.push(80)?
     assert(xs[24] == 80)
     total = 0
     for i in take xs { total += i; if i == 3 { break } }
     assert(total == 6)
 }
 
-fn main() { exercise() }
-test "list operations" { exercise() }
+fn main() { exercise()? }
+test "list operations" -> ! AllocationError { exercise()? }
 "#,
     )
     .unwrap();
@@ -155,8 +155,8 @@ fn main() {
     let record = put(arena)
     let span = record.items.span()
     var items = List[int].new()
-    items.push(span[0])
-    items.push(10)
+    items.push(span[0])?
+    items.push(10)?
     arena.reset()
     var (left, right) = split(mut items, 1)
     left[0] += right[0]
@@ -255,13 +255,14 @@ fn main() {}
             "V1005",
         ),
         (
-            "fn bad(mut xs: List[int]) { let span = xs.span(); xs.push(7); assert(span[0] == 7) }",
+            "fn bad(mut xs: List[int]) { let span = xs.span(); xs.push(7) catch _ => assert(false); assert(span[0] == 7) }",
             "V1004",
         ),
         (
-            "fn bad(mut xs: List[int]) { let (a, b) = xs.split_at(1); xs.push(7); assert(a[0] == b[0]) }",
+            "fn bad(mut xs: List[int]) { let (a, b) = xs.split_at(1); xs.push(7) catch _ => assert(false); assert(a[0] == b[0]) }",
             "V1004",
         ),
+        ("fn bad(mut xs: List[int]) { xs.push(1) }", "V1010"),
         ("fn bad() { let xs = List[Option[Window]].new() }", "V1006"),
         ("fn bad[T]() { let xs = List[T].new() }", "V1006"),
         (

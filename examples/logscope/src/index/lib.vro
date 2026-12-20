@@ -85,7 +85,7 @@ impl Summary {
                 mean_ms: totals.total_ms / f64.round_from(totals.requests),
                 max_ms: totals.max_ms,
                 peak_at: totals.peak_at,
-            })
+            })?
         }
         rows.sort_unstable(by: |a, b| Order.cmp(a.service, b.service))
         take rows

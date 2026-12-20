@@ -525,11 +525,11 @@ fn main() {
     var items = List[Item].new()
     var numbers = List[int].new()
     for i in 0..2048 {
-        items.push(Item { key: (2047 - i) % 16, ordinal: i })
-        numbers.push(2047 - i)
+        items.push(Item { key: (2047 - i) % 16, ordinal: i })?
+        numbers.push(2047 - i)?
     }
     # Leave a single owner in the unpaired run until the final merge.
-    items.push(Item { key: 16, ordinal: 2048 })
+    items.push(Item { key: 16, ordinal: 2048 })?
     var rows = items.span_mut()
     rows.sort(by: |a, b| { print("compare") catch _ => assert(false); Order.cmp(a.key, b.key) })
     print("sorted") catch _ => assert(false)

@@ -9,9 +9,9 @@ the control.
 ## Read, mutate, or transfer
 
 ```vero
-fn resize(mut items: List[int], n: int) {
+fn resize(mut items: List[int], n: int) -> ! AllocationError {
     if n > 0 {
-        items.push(n)
+        items.push(n)?
     }
 }
 
@@ -19,10 +19,10 @@ fn dispose(take items: List[int]) {
     drop(take items)
 }
 
-fn example() {
+fn example() -> ! AllocationError {
     var items = List[int].new()
     let n = items.len()
-    resize(mut items, n)
+    resize(mut items, n)?
     dispose(take items)
     dispose(List[int].new())
 }
@@ -599,7 +599,7 @@ C with insufficient capacity.
 
 - **Accept** passing a populated list to `Map.try_insert`. Force map
   growth to fail, then retry with the returned key and list. Through
-  `entry`, pass the resident list to a helper that calls `try_push`.
+  `entry`, pass the resident list to a helper that calls `push_recover`.
   Refuse list growth. The resident list keeps its contents and the
   helper returns the actual pending owner. Retry with that owner and
   verify [each allocation is released once](../src/backend/map_tests.rs).

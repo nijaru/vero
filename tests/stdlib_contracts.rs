@@ -226,11 +226,11 @@ fn main() {
     assert(xs.first() == None and xs.last() == None)
     let Err(0) = xs.binary_search(3) else { assert(false); return }
     assert(xs.span().position(|x| true) == None)
-    xs.insert(0, 3)
-    xs.insert(0, 1)
-    xs.insert(2, 7)
-    xs.insert(2, 5)
-    xs.insert(4, 9)
+    xs.insert(0, 3)?
+    xs.insert(0, 1)?
+    xs.insert(2, 7)?
+    xs.insert(2, 5)?
+    xs.insert(4, 9)?
     assert(xs == List.of(1, 3, 5, 7, 9))
     assert(xs.remove(2) == 5 and xs.remove(3) == 9 and xs.remove(0) == 1)
     xs.reverse()
@@ -295,7 +295,7 @@ impl Drop for Item { fn drop(mut self) { with d = self.drops.inspect() { d.fetch
 fn main() {
     let drops = Arc.new(Atomic.new(0))
     var xs = List[Item].new(capacity: 8)
-    for i in 0..8 { xs.insert(i, Item { id: i, drops: drops.share() }) }
+    for i in 0..8 { xs.insert(i, Item { id: i, drops: drops.share() })? }
     let cap = xs.capacity()
     let removed = xs.remove(2)
     assert(removed.id == 2 and xs[2].id == 3)
@@ -529,7 +529,7 @@ fn main() {
     assert(total(xs) == 10 and total(xs.span()) == 10 and total(1..5) == 10)
     assert(count(List.of(Text.from("x"))) == 1)
     assert((0..0).fold(7, |a, n| a + n) == 7)
-    let built = xs.fold(List[int].new(), |take a, n| { a.push(n); take a })
+    let built = xs.fold(List[int].new(), |take a, n| { a.push(n) catch _ => assert(false); take a })
     assert(built == xs)
     let Err(3) = checked(xs.span()) else { assert(false); return }
     let Err(3) = xs.try_fold(0, add) else { assert(false); return }
@@ -538,7 +538,7 @@ fn main() {
     let Err(3) = (0..).try_fold(List[int].new(), |take a, n| -> List[int] ! int {
         calls += 1
         if n == 3 { fail a.len() }
-        a.push(n)
+        a.push(n) catch _ => assert(false)
         take a
     }) else { assert(false); return }
     assert(calls == 4)
@@ -556,8 +556,8 @@ fn main() {
 fn invalid_edits_trap_before_access() {
     let dir = project(
         r#"
-test "negative insertion" { var x = List.of(1); x.insert(-1, 2) }
-test "past end insertion" { var x = List.of(1); x.insert(2, 2) }
+test "negative insertion" -> ! AllocationError { var x = List.of(1); x.insert(-1, 2)? }
+test "past end insertion" -> ! AllocationError { var x = List.of(1); x.insert(2, 2)? }
 test "negative removal" { var x = List.of(1); let _ = x.remove(-1) }
 test "end removal" { var x = List.of(1); let _ = x.remove(1) }
 test "unequal lengths" { var x = [0, 0]; var s = x.span_mut(); s.copy_from([1]) }

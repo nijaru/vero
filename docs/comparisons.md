@@ -1966,7 +1966,30 @@ caller's file handle or other unique resource. Linear and affine models make
 the transfer visible. In a garbage-collected implementation, returning the
 same handle demonstrates identity but doesn't prove exclusive ownership.
 
-Vero's `try_push` and `Arena.try_alloc` return the unaccepted owner on
+The difference shows up even when there is no allocation policy to tune.
+Two host controls on macOS arm64:
+
+- **Rust 1.100.1.** A helper took an `Rc` by value, called
+  `xs.try_reserve(room)?` and then pushed. Requesting `usize::MAX`
+  forced a capacity error. The vector stayed empty and the reference
+  count fell back to one: the helper dropped its argument. Reserving
+  before passing a `Box` instead left it available for a successful retry.
+  This tested overflow, not allocator exhaustion.
+- **Zig 0.17.1.** A helper used `try xs.append(allocator, p)` on an
+  `ArrayList(*u32)`. The failing allocator returned `OutOfMemory` and the
+  list stayed empty. Retrying with the test allocator stored the same
+  pointer. Mutating the original integer changed the observed element;
+  this verifies aliasing, not an exclusive transfer.
+
+For Vero, separate the ordinary [import](../tests/fixtures/inventory/src/manifest/lib.vro)
+from the [retry](../src/backend/container_tests.rs). Both calls can fail.
+`rows.push(take row)?` propagates the storage error and destroys the
+rejected row. `push_recover` carries the actual row in the error instead.
+Making every caller unpack that pair repeated the same discard in the
+parser, importer and interpreter. Reserving before transfer is useful
+for a batch but shouldn't be necessary to retry one insertion.
+
+Vero's `push_recover` and `Arena.try_alloc` return the unaccepted owner on
 allocation refusal. A pool checks identity separately: reusing a slot must
 never revive a stale ID. See the [request arena](specimens/request-arena/README.md).
 A `send` refusal also returns the item. A `spawn` refusal destroys the

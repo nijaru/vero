@@ -88,7 +88,7 @@ fn main() {
     assert(xs.span_mut().contains(target))
     var list = List[Token].new()
     assert(not list.contains(target))
-    list.push(Token { name: Text.from("hit") })
+    list.push(Token { name: Text.from("hit") })?
     assert(list.contains(target))
     assert(xs[0].name.str() == "miss" and target.name.str() == "hit")
 }
@@ -272,7 +272,7 @@ pub type Entry[T] = Row[T]
 pub struct Row[T] { pub value: T }
 pub type Fallible = Result[int, int]
 pub fn val() -> Fallible { .Ok(42) }
-pub fn append[T](mut rows: Rows[T], take x: T) -> void ! (AllocationError, T) { rows.try_push(take x)? }
+pub fn append[T](mut rows: Rows[T], take x: T) -> void ! (AllocationError, T) { rows.push_recover(take x)? }
 pub fn get[T](take r: Entry[T]) -> T { take r.value }
 pub type Count = int
 pub type Page[const N: int] = Array[u8, N]
@@ -1009,7 +1009,7 @@ fn signature_storage_requirements_cross_modules_without_specializing_bodies() {
     write(
         root,
         "src/helper/lib.vro",
-        r#"pub fn append[T](mut dst: List[T], take x: T) -> void ! (AllocationError, T) { dst.try_push(take x)? }
+        r#"pub fn append[T](mut dst: List[T], take x: T) -> void ! (AllocationError, T) { dst.push_recover(take x)? }
 pub struct Wrapped[T] { inner: Cell[T] }
 struct Cell[T] { value: T }
 pub struct Tag[T] { pub n: int }

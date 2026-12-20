@@ -9,7 +9,7 @@ use vero::util::TempDir;
 // identical miscompile in both optimization profiles can still fail the test.
 const STORAGE: [&str; 6] = [
     r#"var xs = List[int].new()
-    for i in 0..n { xs.push(value(i)) }
+    for i in 0..n { xs.push(value(i)) catch _ => assert(false) }
     let parts = xs.span()
     for x in parts { total += x }"#,
     r#"var map = Map[int, int].new()
@@ -117,7 +117,7 @@ fn consume(x: int) {
 impl Drop for Token { fn drop(mut self) { print("drop", self.id) catch _ => assert(false) } }
 fn consume(x: int) {
     var tokens = List[Token].new()
-    for i in 0..4 { tokens.push(Token { id: x + i }) }
+    for i in 0..4 { tokens.push(Token { id: x + i }) catch _ => assert(false) }
     defer print("leaving") catch _ => assert(false)
     for t in take tokens { if t.id == x + 2 { break }; print(t.id) catch _ => assert(false) }
 }"#,

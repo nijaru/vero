@@ -3303,7 +3303,7 @@ fn packet1d_audit_regressions() {
         "T2 id_span list mutate",
         false,
         probe_single(
-            "pub fn id_span(xs: Span[u8]) -> Span[u8] from value xs { xs }\nfn main() {\n    var xs = List[u8].new()\n    xs.push(1)\n    xs.push(2)\n    let v = id_span(xs)\n    xs.push(3)\n    assert(v[0] == 1)\n}\n",
+            "pub fn id_span(xs: Span[u8]) -> Span[u8] from value xs { xs }\nfn main() {\n    var xs = List[u8].new()\n    xs.push(1)?\n    xs.push(2)?\n    let v = id_span(xs)\n    xs.push(3)?\n    assert(v[0] == 1)\n}\n",
         ),
         &mut failures,
     );

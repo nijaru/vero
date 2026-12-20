@@ -31,7 +31,7 @@ fn read_labels(value: Value) -> List[Text] ! ConfigError {
     var labels = List[Text].new()
     for item in mut cursor {
         let label = item.decode_string()? ?? fail .Shape(item.offset())
-        labels.push(take label)
+        labels.push(take label) catch err => fail .Json(.Allocation(err))
     }
     take labels
 }
