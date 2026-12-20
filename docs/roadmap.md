@@ -61,24 +61,25 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Decide how callers learn what survives failure.** The [comparison](design/correctness.md#follow-up-experiments)
-found that correct rollback, staged publication and a broken restore export
-the same Ledger interface. Checked exits plus the scope rule distinguish
-drain from cancellation. Keep Design 10 as the baseline; no new semantics,
-proof system or IR have been adopted.
+**Review the language as a whole before consolidating it.** The
+[foundations review](design/foundations.md) compares persistent values,
+exclusive resources, effects and verification-first designs. Design 10
+remains the implementation baseline, not a constraint on alternatives.
+The [application experiments](design/correctness.md) are controls, not
+a decision to make outcome contracts the next language feature.
 
-1. Compare a documented outcome with executable examples against a
-   separately checkable relation for the same caller. Require both correct
-   implementations to work and the broken one to fail for the right reason.
-2. Try a private prefix rewrite and a producer failing after one visit.
-   Check diagnostics, proof maintenance and client impact. Contrast a
-   task whose completed writes must survive refusal.
-3. Use the [decision criteria](design/correctness.md#recommendation-before-consolidation)
-   to decide whether the language needs a change. Keep proposals in design
-   until adopted.
-
-Then revisit allocation refusal, streaming text and library coverage
-against the findings. Keep [existing results](qualification.md) as controls.
+1. Compare the same command, library and service under the strongest
+   alternative designs. Change a scoped operation into stored work.
+   Account together for retained storage, invocation count, allocation,
+   suspension, implicit cleanup and concurrent use.
+2. Identify which rules a precise source semantics would need and which
+   existing rules each alternative could remove. Include generic evidence,
+   bounds, unsafe libraries and native execution. Separate proof of language
+   safety from promises about a particular program or compiler artifact.
+3. Review the [trade-offs](design/foundations.md#what-is-worth-changing-from-here)
+   before adopting changes. Keep proposals out of the specification and
+   compiler until then. Resume narrower contract and library work only
+   after the foundation decision.
 
 ### Safety decisions for the candidate
 
