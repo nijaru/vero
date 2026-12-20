@@ -23,7 +23,7 @@ Step 5's specification and caller migration applies only after adoption.
    sources or executable controls. Separate unsupported syntax, static
    rejection, runtime enforcement and untested proposals.
 3. Identify the source of friction: language rule, standard API, compiler,
-   tooling or missing evidence. Prefer the smallest coherent fix. Count what
+   tooling or missing evidence. Compare as if all candidates were equally well implemented. Count what
    callers must repeat and what readers must know after extraction. Compare
    equivalent work, including allocation and cleanup, and measure runtime or
    compiler latency when a cost claim affects the choice.

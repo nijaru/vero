@@ -9,9 +9,10 @@ and [release criteria](#what-would-make-v001-ready).
 The [language redesign](design/README.md) is the active project. Start
 from the [constitution](constitution.md), not the compiler's grammar.
 The current specification still governs programs built with this checkout.
-**[Design 10](design/candidate.md#language-boundary) is adopted.** Implement it
-across complete programs. Revise a rule when an actual program exposes
-a problem, not to accommodate the current compiler.
+[Design 10](design/candidate.md#language-boundary) is the adopted baseline.
+Implementation is paused while the language design is under review.
+Evaluate complete alternatives before settling the design and resuming
+compiler and library work.
 
 ### Engineering roadmap · months
 
