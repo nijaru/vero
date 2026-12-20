@@ -110,6 +110,10 @@ fn interpreter_checks_syntax_before_execution_and_bounds_nesting() {
     let root = temp.path();
     copy_example(root, "interpreter", &[]);
     success(vero(root, &["test"]));
+    assert_eq!(
+        success(run_with_input(root, b"x = 7\nx = x * 2\nx\n")),
+        "7\n14\n14\n"
+    );
     let input = format!(
         "2+3*4\n{}7{}\n{}",
         "(".repeat(64),
@@ -122,7 +126,7 @@ fn interpreter_checks_syntax_before_execution_and_bounds_nesting() {
     );
     for (line, expected) in [
         ("(".repeat(65), "TooDeep(64)"),
-        ("2 + 茶".into(), "ExpectedNumber(4)"),
+        ("2 + 茶".into(), "ExpectedExpression(4)"),
         (format!("{} + 1", isize::MAX), "Overflow("),
     ] {
         let output = run_with_input(root, line.as_bytes());

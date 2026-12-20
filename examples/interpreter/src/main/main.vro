@@ -2,7 +2,8 @@ import ".." as interpreter
 import std.io.stdin
 
 fn main() {
+    var session = interpreter.Session.new()
     for line? in stdin().lines() {
-        print(interpreter.evaluate(line)?)?
+        print(session.evaluate(line)?)?
     }
 }

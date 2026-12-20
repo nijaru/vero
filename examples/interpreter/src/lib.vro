@@ -3,31 +3,46 @@ import .parser.{parse, ParseError}
 @derive(Debug)
 pub enum Error {
     @from Syntax(ParseError),
-    Storage(AllocationError),
+    @from Storage(AllocationError),
+    UnknownName(int),
     Overflow(int),
     InvalidProgram,
 }
 
-pub fn evaluate(input: Str) -> int ! Error {
-    let code = parse(input)?
-    var stack = List[int].new()
-    for op in code {
-        let value = match op {
-            .Number(n) => n,
-            .Binary(kind, at) => {
-                let right = stack.pop() ?? fail .InvalidProgram
-                let left = stack.pop() ?? fail .InvalidProgram
-                match kind {
-                    .Add => left.try_add(right) catch _ => fail .Overflow(at),
-                    .Subtract => left.try_sub(right) catch _ => fail .Overflow(at),
-                    .Multiply => left.try_mul(right) catch _ => fail .Overflow(at),
-                }
-            },
+pub struct Session {
+    values: Map[Text, int],
+}
+
+impl Session {
+    pub fn new() -> Self {
+        Self { values: Map[Text, int].new() }
+    }
+    pub fn evaluate(mut self, input: Str) -> int ! Error {
+        let statement = parse(input)?
+        var stack = List[int].new()
+        for op in statement.code {
+            let value = match op {
+                .Number(n) => n,
+                .Load(start, end) => self.values.get(input.slice(start..end)) ?? fail .UnknownName(start),
+                .Binary(kind, at) => {
+                    let right = stack.pop() ?? fail .InvalidProgram
+                    let left = stack.pop() ?? fail .InvalidProgram
+                    match kind {
+                        .Add => left.try_add(right) catch _ => fail .Overflow(at),
+                        .Subtract => left.try_sub(right) catch _ => fail .Overflow(at),
+                        .Multiply => left.try_mul(right) catch _ => fail .Overflow(at),
+                    }
+                },
+            }
+            stack.try_push(value) catch (e, _) => fail .Storage(e)
         }
-        stack.try_push(value) catch (e, _) => fail .Storage(e)
+        if stack.len() != 1 {
+            fail .InvalidProgram
+        }
+        let result = stack[0]
+        if let Some(name) = statement.binding {
+            self.values.set(name, result)?
+        }
+        result
     }
-    if stack.len() != 1 {
-        fail .InvalidProgram
-    }
-    stack[0]
 }

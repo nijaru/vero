@@ -1,6 +1,6 @@
 @derive(Debug)
 pub enum ParseError {
-    ExpectedNumber(int),
+    ExpectedExpression(int),
     ExpectedClose(int),
     Unexpected(int),
     LiteralOverflow(int),
@@ -10,6 +10,7 @@ pub enum ParseError {
 
 pub enum Op {
     Number(int),
+    Load(int, int),
     Binary(Operator, int),
 }
 
@@ -33,6 +34,16 @@ impl Parser {
             self.pos += 1
         }
     }
+    fn name(mut self, input: Str) -> bool {
+        let start = self.pos
+        while let Some(b) = input.get(self.pos) {
+            if b != b'_' and not b.is_ascii_alphabetic() and not (self.pos > start and b.is_ascii_digit()) {
+                break
+            }
+            self.pos += 1
+        }
+        self.pos != start
+    }
     fn atom(mut self, input: Str, depth: int) -> ! ParseError {
         self.space(input)
         let start = self.pos
@@ -48,11 +59,16 @@ impl Parser {
             self.pos += 1
             return
         }
+        if self.name(input) {
+            let end = self.pos
+            self.emit(.Load(start, end))?
+            return
+        }
         while self.pos < input.len() and input.bytes()[self.pos].is_ascii_digit() {
             self.pos += 1
         }
         if self.pos == start {
-            fail .ExpectedNumber(start)
+            fail .ExpectedExpression(start)
         }
         let n = int.parse(input.slice(start..self.pos)) catch _ => fail .LiteralOverflow(start)
         self.emit(.Number(n))?
@@ -87,11 +103,29 @@ impl Parser {
     }
 }
 
-pub fn parse(input: Str) -> List[Op] ! ParseError {
+pub view struct Statement {
+    pub binding: Str?,
+    pub code: List[Op],
+}
+
+pub fn parse(input: Str) -> Statement ! ParseError from input {
     var parser = Parser { pos: 0, code: List[Op].new() }
+    parser.space(input)
+    let start = parser.pos
+    var binding: Str? = None
+    if parser.name(input) {
+        let end = parser.pos
+        parser.space(input)
+        if input.get(parser.pos) == Some(b'=') {
+            binding = Some(input.slice(start..end))
+            parser.pos += 1
+        } else {
+            parser.pos = start
+        }
+    }
     parser.expression(input, 0)?
     if parser.pos != input.len() {
         fail .Unexpected(parser.pos)
     }
-    take parser.code
+    Statement { binding, code: take parser.code }
 }

@@ -303,7 +303,7 @@ def installed(temp, examples):
     # Older compatibility checkouts predate Frequency and later application tests.
     current = examples.resolve() == ROOT / "examples"
     apps = (
-        {"ledger": 6, "logscope": 17, "frequency": 4, "interpreter": 3}
+        {"ledger": 6, "logscope": 17, "frequency": 4, "interpreter": 4}
         if current else {"ledger": 3, "logscope": 13}
     )
     for app, tests in apps.items():

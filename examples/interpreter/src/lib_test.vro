@@ -1,3 +1,25 @@
+fn evaluate(input: Str) -> int ! Error {
+    var session = Session.new()
+    session.evaluate(input)?
+}
+
+test "bindings own their names and publish only after success" -> ! Error {
+    var session = Session.new()
+    var original = text("price = 7")?
+    assert(session.evaluate(original)? == 7)
+    drop(take original)
+    assert(session.evaluate("price = price * 2")? == 14)
+    let Err(.UnknownName(8)) = session.evaluate("price = missing") else {
+        assert(false);
+        return
+    }
+    let Err(.Syntax(_)) = session.evaluate("price = 3 +") else {
+        assert(false);
+        return
+    }
+    assert(session.evaluate("price")? == 14)
+}
+
 test "multiplication binds first and subtraction associates left" -> ! Error {
     assert(evaluate("2 + 3 * 4")? == 14)
     assert(evaluate("  (2 + 3) * 4  ")? == 20)
@@ -6,7 +28,7 @@ test "multiplication binds first and subtraction associates left" -> ! Error {
 }
 
 test "syntax reports the first offending byte before execution" {
-    let Err(.Syntax(.ExpectedNumber(4))) = evaluate("1 + 茶") else {
+    let Err(.Syntax(.ExpectedExpression(4))) = evaluate("1 + 茶") else {
         assert(false);
         return
     }
@@ -18,7 +40,7 @@ test "syntax reports the first offending byte before execution" {
         assert(false);
         return
     }
-    let Err(.Syntax(.ExpectedNumber(0))) = evaluate("") else {
+    let Err(.Syntax(.ExpectedExpression(0))) = evaluate("") else {
         assert(false);
         return
     }
