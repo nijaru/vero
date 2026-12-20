@@ -23,6 +23,10 @@ impl Probe[Text] for Str {
     }
 }
 
+pub fn insert_or_drop[K: Hash + Storable, V: Storable](mut self: Map[K, V], take key: K, take item: V) -> ! AllocationError {
+    self.try_insert(take key, take item) catch (error, _, _) => fail error
+}
+
 trait Sealed {}
 
 impl Sealed for int {}

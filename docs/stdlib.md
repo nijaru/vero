@@ -706,6 +706,10 @@ only on a miss, avoiding construction of an unused default.
 Insertion replaces an equal entry and destroys the displaced key and
 value. If growth or compaction fails, `insert` traps and `try_insert`
 returns both unaccepted owners without changing the map.
+For `V: Storable`, [`insert_or_drop`](../stdlib/map.vro) takes the same
+owned arguments but destroys both on refusal and returns only
+`AllocationError`. It neither probes first nor copies a borrowed key.
+Use `try_insert` to retry with the original inputs.
 `contains` tests for a hit. `remove` destroys the stored key and returns
 the stored value by ownership, or returns `None` on a miss.
 
@@ -863,7 +867,7 @@ fn main() {
 
 The [word counter](../examples/frequency/src/lib.vro) borrows an existing
 count with [`entry(word)`](#map-entries) and checks for overflow before
-assigning. On a miss it calls `try_insert(text(word)?, 1)` directly.
+assigning. On a miss it calls `insert_or_drop(text(word)?, 1)?`.
 `set` would check for an existing key again before copying the word.
 
 ## `std.ffi`

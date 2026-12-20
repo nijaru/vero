@@ -41,9 +41,6 @@ impl Summary {
     pub fn new() -> Summary {
         Summary { totals: Map[Text, Totals].new() }
     }
-    fn insert(mut self, take name: Text, take totals: Totals) -> ! IndexError {
-        self.totals.try_insert(take name, take totals) catch (e, _, _) => fail .Storage(e)
-    }
     pub fn add(mut self, record: LogRecord) -> ! IndexError {
         if not record.latency_ms.is_finite() {
             fail .LatencyOverflow
@@ -62,7 +59,7 @@ impl Summary {
         if let mut current = self.totals.entry(record.service) {
             current.merge(request)?
         } else {
-            self.insert(text(record.service)?, take request)?
+            self.totals.insert_or_drop(text(record.service)?, take request)?
         }
     }
     pub fn merge(take self, take other: Summary) -> Summary ! IndexError {
@@ -73,7 +70,7 @@ impl Summary {
             if let mut current = self.totals.entry(name) {
                 current.merge(totals)?
             } else {
-                self.insert(take name, take totals)?
+                self.totals.insert_or_drop(take name, take totals)?
             }
         }
         take self

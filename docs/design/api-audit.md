@@ -105,8 +105,8 @@ bytes deliberately. Never imply that printing flushes a caller's buffer.
 - **Update a key.** [Frequency](../../examples/frequency/src/lib.vro) uses
   `entry(word)` to increment an existing count in one lookup. Previously
   `get` copied the count and `set` looked up the word again. On a miss,
-  `try_insert(text(word)?, 1)` still hashes the new key, but avoids
-  the extra borrowed lookup in `set`. The counter explicitly discards
+  `insert_or_drop(text(word)?, 1)?` still hashes the new key, but avoids
+  the extra borrowed lookup in `set`. The counter chooses to drop
   the unaccepted key and count on refusal, as [Logscope](../../examples/logscope/src/index/lib.vro)
   does for service totals. Neither operation needs a public vacant slot.
   The [router](../../tests/map_gate2.rs) shows why a writable slot is not

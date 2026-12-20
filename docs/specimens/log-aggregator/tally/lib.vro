@@ -5,7 +5,7 @@ import std.mem.AllocationError
 @derive(Debug)
 pub enum LogError {
     File(IoError),
-    Allocation(AllocationError),
+    @from Allocation(AllocationError),
     InvalidCount
 }
 
@@ -19,7 +19,7 @@ impl Tally {
         Tally { counts: Map[u8, int].new(), releases: 0 }
     }
     pub fn try_insert(mut self, key: u8, count: int) -> ! LogError {
-        self.counts.try_insert(key, count) catch (err, _, _) => fail .Allocation(err)
+        self.counts.set(key, count)?
     }
     pub fn get(self, key: u8) -> int? {
         self.counts.get(key)

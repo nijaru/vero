@@ -29,7 +29,7 @@ and compare diagnostics and executable behavior on the same programs.
 | In order | Evidence needed to move on |
 | --- | --- |
 | **Library expressiveness** | Replace compiler-only algorithms with checked Vero. A user-defined type must work through the same generic interface as a built-in, including borrowed arguments, effects and rejection diagnostics. Identify what still requires compiler support and why. |
-| **Application simplicity** | Change Frequency from line input to arbitrary chunks. Preserve split UTF-8 and tokens, distinguish EOF from failure and account for each copy. Compare aggregation in Logscope before adding any collection API. |
+| **Application simplicity** | Preserve the streaming counter and Logscope guarantees as interfaces change: borrowed hits, lazy key creation, explicit refusal ownership and checked updates. |
 | **General-purpose coverage** | Review the [module map](stdlib.md#module-map) against tools, libraries and services. Classify gaps as missing semantics, library work, external packages or non-goals. Check a contrasting workload such as an interpreter before generalizing from text pipelines. |
 | **Native readiness** | Meet the [release checks](#what-would-make-v001-ready), including clean installs and fresh versus incremental agreement. Keep proposed guarantees and unverified targets out of support claims. |
 
@@ -60,26 +60,21 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Find the next compiler boundary that costs callers something.** The
-[library audit](design/api-audit.md#where-the-implementation-belongs)
-distinguishes ordinary source modules, implicit receiver methods, split
-declarations and primitives. Sequence search and ASCII operations now
-use checked Vero. The [fast gate](../tests/README.md#verify-a-checkout)
-also covers incomplete edits; it does not exercise native lowering.
+**Check ordinary programs beyond text pipelines.** The [library audit](design/api-audit.md#where-the-implementation-belongs)
+and [streaming application](qualification.md#word-counting-and-buffered-output)
+now cover mixed source modules, fallible reads and owned updates.
 
-1. **Stream interfaces.** Compare the same fallible helper as an ordinary
-   imported function and a registered standard operation. Can its public
-   signature, body and associated errors live together without adding
-   import exceptions or checking unused modules? Test a user reader and
-   a file through named, wildcard and qualified calls.
-2. **Chunked Frequency.** Reuse the existing [counter](../examples/frequency/src/lib.vro)
-   and compare all split positions with whole-input counting. Include a
-   split scalar, an unterminated last word, invalid input and a read fault.
-   Explain when a word must be copied and which counts survive failure.
-3. **Collection updates.** Compare Frequency and [Logscope](../examples/logscope/src/index/lib.vro)
-   on hits, misses, overflow and allocation refusal. Remove repeated
-   ownership handling only if borrowed hits remain allocation-free and
-   callers can still recover rejected inputs when needed.
+1. **Contrasting workload.** Use a small interpreter with a parser and
+   evaluator in separate modules. Change its expression representation
+   and check what callers must know about recursion, allocation, failure
+   and cleanup. Compare it with the existing text tools before extending
+   the standard library.
+2. **Library coverage.** Trace missing capabilities from real callers to
+   the [module map](stdlib.md#module-map). Separate language restrictions
+   from missing algorithms and services better left to packages.
+3. **Compiler assurance.** Supplement bounded edit tests with repeatable
+   coverage-guided parser and formatter runs. Keep minimized regressions
+   in the fast suite. Never execute generated input.
 
 Use the [prior application results](qualification.md) as controls.
 Replacing an opcode with another compiler exception does not meet the goal.

@@ -73,6 +73,28 @@ fn native_refusal_preserves_owners_and_drops_entries_once() {
     assert_eq!(frees, (1..=27).filter(|&i| i != 17).collect::<Vec<_>>());
 }
 
+#[test]
+fn discarded_insert_drops_both_rejected_owners_once() {
+    let owners = include_str!("../../tests/fixtures/map_owners.vro");
+    let mut frees = allocation_ledger(
+        &format!(
+            "{owners}\n{}",
+            r#"
+fn main() {
+    var rows = Map[OwnedKey, OwnedValue].new()
+    let Err(.Refused) = rows.insert_or_drop(key(1), value(10)) else { assert(false); return }
+    assert(rows.is_empty())
+    rows.insert_or_drop(key(2), value(20))?
+    assert(rows.len() == 1)
+}
+"#
+        ),
+        &[3],
+    );
+    frees.sort_unstable();
+    assert_eq!(frees, [1, 2, 4, 5, 6]);
+}
+
 fn refuse_second_text_header() -> String {
     let text = include_str!("runtime_text.rs").replace(
         "unsafe { alloc(layout) }",

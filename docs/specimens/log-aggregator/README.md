@@ -53,8 +53,8 @@ The structural update conflicts with the projection still needed by `n`.
 
 Each task borrows one line at a time and keeps at most two map entries.
 A hit increments the count in place. On a miss, `Tally.try_insert` uses
-[`Map.try_insert`](../../stdlib.md#map-entries). If growth fails, the map
-is unchanged. The tally discards the returned byte and count and reports
+[`Map.set`](../../stdlib.md#stdmap). If growth fails, the map
+is unchanged. The tally reports
 `.Allocation(.Refused)` rather than retrying. No partial totals are printed.
 
 The line reader owns a separate refill buffer. Refusal there reaches
