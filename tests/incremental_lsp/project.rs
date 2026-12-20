@@ -35,6 +35,91 @@ fn symbols(client: &mut Client, file: &str) -> Value {
 }
 
 #[test]
+fn scoring_policy_keeps_its_contract_across_private_edits() {
+    let temp = project();
+    let root = temp.path();
+    let policy = r#"pub fn capped(config: Span[int]) -> opaque own (int) -> int {
+    let limit = config[0]
+    own |x| if x > limit { limit } else { x }
+}
+"#;
+    let path = write(root, "src/policy/lib.vro", policy);
+    let file = uri(&path);
+    let main = r#"import .policy.capped
+
+fn winner(xs: Span[int], score: (int) -> int) -> int? {
+    var best: int? = None
+    var position: int? = None
+    for i in 0..xs.len() {
+        let value = score(xs[i])
+        if let Some(old) = best {
+            if old >= value { continue }
+        }
+        best = Some(value)
+        position = Some(i)
+    }
+    position
+}
+
+fn main() {
+    var config = [7]
+    let rule = capped(config.span())
+    config[0] = 10
+    let samples = [3, 7, 7, 2]
+    assert((winner(samples.span(), rule) ?? -1) == 1)
+    let rising = [3, 7, 9]
+    assert((winner(rising.span(), rule) ?? -1) == 1)
+    assert((winner(rising.span(), capped(config.span())) ?? -1) == 2)
+}
+"#;
+    let caller = uri(&write(root, "src/main.vro", main));
+    let mut client = Client::launch(root);
+    client.open(&caller, main);
+    client.open(&file, policy);
+    let verify = || {
+        let api = vero(root, &["inspect", "src/policy", "--api"]);
+        let text = String::from_utf8(api.stdout.clone()).unwrap();
+        success(api);
+        assert!(text.contains("capped"), "{text}");
+        for args in [&["run"][..], &["run", "--no-cache"]] {
+            let out = vero(root, args);
+            assert!(out.stdout.is_empty(), "{out:?}");
+            success(out);
+        }
+        text
+    };
+    let original = verify();
+    let changed = policy
+        .replace("let limit = config[0]", "let limits = [config[0]]")
+        .replace("x > limit { limit }", "x > limits[0] { limits[0] }");
+    client.change(&file, 2, &changed);
+    assert_eq!(reports(&mut client, &file)[&file], json!([]));
+    fs::write(&path, &changed).unwrap();
+    assert_eq!(original, verify());
+
+    let retained = changed.replace("let limits = [config[0]]", "let limits = config");
+    client.change(&file, 3, &retained);
+    let error = &reports(&mut client, &file)[&file][0];
+    fs::write(&path, &retained).unwrap();
+    for fresh in [false, true] {
+        let mut command = cli(root, &["check", "--message-format", "json"]);
+        if fresh {
+            command.arg("--no-cache");
+        }
+        let out = command.output().unwrap();
+        assert!(!out.status.success());
+        let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(diag["code"], error["code"], "{diag} {error}");
+        let message = diag["message"].as_str().unwrap();
+        assert!(message.contains("opaque view result"), "{diag}");
+        assert_eq!(error["message"], message);
+    }
+    client.change(&file, 4, policy);
+    assert_eq!(reports(&mut client, &file)[&file], json!([]));
+    client.finish();
+}
+
+#[test]
 fn opening_a_new_sibling_repairs_the_unedited_caller_immediately() {
     let temp = project();
     let main = "fn main() { assert(FRESH == 7) }\n";
