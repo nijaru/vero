@@ -91,10 +91,11 @@ design examples, not passing compiler tests.
    cursor. Save the first match if it must survive another search.
    A temporary cursor cannot back a stored result. The same suite checks
    that `find_map` stops on a projection error, keeps it separate from a
-   read error and rejects a borrowed error payload. Next check how these
-   rules compose through collection and stream adapters. Keep the gates
-   as controls for each change. Revisit list growth and decoding after
-   traversal.
+   read error and rejects a borrowed error payload. The imported warning
+   filter now maps a borrowed slice before projecting it. The
+   [adapter tests](../tests/lang_polish.rs) check replay versus resumption,
+   shared predicates, cleanup and static dispatch. Keep the gates as
+   controls for each change. Revisit list growth and decoding next.
 
 A solver, proof notation, fixed IR layout and verified backend were not
 chosen by adoption. A source guarantee is not a claim about the binary.

@@ -50,6 +50,9 @@ struct Loan {
     id: LoanId,
     backing: Footprint,
     exclusive: bool,
+    // A shared reference stored in an environment cannot be upgraded
+    // by moving or exclusively borrowing the environment itself.
+    shared_capture: bool,
     // Arena owners share a reclamation loan, not access to each other's payload.
     lifetime_only: bool,
     span: (FileId, u32, u32),
@@ -402,6 +405,7 @@ fn incoming_views(
                     id,
                     backing: Footprint { root, path },
                     exclusive: false,
+                    shared_capture: false,
                     lifetime_only: matches!(ty, Type::ArenaVal(_)),
                     span: span_key(span),
                     parents: BTreeSet::new(),

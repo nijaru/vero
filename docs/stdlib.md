@@ -573,11 +573,14 @@ It generates [successive integers](spec/07-numerics-and-text.md#ranges)
 in constant space without allocating or computing the range length.
 An open range can stop at the first match just like a bounded one.
 
-`Each[Item, E]` offers two lazy adapters:
+`Each[Item, E]` and `EachStream[Item, E]` offer two lazy adapters:
 
 ```vero
 fn filter(self, pred: (Item) -> bool) -> opaque Each[Item, E] from self, pred
 fn map[Out](self, f: (Item) -> Out) -> opaque Each[Out, E] from self, f
+
+fn filter(mut self, pred: (Item) -> bool) -> opaque EachStream[Item, E] from self, pred
+fn map[Out](mut self, f: (Item) -> Out) -> opaque EachStream[Out, E] from self, f
 ```
 
 Construction does not visit any items. A traversal calls `pred` once per
@@ -586,8 +589,30 @@ and lends its result for the downstream visit. A mapped view may borrow the
 input but cannot escape that visit. The adapter retains the source and
 callback loans. A temporary or explicitly moved source lives in the adapter
 itself: `(take xs).map(f)` consumes `xs` but keeps any loans it carries.
-Traversing it again repeats the callbacks. An adapter that borrows a scoped
-callback cannot escape the call, even with a `from` clause.
+An adapter that borrows a scoped callback cannot escape the call, even
+with a `from` clause.
+
+An `Each` chain starts a new traversal on each use. An `EachStream`
+chain advances the same cursor. Bind it with `var` to resume it. This
+prints the first warning only if it occurs again:
+
+```vero
+import std.io.stdin
+
+fn main() {
+    var lines = stdin().lines()
+    var warnings = lines.filter(|s| s.starts_with("W ")).map(|s| s.slice(2..))
+    let Some(first) = warnings.find_map(|s| Some(Text.from(s)))? else { return }
+    if warnings.any(|s| s == first.str())? {
+        print(first.str())?
+    }
+}
+```
+
+The chain borrows `lines` exclusively, not the predicate's storage.
+Finish using the chain before advancing `lines` directly. The mapped
+slice lasts only for the visit. A stream adapter does not promise
+`LineSource.next`: its mapped item might be a temporary.
 
 For example, `xs.filter(|x| x > 0).map(|x| x * 2).fold(0, |s, x| s + x)`
 sums twice the positive items. A `for` loop over the same adapters can

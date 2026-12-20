@@ -674,7 +674,20 @@ impl Analyzer<'_> {
                 for (slot, formation, span) in captures {
                     let deps = state.values.get(slot).into_iter().flatten();
                     if *dependent || matches!(formation, Acquisition::Read | Acquisition::Mut) {
-                        values.extend(deps.cloned());
+                        values.extend(deps.cloned().map(|mut dep| {
+                            // Only the captured place, not any loans carried
+                            // inside it, gets the capture's access permission.
+                            if *dependent
+                                && *formation == Acquisition::Read
+                                && let Some(loan) = &mut dep.loan
+                                && loan.parents.is_empty()
+                                && let Slot::Expr(id) = slot
+                                && loan.id == LoanId::Argument(*id)
+                            {
+                                loan.shared_capture = true;
+                            }
+                            dep
+                        }));
                     } else if validate
                         && let Some(dep) = deps
                             .clone()
@@ -1005,7 +1018,7 @@ impl Analyzer<'_> {
                                     state,
                                     &loan.backing,
                                     *span,
-                                    loan.exclusive || !*shared_backing,
+                                    loan.exclusive || (!*shared_backing && !loan.shared_capture),
                                     &authority,
                                 )?;
                             }
@@ -1026,7 +1039,8 @@ impl Analyzer<'_> {
                                 parent.parents.insert(parent.id);
                                 parent.id = id;
                                 parent.span = span_key(*span);
-                                parent.exclusive = exclusive && !*shared_backing;
+                                parent.exclusive =
+                                    exclusive && !*shared_backing && !parent.shared_capture;
                             }
                             dependency
                         })
@@ -1062,6 +1076,7 @@ impl Analyzer<'_> {
                                 id,
                                 backing: place.clone(),
                                 exclusive,
+                                shared_capture: false,
                                 lifetime_only: *lifetime_only,
                                 span: span_key(*span),
                                 parents: BTreeSet::new(),
@@ -1084,6 +1099,7 @@ impl Analyzer<'_> {
                                     id,
                                     backing,
                                     exclusive,
+                                    shared_capture: false,
                                     lifetime_only: *lifetime_only,
                                     span: span_key(*span),
                                     parents,
@@ -1112,6 +1128,7 @@ impl Analyzer<'_> {
                                 id,
                                 backing: actual,
                                 exclusive,
+                                shared_capture: false,
                                 lifetime_only: *lifetime_only,
                                 span: span_key(*span),
                                 parents,

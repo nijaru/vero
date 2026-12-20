@@ -1024,7 +1024,10 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                         checker.checked.traits[trait_id.0].methods[method_idx].default_body,
                         Some(MethodDefault::EachAdapter)
                     ) {
-                        return Err(invalid(member.span, "Each adapters cannot be overridden"));
+                        return Err(invalid(
+                            member.span,
+                            "traversal adapters cannot be overridden",
+                        ));
                     }
                     if !seen_methods.insert(f.name.as_str()) {
                         return Err(invalid(

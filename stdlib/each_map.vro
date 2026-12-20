@@ -1,3 +1,0 @@
-fn body() {
-    source.each(|item| visit(f(item)))?
-}

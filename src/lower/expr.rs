@@ -572,7 +572,7 @@ impl Specializer<'_> {
                             .map(|t| self.concrete(t, src_subst))
                             .collect();
                         if *method_index == 0
-                            && *trait_id == self.src.builtins.each_trait
+                            && self.src.builtins.is_search_trait(*trait_id)
                             && let Type::Closure(shape) = &concrete_recv
                         {
                             let visitor =
@@ -1063,7 +1063,7 @@ impl Specializer<'_> {
         }
 
         if let Some(default_fn) = method.default_function()
-            && ((trait_id == self.src.builtins.each_trait
+            && ((self.src.builtins.is_search_trait(trait_id)
                 && matches!(concrete_recv, Type::Closure(_)))
                 || stable_traversal(self.src, concrete_recv, trait_id)
                     .is_some_and(|tr| tr.args == concrete_trait_args))

@@ -83,7 +83,9 @@ impl Builder<'_> {
         {
             return Some(callback.value.span);
         }
-        (borrowed(source.formation)
+        // Mutable receivers always borrow the caller's place. Only a read
+        // receiver can point at a by-value parameter slot in this frame.
+        (source.formation == Acquisition::Read
             && !matches!(
                 source.value.ty,
                 Type::List(_)

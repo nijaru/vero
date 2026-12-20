@@ -61,15 +61,20 @@ pub(super) fn callback(params: Vec<(ParamIntent, Type)>, result: Type) -> Type {
     }))
 }
 
-impl Checker<'_> {
-    fn search_traits(&self) -> [(TraitId, ParamIntent); 2] {
-        let b = self.checked.builtins;
+impl Builtins {
+    pub(crate) fn search_traits(self) -> [(TraitId, ParamIntent); 2] {
         [
-            (b.each_trait, ParamIntent::Read),
-            (b.each_stream_trait, ParamIntent::Mut),
+            (self.each_trait, ParamIntent::Read),
+            (self.each_stream_trait, ParamIntent::Mut),
         ]
     }
 
+    pub(crate) fn is_search_trait(self, id: TraitId) -> bool {
+        self.search_traits().iter().any(|(t, _)| *t == id)
+    }
+}
+
+impl Checker<'_> {
     pub(super) fn register_search_defaults(&mut self) {
         use ParamIntent::{Read, Take};
         let span = builtin_span();
@@ -89,7 +94,7 @@ impl Checker<'_> {
                 .push(DependencySource::inherited(0, vec![]));
             ty
         };
-        for (trait_id, intent) in self.search_traits() {
+        for (trait_id, intent) in self.checked.builtins.search_traits() {
             let predicate = ("pred", Read, callback(vec![item.clone()], Type::Bool));
             for (name, types, inputs, result) in [
                 ("any", vec![], vec![predicate.clone()], Type::Bool),
@@ -189,14 +194,14 @@ impl Checker<'_> {
                         span,
                     });
             }
+            self.register_adapter(trait_id, intent, false);
+            self.register_adapter(trait_id, intent, true);
         }
-        self.register_adapter(false);
-        self.register_adapter(true);
     }
 
     // The first two parameters become the environment; the last is supplied
     // by each traversal. Check the forwarding closure once, under S's bound.
-    fn register_adapter(&mut self, map: bool) {
+    fn register_adapter(&mut self, trait_id: TraitId, intent: ParamIntent, map: bool) {
         use ParamIntent::Read;
         let b = self.checked.builtins;
         let item = Type::Param(1);
@@ -217,7 +222,7 @@ impl Checker<'_> {
         let mut producer = io::io_function(
             if map { "$map_each" } else { "$filter_each" },
             io::params(&[
-                ("source", Read, Type::Param(0)),
+                ("source", intent, Type::Param(0)),
                 (if map { "f" } else { "pred" }, Read, transform),
                 ("visit", Read, visit),
             ]),
@@ -230,7 +235,7 @@ impl Checker<'_> {
             generic(
                 "S",
                 vec![TraitRef {
-                    trait_id: b.each_trait,
+                    trait_id,
                     args: vec![item, error.clone()],
                 }],
             ),
@@ -240,14 +245,14 @@ impl Checker<'_> {
         if map {
             producer.generics.params.push(generic("Out", vec![]));
         }
-        self.check_io_body(
-            &mut producer,
-            if map {
-                include_str!("../../stdlib/each_map.vro")
-            } else {
-                include_str!("../../stdlib/each_filter.vro")
-            },
-        );
+        let method = &self.checked.traits[trait_id.0].methods[0].name;
+        let forward = if map {
+            "|item| visit(f(item))"
+        } else {
+            "|item| if pred(item) { visit(item) } else { .More }"
+        };
+        let body = format!("fn body() {{ source.{method}({forward})? }}");
+        self.check_io_body(&mut producer, &body);
         let mut params = producer.params[..2].to_vec();
         params[0].name = "self".into();
         let generics = GenericParams {
@@ -258,7 +263,11 @@ impl Checker<'_> {
             effects: CallableEffects::default(),
             abi: CallableAbi::Native,
             owned: false,
-            mode: CallableMode::Serial,
+            mode: if intent == ParamIntent::Mut {
+                CallableMode::Mut
+            } else {
+                CallableMode::Serial
+            },
             params: vec![(Read, producer.params[2].ty.clone())],
             result: producer.call_type(),
         };
@@ -270,7 +279,14 @@ impl Checker<'_> {
             signature,
             type_args: (1..count).map(Type::Param).collect(),
             fields: vec![
-                (Acquisition::Read, Type::Param(0)),
+                (
+                    if intent == ParamIntent::Mut {
+                        Acquisition::Mut
+                    } else {
+                        Acquisition::Read
+                    },
+                    Type::Param(0),
+                ),
                 (Acquisition::Read, Type::Param(count)),
             ],
         };
@@ -278,7 +294,7 @@ impl Checker<'_> {
         let id = OpaqueId(self.checked.opaques.len());
         self.checked.opaques.push(CheckedOpaque {
             bounds: vec![TraitRef {
-                trait_id: b.each_trait,
+                trait_id,
                 args: vec![out, error],
             }],
             callable: None,
@@ -288,7 +304,7 @@ impl Checker<'_> {
         });
         let mut args: Vec<_> = (0..count).map(Type::Param).collect();
         args.push(params[1].ty.clone());
-        self.checked.traits[b.each_trait.0]
+        self.checked.traits[trait_id.0]
             .methods
             .push(CheckedTraitMethod {
                 name: if map { "map" } else { "filter" }.into(),
@@ -306,7 +322,7 @@ impl Checker<'_> {
     pub(super) fn check_search_defaults(&mut self) -> Result<()> {
         // Check these standard definitions through the ordinary traversal,
         // callback and ownership checkers, before native specialization.
-        for (trait_id, intent) in self.search_traits() {
+        for (trait_id, intent) in self.checked.builtins.search_traits() {
             let receiver = if intent == ParamIntent::Mut {
                 "mut self"
             } else {

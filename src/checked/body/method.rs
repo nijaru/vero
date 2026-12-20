@@ -367,7 +367,7 @@ impl Body<'_, '_> {
             // Concrete receiver: collect in-scope traits (plus supertraits of implemented ones).
             let mut queue = self.checker.traits_in_scope(span.file);
             let b = self.program().builtins;
-            for id in [b.each_trait, b.each_stream_trait] {
+            for (id, _) in b.search_traits() {
                 if self.program().traits[id.0]
                     .methods
                     .iter()
@@ -551,7 +551,18 @@ impl Body<'_, '_> {
         let self_acq = match self_param.intent {
             ParamIntent::Read => Acquisition::Read,
             ParamIntent::Mut => {
-                self.writable_expr(&base)?;
+                // Fresh producers supply their own storage. An adapter can
+                // also embed an explicitly transferred source.
+                let fresh = trait_ref.trait_id == self.program().builtins.each_stream_trait
+                    && !matches!(base.kind, C::Place(_) | C::Project(..));
+                let transferred = matches!(tm.default_body, Some(MethodDefault::EachAdapter))
+                    && matches!(
+                        base.acquisition,
+                        Some(Acquisition::Move | Acquisition::Copy)
+                    );
+                if !fresh && !transferred {
+                    self.writable_expr(&base)?;
+                }
                 Acquisition::Mut
             }
             ParamIntent::Take if self.is_copy(&base.ty) => Acquisition::Copy,

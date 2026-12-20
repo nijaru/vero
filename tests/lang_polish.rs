@@ -169,6 +169,89 @@ fn main() {
 "#,
     );
     run(&dir);
+    assert_static_traversal(&dir);
+}
+
+const CURSOR: &str = r#"
+import std.collections.{EachStream, Control}
+struct Cursor { next: int }
+impl EachStream[int, int] for Cursor {
+    fn each_stream(mut self, visit) -> ! int {
+        while self.next < 5 {
+            let n = self.next
+            self.next += 1
+            if let .Stop = visit(n) { return }
+        }
+        fail 77
+    }
+}
+"#;
+
+#[test]
+fn stream_adapters_drop_moved_fresh_and_unvisited_sources_once() {
+    let source = [
+        CURSOR,
+        r#"
+impl Drop for Cursor { fn drop(mut self) { print(self.next) catch _ => assert(false) } }
+fn main() {
+    let cursor = Cursor { next: 0 }
+    var taken = (take cursor).filter(|n| n > 0).map(|n| n * 2)
+    let Ok(Some(2)) = taken.find_map(|n| Some(n)) else { assert(false); return }
+    drop(take taken)
+    let Ok(true) = Cursor { next: 0 }.map(|n| n + 1).any(|n| n == 4) else { assert(false); return }
+    let unused = Cursor { next: 0 }.filter(|_| true)
+}
+"#,
+    ]
+    .concat();
+    let out = vero(&project(&source), "run");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"2\n4\n0\n");
+    reject(
+        &source.replace("drop(take taken)", "let _ = cursor.next"),
+        "moved or partially moved",
+    );
+}
+
+#[test]
+fn stream_adapters_resume_without_upgrading_the_shared_predicate() {
+    let source = [
+        CURSOR,
+        r#"
+fn over(n: int) -> pure (int) -> bool { own |x| x > n }
+fn main() {
+    let keep = over(1)
+    let xs = [1, 2, 3]
+    let replay = xs.filter(keep).map(|x| x * 2)
+    assert(replay.fold(0, |a, x| a + x) == 10)
+    var cursor = Cursor { next: 0 }
+    var forward = cursor.filter(keep).map(|x| x * 2)
+    let Ok(Some(4)) = forward.find_map(|x| Some(x)) else { assert(false); return }
+    assert(replay.fold(0, |a, x| a + x) == 10)
+    let Ok(Some(6)) = forward.find_map(|x| Some(x)) else { assert(false); return }
+    drop(take forward)
+    assert(cursor.next == 4)
+    let Err(77) = cursor.map(|x| x + 1).fold(0, |a, x| a + x) else { assert(false); return }
+    assert(cursor.next == 5)
+}
+"#,
+    ]
+    .concat();
+    let dir = project(&source);
+    run(&dir);
+    assert_static_traversal(&dir);
+    for use_before_resume in ["let _ = cursor.next", "drop(take keep)"] {
+        reject(
+            &source.replace(
+                "let Ok(Some(6))",
+                &format!("{use_before_resume}; let Ok(Some(6))"),
+            ),
+            "live loan",
+        );
+    }
+}
+
+fn assert_static_traversal(dir: &TempDir) {
     let graph = vero::pkg::load(
         dir.path(),
         Some(&dir.path().join("main.vro")),

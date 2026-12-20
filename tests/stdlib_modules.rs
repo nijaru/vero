@@ -448,8 +448,16 @@ fn main() {
 fn line_projection_failure_is_a_match_not_a_read_failure() {
     let dir = warning_package();
     let root = dir.path();
+    fs::write(root.join("src/policy/lib.vro"), r#"import std.io.IoError
+import std.collections.EachStream
+
+pub fn warnings(mut lines: some EachStream[Str, IoError]) -> opaque EachStream[Str, IoError] from lines {
+    lines.filter(|s| s.starts_with("W ")).map(|s| s.slice(2..))
+}
+"#).unwrap();
     let source = r#"import std.io.stdin
 import std.query.find
+import .policy.warnings
 
 fn project(line: Str) -> Option[Result[Text, int]] {
     if line == "skip" { return None }
@@ -458,9 +466,11 @@ fn project(line: Str) -> Option[Result[Text, int]] {
 }
 fn main() {
     var input = stdin().lines()
-    let Some(Err(3)) = input.find_map(project)? else { assert(false); return }
-    let Some(Ok(saved)) = input.find_map(project)? else { assert(false); return }
-    let Err(.InvalidUtf8) = input.find_map(project) else { assert(false); return }
+    var selected = warnings(mut input)
+    let Some(Err(3)) = selected.find_map(project)? else { assert(false); return }
+    let Some(Ok(saved)) = selected.find_map(project)? else { assert(false); return }
+    let Err(.InvalidUtf8) = selected.find_map(project) else { assert(false); return }
+    drop(take selected)
     assert(find(mut input, |_| true)? == Some("last"))
     assert(input.find_map(project)?.is_none())
     drop(take input)
@@ -468,7 +478,9 @@ fn main() {
 }
 "#;
     fs::write(root.join("src/main.vro"), source).unwrap();
-    success(build_warning_command(root)(b"skip\nbad\nkeep\n\xff\nlast"));
+    success(build_warning_command(root)(
+        b"info\nW skip\nW bad\nW keep\n\xff\nlast",
+    ));
 
     // The error payload must be independent of the visit too.
     let bad = source

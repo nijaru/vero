@@ -1,7 +1,0 @@
-fn body() {
-    source.each(|item| if pred(item) {
-        visit(item)
-    } else {
-        .More
-    })?
-}

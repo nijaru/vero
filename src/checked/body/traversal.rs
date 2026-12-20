@@ -82,7 +82,11 @@ impl Body<'_, '_> {
         // In particular a chained adapter must not point into a dead stack slot.
         let capture = |name: &str, value: CheckedExpr, access| Capture {
             name: name.into(),
-            intent: ParamIntent::Read,
+            intent: if access == Acquisition::Mut {
+                ParamIntent::Mut
+            } else {
+                ParamIntent::Read
+            },
             formation: if let Some(owned @ (Acquisition::Move | Acquisition::Copy)) =
                 value.acquisition
             {
