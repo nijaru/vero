@@ -94,6 +94,33 @@ fn copy_example(root: &Path, name: &str, inputs: &[&str]) {
 }
 
 #[test]
+fn frequency_counts_across_reads_and_rejects_invalid_input_before_output() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    copy_example(root, "frequency", &[]);
+    success(vero(root, &["test"]));
+    let stdin = root.join("input");
+    let run = |input: &[u8]| {
+        fs::write(&stdin, input).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(root)
+            .arg("run")
+            .stdin(fs::File::open(&stdin).unwrap())
+            .output()
+            .unwrap()
+    };
+    let word = "x".repeat(3 * 8192 - 1);
+    let input = format!("{word}茶\u{2003}blue {word}茶 red blue");
+    assert_eq!(
+        success(run(input.as_bytes())),
+        format!("{word}茶 2\nblue 2\nred 1\n")
+    );
+    let invalid = run(b"first \xff next");
+    assert!(!invalid.status.success() && invalid.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("InvalidUtf8"));
+}
+
+#[test]
 fn ledger_label_must_be_used_before_batch_update() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();

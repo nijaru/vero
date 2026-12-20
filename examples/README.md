@@ -5,7 +5,11 @@ one of these packages from input to output:
 
 - [Frequency](frequency/src/main/main.vro) counts words from stdin in order
   of first appearance. Its [library](frequency/src/lib.vro) also works on
-  an in-memory selection. From `examples/frequency`, run
+  an in-memory selection. The stream reader borrows complete words and
+  buffers only a trailing word and up to three bytes of an incomplete
+  scalar. A new key gets its own text. EOF completes a final word; a read
+  fault drops that fragment but leaves earlier counts intact. The CLI
+  prints only after a successful scan. From `examples/frequency`, run
   `printf 'red blue\nred\n' | vero run` to print `red 2` then `blue 1`.
 - [Ledger](ledger/README.md) is a compact starter package. Parse a posting,
   update a balance with checked arithmetic, and test what happens on overflow.

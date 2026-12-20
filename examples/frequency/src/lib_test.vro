@@ -1,3 +1,5 @@
+import std.io.Read
+
 test "a selection and its lines give the same counts" -> ! Problem {
     var selection = Text.from("red blue\nred\u{2003}茶")
     var all = Map[Text, int].new()
@@ -19,4 +21,73 @@ test "overflow leaves earlier updates but stops the scan" {
     assert(counts.get("first") == Some(1))
     assert(counts.get("full") == Some(int.max))
     assert(not counts.contains("last"))
+}
+
+@derive(Debug)
+enum Fault {
+    Stop
+}
+
+struct Input {
+    data: Bytes,
+    at: int,
+    cut: int,
+    stop: bool,
+}
+
+impl Read for Input {
+    type Error = Fault
+    fn read(mut self, mut buf: MutSpan[u8]) -> int ! Fault {
+        if self.at == self.data.len() and self.stop {
+            fail .Stop
+        }
+        let end = if self.at < self.cut {
+            self.cut
+        } else {
+            self.data.len()
+        }
+        let n = if end - self.at < buf.len() {
+            end - self.at
+        } else {
+            buf.len()
+        }
+        var out = buf.slice(0..n)
+        out.copy_from(self.data.span().slice(self.at..self.at + n))
+        self.at += n
+        n
+    }
+}
+
+test "every read boundary agrees with whole text" -> ! ScanError[Fault] {
+    let sample = " one\u{000b}茶\u{2003}😀 two\r\none 茶"
+    var expected = Map[Text, int].new()
+    add_words(mut expected, sample)?
+    for cut in 0..sample.len() + 1 {
+        var data = Bytes.new()
+        data.extend(sample.bytes())
+        var input = Input { data: take data, at: 0, cut, stop: false }
+        var actual = Map[Text, int].new()
+        count(mut actual, mut input)?
+        assert(actual == expected)
+    }
+}
+
+test "only EOF finishes an unterminated word" {
+    var data = Bytes.new()
+    data.extend(b"first partial")
+    var input = Input { data: take data, at: 0, cut: 8, stop: true }
+    var counts = Map[Text, int].new()
+    let Err(.Read(.Stop)) = count(mut counts, mut input) else {
+        assert(false);
+        return
+    }
+    assert(counts.len() == 1 and counts.get("first") == Some(1))
+    input.stop = false
+    input.at = 0
+    input.data.push(226)
+    let Err(.Count(.Invalid(_))) = count(mut counts, mut input) else {
+        assert(false);
+        return
+    }
+    assert(counts.len() == 1 and counts.get("first") == Some(2))
 }

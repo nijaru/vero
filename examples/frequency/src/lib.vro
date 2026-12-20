@@ -1,17 +1,98 @@
+import std.io.Read
+import std.text.Utf8Error
 import std.mem.AllocationError
 
 @derive(Debug)
 pub enum Problem {
     Overflow,
+    @from Invalid(Utf8Error),
     @from Storage(AllocationError),
 }
 
 pub fn add_words(mut counts: Map[Text, int], source: Str) -> ! Problem {
     for word in source.split() {
-        if let mut count = counts.entry(word) {
-            count = count.try_add(1) catch _ => fail .Overflow
-        } else {
-            counts.try_insert(text(word)?, 1) catch (e, _, _) => fail .Storage(e)
+        add_word(mut counts, word)?
+    }
+}
+
+fn add_word(mut counts: Map[Text, int], word: Str) -> ! Problem {
+    if let mut count = counts.entry(word) {
+        count = count.try_add(1) catch _ => fail .Overflow
+    } else {
+        counts.try_insert(text(word)?, 1) catch (e, _, _) => fail .Storage(e)
+    }
+}
+
+@derive(Debug)
+pub enum ScanError[E] {
+    Read(E),
+    @from Count(Problem),
+}
+
+fn finish(mut counts: Map[Text, int], mut pending: Bytes, tail: Span[u8]) -> ! Problem {
+    if pending.is_empty() {
+        if not tail.is_empty() {
+            add_word(mut counts, Str.try_from_bytes(tail)?)?
+        }
+    } else {
+        pending.try_extend(tail)?
+        add_word(mut counts, Str.try_from_bytes(pending.span())?)?
+        pending.clear()
+    }
+}
+
+# Return the start of any incomplete scalar. A word can span any number of reads.
+fn consume(mut counts: Map[Text, int], mut pending: Bytes, bytes: Span[u8]) -> int ! Problem {
+    var start = 0
+    var i = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        var next = i + 1
+        # Unicode White_Space includes vertical tab; ASCII whitespace does not.
+        var separator = b.is_ascii_whitespace() or b == 11
+        if b >= 128 {
+            let width = if b < 224 {
+                2
+            } else if b < 240 {
+                3
+            } else {
+                4
+            }
+            if bytes.len() - i < width {
+                break
+            }
+            next = i + width
+            separator = Str.try_from_bytes(bytes.slice(i..next))?.trim().is_empty()
+        }
+        if separator {
+            if start < i or not pending.is_empty() {
+                finish(mut counts, mut pending, bytes.slice(start..i))?
+            }
+            start = next
+        }
+        i = next
+    }
+    pending.try_extend(bytes.slice(start..i))?
+    i
+}
+
+pub fn count[R: Read](mut counts: Map[Text, int], mut input: R) -> ! ScanError[R.Error] {
+    var buf: Array[u8, 8192] = [0; 8192]
+    var pending = Bytes.new()
+    var kept = 0
+    loop {
+        var storage = buf.span_mut()
+        var rest = storage.slice(kept..)
+        let n = input.read(mut rest) catch e => fail .Read(take e)
+        let bytes = buf.span().slice(0..kept + n)
+        if n == 0 {
+            finish(mut counts, mut pending, bytes)?
+            return
+        }
+        let used = consume(mut counts, mut pending, bytes)?
+        kept = kept + n - used
+        for i in 0..kept {
+            buf[i] = buf[used + i]
         }
     }
 }
