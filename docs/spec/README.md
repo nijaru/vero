@@ -2,7 +2,7 @@
 
 Vero is built on **Mutable Value Semantics and Dependent Views**. This
 specification defines the current language. The [current model](../current-model.md)
-explains those choices. [Design 10](../design/candidate.md#language-boundary) is the adopted target.
+explains those choices. [Design 11](../design/next.md) is the adopted target.
 During migration these chapters describe the current language; update
 each contract together with its implementation and callers. See the [roadmap](../roadmap.md) for compiler
 support and [runnable examples](../../examples/README.md) for complete programs.

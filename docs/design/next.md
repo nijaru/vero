@@ -1,8 +1,9 @@
-# Candidate: what a caller needs to know
+# Design 11 · What a caller needs to know
 
-For review, not implemented or adopted. Read these programs as one design.
-They use proposed standard APIs, not today's library. [Design 10](candidate.md)
-is the comparison baseline. The [foundations review](foundations.md) gives
+**Adopted design, not a compiler support claim.** Read these programs as
+one design. [Changes from Design 10](#changes-from-design-10) take
+precedence over earlier sketches. Retain the [previous language boundary](candidate.md#language-boundary)
+where unchanged. See the [specification](../spec/README.md) for today's language. The [foundations review](foundations.md) gives
 the alternatives and [application experiments](correctness.md) describe
 what was actually tested.
 
@@ -344,7 +345,7 @@ not results from a new compiler.
   exactly which translations, runtimes and targets preserve the claim.
   Neither a source proof nor a self-hosted build certifies a native binary.
 
-## Decision under review
+## Changes from Design 10
 
 Relative to Design 10, admit stored functions, make serial callbacks usable
 with local state, elide a sole direct loan source, bound hidden dependencies

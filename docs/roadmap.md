@@ -9,10 +9,9 @@ and [release criteria](#what-would-make-v001-ready).
 The [language redesign](design/README.md) is the active project. Start
 from the [constitution](constitution.md), not the compiler's grammar.
 The current specification still governs programs built with this checkout.
-[Design 10](design/candidate.md#language-boundary) is the adopted baseline.
-Implementation is paused while the language design is under review.
-Evaluate complete alternatives before settling the design and resuming
-compiler and library work.
+[Design 11](design/next.md) is adopted. Implement it across complete
+programs. Revise the design when evidence warrants it, not to preserve
+an existing implementation. Distinguish the target from tested support.
 
 ### Engineering roadmap · months
 
@@ -29,9 +28,9 @@ and compare diagnostics and executable behavior on the same programs.
 
 | In order | Evidence needed to move on |
 | --- | --- |
-| **Settle the language** | Review [one candidate](design/next.md) across a command, imported library and stored policy. Resolve the differences with Design 10 before changing the specification. |
+| **Language baseline · adopted** | [Design 11](design/next.md#changes-from-design-10) supersedes conflicting Design 10 rules. Retain the other contracts and their cross-module controls. |
 | **Define what the compiler must preserve** | Give calls, implicit work and exits a precise source meaning. Trace the same operation through the [checked program](spec/09-representation-and-tooling.md#one-authoritative-checked-program), including generic assumptions, failure and cleanup. Identify which guarantees depend on trusted primitives. |
-| **Deliver one complete path** | After adoption, take an application from source through checking, inspection, native execution and editor feedback. A valid private change should preserve callers. A broken promise should fail at the right boundary, with the same explanation in fresh and incremental builds. |
+| **Deliver one complete path** | Take an application from source through checking, inspection, native execution and editor feedback. A valid private change should preserve callers. A broken promise should fail at the right boundary, with the same explanation in fresh and incremental builds. |
 | **Generalize through the library** | Apply the rules to ordinary Vero collections, streams, user types, callbacks and services. Remove compiler exceptions and redundant APIs. Check the [module map](stdlib.md#module-map) against non-streaming programs too. |
 | **Qualify native use** | Meet the [release checks](#what-would-make-v001-ready). Measure edit latency, allocations and execution on complete applications. Report what is checked, tested, assumed or still unverified separately for each target. |
 
@@ -48,7 +47,7 @@ answers but different transfer and effect guarantees. The [correctness
 experiments](design/correctness.md#follow-up-experiments) found that a
 broken restore can have the same public interface as two correct ones.
 These results motivate reviewing public guarantees before consolidating
-library operations. Neither establishes that the candidate is sound.
+library operations. Neither establishes that the design is sound.
 
 Judge the combined burden: infer a fact when syntax and published rules
 settle it. Make a real change of authority, retention, failure or cost
@@ -58,24 +57,31 @@ controls, not a separate backlog.
 
 ### Active sprint · days
 
-**Review the [integrated candidate](design/next.md) for adoption.**
-The [foundations review](design/foundations.md) explains the alternatives.
-The remaining decision is which rules to adopt together, not which solver,
-IR layout or native backend to select.
+**Define and implement the [Design 11](design/next.md) call boundary.**
+Start with the [readings program](design/next.md#extract-the-decision-not-the-input-loop)
+and [two policy providers](design/next.md#a-second-provider). The proposal
+was adopted at the end of the review of `78a57bc`. The programs are
+design examples, not passing compiler tests.
 
-The [two providers](design/next.md#a-second-provider) separate a concrete
-policy, a returned function and a runtime choice of representations.
-The [boundary review](design/next.md#what-the-candidate-must-preserve)
-checks where implicit behavior would change a caller's rights.
+1. **Source semantics.** Define what happens at formation, invocation
+   and release. Cover direct and generic calls, a serial stateful visitor,
+   returned concrete functions, sole-source loans, hidden dependencies,
+   purity and named forwarding. Trace ordinary and nonlocal exits through
+   the [checked program](spec/09-representation-and-tooling.md#one-authoritative-checked-program).
+   Record assumptions about primitives, foreign code and implicit work.
+2. **First implementation.** Take a reading command and imported policy
+   through checking, inspection, editor feedback and native execution.
+   Start with the smallest complete path, not a broad syntax migration.
+   Check first ties, a valid provider change, a retained refillable view,
+   hidden logging and a lost worker guarantee. Compare fresh and incremental
+   results, allocations and diagnostics. Update the specification, guide
+   and callers with implemented behavior.
+3. **Generalize.** Recheck the [four gates](#language-design-review)
+   before generalizing to collections and streams. Revisit list growth
+   and decoding only after the call boundary works across modules.
 
-**Next decision:** accept that combination or identify an edit that
-still needs a different rule. On adoption, reconcile the reference
-programs, mark displaced rules and specify the source semantics. Only
-then resume implementation. Start with the reading command and an
-imported scoring policy: test the first tie, private representation change,
-forbidden retained view and hidden logging. Compare source, public API,
-diagnostics, allocations and native results after the same edits.
-Collection growth, text helpers and benchmark work can wait.
+A solver, proof notation, fixed IR layout and verified backend were not
+chosen by adoption. A source guarantee is not a claim about the binary.
 
 ### Safety decisions for the candidate
 

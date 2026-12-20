@@ -1,7 +1,8 @@
 # Design 10 · Reference programs and rules
 
-Adopted implementation target. The [language boundary](#language-boundary)
-states which rules go together and which experiments are excluded.
+Reference baseline for [Design 11](next.md#changes-from-design-10).
+The later design supersedes the rules here on stored functions, callback
+access, effects, loan elision and private representations.
 The [overview](README.md)
 follows one application as it grows. Here, start with the program
 closest to your edit:
@@ -19,7 +20,7 @@ closest to your edit:
 ## Language boundary
 
 Read the programs below and the rules here as **one design**. Where a
-comparison explores another choice, this page decides. The [current
+comparison predates Design 11, apply the [newer decisions](next.md#changes-from-design-10) first. The [current
 specification](../spec/README.md) still governs installed programs.
 References to it below carry forward specific rules, not whole chapters.
 

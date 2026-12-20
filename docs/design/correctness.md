@@ -448,7 +448,8 @@ to establish separately.
 
 ## Recommendation before consolidation
 
-Keep Design 10 as the baseline. These edits don't justify replacing the
+Historical recommendation before [Design 11](next.md). These edits
+alone don't justify replacing the
 ownership model, requiring a solver or changing every mutable operation.
 They do justify investigating **modular outcome guarantees** independently
 of memory safety. The public API couldn't distinguish correct rollback

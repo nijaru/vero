@@ -5,10 +5,9 @@ to reason about. Start with ordinary values and functions. Ask about
 storage when something must survive, about synchronization when work
 overlaps, and about recovery when a failure changes what to do next.
 
-**[Review the integrated candidate](next.md)** for the proposed changes.
-Design 10 remains the adopted baseline during review. The
-[language boundary](candidate.md#language-boundary) defines its scope.
-The [review](#design-10-review) explains the choices.
+**[Design 11](next.md) is the adopted target.** Start there for current
+rules. The [Design 10 review](#design-10-review) and earlier programs
+below explain the baseline where unchanged.
 Start with [a column sum and a word counter](candidate.md#sum-a-column),
 or follow the booking example from a command to a service. Then
 compare [storage and execution choices](#choose-where-the-work-happens).
@@ -614,7 +613,7 @@ socket? Can a third connection slip through before cleanup finishes?
 
 ## Reading the sketches
 
-Use [Design 10](candidate.md) for the adopted design. The earlier
+Use [Design 11](next.md) for the adopted design. The earlier
 drafts compared the same three programs under different rules.
 Replacing a selected queue before printing exposed the difference:
 a position reads the **new** queue, an immutable snapshot keeps the

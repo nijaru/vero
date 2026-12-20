@@ -1,6 +1,6 @@
 # If we were starting Vero today
 
-Design review, not an amendment to [Design 10](candidate.md#language-boundary).
+Research leading to [Design 11](next.md). The adopted reference takes precedence over these sketches.
 The [earlier experiments](correctness.md#follow-up-experiments) compared
 implementations within Vero. They couldn't tell us whether to choose a
 different language. This review starts from the [product goals](../constitution.md)
