@@ -360,37 +360,238 @@ models and assumptions. Keep any proof tooling outside ordinary deployment
 unless a concrete guarantee requires it there. The long-term Vero bootstrap
 shouldn't depend on trusting a permanent Rust implementation of the language.
 
+## Decision trial: make the desk a service
+
+Start with the command above. Extract request parsing and booking into a
+library. Next let a caller retain work past the input loop, hand it to a
+worker, then serve independent connections. This edit pulls together
+three questions that look unrelated in a syntax comparison: what lives
+past a call, who can run it and what it can do when it runs.
+
+### A common result to check
+
+For a desk with three seats, let the state be a history keyed by request ID.
+Each entry records the requested count and the original decision. Define
+remaining seats as three minus the sum of counts of **sold entries in the
+history**, not the number of successful replies. The whole decision is:
+
+```text
+step(history, id, count):
+    if id in history:
+        if history[id].count != count: return history, Conflict
+        return history, history[id].decision
+    left = remaining(history)
+    decision = Sold(left - count) if count <= left else Full
+    return history extended by id -> (count, decision), decision
+```
+
+Only validated positive counts enter the model. The subtraction occurs
+only on the successful branch. For an existing ID the state is unchanged.
+For a new ID a refusal adds no sold seats; a sale adds at most the seats
+remaining. By induction, remaining seats stay between zero and three, and
+no existing decision changes. This is a paper argument for the model,
+not a proof of a parser, concurrent implementation or executable.
+
+The implementation can cache the remaining count, but must maintain its
+equality to the expression above. Return the *original* remaining count
+on a replay. Recomputing from the current desk would change a reply even
+if it preserved every inventory invariant.
+
+| Input, in order | Reply | Remaining now |
+| --- | --- | ---: |
+| a:2 | Sold(1) | 1 |
+| b:2 | Full | 1 |
+| c:1 | Sold(0) | 0 |
+| a:2 | Sold(1) | 0 |
+| a:1 | Conflict | 0 |
+| b:2 | Full | 0 |
+
+### What ran on today's compiler
+
+I built disposable two-module packages at `aebf454` on Darwin arm64.
+The library owned request IDs as `Text`, parsed counts with `int.parse`,
+searched a list of earlier requests and cached the remaining seat count.
+For easy process comparison the command read arguments and printed the
+remaining count for a sale, −1 for full and −2 for conflict. These are
+probe encodings, not proposed application types. Each variant used the
+same library. The following excerpts show what changed at the caller.
+
+```text
+// Direct: decide while reading.
+print(desk.book(take r))?
+
+// Queue data: List[Request]. Decide after reading.
+queue.push(take r)
+for job in take queue { print(desk.book(take job))? }
+
+// Queue behavior: List[Box[own once (mut Desk) -> int]].
+queue.push(Box.new(own once |mut d: Desk| d.book(take r)))
+for job in take queue { print(job(mut desk))? }
+
+// Hand the data queue to one scoped worker. No per-request box.
+scope workers {
+    let result = workers.spawn(own once || {
+        var desk = Desk.new()
+        var replies = List[int].new()
+        for job in take queue { replies.push(desk.book(take job)) }
+        take replies
+    })?
+    let replies = (take result).join()
+    for reply in take replies { print(reply)? }
+}
+```
+
+All four produced the table's replies. For a separate check, enumerate
+all sequences of length zero through three over `a:1 a:2 b:2 c:3` with
+repetition. A Python oracle kept a dictionary of decisions and recomputed
+the sum from sold IDs. All 85 histories matched in each of the four native
+executables. This covers finite, valid inputs with one decision maker and
+successful output. It does **not** establish equivalence on input failure,
+partial output, cancellation or arbitrary schedules. The worker processes
+the whole batch before printing; unlike direct execution, an output error
+cannot stop it from deciding later requests. Moving the print is a policy
+change even when the successful output is byte-identical.
+
+| Edit | Observed result | Implication |
+| --- | --- | --- |
+| Keep a reference to the argument view inside the boxed job | V1006 at boxing: dependent view | Owning a closure doesn't detach borrowed input. |
+| Invoke the boxed job twice | V1001 on the second call, pointing to the first move | At most once is checked. Dropping it without a call is still possible. |
+| Send the boxed queue to the same worker | V1010 at the captured queue: requires `Send` | The erased interface lacks a transfer guarantee. The request queue passed. This isn't evidence that all owned closures are thread-local. |
+| Print an audit line inside the boxed job and handle the write error there | Accepted; six extra lines with the same callable type | Neither exclusive desk access nor a single invocation promises absence of I/O. |
+
+The data queue pays for the list and owned IDs. The boxed version also
+requests an environment allocation per job and uses indirect dispatch
+under the [callable contract](../spec/06-callables-and-erasure.md#closures-and-captures).
+The worker variant retains a reply list. These are source-level cost
+differences, not time or allocation measurements. A homogeneous queue
+doesn't need erasure; a generic environment can avoid a box. The real
+reason to erase would be unrelated job types supplied by callers at runtime.
+
+### What changes under a different foundation?
+
+Now keep the service running across requests. Two clients race for the
+last seat. A client can disconnect after submitting but before receiving a
+reply. Add a library operation that accepts a user-supplied pricing rule,
+then allow the service to retain that rule. The rule can inspect a quote;
+it must not modify the desk, block the owner on a socket or invoke an
+arbitrary callback while the decision is half published. This is a design
+comparison, not a claim that the native probes implemented a network server.
+
+**Persistent values and isolated services.** The command folds `step` over
+requests; the library returns the next state and decision. One actor owns
+the current version. Each client sends a request and return address. The
+owner computes the next history and publishes it before processing the
+next message. A client may discard its return address, not the sale.
+[Erlang process aliases](https://www.erlang.org/doc/system/ref_man_processes.html)
+illustrate this distinction. A stored rule closing over immutable prices
+can be retained as-is. The hard edit is capturing a mutable price feed:
+freezing it and consulting it later mean different things. A language like
+[Pony](https://tutorial.ponylang.io/reference-capabilities/passing-and-sharing.html)
+can transfer a unique reference or share immutable data without requiring
+all messages to copy. This is a serious alternative to managed snapshots,
+but it brings authority distinctions back into the type system. An actor
+must still define admission, mailbox bounds and reentrancy across waits.
+
+**Exclusive resources and data messages.** The command calls `book`; the
+library keeps one private desk; the service serializes requests to that
+owner or locks one entire decision. Store a price table or an owned policy
+value beside the desk. A static operation can borrow it for each decision.
+A fixed set of policies can use an enum. The queue retains no reference to
+the request reader or desk. Only the owner may publish decisions. A policy
+provided by another package can still perform hidden I/O. Evaluate it on an
+independent snapshot outside exclusive access and revalidate its version
+before committing, or restrict the policy to a closed set of operations.
+If the requirement is literally no I/O, moving an unrestricted call outside
+the lock doesn't satisfy it. This is the limit of authority by convention.
+
+**Effects and capabilities.** Keep the same queue but require the decision
+and pricing operation to use only supplied local state. Grant the server
+network authority, not the decision. At the abstraction boundary this
+amounts to a different signature:
+
+```text
+price(quote, rule)       requires only the effects of rule
+install(rule)            retains rule; later calls must not suspend or do I/O
+serve(connection, desk)  may wait, send and receive
+```
+
+A higher-order library needn't hard-code the server's effects. But capturing
+a socket, calling through an erased interface or dropping the last owner of
+a blocking resource cannot silently satisfy the restriction. It must cover
+implicit work and dynamic dispatch. Nor is absence of I/O a time bound: a
+pure rule can loop. This option wins for an open ecosystem of supplied code
+that must run under restrictions. It doesn't by itself solve storage or
+replay. Today a closed policy value is a cheaper way to control *which*
+code runs, not an equivalent formal proof of its effects.
+
+**Verification first.** Use the same `step` as an executable mathematical
+model. A history update carries evidence of the capacity and replay rules.
+A stored rule provides a total price function on valid inputs, or a stated
+failure. The implementation must show every committed request takes effect
+at one point between admission and response, consistent with real-time
+order. An unanswered request may already have committed. Two overlapping
+requests needn't be ordered by arrival unless the service promises FIFO.
+A lost reply and retry must be compatible with the same history. A proof
+about just the return type, or about one invocation per queued job, misses
+the second invocation made by a retry. The difficult obligation is the
+connection between executions and the model, not encoding `Positive`.
+
+All four need a different model for restart. Record the request identity,
+contents and decision in the same durable transition as the inventory
+change, or replay inventory from that record. Decide how to recover from
+an indeterminate commit. The network and storage system aren't implicitly
+one transaction. No choice of closure syntax eliminates this obligation.
+
 ## What is worth changing from here?
 
-**Before consolidation:** settle the observable semantics of mutation,
-aliasing, implicit work and concurrency, and which of these facts are part
-of a public interface. Treat source elaboration and unsafe library contracts
-as first-class assurance boundaries. Compare the three challenged defaults
-above as connected language designs: the same stored callback can retain a
-view, allocate and suspend. A local answer to just one question may make
-the other two impossible to explain.
+**Recommendation for adoption: keep exclusive resources, make values the
+normal way to describe work, and design for independently checkable
+semantics.** Do not adopt the entire existing surface by default. The
+following choices stand or fall together:
 
-**Keep reversible:** how much to automate with refinements, whether to
-expose dependent types, use an external prover or check proof terms, and
-which native path to verify. Don't adopt a solver, freeze the checked tree
-as a proof format or rewrite the compiler based on this review. Conversely,
-don't let an undocumented semantics become permanent just because the
-current backend implements it.
+| Decision | Rule this removes or avoids | Cost or counterexample |
+| --- | --- | --- |
+| Use ordinary data for deferred requests; borrow behavior for the duration of a call. | No general escaping callable, heap box or dynamic interface is necessary for this service. | Unrelated plugins enqueued without knowing their types are different. A closed enum would require editing the host. Keep that as the case for reopening erasure. |
+| Treat a stored policy as an owned value and distinguish transfer from concurrent sharing. | No special rule that makes a capture safe merely because it is owned. No automatic deep snapshot of borrowed input. | Lifetime and worker eligibility remain visible where work escapes. Persistent values are better for retaining arbitrary historical views. |
+| Separate authority to mutate from restrictions on what an operation may do. | No blanket inference that a read is pure, that `once` is exactly once or that a lock makes two calls atomic. | Without checked restrictions, open callbacks cannot provide a no-I/O guarantee. Don't advertise one. |
+| Give ordinary programs defined behavior independent of proof search. Allow stronger claims only with evidence. | No mandatory theorem language, solver-driven overload resolution or separate verified dialect. | Universal properties such as replay under concurrency require real specifications. Testing is not a substitute. |
 
-**What would reverse the recommendation?** Prefer the persistent design if
-it removes most lifetime reasoning while still giving dependable resource
-bounds on a streaming tool, a shared editor and a native service. Prefer an
-effect-oriented language if it eliminates special rules for callbacks,
-cleanup and device code rather than adding another layer. Prefer a
-verification-first language if a single total fragment and checked
-derivations can replace today's special cases without making a small
-command or a private library change depend on proof engineering. The
-strongest reason to make that last bet early is that later proof work
-could force a second redesign. The strongest reason not to is that we'd
-be designing the whole language around a guarantee we haven't yet shown
-we can deliver for its intended programs.
+**What to formalize first.** Define the meaning of a call across a module
+boundary, including implicit work. A complete rule needs to answer these
+questions in order:
 
-The [application experiments](correctness.md) establish none of those
-comparative cost or usability claims. They are controls. The decision to
-pursue a precise, checkable semantics needn't wait for a decision about
-how much proof language a programmer should ever see.
+1. Which declaration and generic assumptions authorize the call? Check
+   the body once. Instantiation or erasure may not invent a stronger bound,
+   silently forget a retained dependency or change numerical policy.
+2. What gets evaluated and acquired before entry? A later argument may
+   fail. Record which owners have moved, which views are valid, what can
+   be observed and which temporaries are released if entry never happens.
+3. During execution, what operations are permitted on each footprint?
+   Which actions can publish, suspend or invoke other code? A checked index
+   applies to the particular live buffer and extent; a foreign callback or
+   reallocation cannot reuse that evidence without justification.
+4. On each exit, what is observed after cleanup? Include destruction,
+   outstanding work, synchronization and possible noncompletion. An unsafe
+   implementation must justify its advertised safe behavior. A native
+   optimization must preserve those observations, not just the final value.
+
+That's the proposed semantic boundary, not a requirement to expose a trace
+or proof in every signature. It covers the points where the command,
+library and worker differed. Give it precise rules **before** fixing an IR
+format. Specify the source meaning independently of the compiler that
+selects the calls. A later validator can check the supplied decisions;
+an optimizer or proof generator shouldn't be the final judge of its own
+output.
+
+**What this decides and what it doesn't.** For the stated applications I
+would not switch to an actor-only runtime, general effect handlers or a
+dependent source language. Keep those alternatives open if persistent
+snapshots, restricted third-party computation or verified libraries become
+central. The strongest argument for changing direction now is the audit
+print: an open callback can violate an important assumption without any
+interface change. If arbitrary restricted callbacks are a core requirement,
+choose effect-aware interfaces before consolidating higher-order APIs.
+Otherwise prefer data and narrower authority. A proof-oriented compiler
+architecture is worth pursuing either way. No current result demonstrates
+that verification will be cheap, that a small checker will suffice or that
+Vero already matches Rattle's executable assurance.

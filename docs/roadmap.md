@@ -61,25 +61,25 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Review the language as a whole before consolidating it.** The
-[foundations review](design/foundations.md) compares persistent values,
-exclusive resources, effects and verification-first designs. Design 10
-remains the implementation baseline, not a constraint on alternatives.
-The [application experiments](design/correctness.md) are controls, not
-a decision to make outcome contracts the next language feature.
+**Foundation decision before consolidation.** The [service comparison](design/foundations.md#decision-trial-make-the-desk-a-service)
+and [recommendation](design/foundations.md#what-is-worth-changing-from-here)
+favor exclusive resources, ordinary data for stored work and precise
+source semantics that can be checked independently. Design 10 remains
+the adopted baseline. No new verification mode or compiler rewrite is
+approved by these experiments.
 
-1. Compare the same command, library and service under the strongest
-   alternative designs. Change a scoped operation into stored work.
-   Account together for retained storage, invocation count, allocation,
-   suspension, implicit cleanup and concurrent use.
-2. Identify which rules a precise source semantics would need and which
-   existing rules each alternative could remove. Include generic evidence,
-   bounds, unsafe libraries and native execution. Separate proof of language
-   safety from promises about a particular program or compiler artifact.
-3. Review the [trade-offs](design/foundations.md#what-is-worth-changing-from-here)
-   before adopting changes. Keep proposals out of the specification and
-   compiler until then. Resume narrower contract and library work only
-   after the foundation decision.
+The consequential choice is whether Vero must enforce restrictions such
+as **no I/O through an arbitrary supplied callback**, including captures,
+generic dispatch and cleanup. Today's callable permissions don't do that.
+If required, address effects before consolidating higher-order interfaces.
+Otherwise use explicit data and closed policies where those restrictions
+matter, without claiming a general guarantee.
+
+After that decision, specify how calls acquire authority, publish work
+and release resources across modules. Use the [application evidence](design/correctness.md)
+to distinguish what can be guaranteed by construction from what needs
+a behavioral specification. Keep proposals separate from the compiler
+and specification until adopted.
 
 ### Safety decisions for the candidate
 
