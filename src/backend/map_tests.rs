@@ -5,13 +5,33 @@ fn allocation_ledger(source: &str, refuse: &[u64]) -> Vec<u64> {
 }
 
 fn run_ledger(source: &str, refuse: &[u64], runtime: &str) -> Vec<u64> {
+    package_ledger(source, refuse, runtime, &[])
+}
+
+fn package_ledger(
+    source: &str,
+    refuse: &[u64],
+    runtime: &str,
+    modules: &[(&str, &str)],
+) -> Vec<u64> {
     let dir = crate::util::TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
-    let input = root.join("main.vro");
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'ledger'\nentry = 'src'\n",
+    )
+    .unwrap();
+    let src = root.join("src");
+    fs::create_dir(&src).unwrap();
+    for (name, body) in modules {
+        fs::create_dir(src.join(name)).unwrap();
+        fs::write(src.join(name).join("lib.vro"), body).unwrap();
+    }
+    let input = src.join("main.vro");
     fs::write(&input, source).unwrap();
     let graph = crate::pkg::load(
         root,
-        Some(&input),
+        None,
         None,
         crate::pkg::Target::host(),
         crate::pkg::Mode::Compile,
@@ -36,7 +56,7 @@ fn run_ledger(source: &str, refuse: &[u64], runtime: &str) -> Vec<u64> {
     .unwrap();
     assert!(
         !mlir.contains("llvm.call %"),
-        "Map Hash and Equal calls must specialize directly"
+        "ledger workloads must specialize directly"
     );
     let mlir = mlir
         .replace("__vero_alloc_zeroed", "__test_alloc_zeroed")
@@ -52,6 +72,49 @@ fn run_ledger(source: &str, refuse: &[u64], runtime: &str) -> Vec<u64> {
         .lines()
         .map(|line| line.parse().unwrap())
         .collect()
+}
+
+#[test]
+fn inventory_wire_retries_buffer_row_and_sort_refusal() {
+    let source = r#"
+import .wire.{encode, decode}
+import .entries.Entry
+import .error.Failure
+fn main() -> ! Failure {
+    let rows = List.of(
+        Entry { name: Text.from("z"), size: 2 },
+        Entry { name: Text.from("a"), size: 1 },
+    )
+    let Err(.Allocation(.Refused)) = encode(rows) else { assert(false); return }
+    let bytes = encode(rows)?
+    for _ in 0..3 {
+        let Err(.Allocation(.Refused)) = decode(bytes.span()) else { assert(false); return }
+    }
+    let back = decode(bytes.span())?
+    drop(take bytes)
+    assert(back[0].name.str() == "a" and back[1].size == 2)
+}
+"#;
+    let modules = [
+        (
+            "wire",
+            include_str!("../../tests/fixtures/inventory/src/wire/lib.vro"),
+        ),
+        (
+            "entries",
+            include_str!("../../tests/fixtures/inventory/src/entries/lib.vro"),
+        ),
+        (
+            "error",
+            include_str!("../../tests/fixtures/inventory/src/error/lib.vro"),
+        ),
+    ];
+    // 1 input rows; 2/3 output bytes; 4 refused rows; 5 partial rows
+    // (fourth text header refuses the second decoded name); 6 full rows
+    // with refused sort scratch (7); 8/9 successful rows and scratch.
+    let mut frees = package_ledger(source, &[2, 4, 7], &refuse_text_header(4), &modules);
+    frees.sort_unstable();
+    assert_eq!(frees, [1, 3, 5, 6, 8, 9]);
 }
 
 #[test]
@@ -95,10 +158,10 @@ fn main() {
     assert_eq!(frees, [1, 2, 4, 5, 6]);
 }
 
-fn refuse_second_text_header() -> String {
+fn refuse_text_header(n: usize) -> String {
     let text = include_str!("runtime_text.rs").replace(
         "unsafe { alloc(layout) }",
-        "if crate::HEADERS.fetch_add(1, Ordering::Relaxed) == 1 { ptr::null_mut() } else { unsafe { alloc(layout) } }",
+        &format!("if crate::HEADERS.fetch_add(1, Ordering::Relaxed) + 1 == {n} {{ ptr::null_mut() }} else {{ unsafe {{ alloc(layout) }} }}"),
     );
     include_str!("runtime.rs").replace(
         "mod runtime_text;",
@@ -109,7 +172,7 @@ fn refuse_second_text_header() -> String {
 #[test]
 fn set_only_allocates_keys_on_misses_and_preserves_rows_on_refusal() {
     // A hit must leave the second header refusal pending for the next key.
-    let runtime = refuse_second_text_header();
+    let runtime = refuse_text_header(2);
     let source = r#"
 import std.mem.AllocationError
 fn main() -> ! AllocationError {
@@ -153,7 +216,7 @@ fn main() {
 }
 "#,
     );
-    let mut frees = run_ledger(source, &[2], &refuse_second_text_header());
+    let mut frees = run_ledger(source, &[2], &refuse_text_header(2));
     frees.sort_unstable();
     assert_eq!(frees, [1, 3]);
 }
@@ -175,7 +238,7 @@ fn main() {
     let Err(.Refused) = text(service) else { assert(false); return }
 }
 "#;
-    assert_eq!(run_ledger(source, &[1], &refuse_second_text_header()), [2]);
+    assert_eq!(run_ledger(source, &[1], &refuse_text_header(2)), [2]);
 }
 
 #[test]

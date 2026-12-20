@@ -95,7 +95,10 @@ design examples, not passing compiler tests.
    filter now maps a borrowed slice before projecting it. The
    [adapter tests](../tests/lang_polish.rs) check replay versus resumption,
    shared predicates, cleanup and static dispatch. Keep the gates as
-   controls for each change. Revisit list growth and decoding next.
+   controls for each change. The [inventory ledger](../src/backend/map_tests.rs)
+   retries binary encoding and decoding after refusal of the output buffer,
+   row list, second name and sort scratch. Next compare this counted input
+   with JSON rows whose count is unknown before traversal.
 
 A solver, proof notation, fixed IR layout and verified backend were not
 chosen by adoption. A source guarantee is not a claim about the binary.

@@ -15,17 +15,23 @@ pub fn encode(rows: List[Entry]) -> Bytes ! Failure {
     if rows.len() > MAX_ROWS {
         fail .TooManyRows
     }
-    var out = Bytes.new()
-    out.try_extend(u32.from(rows.len()).to_le_bytes())?
+    # MAX_ROWS and check_name bound this sum to 4 + 256 * (10 + 255).
+    var length = 4
     for row in rows {
         let name = row.name.str()
         check_name(name)?
         if row.size < 0 {
             fail .NegativeSize
         }
-        out.try_extend(u16.from(name.len()).to_le_bytes())?
-        out.try_extend(name.bytes())?
-        out.try_extend(i64.from(row.size).to_le_bytes())?
+        length += 10 + name.len()
+    }
+    var out = Bytes.try_new(capacity: length)?
+    out.extend(u32.from(rows.len()).to_le_bytes())
+    for row in rows {
+        let name = row.name.str()
+        out.extend(u16.from(name.len()).to_le_bytes())
+        out.extend(name.bytes())
+        out.extend(i64.from(row.size).to_le_bytes())
     }
     take out
 }
