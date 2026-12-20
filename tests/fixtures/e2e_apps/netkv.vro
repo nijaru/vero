@@ -31,26 +31,26 @@ fn reply(service: Mutex[Box[dyn Store[Error = StoreError] + Send]], line: Str) -
     if let mut store = guard.access() {
         if n == 3 and words[0].str() == "PUT" {
             store.put(words[1], words[2])?
-            return Text.from("OK\n")
+            return text("OK\n")?
         }
         if n == 2 and words[0].str() == "GET" {
             let Some(value) = store.get(words[1])? else {
-                return Text.from("MISS\n")
+                return text("MISS\n")?
             }
-            return f"VALUE {value}\n"
+            return text(f"VALUE {value}\n")?
         }
         if n == 2 and words[0].str() == "DEL" {
             return if store.delete(words[1]) {
-                Text.from("DELETED\n")
+                text("DELETED\n")?
             } else {
-                Text.from("MISS\n")
+                text("MISS\n")?
             }
         }
         if n == 1 and words[0].str() == "STATS" {
-            return store.stats()
+            return store.stats()?
         }
     }
-    Text.from("ERR command\n")
+    text("ERR command\n")?
 }
 
 fn serve(take stream: TcpStream, service: Mutex[Box[dyn Store[Error = StoreError] + Send]]) -> ! RunError {
@@ -160,7 +160,7 @@ fn exercise(prefix: Str, use_deadline: bool) -> Text ! RunError {
             # Spawn siblings in the outer scope: they must see EOF, not
             # their own cancellation, when the server scope is cancelled.
             for id in 0..8 {
-                let request = (addr, id, done.clone(), Text.from(prefix))
+                let request = (addr, id, done.clone(), text(prefix)?)
                 clients.spawn(once || {
                     let (addr, id, notify, expected) = take request
                     client(addr, id, notify, connected, expected) catch _ => {
@@ -187,7 +187,7 @@ fn exercise(prefix: Str, use_deadline: bool) -> Text ! RunError {
     }
     let guard = service.lock()
     if let store = guard.inspect() {
-        return store.stats()
+        return store.stats()?
     }
     fail .Protocol
 }

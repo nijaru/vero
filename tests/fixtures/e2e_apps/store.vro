@@ -1,5 +1,6 @@
 @derive(Debug)
 pub enum StoreError {
+    @from Storage(AllocationError),
     EmptyKey
 }
 
@@ -8,7 +9,7 @@ pub trait Store {
     fn put(mut self, key: Str, value: Str) -> ! Self.Error
     fn get(self, key: Str) -> Text? ! Self.Error
     fn delete(mut self, key: Str) -> bool
-    fn stats(self) -> Text
+    fn stats(self) -> Text ! Self.Error
 }
 
 pub struct MemoryStore {
@@ -32,8 +33,11 @@ impl Store for MemoryStore {
         if key.is_empty() {
             fail .EmptyKey
         }
-        with mut slot = self.entries.entry_or_insert(Text.from(key), Text.from("")) {
-            slot = Text.from(value)
+        let saved = text(value)?
+        if let mut slot = self.entries.entry(key) {
+            slot = take saved
+        } else {
+            self.entries.insert(text(key)?, take saved)?
         }
         self.writes += 1
     }
@@ -44,13 +48,12 @@ impl Store for MemoryStore {
         None
     }
     fn delete(mut self, key: Str) -> bool {
-        match self.entries.remove(Text.from(key)) {
+        match self.entries.remove(key) {
             Some(_) => true,
             None => false,
         }
     }
-    fn stats(self) -> Text {
-        let counts = List.of(self.entries.len(), self.writes)
-        f"{stats_prefix()} {counts[0]} {counts[1]}\n"
+    fn stats(self) -> Text ! StoreError {
+        text(f"{stats_prefix()} {self.entries.len()} {self.writes}\n")?
     }
 }

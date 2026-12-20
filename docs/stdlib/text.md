@@ -191,17 +191,14 @@ reject bytes outside ASCII. Whitespace uses the same set as `trim_ascii`.
 ASCII letters in the opposite case. All six operations take constant time
 and allocate nothing.
 
-All built-in integers and both floats provide `to_text(self) -> Text`.
-This returns the same spelling as `Display`, including base-ten integers,
-in owned storage. It can allocate and traps on allocation refusal. To stream
-without creating an owner, call `value.display(mut sink)` instead.
-
-Integers accept an optional base: `to_text(self, radix: int = 10) -> Text`.
-It formats exactly, including `i64.min` and `u64.max`. It uses lowercase
-`a` through `z` for digits above 9 and a `-` prefix for negative signed
-values. It writes no radix prefix or padding. It allocates an owned `Text`
-in time proportional to the digit count, and traps on allocation refusal
-or a radix outside `2..=36`.
+Use `text(number)?` for the ordinary decimal spelling of an integer or
+float, or `number.display(mut sink)?` to stream it without creating an
+owner. For a specific base, integers provide
+`to_text(self, radix: int) -> Text ! AllocationError`. For example,
+`255.to_text(radix: 16)?` produces `ff`. Formatting uses lowercase
+digits, a minus sign for negative values and no prefix or padding.
+It handles the full integer range in time proportional to the digit
+count. A radix outside `2..=36` traps.
 
 ### Integer byte encoding
 
@@ -251,17 +248,28 @@ input with its caller. A custom display can still perform its own effects.
 `Text.clone()` retains the same immutable backing storage in O(1).
 Converting an arbitrary `Str` to owned `Text` may allocate and copy.
 A text substring can retain a larger backing allocation.
-`compact()` acquires the text and returns compact storage, copying
-only if needed. `try_into_bytes()` acquires the text, reusing uniquely
-owned compatible storage when possible. If copying is required and
-allocation is refused, it returns the original `Text` with the error.
+
+```vero
+fn compact(mut self) -> void ! AllocationError
+fn into_bytes(take self) -> Bytes ! AllocationError
+fn into_bytes_recover(take self) -> Bytes ! (AllocationError, Text)
+```
+
+`message.compact()?` replaces excess capacity with compact storage without
+changing the bytes. Refusal leaves the original handle intact. Clones
+keep their own reference to the original storage.
+
+`(take message).into_bytes()?` reuses unique storage. If another owner
+shares it, conversion copies the bytes. On refusal `into_bytes` drops
+the consumed handle; `into_bytes_recover` returns it with the error.
+Neither operation changes the bytes seen by other owners.
 
 Both `Str` and `Text` provide these operations returning owned text:
 
 ```vero
-fn to_ascii_lowercase(self) -> Text
-fn to_ascii_uppercase(self) -> Text
-fn replace(self, from: Str, to: Str) -> Text
+fn to_ascii_lowercase(self) -> Text ! AllocationError
+fn to_ascii_uppercase(self) -> Text ! AllocationError
+fn replace(self, from: Str, to: Str) -> Text ! AllocationError
 ```
 
 Case conversion changes only ASCII letters. `replace` substitutes `to`
@@ -278,8 +286,7 @@ fn is_empty(self) -> bool
 fn capacity(self) -> int
 fn reserve(mut self, additional: int) -> void ! AllocationError
 fn clear(mut self) -> void
-fn append(mut self, text: Str) -> void
-fn try_append(mut self, text: Str) -> void ! AllocationError
+fn append(mut self, text: Str) -> void ! AllocationError
 fn str(self) -> Str from self
 fn finish(take self) -> Text
 
@@ -297,13 +304,13 @@ allocation refusal, both return `AllocationError.Refused` without changing an
 existing builder.
 
 `append` copies the supplied text into the builder without consuming the
-source. It traps on allocation refusal. `try_append` and `write_str`
-leave the builder unchanged when the offered fragment cannot be appended.
+source. Both `append` and `write_str` report `AllocationError.Refused`
+without changing the builder if the fragment does not fit and growth fails.
 A fallible formatting operation can leave earlier fragments in place.
 `str` borrows the current contents. `finish` transfers the buffer in
 O(1) without allocating.
 
-`text.try_build(f: (mut TextBuilder) -> void ! AllocationError) -> Text ! AllocationError`
+`text.build(f: (mut TextBuilder) -> void ! AllocationError) -> Text ! AllocationError`
 calls `f` once with exclusive access to an empty builder. It finishes the
 builder on success or discards it and propagates the error on failure.
 
@@ -359,7 +366,7 @@ text sink or byte writer. Stdout reports `IoError`. A supplied destination
 reports its `TextSink.Error` if that implementation is visible at the call,
 otherwise its `Write.Error`. A generic `W: Write` therefore always receives
 bytes, even when a caller supplies a type that also implements `TextSink`.
-Use `text.try_build(|mut b| print(value, to: mut b))` to keep an owned
+Use `text.build(|mut b| print(value, to: mut b))` to keep an owned
 line and handle allocation failure. Even an empty print returns a checked
 result. This is one built-in operation. Ordinary parameter
 defaults cannot yet supply a mutable writer with its own error type.

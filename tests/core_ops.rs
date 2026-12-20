@@ -88,14 +88,14 @@ fn main() {
     assert(padded.trim_start() == "Hi \u{00a0}")
     assert(padded.trim_end() == "\u{2003}\tHi")
     assert(padded.trim_start().trim_end() == padded.trim())
-    let lower = "ÄBz!".to_ascii_lowercase()
-    let upper = lower.to_ascii_uppercase()
+    let lower = "ÄBz!".to_ascii_lowercase()?
+    let upper = lower.to_ascii_uppercase()?
     assert(lower.str() == "Äbz!" and upper.str() == "ÄBZ!")
-    let replaced = s.replace("é", "hi")
-    let gaps = "é🙂".replace("", "-")
-    let overlap = "aaaaa".replace("aa", "x")
+    let replaced = s.replace("é", "hi")?
+    let gaps = "é🙂".replace("", "-")?
+    let overlap = "aaaaa".replace("aa", "x")?
     assert(replaced.str() == "hi🙂hi" and gaps.str() == "-é-🙂-" and overlap.str() == "xxa")
-    assert("a".replace("a", "").is_empty())
+    assert("a".replace("a", "")?.is_empty())
 }
 "#);
 }
@@ -115,7 +115,7 @@ fn main() -> ! AllocationError {
     assert(empty.capacity() >= 3 and empty.len() == 0)
     var b = TextBuilder.with_capacity(5)?
     assert(b.capacity() >= 5 and b.is_empty())
-    b.append("café")
+    b.append("café")?
     assert(b.len() == 5 and not b.is_empty())
     b.reserve(100)?
     let cap = b.capacity()
@@ -126,7 +126,7 @@ fn main() -> ! AllocationError {
     assert(b.str() == "café" and b.capacity() == cap)
     b.clear()
     assert(b.is_empty() and b.capacity() == cap)
-    b.append("again")
+    b.append("again")?
     let text = (take b).finish()
     assert(text.str() == "again")
 }

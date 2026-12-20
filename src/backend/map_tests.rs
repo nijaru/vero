@@ -245,14 +245,69 @@ fn main() {
 }
 
 fn refuse_text_header(n: usize) -> String {
+    refuse_text_headers(&[n])
+}
+
+fn refuse_text_headers(attempts: &[usize]) -> String {
     let text = include_str!("runtime_text.rs").replace(
         "unsafe { alloc(layout) }",
-        &format!("if crate::HEADERS.fetch_add(1, Ordering::Relaxed) + 1 == {n} {{ ptr::null_mut() }} else {{ unsafe {{ alloc(layout) }} }}"),
+        &format!("if {attempts:?}.contains(&(crate::HEADERS.fetch_add(1, Ordering::Relaxed) + 1)) {{ ptr::null_mut() }} else {{ unsafe {{ alloc(layout) }} }}"),
     );
     include_str!("runtime.rs").replace(
         "mod runtime_text;",
         &format!("static HEADERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0); mod runtime_text {{ {text} }}"),
     )
+}
+
+#[test]
+fn text_operations_publish_only_complete_results() {
+    let source = r#"
+fn main() -> ! AllocationError {
+    var b = TextBuilder.new()
+    let Err(.Refused) = b.append("café") else { assert(false); return }
+    assert(b.capacity() == 0 and b.is_empty())
+    assert(b.reserve(64).is_ok())
+    assert(b.append("café").is_ok())
+    var saved = (take b).finish()
+    let alias = saved.clone()
+    let Err(.Refused) = saved.compact() else { assert(false); return }
+    assert(saved.str() == "café" and alias.str() == "café")
+    assert(saved.compact().is_ok())
+    let Err(.Refused) = saved.to_ascii_uppercase() else { assert(false); return }
+    let Err(.Refused) = saved.replace("é", "e") else { assert(false); return }
+    assert(saved.str() == "café" and alias.str() == "café")
+    let Ok(replaced) = saved.replace("é", "e") else { assert(false); return }
+    assert(replaced.str() == "cafe")
+}
+"#;
+    let runtime = refuse_text_headers(&[1, 3, 5, 6]);
+    assert!(run_ledger(source, &[], &runtime).is_empty());
+
+    // Numeric formatting can be linked from a separate runtime unit.
+    let radix = r#"
+fn main() {
+    let Err(.Refused) = 42.to_text(radix: 16) else { assert(false); return }
+    assert(42.to_text(radix: 16)?.str() == "2a")
+}
+"#;
+    assert!(run_ledger(radix, &[], &refuse_text_header(1)).is_empty());
+}
+
+#[test]
+fn refused_shared_text_copy_returns_only_the_requested_owner() {
+    let source = r#"
+fn main() -> ! AllocationError {
+    let original = text("shared")?
+    let Err(.Refused) = original.clone().into_bytes() else { assert(false); return }
+    let Err((.Refused, pending)) = original.clone().into_bytes_recover() else { assert(false); return }
+    assert(pending.str() == "shared" and original.str() == "shared")
+}
+"#;
+    let runtime = refuse_text_headers(&[]).replace(
+        "contents.try_reserve_exact(b.contents.len()).is_err()",
+        "b.refs.load(Ordering::Acquire) > 1",
+    );
+    assert!(run_ledger(source, &[], &runtime).is_empty());
 }
 
 #[test]

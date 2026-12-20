@@ -56,7 +56,7 @@ import std.text
 fn next(mut n: int) -> int { n += 1; n }
 fn main() {
     var city = TextBuilder.new()
-    city.append("Lima")
+    city.append("Lima")?
     var n = 0
     let line = f"{city}: {next(mut n)}"
     var out = stdout()
@@ -102,7 +102,7 @@ fn main() {
     let Err(2) = print("a", "b", sep: "--", to: mut out) else { assert(false); return }
     let Err(true) = bytes(mut out) else { assert(false); return }
     assert(out.count == 2)
-    let saved = text.try_build(|mut b| receipt(mut b, "total", 42))?
+    let saved = text.build(|mut b| receipt(mut b, "total", 42))?
     assert(saved.str() == "total: 42\n")
     receipt(stdout(), "total", 42)?
 }
@@ -135,7 +135,7 @@ impl Write for Buffer {
     type Error = Error
     fn write_all(mut self, bytes: Span[u8]) -> void ! Error {
         let Ok(text) = Str.try_from_bytes(bytes) else { fail .Full }
-        self.text.append(text)
+        self.text.append(text) catch _ => fail .Full
     }
 }
 fn main() {

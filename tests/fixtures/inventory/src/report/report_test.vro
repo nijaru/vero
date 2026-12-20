@@ -28,7 +28,7 @@ impl Write for Limited {
             assert(false);
             return
         }
-        self.accepted.append(prefix)
+        self.accepted.append(prefix) catch _ => assert(false)
         if n < input.len() {
             self.refused_in_offer = Some(n)
             fail .Full(self.limit)

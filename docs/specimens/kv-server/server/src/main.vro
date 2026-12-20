@@ -6,6 +6,7 @@ import .handler.{Command, Reply, handle_command}
 
 @derive(Debug)
 enum FlowError {
+    @from Storage(AllocationError),
     Admission,
     Channel,
     Send(SendError[Command]),
@@ -34,18 +35,18 @@ fn run_flow() -> void ! FlowError {
         let val = "Zürich"
         let checksum = crc32(val.bytes())
         cmd_tx.send(.Put {
-            key: Text.from("city"),
-            val: Text.from(val),
+            key: text("city")?,
+            val: text(val)?,
             checksum,
         }) catch e => fail .Send(take e)
         let bad_val = "Basel"
         cmd_tx.send(.Put {
-            key: Text.from("city"),
-            val: Text.from(bad_val),
+            key: text("city")?,
+            val: text(bad_val)?,
             checksum: crc32(bad_val.bytes()) ^ 1,
         }) catch e => fail .Send(take e)
-        cmd_tx.send(.Get { key: Text.from("city") }) catch e => fail .Send(take e)
-        cmd_tx.send(.Get { key: Text.from("missing") }) catch e => fail .Send(take e)
+        cmd_tx.send(.Get { key: text("city")? }) catch e => fail .Send(take e)
+        cmd_tx.send(.Get { key: text("missing")? }) catch e => fail .Send(take e)
         (take cmd_tx).close()
         let Some(.Stored(count)) = rep_rx.recv() catch e => fail .Receive(e) else {
             fail .UnexpectedReply
@@ -76,15 +77,15 @@ test "lost_reply_does_not_undo_write" -> void ! FlowError {
     var store: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new())
     var (tx, rx) = Channel[Reply].bounded(1) catch _ => fail .Channel
     let reply = handle_command(mut store, .Put {
-        key: Text.from("city"),
-        val: Text.from("Zürich"),
+        key: text("city")?,
+        val: text("Zürich")?,
         checksum: crc32("Zürich".bytes()),
     })
     rx.close()
     let Err(.Closed(.Stored(1))) = tx.send(take reply) else {
         fail .UnexpectedReply
     }
-    let .Value(Some(value)) = handle_command(mut store, .Get { key: Text.from("city") }) else {
+    let .Value(Some(value)) = handle_command(mut store, .Get { key: text("city")? }) else {
         fail .UnexpectedReply
     }
     drop(take store)
@@ -95,8 +96,8 @@ test "deadline_cancels_blocked_send" -> void ! FlowError {
     var (tx, rx) = Channel[Command].bounded(1) catch _ => fail .Channel
     tx.send(.Stop) catch e => fail .Send(take e)
     let cmd: Command = .Put {
-        key: Text.from("city"),
-        val: Text.from("Zürich"),
+        key: text("city")?,
+        val: text("Zürich")?,
         checksum: 42,
     }
     scope s(deadline: Instant.now().after(Duration.ms(1))) {

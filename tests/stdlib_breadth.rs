@@ -373,9 +373,9 @@ fn main() {
     assert(joined.str() == "a··é")
     let none: Array[Str, 0] = []
     assert(text.join(none, "x")?.is_empty())
-    assert(i64.min.to_text().str() == "-9223372036854775808")
-    assert(u64.max.to_text().str() == "18446744073709551615")
-    assert(1.25f32.to_text().str() == "1.25" and (-2.5f64).to_text().str() == "-2.5")
+    assert(text(i64.min)?.str() == "-9223372036854775808")
+    assert(text(u64.max)?.str() == "18446744073709551615")
+    assert(text(1.25f32)?.str() == "1.25" and text((-2.5f64))?.str() == "-2.5")
 }
 "#,
     );
@@ -488,7 +488,7 @@ fn integer_bit_methods_cover_native_and_fixed_widths() {
     assert(x.rotate_left({bits}) == x and x.rotate_right(0) == x)
     assert(x.rotate_right(3).rotate_left(3) == x and x.rotate_left(1) == 10)
     assert(x.swap_bytes() == {swapped} and x.swap_bytes().swap_bytes() == x)
-    assert(x.to_text().str() == "5")"#
+    assert(text(x)?.str() == "5")"#
         )
         .unwrap();
         if ty.starts_with('i') {

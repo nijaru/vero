@@ -291,7 +291,7 @@ fn main() {
             if i == 0 { break Text.from("first") }
             break match i {
                 1 => Text.from("second"),
-                _ => n.to_text(),
+                _ => text(n)?,
             }
         }
         assert(looping.str() == ["first", "second", "6"][i] and log == 1)

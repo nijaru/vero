@@ -113,8 +113,8 @@ fn analyze[S: LineSource](path: Str, mut input: S, command: Query) -> Scan ! Cli
         match command {
             .Filter(name) => {
                 if record.service == name {
-                    selected.try_append(line)?
-                    selected.try_append("\n")?
+                    selected.append(line)?
+                    selected.append("\n")?
                 }
             },
             _ => {

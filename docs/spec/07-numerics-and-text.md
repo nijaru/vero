@@ -122,9 +122,11 @@ See [standard SIMD APIs](../stdlib/compute.md#stdsimd).
 ## Bytes and validated UTF-8 text
 
 `Text` owns immutable UTF-8. `.clone()` retains the backing
-storage in O(1). `.compact()` explicitly compacts retained storage and
-may copy. `.try_into_bytes()` reuses storage where possible and returns
-the original text if a needed allocation is refused. `Str` is a
+storage in O(1). [Compaction and byte conversion](../stdlib/text.md#stdtext)
+can copy. Compaction changes a handle only on success. Conversion consumes
+it; `into_bytes_recover` returns it on refusal.
+
+`Str` is a
 zero-copy, `Copy` UTF-8 view whose validity follows its source. Text
 literals are `Str` backed by program-long storage. `Text` and `TextBuilder`
 lend a `Str` with `.str()` or through the
@@ -154,8 +156,9 @@ must be UTF-8 scalar boundaries, including for an empty slice. Offset
 in `try_slice`. A successful slice keeps its source dependency and takes
 constant time without allocating or copying.
 
-`TextBuilder` owns a growable buffer and keeps it valid UTF-8. Freezing it
-produces `Text`.
+`TextBuilder` owns a growable UTF-8 buffer. `append` adds a complete
+fragment or reports refusal without modifying the buffer. Finishing
+transfers the buffer to `Text` without allocating.
 
 ### Named formats
 

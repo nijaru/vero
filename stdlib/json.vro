@@ -773,7 +773,7 @@ impl Value {
         if node.escaped {
             while pos < end {
                 if bytes[pos] == b'\\' {
-                    output.try_append(self.source.slice(start..pos))?
+                    output.append(self.source.slice(start..pos))?
                     pos += 1
                     let code = escape(bytes, mut pos)?
                     append_scalar(mut output, code)?
@@ -783,7 +783,7 @@ impl Value {
                 }
             }
         }
-        output.try_append(self.source.slice(start..end))?
+        output.append(self.source.slice(start..end))?
         (take output).finish()
     }
 }
@@ -813,5 +813,5 @@ fn append_scalar(mut output: TextBuilder, c: int) -> ! AllocationError {
         assert(false);
         return
     }
-    output.try_append(text)?
+    output.append(text)?
 }

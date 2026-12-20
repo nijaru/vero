@@ -243,19 +243,19 @@ fn main() {
     for part in "0x1x".bytes().split(b'x') { assert(part.len() <= 1); count += 1 }
     assert(count == 11)
     var b = TextBuilder.with_capacity(64)?
-    b.append("café")
-    let Ok(()) = b.try_append("!") else { assert(false); return }
+    b.append("café")?
+    let Ok(()) = b.append("!") else { assert(false); return }
     assert(b.str() == "café!")
     let Ok(saved) = text(b.str()) else { assert(false); return }
     let Ok(empty) = text("") else { assert(false); return }
     assert(saved.str() == "café!" and empty.is_empty())
     let text = (take b).finish()
-    let copy = text.clone()
+    var compact = text.clone()
     let third = retain(text)
-    assert(copy == third and copy.len() == 6 and not copy.is_empty())
-    let Ok(bytes) = (take text).try_into_bytes() else { assert(false); return }
+    assert(compact == third and compact.len() == 6 and not compact.is_empty())
+    let bytes = (take text).into_bytes()?
     assert(bytes.len() == 6 and bytes[0] == b'c')
-    let compact = (take copy).compact()
+    compact.compact()?
     assert(compact.str() == "café!" and third.str() == "café!")
     let str: Text = f"{compact} {true}:{42}"
     assert(str.str() == "café! true:42")
@@ -444,7 +444,7 @@ impl Write for Writer {
         self.calls += 1
         if self.calls > 2 { fail .Full }
         let Ok(text) = Str.try_from_bytes(bytes) else { assert(false); return }
-        self.seen.append(text)
+        self.seen.append(text) catch _ => fail .Full
     }
 }
 fn main() {
@@ -483,7 +483,7 @@ fn dependent_views_cannot_escape() {
         ),
         (
             "builder",
-            "fn escape() -> Str { var b = TextBuilder.new(); b.append(\"ephemeral\"); b.str() }",
+            "fn escape() -> Str { var b = TextBuilder.new(); b.append(\"ephemeral\") catch _ => assert(false); b.str() }",
         ),
         (
             "split",

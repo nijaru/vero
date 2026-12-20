@@ -669,7 +669,7 @@ fn collect(mut reader: Reader, stop: u8) -> TextBuilder {
     var state = State { text: TextBuilder.new(), count: 0 }
     for line in mut reader {
         state.count += 1
-        state.text.append("x")
+        state.text.append("x") catch _ => assert(false)
         if line[0] == stop {
             defer { assert(state.count == int.from(stop)) }
             return take state.text
@@ -701,14 +701,17 @@ fn bad(mut reader: Reader, fallback: Span[u8]) -> Saved from fallback {
 }"#,
         "cannot retain a view of 'line' in 'saved'",
     );
-    for cleanup in ["x.append(\"late\")", "x = TextBuilder.new()"] {
+    for cleanup in [
+        "x.append(\"late\") catch _ => assert(false)",
+        "x = TextBuilder.new()",
+    ] {
         let diag = reject(
             PRODUCER,
             &format!(
                 r#"fn bad(mut reader: Reader) -> TextBuilder {{
     var x = TextBuilder.new()
     for line in mut reader {{
-        x.append("before")
+        x.append("before") catch _ => assert(false)
         defer {{ {cleanup} }}
         return take x
     }} catch _ => {{}}

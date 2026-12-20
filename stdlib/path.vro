@@ -82,24 +82,24 @@ pub fn clean(path: Str) -> Text ! AllocationError {
     }
     var out = TextBuilder.with_capacity(max(1, path.len()))?
     if absolute {
-        out.append("/")
+        out.append("/")?
     }
     for i in 0..parents {
         if i > 0 {
-            out.append("/")
+            out.append("/")?
         }
-        out.append("..")
+        out.append("..")?
     }
     var separator = parents > 0
     for part in parts {
         if separator {
-            out.append("/")
+            out.append("/")?
         }
-        out.append(path.slice(part.0..part.1))
+        out.append(path.slice(part.0..part.1))?
         separator = true
     }
     if out.is_empty() {
-        out.append(".")
+        out.append(".")?
     }
     (take out).finish()
 }

@@ -3327,7 +3327,7 @@ fn packet1d_audit_regressions() {
         "T2 id_str builder mutate",
         false,
         probe_single(
-            "pub fn id_str(s: Str) -> Str from value s { s }\nfn main() {\n    var b = TextBuilder.new()\n    b.append(\"x\")\n    let v = id_str(b)\n    b.append(\"y\")\n    assert(v == \"x\")\n}\n",
+            "pub fn id_str(s: Str) -> Str from value s { s }\nfn main() {\n    var b = TextBuilder.new()\n    b.append(\"x\")?\n    let v = id_str(b)\n    b.append(\"y\")?\n    assert(v == \"x\")\n}\n",
         ),
         &mut failures,
     );

@@ -42,8 +42,8 @@ impl Store for MemoryStore {
 
 test "memory_store_roundtrip" -> void ! StoreError {
     var store = MemoryStore.new()
-    store.put(Text.from("city"), Text.from("Oslo"))?
-    store.put(Text.from("city"), Text.from("Lima"))?
+    store.put(text("city")?, text("Oslo")?)?
+    store.put(text("city")?, text("Lima")?)?
     assert(store.len() == 1)
     let Some(value) = store.get("city")? else {
         fail .KeyMissing
@@ -56,12 +56,12 @@ test "memory_store_roundtrip" -> void ! StoreError {
 test "oversized_replacement_preserves_record" -> ! StoreError {
     var store = MemoryStore.new()
     let bytes = Bytes.filled(max_field_size + 1, b'x')?
-    let Ok(text) = Str.try_from_bytes(bytes) else {
+    let Ok(oversized) = Str.try_from_bytes(bytes) else {
         fail .InvalidFrame
     }
-    let limit = text.slice(1..)
-    store.put(Text.from("key"), Text.from(limit))?
-    let Err(.TooLarge) = store.put(Text.from("key"), Text.from(text)) else {
+    let limit = oversized.slice(1..)
+    store.put(text("key")?, text(limit)?)?
+    let Err(.TooLarge) = store.put(text("key")?, text(oversized)?) else {
         fail .InvalidFrame
     }
     let value = store.get("key")? ?? fail .KeyMissing

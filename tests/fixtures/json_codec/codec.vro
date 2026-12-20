@@ -104,30 +104,30 @@ pub fn decode(input: Str) -> Route ! CodecError {
 }
 
 fn write_endpoint(mut out: TextBuilder, endpoint: Endpoint) -> ! AllocationError {
-    out.try_append("{\"host\":")?
+    out.append("{\"host\":")?
     write_string(mut out, endpoint.host)?
-    out.try_append(",\"port\":")?
+    out.append(",\"port\":")?
     endpoint.port().display(mut out)?
-    out.try_append("}")?
+    out.append("}")?
 }
 
 pub fn encode(route: Route) -> Text ! AllocationError {
     var out = TextBuilder.new()
-    out.try_append("{\"name\":")?
+    out.append("{\"name\":")?
     write_string(mut out, route.label)?
-    out.try_append(",\"bind\":")?
+    out.append(",\"bind\":")?
     write_endpoint(mut out, route.listener)?
-    out.try_append(",\"delivery\":{")?
+    out.append(",\"delivery\":{")?
     match route.action {
         .Forward(endpoint) => {
-            out.try_append("\"upstream\":")?
+            out.append("\"upstream\":")?
             write_endpoint(mut out, endpoint)?
         },
         .Moved(location) => {
-            out.try_append("\"redirect\":")?
+            out.append("\"redirect\":")?
             write_string(mut out, location)?
         },
     }
-    out.try_append("}}")?
+    out.append("}}")?
     (take out).finish()
 }

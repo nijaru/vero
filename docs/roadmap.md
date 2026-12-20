@@ -66,7 +66,9 @@ and [buffered writer](../stdlib/buffer.vro) use `extend_reserved` where
 growth would violate their contracts. Collections and text builders
 separate empty construction from fallible capacity requests. For lists,
 tables, deques, maps and sets, ordinary insertion drops rejected inputs;
-`_recover` returns them. Check text builder writes and owning conversions next.
+`_recover` returns them. Builder writes, text transforms and byte conversion
+report refusal. Compare the remaining trapping constructors and contextual
+formatting with explicit `text(value)?`, including error conversion in callers.
 
 1. Follow one owner from construction through insertion and replacement.
    Compare a consumed input, an owner returned for retry and a borrowed

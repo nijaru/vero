@@ -132,7 +132,7 @@ impl Checker<'_> {
             (
                 Type::TextBuilder,
                 Type::Enum(b.allocation_error_enum, vec![]),
-                BuiltinOp::Text(TextOp::BuilderTryAppend),
+                BuiltinOp::Text(TextOp::BuilderAppend),
                 GenericParams::default(),
             ),
             (
@@ -185,21 +185,9 @@ impl Checker<'_> {
                     "to_text",
                     params(&[("self", Read, ty.clone()), ("radix", Read, Type::Int)]),
                     Type::Text,
-                    None,
+                    Some(Type::Enum(b.allocation_error_enum, vec![])),
                 );
-                let id = self.primitive(BuiltinOp::Text(TextOp::FormatRadix), Some(ty), f, None);
-                self.checked.parameter_defaults.insert(
-                    id,
-                    vec![
-                        None,
-                        Some(ParameterDefault::Scalar(ConstExpr {
-                            ty: Type::Int,
-                            kind: ConstExprKind::Integer(10),
-                        })),
-                    ],
-                );
-            } else if matches!(ty, Type::F32 | Type::F64) {
-                self.text_body("to_text", ty, Type::Text, r#"fn body() { f"{self}" }"#);
+                self.primitive(BuiltinOp::Text(TextOp::FormatRadix), Some(ty), f, None);
             }
         }
 
@@ -403,17 +391,17 @@ impl Checker<'_> {
             "compact",
             Compact,
             Some(text.clone()),
-            &take_text,
-            text.clone(),
-            None,
+            &[("self", Mut, text.clone())],
+            Type::Void,
+            Some(alloc.clone()),
             None,
         );
         make(
-            "try_into_bytes",
+            "into_bytes_recover",
             IntoBytes,
             Some(text.clone()),
             &take_text,
-            bytes,
+            bytes.clone(),
             Some(Type::Tuple(vec![alloc.clone(), text.clone()])),
             None,
         );
@@ -468,15 +456,6 @@ impl Checker<'_> {
         make(
             "append",
             BuilderAppend,
-            Some(builder.clone()),
-            &append,
-            Type::Void,
-            None,
-            None,
-        );
-        make(
-            "try_append",
-            BuilderTryAppend,
             Some(builder.clone()),
             &append,
             Type::Void,
@@ -558,7 +537,7 @@ impl Checker<'_> {
         }
         make(
             "replace",
-            From,
+            Replace,
             Some(str.clone()),
             &[
                 ("self", Read, Type::Str),
@@ -566,7 +545,7 @@ impl Checker<'_> {
                 ("to", Read, Type::Str),
             ],
             Type::Text,
-            None,
+            Some(alloc.clone()),
             None,
         );
         make(
@@ -658,6 +637,11 @@ impl Checker<'_> {
             Type::Bool,
             "fn body() { self.len() == 0 }",
         );
+        self.collection_body(
+            io_function("into_bytes", params(&take_text), bytes, Some(alloc)),
+            GenericParams::default(),
+            "fn body() { (take self).into_bytes_recover() catch (err, _) => fail err }",
+        );
         self.register_string_methods();
         let error = Type::Enum(b.allocation_error_enum, vec![]);
         let callback = Type::Callable(Box::new(CallableSignature {
@@ -669,7 +653,7 @@ impl Checker<'_> {
             result: Type::result(Type::Void, error.clone()),
         }));
         let mut build = io_function(
-            "try_build",
+            "build",
             params(&[("f", Read, callback)]),
             Type::Text,
             Some(error),
@@ -686,7 +670,7 @@ impl Checker<'_> {
         self.standard
             .entry("text")
             .or_default()
-            .insert("try_build".into(), Declaration::Function(id));
+            .insert("build".into(), Declaration::Function(id));
         for (owner, expr) in [(text, "self.str().len()"), (args, "self.len()")] {
             if owner == Type::Text {
                 self.text_body(
@@ -880,8 +864,20 @@ impl Checker<'_> {
         for (name, op, reverse, ret, from) in [
             ("trim_start", TextOp::Trim, false, Type::Str, Some(0)),
             ("trim_end", TextOp::Trim, true, Type::Str, Some(0)),
-            ("to_ascii_lowercase", TextOp::From, false, Type::Text, None),
-            ("to_ascii_uppercase", TextOp::From, true, Type::Text, None),
+            (
+                "to_ascii_lowercase",
+                TextOp::AsciiCase,
+                false,
+                Type::Text,
+                None,
+            ),
+            (
+                "to_ascii_uppercase",
+                TextOp::AsciiCase,
+                true,
+                Type::Text,
+                None,
+            ),
             (
                 "find",
                 TextOp::SplitOnce,
@@ -912,7 +908,9 @@ impl Checker<'_> {
                     Type::Str,
                 ));
             }
-            let f = io_function(name, params(&ps), ret, None);
+            let error = (op == TextOp::AsciiCase)
+                .then(|| Type::Enum(self.checked.builtins.allocation_error_enum, vec![]));
+            let f = io_function(name, params(&ps), ret, error);
             let id = self.primitive(BuiltinOp::Text(op), Some(Type::Str), f, from);
             self.primitive_flag(id, reverse);
         }

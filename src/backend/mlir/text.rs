@@ -247,6 +247,13 @@ impl<'p> Function<'_, 'p> {
         self.insert(&zero, 0, &tag)
     }
 
+    fn owned_text_result(&mut self, ty: &Type, buffer: Value) -> Option<Value> {
+        let null = self.zero(PTR);
+        let failed = self.icmp("eq", &buffer, &null);
+        let status = self.cast("zext", &failed, "i32");
+        self.text_result(ty, &status, |_| Some(buffer))
+    }
+
     fn text_result(
         &mut self,
         ty: &Type,
@@ -498,10 +505,7 @@ impl<'p> Function<'_, 'p> {
                 self.require(&valid, span, "radix must be in 2..=36");
                 let signed = self.int("i32", i32::from(signed));
                 let buffer = self.call("__vero_format_radix", &[bits, radix, signed], PTR);
-                let null = self.zero(PTR);
-                let accepted = self.icmp("ne", &buffer, &null);
-                self.require(&accepted, span, "text allocation refused");
-                buffer
+                return self.owned_text_result(ty, buffer);
             }
             Validate => {
                 let view = self.expr(arg(0))?;
@@ -515,11 +519,11 @@ impl<'p> Function<'_, 'p> {
             }
             BuilderFinish => self.expr(arg(0))?,
             Compact => {
-                let value = self.expr(arg(0))?;
-                let slot = self.slot(PTR);
-                let status = self.call("__vero_text_compact", &[value, slot.clone()], "i32");
-                self.require_text_success(&status, span);
-                self.load(&slot, PTR)
+                // The runtime replaces the handle only after the copy succeeds.
+                let slot = self.address(arg(0))?;
+                let value = self.load(&slot, PTR);
+                let status = self.call("__vero_text_compact", &[value, slot], "i32");
+                return self.text_result(ty, &status, |_| None);
             }
             Retain | Release => {
                 if op == Retain {
@@ -557,10 +561,10 @@ impl<'p> Function<'_, 'p> {
                 let result = |this: &mut Self| construct.then(|| this.load(&slot, PTR));
                 return self.text_result(ty, &status, result);
             }
-            From if args.len() > 1 => {
+            AsciiCase | Replace => {
                 let text = self.expr(arg(0))?;
                 let (ptr, len) = self.view_parts(&text);
-                let buffer = if args.len() == 2 {
+                let buffer = if op == AsciiCase {
                     let upper = self.expr(arg(1))?;
                     let upper = self.cast("zext", &upper, "i32");
                     self.call("__vero_ascii_case", &[ptr, len, upper], PTR)
@@ -571,12 +575,9 @@ impl<'p> Function<'_, 'p> {
                     let (to, m) = self.view_parts(&to);
                     self.call("__vero_replace", &[ptr, len, from, n, to, m], PTR)
                 };
-                let null = self.zero(PTR);
-                let accepted = self.icmp("ne", &buffer, &null);
-                self.require(&accepted, span, "text allocation refused");
-                buffer
+                return self.owned_text_result(ty, buffer);
             }
-            BuilderAppend | BuilderTryAppend | From => {
+            BuilderAppend | From => {
                 let (slot, str) = if op == From {
                     let null = self.zero(PTR);
                     (self.spill(&null), self.expr(arg(0))?)
@@ -585,15 +586,11 @@ impl<'p> Function<'_, 'p> {
                 };
                 let (ptr, len) = self.view_parts(&str);
                 let status = self.call("__vero_builder_push", &[slot.clone(), ptr, len], "i32");
-                if op == BuilderTryAppend {
+                if op == BuilderAppend {
                     return self.text_result(ty, &status, |_| None);
                 }
                 self.require_text_success(&status, span);
-                if op == From {
-                    self.load(&slot, PTR)
-                } else {
-                    self.unit()
-                }
+                self.load(&slot, PTR)
             }
             IntoBytes => {
                 let owner = self.expr(arg(0))?;

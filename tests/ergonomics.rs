@@ -614,7 +614,7 @@ fn main() {
     let field: Str = tuple.0
     assert(field == "field")
     var builder = TextBuilder.new()
-    builder.append("xx")
+    builder.append("xx")?
     let xs: Str = builder
     assert(xs == "xx" and builder.str() == "xx")
     assert(text.str() == read_owner(text))
@@ -656,7 +656,7 @@ fn main() {
         r#"fn main() {
         var b = TextBuilder.new()
         let s: Str = b
-        b.append("x")
+        b.append("x")?
         assert(s == "")
     }"#,
     );
@@ -997,16 +997,16 @@ fn main() {
     assert(b'5'.is_ascii_alphanumeric() and b'k'.is_ascii_alphanumeric())
     assert(not b'_'.is_ascii_alphanumeric() and not 255u8.is_ascii_alphabetic())
     assert(255u8.to_ascii_lowercase() == 255 and b'?'.to_ascii_uppercase() == b'?')
-    assert(i64.min.to_text(radix: 16).str() == "-8000000000000000")
-    assert(u64.max.to_text(radix: 36).str() == "3w5e11264sgsf")
-    assert(u64.max.to_text(radix: 10).str() == "18446744073709551615")
-    assert(i8.min.to_text(radix: 2).str() == "-10000000")
-    assert(i16.min.to_text(radix: 16).str() == "-8000")
-    assert(i32.min.to_text(radix: 16).str() == "-80000000")
-    assert(u8.max.to_text(radix: 16).str() == "ff")
-    assert(u16.max.to_text(radix: 16).str() == "ffff")
-    assert(u32.max.to_text(radix: 16).str() == "ffffffff")
-    assert(0.to_text(radix: 10).str() == "0" and uint.max.to_text(radix: 36).str() == "3w5e11264sgsf")
+    assert(i64.min.to_text(radix: 16)?.str() == "-8000000000000000")
+    assert(u64.max.to_text(radix: 36)?.str() == "3w5e11264sgsf")
+    assert(u64.max.to_text(radix: 10)?.str() == "18446744073709551615")
+    assert(i8.min.to_text(radix: 2)?.str() == "-10000000")
+    assert(i16.min.to_text(radix: 16)?.str() == "-8000")
+    assert(i32.min.to_text(radix: 16)?.str() == "-80000000")
+    assert(u8.max.to_text(radix: 16)?.str() == "ff")
+    assert(u16.max.to_text(radix: 16)?.str() == "ffff")
+    assert(u32.max.to_text(radix: 16)?.str() == "ffffffff")
+    assert(0.to_text(radix: 10)?.str() == "0" and uint.max.to_text(radix: 36)?.str() == "3w5e11264sgsf")
 }
 "#,
     );
@@ -1016,7 +1016,7 @@ fn main() {
     for radix in [-1, 0, 1, 37] {
         source(
             root,
-            &format!("fn main() {{ print(10.to_text({radix})) catch _ => assert(false) }}"),
+            &format!("fn main() {{ print(10.to_text({radix})?) catch _ => assert(false) }}"),
         );
         failure(vero(root, &["run", "main.vro"]), "radix must be in 2..=36");
     }

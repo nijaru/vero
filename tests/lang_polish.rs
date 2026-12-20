@@ -52,7 +52,7 @@ fn main() {
     assert(1.saturating_add(rhs: 2) == 3)
     assert(1.try_mul(rhs: 2).is_ok())
     assert("abc".slice(range: 0..1) == "a")
-    assert(123.to_text(radix: 10).str() == "123")
+    assert(123.to_text(radix: 10)?.str() == "123")
     assert(math.sqrt(x: 9.0) == 3.0)
     var order = 0
     assert(math.clamp(hi: mark(mut order, 4), x: mark(mut order, 9), lo: mark(mut order, 2)) == 4)
