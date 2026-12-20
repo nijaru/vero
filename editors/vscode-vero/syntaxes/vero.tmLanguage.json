@@ -162,7 +162,7 @@
         { "name": "keyword.control.import.vero", "match": "\\b(?:import|as)\\b" },
         { "name": "keyword.control.vero", "match": "\\b(?:if|else|match|for|in|while|loop|break|continue|return|fail|defer|catch|scope|comptime)\\b" },
         { "name": "storage.type.vero", "match": "\\b(?:fn|fnptr|let|var|struct|enum|trait|impl|type|region)\\b" },
-        { "name": "storage.modifier.vero", "match": "\\b(?:pub|const|mut|take|unsafe|extern|portable|kernel|where|own|once|some|dyn|opaque|view(?=\\s+(?:struct|enum)\\b))\\b" },
+        { "name": "storage.modifier.vero", "match": "\\b(?:pub|const|mut|take|unsafe|extern|portable|pure(?=\\s+fn\\b)|via(?=\\s+\\w+\\s*\\{)|kernel|where|own|once|some|dyn|opaque|view(?=\\s+(?:struct|enum)\\b))\\b" },
         { "name": "keyword.operator.word.vero", "match": "\\b(?:implements|and|or|not)\\b" },
         { "name": "constant.language.boolean.vero", "match": "\\b(?:true|false)\\b" },
         { "name": "variable.language.vero", "match": "\\b(?:self|_)\\b" }

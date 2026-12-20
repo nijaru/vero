@@ -285,6 +285,8 @@ trait T {fn f(read(slot) self,x:mut (int)->int)->int;type A}
 impl T for Rec { fn f(read(slot) self, x) {x(self.x)};type A=int }
 extern "C" fn exit_process(n:int)
 portable fn p(from:int)->int {comptime if true {1} else {0}+from}
+pub pure fn increases(old:int,next:int)->bool{next>old}
+fn apply(action:(int)->void)via action{action(3)}
 kernel [gpu] fn k(x:int)
   requires (x>0)
 { }

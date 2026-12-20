@@ -42,7 +42,7 @@ mod map;
 mod markers;
 mod net;
 mod pool;
-mod portable;
+mod restrictions;
 mod result_sources;
 pub(super) use result_sources::component as result_component;
 #[path = "search.rs"]
@@ -1337,11 +1337,13 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     }
     gpu_graph::check(&mut checker.checked)?;
     gpu_proof::check(&mut checker.checked)?;
-    portable::check(&checker.checked, &checker.compute_callbacks)?;
+    restrictions::check_portable(&checker.checked, &checker.compute_callbacks)?;
+    restrictions::check_actions(&checker.checked)?;
     compute::check_wrapping_reducers(&checker.checked, &checker.compute_callbacks)?;
     let stream_calls = time::check_effects(&mut checker.checked, &checker.resume_sites)?;
     let checks_cleanup = super::stop::check(&checker.checked, &stream_calls, &checker.visit_exits)?;
     checker.checked.body_sensitive_checks = checks_cleanup
+        || !checker.checked.action_bounds.is_empty()
         || !checker.compute_callbacks.is_empty()
         || !checker.checked.gpu.kernels.is_empty();
     for (span, name, binding) in &hir.import_references {

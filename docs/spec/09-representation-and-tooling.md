@@ -341,6 +341,12 @@ result field indices count only published fields. Dependencies behind
 a private field or opaque type are reported conservatively on the
 enclosing visible component, without exposing the hidden layout.
 
+Function declarations report [action restrictions](06-callables-and-erasure.md#action-restrictions)
+in the rendered signature and as `pure` (boolean) and `via` (parameter
+name or null). These fields describe declared guarantees, not a summary
+of operations observed in the body. An unmarked private helper checked
+on behalf of a pure caller does not acquire a public restriction.
+
 Struct and enum declarations include `loan_carriers`. For example,
 `{"direct": true, "parameters": ["T"]}` means the type can carry
 a loan independently of its arguments and can also pass through a

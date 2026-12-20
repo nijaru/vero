@@ -94,6 +94,7 @@ pub(crate) fn specialize_for_artifact(
             impls: Vec::new(),
             consts: Vec::new(),
             const_functions: Default::default(),
+            action_bounds: Default::default(),
             portable_functions: Default::default(),
             unsafe_blocks: Default::default(),
             pending_const_bodies: Default::default(),

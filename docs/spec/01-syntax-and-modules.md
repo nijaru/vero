@@ -6,7 +6,7 @@ Source is UTF-8. Identifiers are case-sensitive ASCII letters, digits, and
 underscores. The first character must be a letter or underscore. Reserved
 keywords and primitive type spellings cannot name ordinary identifiers.
 Contextual keywords (`where`, `from`, `value`, `read`, `test`, `accessor`, `always`,
-`with`, `yield` and `requires`) have special meaning only in their
+`with`, `yield`, `pure`, `via` and `requires`) have special meaning only in their
 grammatical positions. For example, `from` introduces a dependency clause
 after a return type. In a `from` or `<=` clause, `value` followed by a
 parameter name restricts the source to incoming dependencies. Elsewhere
@@ -134,6 +134,7 @@ Owned bindings register cleanup in pattern order.
 | `fn`, `const fn` | Function and function eligible for constant evaluation |
 | `test "name" { ... }`, `test "name" -> void ! E { ... }` | Private test case in a test build |
 | `accessor` | User-defined yielding projection |
+| `pure fn`, `fn … via action` | [Restrict observable actions](06-callables-and-erasure.md#action-restrictions) |
 | `portable fn`, `kernel[profile] fn` | Portable function and target-profile entry point |
 | `const` | Constant value |
 | `extern "C" fn` | C ABI function declaration |

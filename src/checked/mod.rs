@@ -218,6 +218,7 @@ pub struct CheckedProgram {
     pub consts: Vec<CheckedConst>,
     pub functions: Vec<CheckedFunction>,
     pub const_functions: std::collections::BTreeSet<FnId>,
+    pub(crate) action_bounds: std::collections::BTreeMap<FnId, ActionBound>,
     pub(crate) portable_functions: std::collections::BTreeSet<FnId>,
     pub(crate) unsafe_blocks: std::collections::BTreeSet<ExprId>,
     pub(crate) pending_const_bodies: std::collections::BTreeSet<FnId>,
@@ -603,6 +604,13 @@ impl FunctionBoundary {
             Self::CImport | Self::CExport => CallableAbi::C,
         }
     }
+}
+
+#[derive(Clone, Debug)]
+pub enum ActionBound {
+    Pure,
+    /// Index in the declared parameter list, not the supplied argument order.
+    Via(usize),
 }
 
 #[derive(Clone, Debug)]

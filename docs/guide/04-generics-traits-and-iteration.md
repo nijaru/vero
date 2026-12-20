@@ -117,6 +117,50 @@ even if the loop body returns early. Putting the same callback in
 `each_stream` can fail to check: a callback could start another traversal
 while the producer is still handling `.Stop`.
 
+## Separate the decision from the action
+
+A sensor emits a new peak only when a reading beats every earlier one.
+The comparison is pure. The caller decides what to do with a new peak.
+
+```vero
+pure fn improves(old: int?, next: int) -> bool {
+    if let Some(value) = old {
+        next > value
+    } else {
+        true
+    }
+}
+
+fn peaks(samples: Span[int], report: (int) -> void) via report {
+    var best: int? = None
+    for i in 0..samples.len() {
+        let value = samples[i]
+        if improves(best, value) {
+            best = Some(value)
+            report(value)
+        }
+    }
+}
+
+fn main() {
+    let samples = [3, 7, 7, 2]
+    var count = 0
+    peaks(samples.span(), |_| {
+        count += 1
+    })
+    print(count)?
+}
+```
+
+```text
+2
+```
+
+`via report` lets the callback update the caller's counter. Adding a
+print inside `peaks` itself would fail the check. Reporting every peak
+twice would still satisfy `via`, so test the count separately. See the
+[current restrictions](../spec/06-callables-and-erasure.md#action-restrictions).
+
 ## Choose where to hide a type
 
 A trait names the behavior. An `impl` supplies it for a concrete type.

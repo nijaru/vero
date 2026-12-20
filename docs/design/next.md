@@ -314,8 +314,9 @@ callee actually performs the forbidden action.
 
 These are the target rules. The [current return dependencies](../spec/02-ownership-and-borrowing.md#return-dependencies)
 already give receivers no priority, but still allow broader elision for
-dependent results and consuming inputs. A checked acquisition is not
-yet evidence of purity or effect forwarding.
+dependent results and consuming inputs. The compiler checks a
+[subset of action restrictions](../spec/06-callables-and-erasure.md#action-restrictions)
+on declarations, not yet on returned function types.
 
 ### Form the call
 

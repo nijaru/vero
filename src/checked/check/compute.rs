@@ -245,7 +245,8 @@ impl Checker<'_> {
         }
         for index in 2..if id == b.map_reduce { 4 } else { 3 } {
             let value = arg(index);
-            let (function, preparation_calls) = portable::callback(&self.checked, env, value)?;
+            let (function, preparation_calls) =
+                restrictions::portable_callback(&self.checked, env, value)?;
             self.compute_callbacks.push(Callback {
                 function,
                 preparation_calls,

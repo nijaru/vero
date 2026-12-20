@@ -740,12 +740,21 @@ fn declaration(
                 .join(", ");
             let facts = transfer::facts(program, g, &function.call_type());
             let is_const = program.const_functions.contains(&id);
+            let bound = program.action_bounds.get(&id);
+            let pure = matches!(bound, Some(ActionBound::Pure));
+            let via = match bound {
+                Some(ActionBound::Via(i)) => Some(&function.params[*i].name),
+                _ => None,
+            };
+            let action_clause = via.map_or_else(String::new, |name| format!(" via {name}"));
             let portable = program.portable_functions.contains(&id);
             let kernel = program.gpu.kernels.get(&id);
             let flavor = if kernel.is_some() {
                 "kernel[gpu] fn"
             } else if is_const {
                 "const fn"
+            } else if pure {
+                "pure fn"
             } else if portable {
                 "portable fn"
             } else {
@@ -758,8 +767,8 @@ fn declaration(
                 format!(" where {}", predicates.join(", "))
             };
             let mut interface = json!({
-                "kind": "function", "name": name, "public": function.is_pub || api, "const": is_const, "portable": portable,
-                "signature": format!("{}{flavor} {name}{gen_str}({params}) -> {result}{where_clause}", prefix(function.is_pub)),
+                "kind": "function", "name": name, "public": function.is_pub || api, "const": is_const, "portable": portable, "pure": pure, "via": via,
+                "signature": format!("{}{flavor} {name}{gen_str}({params}) -> {result}{where_clause}{action_clause}", prefix(function.is_pub)),
                 "predicates": predicates,
                 "unsafe": function.boundary != FunctionBoundary::Safe,
                 "abi": if function.boundary.abi() == CallableAbi::C { "C" } else { "native" },

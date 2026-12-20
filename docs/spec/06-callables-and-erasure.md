@@ -19,6 +19,42 @@ written `-> T ! E` header, including its void abbreviation. For
 example, a contextually typed closure can return
 `|x| Ok(parse_page(x)?)`. A closure's own `return` exits that closure.
 
+### Action restrictions
+
+An ordinary function makes no promise about observable actions. A
+`pure fn` must produce equal normal results for equal inputs without
+observable external actions. It may use private mutable locals. Neither
+termination nor freedom from traps follows: checked integer overflow
+still traps. A `portable fn` has different requirements; neither modifier
+implies the other.
+
+A trailing `via action` after the result, dependencies and predicates
+permits the function to invoke that scoped serial parameter in addition
+to pure work. The actual callback may have effects. Invoking a different
+parameter of the same type, reading a clock, or adding a log in the
+wrapper violates the restriction. This does not promise a call count,
+order, or that the callback runs. Constructing a callback in the caller
+is separate from invoking it in the wrapper.
+
+The checker follows direct calls to private helpers, including recursive
+groups, without exporting an inferred guarantee. An unrestricted public
+callee is not sufficient even when its current body is pure. Forwarding
+through another `via` declaration requires the original parameter in
+the designated argument slot. Names on supplied arguments do not change
+that slot. Restrictions apply to deferred work and implicit cleanup too.
+
+**Current checked subset.** Use these declarations on ordinary functions.
+The checker accepts integer and boolean computation, string views, indices,
+arrays, shared spans, ranges, tuples, options and results with supported
+components. It admits scoped callbacks and lending a bare generic input,
+not arbitrary generic destruction. Supported built-in calls are limited
+to length, emptiness, element lookup, shared span formation and drop of
+supported values. The checker rejects mutable parameters, unverified
+storage or cleanup, unsafe blocks, indirect dispatch other than the named
+callback, and forming closures inside restricted code. A callback type or
+opaque function result cannot yet publish purity of invocation. These
+restrictions are on the declaration, not on all uses of a function value.
+
 ### Escape and call permissions
 
 Escape and invocation are independent. An unqualified `(T) -> R` parameter

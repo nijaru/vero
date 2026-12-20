@@ -269,6 +269,7 @@ impl<'a> Parser<'a> {
                             | "test"
                             | "fn"
                             | "accessor"
+                            | "pure"
                             | "portable"
                             | "kernel"
                             | "unsafe"
@@ -504,7 +505,7 @@ impl<'a> Parser<'a> {
                 let body = self.block()?;
                 DeclKind::Test { name, result, body }
             }
-            Some("fn" | "accessor" | "portable" | "kernel" | "unsafe" | "extern") => {
+            Some("fn" | "accessor" | "pure" | "portable" | "kernel" | "unsafe" | "extern") => {
                 let flavor = match Self::word(self.bump()).unwrap() {
                     "fn" => FunctionFlavor::Normal,
                     "accessor" => FunctionFlavor::Accessor {
@@ -515,6 +516,10 @@ impl<'a> Parser<'a> {
                             .is_some_and(|t| matches!(t.kind, Kind::Ident(_)))
                             && self.eat("always"),
                     },
+                    "pure" => {
+                        self.expect("fn")?;
+                        FunctionFlavor::Pure
+                    }
                     "portable" => {
                         self.expect("fn")?;
                         FunctionFlavor::Portable
@@ -870,6 +875,11 @@ impl<'a> Parser<'a> {
         };
         let from = self.dependencies(true)?;
         let predicates = self.predicates()?;
+        let flavor = if flavor == FunctionFlavor::Normal && self.eat_after_lines("via") {
+            FunctionFlavor::Via(self.name()?)
+        } else {
+            flavor
+        };
         let requires =
             if matches!(flavor, FunctionFlavor::Kernel(_)) && self.eat_after_lines("requires") {
                 Some(self.expression(Layout::Condition, 0)?)

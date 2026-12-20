@@ -839,6 +839,7 @@ impl Printer<'_> {
                         | "fn"
                         | "pub"
                         | "extern"
+                        | "pure"
                         | "portable"
                         | "const"
                         | "struct"

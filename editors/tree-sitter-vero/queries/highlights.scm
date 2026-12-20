@@ -3,7 +3,7 @@
 [
   "as" "break" "catch" "comptime" "const" "continue" "defer" "dyn" "else"
   "enum" "extern" "fail" "fn" "for" "if" "impl" "import" "in" "kernel" "let"
-  "loop" "match" "mut" "once" "opaque" "own" "portable" "pub" "read" "region"
+  "loop" "match" "mut" "once" "opaque" "own" "portable" "pub" "pure" "via" "read" "region"
   "return" "scope" "some" "struct" "take" "test" "trait" "type" "unsafe" "var"
   "view" "where" "while"
 ] @keyword

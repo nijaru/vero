@@ -153,6 +153,8 @@ type Mixed = Box[std.types.Outer[int].Inner[1 << 8]]
 const DEFAULT: int = 64
 const fn make() -> int { DEFAULT }
 portable fn tile(x: int) -> int { x * 2 }
+pub pure fn improves(x: int) -> bool { x > 1 }
+fn act(f: (int) -> void) via f { f(1) }
 unsafe fn unchecked() {}
 
 --------------------------------------------------------------------------------
@@ -347,6 +349,32 @@ unsafe fn unchecked() {}
       (binary_expression
         left: (identifier)
         right: (integer_literal))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (primitive_type)))
+    result: (primitive_type)
+    body: (block
+      (comparison_expression
+        left: (identifier)
+        right: (integer_literal))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (callable_type
+          (callable_parameters
+            (primitive_type))
+          result: (primitive_type))))
+    action: (identifier)
+    body: (block
+      (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (integer_literal)))))
   (function_declaration
     name: (identifier)
     parameters: (parameters)

@@ -66,14 +66,18 @@ design examples, not passing compiler tests.
 1. **Source semantics.** The [call rules](design/next.md#call-semantics)
    define formation, invocation and release. The checker no longer prefers
    a receiver over another possible source. It still elides more than
-   direct loans. Checked purity and named forwarding remain targets.
+   direct loans. [Action checking](spec/06-callables-and-erasure.md#action-restrictions)
+   covers direct functions and named scoped callback forwarding.
 2. **First implementation.** Take a reading command and imported policy
    through checking, inspection, editor feedback and native execution.
    Start with the smallest complete path, not a broad syntax migration.
    Check first ties, a valid provider change, a retained refillable view,
-   hidden logging and a lost worker guarantee. Compare fresh and incremental
-   results, allocations and diagnostics. Update the specification, guide
-   and callers with implemented behavior.
+   hidden logging and a lost worker guarantee. The readings regression
+   now covers first ties, a private layout edit, retained configuration and
+   logging inside a pure decision helper, with CLI and editor checks.
+   Next carry invocation guarantees through callable types and stored
+   policies. Check worker transfer and measure allocations. The helper's
+   purity alone says nothing about a stored scorer.
 3. **Generalize.** Recheck the [four gates](#language-design-review)
    before generalizing to collections and streams. Revisit list growth
    and decoding only after the call boundary works across modules.

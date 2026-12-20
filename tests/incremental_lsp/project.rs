@@ -38,23 +38,26 @@ fn symbols(client: &mut Client, file: &str) -> Value {
 fn scoring_policy_keeps_its_contract_across_private_edits() {
     let temp = project();
     let root = temp.path();
-    let policy = r#"pub fn capped(config: Span[int]) -> opaque own (int) -> int {
+    let policy = r#"fn exceeds(old: int, next: int) -> bool { next > old }
+pub pure fn improves(old: int?, next: int) -> bool {
+    if let Some(value) = old { exceeds(value, next) } else { true }
+}
+
+pub fn capped(config: Span[int]) -> opaque own (int) -> int {
     let limit = config[0]
     own |x| if x > limit { limit } else { x }
 }
 "#;
     let path = write(root, "src/policy/lib.vro", policy);
     let file = uri(&path);
-    let main = r#"import .policy.capped
+    let main = r#"import .policy.{capped, improves}
 
 fn winner(xs: Span[int], score: (int) -> int) -> int? {
     var best: int? = None
     var position: int? = None
     for i in 0..xs.len() {
         let value = score(xs[i])
-        if let Some(old) = best {
-            if old >= value { continue }
-        }
+        if not improves(best, value) { continue }
         best = Some(value)
         position = Some(i)
     }
@@ -80,7 +83,7 @@ fn main() {
         let api = vero(root, &["inspect", "src/policy", "--api"]);
         let text = String::from_utf8(api.stdout.clone()).unwrap();
         success(api);
-        assert!(text.contains("capped"), "{text}");
+        assert!(text.contains("pub pure fn improves"), "{text}");
         for args in [&["run"][..], &["run", "--no-cache"]] {
             let out = vero(root, args);
             assert!(out.stdout.is_empty(), "{out:?}");
@@ -98,23 +101,37 @@ fn main() {
     assert_eq!(original, verify());
 
     let retained = changed.replace("let limits = [config[0]]", "let limits = config");
-    client.change(&file, 3, &retained);
-    let error = &reports(&mut client, &file)[&file][0];
-    fs::write(&path, &retained).unwrap();
-    for fresh in [false, true] {
-        let mut command = cli(root, &["check", "--message-format", "json"]);
-        if fresh {
-            command.arg("--no-cache");
+    let logging = policy.replace("next > old", "print(1) catch _ => {}; next > old");
+    for (version, edit, expected) in [(3, retained, "opaque view result"), (4, logging, "pure")] {
+        client.change(&file, version, &edit);
+        let report = reports(&mut client, &file);
+        let error = &report[&file][0];
+        assert!(
+            error["message"].as_str().unwrap().contains(expected),
+            "{error}"
+        );
+        fs::write(&path, &edit).unwrap();
+        for fresh in [false, true] {
+            let mut command = cli(root, &["check", "--message-format", "json"]);
+            if fresh {
+                command.arg("--no-cache");
+            }
+            let out = command.output().unwrap();
+            assert!(!out.status.success());
+            let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
+            assert_eq!(diag["code"], error["code"]);
+            assert_eq!(diag["message"], error["message"]);
+            if expected == "pure" {
+                assert_eq!(error["range"]["start"]["line"], 0, "{error}");
+                let hint = diag["hint"].as_str().unwrap();
+                assert!(
+                    hint.contains("exceeds") && hint.contains("improves"),
+                    "{diag}"
+                );
+            }
         }
-        let out = command.output().unwrap();
-        assert!(!out.status.success());
-        let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
-        assert_eq!(diag["code"], error["code"], "{diag} {error}");
-        let message = diag["message"].as_str().unwrap();
-        assert!(message.contains("opaque view result"), "{diag}");
-        assert_eq!(error["message"], message);
     }
-    client.change(&file, 4, policy);
+    client.change(&file, 5, policy);
     assert_eq!(reports(&mut client, &file)[&file], json!([]));
     client.finish();
 }

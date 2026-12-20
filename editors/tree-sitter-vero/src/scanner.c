@@ -75,6 +75,7 @@ bool tree_sitter_vero_external_scanner_scan(void *payload, TSLexer *lexer,
     if (valid[SIGNATURE_LINE] && (next == '{' ||
         (next == 'f' && keyword(lexer, "from")) ||
         (next == 'w' && keyword(lexer, "where")) ||
+        (next == 'v' && keyword(lexer, "via")) ||
         (next == 'r' && keyword(lexer, "requires")) ||
         (next == '-' && keyword(lexer, "-") && lexer->lookahead == '>'))) {
       lexer->result_symbol = SIGNATURE_LINE;

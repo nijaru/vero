@@ -57,6 +57,8 @@ impl Checker<'_> {
             && !matches!(
                 f.flavor,
                 ast::FunctionFlavor::Normal
+                    | ast::FunctionFlavor::Pure
+                    | ast::FunctionFlavor::Via(_)
                     | ast::FunctionFlavor::Portable
                     | ast::FunctionFlavor::Const
                     | ast::FunctionFlavor::Unsafe
@@ -545,6 +547,27 @@ impl Checker<'_> {
         checked.accessor = accessor;
         checked.generics = env.generics;
         checked.params = params;
+        let bound = match &f.flavor {
+            ast::FunctionFlavor::Pure => Some(ActionBound::Pure),
+            ast::FunctionFlavor::Via(name) => {
+                let Some(index) = checked.params.iter().position(|p| p.name == *name) else {
+                    return Err(invalid(
+                        pending.decl.span,
+                        format!("unknown via parameter `{name}`"),
+                    ));
+                };
+                let param = &checked.params[index];
+                if !matches!(&param.ty, Type::Callable(sig) if !sig.owned && sig.mode == CallableMode::Serial)
+                {
+                    return Err(invalid(param.span, "via requires a scoped serial callback"));
+                }
+                Some(ActionBound::Via(index))
+            }
+            _ => None,
+        };
+        if let Some(bound) = bound {
+            self.checked.action_bounds.insert(pending.id, bound);
+        }
         checked.return_ty = ret;
         checked.result_header_err = err;
         checked.from_sources = from;

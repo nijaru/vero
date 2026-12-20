@@ -1,12 +1,15 @@
-//! Operational ceiling for the hosted CPU compute foundation. A portable
-//! declaration is verified against the checked operations and call graph;
-//! accepting its header alone would allow hidden host effects.
+//! Operational restrictions over checked bodies. Portable CPU code must
+//! additionally bound execution and traps. Purity instead restricts the
+//! observable inputs, writes and cleanup of each invocation.
 
 use super::*;
 
 use crate::checked::types::{enum_payload_types, find_matching_impl};
 
-pub(super) fn check(program: &CheckedProgram, callbacks: &[compute::Callback]) -> Result<()> {
+pub(super) fn check_portable(
+    program: &CheckedProgram,
+    callbacks: &[compute::Callback],
+) -> Result<()> {
     let mut pending = program
         .portable_functions
         .iter()
@@ -30,6 +33,7 @@ pub(super) fn check(program: &CheckedProgram, callbacks: &[compute::Callback]) -
         let mut ceiling = Ceiling {
             program,
             env: &function.generics,
+            limit: Limit::Portable,
             calls: BTreeSet::new(),
         };
         for local in &function.locals {
@@ -69,7 +73,7 @@ pub(super) fn check(program: &CheckedProgram, callbacks: &[compute::Callback]) -
 
 /// Resolve a bounded callable at its use site. The closure's identity is part
 /// of its checked type, but an ordinary function pointer place erases that identity.
-pub(super) fn callback(
+pub(super) fn portable_callback(
     program: &CheckedProgram,
     env: &GenericParams,
     expr: &CheckedExpr,
@@ -78,6 +82,7 @@ pub(super) fn callback(
     let mut ceiling = Ceiling {
         program,
         env,
+        limit: Limit::Portable,
         calls: BTreeSet::new(),
     };
     if !matches!(expr.kind, CheckedExprKind::FunctionAddress(..)) {
@@ -117,17 +122,89 @@ fn captures(program: &CheckedProgram, env: &GenericParams, shape: &ClosureShape)
     Ok(())
 }
 
+/// Restricted declarations are roots. Private direct callees inherit the
+/// obligation without acquiring a new exported guarantee. Recursion is
+/// allowed: visit each reachable body once, including every outgoing edge.
+pub(super) fn check_actions(program: &CheckedProgram) -> Result<()> {
+    let mut pending = program
+        .action_bounds
+        .keys()
+        .map(|id| (*id, *id))
+        .collect::<Vec<_>>();
+    let mut checked = BTreeSet::new();
+    while let Some((id, root)) = pending.pop() {
+        if !checked.insert(id) {
+            continue;
+        }
+        let function = &program.functions[id.0];
+        let mut ceiling = Ceiling {
+            program,
+            env: &function.generics,
+            limit: match program.action_bounds.get(&id) {
+                Some(ActionBound::Via(i)) => Limit::Via(function.params[*i].local),
+                _ => Limit::Pure,
+            },
+            calls: BTreeSet::new(),
+        };
+        ceiling.action_body(function).map_err(|error| {
+            if id == root {
+                return error;
+            }
+            let caller = &program.functions[root.0];
+            error.hint(format!(
+                "Private helper `{}` must preserve the action restriction on `{}`.",
+                function.name, caller.name
+            ))
+        })?;
+        pending.extend(ceiling.calls.into_iter().map(|callee| (callee, root)));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Limit {
+    Portable,
+    Pure,
+    Via(LocalId),
+}
+
 struct Ceiling<'a> {
+    limit: Limit,
     program: &'a CheckedProgram,
     env: &'a GenericParams,
     calls: BTreeSet<FnId>,
 }
 
 impl Ceiling<'_> {
+    fn action_body(&mut self, function: &CheckedFunction) -> Result<()> {
+        for param in &function.params {
+            if param.intent == ParamIntent::Mut {
+                return Err(invalid(
+                    param.span,
+                    "an action restriction cannot grant mutable caller access",
+                ));
+            }
+            if param.intent != ParamIntent::Read || !matches!(param.ty, Type::Param(_)) {
+                self.storage(&param.ty, param.span)?;
+            }
+        }
+        self.block(&function.body)?;
+        for (index, local) in function.locals.iter().enumerate() {
+            if !function.params.iter().any(|p| p.local.0 == index) {
+                self.storage(&local.ty, local.span)?;
+            }
+        }
+        self.storage(&function.call_type(), function.span)
+    }
+
     fn storage(&self, ty: &Type, span: Span) -> Result<()> {
         let ty = ty.normalize(self.program, self.env);
         match &ty {
             Type::Never | Type::Mask(_) => Ok(()),
+            Type::MutSpan(_) if self.limit != Limit::Portable => Err(invalid(
+                span,
+                "mutable span access has no checked action contract",
+            )),
             Type::Array { elem, .. }
             | Type::Span(elem)
             | Type::MutSpan(elem)
@@ -138,6 +215,19 @@ impl Ceiling<'_> {
                 self.storage(ok, span)?;
                 self.storage(err, span)
             }
+            // Only value types whose construction, comparison and release
+            // have no implicit user actions are admitted here.
+            Type::Callable(sig) if self.limit != Limit::Portable && !sig.owned => Ok(()),
+            Type::Void | Type::Bool | Type::Str | Type::Index(_)
+                if self.limit != Limit::Portable =>
+            {
+                Ok(())
+            }
+            _ if self.limit != Limit::Portable && ty.integer_bounds().is_some() => Ok(()),
+            _ if self.limit != Limit::Portable => Err(invalid(
+                span,
+                "type has no checked pure storage and cleanup contract",
+            )),
             Type::Closure(shape) => captures(self.program, self.env, shape),
             _ if transfer::facts(self.program, self.env, &ty).transfer => Ok(()),
             // Local value storage need not have a padding-free transfer
@@ -198,17 +288,127 @@ impl Ceiling<'_> {
         self.optional(block.tail.as_deref())
     }
 
+    fn forwarded(&self, expr: &CheckedExpr) -> bool {
+        matches!(&expr.kind, CheckedExprKind::Place(p)
+            if p.projections.is_empty() && self.limit == Limit::Via(p.root))
+    }
+
+    fn action_call(
+        &mut self,
+        target: &CallTarget,
+        args: &[CheckedArgument],
+        span: Span,
+    ) -> Result<()> {
+        match target {
+            CallTarget::Function(id, _) => {
+                let f = &self.program.functions[id.0];
+                let permitted = match self.program.action_bounds.get(id) {
+                    Some(ActionBound::Pure) => true,
+                    Some(ActionBound::Via(i)) => args
+                        .iter()
+                        .any(|arg| arg.parameter == *i && self.forwarded(&arg.value)),
+                    None => !f.is_pub,
+                };
+                if !permitted || f.is_builtin || f.boundary != FunctionBoundary::Safe {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "call to `{}` does not satisfy the declared action restriction",
+                            f.name
+                        ),
+                    ));
+                }
+                // Explicitly restricted callees are checked as independent roots.
+                if !self.program.action_bounds.contains_key(id) {
+                    self.calls.insert(*id);
+                }
+            }
+            CallTarget::Callable { callee, .. } if self.forwarded(callee) => (),
+            CallTarget::Builtin(
+                BuiltinOp::Len
+                | BuiltinOp::IsEmpty
+                | BuiltinOp::Get
+                | BuiltinOp::Span
+                | BuiltinOp::Drop,
+            ) => (),
+            _ => {
+                return Err(invalid(
+                    span,
+                    match self.limit {
+                        Limit::Via(_) => "via permits only pure calls and the named callback",
+                        _ => "pure fn requires a pure contract for this call",
+                    },
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn portable_call(
+        &mut self,
+        target: &CallTarget,
+        args: &[CheckedArgument],
+        span: Span,
+    ) -> Result<()> {
+        match target {
+            CallTarget::Function(id, _) if self.program.portable_functions.contains(id) => {
+                self.calls.insert(*id);
+            }
+            CallTarget::TraitMethod {
+                trait_id,
+                method_index,
+                receiver_ty,
+                trait_args,
+                ..
+            } => {
+                self.trait_call(*trait_id, *method_index, receiver_ty, trait_args, span)?;
+            }
+            CallTarget::Callable { callee, .. } => {
+                let id = callable(self.program, callee)?;
+                self.calls.insert(id);
+                if !matches!(callee.kind, CheckedExprKind::FunctionAddress(..)) {
+                    self.expr(callee)?;
+                }
+            }
+            CallTarget::Builtin(op) if total_builtin(op, args) => (),
+            _ => {
+                return Err(outside(
+                    span,
+                    "call is not a checked nontrapping portable operation",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn expr(&mut self, expr: &CheckedExpr) -> Result<()> {
         use CheckedExprKind as C;
         let span = expr.span;
         if self.program.unsafe_blocks.contains(&expr.id) {
-            return Err(outside(span, "unsafe blocks are not portable"));
+            return Err(if self.limit != Limit::Portable {
+                invalid(span, "unsafe block has no pure contract")
+            } else {
+                outside(span, "unsafe blocks are not portable")
+            });
         }
-        self.storage(&expr.ty, span)?;
+        // A bare abstract input can be lent without knowing its release.
+        // Owned locals, parameters and produced results still need a contract.
+        let abstract_read = matches!(&expr.kind, C::Place(p) if p.projections.is_empty())
+            && matches!(expr.ty, Type::Param(_));
+        // Diagnose a forbidden call before the type of its temporary.
+        if let C::Call(target, args) = &expr.kind {
+            match self.limit {
+                Limit::Portable => self.portable_call(target, args, span)?,
+                Limit::Pure | Limit::Via(_) => self.action_call(target, args, span)?,
+            }
+        }
+        if self.limit == Limit::Portable || !abstract_read {
+            self.storage(&expr.ty, span)?;
+        }
         match &expr.kind {
             C::Literal(_) | C::Const(_) | C::ConstParam(_) | C::ConstValue(_) => Ok(()),
             C::Place(place) => self.place(place),
-            C::Closure(captures) => captures
+            C::Closure(captures) if self.limit == Limit::Portable => captures
                 .iter()
                 .try_for_each(|capture| self.expr(&capture.value)),
             C::Block(block) => self.block(block),
@@ -222,7 +422,7 @@ impl Ceiling<'_> {
                 self.projection(projection, span)
             }
             C::Unary(op, value) => {
-                if *op == UnaryOp::Negate && !floating(&value.ty) {
+                if self.limit == Limit::Portable && *op == UnaryOp::Negate && !floating(&value.ty) {
                     return Err(outside(span, "integer negation may trap"));
                 }
                 self.expr(value)
@@ -240,6 +440,9 @@ impl Ceiling<'_> {
             C::Catch(value, arm) => {
                 self.expr(value)?;
                 self.arm(arm)
+            }
+            C::ReportOrReturn(..) if self.limit != Limit::Portable => {
+                Err(invalid(span, "implicit error reporting is not pure"))
             }
             C::Coalesce(left, right) | C::ReportOrReturn(left, right) => {
                 self.expr(left)?;
@@ -259,6 +462,19 @@ impl Ceiling<'_> {
             }
             C::Loop(_, head, body, _) => {
                 match head.as_ref() {
+                    CheckedLoopHead::Loop if self.limit != Limit::Portable => (),
+                    CheckedLoopHead::For(_, source) if self.limit != Limit::Portable => {
+                        self.expr(source)?
+                    }
+                    CheckedLoopHead::While(condition) if self.limit != Limit::Portable => {
+                        if let CheckedCondition::Value(e) | CheckedCondition::Let(_, e) = condition
+                        {
+                            self.expr(e)?;
+                        }
+                    }
+                    CheckedLoopHead::ComptimeFor(_, range) if self.limit != Limit::Portable => {
+                        self.expr(range)?
+                    }
                     CheckedLoopHead::ComptimeFor(..) => (),
                     CheckedLoopHead::For(_, range)
                         if matches!(range.kind, C::Range { end: Some(_), .. }) =>
@@ -270,36 +486,9 @@ impl Ceiling<'_> {
                 self.block(body)
             }
             C::Transfer { value, .. } => self.optional(value.as_deref()),
-            C::Call(target, args) => {
-                match target {
-                    CallTarget::Function(id, _) if self.program.portable_functions.contains(id) => {
-                        self.calls.insert(*id);
-                    }
-                    CallTarget::TraitMethod {
-                        trait_id,
-                        method_index,
-                        receiver_ty,
-                        trait_args,
-                        ..
-                    } => {
-                        self.trait_call(*trait_id, *method_index, receiver_ty, trait_args, span)?;
-                    }
-                    CallTarget::Callable { callee, .. } => {
-                        let id = callable(self.program, callee)?;
-                        self.calls.insert(id);
-                        if !matches!(callee.kind, C::FunctionAddress(..)) {
-                            self.expr(callee)?;
-                        }
-                    }
-                    CallTarget::Builtin(op) if total_builtin(op, args) => (),
-                    _ => {
-                        return Err(outside(
-                            span,
-                            "call is not a checked nontrapping portable operation",
-                        ));
-                    }
-                }
-                args.iter().try_for_each(|arg| self.expr(&arg.value))
+            C::Call(.., args) => args.iter().try_for_each(|arg| self.expr(&arg.value)),
+            _ if self.limit != Limit::Portable => {
+                Err(invalid(span, "operation has no checked action contract"))
             }
             _ => Err(outside(
                 span,
@@ -373,7 +562,10 @@ impl Ceiling<'_> {
     fn projection(&mut self, projection: &Projection, span: Span) -> Result<()> {
         match projection {
             Projection::Field(_) => Ok(()),
-            Projection::Index(index) if self.program.proven_indexes.contains(&index.id) => {
+            Projection::Index(index)
+                if self.limit != Limit::Portable
+                    || self.program.proven_indexes.contains(&index.id) =>
+            {
                 self.expr(index)
             }
             Projection::Index(index) => Err(outside(
@@ -385,6 +577,9 @@ impl Ceiling<'_> {
     }
 
     fn binary(&self, op: BinaryOp, operand: &Type, span: Span) -> Result<()> {
+        if self.limit != Limit::Portable {
+            return Ok(());
+        }
         use BinaryOp::*;
         match op {
             Eq | Ne | Lt | Le | Gt | Ge | BitAnd | BitOr | BitXor | And | Or => Ok(()),

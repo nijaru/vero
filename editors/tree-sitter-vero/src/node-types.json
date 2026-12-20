@@ -2016,6 +2016,16 @@
           }
         ]
       },
+      "action": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
       "body": {
         "multiple": false,
         "required": false,
@@ -5035,6 +5045,10 @@
     "named": false
   },
   {
+    "type": "pure",
+    "named": false
+  },
+  {
     "type": "read",
     "named": false
   },
@@ -5136,6 +5150,10 @@
   },
   {
     "type": "var",
+    "named": false
+  },
+  {
+    "type": "via",
     "named": false
   },
   {

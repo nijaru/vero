@@ -161,6 +161,8 @@ pub struct Function {
 #[derive(Clone, Debug, PartialEq)]
 pub enum FunctionFlavor {
     Normal,
+    Pure,
+    Via(String),
     Const,
     Accessor { always: bool },
     Portable,

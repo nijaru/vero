@@ -404,6 +404,40 @@ fn inferred_callbacks_still_require_a_consistent_contract() {
 }
 
 #[test]
+fn action_restrictions_follow_the_declared_operation() {
+    for (body, message) in [
+        ("other()", "named callback"),
+        ("invoke(other)", "action restriction"),
+        ("defer { other() }", "named callback"),
+        ("print(1) catch _ => {}", "named callback"),
+    ] {
+        reject(
+            &format!(
+                "fn invoke(f: () -> void) via f {{ f() }}\nfn wrapper(f: () -> void, other: () -> void) via f {{ {body} }}\nfn main() {{}}"
+            ),
+            "V1010",
+            message,
+        );
+    }
+    for (source, message) in [
+        (
+            "pub fn helper() -> int { 1 }\npure fn bad() -> int { helper() }",
+            "action restriction",
+        ),
+        (
+            "pure fn bad(mut x: int) { x += 1 }",
+            "mutable caller access",
+        ),
+        ("pure fn bad(f: () -> void) { f() }", "pure contract"),
+        ("fn bad(n: int) via n {}", "scoped serial callback"),
+        ("fn bad() via missing {}", "unknown via parameter"),
+        ("pure fn bad[T](take item: T) {}", "cleanup contract"),
+    ] {
+        reject(&format!("{source}\nfn main() {{}}"), "V1010", message);
+    }
+}
+
+#[test]
 fn scoped_serial_callbacks_specialize_across_modules() {
     let dir = temp();
     let root = dir.path();
@@ -417,12 +451,12 @@ fn scoped_serial_callbacks_specialize_across_modules() {
     fs::write(
         root.join("app/visits/helpers.vro"),
         r#"
-pub fn twice[T](x: T, visit: (T) -> void) {
+pub fn twice[T](x: T, visit: (T) -> void) via visit {
     visit(x)
     visit(x)
 }
-pub fn forward[T](x: T, visit: (T) -> void) {
-    twice(x, visit)
+pub fn forward[T](x: T, visit: (T) -> void) via visit {
+    twice(visit: visit, x: x)
 }
 "#,
     )
@@ -467,6 +501,8 @@ fn main() { exercise() }
         ],
     ));
     let info: Value = serde_json::from_str(&inspected).unwrap();
+    let api = success(vero(root, &["inspect", "app/visits", "--api"]));
+    assert!(api.contains("via visit"), "{api}");
     assert_eq!(info["captures"][0]["name"], "total", "{info}");
     assert_eq!(info["captures"][0]["formation"], "mut");
 }
