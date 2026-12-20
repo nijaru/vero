@@ -19,7 +19,7 @@ fn read_size(value: Value) -> int ! Failure {
             fail .SizeRequired(value.offset())
         }
     }
-    int.parse(raw)?
+    int.parse(raw) catch e => fail .Number(value.offset(), e)
 }
 
 fn read_entry(value: Value, index: Schema[bool, 2]) -> Entry ! Failure {

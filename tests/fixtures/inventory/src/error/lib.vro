@@ -10,7 +10,7 @@ pub enum Failure {
     ManifestFile(IoError),
     @from Json(JsonError),
     @from Fields(FieldsError),
-    @from Number(ParseIntError),
+    Number(int, ParseIntError),
     @from Allocation(AllocationError),
     Output(IoError),
     ArrayRequired(int),

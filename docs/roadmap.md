@@ -73,11 +73,10 @@ formatting with explicit `text(value)?`, including error conversion in callers.
 1. Follow one owner from construction through insertion and replacement.
    Compare a consumed input, an owner returned for retry and a borrowed
    input that remains usable. Check the argument before the outer call.
-2. Compare declared error conversions with explicit mapping in the
-   [inventory importer](../tests/fixtures/inventory/src/manifest/lib.vro)
-   and a caller that must distinguish two failures of the same type.
-   Check a new error case across modules. Measure both spelling and the
-   information lost on propagation before changing the rule.
+2. Keep [declared error tags](comparisons.md#when-should-propagation-add-a-tag)
+   for unique causes. Check whether changing a provider error can silently
+   change a caller's stage or lose context. Use the inventory importer's
+   byte offset and Logscope's file and line errors as controls.
 3. Migrate each settled family with its callers. Keep invalid indices,
    allocation refusal and application limits distinct. Verify diagnostics,
    cleanup, publication order and native cost before closing the review.

@@ -339,6 +339,31 @@ requires explicit wrapping in that case. This is a counterexample to
 general implicit conversion, not a Vero implementation or a performance
 claim for arbitrary inline values.
 
+### When should propagation add a tag?
+
+[Logscope](../examples/logscope/src/main/main.vro) declares six `@from`
+variants on `CliError`. Removing them required 22 explicit mappings in the
+command module. With `catch c => fail .Storage(c)` and similar handlers,
+including `take` for owned errors, the file grew by 601 characters.
+Two argument reads needed parentheses before `??`. Both native builds
+matched on stdout, stderr and exit status for summary, filter, JSON,
+a missing file and missing arguments. Marking a second `IoError` variant
+for flush instead rejected at its declaration and pointed to the first.
+
+A tag preserves a cause, not its context. [Inventory](../tests/fixtures/inventory/src/manifest/lib.vro)
+needed seven explicit mappings to spell out the same propagation. Both
+builds agreed on a valid diff, overflow, a duplicate field, malformed JSON,
+a missing field and a missing file. Both printed `Number(Overflow)` without
+a location. Changing the error declaration to require an offset rejected
+the old `int.parse(raw)?` at the call. The explicit handler now reports the
+byte position too. Directory, file and output failures likewise need
+different tags even though all three carry `IoError`.
+
+Keep declared wrapping for one unambiguous cause. The trade-off is that
+a provider changing its error type can select a different declared tag
+without forcing a caller edit. Use explicit mapping where the caller
+must own that choice. Neither form undoes work completed before failure.
+
 ### What can inferred errors preserve?
 
 Zig 0.17.1 compiled a producer module and an importing test in Debug and

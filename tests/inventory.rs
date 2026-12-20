@@ -286,7 +286,11 @@ fn malformed_manifests_and_bounds_are_typed_and_never_publish_json() {
         (br#"[{"name":"x","size":1e1}]"#, "SizeRequired(20)\n"),
         (
             br#"[{"name":"x","size":9223372036854775808}]"#,
-            "Number(Overflow)\n",
+            "Number(20, Overflow)\n",
+        ),
+        (
+            "[{\"name\":\"茶\",\"size\":9223372036854775808}]".as_bytes(),
+            "Number(22, Overflow)\n",
         ),
         (
             br#"[{"name":"x","size":0,"extra":0}]"#,

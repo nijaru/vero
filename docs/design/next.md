@@ -292,7 +292,10 @@ on one item can invent a streak without violating any effect bound.
   Loop exits are lexical; a callback starts a new function boundary.
   `T?` means absence. A known argument slot can supply one `Some`, not
   nested tags. Propagate a `Result` with `?`; handle absence separately.
-  No implicit error conversion or silently discarded failure.
+  The destination enum may [declare one wrapper](../spec/04-control-and-errors.md#result-first-error-handling)
+  per exact error type with `@from`. Only `?` inserts that tag. No user
+  code, conversion chains or silent discard. [Map explicitly](../comparisons.md#when-should-propagation-add-a-tag)
+  when the caller knows the stage or needs to add context.
 - **Values.** `let` prevents replacement, not transfer. `var` permits
   replacement, not overlapping loans. Evaluate a replacement before
   destroying the old value. Don't split an owner with custom destruction.
