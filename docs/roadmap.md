@@ -62,15 +62,15 @@ controls, not a separate backlog.
 [JSON importer](../tests/fixtures/inventory/src/manifest/lib.vro). A wire
 count, a limit and a reservation answer different questions.
 
-1. Compare incremental insertion with a count pass over parsed items.
-   Measure list allocations, peak space and end-to-end time on empty,
-   small, full and over-limit inputs. Include malformed early and late
-   rows. Record which failure wins when several are possible.
-2. Refuse growth after decoding a name. Check the resident prefix, the
+[Counting before validation](comparisons.md#should-an-importer-count-before-decoding)
+reduced growth steps but moving the limit check changed the first error.
+Keep incremental insertion as the control. Peak memory remains unmeasured.
+
+1. Refuse growth after decoding a name. Check the resident prefix, the
    rejected owner and what gets published. Contrast discarding a failed
    import with retrying the same owner. Repeat the edit in the
    [patch decoder](../tests/fixtures/json_patch.vro) before generalizing.
-3. Choose the simplest interface that preserves the required outcomes.
+2. Choose the simplest interface that preserves the required outcomes.
    Compare against the [collection study](design/collections.md#construction-access-and-failure).
    Update callers and diagnostics together if the contract changes.
 

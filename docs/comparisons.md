@@ -15,6 +15,7 @@ before repeating an experiment.
 
 | Decision | What distinguishes the alternatives |
 | --- | --- |
+| Reserve or grow while decoding | [Count JSON items before validation](#should-an-importer-count-before-decoding). |
 | Keep a view or make a copy | [Advance after a match](#can-the-next-search-reuse-the-buffer) and [measure retained input](#how-much-input-does-a-saved-name-keep-alive). |
 | Expose a dependency or hide a representation | [Change a predicate](#what-does-a-hidden-predicate-hide) or [retain a diagnostic](#can-an-importer-predict-when-a-diagnostic-releases-the-reader). |
 | Recover a value or retry an operation | [Fail after an entry write](#does-an-entry-error-undo-a-write) or [after partial output](#can-cleanup-write-after-an-error). |
@@ -495,6 +496,50 @@ walked the application failures in `__context__` oldest first; printing
 only the final exception would lose the earlier diagnostic. Neither
 mechanism alone decided whether to publish a value after failed close.
 The proposed typed helper makes that choice explicit; it wasn't executed.
+
+### Should an importer count before decoding?
+
+**Keep incremental growth as the default for the inventory JSON importer.**
+The [binary format](../tests/fixtures/inventory/src/wire/lib.vro) supplies
+a count. The [JSON importer](../tests/fixtures/inventory/src/manifest/lib.vro)
+already has a parsed document, but node count includes fields and nested
+values. A second item cursor can count immediate children by skipping
+subtrees. It need not parse the bytes again.
+
+In a disposable module edit at `e3c0449`, count up to 256, reserve that
+many rows, then validate in order and check the limit in the original loop.
+Compare with checking the limit during counting instead:
+
+| Input after successful JSON parsing | Grow or count only for capacity | Reject while counting |
+| --- | --- | --- |
+| 257 valid records | Too many rows | Too many rows |
+| Empty object first, then 256 valid records | Missing field at byte 1 | Too many rows |
+| 255 valid records, then an empty object | Missing field in the last record | Same |
+
+Moving rejection changes the diagnostic. Even a count used only for
+capacity can move allocation refusal before the first bad field. Neither
+the count nor a successful reservation validates an item.
+
+On macOS arm64 at `--opt 3`, a separate capacity trace showed no slots
+for empty input, 4 then 8 slots for five rows and seven capacities from
+4 through 256 for a full import. Counting gave 5 and 256 directly.
+These are slot counts, not peak memory or total allocations.
+
+For a timing check, read one file once per process, repeatedly parse,
+decode and sort, then print the sum of row counts. Names were decimal
+indices and sizes zero. Eight alternating process runs per variant after
+warmup gave these wall times in ms (median and range):
+
+| Rows × iterations | Grow | Count for capacity |
+| --- | --- | --- |
+| 0 × 1,000,010 | 45.3 (44.1–46.6) | 44.6 (43.1–46.4) |
+| 5 × 22,910 | 22.3 (21.7–23.6) | 21.5 (21.2–22.8) |
+| 256 × 412 | 19.0 (18.7–19.7) | 18.8 (18.6–20.9) |
+
+The ranges overlap. Fewer growth steps alone don't justify another
+traversal in this caller. Revisit if peak storage matters or a producer
+already knows the count. A one-pass source must not need replay to use
+the same insertion API.
 
 ### Does break stop the decoder?
 
