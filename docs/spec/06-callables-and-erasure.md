@@ -49,10 +49,15 @@ checked against the required promise, including its private callees.
 A pure callback can supply an unrestricted slot, but not the reverse.
 The promise says nothing about constructing or releasing the environment.
 
-**Current checked subset.** The checker accepts integer and boolean computation, string views, indices,
-arrays, shared spans, ranges, tuples, options and results with supported
-components. It admits scoped callbacks and lending a bare generic input,
-not arbitrary generic destruction. Supported built-in calls are limited
+**Current checked subset.** The checker accepts integer and boolean
+computation, string views, indices, arrays, shared spans, ranges, tuples,
+options and results with supported components. It admits scoped callbacks
+and lending a bare generic or non-view struct input. For example, an
+owned closure can lend a captured table to a private lookup helper even
+if the table's destructor records its release. The helper cannot take
+and discard that table: cleanup would then run during invocation.
+
+Supported built-in calls are limited
 to length, emptiness, element lookup, shared span formation and drop of
 supported values. The checker rejects mutable parameters, unverified
 storage or cleanup, unsafe blocks, indirect dispatch other than the named

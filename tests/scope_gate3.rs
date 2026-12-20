@@ -438,6 +438,107 @@ test "recover the designated input, not the closure" -> ! SpawnError {
     );
 }
 
+#[test]
+fn stored_policy_releases_its_table_only_when_the_last_owner_finishes() {
+    let dir = temp();
+    let root = dir.path();
+    write(
+        root,
+        "vero.toml",
+        "[package]\nname = 'scoring'\nentry = 'src'\n",
+    );
+    let policy = r#"
+import std.sync.{Arc, Atomic}
+
+struct Table { scores: Array[int, 3], drops: Arc[Atomic[int]] }
+impl Drop for Table {
+    fn drop(mut self) {
+        if let n = self.drops.inspect() { n.fetch_add(1); }
+    }
+}
+fn lookup(table: Table, i: int) -> int { table.scores[i] }
+pub fn scale(drops: Arc[Atomic[int]]) -> (pure (int) -> int) + Send {
+    let table = Table { scores: [3, 7, 9], drops: drops.share() }
+    own |i| lookup(table, i)
+}
+"#;
+    write(root, "src/policy/lib.vro", policy);
+    write(
+        root,
+        "src/main.vro",
+        r#"
+import .policy.scale
+import std.sync.{Arc, Atomic}
+
+pure fn total(score: pure (int) -> int) -> int { score(0) + score(2) }
+fn expect(drops: Arc[Atomic[int]], n: int) {
+    if let count = drops.inspect() { assert(count.load() == n) } else { assert(false) }
+}
+test "retry a refused scorer and abandon another" -> ! SpawnError {
+    let drops = Arc.new(Atomic.new(0))
+    let rule = scale(drops)
+    assert(total(rule) == 12)
+    expect(drops, 0)
+    scope s {
+        let Err((.Refused, pending)) = s.spawn_with(take rule, |r| total(r)) else { assert(false); return }
+        expect(drops, 0)
+        let h = s.spawn_with(take pending, |r| total(r)) catch (e, _) => fail e
+        assert((take h).join() == 12)
+        expect(drops, 1)
+    }
+    expect(drops, 1)
+    scope s {
+        let unused = scale(drops)
+        s.cancel()
+        let Err((.Refused, abandoned)) = s.spawn_with(take unused, |r| total(r)) else { assert(false); return }
+        expect(drops, 1)
+    }
+    expect(drops, 2)
+}
+"#,
+    );
+    success(vero(root, &["check"]));
+    for workers in ["1", "4"] {
+        let out = cli(root)
+            .arg("test")
+            .env("VERO_FAIL_SPAWN_AT", "1")
+            .env("VERO_WORKERS", workers)
+            .output()
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("1 passed, 0 failed"),
+            "{out:?}"
+        );
+        success(out);
+    }
+
+    // No worker or test body is needed to check the provider's promise.
+    for (edit, expected, site) in [
+        (
+            policy.replace("table.scores[i]", "print(i) catch _ => {}; table.scores[i]"),
+            "pure contract",
+            "print(i)",
+        ),
+        (
+            format!("{policy}\npure fn discard(take table: Table) {{}}"),
+            "cleanup contract",
+            "take table",
+        ),
+    ] {
+        write(root, "src/policy/lib.vro", &edit);
+        let out = vero(root, &["check"]);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success()
+                && error.contains("V1010")
+                && error.contains(expected)
+                && error.contains("policy/lib.vro")
+                && error.contains(site),
+            "{error}"
+        );
+    }
+}
+
 fn refuse_first_spawn(test: &str) {
     let dir = temp();
     write(dir.path(), "main.vro", &format!("{DROP_COUNTER}\n{test}"));

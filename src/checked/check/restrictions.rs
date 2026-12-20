@@ -176,6 +176,16 @@ struct Ceiling<'a> {
 }
 
 impl Ceiling<'_> {
+    // Lending a bare input does not run its destructor. Owned parameters,
+    // locals and call results still go through storage, even for these types.
+    fn lendable(&self, ty: &Type) -> bool {
+        match ty {
+            Type::Param(_) => true,
+            Type::Struct(id, _) => !self.program.structs[id.0].is_view,
+            _ => false,
+        }
+    }
+
     fn action_body(&mut self, function: &CheckedFunction) -> Result<()> {
         for param in &function.params {
             if param.intent == ParamIntent::Mut {
@@ -184,7 +194,7 @@ impl Ceiling<'_> {
                     "an action restriction cannot grant mutable caller access",
                 ));
             }
-            if param.intent != ParamIntent::Read || !matches!(param.ty, Type::Param(_)) {
+            if param.intent != ParamIntent::Read || !self.lendable(&param.ty) {
                 self.storage(&param.ty, param.span)?;
             }
         }
@@ -394,10 +404,8 @@ impl Ceiling<'_> {
                 outside(span, "unsafe blocks are not portable")
             });
         }
-        // A bare abstract input can be lent without knowing its release.
-        // Owned locals, parameters and produced results still need a contract.
-        let abstract_read = matches!(&expr.kind, C::Place(p) if p.projections.is_empty())
-            && matches!(expr.ty, Type::Param(_));
+        let bare_loan = matches!(&expr.kind, C::Place(p) if p.projections.is_empty())
+            && self.lendable(&expr.ty);
         // Diagnose a forbidden call before the type of its temporary.
         if let C::Call(target, args) = &expr.kind {
             match self.limit {
@@ -405,7 +413,7 @@ impl Ceiling<'_> {
                 Limit::Pure | Limit::Via(_) => self.action_call(target, args, span)?,
             }
         }
-        if self.limit == Limit::Portable || !abstract_read {
+        if self.limit == Limit::Portable || !bare_loan {
             self.storage(&expr.ty, span)?;
         }
         match &expr.kind {

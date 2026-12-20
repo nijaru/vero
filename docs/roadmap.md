@@ -80,11 +80,15 @@ design examples, not passing compiler tests.
    logging scorer, a worker-local capture and loss of the transfer promise.
    The [allocator probe](../src/backend/erasure_tests.rs) checks that a
    nonempty direct scorer leaves the first allocation for an explicit box.
-   Next qualify a second, resource-owning provider: separate invocation
-   from cleanup on worker refusal, retry and abandonment.
-3. **Generalize.** Recheck the [four gates](#language-design-review)
-   before generalizing to collections and streams. Revisit list growth
-   and decoding only after the call boundary works across modules.
+   A second [table provider](../tests/scope_gate3.rs) lends a captured
+   owner to a private lookup helper. The worker test observes no release
+   on refusal and one release after retry or abandonment. Logging during
+   lookup and discarding the table in pure code fail at the provider.
+3. **Generalize.** The [four gates](#language-design-review) passed with
+   the table provider changes on macOS arm64 using Metal. Next apply the
+   call rules to collections and streams, starting with two searches on
+   a refillable cursor. Keep the gates as controls for each change.
+   Revisit list growth and decoding after traversal.
 
 A solver, proof notation, fixed IR layout and verified backend were not
 chosen by adoption. A source guarantee is not a claim about the binary.
