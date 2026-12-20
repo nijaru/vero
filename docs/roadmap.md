@@ -28,6 +28,7 @@ and compare diagnostics and executable behavior on the same programs.
 
 | In order | Evidence needed to move on |
 | --- | --- |
+| **Correctness review** | Decide which guarantees ordinary code should get, which need explicit verification and which architectural choices would be costly to reverse. Compare against keeping the language unchanged. |
 | **Library expressiveness** | Replace compiler-only algorithms with checked Vero. A user-defined type must work through the same generic interface as a built-in, including borrowed arguments, effects and rejection diagnostics. Identify what still requires compiler support and why. |
 | **Application simplicity** | Preserve the streaming counter and Logscope guarantees as interfaces change: borrowed hits, lazy key creation, explicit refusal ownership and checked updates. |
 | **General-purpose coverage** | Review the [module map](stdlib.md#module-map) against tools, libraries and services. Classify gaps as missing semantics, library work, external packages or non-goals. Use the interpreter as a contrast to text pipelines. |
@@ -60,28 +61,38 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Simplify recurring library work.** The [interpreter](../examples/interpreter/README.md)
-now keeps lexical captures across reads and shares one evaluator between
-file and interactive execution. Its [tests](../examples/interpreter/src/lib_test.vro)
-and [CLI checks](../tests/e2e_apps.rs) cover shadowing, failed replacement,
-source locations and bounded evaluation. Keep them as controls alongside
-the [streaming applications](qualification.md#word-counting-and-buffered-output).
+**Investigate correctness before further consolidation.** Design 10
+remains the implementation baseline, not a constraint on alternatives.
+No new syntax, proof system or backend is assumed. Pause routine library
+consolidation during this review; confirmed safety defects still come first.
 
-1. **Review actual callers.** Compare interpreter capture construction,
-   JSON parsing and Logscope reporting on allocation refusal. Which callers
-   need the rejected element and which only need the error? Try ordinary
-   Vero before adding an operation. Check cleanup with an owning element.
-2. **Text and streams.** Compare Frequency's partial-word handling with
-   the interpreter's line cursor. Separate reusable decoding and buffering
-   from application policy. Preserve borrowed hits and distinguish EOF,
-   malformed input and source failure.
-3. **Broader coverage.** Check the [module map](stdlib.md#module-map)
-   against these programs and the service specimens. Identify missing
-   library algorithms separately from language limitations and external
-   packages. Choose the next workload for an unresolved question.
+1. **Identify the guarantees.** Start with [Ledger](../examples/ledger/src/store/lib.vro):
+   can a caller tell whether a failed batch changed the book? Contrast
+   the [interpreter](../examples/interpreter/README.md) retaining a closure
+   after a failed replacement and [regional tasks](#language-design-review)
+   draining on refusal. Trace a correct edit and a plausible wrong edit
+   across modules. Separate what types exclude, what traps, what returns
+   an error, what tests cover and what a reader must still trust.
+2. **Compare approaches on those edits.** Include a best-effort solution
+   using today's types and APIs, inferred refinements and modular contracts,
+   and a proof-oriented redesign. Consider replacing existing ownership,
+   mutation or effect rules, not just adding annotations. Use primary
+   sources and worked examples. Report programmer effort, diagnostic
+   quality, stability under edits and costs; label unmeasured claims.
+3. **Trace the trust boundary.** Follow an obligation from source through
+   the [checked program](spec/09-representation-and-tooling.md#one-authoritative-checked-program),
+   specialization, cleanup, optimization and execution. Compare independent
+   validation with verified compilation. Include imported contracts, caches,
+   foreign code, resource exhaustion and the self-hosting bootstrap.
+   Distinguish source guarantees from executable guarantees.
+4. **Recommend a direction.** Publish a design review with the strongest
+   counterexample to each alternative, changes needed now, reversible
+   experiments, and evidence that would change the recommendation.
+   Keeping current semantics is a valid result. Resolve consequential
+   choices before changing the specification or compiler.
 
-Use the [prior application results](qualification.md) as controls.
-Replacing an opcode with another compiler exception does not meet the goal.
+Then revisit allocation refusal, streaming text and library coverage
+against the findings. Keep [existing results](qualification.md) as controls.
 
 ### Safety decisions for the candidate
 
