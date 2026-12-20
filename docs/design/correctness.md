@@ -313,7 +313,7 @@ both the rollback and drain traces from those decisions without consulting
 source or duplicating the checker. If it can't, identify the missing fact
 before redesigning the IR.
 
-## Decision and evidence still needed
+## Follow-up experiments
 
 [SPARK's adoption guidance](https://www.adacore.com/press/new-spark-adoption-guidance-published)
 separates data flow, absence of runtime errors and selected functional
@@ -329,20 +329,138 @@ parameter, or totality from a successful check. Keep public promises
 independent of private inference. Don't erase runtime checks on the strength
 of optional, incomplete analysis.
 
-**Resolve before consolidation:** compare the existing language, value-like
-publication and explicit outcome relations on these same edits. Require a
-correct representation change to keep the caller working and a wrong edit
-to produce either a concrete counterexample or a precise unmet obligation.
-Try changing the generic input to fail after one visit, reversing capture
-layout consistently, and admitting a descendant before refusal. Include
-an unrelated rename and a clean versus incremental rebuild. Record the
-caller and provider text, any proof-only code, diagnostics, build and edit
-time, allocations and runtime. No comparative timing or proof-maintenance
-measurements are established by this review.
+### Same interface, different recovery
 
-If ordinary encapsulation removes the dangerous choices at comparable cost,
-prefer it. If it leaves recurring invisible promises but modular relations
-catch the errors without leaking implementation, pursue those relations.
-If reasoning repeatedly needs a second reconstruction of control flow or
-special axioms for common operations, reopen the core semantics instead.
-A solver, proof language and machine backend can wait for that evidence.
+In disposable copies at `06bba06`, I replaced the rollback body with this
+staged implementation. No caller or public declaration changed.
+
+```text
+var pending = Ledger { entries: List[Entry].new(), balance: self.balance }
+for input in inputs {
+    pending.post(Entry.parse(input)?)?
+} catch e => fail .Input(take e)
+let next = pending.balance
+for entry in take pending.entries {
+    self.entries.push(take entry)
+}
+self.balance = next
+```
+
+Both versions passed all six package tests, including a generic producer
+failing after its first visit. In the same package directory, `vero inspect
+src/store --api` returned byte-identical output before and after the edit,
+with and without the cache. **The broken balance restore produced that
+same API too.** Both cached and uncached test runs caught it with three
+assertion traps. This is a limit of what the interface says, not stale
+checking.
+
+Staging removed the flag, snapshots and conditional defer, but introduced
+a second traversal and an awkward invariant: the pending book has the old
+balance and none of the old entries. A rule that every Ledger always equals
+the sum of its entries would reject this implementation. A separate batch
+with an opening balance could satisfy that stronger rule. An outcome
+contract at the public boundary needn't constrain an invisible intermediate
+value, provided it can't escape or be observed by a callback.
+
+On Darwin arm64 (M3 Max), I alternated the two package copies, discarded
+one warm-up pair per row and timed whole processes. Values are median
+milliseconds [min–max]. The command took 10,000 identical `credit:1`
+arguments and wrote its normal report to the null device.
+
+| Operation | Pairs | Rollback | Staged |
+| --- | ---: | ---: | ---: |
+| Check without cache | 7 | 146 [138–162] | 141 [133–147] |
+| Repeat check with cache | 7 | 5.42 [5.14–7.86] | 5.44 [3.84–7.17] |
+| Build without cache, opt 2 | 3 | 2574 [2558–2753] | 2717 [2663–2730] |
+| Command, opt 2 | 9 | 5.25 [4.95–5.59] | 5.27 [4.87–5.91] |
+
+The timings don't distinguish command performance. Separate instrumentation
+reported capacity 16,384 for the original destination, versus 16,384 for
+the pending list before transfer and 16,384 for the destination afterward.
+These are capacities at two points, not allocation counts or peak live
+bytes. Keep rollback for Ledger: the extra list buys no stronger published
+promise. Prefer staging when the replacement is already built independently,
+as it is for a session binding.
+
+### Changing layout without changing meaning
+
+I tried two reversed capture layouts. Both returned 15 and passed all
+seven original tests. Loading free names forward instead of backward and
+reading slot `len - 1 - i` changed another result:
+
+```text
+f = fn(x) a + b + x       // neither name defined, fresh session
+original                  UnknownName(14)
+forward loads             UnknownName(10)
+reverse after lookup      UnknownName(14)
+```
+
+The last variant kept lookup order and reversed the saved list before
+publication, with the same adjusted indexing. That costs an extra pass.
+The difference is observable; the experiment doesn't decide which missing
+name should win. If the application promises a particular diagnostic,
+include it in the model instead of specifying the storage order.
+
+A second experiment routed both capture emissions through a helper that
+asserted the requested spelling matched the name at the selected slot.
+It caught the wrong repeated slot at runtime on the four-line input but
+not on the original seven tests. It repeated a string comparison and still
+couldn't check lexical depth or the evaluator's layout. The [regression
+case](../../examples/interpreter/src/lib_test.vro) now checks the answer
+at the caller. It caught the original mutation without the helper. Keep
+that test, not the redundant production assertion.
+
+### What the checked program actually retained
+
+A disposable Rust consumer inspected the checked bodies of both versions
+of `post_batch` and the refusal test's `process` via `check_package`, before
+specialization. No source matching was used to infer cleanup. Observations:
+
+- All three failure transfers in the original batch ran the same defer;
+  normal completion ran it too. The committed flag in the checked body,
+  not the cleanup list, determines whether restoration runs. The staged
+  version instead has conditional drops of initialized locals. Neither
+  trace establishes that the old prefix still has the same values.
+- Each spawn propagation edge had the ordered steps `ProtectOutgoing`,
+  `RunDefer(1)`, `DrainScope(2)`, `RunDefer(0)`. These numbers identify
+  local nodes in this one body. Normal completion also drains. There is
+  no cancellation step in the list.
+- The [scope rule](../spec/08-concurrency-and-compute.md) supplies the
+  distinction. On a transfer, first request cancellation for **all** crossed
+  scopes identified by the drains, then run cleanup in order. Normal
+  fallthrough uses the list without that prelude. Compare
+  [propagation](../../src/backend/mlir/expr.rs) and
+  [cleanup transfer](../../src/backend/mlir/flow.rs). Inserting cancellation
+  immediately before each drain would be too late for the first defer.
+
+A separate native test admitted a child, waited for it to admit a descendant,
+then injected refusal at spawn three. The descendant observed cancellation
+and incremented a counter in its body and cleanup. After propagation the
+caller observed two increments and none from the refused task. All 27
+regional tests also passed. This checks one ordering, not all schedules.
+
+**Decision:** the checked representation plus the specified exit rule
+sufficed to reconstruct the relevant order. Don't add a parallel IR or a
+second cancellation list. If another consumer needs this ordering, expose
+one shared interpretation of transfer versus fallthrough in the checked
+layer. That would still leave runtime progress and lowering correctness
+to establish separately.
+
+## Recommendation before consolidation
+
+Keep Design 10 as the baseline. These edits don't justify replacing the
+ownership model, requiring a solver or changing every mutable operation.
+They do justify investigating **modular outcome guarantees** independently
+of memory safety. The public API couldn't distinguish correct rollback
+from a broken restore, while a stricter invariant on every temporary book
+would have excluded a useful alternative. Start with what a caller can
+observe at publication, including failure, not a universal rollback rule.
+
+The open decision is whether a checked relation earns its cost over a
+published behavioral contract with executable examples. Require a candidate
+to reject the broken restore, permit either correct implementation, explain
+why a prefix rewrite needs a different proof, and avoid burdening callers
+that don't rely on rollback. Compare the proof and diagnostic effort with
+those examples. The measurements above are for ordinary Vero, **not** an
+estimate of verification cost. Reopen the core if stating these obligations
+requires reconstructing semantics outside the checked program.

@@ -40,6 +40,12 @@ test "closures retain only lexical values after the defining call" -> ! Error {
         return
     }
     assert(s.evaluate("twice(0)")? == .Number(10))
+
+    # Reusing the second free name must not read the first capture.
+    let _ = s.evaluate("a = 10")?
+    let _ = s.evaluate("b = 2")?
+    let _ = s.evaluate("f = fn(x) a + b + b + x")?
+    assert(s.evaluate("f(1)")? == .Number(15))
 }
 
 test "bad calls and runaway evaluation do not overwrite bindings" -> ! Error {

@@ -61,23 +61,21 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Test the [correctness review](design/correctness.md) against design alternatives.**
-The review found a wrong lexical binding that passed all seven interpreter
-package tests. Bounds and ownership alone would not catch it. Ledger needs
-rollback on typed failure; an admitted task can correctly publish a write
-after another admission fails. Design 10 remains the implementation
-baseline. No additional syntax, proof system or backend is adopted.
+**Decide how callers learn what survives failure.** The [comparison](design/correctness.md#follow-up-experiments)
+found that correct rollback, staged publication and a broken restore export
+the same Ledger interface. Checked exits plus the scope rule distinguish
+drain from cancellation. Keep Design 10 as the baseline; no new semantics,
+proof system or IR have been adopted.
 
-1. Compare ordinary encapsulation, value-like publication and explicit
-   outcome contracts on the [same caller edits](design/correctness.md#decision-and-evidence-still-needed).
-   Include the repeated-name counterexample. Check what the caller can
-   rely on without reading the provider and what changes on a private edit.
-2. Trace rollback and task drain from checked decisions alone. Identify
-   any missing semantic facts before proposing an IR change.
-3. Compare authoring effort, diagnostics, edit stability and measured costs.
-   Decide whether to retain the current model, extend it or reopen the
-   foundations before consolidating APIs. Keep sketches separate from
-   the specification and compiler pending adoption.
+1. Compare a documented outcome with executable examples against a
+   separately checkable relation for the same caller. Require both correct
+   implementations to work and the broken one to fail for the right reason.
+2. Try a private prefix rewrite and a producer failing after one visit.
+   Check diagnostics, proof maintenance and client impact. Contrast a
+   task whose completed writes must survive refusal.
+3. Use the [decision criteria](design/correctness.md#recommendation-before-consolidation)
+   to decide whether the language needs a change. Keep proposals in design
+   until adopted.
 
 Then revisit allocation refusal, streaming text and library coverage
 against the findings. Keep [existing results](qualification.md) as controls.
