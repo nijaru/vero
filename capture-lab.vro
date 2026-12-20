@@ -1,0 +1,94 @@
+# Run: target/debug/vero run capture-lab.vro
+import std.io.IoError
+
+fn main() {
+    # Try 10 instead of 7. Then try an adjustment of -1 with limit 7.
+    let limit = 7
+    let adjustment = 0
+    let readings = [3, 7, 9]
+    print("A. Whole-environment own")?
+    blanket(readings, limit, adjustment)?
+    print("B. Selective capture")?
+    selective(readings, limit, adjustment)?
+}
+
+struct Table {
+    values: Array[int, 3]
+}
+
+struct Adjustment {
+    amount: int
+}
+
+impl Drop for Table {
+    fn drop(mut self) {
+        print("  released table") catch _ => assert(false)
+    }
+}
+
+impl Drop for Adjustment {
+    fn drop(mut self) {
+        print("  released adjustment") catch _ => assert(false)
+    }
+}
+
+fn rank(table: Table, i: int, limit: int, extra: Adjustment) -> int {
+    let value = table.values[i] + extra.amount
+    if value > limit {
+        limit
+    } else {
+        value
+    }
+}
+
+fn blanket(values: Array[int, 3], initial: int, amount: int) -> ! IoError {
+    var limit = initial
+    let table = Table { values }
+    let extra = Adjustment { amount }
+    let score = own |i: int| rank(table, i, limit, extra)
+    limit = 10
+    show(values.len(), score, limit)?
+    drop(take score)
+    print("  after releasing the rule")?
+    # Uncomment and run again: reading extra in score moved it at formation.
+    # assert(extra.amount == amount)
+}
+
+fn selective(values: Array[int, 3], initial: int, amount: int) -> ! IoError {
+    var limit = initial
+    let table = Table { values }
+    let extra = Adjustment { amount }
+
+    # Remove limit from the list to borrow it, then try changing it below.
+    # Add "take extra" to the list to transfer it, then check the assertion.
+    {
+        let score = [limit, take table] |i: int| rank(table, i, limit, extra)
+        limit = 10
+        show(values.len(), score, limit)?
+    }
+    print("  after releasing the rule")?
+    assert(extra.amount == amount)
+}
+
+fn show(n: int, score: (int) -> int, current: int) -> ! IoError {
+    var calls = 0
+    let index = winner(n, |i| {
+        calls += 1
+        score(i)
+    })
+    print(f"  winner index {index}, calls {calls}, current limit {current}")?
+}
+
+# Score each index once. A strict comparison keeps the first tie.
+fn winner(n: int, score: (int) -> int) -> int {
+    var best = 0
+    var pos = -1
+    for i in 0..n {
+        let s = score(i)
+        if pos < 0 or s > best {
+            best = s;
+            pos = i
+        }
+    }
+    pos
+}

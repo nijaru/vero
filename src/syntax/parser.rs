@@ -1687,7 +1687,7 @@ impl<'a> Parser<'a> {
             }
             _ => match Self::word(self.token()) {
                 Some("(") => self.parenthesized()?,
-                Some("[") => self.array()?,
+                Some("[") => self.array_or_closure(layout)?,
                 Some("{") => ExprKind::Block(self.block()?),
                 Some(".") => {
                     self.bump();
@@ -1717,7 +1717,7 @@ impl<'a> Parser<'a> {
                         .get(self.pos + 1)
                         .is_some_and(|t| matches!(Self::word(t), Some("|" | "||"))) =>
                 {
-                    self.closure(layout)?
+                    self.closure(layout, Vec::new())?
                 }
                 Some("-" | "~" | "mut" | "take" | "not") => {
                     let op = static_word(self.bump());
@@ -1767,7 +1767,7 @@ impl<'a> Parser<'a> {
                     };
                     ExprKind::Transfer { kind, label, value }
                 }
-                Some("|" | "||" | "own" | "once") => self.closure(layout)?,
+                Some("|" | "||" | "own" | "once") => self.closure(layout, Vec::new())?,
                 Some("...") => {
                     self.bump();
                     ExprKind::Spread(Box::new(self.expression(layout, 15)?))
@@ -1841,6 +1841,36 @@ impl<'a> Parser<'a> {
             self.expect(")")?;
             Ok(ExprKind::Group(Box::new(first)))
         }
+    }
+
+    fn array_or_closure(&mut self, layout: Layout) -> Result<ExprKind> {
+        let array = self.array()?;
+        if !self.at("|") && !self.at("||") {
+            return Ok(array);
+        }
+        let ExprKind::Array(entries) = array else {
+            return Err(self.error("expected a list of captured names"));
+        };
+        if entries.is_empty() {
+            return Err(self.error("omit the empty capture list"));
+        }
+        let mut captures = Vec::new();
+        for entry in entries {
+            let span = entry.span;
+            let (take, name) = match entry.kind {
+                ExprKind::Unary("take", value) => (true, value.kind),
+                other => (false, other),
+            };
+            let ExprKind::Name(name) = name else {
+                return Err(Diagnostic::invalid(
+                    "V0301",
+                    "expected a name or `take name` in a capture list",
+                )
+                .at(span));
+            };
+            captures.push(ValueCapture { name, take, span });
+        }
+        self.closure(layout, captures)
     }
 
     fn array(&mut self) -> Result<ExprKind> {
@@ -2014,7 +2044,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn closure(&mut self, layout: Layout) -> Result<ExprKind> {
+    fn closure(&mut self, layout: Layout, captures: Vec<ValueCapture>) -> Result<ExprKind> {
         let mode = self.callable_mode()?;
         let parameters = if self.eat("||") {
             Vec::new()
@@ -2030,6 +2060,7 @@ impl<'a> Parser<'a> {
         let result = self.eat("->").then(|| self.ty()).transpose()?;
         let body = Box::new(self.expression(layout, 0)?);
         Ok(ExprKind::Closure {
+            captures,
             mode,
             parameters,
             result,

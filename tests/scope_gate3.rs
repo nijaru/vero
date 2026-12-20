@@ -438,6 +438,33 @@ test "recover the designated input, not the closure" -> ! SpawnError {
     );
 }
 
+#[test]
+fn selective_task_capture_distinguishes_the_refused_input_from_extra_owners() {
+    refuse_first_spawn(
+        r#"
+test "selective capture" -> ! SpawnError {
+    let input = Arc.new(Atomic.new(0))
+    let extra = Arc.new(Atomic.new(0))
+    var calls = 0
+    let increment = 3
+    scope s {
+        let table = Token { drops: input.share() }
+        let other = Token { drops: extra.share() }
+        let Err((.Refused, pending)) = s.spawn_with(take table, [take other, increment] |t| {
+            calls += increment
+        }) else { assert(false); return }
+        assert_drops(input, 0)
+        assert_drops(extra, 1)
+        assert(calls == 0)
+        s.spawn_with(take pending, [increment] |t| { calls += increment }) catch (e, _) => fail e;
+    }
+    assert(calls == 3)
+    assert_drops(input, 1)
+}
+"#,
+    );
+}
+
 fn refuse_first_spawn(test: &str) {
     let dir = temp();
     write(dir.path(), "main.vro", &format!("{DROP_COUNTER}\n{test}"));

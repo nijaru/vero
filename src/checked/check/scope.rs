@@ -177,13 +177,7 @@ impl Body<'_, '_> {
         while let E::Group(inner) = &closure.kind {
             closure = inner;
         }
-        let E::Closure {
-            mode,
-            parameters,
-            result,
-            body,
-        } = &closure.kind
-        else {
+        let E::Closure { parameters, .. } = &closure.kind else {
             return Err(invalid(
                 source.span,
                 "spawn requires a registrar-bound task closure, not a scoped callable",
@@ -203,11 +197,7 @@ impl Body<'_, '_> {
             return Err(invalid(source.span, "task closure must take no parameters"));
         }
         let task = self.closure(
-            closure.span,
-            *mode,
-            parameters,
-            result.as_ref(),
-            body,
+            closure,
             None,
             None,
             Some(Task {

@@ -697,11 +697,12 @@ pub(super) fn captures<'a>(
     block: &CheckedBlock,
     is_outer: impl Fn(LocalId) -> bool,
     protected: impl Iterator<Item = &'a CheckedExpr>,
+    selected: &[(LocalId, Span)],
 ) -> Result<BTreeMap<CapturePlace, regions::CaptureProfile>> {
     let no_bindings = CaptureBindings::default();
     let mut builder = Builder::new(program, generics, locals, &[], &no_bindings, &[]);
     builder.block(&mut block.clone(), None, Some(Exit::Return));
-    regions::capture_profile(builder.graph, is_outer, protected)
+    regions::capture_profile(builder.graph, is_outer, protected, selected)
 }
 
 impl<'a> Builder<'a> {

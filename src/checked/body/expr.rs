@@ -95,23 +95,7 @@ impl Body<'_, '_> {
                 (ty.clone(), C::ConstParam(index))
             }
             E::Name(_) | E::Case(_) => return self.named(expr, expected),
-            E::Closure {
-                mode,
-                parameters,
-                result,
-                body,
-            } => {
-                return self.closure(
-                    span,
-                    *mode,
-                    parameters,
-                    result.as_ref(),
-                    body,
-                    expected,
-                    None,
-                    None,
-                );
-            }
+            E::Closure { .. } => return self.closure(expr, expected, None, None),
             E::Field(base, field) => {
                 if let E::Name(name) = &base.kind
                     && self.find_local(name).is_none()

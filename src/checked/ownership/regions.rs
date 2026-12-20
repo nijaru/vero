@@ -578,8 +578,23 @@ pub(super) fn capture_profile<'a>(
     graph: Vec<Instruction>,
     is_outer: impl Fn(LocalId) -> bool,
     protected: impl Iterator<Item = &'a CheckedExpr>,
+    selected: &[(LocalId, Span)],
 ) -> Result<BTreeMap<CapturePlace, CaptureProfile>> {
     let mut groups: BTreeMap<CapturePlace, CaptureProfile> = BTreeMap::new();
+    // An explicit capture acquires the entire local, even if the body
+    // reads only a field (or never calls into the resource at all).
+    for &(root, span) in selected {
+        record_capture(
+            &mut groups,
+            CapturePlace {
+                root,
+                fields: vec![],
+            },
+            vec![],
+            ParamIntent::Read,
+            span,
+        );
+    }
     let mut record = |place: Footprint, intent, span| {
         if !is_outer(place.root) {
             return;

@@ -1646,21 +1646,8 @@ impl Body<'_, '_> {
         sig: &CallableSignature,
         solved: &mut [Option<Type>],
     ) -> Result<CheckedExpr> {
-        let E::Closure {
-            mode,
-            parameters,
-            result,
-            body,
-        } = &source.kind
-        else {
-            unreachable!("partial closure hint requires a literal")
-        };
         self.closure(
-            source.span,
-            *mode,
-            parameters,
-            result.as_ref(),
-            body,
+            source,
             None,
             Some(super::closure::ClosureHints::from_signature(
                 sig,

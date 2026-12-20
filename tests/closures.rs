@@ -508,6 +508,98 @@ fn main() { exercise() }
 }
 
 #[test]
+fn selective_capture_owns_whole_values_and_borrows_the_rest() {
+    let dir = temp();
+    fs::write(
+        dir.path().join("main.vro"),
+        r#"
+struct Table { n: int }
+impl Drop for Table { fn drop(mut self) { print(100 + self.n) catch _ => assert(false) } }
+fn make(take t: Table) -> opaque own (int) -> int { [take t] |i| t.n + i }
+fn main() {
+    let a = Table { n: 1 }
+    let b = Table { n: 2 }
+    let f = [take b, take a] || { let x = b.n; drop(take a); x }
+    assert(f() == 2)
+    let first = Table { n: 3 }
+    let second = Table { n: 5 }
+    let unused = [take second, take first] || first.n
+    drop(take unused)
+    let x = 7
+    var step = [x] || { x += 1; x }
+    assert(step() == 8 and step() == 9 and x == 7)
+    let extra = Table { n: 8 }
+    let t = Table { n: 4 }
+    var calls = 0
+    {
+        let score = [take t] |i: int| { calls += 1; t.n + i + extra.n }
+        assert(score(3) == 15)
+    }
+    assert(calls == 1 and extra.n == 8)
+    let g = make(Table { n: 6 })
+    assert(g(2) == 8)
+}
+"#,
+    )
+    .unwrap();
+    // Once releases the other field too. Uncalled environments release
+    // even unused owners, in reverse list order rather than local order.
+    assert_eq!(
+        success(vero(dir.path(), &["run", "main.vro"])),
+        "101\n102\n103\n105\n104\n106\n108\n"
+    );
+}
+
+#[test]
+fn selective_capture_checks_the_formation_and_the_call() {
+    reject(
+        "fn main() { let x = 1; let f = [x, x] || x }",
+        "V1010",
+        "duplicate capture",
+    );
+    reject(
+        "fn main() { let t = Text.from(\"a\"); let f = [t] || t.len() }",
+        "V1002",
+        "requires Copy",
+    );
+    reject(
+        "fn main() { let t = Text.from(\"a\"); let x = 1; let f = [x] || { drop(take t); x } }",
+        "V1002",
+        "in the capture list",
+    );
+    reject(
+        "fn main() { let t = Text.from(\"a\"); let f = [take t] || drop(take t); f(); f() }",
+        "V1001",
+        "moved",
+    );
+    reject(
+        "fn main() { let t = Text.from(\"a\"); let f = [take t] || t.len(); drop(take t) }",
+        "V1001",
+        "moved",
+    );
+    reject(
+        "fn main() { var n = 1; let x = 1; let f = [x] || n + x; n = 3; assert(f() == 4) }",
+        "V1004",
+        "live loan",
+    );
+    reject(
+        "fn make(x: int, y: int) -> opaque own (int) -> int { [x] |i| x + y + i }",
+        "V1010",
+        "expected own",
+    );
+    reject(
+        r#"fn main() {
+    let text = Text.from("hi")
+    var out: Str? = None
+    let publish = [take text] || { out = Some(text.str()) }
+    publish()
+}"#,
+        "V1005",
+        "cannot retain a view",
+    );
+}
+
+#[test]
 fn local_scoped_closures_retain_loans_until_last_use() {
     let dir = temp();
     let root = dir.path();

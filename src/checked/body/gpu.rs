@@ -166,13 +166,7 @@ impl Body<'_, '_> {
             (2, [cell]) => {
                 let [r, c] = shape else { unreachable!() };
                 let shape = [r.clone(), c.clone()];
-                let E::Closure {
-                    mode,
-                    parameters,
-                    result,
-                    body,
-                } = &cell.value.kind
-                else {
+                let E::Closure { .. } = &cell.value.kind else {
                     return Err(invalid(
                         cell.value.span,
                         "tabulate requires a checked cell closure",
@@ -182,11 +176,7 @@ impl Body<'_, '_> {
                     .each_ref()
                     .map(|n| (ParamIntent::Read, Type::Index(Box::new(n.clone()))));
                 let cell = self.closure(
-                    cell.value.span,
-                    mode.as_deref(),
-                    parameters,
-                    result.as_ref(),
-                    body,
+                    &cell.value,
                     None,
                     Some(super::closure::ClosureHints {
                         params: &hints,

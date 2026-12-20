@@ -399,6 +399,7 @@ impl Body<'_, '_> {
                 None,
                 CallableMode::Serial,
                 false,
+                &[],
                 None,
             )?;
             let pending = child.visit.take().unwrap().pending;

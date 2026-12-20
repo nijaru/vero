@@ -119,18 +119,54 @@ impl Body<'_, '_> {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn closure(
         &mut self,
-        span: Span,
-        mode: Option<&str>,
-        parameters: &[ast::ClosureParam],
-        result: Option<&ast::Type>,
-        source: &ast::Expr,
+        literal: &ast::Expr,
         expected: Option<&Type>,
         partial: Option<ClosureHints<'_>>,
         task: Option<scope::Task>,
     ) -> Result<CheckedExpr> {
+        let E::Closure {
+            captures,
+            mode,
+            parameters,
+            result,
+            body: source,
+        } = &literal.kind
+        else {
+            unreachable!("closure checking requires a literal")
+        };
+        let span = literal.span;
+        let result = result.as_ref();
+        let mode = *mode;
+        let mut selected = Vec::new();
+        for capture in captures {
+            let name = &capture.name;
+            let id = self
+                .find_local(name)
+                .ok_or_else(|| invalid(capture.span, format!("unknown capture local '{name}'")))?;
+            if selected.iter().any(|&(seen, _)| seen == id) {
+                return Err(invalid(capture.span, format!("duplicate capture '{name}'")));
+            }
+            let ty = &self.locals[id.0].ty;
+            if is_scoped_callable(ty) || matches!(ty, Type::Scope | Type::Dyn(_)) {
+                return Err(invalid(
+                    capture.span,
+                    "this local can only be borrowed by a closure",
+                ));
+            }
+            if !capture.take && !self.is_copy(ty) {
+                return Err(Diagnostic::invalid(
+                    "V1002",
+                    format!("snapshot of '{name}' requires Copy"),
+                )
+                .at(capture.span)
+                .hint(format!(
+                    "Write `take {name}` to transfer ownership, or omit it to borrow."
+                )));
+            }
+            selected.push((id, capture.span));
+        }
         let mut hint = expected
             .and_then(callable_signature)
             .map(|sig| ClosureHints::from_signature(sig, None))
@@ -221,6 +257,9 @@ impl Body<'_, '_> {
                 local.mutable = true;
             }
         }
+        for &(id, _) in &selected {
+            child.locals[id.0].mutable = true;
+        }
         child.scopes.push(BTreeMap::new());
         let mut explicit = Vec::new();
         for (i, (p, annotation)) in parameters.iter().zip(annotations).enumerate() {
@@ -273,6 +312,7 @@ impl Body<'_, '_> {
             err,
             mode,
             owned,
+            &selected,
             task,
         )
     }
@@ -288,8 +328,9 @@ impl Body<'_, '_> {
         mut body: CheckedBlock,
         ret: Type,
         err: Option<Type>,
-        mode: CallableMode,
+        mut mode: CallableMode,
         owned: bool,
+        selected: &[(LocalId, Span)],
         task: Option<scope::Task>,
     ) -> Result<CheckedExpr> {
         let task_registrar = task.as_ref().map(|t| t.registrar);
@@ -332,14 +373,7 @@ impl Body<'_, '_> {
         {
             invocation.from.push(source);
         }
-        let signature = CallableSignature {
-            effects: invocation,
-            abi: CallableAbi::Native,
-            owned,
-            mode,
-            params: explicit.iter().map(|p| (p.intent, p.ty.clone())).collect(),
-            result,
-        };
+        let invocation_params = explicit.iter().map(|p| (p.intent, p.ty.clone())).collect();
         let mut sources = Vec::new();
         let mut once_captures = Vec::new();
         let mut return_captures = Vec::new();
@@ -367,17 +401,66 @@ impl Body<'_, '_> {
             .visit
             .iter()
             .flat_map(|visit| visit.pending.iter().filter_map(|p| p.protected.as_ref()));
-        let profiles = ownership::captures(
+        let mut profiles = ownership::captures(
             child.program(),
             &child.env.generics,
             &child.locals,
             &body,
             |local| local.0 < outer_count || pending.contains(&local),
             protected,
+            selected,
         )?;
-        bindings.params = params.len()..params.len() + profiles.len();
+        // Selected locals are whole places. Acquire them in source order,
+        // then append the normal inferred loans, retaining their projections.
+        let mut ordered = Vec::with_capacity(profiles.len());
+        for &(root, site) in selected {
+            let place = ownership::CapturePlace {
+                root,
+                fields: vec![],
+            };
+            let profile = profiles
+                .remove(&place)
+                .expect("selected capture was seeded");
+            let (intent, _, _) = profile.finish(&place);
+            ordered.push((place, intent, site, Vec::new()));
+        }
+        let owned = owned || (!selected.is_empty() && profiles.is_empty());
+        if !selected.is_empty() && !task {
+            // Determine consumption before assigning cleanup to *any*
+            // field: a later move also makes earlier owners single-use.
+            if ordered
+                .iter()
+                .any(|(_, intent, ..)| *intent == ParamIntent::Take)
+            {
+                mode = CallableMode::Once;
+            } else if let Some((_, _, site, _)) = ordered
+                .iter()
+                .find(|(_, intent, ..)| *intent == ParamIntent::Mut)
+            {
+                if !owned {
+                    return Err(invalid(
+                        *site,
+                        "mixed closures can mutate borrowed locals but not value captures",
+                    ));
+                }
+                mode = CallableMode::Mut;
+            }
+        }
         for (capture, profile) in profiles {
             let (intent, site, accesses) = profile.finish(&capture);
+            if !selected.is_empty() && intent == ParamIntent::Take {
+                let name = &child.locals[capture.root.0].name;
+                return Err(Diagnostic::invalid(
+                    "V1002",
+                    format!("moving '{name}' requires `take {name}` in the capture list"),
+                )
+                .at(site));
+            }
+            ordered.push((capture, intent, site, accesses));
+        }
+        bindings.params = params.len()..params.len() + ordered.len();
+        for (index, (capture, intent, site, accesses)) in ordered.into_iter().enumerate() {
+            let by_value = owned || index < selected.len();
             let root = capture.root;
             let original = child.locals[root.0].clone();
             let ty = capture.fields.iter().fold(original.ty, |ty, index| {
@@ -418,7 +501,7 @@ impl Body<'_, '_> {
                 )
                 .at(site));
             }
-            if owned && mode == CallableMode::Serial && intent == ParamIntent::Mut {
+            if by_value && mode == CallableMode::Serial && intent == ParamIntent::Mut {
                 return Err(invalid(
                     site,
                     "mutating an owned capture requires an own mut or own once closure",
@@ -426,14 +509,14 @@ impl Body<'_, '_> {
             }
             if !task
                 && unresolved_view(&ty)
-                && (owned || (child.visit.is_none() && intent != ParamIntent::Read))
+                && (by_value || (child.visit.is_none() && intent != ParamIntent::Read))
             {
                 return Err(unsupported(
                     site,
                     "capture with unresolved view dependencies",
                 ));
             }
-            let formation = if owned || intent == ParamIntent::Take {
+            let formation = if by_value || intent == ParamIntent::Take {
                 if child.is_copy(&ty) {
                     Acquisition::Copy
                 } else {
@@ -448,7 +531,7 @@ impl Body<'_, '_> {
                 child.check_task_capture(
                     &ty,
                     formation,
-                    if owned { &[] } else { &accesses },
+                    if by_value { &[] } else { &accesses },
                     site,
                 )?;
                 if ty != Type::Scope
@@ -497,7 +580,7 @@ impl Body<'_, '_> {
             if pending.contains(&root) {
                 bindings.exit_slots.insert(local);
             } else {
-                if !owned && !accesses.is_empty() {
+                if !by_value && !accesses.is_empty() {
                     bindings
                         .capture_accesses
                         .insert(params.len() - 1, accesses.clone());
@@ -513,7 +596,7 @@ impl Body<'_, '_> {
                 original.name,
                 intent,
                 formation,
-                if owned { Vec::new() } else { accesses },
+                if by_value { Vec::new() } else { accesses },
                 CheckedPlace {
                     root,
                     projections: capture
@@ -528,11 +611,22 @@ impl Body<'_, '_> {
             bindings.locals.insert(capture, local);
             bindings.decl_spans.insert(local, original.span);
         }
+        let signature = CallableSignature {
+            effects: invocation,
+            abi: CallableAbi::Native,
+            owned,
+            mode,
+            params: invocation_params,
+            result,
+        };
         let env_len = params.len();
         if !owned {
+            // A view of storage owned by this environment cannot be
+            // published through a caller's borrowed mutable destination.
             let read_captures: Vec<_> = bindings
                 .params
                 .clone()
+                .skip(selected.len())
                 .filter(|&i| params[i].intent == ParamIntent::Read)
                 .collect();
             for target in bindings.params.clone() {

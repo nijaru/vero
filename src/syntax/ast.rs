@@ -406,6 +406,7 @@ pub enum ExprKind {
         value: Option<Box<Expr>>,
     },
     Closure {
+        captures: Vec<ValueCapture>,
         mode: Option<&'static str>,
         parameters: Vec<ClosureParam>,
         result: Option<Type>,
@@ -451,6 +452,13 @@ pub struct Arm {
 pub struct Argument {
     pub name: Option<String>,
     pub value: Expr,
+}
+
+#[derive(Clone, Debug)]
+pub struct ValueCapture {
+    pub name: String,
+    pub take: bool,
+    pub span: Span,
 }
 
 #[derive(Clone, Debug)]
