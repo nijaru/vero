@@ -8,8 +8,8 @@ OS? Change one cost at a time and measure on representative input.
 
 ```vero
 fn main() {
-    var samples = List[int].new(capacity: 3)
-    var totals = Map[Text, int].new(capacity: 2)
+    var samples = List[int].with_capacity(3)?
+    var totals = Map[Text, int].with_capacity(2)?
     for (name, value) in [("west", 10), ("east", 12), ("west", 20)] {
         samples.push(value)?
         if let mut sum = totals.entry(name) {
@@ -26,8 +26,9 @@ fn main() {
 3 30
 ```
 
-`new(capacity: n)` starts empty with room for at least `n` items.
-`reserve(k)` makes room for `k` **additional** items. Growth may move
+`new()` starts empty without allocating storage. `with_capacity(n)?`
+reserves room for at least `n` items up front.
+`reserve(k)?` makes room for `k` **additional** items. Growth may move
 them, so reserve before taking a span or borrowing a map entry.
 `Map[Text, int]` owns its keys but accepts a zero-copy `Str` probe.
 Here only a miss builds a `Text`. The tradeoff is a second lookup on
@@ -49,7 +50,7 @@ struct Reading {
 }
 
 fn main() {
-    var rows = Table[Reading].new(capacity: 3)
+    var rows = Table[Reading].with_capacity(3)?
     rows.push(Reading { station: 1, value: 10 })
     rows.push(Reading { station: 2, value: 12 })
     rows.push(Reading { station: 1, value: 20 })

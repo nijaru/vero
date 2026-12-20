@@ -63,8 +63,10 @@ with the [collection study](design/collections.md#construction-access-and-failur
 List insertion, bulk growth and buffered I/O construction now report
 refusal by default. The [wire encoder](../tests/fixtures/inventory/src/wire/lib.vro)
 and [buffered writer](../stdlib/buffer.vro) use `extend_reserved` where
-growth would violate their contracts. Capacity constructors, reservation,
-tables, deques and maps still mix trapping and recoverable operations.
+growth would violate their contracts. Collections and text builders
+separate empty construction from fallible capacity requests. Review
+insertion and replacement in tables, deques and maps next, along with
+text builder writes and owning conversions.
 
 1. Follow one owner from construction through insertion and replacement.
    Compare a consumed input, an owner returned for retry and a borrowed

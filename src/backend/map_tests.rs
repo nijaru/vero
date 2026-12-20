@@ -233,6 +233,20 @@ fn refuse_text_header(n: usize) -> String {
 }
 
 #[test]
+fn path_join_returns_builder_refusal_and_accepts_the_same_inputs_on_retry() {
+    let source = r#"
+import std.path
+fn main() -> ! AllocationError {
+    let base = text("logs")?
+    let file = text("today")?
+    let Err(.Refused) = path.join(base, file) else { assert(false); return }
+    assert(path.join(base, file)?.str() == "logs/today")
+}
+"#;
+    assert!(run_ledger(source, &[], &refuse_text_header(3)).is_empty());
+}
+
+#[test]
 fn set_only_allocates_keys_on_misses_and_preserves_rows_on_refusal() {
     // A hit must leave the second header refusal pending for the next key.
     let runtime = refuse_text_header(2);
@@ -315,7 +329,7 @@ fn add(mut rows: List[List[int]], take row: List[int]) -> ! (AllocationError, Li
 
 fn main() {
     var groups = Map[Text, List[List[int]]].new()
-    var rows = List[List[int]].new(capacity: 1)  # 1
+    var rows = List[List[int]].with_capacity(1)?  # 1
     rows.push(List.of(10)) catch _ => assert(false)  # 2
     let Err((.Refused, key, pending)) = groups.try_insert(Text.from("north"), take rows) else { assert(false); return }  # 3
     assert(groups.is_empty() and key.str() == "north" and pending[0][0] == 10)
@@ -341,7 +355,7 @@ fn failed_compaction_and_reservation_preserve_live_storage() {
 import std.collections.Deque
 struct Row { a: Text, b: int }
 fn main() {
-    var m = Map[int, Text].new(capacity: 4)  # 1
+    var m = Map[int, Text].with_capacity(4)?  # 1
     m.insert(0, Text.from("kept"))
     for i in 1..500 {
         if m.capacity() == 1 { break }
@@ -349,32 +363,32 @@ fn main() {
         let _ = m.remove(i)
     }
     assert(m.capacity() == 1)
-    let Err(.Refused) = m.try_reserve(1) else { assert(false); return }  # 2
+    let Err(.Refused) = m.reserve(1) else { assert(false); return }  # 2
     let Err((.Refused, k, v)) = m.try_insert(501, Text.from("retry")) else { assert(false); return }  # 3
     assert(m.capacity() == 1 and m.len() == 1 and k == 501 and v.str() == "retry")
-    m.reserve(1)  # 4: same size, no tombstones
+    m.reserve(1)?  # 4: same size, no tombstones
     assert(m.capacity() == 4)
     m.insert(k, take v)
     if let item = m.inspect(0) { assert(item.str() == "kept") } else { assert(false) }
-    var s = Set[Text].new(capacity: 4)  # 5
+    var s = Set[Text].with_capacity(4)?  # 5
     s.insert(Text.from("set"))
-    let Err(.Refused) = s.try_reserve(100) else { assert(false); return }  # 6
+    let Err(.Refused) = s.reserve(100) else { assert(false); return }  # 6
     assert(s.capacity() == 4 and s.contains(Text.from("set")))
-    var q = Deque[Text].new(capacity: 4)  # 7
+    var q = Deque[Text].with_capacity(4)?  # 7
     q.push_back(Text.from("deque"))
-    let Err(.Refused) = q.try_reserve(100) else { assert(false); return }  # 8
+    let Err(.Refused) = q.reserve(100) else { assert(false); return }  # 8
     let Some(item) = q.pop_front() else { assert(false); return }
     assert(q.capacity() == 4 and item.str() == "deque")
-    var p = Pool[Text].new(capacity: 4)  # 9
+    var p = Pool[Text].with_capacity(4)?  # 9
     let Ok(id) = p.try_insert(Text.from("pool")) else { assert(false); return }
-    let Err(.Refused) = p.try_reserve(100) else { assert(false); return }  # 10
+    let Err(.Refused) = p.reserve(100) else { assert(false); return }  # 10
     let Some(item) = p.remove(id) else { assert(false); return }
     assert(p.capacity() == 4 and item.str() == "pool")
-    var t = Table[Row].new(capacity: 4)  # 11, 12
+    var t = Table[Row].with_capacity(4)?  # 11, 12
     t.push(Row { a: Text.from("table"), b: 42 })
-    let Err(.Refused) = t.try_reserve(100) else { assert(false); return }  # 13, 14
+    let Err(.Refused) = t.reserve(100) else { assert(false); return }  # 13, 14
     assert(t.capacity() == 4 and t.a[0].str() == "table" and t.b[0] == 42)
-    let Err(.Refused) = Table[Row].try_new(capacity: 4) else { assert(false); return }  # 15, 16
+    let Err(.Refused) = Table[Row].with_capacity(4) else { assert(false); return }  # 15, 16
 }
 "#;
     let mut frees = allocation_ledger(source, &[2, 3, 6, 8, 10, 14, 16]);

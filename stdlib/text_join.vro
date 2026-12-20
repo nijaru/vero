@@ -1,14 +1,14 @@
 fn body() {
     var n = 0
     if parts.len() > 1 {
-        n = (parts.len() - 1) * sep.len()
+        n = (parts.len() - 1).try_mul(sep.len()) catch _ => fail .Refused
     }
     var i = 0
     while i < parts.len() {
-        n += parts[i].len()
+        n = n.try_add(parts[i].len()) catch _ => fail .Refused
         i += 1
     }
-    var out = TextBuilder.new(capacity: n)
+    var out = TextBuilder.with_capacity(n)?
     i = 0
     while i < parts.len() {
         if i != 0 {

@@ -192,7 +192,10 @@ test "an error on the last pending byte leaves nothing to flush" -> ! Refusal {
 }
 
 test "progress retains the unaccepted suffix and resumes" -> ! (ProgressError[Text], int) {
-    var out = Writer.new(ProgressSink { inner: sink(), calls: 0, stall: None, refuse: Some(2) }, 4) catch _ => { assert(false); return }
+    var out = Writer.new(ProgressSink { inner: sink(), calls: 0, stall: None, refuse: Some(2) }, 4) catch _ => {
+        assert(false);
+        return
+    }
     assert(write_all_progress(mut out, b"abc")? == 3)
     let Err((.Write(reason), 0)) = write_all_progress(mut out, b"XYZW") else {
         assert(false)

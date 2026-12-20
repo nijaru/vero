@@ -386,7 +386,8 @@ impl Checker<'_> {
                     bounds,
                     b.clone_trait,
                     r#"fn body() {
-                    var out = List[T].new(capacity: self.len())
+                    var out = List[T].new()
+                    out.reserve(self.len()) catch _ => assert(false)
                     for i in 0..self.len() { out.push(self[i].clone()) catch _ => assert(false) }
                     take out
                 }"#,

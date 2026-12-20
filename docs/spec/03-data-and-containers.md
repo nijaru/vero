@@ -280,7 +280,6 @@ recoverable operation to handle it:
 
 | Hosted convenience | Recoverable operation |
 | --- | --- |
-| Capacity growth | `list.try_reserve(n)` |
 | `Box.new(take x)` | `Box.try_new(take x)` |
 | `Text.from(s)` | `text(s)` |
 | `let s: Text = f"..."` | `text(f"...")` |
@@ -304,8 +303,14 @@ exclusively borrowed list, emptying it only on success. Neither needs to
 return an owner in its error. `extend_reserved` copies without growth;
 exceeding spare capacity traps before the first copy.
 
-`try_reserve` preserves the existing
-collection on refusal. Borrowing operations such as
+For `List`, `Bytes`, `Map`, `Set`, `Deque`, `Table`, `Pool` and `TextBuilder`,
+`new()` creates an empty owner without allocating backing storage.
+`with_capacity(n)` requests room for at least `n` items in a new owner;
+`reserve(n)` requests room for at least `n` more in an existing owner.
+Both return `AllocationError.Refused` on size overflow or allocation
+refusal. Negative counts trap. Refusal leaves an existing owner unchanged.
+
+Borrowing operations such as
 `text(s)` and `x.try_clone()` leave their source with
 its caller. A fallible builder leaves its existing owner ready and
 returns any owner it refused to take. Completed work outside the

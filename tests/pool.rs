@@ -118,7 +118,7 @@ fn exercise() -> ! Stop {
     assert(from_newer != from_other)
     absent(mut newer, from_other)
     var moved = take graph
-    moved.try_reserve(1000) catch _ => fail .Done
+    moved.reserve(1000) catch _ => fail .Done
     assert(moved.capacity() >= 1000)
     let still_live = moved.get(a) ?? fail .Done
     assert(still_live.edges[0] == Some(b))
@@ -220,9 +220,9 @@ fn exhausted(mut p: Pool[int]) {
 
 fn main() {
     for _ in 0..1024 {
-        let Err(.Refused) = Pool[int].try_new(capacity: 16385) else { assert(false); return }
+        let Err(.Refused) = Pool[int].with_capacity(16385) else { assert(false); return }
     }
-    var p = Pool[int].new(capacity: 1)
+    var p = Pool[int].with_capacity(1)?
     let first = insert(mut p, -1)?
     assert(p.remove(first) == Some(-1))
     for i in 0..260 {
@@ -236,14 +236,14 @@ fn main() {
     # One retired slot consumes one of the 16384 slots. Existing tokens
     # must survive growth up to this limit.
     let live = insert(mut p, 42)?
-    let Err(.Refused) = p.try_reserve(16383) else { assert(false); return }
-    p.reserve(16382)
+    let Err(.Refused) = p.reserve(16383) else { assert(false); return }
+    p.reserve(16382)?
     assert(p.capacity() == 16383)
     for i in 0..16382 { let _ = insert(mut p, i)? }
     exhausted(mut p)
     if let n = p.inspect(live) { assert(n == 42) } else { assert(false) }
     assert(p.remove(live) == Some(42))
-    p.try_reserve(1) catch _ => assert(false)
+    p.reserve(1)?
     let next = insert(mut p, 43)?
     assert(next != live and p.remove(next) == Some(43))
 
@@ -265,10 +265,10 @@ fn main() {
     }
     # Exhaustion is still observable when all identities are held at once.
     var held = List[Pool[int]].new()
-    for _ in 1..1023 { held.push(Pool[int].new(capacity: 1))? }
-    let Err(.Refused) = Pool[int].try_new(capacity: 1) else { assert(false); return }
+    for _ in 1..1023 { held.push(Pool[int].with_capacity(1)?)? }
+    let Err(.Refused) = Pool[int].with_capacity(1) else { assert(false); return }
     var no_id = Pool[int].new()
-    let Err(.Refused) = no_id.try_reserve(1) else { assert(false); return }
+    let Err(.Refused) = no_id.reserve(1) else { assert(false); return }
     exhausted(mut no_id)
     exhausted(mut no_id)
     drop(take held)

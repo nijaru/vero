@@ -362,17 +362,17 @@ fn main() {
         let normalized = path.clean(p.0)?
         assert(normalized.str() == p.1 and path.clean(normalized)?.str() == p.1)
     }
-    assert(path.with_extension("a/.profile", "txt").str() == "a/.profile.txt")
-    assert(path.with_extension("é/foo.tar.gz/", "z").str() == "é/foo.tar.z/")
-    assert(path.with_extension("a.b", "").str() == "a" and path.with_extension("..", "c").str() == "..")
+    assert(path.with_extension("a/.profile", "txt")?.str() == "a/.profile.txt")
+    assert(path.with_extension("é/foo.tar.gz/", "z")?.str() == "é/foo.tar.z/")
+    assert(path.with_extension("a.b", "")?.str() == "a" and path.with_extension("..", "c")?.str() == "..")
     var rest = "Aé猫🌍\0"
     for code in [65u32, 233, 29483, 127757, 0] { assert(rest.next_char() == Some(code)) }
     assert(rest.is_empty() and rest.next_char() == None)
     let sep = Text.from("·")
-    let joined = text.join(["a", "", "é"], sep.str())
+    let joined = text.join(["a", "", "é"], sep.str())?
     assert(joined.str() == "a··é")
     let none: Array[Str, 0] = []
-    assert(text.join(none, "x").is_empty())
+    assert(text.join(none, "x")?.is_empty())
     assert(i64.min.to_text().str() == "-9223372036854775808")
     assert(u64.max.to_text().str() == "18446744073709551615")
     assert(1.25f32.to_text().str() == "1.25" and (-2.5f64).to_text().str() == "-2.5")

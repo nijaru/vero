@@ -779,7 +779,7 @@ pub fn repeated[T: Copy](n: int, value: T) -> List[T] ! AllocationError { List[T
 pub fn add[T: Copy](mut xs: List[T], items: Span[T]) -> ! AllocationError {
     xs.extend(items)?
 }
-pub fn grow[T](mut xs: List[T], n: int) -> ! AllocationError { xs.try_reserve(n)? }
+pub fn grow[T](mut xs: List[T], n: int) -> ! AllocationError { xs.reserve(n)? }
 "#,
     )
     .unwrap();
@@ -794,7 +794,7 @@ fn tick(mut calls: int) -> int { calls += 1; calls }
 fn main() {
     var calls = 0
     var xs = List.filled(0, tick(mut calls))?
-    xs.reserve(0)
+    xs.reserve(0)?
     assert(xs.is_empty() and calls == 1)
     xs.resize(6, tick(mut calls))?
     xs[3] = 99
@@ -822,15 +822,15 @@ fn main() {
     let Ok(zs) = List[int].filled(3, 5) else { assert(false); return }
     assert(zs.len() == 3 and zs[2] == 5)
     let Err(.Refused) = List[int].filled(int.max, 5) else { assert(false); return }
-    let Err(.Refused) = List[int].try_new(capacity: int.max) else { assert(false); return }
-    let Ok(empty) = List[Item].try_new(capacity: 0) else { assert(false); return }
+    let Err(.Refused) = List[int].with_capacity(int.max) else { assert(false); return }
+    let Ok(empty) = List[Item].with_capacity(0) else { assert(false); return }
     assert(empty.is_empty())
-    var items = List[Item].new(capacity: 1)
+    var items = List[Item].with_capacity(1)?
     assert(items.is_empty())
     items.push(Item { id: 1 })?
-    items.reserve(20)
+    items.reserve(20)?
     items.push(Item { id: 2 })?
-    let Err(.Refused) = items.try_reserve(int.max) else { assert(false); return }
+    let Err(.Refused) = items.reserve(int.max) else { assert(false); return }
     assert(items[0].id == 1 and items[1].id == 2)
 }
 "#,
@@ -864,11 +864,15 @@ fn main() {
             "V1004",
         ),
         (
+            "var xs = List[int].new(); xs.reserve(1)",
+            "Result must be used",
+        ),
+        (
             "var xs = List.of(1); let saved = xs.span(); xs.extend(saved)?",
             "V1004",
         ),
         (
-            "var xs = List.of(1); let saved = xs.span(); xs.reserve(10); print(saved[0]) catch _ => assert(false)",
+            "var xs = List.of(1); let saved = xs.span(); xs.reserve(10)?; print(saved[0]) catch _ => assert(false)",
             "V1004",
         ),
     ] {
@@ -934,7 +938,7 @@ fn main() {
         root.join("trap.vro"),
         r#"
 test "negative length" { var list = List.of(1); list.truncate(int.min) }
-test "negative reserve" { var list = List.of(1); let _ = list.try_reserve(-1) }
+test "negative reserve" { var list = List.of(1); let _ = list.reserve(-1) }
 test "exceed reservation" { var bytes = Bytes.new(); bytes.extend_reserved(b"x") }
 test "invalid removal" { var list = List.of(1); let end = list.len(); let _ = list.swap_remove(end) }
 "#,
@@ -1082,11 +1086,11 @@ mod hosted {
     import std.io.IoError
     import std.path.{join, is_absolute}
 
-    fn verify_paths() {
-        assert(join(base: "a//", part: "b/../c").str() == "a//b/../c")
-        assert(join("a", "/b//").str() == "/b//")
-        assert(join("", "a").str() == "a" and join("a", "").str() == "a")
-        assert(join("", "").is_empty() and join("a", "b").str() == "a/b")
+    fn verify_paths() -> ! AllocationError {
+        assert(join(base: "a//", part: "b/../c")?.str() == "a//b/../c")
+        assert(join("a", "/b//")?.str() == "/b//")
+        assert(join("", "a")?.str() == "a" and join("a", "")?.str() == "a")
+        assert(join("", "")?.is_empty() and join("a", "b")?.str() == "a/b")
         assert(is_absolute("//a") and not is_absolute("C:/a") and not is_absolute(""))
         let Some(root) = parent("///a/") else { assert(false); return }
         let Some(dir) = parent("中//é///base.tar.gz//") else { assert(false); return }
@@ -1102,11 +1106,11 @@ mod hosted {
         let Some(empty) = extension("p/trailing.") else { assert(false); return }
         let Some(ext) = extension("p/.hidden.tar///") else { assert(false); return }
         assert(dot == ".." and hidden == ".hidden" and empty.is_empty() and ext == "tar")
-        var owner = join("é", "中.tar.gz///")
+        var owner = join("é", "中.tar.gz///")?
         let Some(name) = final_part(owner) else { assert(false); return }
         let Some(prefix) = stem(name) else { assert(false); return }
         assert(prefix == "中.tar")
-        owner = join("after", "last-use")
+        owner = join("after", "last-use")?
         assert(owner.str() == "after/last-use")
     }
 
@@ -1171,8 +1175,8 @@ mod hosted {
         let Err(.NotFound) = fs.read_dir("missing") else { assert(false); return }
     }
 
-    fn main() -> void ! IoError { verify_paths(); files()? }
-    test "filesystem round trip" -> ! IoError { verify_paths(); files()? }
+    fn main() -> void ! IoError { verify_paths() catch _ => fail .Allocation; files()? }
+    test "filesystem round trip" -> ! IoError { verify_paths() catch _ => fail .Allocation; files()? }
     "#,
         );
         let root = dir.path();

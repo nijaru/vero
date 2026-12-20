@@ -36,8 +36,8 @@ fn map_and_set_compact_under_sustained_churn() {
         "main.vro",
         r#"
 fn main() {
-    var map = Map[int, int].new(capacity: 4096)
-    var set = Set[int].new(capacity: 4096)
+    var map = Map[int, int].with_capacity(4096)?
+    var set = Set[int].with_capacity(4096)?
     let initial = map.capacity()
     assert(initial >= 4096 and initial == set.capacity())
     var rebuilds = 0
@@ -67,8 +67,8 @@ fn main() {
             assert(map.get(i) == Some(i + 1) and set.contains(i))
         }
     }
-    map.reserve(10000)
-    set.try_reserve(10000) catch _ => assert(false)
+    map.reserve(10000)?
+    set.reserve(10000)?
     assert(map.capacity() >= 10512 and set.capacity() >= 10512)
     for i in 199488..200000 {
         assert(map.get(i) == Some(i + 1) and not set.insert(i))
@@ -85,6 +85,7 @@ fn capacity_contract_for_owning_collections() {
     let mut source = String::from("import std.collections.Deque\nstruct Row { value: Text }\n");
     let mut traps = source.clone();
     for (i, owner) in [
+        "List[Text]",
         "Map[int, Text]",
         "Set[Text]",
         "Deque[Text]",
@@ -96,32 +97,32 @@ fn capacity_contract_for_owning_collections() {
     {
         source.push_str(&format!(
             r#"
-test "capacity {i}" {{
-    var c = {owner}.new(capacity: 0)
+test "capacity {i}" -> ! AllocationError {{
+    let empty = {owner}.new()
+    assert(empty.is_empty() and empty.capacity() == 0)
+    var c = {owner}.with_capacity(0)?
     assert(c.capacity() == 0)
-    c.reserve(0)
+    c.reserve(0)?
     assert(c.capacity() == 0)
-    c.try_reserve(17) catch _ => assert(false)
+    c.reserve(17)?
     let cap = c.capacity()
     assert(cap >= 17)
-    c.reserve(1)
-    let Err(.Refused) = c.try_reserve(int.max) else {{ assert(false); return }}
+    c.reserve(1)?
+    let Err(.Refused) = c.reserve(int.max) else {{ assert(false); return }}
     assert(c.capacity() == cap)
-    let Err(.Refused) = {owner}.try_new(capacity: int.max) else {{ assert(false); return }}
-    let Ok(other) = {owner}.try_new(capacity: 13) else {{ assert(false); return }}
+    let Err(.Refused) = {owner}.with_capacity(int.max) else {{ assert(false); return }}
+    let Ok(other) = {owner}.with_capacity(13) else {{ assert(false); return }}
     assert(other.capacity() >= 13)
 }}
 "#
         ));
         traps.push_str(&format!(
             r#"
-test "negative constructor {i}" {{ let _ = {owner}.try_new(capacity: -1) }}
-test "negative reserve {i}" {{ var c = {owner}.new(); let _ = c.try_reserve(int.min) }}
-test "overflow {i}" {{ var c = {owner}.new(); c.reserve(int.max) }}
+test "negative constructor {i}" {{ let _ = {owner}.with_capacity(-1) }}
+test "negative reserve {i}" {{ var c = {owner}.new(); let _ = c.reserve(int.min) }}
 "#
         ));
     }
-    source.push_str("test \"List capacity\" { let list = List[Text].new(capacity: 42); assert(list.capacity() >= 42) }\n");
     write(dir.path(), "main.vro", &source);
     success(vero(dir.path(), &["test", "main.vro"]));
     write(dir.path(), "traps.vro", &traps);
@@ -137,11 +138,7 @@ test "overflow {i}" {{ var c = {owner}.new(); c.reserve(int.max) }}
         10,
         "{report}"
     );
-    assert_eq!(
-        report.matches("collection allocation refused").count(),
-        5,
-        "{report}"
-    );
+    assert_eq!(report.matches("negative List size").count(), 2, "{report}");
 }
 
 const HELPER: &str = r#"import std.collections.Hasher

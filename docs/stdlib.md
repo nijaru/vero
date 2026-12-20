@@ -332,15 +332,16 @@ operations. `is_empty(self) -> bool` tests whether `len()` is zero.
 `Table`, or `Pool`. `capacity()` reports the total number of live items the
 collection can hold without allocating more storage. It counts entries
 for maps, rows for tables, and usable slots for pools. The query takes
-constant time. `new(capacity: n)` creates an empty collection with room for at
-least `n` items. `reserve(k)` makes room for at least `k` additional items
-without changing the contents. Neither requires `Copy`. A zero count
-needs no storage, and reserving within capacity does not allocate.
+constant time.
 
-Negative counts trap even in `try_` calls. Size overflow and allocation
-refusal trap in `new(capacity: n)` and `reserve(k)`. `try_new` and `try_reserve`
-return `AllocationError.Refused` instead and leave an existing collection
-unchanged. Growth may relocate all items. Reserve before borrowing an
+- `List[int].new()` starts empty without allocating element storage.
+- `List[int].with_capacity(n)?` starts empty with room for at least `n` items.
+- `items.reserve(k)?` makes room for at least `k` **additional** items
+  without changing the contents. Reserving within capacity does not allocate.
+
+Neither storage request requires `Copy`. Negative counts trap. Size overflow
+and allocation refusal return `AllocationError.Refused` and leave an
+existing collection unchanged. Growth may relocate all items. Reserve before borrowing an
 entry, element, or column, not while that borrow is live.
 
 ### List
@@ -352,11 +353,10 @@ the same item back on refusal. Neither operation copies it for retry.
 `pop` transfers the last element if present.
 
 ```vero
-fn new(capacity: int = 0) -> List[T]
+fn new() -> List[T]
 fn capacity(self) -> int
-fn try_new(capacity: int) -> List[T] ! AllocationError
-fn reserve(mut self, additional: int) -> void
-fn try_reserve(mut self, additional: int) -> void ! AllocationError
+fn with_capacity(capacity: int) -> List[T] ! AllocationError
+fn reserve(mut self, additional: int) -> void ! AllocationError
 fn push(mut self, take item: T) -> void ! AllocationError
 fn push_recover(mut self, take item: T) -> void ! (AllocationError, T)
 fn pop(mut self) -> Option[T]
@@ -433,11 +433,10 @@ loan requires that loan to end.
 ### Deque
 
 ```vero
-fn new(capacity: int = 0) -> Deque[T]
+fn new() -> Deque[T]
 fn capacity(self) -> int
-fn try_new(capacity: int) -> Deque[T] ! AllocationError
-fn reserve(mut self, additional: int) -> void
-fn try_reserve(mut self, additional: int) -> void ! AllocationError
+fn with_capacity(capacity: int) -> Deque[T] ! AllocationError
+fn reserve(mut self, additional: int) -> void ! AllocationError
 fn len(self) -> int
 fn is_empty(self) -> bool
 fn push_front(mut self, take item: T) -> void
@@ -471,11 +470,10 @@ back to front. `clear` keeps the buffer for reuse.
 ### Table
 
 ```vero
-fn new(capacity: int = 0) -> Table[T]
+fn new() -> Table[T]
 fn capacity(self) -> int
-fn try_new(capacity: int) -> Table[T] ! AllocationError
-fn reserve(mut self, additional: int) -> void
-fn try_reserve(mut self, additional: int) -> void ! AllocationError
+fn with_capacity(capacity: int) -> Table[T] ! AllocationError
+fn reserve(mut self, additional: int) -> void ! AllocationError
 fn push(mut self, take row: T) -> void
 fn try_push(mut self, take row: T) -> void ! (AllocationError, T)
 fn swap_remove(mut self, index: int) -> T
@@ -685,11 +683,10 @@ failure. Declare the same writeback as for `set` in a helper that stores
 a borrowed value. An eager entry default also contributes its backing.
 
 ```vero
-fn new(capacity: int = 0) -> Map[K, V]
+fn new() -> Map[K, V]
 fn capacity(self) -> int
-fn try_new(capacity: int) -> Map[K, V] ! AllocationError
-fn reserve(mut self, additional: int) -> void
-fn try_reserve(mut self, additional: int) -> void ! AllocationError
+fn with_capacity(capacity: int) -> Map[K, V] ! AllocationError
+fn reserve(mut self, additional: int) -> void ! AllocationError
 fn len(self) -> int
 fn contains(self, key: K) -> bool
 fn get(self, key: K) -> Option[V]    # Requires V: Copy.
@@ -760,11 +757,10 @@ violate [resident key stability](#resident-key-stability).
 For `Set[T]`, elements implement `Equal` and `Hash`.
 
 ```vero
-fn new(capacity: int = 0) -> Set[T]
+fn new() -> Set[T]
 fn capacity(self) -> int
-fn try_new(capacity: int) -> Set[T] ! AllocationError
-fn reserve(mut self, additional: int) -> void
-fn try_reserve(mut self, additional: int) -> void ! AllocationError
+fn with_capacity(capacity: int) -> Set[T] ! AllocationError
+fn reserve(mut self, additional: int) -> void ! AllocationError
 fn len(self) -> int
 fn contains(self, item: T) -> bool
 fn insert(mut self, take item: T) -> bool
@@ -815,13 +811,11 @@ Set iteration order is unspecified.
 
 ### Allocation and refusal
 
-Hosted constructors and growth methods may trap on allocation refusal.
-Recoverable variants include `Box.try_new`, `List.try_reserve`,
-`List.push_recover`, and `Map.try_insert`. They preserve the original
-collection on allocation refusal and return unaccepted owners with a
-nonallocating error. Each operation checks required size before
-publishing changes. Completed user effects from preparing arguments
-still stand.
+A failed `reserve` leaves the collection unchanged. When a call takes
+an owner, check what its error carries. `List.push` drops a rejected item;
+`List.push_recover`, `Box.try_new` and `Map.try_insert` return unaccepted
+owners in the error. Some operations, including `Box.new` and `Map.insert`,
+still trap on refusal. Completed effects from preparing arguments stand.
 
 [Hosted collections](spec/03-data-and-containers.md#allocation-policy-hosted-convenience-over-recoverable-primitives)
 use the process allocator. A collection's capacity describes its own
@@ -999,14 +993,13 @@ returns the original unaccepted owner on refusal. `alloc` traps on refusal.
 ### Pool
 
 ```vero
-fn new(capacity: int = 0) -> Pool[T]
+fn new() -> Pool[T]
 fn len(self) -> int
 fn is_empty(self) -> bool
 fn clear(mut self) -> void
 fn capacity(self) -> int
-fn try_new(capacity: int) -> Pool[T] ! AllocationError
-fn reserve(mut self, additional: int) -> void
-fn try_reserve(mut self, additional: int) -> void ! AllocationError
+fn with_capacity(capacity: int) -> Pool[T] ! AllocationError
+fn reserve(mut self, additional: int) -> void ! AllocationError
 fn try_insert(mut self, take item: T) -> Id[T] ! (PoolError, T)
 fn get(self, id: Id[T]) -> Option[PoolView[T]] from self
 accessor inspect(self, id: Id[T]) -> read T
@@ -1017,8 +1010,8 @@ fn remove(mut self, id: Id[T]) -> Option[T]
 [Capacity](#collection-capacity) includes reusable slots but excludes
 permanently retired slots. Growth preserves all live tokens and never
 revives stale ones. A positive reservation that exceeds the safe token
-budget counts as a capacity refusal (`AllocationError.Refused` in the
-`try_` forms). `try_insert` still reports token exhaustion separately.
+budget returns `AllocationError.Refused`. `try_insert` reports token
+exhaustion separately.
 
 `PoolView[T]` is the pool's read-only dependent element view and
 projects the visible fields of `T` directly. `inspect` yields the stored
@@ -1163,11 +1156,11 @@ and returns its code point as an independent `u32`. It returns `None` on
 empty input. It takes constant time without allocating; it does not group
 combining characters into grapheme clusters.
 
-`text.join(parts: Span[Str], sep: Str) -> Text` copies the parts into one
+`text.join(parts: Span[Str], sep: Str) -> Text ! AllocationError` copies the parts into one
 owned result, inserting `sep` between adjacent parts, even empty ones. An
 empty span gives empty text. It measures the byte count first and reserves
 the output once. Work is linear in the part count plus output bytes.
-Size overflow and allocation refusal trap.
+Size overflow and allocation refusal return `AllocationError.Refused`.
 
 ### Integer parsing
 
@@ -1304,13 +1297,12 @@ inserts `to` at every UTF-8 scalar boundary, including both ends.
 `TextBuilder` owns a growable UTF-8 buffer.
 
 ```vero
-fn new(capacity: int = 0) -> TextBuilder
-fn try_new(capacity: int) -> TextBuilder ! AllocationError
+fn new() -> TextBuilder
+fn with_capacity(capacity: int) -> TextBuilder ! AllocationError
 fn len(self) -> int
 fn is_empty(self) -> bool
 fn capacity(self) -> int
-fn reserve(mut self, additional: int) -> void
-fn try_reserve(mut self, additional: int) -> void ! AllocationError
+fn reserve(mut self, additional: int) -> void ! AllocationError
 fn clear(mut self) -> void
 fn append(mut self, text: Str) -> void
 fn try_append(mut self, text: Str) -> void ! AllocationError
@@ -1325,10 +1317,9 @@ impl TextSink for TextBuilder {
 
 `new()` starts empty without allocating. `len` and `capacity` count bytes.
 `clear` resets the length to zero without releasing capacity.
-`new(capacity: n)` makes room for at least `n` bytes; `reserve` makes room for `additional`
-bytes beyond the current length. Negative counts always trap. On overflow
-or allocation refusal, the plain operations trap and `try_new`
-and `try_reserve` return `AllocationError.Refused` without changing an
+`with_capacity(n)` makes room for at least `n` bytes; `reserve` makes room for `additional`
+bytes beyond the current length. Negative counts trap. On overflow or
+allocation refusal, both return `AllocationError.Refused` without changing an
 existing builder.
 
 `append` copies the supplied text into the builder without consuming the
@@ -2299,14 +2290,14 @@ These functions are implemented in [Vero source](../stdlib/path.vro),
 bundled with the compiler and checked like other imported modules.
 
 ```vero
-fn join(base: Str, part: Str) -> Text
+fn join(base: Str, part: Str) -> Text ! AllocationError
 fn parent(p: Str) -> Option[Str] from p
 fn file_name(p: Str) -> Option[Str] from p
 fn extension(p: Str) -> Option[Str] from p
 fn stem(p: Str) -> Option[Str] from p
 fn is_absolute(p: Str) -> bool
 fn clean(path: Str) -> Text ! AllocationError
-fn with_extension(path: Str, ext: Str) -> Text
+fn with_extension(path: Str, ext: Str) -> Text ! AllocationError
 ```
 
 These helpers treat only `/` as a separator. They do not consult the OS,
@@ -2329,7 +2320,8 @@ maximum unresolved depth.
 nonempty `ext`. Pass `""` to remove the extension. It preserves trailing
 slashes and leaves paths without a name, or ending in `.` or `..` components,
 unchanged. It returns owned text and copies the supplied extension literally.
-Both operations trap on allocation refusal.
+`join`, `clean` and `with_extension` report allocation refusal without
+consuming their inputs.
 
 The four component functions scan the path and return zero-copy views.
 They ignore trailing `/` characters. The empty path and an all-slash path

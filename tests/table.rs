@@ -83,13 +83,13 @@ struct Marker { id: int }
 impl Drop for Marker { fn drop(mut self) { assert(self.id > 0) } }
 struct Row { a: Marker, b: Marker }
 fn row(id: int) -> Row { Row { a: Marker { id }, b: Marker { id: id * 10 } } }
-fn removed() {
-    var table = Table[Row].new(capacity: 1)
+fn removed() -> ! AllocationError {
+    var table = Table[Row].with_capacity(1)?
     table.push(row(1))
-    table.try_reserve(16) catch _ => assert(false)
+    table.reserve(16)?
     assert(table.capacity() >= 17 and table.len() == 1)
     let before = table.capacity()
-    let Err(.Refused) = table.try_reserve(int.max) else { assert(false); return }
+    let Err(.Refused) = table.reserve(int.max) else { assert(false); return }
     assert(table.capacity() == before and table.b[0].id == 10)
     table.try_push(row(2)) catch _ => { assert(false) }
     table.push(row(3))
@@ -106,7 +106,7 @@ fn removed() {
 
 struct Empty {}
 struct Zero { unit: Empty, n: int }
-fn empty() {
+fn empty() -> ! AllocationError {
     var t = Table[Empty].new()
     assert(t.is_empty() and t.len() == 0)
     assert(t.span().is_empty())
@@ -116,7 +116,7 @@ fn empty() {
     let e = t.swap_remove(0)
     let (none, one) = t.span().split_at(0)
     assert(none.len() == 0 and one.len() == 1)
-    var z = Table[Zero].new(capacity: 3)
+    var z = Table[Zero].with_capacity(3)?
     z.push(Zero { unit: Empty {}, n: 91 })
     z.push(Zero { unit: Empty {}, n: 92 })
     let (first, second) = z.span().split_at(1)
@@ -130,7 +130,7 @@ fn native_table_cli_routes() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     fs::write(root.join("main.vro"), format!(
-        "{PHYSICS}\nfn main() {{ physics(); generic_row(); removed(); empty() }}\ntest \"table\" {{ physics(); generic_row(); removed(); empty() }}\n"
+        "{PHYSICS}\nfn main() {{ physics(); generic_row(); removed()?; empty()? }}\ntest \"table\" -> ! AllocationError {{ physics(); generic_row(); removed()?; empty()? }}\n"
     )).unwrap();
     success(vero(root, &["check", "main.vro"]));
     success(vero(
@@ -158,8 +158,8 @@ fn checker_rejects_invalid_table_rows_and_incompatible_loans() {
         ("struct Custom {}\nimpl Drop for Custom { fn drop(mut self) {} }\nstruct Holder { table: Table[Custom] }".into(), "cannot have custom Drop"),
         ("view struct View { x: Span[int] }\nfn nope(t: TableSpan[View]) {}".into(), "cannot carry dependent views"),
         ("fn main() { let t = Table[int].new() }".into(), "must be a nominal struct"),
-        ("fn main() { let t = Table[int].try_new(capacity: 1) }".into(), "must be a nominal struct"),
-        (format!("fn main() {{\n{table}let rows = particles.span()\nparticles.reserve(10)\nassert(rows.len() == 1)\n}}"), "conflicts with a live loan"),
+        ("fn main() { let t = Table[int].with_capacity(1) }".into(), "must be a nominal struct"),
+        (format!("fn main() {{\n{table}let rows = particles.span()\nparticles.reserve(10)?\nassert(rows.len() == 1)\n}}"), "conflicts with a live loan"),
         ("fn nope[T](t: Table[T]) {}".into(), "must be a nominal struct"),
         ("struct Generic[T] { field: T }\nfn nope[T]() { let _ = Table[Generic[T]].new() }".into(), "cannot store a dependent view"),
         ("fn bad() { let x = Table[Particle].new().span().x; assert(x.len() == 0) }".into(), "temporary"),

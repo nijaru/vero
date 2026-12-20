@@ -242,7 +242,7 @@ fn main() {
     for line in "\nend\r".lines() { count += 1; assert(line == "" or line == "end\r") }
     for part in "0x1x".bytes().split(b'x') { assert(part.len() <= 1); count += 1 }
     assert(count == 11)
-    var b = TextBuilder.new(capacity: 64)
+    var b = TextBuilder.with_capacity(64)?
     b.append("café")
     let Ok(()) = b.try_append("!") else { assert(false); return }
     assert(b.str() == "café!")
@@ -331,9 +331,9 @@ fn affine_hash_traversal() {
         root.join("main.vro"),
         r#"
 fn main() {
-    var set = Set[Text].new(capacity: 1)
+    var set = Set[Text].with_capacity(1)?
     assert(set.insert(Text.from("hi")))
-    set.reserve(100)
+    set.reserve(100)?
     assert(set.capacity() >= 101)
     assert(not set.insert(Text.from("hi")))
     assert(set.insert(Text.from("bye")))
@@ -347,9 +347,9 @@ fn main() {
     assert(removed.str() == "hi")
     for s in set { assert(not s.is_empty()) }
     for s in take set { drop(take s); break }
-    var m = Map[Text, Text].new(capacity: 1)
+    var m = Map[Text, Text].with_capacity(1)?
     m.insert(Text.from("city"), f"Lima{4}")
-    m.try_reserve(100) catch _ => assert(false)
+    m.reserve(100)?
     assert(m.capacity() >= 101)
     for (k, v) in m { assert(k.str() == "city" and v.str() == "Lima4") }
     for k in m.keys() { assert(k.str() == "city") }

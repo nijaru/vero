@@ -78,8 +78,8 @@ fn ints() {
     assert(take_first(take q) == 2)
 }
 
-fn texts() {
-    var q = Queue[Text].try_new(capacity: 4) catch _ => { assert(false); return }
+fn texts() -> ! AllocationError {
+    var q = Queue[Text].with_capacity(4)?
     assert(q.capacity() >= 4)
     if let item = q.inspect_front() { assert(false) }
     for i in 0..4 { q.push_back(f"item {i}") }
@@ -89,9 +89,9 @@ fn texts() {
     q.push_back(Text.from("item 4"))
     q.push_back(Text.from("item 5"))
     let before = q.capacity()
-    let Err(.Refused) = q.try_reserve(int.max) else { assert(false); return }
+    let Err(.Refused) = q.reserve(int.max) else { assert(false); return }
     assert(q.capacity() == before and q.len() == 4)
-    q.reserve(additional: 17)
+    q.reserve(17)?
     assert(q.capacity() >= 21)
     q.try_push_front(Text.from("first")) catch _ => assert(false)
     if let first = q.inspect_front() {
@@ -143,9 +143,9 @@ fn destruction() {
     tail.push_front(item(10))
 }
 
-fn exercise() { ints(); texts(); destruction() }
-fn main() { exercise() }
-test "deque ring and owners" { exercise() }
+fn exercise() -> ! AllocationError { ints(); texts()?; destruction() }
+fn main() { exercise()? }
+test "deque ring and owners" -> ! AllocationError { exercise()? }
 "#,
     )
     .unwrap();

@@ -33,7 +33,7 @@ pub fn scan(dir: Str) -> List[Entry] ! Failure {
     var rows = List[Entry].new()
     while let Some(name) = names.pop() {
         check_name(name)?
-        let full = path.join(dir, name)
+        let full = path.join(dir, name)?
         if fs.is_dir(full) {
             continue
         }

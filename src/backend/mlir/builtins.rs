@@ -649,8 +649,7 @@ impl<'p> Function<'_, 'p> {
             return self.on_allocation(&result, ty, span, trap, |_| {});
         }
         let Type::Result { err, .. } = ty else {
-            self.require(&result, span, trap);
-            return Some(self.load(&ptr, &self.ty(owner)));
+            unreachable!("capacity request must report refusal")
         };
         self.choose(
             &result,

@@ -1989,6 +1989,17 @@ Making every caller unpack that pair repeated the same discard in the
 parser, importer and interpreter. Reserving before transfer is useful
 for a batch but shouldn't be necessary to retry one insertion.
 
+An empty owner and a storage request have different failure contracts.
+Rust 1.100.1's `Vec` separates `new` from `with_capacity` and offers
+`try_reserve` alongside `reserve`. Zig 0.17.1's `ArrayList` separates
+`.empty` from fallible `initCapacity` and `ensureUnusedCapacity`.
+Vero keeps the first distinction without asking callers to select a
+failure policy. The [JSON importer](../tests/fixtures/inventory/src/manifest/lib.vro)
+starts with `List[Entry].new()`; the [binary decoder](../tests/fixtures/inventory/src/wire/lib.vro)
+has a validated count and uses `List[Entry].with_capacity(count)?`.
+A defaulted capacity argument would either make empty construction
+fallible or change the result type when an argument is added.
+
 For bulk operations, look at what the caller already owns. In
 `left.append(mut right)?` both lists stay with the caller. Preparing
 capacity before moving any elements makes the same call safe to retry.

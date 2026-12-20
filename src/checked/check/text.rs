@@ -417,17 +417,17 @@ impl Checker<'_> {
             Some(Type::Tuple(vec![alloc.clone(), text.clone()])),
             None,
         );
-        let builder_new = make(
+        make(
             "new",
             BuilderCapacity,
             Some(builder.clone()),
-            &[("capacity", Read, Type::Int)],
+            &[],
             builder.clone(),
             None,
             None,
         );
         make(
-            "try_new",
+            "with_capacity",
             BuilderCapacity,
             Some(builder.clone()),
             &[("capacity", Read, Type::Int)],
@@ -453,20 +453,18 @@ impl Checker<'_> {
             None,
             None,
         );
-        for (name, error) in [("reserve", None), ("try_reserve", Some(alloc.clone()))] {
-            make(
-                name,
-                BuilderCapacity,
-                Some(builder.clone()),
-                &[
-                    ("self", Mut, builder.clone()),
-                    ("additional", Read, Type::Int),
-                ],
-                Type::Void,
-                error,
-                None,
-            );
-        }
+        make(
+            "reserve",
+            BuilderCapacity,
+            Some(builder.clone()),
+            &[
+                ("self", Mut, builder.clone()),
+                ("additional", Read, Type::Int),
+            ],
+            Type::Void,
+            Some(alloc.clone()),
+            None,
+        );
         make(
             "append",
             BuilderAppend,
@@ -632,7 +630,6 @@ impl Checker<'_> {
         let Type::Const(limit) = Type::const_integer(67_108_864) else {
             unreachable!()
         };
-        self.default_capacity(builder_new);
         for id in [read_bytes, read_text_file] {
             self.checked.parameter_defaults.insert(
                 id,
@@ -734,7 +731,10 @@ impl Checker<'_> {
                 ("sep", Read, Type::Str),
             ]),
             Type::Text,
-            None,
+            Some(Type::Enum(
+                self.checked.builtins.allocation_error_enum,
+                vec![],
+            )),
         );
         self.check_io_body(&mut join, include_str!("../../../stdlib/text_join.vro"));
         let id = self.push_io_function(join);

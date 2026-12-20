@@ -121,7 +121,7 @@ impl[W: Write] Writer[W] {
         Self.new_recover(take inner, capacity) catch (error, _) => fail error
     }
     pub fn new_recover(take inner: W, capacity: int) -> Self ! (AllocationError, W) {
-        let bytes = Bytes.try_new(capacity: capacity) catch err => fail (err, take inner)
+        let bytes = Bytes.with_capacity(capacity) catch err => fail (err, take inner)
         Self { inner: take inner, bytes: take bytes, capacity }
     }
     fn drain(mut self) -> ! W.Error {

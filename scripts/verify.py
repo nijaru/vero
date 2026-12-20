@@ -266,7 +266,7 @@ def installed(temp, examples):
     # Exercise bundled source, then extract the generated greeting into a
     # separate module. Imports are file-local, including in test files.
     (demo / "src/path_test.vro").write_text(
-        'import std.path\n\ntest "join" {\n    assert(path.join("a", "b").str() == "a/b")\n}\n',
+        'import std.path\n\ntest "join" -> ! AllocationError {\n    assert(path.join("a", "b")?.str() == "a/b")\n}\n',
         encoding="utf-8",
     )
     caller = demo / "src/main.vro"

@@ -530,6 +530,7 @@ impl<'p> Function<'_, 'p> {
                     self.call("__vero_text_release", &[owner], UNIT)
                 }
             }
+            BuilderCapacity if args.is_empty() => self.zero(PTR),
             BuilderCapacity if *ty == Type::Int => {
                 let buffer = self.read_operand(arg(0))?;
                 self.call("__vero_builder_capacity", &[buffer], "i64")
@@ -554,11 +555,7 @@ impl<'p> Function<'_, 'p> {
                 self.require(&valid, span, "negative text capacity");
                 let status = self.call("__vero_builder_reserve", &[slot.clone(), n], "i32");
                 let result = |this: &mut Self| construct.then(|| this.load(&slot, PTR));
-                if matches!(ty, Type::Result { .. }) {
-                    return self.text_result(ty, &status, result);
-                }
-                self.require_text_success(&status, span);
-                result(self).unwrap_or_else(|| self.unit())
+                return self.text_result(ty, &status, result);
             }
             From if args.len() > 1 => {
                 let text = self.expr(arg(0))?;

@@ -1,5 +1,7 @@
 # POSIX lexical path operations. Only ASCII delimiters become slice boundaries.
 
+import std.text as strings
+
 fn component_end(bytes: Span[u8]) -> int {
     var end = bytes.len()
     while end > 0 and bytes[end - 1] == b'/' {
@@ -35,26 +37,20 @@ pub fn is_absolute(p: Str) -> bool {
     not bytes.is_empty() and bytes[0] == b'/'
 }
 
-pub fn join(base: Str, part: Str) -> Text {
+pub fn join(base: Str, part: Str) -> Text ! AllocationError {
     if is_absolute(part) or base.is_empty() {
-        return Text.from(part)
+        return text(part)?
     }
     if part.is_empty() {
-        return Text.from(base)
+        return text(base)?
     }
     let bytes = base.bytes()
-    let separator = bytes[bytes.len() - 1] != b'/'
-    var capacity = base.len() + part.len()
-    if separator {
-        capacity += 1
+    let separator = if bytes[bytes.len() - 1] == b'/' {
+        ""
+    } else {
+        "/"
     }
-    var out = TextBuilder.new(capacity: capacity)
-    out.append(base)
-    if separator {
-        out.append("/")
-    }
-    out.append(part)
-    (take out).finish()
+    strings.join([base, part], separator)?
 }
 
 # Keep source offsets rather than copying names or storing dependent views.
@@ -84,7 +80,7 @@ pub fn clean(path: Str) -> Text ! AllocationError {
             pos += 1
         }
     }
-    var out = TextBuilder.try_new(capacity: max(1, path.len()))?
+    var out = TextBuilder.with_capacity(max(1, path.len()))?
     if absolute {
         out.append("/")
     }
@@ -108,27 +104,21 @@ pub fn clean(path: Str) -> Text ! AllocationError {
     (take out).finish()
 }
 
-pub fn with_extension(path: Str, ext: Str) -> Text {
+pub fn with_extension(path: Str, ext: Str) -> Text ! AllocationError {
     let bytes = path.bytes()
     let end = component_end(bytes)
     let start = component_start(bytes, end)
     let name = path.slice(start..end)
     if name.is_empty() or name == "." or name == ".." {
-        return Text.from(path)
+        return text(path)?
     }
     let stop = extension_dot(bytes, start, end) ?? end
-    var capacity = stop + (path.len() - end)
-    if not ext.is_empty() {
-        capacity += 1 + ext.len()
+    let dot = if ext.is_empty() {
+        ""
+    } else {
+        "."
     }
-    var out = TextBuilder.new(capacity: capacity)
-    out.append(path.slice(0..stop))
-    if not ext.is_empty() {
-        out.append(".")
-        out.append(ext)
-    }
-    out.append(path.slice(end..))
-    (take out).finish()
+    strings.join([path.slice(0..stop), dot, ext, path.slice(end..)], "")?
 }
 
 pub fn parent(p: Str) -> Str? from p {

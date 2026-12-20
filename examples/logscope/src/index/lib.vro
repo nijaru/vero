@@ -76,7 +76,7 @@ impl Summary {
         take self
     }
     pub fn report(take self) -> List[ServiceRow] ! IndexError {
-        var rows = List[ServiceRow].try_new(capacity: self.totals.len())?
+        var rows = List[ServiceRow].with_capacity(self.totals.len())?
         for (name, totals) in take self.totals {
             rows.push(ServiceRow {
                 service: take name,

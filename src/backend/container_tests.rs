@@ -216,7 +216,7 @@ fn main() {
     for i in 0..5 { assert(a[i].id == 12 + i) }
 
     {
-        var bytes = Bytes.new(capacity: 2)
+        var bytes = Bytes.with_capacity(2)?
         bytes.extend_reserved(b"AB")
         let suffix = b"CDE"
         let Err(.Refused) = bytes.extend(suffix) else { assert(false); return }
@@ -231,7 +231,7 @@ fn main() {
     assert(writer.id == 17)
     drop(take writer)
 
-    var prefix = List[Tracked].new(capacity: 1)
+    var prefix = List[Tracked].with_capacity(1)?
     prefix.push(Tracked { id: 18 })?
     let Err(.Refused) = prefix.push(Tracked { id: 19 }) else { assert(false); return }
     let Err(.Refused) = prefix.insert(0, Tracked { id: 20 }) else { assert(false); return }

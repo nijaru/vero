@@ -18,12 +18,12 @@ impl Checker<'_> {
                 result,
                 error,
                 vec![],
-                BuiltinOp::List(op),
+                op,
             )
         };
         register(
             "capacity",
-            ListOp::Reserve,
+            BuiltinOp::List(ListOp::Reserve),
             vec![("self", Read, owner.clone())],
             Type::Int,
             false,
@@ -31,39 +31,36 @@ impl Checker<'_> {
         if !matches!(owner, Type::List(_) | Type::Deque(_)) {
             register(
                 "clear",
-                ListOp::Clear,
+                BuiltinOp::List(ListOp::Clear),
                 vec![("self", Mut, owner.clone())],
                 Type::Void,
                 false,
             );
         }
-        let new = register(
+        register(
             "new",
-            ListOp::WithCapacity,
-            vec![("capacity", Read, Type::Int)],
+            BuiltinOp::EmptyCollection,
+            vec![],
             owner.clone(),
             false,
         );
         register(
-            "try_new",
-            ListOp::WithCapacity,
+            "with_capacity",
+            BuiltinOp::List(ListOp::WithCapacity),
             vec![("capacity", Read, Type::Int)],
             owner.clone(),
             true,
         );
-        for (reserve, fallible) in [("reserve", false), ("try_reserve", true)] {
-            register(
-                reserve,
-                ListOp::Reserve,
-                vec![
-                    ("self", Mut, owner.clone()),
-                    ("additional", Read, Type::Int),
-                ],
-                Type::Void,
-                fallible,
-            );
-        }
-        self.default_capacity(new);
+        register(
+            "reserve",
+            BuiltinOp::List(ListOp::Reserve),
+            vec![
+                ("self", Mut, owner.clone()),
+                ("additional", Read, Type::Int),
+            ],
+            Type::Void,
+            true,
+        );
         if !matches!(owner, Type::List(_)) {
             self.register_size_methods(owner, generics);
         }
@@ -465,7 +462,7 @@ impl Checker<'_> {
             bounds.clone(),
             try_clone,
             r#"fn body() {
-            var out = List[T].try_new(capacity: self.len())?
+            var out = List[T].with_capacity(self.len())?
             for i in 0..self.len() {
                 let item = self[i].try_clone() catch _ => fail .Refused
                 out.push(take item)?

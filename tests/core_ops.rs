@@ -104,25 +104,25 @@ fn main() {
 fn builder_growth_refusal_and_reuse() {
     run(r#"
 fn main() -> ! AllocationError {
-    let Err(.Refused) = TextBuilder.try_new(capacity: int.max) else { assert(false); return }
+    let Err(.Refused) = TextBuilder.with_capacity(int.max) else { assert(false); return }
     var empty = TextBuilder.new()
     assert(empty.capacity() == 0 and empty.is_empty())
     empty.clear()
-    assert(empty.try_reserve(0).is_ok())
-    let zero = TextBuilder.try_new(capacity: 0)?
+    assert(empty.reserve(0).is_ok())
+    let zero = TextBuilder.with_capacity(0)?
     assert(zero.is_empty() and zero.capacity() == 0)
-    empty.reserve(3)
+    empty.reserve(3)?
     assert(empty.capacity() >= 3 and empty.len() == 0)
-    var b = TextBuilder.try_new(capacity: 5)?
+    var b = TextBuilder.with_capacity(5)?
     assert(b.capacity() >= 5 and b.is_empty())
     b.append("café")
     assert(b.len() == 5 and not b.is_empty())
-    b.try_reserve(100)?
+    b.reserve(100)?
     let cap = b.capacity()
     assert(cap >= 105)
-    let Err(.Refused) = b.try_reserve(int.max) else { assert(false); return }
+    let Err(.Refused) = b.reserve(int.max) else { assert(false); return }
     let remaining = int.max - b.len()
-    let Err(.Refused) = b.try_reserve(remaining) else { assert(false); return }
+    let Err(.Refused) = b.reserve(remaining) else { assert(false); return }
     assert(b.str() == "café" and b.capacity() == cap)
     b.clear()
     assert(b.is_empty() and b.capacity() == cap)
@@ -136,9 +136,8 @@ fn main() -> ! AllocationError {
 #[test]
 fn negative_builder_capacity_is_not_allocation_refusal() {
     for operation in [
-        "let _ = TextBuilder.try_new(capacity: -1)",
-        "let _ = b.try_reserve(-1)",
-        "b.reserve(-1)",
+        "let _ = TextBuilder.with_capacity(-1)",
+        "let _ = b.reserve(-1)",
     ] {
         let source = format!("fn main() {{ var b = TextBuilder.new(); {operation} }}");
         let out = vero("run", &source);
@@ -241,7 +240,7 @@ fn invalidated_owners_and_mask_coordinates_are_rejected() {
             "live loan",
         ),
         (
-            r#"fn bad() { var b = TextBuilder.new(); let s = b.str(); b.reserve(1); print(s) catch _ => assert(false) }"#,
+            r#"fn bad() { var b = TextBuilder.new(); let s = b.str(); b.reserve(1) catch _ => assert(false); print(s) catch _ => assert(false) }"#,
             "live loan",
         ),
         (

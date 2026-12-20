@@ -25,7 +25,7 @@ pub fn encode(rows: List[Entry]) -> Bytes ! Failure {
         }
         length += 10 + name.len()
     }
-    var out = Bytes.try_new(capacity: length)?
+    var out = Bytes.with_capacity(length)?
     out.extend_reserved(u32.from(rows.len()).to_le_bytes())
     for row in rows {
         let name = row.name.str()
@@ -42,7 +42,7 @@ pub fn decode(bytes: Span[u8]) -> List[Entry] ! Failure {
         fail .TooManyRows
     }
     var pos = 4
-    var rows = List[Entry].try_new(capacity: count)?
+    var rows = List[Entry].with_capacity(count)?
     for _ in 0..count {
         let name_len = int.from(bytes.try_read_u16_le(pos) catch _ => fail .Truncated)
         pos += 2

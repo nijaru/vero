@@ -128,7 +128,7 @@ impl Session {
                     captures[i].retain()
                 },
                 .Function(body, count) => {
-                    var saved = List[Value].try_new(capacity: count)?
+                    var saved = List[Value].with_capacity(count)?
                     var height = 1
                     for _ in 0..count {
                         let item = stack.pop() ?? fail .InvalidProgram
