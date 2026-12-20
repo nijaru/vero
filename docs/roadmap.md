@@ -72,9 +72,9 @@ now cover mixed source modules, fallible reads and owned updates.
 2. **Library coverage.** Trace missing capabilities from real callers to
    the [module map](stdlib.md#module-map). Separate language restrictions
    from missing algorithms and services better left to packages.
-3. **Compiler assurance.** Supplement bounded edit tests with repeatable
-   coverage-guided parser and formatter runs. Keep minimized regressions
-   in the fast suite. Never execute generated input.
+3. **Compiler assurance.** Seed the [local frontend run](../tests/README.md#verify-a-checkout)
+   with the new workload. Keep minimized regressions in the fast suite.
+   Never execute generated input.
 
 Use the [prior application results](qualification.md) as controls.
 Replacing an opcode with another compiler exception does not meet the goal.

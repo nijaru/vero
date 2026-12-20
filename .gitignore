@@ -1,5 +1,9 @@
 # Compiler/build output and local caches
 /target/
+/fuzz/target/
+/fuzz/artifacts/
+/fuzz/corpus/
+/fuzz/coverage/
 /a.out
 .vero-*/
 __pycache__/

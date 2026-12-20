@@ -18,8 +18,21 @@ A newer run cancels the previous one for the same pull request or ref.
 The [frontend gate](frontend.rs) truncates small programs and deletes one
 Unicode scalar at every boundary. It compares strict parsing with editor
 recovery, checks diagnostic spans and formatting stability, and never
-runs the mutations. This is deterministic edit coverage, not continuous
-coverage-guided fuzzing or a check of native behavior.
+runs the mutations. For a local coverage-guided run, the [libFuzzer target](../fuzz/fuzz_targets/frontend.rs)
+uses the same [agreement checks](support/frontend.rs) on UTF-8 input.
+With `cargo-fuzz` installed, run from the repository root:
+
+```sh
+mkdir -p fuzz/corpus/frontend
+cp examples/{views,readings}.vro fuzz/corpus/frontend/
+cargo fuzz run --dev --sanitizer none frontend -- -runs=20000 -max_len=1024 -seed=42
+```
+
+The corpus evolves between runs. Replay a saved input by passing its
+path after `frontend` instead of the run options. Minimize disagreements
+and add them to the owning regression suite. The quick gate needs neither
+cargo-fuzz nor a corpus. This command does not test native code or run
+a sanitizer.
 
 Run affected suites locally from the repository root. Add checks by change:
 
