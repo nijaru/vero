@@ -305,7 +305,7 @@ test "raw operations" {
     assert(copied[1] == b'b')
 
     var map = Map[Ptr[u8], int].new()
-    map.insert(p, 8)
+    map.insert(p, 8) catch _ => assert(false)
     assert(map.contains(p))
 
     var buf: Array[u8, 2] = [1, 2]

@@ -38,8 +38,8 @@ fn main() {
     var s = Set[Text].new()
     let backing = Text.from("!héllo?")
     let key = backing.str().slice(1..7)
-    m.insert(Text.from("héllo"), 41)
-    assert(s.insert(Text.from(key)))
+    m.insert(Text.from("héllo"), 41)?
+    assert(s.insert(Text.from(key))?)
     assert(m.contains(key) and s.contains(key))
     assert(not m.contains("hello") and not s.contains("hello"))
     assert(lookup(m, key) == Some(41) and m.get("missing") == None)
@@ -53,7 +53,7 @@ fn main() {
     let Some(old) = s.remove(key) else { assert(false); return }
     assert(old.str() == key and s.is_empty() and m.is_empty())
     if let Some(_) = s.remove(key) { assert(false) }
-    m.insert(Text.from(""), 7)
+    m.insert(Text.from(""), 7)?
     assert(m.get("") == Some(7))
     var words = Map.of((Text.from(key), Text.from("value")))
     if let v = words.inspect(key) { assert(v.str() == "value") } else { assert(false) }
@@ -188,11 +188,11 @@ fn map_order_survives_growth_replacement_removal_and_reuse() {
         r#"
 fn main() {
     var m = Map[int, int].new()
-    for i in 0..128 { m.insert(i, i) }
-    for i in 0..128 { m.insert(i, i + 1) }
+    for i in 0..128 { m.insert(i, i)? }
+    for i in 0..128 { m.insert(i, i + 1)? }
     m.retain(|k, v| k % 2 == 1)
     assert(m.remove(1) == Some(2) and m.remove(127) == Some(128))
-    m.insert(1, 2)
+    m.insert(1, 2)?
     with mut last = m.entry_or_insert(127, 0) { last = 128 }
     m.reserve(512)?
     var i = 0
@@ -203,8 +203,8 @@ fn main() {
     }
     assert(i == 64)
     m.clear()
-    m.insert(9, 3)
-    m.insert(2, 5)
+    m.insert(9, 3)?
+    m.insert(2, 5)?
     var total = 0
     for value in m.values() { total = total * 10 + value }
     assert(total == 35)
@@ -384,7 +384,7 @@ fn main() {
     assert(m.capacity() < cap)
     m.clear()
     assert(m.is_empty() and m.capacity() == cap)
-    m.insert(make(91, keys), make(9, vals))
+    m.insert(make(91, keys), make(9, vals))?
     m.retain(|k, v| false)
     m.clear()
     drop(take m)
@@ -448,8 +448,8 @@ fn main() {
     let x = Set.of(1, 2)
     let y = Set.of(2, 3)
     assert(not x.is_subset(y) and Set[int].new().is_subset(x))
-    assert(x.union(y) == Set.of(1, 2, 3))
-    assert(x.intersection(y) == Set.of(2) and x.difference(y) == Set.of(1))
+    assert(x.union(y)? == Set.of(1, 2, 3))
+    assert(x.intersection(y)? == Set.of(2) and x.difference(y)? == Set.of(1))
 }
 "#,
     );

@@ -18,7 +18,7 @@ impl Tally {
     pub fn new() -> Tally {
         Tally { counts: Map[u8, int].new(), releases: 0 }
     }
-    pub fn try_insert(mut self, key: u8, count: int) -> ! LogError {
+    pub fn set(mut self, key: u8, count: int) -> ! LogError {
         self.counts.set(key, count)?
     }
     pub fn get(self, key: u8) -> int? {
@@ -48,7 +48,7 @@ fn add(mut counts: Tally, level: u8) -> ! LogError {
     if let mut n = counts.entry_mut(level) {
         n = checked_total(n, 1)?
     } else {
-        counts.try_insert(level, 1)?
+        counts.set(level, 1)?
     }
 }
 

@@ -219,7 +219,7 @@ fn late(mut records: List[Counter], mut maps: List[Map[int, int]]) {
     }
     i = 1
     records[i].mark(2)
-    maps[i].insert(3, 5)
+    maps[i].insert(3, 5) catch _ => assert(false)
 }
 fn main() {
     var records = List[Counter].of(Counter.new(), Counter.new())
@@ -391,7 +391,7 @@ fn main() { read([Counter.new()], 1) }
 fn indexed_receiver_freezes_parent_through_body_and_deferred_cleanup() {
     for conflict in [
         "maps.push(Map[int, int].new()) catch _ => assert(false)",
-        "maps[j].insert(4, 1)",
+        "maps[j].insert(4, 1) catch _ => assert(false)",
         "let _ = maps[j].len()",
         "defer { if let mut other = maps[j].entry(3) { other += 1 } }",
     ] {

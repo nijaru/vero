@@ -44,7 +44,7 @@ the release counter advanced exactly once. Insert this line immediately
 before the assignment to `n` in `write_then_check`.
 
 ```vero
-counts.try_insert(level, 0)?
+counts.set(level, 0)?
 ```
 
 The structural update conflicts with the projection still needed by `n`.
@@ -52,7 +52,7 @@ The structural update conflicts with the projection still needed by `n`.
 ## Storage and refusal
 
 Each task borrows one line at a time and keeps at most two map entries.
-A hit increments the count in place. On a miss, `Tally.try_insert` uses
+A hit increments the count in place. On a miss, `Tally.set` uses
 [`Map.set`](../../stdlib/map.md#stdmap). If growth fails, the map
 is unchanged. The tally reports
 `.Allocation(.Refused)` rather than retrying. No partial totals are printed.

@@ -60,14 +60,13 @@ controls, not a separate backlog.
 **Make allocation failure predictable across APIs.** Compare the
 [implemented policy](spec/03-data-and-containers.md#allocation-guarantees)
 with the [collection study](design/collections.md#construction-access-and-failure).
-List insertion, bulk growth and buffered I/O construction now report
-refusal by default. The [wire encoder](../tests/fixtures/inventory/src/wire/lib.vro)
+Bulk growth and buffered I/O construction now report refusal by default.
+The [wire encoder](../tests/fixtures/inventory/src/wire/lib.vro)
 and [buffered writer](../stdlib/buffer.vro) use `extend_reserved` where
 growth would violate their contracts. Collections and text builders
-separate empty construction from fallible capacity requests. List,
-table and deque pushes share one ownership rule. Next compare map and
-set insertion with replacement, then text builder writes and owning
-conversions.
+separate empty construction from fallible capacity requests. For lists,
+tables, deques, maps and sets, ordinary insertion drops rejected inputs;
+`_recover` returns them. Check text builder writes and owning conversions next.
 
 1. Follow one owner from construction through insertion and replacement.
    Compare a consumed input, an owner returned for retry and a borrowed

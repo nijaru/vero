@@ -1989,6 +1989,22 @@ Making every caller unpack that pair repeated the same discard in the
 parser, importer and interpreter. Reserving before transfer is useful
 for a batch but shouldn't be necessary to retry one insertion.
 
+Equal keys need not own the same resources. With equality and hashing
+based on an ID alone, Rust 1.100.1 kept the original stamp on both
+`HashMap::insert` and `HashSet::insert`. `HashSet::replace` returned the
+old element and stored the new stamp. Vero [tests the opposite choice
+for insertion](../tests/map_gate2.rs): the incoming entry wins, including
+its key. Change only the value through `entry` or [`set`](stdlib/map.md).
+A separate operation to return the displaced key would need a caller
+that uses it. Recovery on refusal returns the **incoming** owners.
+
+Zig 0.17.1's `HashMapUnmanaged.getOrPutContextAdapted` can look up a
+borrowed key and expose a slot for initialization. It attempts growth
+before probing, retrying lookup on allocation failure. For [word
+counting](qualification.md#word-counting-and-buffered-output) keep hits
+free of growth and avoid exposing a partially initialized slot. The
+cost is a second hash on a miss.
+
 An empty owner and a storage request have different failure contracts.
 Rust 1.100.1's `Vec` separates `new` from `with_capacity` and offers
 `try_reserve` alongside `reserve`. Zig 0.17.1's `ArrayList` separates

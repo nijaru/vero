@@ -70,10 +70,10 @@ fn main() {
     let a = Map.of((1, source.str()), (2, "second"))
     var b = Map.of((2, "second"), (1, "first"))
     assert(a == b)
-    b.insert(1, "changed")
+    b.insert(1, "changed")?
     assert(a != b)
     b.remove(1)
-    b.insert(3, "first")
+    b.insert(3, "first")?
     assert(a != b)
     let m = Map.of((1, Text.from("a")), (2, Text.from("b")))
     assert(m == Map.of((2, Text.from("b")), (1, Text.from("a"))))

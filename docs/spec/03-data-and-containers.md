@@ -312,14 +312,14 @@ For `List`, `Bytes`, `Map`, `Set`, `Deque`, `Table`, `Pool` and `TextBuilder`,
 Both return `AllocationError.Refused` on size overflow or allocation
 refusal. Negative counts trap. Refusal leaves an existing owner unchanged.
 
-Borrowing operations such as
-`text(s)` and `x.try_clone()` leave their source with
-its caller. A fallible builder leaves its existing owner ready and
-returns any owner it refused to take. Completed work outside the
-operation's guarantee remains completed.
+Map and set insertion replaces equal entries without growing. On refusal,
+`insert` destroys the incoming owners and reports `AllocationError.Refused`.
+`insert_recover` returns them instead. Neither changes the collection on
+refusal. Set union, intersection and difference borrow their inputs and
+release any partial output on refusal.
 
-For example, if a map refuses a populated list, the error owns the key
-and the entire list. If a later `push_recover` into a resident list refuses an
+For example, if `map.insert_recover` refuses a populated list, the error
+owns the key and the entire list. If a later `push_recover` into a resident list refuses an
 item, the list stays in the map and only the item comes back with the
 error. Neither guarantee covers allocation in argument expressions,
 callbacks or a retry.

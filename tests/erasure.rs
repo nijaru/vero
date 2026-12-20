@@ -403,7 +403,7 @@ fn main() {
     let Ok(c) = Box.try_new(13) else { assert(false); return }
     assert(c > a)
     var map = Map[Box[int], int].new()
-    map.insert(take a, 5)
+    map.insert(take a, 5)?
     assert(map.contains(b))
     send(b)
     share(b)

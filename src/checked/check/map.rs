@@ -133,29 +133,35 @@ impl Checker<'_> {
             take_key.clone(),
             ("value", Take, value.clone()),
         ];
-        for (name, op, inputs, ret, error) in [
-            ("insert", Insert, insert.clone(), Type::Void, None),
-            ("try_insert", TryInsert, insert, Type::Void, Some(refusal)),
+        for (name, op, error) in [
+            ("$insert_literal", InsertLiteral, None),
+            (
+                "insert",
+                Insert,
+                Some(Type::Enum(b.allocation_error_enum, vec![])),
+            ),
+            ("insert_recover", InsertRecover, Some(refusal)),
         ] {
             let id = self.register_intrinsic(
                 name,
-                Some(map.clone()),
+                (op != InsertLiteral).then(|| map.clone()),
                 2,
                 generics.clone(),
-                inputs,
-                ret,
+                insert.clone(),
+                Type::Void,
                 error,
                 vec![],
                 BuiltinOp::Map(op, None),
             );
-            if matches!(op, Insert | TryInsert) {
-                let f = &mut self.checked.functions[id.0];
-                f.params[0]
-                    .writeback_from
-                    .push(DependencySource::inherited(2, vec![]));
-                if op == TryInsert {
-                    f.from_sources.push(DependencySource::inherited(2, vec![]));
-                }
+            let f = &mut self.checked.functions[id.0];
+            f.params[0]
+                .writeback_from
+                .push(DependencySource::inherited(2, vec![]));
+            if op == InsertLiteral {
+                f.is_pub = false;
+                self.checked.builtins.map_insert_literal = id;
+            } else if op == InsertRecover {
+                f.from_sources.push(DependencySource::inherited(2, vec![]));
             }
         }
         for (name, default) in [

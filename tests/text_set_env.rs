@@ -332,23 +332,23 @@ fn affine_hash_traversal() {
         r#"
 fn main() {
     var set = Set[Text].with_capacity(1)?
-    assert(set.insert(Text.from("hi")))
+    assert(set.insert(Text.from("hi"))?)
     set.reserve(100)?
     assert(set.capacity() >= 101)
-    assert(not set.insert(Text.from("hi")))
-    assert(set.insert(Text.from("bye")))
+    assert(not set.insert(Text.from("hi"))?)
+    assert(set.insert(Text.from("bye"))?)
     assert(set.len() == 2 and set.contains(Text.from("hi")))
     var another = Set[Text].new()
-    let Ok(true) = another.try_insert(Text.from("hi")) else { assert(false); return }
+    let Ok(true) = another.insert_recover(Text.from("hi")) else { assert(false); return }
     assert(another != set)
-    another.insert(Text.from("bye"))
+    another.insert(Text.from("bye"))?
     assert(another == set)
     let Some(removed) = another.remove(Text.from("hi")) else { assert(false); return }
     assert(removed.str() == "hi")
     for s in set { assert(not s.is_empty()) }
     for s in take set { drop(take s); break }
     var m = Map[Text, Text].with_capacity(1)?
-    m.insert(Text.from("city"), f"Lima{4}")
+    m.insert(Text.from("city"), f"Lima{4}")?
     m.reserve(100)?
     assert(m.capacity() >= 101)
     for (k, v) in m { assert(k.str() == "city" and v.str() == "Lima4") }
@@ -386,15 +386,15 @@ impl Drop for Value {
 }
 fn main() {
     var set = Set[Key].new()
-    set.insert(Key { id: 1 })
-    set.insert(Key { id: 2 })
+    set.insert(Key { id: 1 })?
+    set.insert(Key { id: 2 })?
     for key in set { assert(key.id >= 1) }
     print("consume set") catch _ => assert(false)
     for key in take set { assert(key.id >= 1); break }
     print("set drained") catch _ => assert(false)
     var map = Map[Key, Value].new()
-    map.insert(Key { id: 3 }, Value { id: 3 })
-    map.insert(Key { id: 4 }, Value { id: 4 })
+    map.insert(Key { id: 3 }, Value { id: 3 })?
+    map.insert(Key { id: 4 }, Value { id: 4 })?
     for (key, value) in map { assert(key.id == value.id) }
     print("consume map") catch _ => assert(false)
     for (key, value) in take map { assert(key.id == value.id); break }

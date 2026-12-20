@@ -50,7 +50,7 @@ fn breadth_first(graph: Pool[Node], start: Id[Node]) -> List[Id[Node]] ! Request
         let n = graph.get(id) ?? fail .MissingNode
         for edge in n.edges {
             let next = edge ?? continue
-            if seen.insert(next) {
+            if seen.insert(next)? {
                 queue.push(next)?
             }
         }

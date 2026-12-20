@@ -446,7 +446,7 @@ be `Storable` or `Copy`. Lookup borrows the query; insertion takes the key
 and value.
 
 A `Map[Text, Str]` owns its keys but borrows the bytes of its values.
-`set`, `insert` and `try_insert` retain the value’s backing, not a copy of
+`set`, `insert` and `insert_recover` retain the value’s backing, not a copy of
 the bytes. A result of `get` or `remove` can outlive the map but not that
 backing. A helper returning such a result declares `from value self`.
 Replacing or removing one key does not release a particular backing loan.
@@ -464,8 +464,8 @@ fn len(self) -> int
 fn contains(self, key: K) -> bool
 fn get(self, key: K) -> Option[V]    # Requires V: Copy.
 accessor inspect(self, key: K) -> read V
-fn insert(mut self, take key: K, take value: V) -> void
-fn try_insert(mut self, take key: K, take value: V) -> void ! (AllocationError, K, V)
+fn insert(mut self, take key: K, take value: V) -> void ! AllocationError
+fn insert_recover(mut self, take key: K, take value: V) -> void ! (AllocationError, K, V)
 accessor entry(mut self, key: K) -> mut V
 accessor always entry_or_insert(mut self, take key: K, take default: V) -> mut V
 accessor always entry_or_insert_with(mut self, take key: K, make: () -> V) -> mut V
@@ -505,13 +505,12 @@ with mut count = counts.entry_or_insert(key, 0) {
 `entry_or_insert_with` lends the same exclusive place but calls `make()`
 only on a miss, avoiding construction of an unused default.
 
-Insertion replaces an equal entry and destroys the displaced key and
-value. If growth or compaction fails, `insert` traps and `try_insert`
-returns both unaccepted owners without changing the map.
-For `V: Storable`, [`insert_or_drop`](../../stdlib/map.vro) takes the same
-owned arguments but destroys both on refusal and returns only
-`AllocationError`. It neither probes first nor copies a borrowed key.
-Use `try_insert` to retry with the original inputs.
+On a hit, `insert` and `insert_recover` replace both owners in place,
+destroying the old value and then the old key. Use `entry` to change just
+the value. If growth or compaction fails on a miss, both insertion methods
+leave the map unchanged. `insert` drops the incoming value and key and
+reports `AllocationError.Refused`; `insert_recover` returns both for retry.
+
 `contains` tests for a hit. `remove` destroys the stored key and returns
 the stored value by ownership, or returns `None` on a miss.
 
@@ -536,26 +535,27 @@ fn with_capacity(capacity: int) -> Set[T] ! AllocationError
 fn reserve(mut self, additional: int) -> void ! AllocationError
 fn len(self) -> int
 fn contains(self, item: T) -> bool
-fn insert(mut self, take item: T) -> bool
-fn try_insert(mut self, take item: T) -> bool ! (AllocationError, T)
+fn insert(mut self, take item: T) -> bool ! AllocationError
+fn insert_recover(mut self, take item: T) -> bool ! (AllocationError, T)
 fn remove(mut self, item: T) -> Option[T]
 fn is_subset(self, other: Set[T]) -> bool
 # T: Copy
-fn union(self, other: Set[T]) -> Set[T]
-fn intersection(self, other: Set[T]) -> Set[T]
-fn difference(self, other: Set[T]) -> Set[T]
+fn union(self, other: Set[T]) -> Set[T] ! AllocationError
+fn intersection(self, other: Set[T]) -> Set[T] ! AllocationError
+fn difference(self, other: Set[T]) -> Set[T] ! AllocationError
 ```
 
 `Set[Text]` accepts borrowed `Str` arguments for `contains` and `remove`
 without copying the key. `is_subset` tests whether every element of `self`
 is in `other`. `union`, `intersection`, and `difference` return new sets
 containing elements in either set, in both, or in `self` only, respectively.
+On refusal they drop the partial result and leave both inputs unchanged.
 
 `len` counts elements. `contains` tests for an equal element.
 Insertion returns `true` for a new element. On an equal hit it replaces
 and destroys the displaced element and returns `false`. On allocation
-refusal, `insert` traps and `try_insert` preserves the set and returns the
-unaccepted owner. `remove` returns the stored element by ownership or
+refusal, both methods preserve the set. `insert` drops the new element;
+`insert_recover` returns it. `remove` returns the stored element by ownership or
 `None` on a miss. `Set[T]` implements `Each[T]` (borrowing each live
 element) and `EachTake[T]` (consuming the set and destroying unvisited
 elements on `.Stop`). `Set[T]` does not implement `EachMut[T]`.
@@ -586,8 +586,8 @@ Set iteration order is unspecified.
 
 A failed `reserve` leaves the collection unchanged. When a call takes
 an owner, check what its error carries. `List.push` drops a rejected item;
-`List.push_recover`, `Box.try_new` and `Map.try_insert` return unaccepted
-owners in the error. Some operations, including `Box.new` and `Map.insert`,
+`List.push_recover`, `Box.try_new` and `Map.insert_recover` return unaccepted
+owners in the error. Some operations, including `Box.new` and `Map.of`,
 still trap on refusal. Completed effects from preparing arguments stand.
 
 [Hosted collections](../spec/03-data-and-containers.md#allocation-policy-hosted-convenience-over-recoverable-primitives)

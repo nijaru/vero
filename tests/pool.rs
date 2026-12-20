@@ -80,7 +80,7 @@ fn exercise() -> ! Stop {
     var visited = Map[NodeId[Node], int].new()
     var current = a
     for i in 0..3 {
-        visited.insert(current, i)
+        visited.insert(current, i) catch _ => assert(false)
         let n = see(graph, current) ?? fail .Done
         let copied = n
         let edges = copied.edges.span()

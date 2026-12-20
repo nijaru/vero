@@ -1042,7 +1042,7 @@ fn retained_map_values_keep_the_same_loan_after_helper_extraction() {
 fn main() {{
     var config = Text.from("east")
     {setup}
-    {receiver}.insert(1, "old")
+    {receiver}.insert(1, "old")?
     save(mut {receiver}, 1, config.str())
     config = Text.from("west")
     assert({receiver}.get(1) == Some("east"))

@@ -59,7 +59,7 @@ impl Summary {
         if let mut current = self.totals.entry(record.service) {
             current.merge(request)?
         } else {
-            self.totals.insert_or_drop(text(record.service)?, take request)?
+            self.totals.insert(text(record.service)?, take request)?
         }
     }
     pub fn merge(take self, take other: Summary) -> Summary ! IndexError {
@@ -70,7 +70,7 @@ impl Summary {
             if let mut current = self.totals.entry(name) {
                 current.merge(totals)?
             } else {
-                self.totals.insert_or_drop(take name, take totals)?
+                self.totals.insert(take name, take totals)?
             }
         }
         take self

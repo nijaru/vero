@@ -16,7 +16,8 @@ impl<'p> Function<'_, 'p> {
         let map_op = match op {
             SetOp::Contains => MapOp::Contains,
             SetOp::Insert => MapOp::Insert,
-            SetOp::TryInsert => MapOp::TryInsert,
+            SetOp::InsertLiteral => MapOp::InsertLiteral,
+            SetOp::InsertRecover => MapOp::InsertRecover,
             SetOp::Remove => MapOp::Remove,
         };
         self.hash_table_operation(map_op, dispatch, args, ty, span, true)

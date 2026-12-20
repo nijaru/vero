@@ -597,7 +597,7 @@ C with insufficient capacity.
 
 ## Nested allocation refusal
 
-- **Accept** passing a populated list to `Map.try_insert`. Force map
+- **Accept** passing a populated list to `Map.insert_recover`. Force map
   growth to fail, then retry with the returned key and list. Through
   `entry`, pass the resident list to a helper that calls `push_recover`.
   Refuse list growth. The resident list keeps its contents and the

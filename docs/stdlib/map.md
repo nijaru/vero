@@ -8,6 +8,7 @@
 fn set[K: Key, V: Copy](mut self: Map[K, V] <= value item, query: K.Query, item: V) -> ! AllocationError
 ```
 
+Use [`insert`](collections.md#map-entries) when you own the key and value.
 Call `orders.set(id, value)?` on a writable map. The prelude supplies
 `Map`, so no import is needed. An explicit `import std.map.set` also
 allows `set(mut orders, id, value)?`. These are [two calls to the same
@@ -58,5 +59,5 @@ fn main() {
 
 The [word counter](../../examples/frequency/src/lib.vro) borrows an existing
 count with [`entry(word)`](collections.md#map-entries) and checks for overflow before
-assigning. On a miss it calls `insert_or_drop(text(word)?, 1)?`.
+assigning. On a miss it calls `insert(text(word)?, 1)?`.
 `set` would check for an existing key again before copying the word.

@@ -16,7 +16,7 @@ const STORAGE: [&str; 6] = [
     var seen = Set[int].new()
     for i in 0..n {
         let k = i % 4
-        if seen.insert(k) { map.insert(k, value(i)) }
+        if (seen.insert(k) catch _ => return -1) { map.insert(k, value(i)) catch _ => return -1 }
         else if let mut cell = map.entry(k) { cell += value(i) }
     }
     for k in 0..5 { total += map.get(k) ?? 0 }"#,

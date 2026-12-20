@@ -8,7 +8,7 @@ trait Probe[K: Hash + Storable] {
 
 impl[K: Hash + Copy + Storable] Probe[K] for K {
     fn put[V: Copy](self, mut map: Map[K, V] <= value item, item: V) -> ! AllocationError {
-        map.try_insert(self, item) catch (error, _, _) => fail error
+        map.insert(self, item)?
     }
 }
 
@@ -18,13 +18,9 @@ impl Probe[Text] for Str {
             value = item
         } else {
             let key = text(self)?
-            map.try_insert(take key, item) catch (error, _, _) => fail error
+            map.insert(take key, item)?
         }
     }
-}
-
-pub fn insert_or_drop[K: Hash + Storable, V: Storable](mut self: Map[K, V], take key: K, take item: V) -> ! AllocationError {
-    self.try_insert(take key, take item) catch (error, _, _) => fail error
 }
 
 trait Sealed {}

@@ -15,7 +15,7 @@ fn main() {
         if let mut sum = totals.entry(name) {
             sum += value
         } else {
-            totals.insert(Text.from(name), value)
+            totals.insert(text(name)?, value)?
         }
     }
     print(samples.len(), totals.get("west") ?? 0)?

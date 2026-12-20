@@ -761,7 +761,7 @@ fn main() {
         root,
         r#"fn main() {
         var map = Map[int, int].new()
-        with mut n = map.entry_or_insert(1, 2) { map.insert(3, n) }
+        with mut n = map.entry_or_insert(1, 2) { map.insert(3, n)? }
     }"#,
     );
     failure(

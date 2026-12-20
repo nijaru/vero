@@ -40,9 +40,7 @@ impl Drop for OwnedValue {
 }
 
 fn marker(n: int) -> Map[int, int] {
-    var m = Map[int, int].new()
-    m.insert(0, n)
-    m
+    Map.of((0, n))
 }
 
 fn key(i: int) -> OwnedKey {
@@ -72,10 +70,10 @@ fn early(mut m: Map[OwnedKey, OwnedValue]) -> void ! int {
     }
 }
 
-fn ownership(refusal: bool) {
+fn ownership(refusal: bool) -> ! AllocationError {
     var m = Map[OwnedKey, OwnedValue].new()
-    m.insert(key(1), value(10))
-    m.insert(key(1), value(20))
+    m.insert(key(1), value(10))?
+    m.insert(key(1), value(20))?
     let lookup = key(1)
     if let v = m.inspect(lookup) {
         assert(v.current == 20 and v.marker.get(0) == Some(20))
@@ -97,16 +95,16 @@ fn ownership(refusal: bool) {
     drop(take taken)
     drop(take lookup)
     for i in 2..6 {
-        m.insert(key(i), value(i))
+        m.insert(key(i), value(i))?
     }
     var caught = false
-    m.try_insert(key(6), value(60)) catch (err, pending_key, pending_value) => {
+    m.insert_recover(key(6), value(60)) catch (err, pending_key, pending_value) => {
         let copy = err
         assert(copy == err and err == AllocationError.Refused)
         assert(pending_key.code == 6 and pending_key.marker.get(0) == Some(6))
         assert(pending_value.current == 60 and pending_value.marker.get(0) == Some(60))
         assert(m.len() == 4 and not m.contains(pending_key))
-        m.try_insert(take pending_key, take pending_value) catch _ => {
+        m.insert_recover(take pending_key, take pending_value) catch _ => {
             assert(false)
         }
         caught = true

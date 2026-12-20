@@ -288,7 +288,7 @@ fn bypass(mut store: MemoryStore, take replacement: Text) {
     let log_src = fs::read_to_string(&log_main).unwrap();
     let mutated_log = log_src.replace(
         "n = checked_total(n, 1)?",
-        "counts.try_insert(level, 0)?\n        n = checked_total(n, 1)?",
+        "counts.set(level, 0)?\n        n = checked_total(n, 1)?",
     );
     assert_ne!(mutated_log, log_src);
     fs::write(&log_main, mutated_log).unwrap();
@@ -302,12 +302,12 @@ fn bypass(mut store: MemoryStore, take replacement: Text) {
     );
     assert!(
         !out.status.success(),
-        "overlapping counts.try_insert during entry_mut must reject"
+        "overlapping counts.set during entry_mut must reject"
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         stderr.contains("V1004")
-            && stderr.contains("counts.try_insert(level, 0)?")
+            && stderr.contains("counts.set(level, 0)?")
             && stderr.contains("counts.entry_mut(level)"),
         "{stderr}"
     );

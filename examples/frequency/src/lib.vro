@@ -19,7 +19,7 @@ fn add_word(mut counts: Map[Text, int], word: Str) -> ! Problem {
     if let mut count = counts.entry(word) {
         count = count.try_add(1) catch _ => fail .Overflow
     } else {
-        counts.insert_or_drop(text(word)?, 1)?
+        counts.insert(text(word)?, 1)?
     }
 }
 

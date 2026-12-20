@@ -70,7 +70,7 @@ fn main() {
     assert(xs.span().try_slice(range: 0..1).is_ok())
     assert(xs.contains(target: 1))
     var m = Map[int, int].new()
-    m.insert(key: 1, value: 2)
+    m.insert(key: 1, value: 2)?
     assert(m.get(key: 1) == Some(2))
 }
 "#,

@@ -184,7 +184,7 @@ fn main() -> ! Failure {
 fn native_refusal_preserves_owners_and_drops_entries_once() {
     let owners = include_str!("../../tests/fixtures/map_owners.vro");
     let mut frees = allocation_ledger(
-        &format!("{owners}\nfn main() {{ ownership(true) }}\n"),
+        &format!("{owners}\nfn main() {{ ownership(true)? }}\n"),
         &[17],
     );
     frees[..2].sort_unstable();
@@ -208,9 +208,9 @@ fn discarded_insert_drops_both_rejected_owners_once() {
             r#"
 fn main() {
     var rows = Map[OwnedKey, OwnedValue].new()
-    let Err(.Refused) = rows.insert_or_drop(key(1), value(10)) else { assert(false); return }
+    let Err(.Refused) = rows.insert(key(1), value(10)) else { assert(false); return }
     assert(rows.is_empty())
-    rows.insert_or_drop(key(2), value(20))?
+    rows.insert(key(2), value(20))?
     assert(rows.len() == 1)
 }
 "#
@@ -219,6 +219,29 @@ fn main() {
     );
     frees.sort_unstable();
     assert_eq!(frees, [1, 2, 4, 5, 6]);
+}
+
+#[test]
+fn set_refusal_drops_or_returns_the_item_and_discards_partial_union() {
+    let owners = include_str!("../../tests/fixtures/map_owners.vro");
+    let source = r#"
+fn main() {
+    var items = Set[OwnedKey].new()
+    let Err(.Refused) = items.insert(key(1)) else { assert(false); return }
+    let Err((.Refused, pending)) = items.insert_recover(key(2)) else { assert(false); return }
+    assert(items.is_empty() and pending.marker.get(0) == Some(2))
+    assert(items.insert(take pending)?)
+    assert(not items.insert(key(2))?)
+    let a = Set.of(1, 2, 3, 4)
+    let b = Set.of(5)
+    let Err(.Refused) = a.union(b) else { assert(false); return }
+    assert(a.len() == 4 and b.contains(5))
+    assert(a.union(b)?.len() == 5)
+}
+"#;
+    let mut frees = allocation_ledger(&format!("{owners}\n{source}"), &[2, 4, 10]);
+    frees.sort_unstable();
+    assert_eq!(frees, [1, 3, 5, 6, 7, 8, 9, 11, 12]);
 }
 
 fn refuse_text_header(n: usize) -> String {
@@ -304,9 +327,9 @@ fn refused_borrowed_insert_returns_the_view_for_retry() {
 fn main() {
     let config = Text.from("orders")
     var routes = Map[int, Str].new()
-    let Err((.Refused, key, pending)) = routes.try_insert(7, config.str()) else { assert(false); return }
+    let Err((.Refused, key, pending)) = routes.insert_recover(7, config.str()) else { assert(false); return }
     assert(routes.is_empty() and key == 7 and pending == "orders")
-    routes.insert(key, pending)
+    routes.insert(key, pending)?
     assert(not routes.is_empty())
     let Some(service) = routes.remove(key) else { assert(false); return }
     drop(take routes)
@@ -331,9 +354,9 @@ fn main() {
     var groups = Map[Text, List[List[int]]].new()
     var rows = List[List[int]].with_capacity(1)?  # 1
     rows.push(List.of(10)) catch _ => assert(false)  # 2
-    let Err((.Refused, key, pending)) = groups.try_insert(Text.from("north"), take rows) else { assert(false); return }  # 3
+    let Err((.Refused, key, pending)) = groups.insert_recover(Text.from("north"), take rows) else { assert(false); return }  # 3
     assert(groups.is_empty() and key.str() == "north" and pending[0][0] == 10)
-    groups.insert(take key, take pending)  # 4
+    groups.insert(take key, take pending)?  # 4
 
     if let mut batch = groups.entry("north") {
         let Err((.Refused, row)) = add(mut batch, List.of(20)) else { assert(false); return }  # 5, 6
@@ -356,22 +379,22 @@ import std.collections.Deque
 struct Row { a: Text, b: int }
 fn main() {
     var m = Map[int, Text].with_capacity(4)?  # 1
-    m.insert(0, Text.from("kept"))
+    m.insert(0, Text.from("kept"))?
     for i in 1..500 {
         if m.capacity() == 1 { break }
-        m.insert(i, Text.from("churn"))
+        m.insert(i, Text.from("churn"))?
         let _ = m.remove(i)
     }
     assert(m.capacity() == 1)
     let Err(.Refused) = m.reserve(1) else { assert(false); return }  # 2
-    let Err((.Refused, k, v)) = m.try_insert(501, Text.from("retry")) else { assert(false); return }  # 3
+    let Err((.Refused, k, v)) = m.insert_recover(501, Text.from("retry")) else { assert(false); return }  # 3
     assert(m.capacity() == 1 and m.len() == 1 and k == 501 and v.str() == "retry")
     m.reserve(1)?  # 4: same size, no tombstones
     assert(m.capacity() == 4)
-    m.insert(k, take v)
+    m.insert(k, take v)?
     if let item = m.inspect(0) { assert(item.str() == "kept") } else { assert(false) }
     var s = Set[Text].with_capacity(4)?  # 5
-    s.insert(Text.from("set"))
+    s.insert(Text.from("set"))?
     let Err(.Refused) = s.reserve(100) else { assert(false); return }  # 6
     assert(s.capacity() == 4 and s.contains(Text.from("set")))
     var q = Deque[Text].with_capacity(4)?  # 7

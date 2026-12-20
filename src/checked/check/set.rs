@@ -149,11 +149,17 @@ impl Checker<'_> {
             );
         }
         for (name, op, intent, ret, error) in [
-            ("contains", SetOp::Contains, Read, Type::Bool, None),
-            ("insert", SetOp::Insert, Mut, Type::Bool, None),
             (
-                "try_insert",
-                SetOp::TryInsert,
+                "insert",
+                SetOp::Insert,
+                Mut,
+                Type::Bool,
+                Some(Type::Enum(b.allocation_error_enum, vec![])),
+            ),
+            ("contains", SetOp::Contains, Read, Type::Bool, None),
+            (
+                "insert_recover",
+                SetOp::InsertRecover,
                 Mut,
                 Type::Bool,
                 Some(self.allocation_refusal(key.clone())),
@@ -167,7 +173,7 @@ impl Checker<'_> {
             ),
         ] {
             let operand = match op {
-                SetOp::Insert | SetOp::TryInsert => ("item", Take, key.clone()),
+                SetOp::Insert | SetOp::InsertRecover => ("item", Take, key.clone()),
                 _ => ("item", Read, key.clone()),
             };
             let mut f = io_function(
@@ -237,6 +243,7 @@ impl Checker<'_> {
         storable.params[0]
             .bounds
             .push(io::trait_ref(b.storable_trait));
+        let allocation = Type::Enum(b.allocation_error_enum, vec![]);
         let operands = params(&[("self", Read, set.clone()), ("other", Read, set.clone())]);
         self.collection_body(
             io_function("is_subset", operands.clone(), Type::Bool, None),
@@ -255,19 +262,24 @@ impl Checker<'_> {
         for (name, body) in [
             (
                 "union",
-                "for x in self { let _ = out.insert(x) }; for x in other { let _ = out.insert(x) }",
+                "for x in self { let _ = out.insert(x)? }; for x in other { let _ = out.insert(x)? }",
             ),
             (
                 "intersection",
-                "for x in self { if other.contains(x) { let _ = out.insert(x) } }",
+                "for x in self { if other.contains(x) { let _ = out.insert(x)? } }",
             ),
             (
                 "difference",
-                "for x in self { if not other.contains(x) { let _ = out.insert(x) } }",
+                "for x in self { if not other.contains(x) { let _ = out.insert(x)? } }",
             ),
         ] {
             self.collection_body(
-                io_function(name, operands.clone(), set.clone(), None),
+                io_function(
+                    name,
+                    operands.clone(),
+                    set.clone(),
+                    Some(allocation.clone()),
+                ),
                 storable.clone(),
                 &format!("fn body() {{ var out = Set[T].new(); {body}; take out }}"),
             );

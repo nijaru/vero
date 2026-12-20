@@ -33,7 +33,7 @@ impl Store for MemoryStore {
     }
     fn put(mut self, take key: Text, take val: Text) -> void ! StoreError {
         check_record(key, val)?
-        self.entries.insert(take key, take val)
+        self.entries.insert(take key, take val)?
     }
     fn len(self) -> int {
         self.entries.len()

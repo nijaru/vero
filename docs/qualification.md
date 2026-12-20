@@ -48,11 +48,11 @@ This isolates short writes, not file or socket throughput.
 ## Word counting and buffered output
 
 [Frequency](../examples/frequency/src/lib.vro) borrows an existing count
-once. On a miss, `insert_or_drop` passes the new key to `try_insert`
-without a second borrowed probe, cutting three hashes to two. A rebuild can still probe multiple buckets. The
+once. On a miss, `insert` hashes the owned key after the borrowed probe.
+Using `set` here would repeat the borrowed probe. The
 [allocation tests](../src/backend/map_tests.rs) refuse both key storage
 and table growth. A separate refusal with owning keys and values checks
-that both are destroyed exactly once. The original `try_insert` test
+that both are destroyed exactly once. The `insert_recover` test
 recovers both and retries.
 
 The [stream tests](../examples/frequency/src/lib_test.vro) compare every

@@ -123,7 +123,7 @@ fn main() {
     assert(total == 6)
     let copy = i.clone()
     var map = Map[Index[4], int].new()
-    map.insert(i, 71)
+    map.insert(i, 71) catch _ => assert(false)
     assert(map.contains(copy))
 }
 "#,

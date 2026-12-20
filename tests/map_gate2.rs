@@ -43,8 +43,8 @@ fn main() {
     var rebuilds = 0
     for i in 0..200000 {
         let before = map.capacity()
-        map.insert(i, i + 1)
-        assert(set.insert(i))
+        map.insert(i, i + 1)?
+        assert(set.insert(i)?)
         if map.capacity() > before + 1 {
             # A single reused slot can recover at most one unit. A jump
             # without growth witnesses a rebuild, not just successful hits.
@@ -71,7 +71,7 @@ fn main() {
     set.reserve(10000)?
     assert(map.capacity() >= 10512 and set.capacity() >= 10512)
     for i in 199488..200000 {
-        assert(map.get(i) == Some(i + 1) and not set.insert(i))
+        assert(map.get(i) == Some(i + 1) and not set.insert(i)?)
     }
 }
 "#,
@@ -199,9 +199,7 @@ impl Slot {
 pub struct Index { counts: Map[int, int] }
 impl Index {
     pub fn new() -> Index {
-        var counts = Map[int, int].new()
-        counts.insert(0, 1)
-        Index { counts: take counts }
+        Index { counts: Map.of((0, 1)) }
     }
     pub accessor entry(mut self, key: int) -> mut int {
         if let mut v = self.counts.entry(key) {
@@ -254,28 +252,28 @@ fn update_index(mut index: Index, key: int) -> void ! CountError {
     }
 }
 
-fn tombstones() {
+fn tombstones() -> ! AllocationError {
     var table = Map[u8, int].new()
     # FNV has an odd multiplier, so these keys visit every home slot in
     # the initial eight-slot allocation. Leave no empty terminator.
     for i in 0..8 {
         let key = u8.from(i)
-        table.insert(key, i)
+        table.insert(key, i)?
         assert(table.remove(key) == Some(i))
     }
     assert(not table.contains(8u8) and table.get(8u8) == None)
     assert(table.remove(8u8) == None)
     if let v = table.inspect(8u8) { assert(false) }
     if let mut v = table.entry(8u8) { assert(false) }
-    table.insert(8u8, 42)
+    table.insert(8u8, 42)?
     assert(table.len() == 1 and table.get(8u8) == Some(42))
 }
 
-fn exercise() {
-    tombstones()
+fn exercise() -> ! AllocationError {
+    tombstones()?
     var derived: Table[Derived, int] = Table.new()
     let key = Derived.Data { active: true, code: 4 }
-    derived.insert(Derived.Data { code: 4, active: true }, 1)
+    derived.insert(Derived.Data { code: 4, active: true }, 1)?
     var trace = 0
     var caught = false
     update_derived(mut derived, key, mut trace) catch .Refused(total, saved) => {
@@ -293,18 +291,22 @@ fn exercise() {
     assert(trace == 37 and derived.get(key) == Some(3))
 
     var colliding = Table[Key, int].new()
-    for i in 0..128 { colliding.insert(Key { code: i, stamp: i }, i) }
+    for i in 0..128 { colliding.insert(Key { code: i, stamp: i }, i)? }
     for i in 0..128 {
         assert(colliding.contains(Key { code: i, stamp: -1 }))
         assert(colliding.get(Key { code: i, stamp: -1 }) == Some(i))
     }
     for i in 0..64 { assert(colliding.remove(Key { code: i * 2, stamp: 0 }) == Some(i * 2)) }
     for i in 0..64 { assert(not colliding.contains(Key { code: i * 2, stamp: 0 })) }
-    for i in 128..260 { colliding.insert(Key { code: i, stamp: 0 }, 1) }
+    for i in 128..260 { colliding.insert(Key { code: i, stamp: 0 }, 1)? }
     assert(colliding.len() == 196)
     trace = 0
     caught = false
     let hit = Key { code: 1, stamp: 999 }
+    var seen = Set.of(Key { code: 1, stamp: 1 })
+    assert(not seen.insert(Key { code: 1, stamp: 999 })?)
+    let Some(stored) = seen.remove(hit) else { assert(false); return }
+    assert(stored.stamp == 999)
     update_custom(mut colliding, hit, mut trace) catch .Refused(total, saved) => {
         assert(total == 2 and saved == 92)
         assert(trace == 27 and colliding.get(hit) == Some(2))
@@ -349,8 +351,8 @@ fn exercise() {
     update_index(mut index, 1) catch _ => { assert(false) }
     assert(index.total() == 23577)
 
-    derived.insert(Derived.Data { code: 4, active: true }, 1)
-    colliding.insert(Key { code: 1, stamp: 0 }, 1)
+    derived.insert(Derived.Data { code: 4, active: true }, 1)?
+    colliding.insert(Key { code: 1, stamp: 0 }, 1)?
     caught = false
     exact_derived(mut derived, key) catch .Refused(total, saved) => {
         assert(total == 2 and saved == 92 and derived.get(key) == Some(2))
@@ -365,7 +367,7 @@ fn exercise() {
     assert(caught)
 }
 
-fn main() { exercise(); hash_bytes(); ownership(false) }
+fn main() { exercise()?; hash_bytes(); ownership(false)? }
 "#;
 
 const HASH_BYTES: &str = r#"import std.collections.Hasher
@@ -433,7 +435,7 @@ fn main() {
         let op = edit % 8
         let key = Key { code: edit / 8, stamp: step }
         if op < 3 {
-            rows.insert(take key, step)
+            rows.insert(take key, step)?
         } else if op < 5 {
             with mut n = rows.entry_or_insert(take key, 0) { n += 1 }
         } else if op < 7 {
@@ -506,7 +508,7 @@ fn gate_two_through_check_run_build_and_test() {
     write(
         root,
         "src/map_test.vro",
-        "test \"gate two\" { exercise(); hash_bytes(); ownership(false) }\n",
+        "test \"gate two\" -> ! AllocationError { exercise()?; hash_bytes(); ownership(false)? }\n",
     );
     success(vero(root, &["check"]));
     let (line, col) = CALLER
@@ -630,7 +632,7 @@ fn main() {
     let Err(7) = update(mut routes, "east", config.str(), keep) else { assert(false); return }
     let service = read(routes, "east")
     var ids = Map[int, Str].new()
-    ids.insert(1, "old")
+    ids.insert(1, "old")?
     let Err(7) = update(mut ids, 1, config.str(), |s| s) else { assert(false); return }
     assert(read(ids, 1) == service)
     drop(take ids)
@@ -789,7 +791,11 @@ fn checker_rejects_map_loan_and_storage_violations() {
         "conflicts with a live loan",
     );
     for (binding, op, effect) in [
-        ("mut v", "entry", "map.insert(2, 3)"),
+        (
+            "mut v",
+            "entry",
+            "map.insert(2, 3) catch _ => assert(false)",
+        ),
         ("mut v", "entry", "map.remove(2)"),
         ("v", "inspect", "map.remove(2)"),
     ] {
