@@ -5,7 +5,8 @@ to reason about. Start with ordinary values and functions. Ask about
 storage when something must survive, about synchronization when work
 overlaps, and about recovery when a failure changes what to do next.
 
-**Design 10 is the adopted implementation target.** The
+**[Review the integrated candidate](next.md)** for the proposed changes.
+Design 10 remains the adopted baseline during review. The
 [language boundary](candidate.md#language-boundary) defines its scope.
 The [review](#design-10-review) explains the choices.
 Start with [a column sum and a word counter](candidate.md#sum-a-column),

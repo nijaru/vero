@@ -29,55 +29,53 @@ and compare diagnostics and executable behavior on the same programs.
 
 | In order | Evidence needed to move on |
 | --- | --- |
-| **Correctness review** | Decide which guarantees ordinary code should get, which need explicit verification and which architectural choices would be costly to reverse. Compare against keeping the language unchanged. |
-| **Library expressiveness** | Replace compiler-only algorithms with checked Vero. A user-defined type must work through the same generic interface as a built-in, including borrowed arguments, effects and rejection diagnostics. Identify what still requires compiler support and why. |
-| **Application simplicity** | Preserve the streaming counter and Logscope guarantees as interfaces change: borrowed hits, lazy key creation, explicit refusal ownership and checked updates. |
-| **General-purpose coverage** | Review the [module map](stdlib.md#module-map) against tools, libraries and services. Classify gaps as missing semantics, library work, external packages or non-goals. Use the interpreter as a contrast to text pipelines. |
-| **Native readiness** | Meet the [release checks](#what-would-make-v001-ready), including clean installs and fresh versus incremental agreement. Keep proposed guarantees and unverified targets out of support claims. |
+| **Settle the language** | Review [one candidate](design/next.md) across a command, imported library and stored policy. Resolve the differences with Design 10 before changing the specification. |
+| **Define what the compiler must preserve** | Give calls, implicit work and exits a precise source meaning. Trace the same operation through the [checked program](spec/09-representation-and-tooling.md#one-authoritative-checked-program), including generic assumptions, failure and cleanup. Identify which guarantees depend on trusted primitives. |
+| **Deliver one complete path** | After adoption, take an application from source through checking, inspection, native execution and editor feedback. A valid private change should preserve callers. A broken promise should fail at the right boundary, with the same explanation in fresh and incremental builds. |
+| **Generalize through the library** | Apply the rules to ordinary Vero collections, streams, user types, callbacks and services. Remove compiler exceptions and redundant APIs. Check the [module map](stdlib.md#module-map) against non-streaming programs too. |
+| **Qualify native use** | Meet the [release checks](#what-would-make-v001-ready). Measure edit latency, allocations and execution on complete applications. Report what is checked, tested, assumed or still unverified separately for each target. |
+
+Independent assurance and self-hosting span these milestones. Preserve the
+distinction between validating source decisions, proving library behavior
+and establishing that a particular binary preserves it. Don't wait until
+the compiler is self-hosted to define those obligations.
 
 ### Language simplification · weeks
 
-Start each sprint with code a Vero programmer should no longer have
-to write, or a rule they should no longer have to learn. Show the
-complete caller before and after an edit across modules. Preserve
-observable ownership, failure, cleanup and cost. A smaller example
-doesn't count if the same complexity moved into a helper or compiler
-exception.
+The [comparison](design/foundations.md#decision-trial-make-the-desk-a-service)
+found that storing work as data and storing a function can give the same
+answers but different transfer and effect guarantees. The [correctness
+experiments](design/correctness.md#follow-up-experiments) found that a
+broken restore can have the same public interface as two correct ones.
+These results motivate reviewing public guarantees before consolidating
+library operations. Neither establishes that the candidate is sound.
 
-1. **Errors and cleanup.** Remove repeated translation at command and
-   library boundaries. Keep context that changes how a caller recovers.
-2. **Ownership.** Check which annotations communicate a real transfer
-   or retained dependency. Eliminate ones the interface already settles.
-3. **Generics and traits.** Use the same operation directly and through
-   a bound. Remove special cases that make callers spell it differently.
-4. **Standard library.** Consolidate operations with the same ownership,
-   allocation and failure contract. Keep materially different choices.
-5. **Syntax.** Reread the resulting applications together. Prefer
-   removing a rule over adding a shorter spelling for a workaround.
-
-Use the [qualification criteria](#current-compiler-evidence-to-retain)
-to check each change. Tooling, installation and benchmarks support these
-decisions; they don't set the next sprint unless a real caller is blocked
-or a correctness, safety or material performance regression is found.
+Judge the combined burden: infer a fact when syntax and published rules
+settle it. Make a real change of authority, retention, failure or cost
+visible. Compare as if each alternative were equally well implemented.
+Use the [existing evidence](#current-compiler-evidence-to-retain) as
+controls, not a separate backlog.
 
 ### Active sprint · days
 
-**Choose the everyday language before consolidating it.** The
-[design recommendation](design/foundations.md#what-is-worth-changing-from-here)
-proposes first-class owned functions, checked effect restrictions and
-independently checkable semantics. This would revise Design 10, which
-remains the adopted baseline until a replacement is accepted.
+**Review the [integrated candidate](design/next.md) for adoption.**
+The [foundations review](design/foundations.md) explains the alternatives.
+The remaining decision is which rules to adopt together, not which solver,
+IR layout or native backend to select.
 
-Compare the [ordinary edits](design/foundations.md#design-for-the-next-edit)
-as if the alternatives were equally well implemented. Can someone extract
-a helper, retain a policy, move work to a worker and review the resulting
-public changes without reading private dependencies? Include generic
-callbacks, cleanup, structured diagnostics and the difference between
-local inference and a public guarantee. Count the burden on authors,
-reviewers and running programs, not the cost to build the compiler.
+The [two providers](design/next.md#a-second-provider) separate a concrete
+policy, a returned function and a runtime choice of representations.
+The [boundary review](design/next.md#what-the-candidate-must-preserve)
+checks where implicit behavior would change a caller's rights.
 
-Settle the source contract and [implementation approach](design/foundations.md#how-to-build-toward-this-language)
-before routine consolidation. Keep unadopted rules in design.
+**Next decision:** accept that combination or identify an edit that
+still needs a different rule. On adoption, reconcile the reference
+programs, mark displaced rules and specify the source semantics. Only
+then resume implementation. Start with the reading command and an
+imported scoring policy: test the first tie, private representation change,
+forbidden retained view and hidden logging. Compare source, public API,
+diagnostics, allocations and native results after the same edits.
+Collection growth, text helpers and benchmark work can wait.
 
 ### Safety decisions for the candidate
 

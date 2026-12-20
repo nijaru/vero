@@ -3,9 +3,9 @@
 Vero is experimental and unreleased. Work on `main` and preserve concurrent changes.
 
 - For open-ended work, follow the [active sprint](docs/roadmap.md#active-sprint--days).
-  [Design 10](docs/design/README.md) is adopted. Implement accepted changes;
-  keep alternatives in `docs/design/` until adopted. Current behavior is
-  evidence, not a constraint on alternatives.
+  The [design overview](docs/design/README.md) distinguishes the adopted
+  baseline from proposals. Keep alternatives in `docs/design/` until
+  adopted. Current behavior is evidence, not a constraint on alternatives.
 - Judge changes in a complete application and a realistic edit across modules.
   Readers and coding agents should be able to predict ownership, failure and
   cost from the interface. Check the resulting code, diagnostics and measured
