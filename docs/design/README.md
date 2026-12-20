@@ -12,6 +12,7 @@ Start with [a column sum and a word counter](candidate.md#sum-a-column),
 or follow the booking example from a command to a service. Then
 compare [storage and execution choices](#choose-where-the-work-happens).
 The [API audit](api-audit.md) compares library operations by caller intent.
+The [correctness review](correctness.md) compares alternatives before further consolidation.
 For today's compiler, use the [guide](../guide/README.md).
 
 ## Sell two groups of tickets

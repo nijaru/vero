@@ -61,35 +61,23 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Investigate correctness before further consolidation.** Design 10
-remains the implementation baseline, not a constraint on alternatives.
-No new syntax, proof system or backend is assumed. Pause routine library
-consolidation during this review; confirmed safety defects still come first.
+**Test the [correctness review](design/correctness.md) against design alternatives.**
+The review found a wrong lexical binding that passed all seven interpreter
+package tests. Bounds and ownership alone would not catch it. Ledger needs
+rollback on typed failure; an admitted task can correctly publish a write
+after another admission fails. Design 10 remains the implementation
+baseline. No additional syntax, proof system or backend is adopted.
 
-1. **Identify the guarantees.** Start with [Ledger](../examples/ledger/src/store/lib.vro):
-   can a caller tell whether a failed batch changed the book? Contrast
-   the [interpreter](../examples/interpreter/README.md) retaining a closure
-   after a failed replacement and [regional tasks](#language-design-review)
-   draining on refusal. Trace a correct edit and a plausible wrong edit
-   across modules. Separate what types exclude, what traps, what returns
-   an error, what tests cover and what a reader must still trust.
-2. **Compare approaches on those edits.** Include a best-effort solution
-   using today's types and APIs, inferred refinements and modular contracts,
-   and a proof-oriented redesign. Consider replacing existing ownership,
-   mutation or effect rules, not just adding annotations. Use primary
-   sources and worked examples. Report programmer effort, diagnostic
-   quality, stability under edits and costs; label unmeasured claims.
-3. **Trace the trust boundary.** Follow an obligation from source through
-   the [checked program](spec/09-representation-and-tooling.md#one-authoritative-checked-program),
-   specialization, cleanup, optimization and execution. Compare independent
-   validation with verified compilation. Include imported contracts, caches,
-   foreign code, resource exhaustion and the self-hosting bootstrap.
-   Distinguish source guarantees from executable guarantees.
-4. **Recommend a direction.** Publish a design review with the strongest
-   counterexample to each alternative, changes needed now, reversible
-   experiments, and evidence that would change the recommendation.
-   Keeping current semantics is a valid result. Resolve consequential
-   choices before changing the specification or compiler.
+1. Compare ordinary encapsulation, value-like publication and explicit
+   outcome contracts on the [same caller edits](design/correctness.md#decision-and-evidence-still-needed).
+   Include the repeated-name counterexample. Check what the caller can
+   rely on without reading the provider and what changes on a private edit.
+2. Trace rollback and task drain from checked decisions alone. Identify
+   any missing semantic facts before proposing an IR change.
+3. Compare authoring effort, diagnostics, edit stability and measured costs.
+   Decide whether to retain the current model, extend it or reopen the
+   foundations before consolidating APIs. Keep sketches separate from
+   the specification and compiler pending adoption.
 
 Then revisit allocation refusal, streaming text and library coverage
 against the findings. Keep [existing results](qualification.md) as controls.
