@@ -11,6 +11,15 @@ one of these packages from input to output:
   fault drops that fragment but leaves earlier counts intact. The CLI
   prints only after a successful scan. From `examples/frequency`, run
   `printf 'red blue\nred\n' | vero run` to print `red 2` then `blue 1`.
+- [Interpreter](interpreter/src/main/main.vro) reads one integer expression
+  per line. From `examples/interpreter`, run
+  `printf '2+3*4\n(2+3)*4\n' | vero run` to print `14` then `20`.
+  The [parser](interpreter/src/parser/lib.vro) emits operands before each
+  operator, so the [evaluator](interpreter/src/lib.vro) needs a value stack
+  rather than a recursive walk. Decimal literals are unsigned in the source;
+  subtraction can produce negative values. Parentheses nest to 64 levels.
+  The first error stops execution and reports a zero-based byte offset
+  within the line for syntax or arithmetic failures.
 - [Ledger](ledger/README.md) is a compact starter package. Parse a posting,
   update a balance with checked arithmetic, and test what happens on overflow.
 - [Logscope](logscope/README.md) is a multi-module CLI. Query log files

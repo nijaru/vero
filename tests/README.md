@@ -25,6 +25,7 @@ With `cargo-fuzz` installed, run from the repository root:
 ```sh
 mkdir -p fuzz/corpus/frontend
 cp examples/{views,readings}.vro fuzz/corpus/frontend/
+cp examples/interpreter/src/parser/lib.vro fuzz/corpus/frontend/parser.vro
 cargo fuzz run --dev --sanitizer none frontend -- -runs=20000 -max_len=1024 -seed=42
 ```
 
@@ -59,7 +60,7 @@ python3 scripts/verify.py --doctests             # Complete Markdown examples
 
 `--quick` runs Rust formatting and Clippy, the link checker, Python tests, the
 `frontend` suite and `vero fmt --check` on examples, the standard library,
-specimens and fixtures. A full run replaces the frontend-only test command with
+specimens and test fixtures. A full run replaces the frontend-only test command with
 `cargo test --locked`. Use `--suite NAME` on either host or Linux to run
 just `tests/NAME.rs`. On either host, `--installed` installs a
 release build into a temporary directory, runs the README example and
@@ -121,7 +122,7 @@ when the Rust `wasm32-wasip2` target is installed. For editor changes, run
 
 ## Compatibility check
 
-`--installed` builds Frequency, Ledger and Logscope from the current checkout with
+`--installed` builds Frequency, Interpreter, Ledger and Logscope from the current checkout with
 the installed compiler. It runs their tests, compares output and checks
 the ownership information in Ledger's public API. Update these checks
 alongside intentional changes.

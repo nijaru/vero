@@ -1,0 +1,4 @@
+[package]
+name = "interpreter"
+root = "src"
+entry = "src/main"

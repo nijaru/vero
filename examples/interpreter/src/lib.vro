@@ -1,0 +1,33 @@
+import .parser.{parse, ParseError}
+
+@derive(Debug)
+pub enum Error {
+    @from Syntax(ParseError),
+    Storage(AllocationError),
+    Overflow(int),
+    InvalidProgram,
+}
+
+pub fn evaluate(input: Str) -> int ! Error {
+    let code = parse(input)?
+    var stack = List[int].new()
+    for op in code {
+        let value = match op {
+            .Number(n) => n,
+            .Binary(kind, at) => {
+                let right = stack.pop() ?? fail .InvalidProgram
+                let left = stack.pop() ?? fail .InvalidProgram
+                match kind {
+                    .Add => left.try_add(right) catch _ => fail .Overflow(at),
+                    .Subtract => left.try_sub(right) catch _ => fail .Overflow(at),
+                    .Multiply => left.try_mul(right) catch _ => fail .Overflow(at),
+                }
+            },
+        }
+        stack.try_push(value) catch (e, _) => fail .Storage(e)
+    }
+    if stack.len() != 1 {
+        fail .InvalidProgram
+    }
+    stack[0]
+}

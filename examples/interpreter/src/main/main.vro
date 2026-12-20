@@ -1,0 +1,8 @@
+import ".." as interpreter
+import std.io.stdin
+
+fn main() {
+    for line? in stdin().lines() {
+        print(interpreter.evaluate(line)?)?
+    }
+}

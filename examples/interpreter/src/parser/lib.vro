@@ -1,0 +1,97 @@
+@derive(Debug)
+pub enum ParseError {
+    ExpectedNumber(int),
+    ExpectedClose(int),
+    Unexpected(int),
+    LiteralOverflow(int),
+    TooDeep(int),
+    Storage(AllocationError),
+}
+
+pub enum Op {
+    Number(int),
+    Binary(Operator, int),
+}
+
+pub enum Operator {
+    Add,
+    Subtract,
+    Multiply,
+}
+
+struct Parser {
+    pos: int,
+    code: List[Op],
+}
+
+impl Parser {
+    fn emit(mut self, take op: Op) -> ! ParseError {
+        self.code.try_push(take op) catch (error, _) => fail .Storage(error)
+    }
+    fn space(mut self, input: Str) {
+        while self.pos < input.len() and input.bytes()[self.pos].is_ascii_whitespace() {
+            self.pos += 1
+        }
+    }
+    fn atom(mut self, input: Str, depth: int) -> ! ParseError {
+        self.space(input)
+        let start = self.pos
+        if input.get(start) == Some(b'(') {
+            if depth == 64 {
+                fail .TooDeep(start)
+            }
+            self.pos += 1
+            self.expression(input, depth + 1)?
+            if input.get(self.pos) != Some(b')') {
+                fail .ExpectedClose(self.pos)
+            }
+            self.pos += 1
+            return
+        }
+        while self.pos < input.len() and input.bytes()[self.pos].is_ascii_digit() {
+            self.pos += 1
+        }
+        if self.pos == start {
+            fail .ExpectedNumber(start)
+        }
+        let n = int.parse(input.slice(start..self.pos)) catch _ => fail .LiteralOverflow(start)
+        self.emit(.Number(n))?
+    }
+    fn product(mut self, input: Str, depth: int) -> ! ParseError {
+        self.atom(input, depth)?
+        self.space(input)
+        while input.get(self.pos) == Some(b'*') {
+            let at = self.pos
+            self.pos += 1
+            self.atom(input, depth)?
+            self.emit(.Binary(.Multiply, at))?
+            self.space(input)
+        }
+    }
+    fn expression(mut self, input: Str, depth: int) -> ! ParseError {
+        self.product(input, depth)?
+        while let Some(op) = input.get(self.pos) {
+            let at = self.pos
+            if op != b'+' and op != b'-' {
+                break
+            }
+            self.pos += 1
+            self.product(input, depth)?
+            let kind: Operator = if op == b'+' {
+                .Add
+            } else {
+                .Subtract
+            }
+            self.emit(.Binary(take kind, at))?
+        }
+    }
+}
+
+pub fn parse(input: Str) -> List[Op] ! ParseError {
+    var parser = Parser { pos: 0, code: List[Op].new() }
+    parser.expression(input, 0)?
+    if parser.pos != input.len() {
+        fail .Unexpected(parser.pos)
+    }
+    take parser.code
+}

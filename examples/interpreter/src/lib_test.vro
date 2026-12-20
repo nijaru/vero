@@ -1,0 +1,43 @@
+test "multiplication binds first and subtraction associates left" -> ! Error {
+    assert(evaluate("2 + 3 * 4")? == 14)
+    assert(evaluate("  (2 + 3) * 4  ")? == 20)
+    assert(evaluate("10 - 3 - 2")? == 5)
+    assert(evaluate("2 * (1 - 4)")? == -6)
+}
+
+test "syntax reports the first offending byte before execution" {
+    let Err(.Syntax(.ExpectedNumber(4))) = evaluate("1 + 茶") else {
+        assert(false);
+        return
+    }
+    let Err(.Syntax(.ExpectedClose(4))) = evaluate("(2+3") else {
+        assert(false);
+        return
+    }
+    let Err(.Syntax(.Unexpected(2))) = evaluate("3 4") else {
+        assert(false);
+        return
+    }
+    let Err(.Syntax(.ExpectedNumber(0))) = evaluate("") else {
+        assert(false);
+        return
+    }
+}
+
+test "overflow points to the operator or the literal" -> ! AllocationError {
+    let max = int.max
+    let product = text(f"2 * {max}")?
+    let Err(.Overflow(2)) = evaluate(product) else {
+        assert(false);
+        return
+    }
+    let Err(.Syntax(.LiteralOverflow(4))) = evaluate("1 + 99999999999999999999999") else {
+        assert(false);
+        return
+    }
+    let Err(.Syntax(.Unexpected(at))) = evaluate(text(f"2 * {max})")?) else {
+        assert(false);
+        return
+    }
+    assert(at == product.len())
+}

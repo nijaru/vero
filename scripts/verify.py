@@ -302,7 +302,10 @@ def installed(temp, examples):
     # Rebuild the supplied applications without reformatting or reusing artifacts.
     # Older compatibility checkouts predate Frequency and later application tests.
     current = examples.resolve() == ROOT / "examples"
-    apps = {"ledger": 6, "logscope": 17, "frequency": 4} if current else {"ledger": 3, "logscope": 13}
+    apps = (
+        {"ledger": 6, "logscope": 17, "frequency": 4, "interpreter": 3}
+        if current else {"ledger": 3, "logscope": 13}
+    )
     for app, tests in apps.items():
         cwd = shutil.copytree(
             examples / app,
@@ -313,11 +316,15 @@ def installed(temp, examples):
         installed_tests(vero, cwd, tests)
 
     if current:
-        actual = subprocess.check_output(
-            [vero, "run"], cwd=temp / "frequency", input="red 茶 red".encode()
-        )
-        if actual != "red 2\n茶 1\n".encode():
-            sys.exit(f"unexpected Frequency output: {actual!r}")
+        for app, data, expected in [
+            ("frequency", "red 茶 red", "red 2\n茶 1\n"),
+            ("interpreter", "2+3*4\n(2+3)*4", "14\n20\n"),
+        ]:
+            actual = subprocess.check_output(
+                [vero, "run"], cwd=temp / app, input=data.encode()
+            )
+            if actual != expected.encode():
+                sys.exit(f"unexpected {app} output: {actual!r}")
 
     # An API client should still see the same loans and ownership transfers.
     api = json.loads(

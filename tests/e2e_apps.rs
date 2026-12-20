@@ -93,29 +93,57 @@ fn copy_example(root: &Path, name: &str, inputs: &[&str]) {
     }
 }
 
+fn run_with_input(root: &Path, input: &[u8]) -> Output {
+    let stdin = root.join("input");
+    fs::write(&stdin, input).unwrap();
+    Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(root)
+        .arg("run")
+        .stdin(fs::File::open(&stdin).unwrap())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn interpreter_checks_syntax_before_execution_and_bounds_nesting() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    copy_example(root, "interpreter", &[]);
+    success(vero(root, &["test"]));
+    let input = format!(
+        "2+3*4\n{}7{}\n{}",
+        "(".repeat(64),
+        ")".repeat(64),
+        "1+".repeat(8192) + "1"
+    );
+    assert_eq!(
+        success(run_with_input(root, input.as_bytes())),
+        "14\n7\n8193\n"
+    );
+    for (line, expected) in [
+        ("(".repeat(65), "TooDeep(64)"),
+        ("2 + 茶".into(), "ExpectedNumber(4)"),
+        (format!("{} + 1", isize::MAX), "Overflow("),
+    ] {
+        let output = run_with_input(root, line.as_bytes());
+        assert!(!output.status.success() && output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(expected));
+    }
+}
+
 #[test]
 fn frequency_counts_across_reads_and_rejects_invalid_input_before_output() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();
     copy_example(root, "frequency", &[]);
     success(vero(root, &["test"]));
-    let stdin = root.join("input");
-    let run = |input: &[u8]| {
-        fs::write(&stdin, input).unwrap();
-        Command::new(env!("CARGO_BIN_EXE_vero"))
-            .current_dir(root)
-            .arg("run")
-            .stdin(fs::File::open(&stdin).unwrap())
-            .output()
-            .unwrap()
-    };
     let word = "x".repeat(3 * 8192 - 1);
     let input = format!("{word}茶\u{2003}blue {word}茶 red blue");
     assert_eq!(
-        success(run(input.as_bytes())),
+        success(run_with_input(root, input.as_bytes())),
         format!("{word}茶 2\nblue 2\nred 1\n")
     );
-    let invalid = run(b"first \xff next");
+    let invalid = run_with_input(root, b"first \xff next");
     assert!(!invalid.status.success() && invalid.stdout.is_empty());
     assert!(String::from_utf8_lossy(&invalid.stderr).contains("InvalidUtf8"));
 }

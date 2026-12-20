@@ -66,14 +66,17 @@ data, source locations and values that outlive a single input line.
 Prefer established solutions that fit together. A new feature needs a
 caller that is worse off without it.
 
-1. **Expressions.** Parse arithmetic in one module and evaluate it in another.
-   Check precedence, parentheses, malformed input and arithmetic overflow
-   through the CLI. Preserve byte offsets and bound recursion. Compare
-   representation choices before changing ownership rules.
-2. **Persistent state.** Add names, nested scopes and functions. Keep a
-   closure alive across input lines, then change how bindings are stored.
-   Check shadowing, failed definitions, cleanup and diagnostics without
-   requiring the evaluator to know parser internals.
+The [expression interpreter](../examples/interpreter/src/lib.vro) evaluates
+flat instructions rather than walking a recursive tree. Its [CLI tests](../tests/e2e_apps.rs)
+distinguish a long operator chain from deeply nested input. Keep that
+distinction and byte-offset errors through these edits:
+
+1. **Persistent state.** Add names and definitions across input lines.
+   Overwrite the input buffer before looking up a name. A failed definition
+   must leave the previous binding intact.
+2. **Functions.** Add nested scopes and keep a closure alive after its
+   defining scope ends. Change how bindings are stored and check shadowing,
+   cleanup and diagnostics across the parser and evaluator.
 3. **Complete the tool.** Run files and an interactive loop through the
    same evaluator. A bad expression must not lose earlier definitions.
    Seed the [frontend checks](../tests/README.md#verify-a-checkout) with
