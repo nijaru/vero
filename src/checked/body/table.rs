@@ -28,23 +28,6 @@ impl Body<'_, '_> {
                 Acquisition::Mut,
                 Some(("index", ParamIntent::Read, Type::Int)),
             ),
-            (Owned, "push" | "try_push") => {
-                let (op, ty) = if name == "push" {
-                    (Push, Type::Void)
-                } else {
-                    let error = Type::Enum(self.program().builtins.allocation_error_enum, vec![]);
-                    (
-                        TryPush,
-                        Type::result(Type::Void, Type::Tuple(vec![error, *row.clone()])),
-                    )
-                };
-                (
-                    op,
-                    ty,
-                    Acquisition::Mut,
-                    Some(("row", ParamIntent::Take, *row)),
-                )
-            }
             (Shared | Exclusive, "split_at") => {
                 let view = Type::Table(kind, row);
                 let access = if kind == Shared {

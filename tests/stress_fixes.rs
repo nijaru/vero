@@ -379,7 +379,7 @@ fn table_exclusive_columns_infer_mutable_spans() {
 struct Row { x: int, y: int }
 fn main() {
     var table = Table[Row].new()
-    table.push(Row { x: 1, y: 2 })
+    table.push(Row { x: 1, y: 2 })?
     var x = table.span_mut().x
     x[0] = 3
     var rows = table.span_mut()

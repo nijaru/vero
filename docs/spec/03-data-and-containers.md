@@ -121,7 +121,7 @@ See [generic requirements](05-generics-and-traits.md#check-once-generics-inferen
   mutation. Both skip the body on a miss. Structural changes to the map
   wait until the projection ends. Maps visit entries in insertion order.
   Updating an existing key preserves its position. Removing and inserting
-  it again puts it last. [`set`](../stdlib.md#stdmap) copies a
+  it again puts it last. [`set`](../stdlib/map.md#stdmap) copies a
   borrowed text key only on a miss.
 - `Box[T]` owns one heap allocation. An interface can lend the boxed
   value through a dependent view or a yielding accessor, or transfer
@@ -139,7 +139,7 @@ option, result, or tuple does not make it eligible. See
 and `Set.of(a, b)` construct a map or set using ordinary insertion
 semantics. These are hosted conveniences with ordinary ownership
 acquisition and trapping allocation refusal.
-See [constructor contracts](../stdlib.md#list-and-map-constructors).
+See [constructor contracts](../stdlib/collections.md#list-and-map-constructors).
 
 ## Scoped `Arena`
 
@@ -193,7 +193,7 @@ type, and `entry` yields the exclusive place. Both skip their body on
 an invalid token. `get` returns `PoolView[T]? from self` with visible
 field projections. A pool can move values in storage without changing
 their IDs. Removing a value invalidates its token before the slot can
-be reused. See the [pool API](../stdlib.md#pool).
+be reused. See the [pool API](../stdlib/memory.md#pool).
 
 The 32-bit token space is finite. A pool must retire a slot before its
 generation would repeat. Dropping a pool can release its identity for
@@ -219,8 +219,9 @@ The table destroys remaining rows in reverse current index order.
 
 Growth preflights and reserves the required capacity across all
 columns before moving any fields, including fields of existing rows.
-If any reservation is refused, `try_push` leaves the table unchanged
-and returns the actual uninserted row.
+If any column reservation fails, the table releases staged storage and
+keeps every original column. The [insertion rules](#allocation-guarantees)
+determine who owns the rejected row.
 
 ```vero
 struct Particle {
@@ -234,9 +235,9 @@ fn advance(mut p: MutTableSpan[Particle], dt: f32) {
     }
 }
 
-fn example() {
+fn example() -> ! AllocationError {
     var particles = Table[Particle].new()
-    particles.push(Particle { x: 0.0, vx: 2.0 })
+    particles.push(Particle { x: 0.0, vx: 2.0 })?
     var rows = particles.span_mut()
     advance(mut rows, 0.5)
 }
@@ -247,7 +248,7 @@ returns an exclusive `MutTableSpan[T]`. Field projections such as
 `p.x` and `p.vx` lend the corresponding columns within the selected
 range and carry table loans. Distinct columns are known disjoint.
 Both views support checked row splits. Splitting an exclusive range
-yields disjoint exclusive halves. See the [table API](../stdlib.md#table).
+yields disjoint exclusive halves. See the [table API](../stdlib/collections.md#table).
 An operation that invalidates a column loan, such as a `push` that
 can grow the table, is blocked while the column view is live. Reading
 a `Copy` scalar with `let v = p.x[i]` leaves no continuing loan.
@@ -288,12 +289,13 @@ recoverable operation to handle it:
 ### Allocation guarantees
 
 A recovery primitive reports refusal without allocating an error.
-List insertion reports allocation refusal by default. `push` and
-`insert` consume the supplied item on both paths. On refusal the list
-keeps its length, capacity and contents; the rejected item is destroyed
-before the caller handles the error. `push_recover` instead returns
-`(AllocationError, T)` with that exact item. These rules include `Bytes`.
-An invalid insertion index traps before growth.
+List and table `push`, deque `push_front` and `push_back`, and list
+`insert` consume the supplied item on both paths. On allocation refusal
+the collection keeps its length, capacity and contents. The rejected
+item is destroyed before the caller handles the error. The corresponding
+push methods ending in `_recover` instead return `(AllocationError, T)`
+with that exact item. List rules include `Bytes`. An invalid insertion
+index traps before growth.
 
 `filled`, `resize`, `extend` and `append` report capacity overflow or allocation
 refusal as `AllocationError.Refused`. Negative sizes trap. Refusal preserves
@@ -336,5 +338,5 @@ handle. Keep the strong handle alive for every read derived from it.
 provides synchronized exclusive access and `Atomic[T]` provides
 explicit atomic operations. Shared owners cannot hide dependent views.
 The [execution contracts](08-concurrency-and-compute.md) cover thread
-access, transfer, and completion. See the [shared ownership API](../stdlib.md#shared-ownership)
+access, transfer, and completion. See the [shared ownership API](../stdlib/sync.md#shared-ownership)
 for construction, weak handles, and payload access.

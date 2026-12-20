@@ -54,7 +54,7 @@ initialization, access, dependency, and cleanup checking active.
 A safe wrapper must establish the contract of every unsafe operation
 it invokes.
 
-`Ptr[T]` and `MutPtr[T]` from [`std.mem` or `std.ffi`](../stdlib.md#stdmem)
+`Ptr[T]` and `MutPtr[T]` from [`std.mem` or `std.ffi`](../stdlib/memory.md#stdmem)
 carry storable raw addresses. They confer no bounds, validity, or
 exclusive access. Null construction, null testing, pointee casts, and
 conversion from a mutable to a read-only pointer are safe address
@@ -78,7 +78,7 @@ backing dependencies of such a value.
 | `Ptr[T].read_volatile(self) -> T` and `MutPtr[T].read_volatile(self) -> T` | Requires `T: Copy`. Performs one volatile read of the pointee at its natural width and alignment; the source is left initialized. |
 | `MutPtr[T].write_volatile(self, v: T) -> void` | Requires `T: Copy`. Performs one volatile write of the copied value at its natural width and alignment. |
 
-The [owner-backed raw span constructors](../stdlib.md#raw-span-access)
+The [owner-backed raw span constructors](../stdlib/memory.md#raw-span-access)
 take `owner: Owner` for `Span.from_raw_parts` and `mut owner: Owner`
 for `MutSpan.from_raw_parts`.
 The owner supplies the checked shared or exclusive backing loan, respectively.
@@ -139,7 +139,7 @@ and cast destination. It has no size, values, or dereference operations.
 `Ptr[CVoid]` maps to `const void *` and `MutPtr[CVoid]` to `void *`.
 To pass a NUL-terminated byte literal to an API taking
 `const char *`, use `b"ok\0".as_ptr().cast[CChar]()`.
-The [`std.ffi` scalar aliases](../stdlib.md#stdffi) follow the target's
+The [`std.ffi` scalar aliases](../stdlib/memory.md#stdffi) follow the target's
 C widths and signedness, including that of plain `char`.
 Matching C function pointers and `@repr(C)` structs with permitted fields
 are supported where the target provides their ABI. `void` is permitted
@@ -162,7 +162,7 @@ ABI, environment lifetime, retention, and how release or quiescence
 is established. A callback retained beyond the call requires an
 independently valid environment and an explicit release protocol.
 Unwinding cannot cross the C boundary. A safe wrapper establishes access
-and validates inputs and results. The [raw span accessors](../stdlib.md#raw-span-access)
+and validates inputs and results. The [raw span accessors](../stdlib/memory.md#raw-span-access)
 may return null or a non-dereferenceable address for an empty view.
 Guard `len() == 0` before calling a C API that requires a non-null pointer
 even at length zero.

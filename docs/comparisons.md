@@ -639,7 +639,7 @@ nor the generic loop rejection is a proposed Vero requirement. The
 [search contract](design/iteration.md#search-twice-without-losing-the-next-record)
 distinguishes borrowing a cursor from exporting a visit's temporary.
 
-Vero's [`std.query.find`](stdlib.md#stdquery) returns the selected loan
+Vero's [`std.query.find`](stdlib/io.md#stdquery) returns the selected loan
 directly from a generic `LineSource` loop. The [two-search
 test](../tests/stdlib_modules.rs) checks adjacent matches, a refill
 between them, a malformed suffix and resumption. Removing the first
@@ -1777,7 +1777,7 @@ against existing behavior, not candidate syntax or allocation recovery.
 | --- | --- | --- |
 | No match, equal lengths, final match without LF | No output, first winner, final line accepted, respectively. | Same. |
 | Invalid UTF-8 after a warning | Exit 1, `InvalidUtf8`, empty stdout. | Still no output on late failure. |
-| `WARN a\nWARN b\r\n` | Prints `WARN a\n`. The cursor stripped CR before LF, creating a tie. [Current readers](stdlib.md#stdtext) do this only with `crlf: true`. | Prints `WARN b\r\n`. Only LF is a delimiter. |
+| `WARN a\nWARN b\r\n` | Prints `WARN a\n`. The cursor stripped CR before LF, creating a tie. [Current readers](stdlib/text.md#stdtext) do this only with `crlf: true`. | Prints `WARN b\r\n`. Only LF is a delimiter. |
 | Six-byte limit | `WARN a\n` succeeds. `WARN a\r\n` and a seven-byte second warning both give `TooLarge` without output. | Same. Count before decoding or stripping anything. |
 | Save the line directly in a `Str` winner | V1005 at the assignment in the imported helper, identifying the visit. | A saved view cannot outlive refill. Keep independent text or swap owned buffers. |
 | Change only the imported prefix default to `"INFO "` | Normal and uncached builds both printed `INFO b` instead of selecting the warning on mixed input. | Keep declaration-owned defaults. |
@@ -1789,7 +1789,7 @@ warnings by length selected the longest, the first six-byte tie or no
 warning respectively. Invalid UTF-8 after a match still produced no
 output. This filters completed lines, not bytes read. The [cache test](../tests/incremental_cache.rs)
 checks omitted and explicit arguments across provider edits. Predicate
-defaults were unsupported at that point. [`max_by`](stdlib.md#stdquery)
+defaults were unsupported at that point. [`max_by`](stdlib/io.md#stdquery)
 now defaults its predicate to a capture-free closure.
 
 At `fb2a5ff` on macOS arm64 with LLVM 23, the
@@ -2018,7 +2018,7 @@ Vero's `push_recover` and `Arena.try_alloc` return the unaccepted owner on
 allocation refusal. A pool checks identity separately: reusing a slot must
 never revive a stale ID. See the [request arena](specimens/request-arena/README.md).
 A `send` refusal also returns the item. A `spawn` refusal destroys the
-prepared task environment instead. [`spawn_with`](stdlib.md#task-admission)
+prepared task environment instead. [`spawn_with`](stdlib/sync.md#task-admission)
 returns its explicit input and destroys the other owned captures.
 
 ### Can two workers read the same batch?
@@ -2274,7 +2274,7 @@ would duplicate the accepted prefix.
   reports either a count or an error. Advance a borrowed slice after each
   successful call. A short success can precede a failing call. `write_all`
   alone does not tell the caller how far it got.
-- Vero’s [byte cursor](stdlib.md#exact-write-progress) handles short success
+- Vero’s [byte cursor](stdlib/io.md#exact-write-progress) handles short success
   and acceptance with an error. The [cross-module test](../tests/io.rs)
   interrupts every byte boundary, resumes without duplication and rejects
   replacing the source while the caller still needs the suffix.
@@ -2283,7 +2283,7 @@ This is the opposite of [retrying a Ledger batch](../examples/ledger/README.md#r
 Ledger restores the book, so replay the whole corrected batch. A writer
 keeps its accepted prefix, so replay only the suffix.
 
-Vero's ordinary [buffered writer](stdlib.md#writer) can discard an
+Vero's ordinary [buffered writer](stdlib/io.md#writer) can discard an
 unaccepted suffix on failed drain. Flushing, closing and requesting file
 durability are distinct operations. As with Rust's append mode, opening a
 file for append doesn't make a multi-write journal record atomic. See the

@@ -58,10 +58,42 @@ fn second_column_refusal_rolls_back_and_retries_with_original_owners() {
     assert_eq!(
         &events[19..],
         &[
-            "alloc 11", "alloc 12", "alloc 13", "alloc 14", "alloc 15", "alloc 16", "alloc 17",
-            "alloc 18", "free 13", "free 14", "alloc 19", "alloc 20", "alloc 21", "alloc 22",
-            "free 17", "free 18", "alloc 23", "alloc 24", "free 16", "free 15", "free 20",
-            "free 19", "free 24", "free 23", "free 12", "free 11", "free 21", "free 22",
+            "alloc 11",
+            "alloc 12",
+            "alloc 13",
+            "alloc 14",
+            "alloc 15",
+            "alloc 16",
+            "alloc 17",
+            "alloc 18",
+            "free 13",
+            "free 14",
+            "alloc 19",
+            "alloc 20",
+            "alloc 21",
+            "alloc 22",
+            "free 17",
+            "free 18",
+            "alloc 23",
+            "alloc 24",
+            "free 16",
+            "free 15",
+            "free 20",
+            "free 19",
+            "free 24",
+            "free 23",
+            "free 12",
+            "free 11",
+            "free 21",
+            "free 22",
+            // Ordinary refusal releases the staged column and both rejected fields.
+            "alloc 25",
+            "alloc 26",
+            "alloc 27",
+            "refuse 28",
+            "free 27",
+            "free 26",
+            "free 25",
         ]
     );
 }
@@ -78,8 +110,8 @@ fn zero_width_columns_do_not_request_heap_storage() {
         struct Row { one: Unit }
         fn main() {
             var table = Table[Row].new()
-            table.push(Row { one: Unit {} })
-            table.push(Row { one: Unit {} })
+            table.push(Row { one: Unit {} })?
+            table.push(Row { one: Unit {} })?
             let (one, two) = table.span().split_at(1)
             assert(one.one.len() == 1 and two.one.len() == 1)
             let out = table.swap_remove(0)
@@ -116,18 +148,18 @@ fn row(id: int) -> Row { Row { first: marker(id), last: marker(id + 1) } }
 fn verify(marker: Marker, id: int) {
     assert(marker.id == id and marker.owner.get(0) == Some(id))
 }
-fn refusal() {
+fn refusal() -> ! AllocationError {
     var t = Table[Row].new()
-    t.push(row(11))
+    t.push(row(11))?
     var refused = false
-    t.try_push(row(21)) catch (error, pending) => {
+    t.push_recover(row(21)) catch (error, pending) => {
         assert(error == AllocationError.Refused)
         assert(t.len() == 1)
         verify(t.first[0], 11)
         verify(t.last[0], 12)
         verify(pending.first, 21)
         verify(pending.last, 22)
-        t.try_push(take pending) catch _ => { assert(false) }
+        t.push_recover(take pending) catch _ => { assert(false) }
         refused = true
     }
     assert(refused and t.len() == 2)
@@ -136,12 +168,12 @@ fn refusal() {
     verify(t.first[1], 21)
     verify(t.last[1], 22)
 }
-fn swap_order() {
+fn swap_order() -> ! AllocationError {
     var t = Table[Row].new()
-    t.push(row(31))
-    t.push(row(41))
-    t.push(row(51))
-    t.push(row(61))
+    t.push(row(31))?
+    t.push(row(41))?
+    t.push(row(51))?
+    t.push(row(61))?
     let removed = t.swap_remove(1)
     verify(removed.first, 41)
     verify(removed.last, 42)
@@ -149,7 +181,13 @@ fn swap_order() {
     assert(t.len() == 3)
     verify(t.first[1], 61)
 }
-fn main() { refusal(); swap_order() }
+fn main() {
+    refusal()?
+    swap_order()?
+    var table = Table[Row].new()
+    let Err(.Refused) = table.push(row(71)) else { assert(false); return }
+    assert(table.is_empty() and table.capacity() == 0)
+}
 "#;
 
 const ALLOCATIONS: &str = r#"
@@ -166,7 +204,7 @@ pub extern "C" fn __probe_alloc(size: usize, align: usize) -> *mut u8 {
             assert_eq!((size, align), (old_size * 2, old_align));
         }
     }
-    if id == 8 {
+    if id == 8 || id == 28 {
         println!("refuse {id}");
         return __vero_alloc_zeroed(usize::MAX, align);
     }

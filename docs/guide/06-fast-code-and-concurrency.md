@@ -33,7 +33,7 @@ them, so reserve before taking a span or borrowing a map entry.
 `Map[Text, int]` owns its keys but accepts a zero-copy `Str` probe.
 Here only a miss builds a `Text`. The tradeoff is a second lookup on
 insertion. If you already own the key, consider
-[`entry_or_insert`](../stdlib.md#map-entries).
+[`entry_or_insert`](../stdlib/collections.md#map-entries).
 
 ## Scan a column and mask the tail
 
@@ -51,9 +51,9 @@ struct Reading {
 
 fn main() {
     var rows = Table[Reading].with_capacity(3)?
-    rows.push(Reading { station: 1, value: 10 })
-    rows.push(Reading { station: 2, value: 12 })
-    rows.push(Reading { station: 1, value: 20 })
+    rows.push(Reading { station: 1, value: 10 })?
+    rows.push(Reading { station: 2, value: 12 })?
+    rows.push(Reading { station: 1, value: 20 })?
     let values = rows.span().value
     let active = Mask.from([true, true, true, false])
     let zero = Simd[i32, 4].splat(0)
@@ -147,7 +147,7 @@ a longer line. `4` is byte `0x34`. The `std.fmt` adapter renders directly
 to the sink without building a formatted string. `Writer` can accept data
 before the OS sees it. Dropping it discards pending bytes. Flush explicitly;
 if you need to resume after a partial failure, start with an
-[exact progress writer](../stdlib.md#exact-write-progress) instead.
+[exact progress writer](../stdlib/io.md#exact-write-progress) instead.
 
 ## Receive a batch from a task
 
@@ -187,7 +187,7 @@ A refused `send` returns the unsent item inside its error; the example
 chooses to drop it. A refused `spawn` instead destroys prepared owned
 captures. On an early return the scope requests cancellation and waits
 for admitted tasks to finish before releasing their borrowed storage.
-See [channels](../stdlib.md#bounded-channels) for endpoint cleanup.
+See [channels](../stdlib/sync.md#bounded-channels) for endpoint cleanup.
 
 ## Keep a batch if admission fails
 

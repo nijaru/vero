@@ -1560,10 +1560,8 @@ pub enum ListOp {
 /// Growable ring-buffer queue operations from `std.collections`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DequeOp {
-    PushFront,
-    PushBack,
-    TryPushFront,
-    TryPushBack,
+    PushFrontRecover,
+    PushBackRecover,
     PopFront,
     PopBack,
     Front,
@@ -1575,8 +1573,7 @@ pub enum DequeOp {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TableOp {
-    Push,
-    TryPush,
+    PushRecover,
     SwapRemove,
     Span,
     SpanMut,

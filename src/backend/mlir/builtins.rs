@@ -101,7 +101,7 @@ impl<'p> Function<'_, 'p> {
                 return self.capacity_operation(*op, args, ty, span);
             }
             List(op) => return self.list_operation(*op, args, ty, span),
-            Deque(op) => return self.deque_operation(*op, args, ty, span),
+            Deque(op) => return self.deque_operation(*op, args, ty),
             Map(op, dispatch) => return self.map_operation(*op, *dispatch, args, ty, span),
             Pool(op) => return self.pool_operation(*op, args, ty),
             Table(op) => return self.table_operation(*op, args, ty, span),

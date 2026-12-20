@@ -61,7 +61,7 @@ crosses three reads in a single word and checks first-appearance order
 and no output on invalid UTF-8. Earlier line-reader timings below do not
 measure this implementation.
 
-Output mattered more. [`buffer.stdout()?`](stdlib.md#writer) returns
+Output mattered more. [`buffer.stdout()?`](stdlib/io.md#writer) returns
 only an allocation error on refusal because it acquires the handle itself.
 Frequency, Ledger, Logscope and Inventory explicitly flush the result.
 
@@ -119,7 +119,7 @@ need JSON escaping.
 An imported Ledger statement needed only `S: TextSink` and returned
 `S.Error`. A builder, a buffered writer, stdout and a file accepted the
 same helper. Removing the buffer previously broke the latter two calls.
-[Native outputs](stdlib.md#printing) now use the same write operation
+[Native outputs](stdlib/text.md#printing) now use the same write operation
 for text and bytes. Default printing no longer needs a private stdout
 type. A provider checked against [`Write` alone](../tests/variadic_packs.rs)
 still uses the byte contract even if the concrete type also accepts text.

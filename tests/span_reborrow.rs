@@ -151,7 +151,7 @@ fn main() {
     assert(direct(r, xs) == 3 and erased(r, xs) == 3 and qualified(r, xs) == 3)
     assert(copy_count[Span[int]](xs) == 1)
     var rows = Table[Row].new()
-    rows.push(Row { x: 5 })
+    rows.push(Row { x: 5 })?
     var grid = rows.span_mut()
     assert(columns(mut grid) == 2)
 }

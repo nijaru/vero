@@ -21,7 +21,7 @@ For integer addition, subtraction and multiplication, `try_add`, `try_sub`
 and `try_mul` return `T ! NumericError` instead of trapping on overflow.
 The `wrapping_` variants reduce the result modulo `2^width`, where `width`
 is the type width in bits. The `saturating_` variants clamp to the nearest
-endpoint. See [integer methods](../stdlib.md#integer-methods) for wrapping
+endpoint. See [integer methods](../stdlib/core.md#integer-methods) for wrapping
 shift counts and population counts.
 
 Both `Index[N].from(i: int)` and `Index[N].try_from(i: int)` require
@@ -41,7 +41,7 @@ not change conversion rules.
 
 Integer types provide `parse(s: Str, radix: int = 10) -> T ! ParseIntError`
 for strict ASCII text parsing in bases `2..=36` without implicit whitespace trimming
-or allocation (see [integer parsing](../stdlib.md#integer-parsing)).
+or allocation (see [integer parsing](../stdlib/text.md#integer-parsing)).
 
 For floating-point inputs, an integer destination’s `try_from` requires
 an exact, in-range integer. `from_trunc` and `try_from_trunc` truncate
@@ -54,7 +54,7 @@ Unconstrained integer and float literals default to `int` and `f64`.
 round directly to the destination precision. They return `ParseFloatError.Empty`
 for empty input and `ParseFloatError.Invalid` for malformed input or a
 result that would be infinite. Underflow to signed zero succeeds. Unlike
-source literals, the [decimal parser](../stdlib.md#floating-point-parsing)
+source literals, the [decimal parser](../stdlib/text.md#floating-point-parsing)
 accepts `.5` and `1.` but not separators or type suffixes.
 
 `f32` and `f64` follow strict IEEE 754 semantics with round-to-nearest,
@@ -117,7 +117,7 @@ Masked loads and stores perform no address calculation or memory access
 for masked-off lanes. Active lanes retain the ordinary bounds and
 access checks. Scalar lowering is permitted. Native register width
 and C ABI compatibility are outside this representation contract.
-See [standard SIMD APIs](../stdlib.md#stdsimd).
+See [standard SIMD APIs](../stdlib/compute.md#stdsimd).
 
 ## Bytes and validated UTF-8 text
 
@@ -129,7 +129,7 @@ zero-copy, `Copy` UTF-8 view whose validity follows its source. Text
 literals are `Str` backed by program-long storage. `Text` and `TextBuilder`
 lend a `Str` with `.str()` or through the
 [read coercion](02-ownership-and-borrowing.md#read-text-views). `Text`
-forwards the [slicing and other view operations](../stdlib.md#stdtext)
+forwards the [slicing and other view operations](../stdlib/text.md#stdtext)
 to `Str` without copying, preserving the backing loan.
 
 `Bytes` is `List[u8]`. `Span[u8]` and `MutSpan[u8]` give shared and
@@ -189,7 +189,7 @@ to another module without taking a snapshot.
 
 An explicit `Text` destination instead renders through `Display` immediately and
 traps on allocation refusal. A `Str` destination borrows that temporary
-owned rendering. Use the [standard text APIs](../stdlib.md#stdtext) for
+owned rendering. Use the [standard text APIs](../stdlib/text.md#stdtext) for
 recoverable construction.
 
 ## I/O and formatting
@@ -198,7 +198,7 @@ recoverable construction.
 `flush`. `ProgressWrite` additionally supports exact accounting when
 the caller needs to resume after partial acceptance. Acceptance, flush,
 and durability are distinct operations. See
-[exact write progress](../stdlib.md#exact-write-progress).
+[exact write progress](../stdlib/io.md#exact-write-progress).
 
 `Display` renders validated UTF-8 to a `TextSink`. The prelude operation
 `print` returns `void ! IoError` for stdout. With `to: mut out`, it calls
@@ -207,14 +207,14 @@ otherwise `Write.write_all` with UTF-8 bytes. The result is `void` with
 the selected trait's error type. Specialization cannot change this choice.
 The first error
 stops rendering and preserves earlier accepted output. See
-[printing](../stdlib.md#printing).
+[printing](../stdlib/text.md#printing).
 
-[`std.fmt`](../stdlib.md#stdfmt) adapters implement `Display`. After
+[`std.fmt`](../stdlib/text.md#stdfmt) adapters implement `Display`. After
 `import std.fmt`, `print(fmt.align(fmt.radix(255u8, 16), 4, .Right))?` streams
 two spaces followed by `ff` and a newline. The adapter does not build an
 intermediate `Text`.
 
-A format literal passed directly to [a print operation](../stdlib.md#printing)
+A format literal passed directly to [a print operation](../stdlib/text.md#printing)
 supplies its literal fragments and fields to the writer without building
 an intermediate `Text`. Separators go between arguments, never between
 fields of a single literal. As with separate arguments, field expressions
@@ -243,7 +243,7 @@ status.
 
 With an explicit result, hosted `main` can return `void`, `i64`, `void ! E`, or `i64 ! E`.
 The fallible forms require `E: Debug`.
-[`report`](../stdlib.md#stdprocess) marks the process unsuccessful without
+[`report`](../stdlib/system.md#stdprocess) marks the process unsuccessful without
 leaving the current scope. It changes a final zero status to 1, even if
 the diagnostic write failed. Otherwise successful `void` exits with status zero. Successful `i64` supplies the
 status, subject to the host's exit-status representation. On `Err(e)`,

@@ -33,17 +33,17 @@ fn together(mut a: WriteRows[Particle], mut b: WriteRows[Particle]) {
     b.x[0] += 3.0
 }
 fn velocity(rows: ReadRows[Particle]) -> Span[f32] from rows { rows.vx }
-fn physics() {
+fn physics() -> ! AllocationError {
     var particles: Particles[Particle] = Table.new()
-    particles.push(Particle { x: 0.0, vx: 2.0 })
-    particles.push(row: Particle { x: 1.0, vx: 4.0 })
+    particles.push(Particle { x: 0.0, vx: 2.0 })?
+    particles.push(row: Particle { x: 1.0, vx: 4.0 })?
     var rows = particles.span_mut()
     advance(mut rows)
     let x = rows.x
     let vx = rows.vx
     assert(x[1] == 3.0 and vx[1] == 4.0)
     let v = rows.x[0]
-    particles.push(Particle { x: 6.0, vx: 8.0 })
+    particles.push(Particle { x: 6.0, vx: 8.0 })?
     assert(v == 1.0)
 
     var rows = particles.span_mut()
@@ -70,10 +70,10 @@ struct Tagged[T] { value: int }
 fn increment[T](mut rows: MutTableSpan[Tagged[T]]) {
     rows.value[0] += 1
 }
-fn generic_row() {
+fn generic_row() -> ! AllocationError {
     assert(count(Table[Generic[Text]].new()) == 0)
     var t: Table[Tagged[f32]] = Table.new()
-    t.push(Tagged[f32] { value: 41 })
+    t.push(Tagged[f32] { value: 41 })?
     var rows = t.span_mut()
     increment(mut rows)
     assert(t.value[0] == 42)
@@ -85,14 +85,14 @@ struct Row { a: Marker, b: Marker }
 fn row(id: int) -> Row { Row { a: Marker { id }, b: Marker { id: id * 10 } } }
 fn removed() -> ! AllocationError {
     var table = Table[Row].with_capacity(1)?
-    table.push(row(1))
+    table.push(row(1))?
     table.reserve(16)?
     assert(table.capacity() >= 17 and table.len() == 1)
     let before = table.capacity()
     let Err(.Refused) = table.reserve(int.max) else { assert(false); return }
     assert(table.capacity() == before and table.b[0].id == 10)
-    table.try_push(row(2)) catch _ => { assert(false) }
-    table.push(row(3))
+    table.push(row(2))?
+    table.push(row(3))?
     let middle = table.swap_remove(index: 1)
     assert(middle.a.id == 2 and middle.b.id == 20)
     assert(table.len() == 2 and table.b[1].id == 30)
@@ -100,7 +100,7 @@ fn removed() -> ! AllocationError {
     assert(last.a.id == 3 and last.b.id == 30)
     let only = table.swap_remove(0)
     assert(only.a.id == 1 and only.b.id == 10 and table.len() == 0)
-    table.push(row(4))
+    table.push(row(4))?
     assert(table.a[0].id == 4)
 }
 
@@ -111,14 +111,14 @@ fn empty() -> ! AllocationError {
     assert(t.is_empty() and t.len() == 0)
     assert(t.span().is_empty())
     assert(t.span_mut().is_empty())
-    t.push(Empty {})
-    t.push(Empty {})
+    t.push(Empty {})?
+    t.push(Empty {})?
     let e = t.swap_remove(0)
     let (none, one) = t.span().split_at(0)
     assert(none.len() == 0 and one.len() == 1)
     var z = Table[Zero].with_capacity(3)?
-    z.push(Zero { unit: Empty {}, n: 91 })
-    z.push(Zero { unit: Empty {}, n: 92 })
+    z.push(Zero { unit: Empty {}, n: 91 })?
+    z.push(Zero { unit: Empty {}, n: 92 })?
     let (first, second) = z.span().split_at(1)
     assert(first.unit.len() == 1 and second.n[0] == 92)
     assert(z.swap_remove(0).n == 91 and z.n[0] == 92)
@@ -130,7 +130,7 @@ fn native_table_cli_routes() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     fs::write(root.join("main.vro"), format!(
-        "{PHYSICS}\nfn main() {{ physics(); generic_row(); removed()?; empty()? }}\ntest \"table\" -> ! AllocationError {{ physics(); generic_row(); removed()?; empty()? }}\n"
+        "{PHYSICS}\nfn main() {{ physics()?; generic_row()?; removed()?; empty()? }}\ntest \"table\" -> ! AllocationError {{ physics()?; generic_row()?; removed()?; empty()? }}\n"
     )).unwrap();
     success(vero(root, &["check", "main.vro"]));
     success(vero(
@@ -149,9 +149,9 @@ fn checker_rejects_invalid_table_rows_and_incompatible_loans() {
     let root = dir.path();
     let preamble = "struct Particle { x: f32, vx: f32 }\nfn use_columns(mut x: MutSpan[f32], v: Span[f32]) {}\n";
     let table =
-        "var particles = Table[Particle].new()\nparticles.push(Particle { x: 1.0, vx: 2.0 })\n";
+        "var particles = Table[Particle].new()\nparticles.push(Particle { x: 1.0, vx: 2.0 })?\n";
     for (source, message) in [
-        (format!("fn main() {{\n{table}var rows = particles.span_mut()\nlet velocities = rows.vx\nparticles.push(Particle {{ x: 0.0, vx: 0.0 }})\nassert(velocities[0] == 2.0)\n}}"), "conflicts with a live loan"),
+        (format!("fn main() {{\n{table}var rows = particles.span_mut()\nlet velocities = rows.vx\nparticles.push(Particle {{ x: 0.0, vx: 0.0 }})?\nassert(velocities[0] == 2.0)\n}}"), "conflicts with a live loan"),
         (format!("fn main() {{\n{table}var rows = particles.span_mut()\nuse_columns(mut rows.x, rows.x)\n}}"), "conflicts with a live loan"),
         (format!("fn main() {{\n{table}var rows = particles.span_mut()\nvar x: MutSpan[f32] = rows.x\nlet v = rows.x\nx[0] += v[0]\n}}"), "conflicts with a live loan"),
         (format!("fn main() {{\n{table}var rows = particles.span()\nrows.x[0] = 3.0\n}}"), "cannot mutate an immutable place"),
@@ -182,9 +182,9 @@ fn invalid_table_indices_trap() {
         root.join("bounds.vro"),
         r#"
         struct Row {}
-        test "negative removal" {
+        test "negative removal" -> ! AllocationError {
             var t = Table[Row].new()
-            t.push(Row {})
+            t.push(Row {})?
             let _ = t.swap_remove(-1)
         }
         test "end removal" {

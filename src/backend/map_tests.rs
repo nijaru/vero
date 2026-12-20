@@ -375,7 +375,7 @@ fn main() {
     let Err(.Refused) = s.reserve(100) else { assert(false); return }  # 6
     assert(s.capacity() == 4 and s.contains(Text.from("set")))
     var q = Deque[Text].with_capacity(4)?  # 7
-    q.push_back(Text.from("deque"))
+    q.push_back(Text.from("deque"))?
     let Err(.Refused) = q.reserve(100) else { assert(false); return }  # 8
     let Some(item) = q.pop_front() else { assert(false); return }
     assert(q.capacity() == 4 and item.str() == "deque")
@@ -385,7 +385,7 @@ fn main() {
     let Some(item) = p.remove(id) else { assert(false); return }
     assert(p.capacity() == 4 and item.str() == "pool")
     var t = Table[Row].with_capacity(4)?  # 11, 12
-    t.push(Row { a: Text.from("table"), b: 42 })
+    t.push(Row { a: Text.from("table"), b: 42 })?
     let Err(.Refused) = t.reserve(100) else { assert(false); return }  # 13, 14
     assert(t.capacity() == 4 and t.a[0].str() == "table" and t.b[0] == 42)
     let Err(.Refused) = Table[Row].with_capacity(4) else { assert(false); return }  # 15, 16

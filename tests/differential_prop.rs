@@ -21,7 +21,7 @@ const STORAGE: [&str; 6] = [
     }
     for k in 0..5 { total += map.get(k) ?? 0 }"#,
     r#"var rows = Table[Row].new()
-    for i in 0..n { rows.push(Row { x: value(i), offset: i }) }
+    for i in 0..n { rows.push(Row { x: value(i), offset: i }) catch _ => assert(false) }
     var parts = rows.span_mut()
     for i in 0..parts.len() {
         parts.x[i] += parts.offset[i]

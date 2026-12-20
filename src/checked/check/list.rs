@@ -4,7 +4,7 @@ use super::*;
 impl Checker<'_> {
     pub(super) fn register_list(&mut self) {
         use ListOp::*;
-        use ParamIntent::{Mut, Read, Take};
+        use ParamIntent::{Mut, Read};
 
         let elem = Type::Param(0);
         let list = Type::List(Box::new(elem.clone()));
@@ -52,13 +52,6 @@ impl Checker<'_> {
                 None,
             ),
             (
-                "push_recover",
-                PushRecover,
-                vec![("self", Mut, list.clone()), ("item", Take, elem.clone())],
-                Type::Void,
-                Some(self.allocation_refusal(elem.clone())),
-            ),
-            (
                 "pop",
                 Pop,
                 vec![("self", Mut, list.clone())],
@@ -100,6 +93,64 @@ impl Checker<'_> {
             if op == From {
                 self.require_copy_element();
             }
+        }
+    }
+
+    pub(super) fn register_push_methods(&mut self) {
+        use ParamIntent::{Mut, Take};
+        let item = Type::Param(0);
+        let deque = Type::Deque(Box::new(item.clone()));
+        for (owner, name, param, op) in [
+            (
+                Type::List(Box::new(item.clone())),
+                "push",
+                "item",
+                BuiltinOp::List(ListOp::PushRecover),
+            ),
+            (
+                Type::Table(TableKind::Owned, Box::new(item.clone())),
+                "push",
+                "row",
+                BuiltinOp::Table(TableOp::PushRecover),
+            ),
+            (
+                deque.clone(),
+                "push_front",
+                "item",
+                BuiltinOp::Deque(DequeOp::PushFrontRecover),
+            ),
+            (
+                deque,
+                "push_back",
+                "item",
+                BuiltinOp::Deque(DequeOp::PushBackRecover),
+            ),
+        ] {
+            let recover = format!("{name}_recover");
+            let inputs = vec![("self", Mut, owner.clone()), (param, Take, item.clone())];
+            let b = self.checked.builtins;
+            let bounds = io::binder("T", vec![trait_ref(b.storable_trait)]);
+            self.register_intrinsic(
+                &recover,
+                Some(owner),
+                1,
+                bounds.clone(),
+                inputs.clone(),
+                Type::Void,
+                Some(self.allocation_refusal(item.clone())),
+                vec![],
+                op,
+            );
+            self.collection_body(
+                io_function(
+                    name,
+                    params(&inputs),
+                    Type::Void,
+                    Some(Type::Enum(b.allocation_error_enum, vec![])),
+                ),
+                bounds,
+                &format!("fn body() {{ self.{recover}(take {param}) catch (err, _) => fail err }}"),
+            );
         }
     }
 
@@ -184,16 +235,6 @@ impl Checker<'_> {
         let predicate = search::callback(vec![(Read, elem.clone())], Type::Bool);
         if list {
             let allocation = Type::Enum(b.allocation_error_enum, vec![]);
-            self.collection_body(
-                io_function(
-                    "push",
-                    params(&[write.clone(), ("item", Take, elem.clone())]),
-                    Type::Void,
-                    Some(allocation.clone()),
-                ),
-                bounds(None),
-                "fn body() { self.push_recover(take item) catch (err, _) => fail err }",
-            );
             self.collection_body(
                 io_function(
                     "insert",

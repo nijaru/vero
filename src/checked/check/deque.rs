@@ -3,16 +3,12 @@ use super::*;
 impl Checker<'_> {
     pub(super) fn register_deque(&mut self) {
         use DequeOp::*;
-        use ParamIntent::{Mut, Read, Take};
+        use ParamIntent::{Mut, Read};
 
         let elem = Type::Param(0);
         let deque = Type::Deque(Box::new(elem.clone()));
         let option = Type::Option(Box::new(elem.clone()));
         for (name, op, intent, ret) in [
-            ("push_front", PushFront, Mut, Type::Void),
-            ("push_back", PushBack, Mut, Type::Void),
-            ("try_push_front", TryPushFront, Mut, Type::Void),
-            ("try_push_back", TryPushBack, Mut, Type::Void),
             ("pop_front", PopFront, Mut, option.clone()),
             ("pop_back", PopBack, Mut, option.clone()),
             ("front", Front, Read, option.clone()),
@@ -21,19 +17,13 @@ impl Checker<'_> {
             ("inspect_back", InspectBack, Read, Type::CaptureAddress),
             ("clear", Clear, Mut, Type::Void),
         ] {
-            let mut inputs = vec![("self", intent, deque.clone())];
-            if matches!(op, PushFront | PushBack | TryPushFront | TryPushBack) {
-                inputs.push(("item", Take, elem.clone()));
-            }
-            let error = matches!(op, TryPushFront | TryPushBack)
-                .then(|| self.allocation_refusal(elem.clone()));
             let id = self.register_container_intrinsic(
                 name,
                 deque.clone(),
                 Some("T"),
-                inputs,
+                vec![("self", intent, deque.clone())],
                 ret,
-                error,
+                None,
                 vec![],
                 BuiltinOp::Deque(op),
             );

@@ -976,15 +976,15 @@ fn row(id: int, name: Str) -> Row {
 }
 fn main() {
     var rows = Table[Row].new()
-    rows.push(row(1, "first"))
-    rows.push(row(2, "middle"))
-    rows.push(row(3, "last"))
+    rows.push(row(1, "first"))?
+    rows.push(row(2, "middle"))?
+    rows.push(row(3, "last"))?
     let removed = rows.swap_remove(index: 1)
     assert(rows.len() == 2 and rows.name[1].str() == "last")
     let last = rows.swap_remove(1)
     assert(last.name.str() == "last" and last.value.str() == "value:last")
     drop(take last)
-    rows.push(row(4, "replacement"))
+    rows.push(row(4, "replacement"))?
     drop(take rows)
     assert(removed.name.str() == "middle" and removed.value.str() == "value:middle")
 }

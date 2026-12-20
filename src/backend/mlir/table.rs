@@ -88,7 +88,7 @@ impl<'p> Function<'_, 'p> {
                 self.store(&len_slot, &last);
                 Some(outgoing)
             }
-            Push | TryPush => {
+            PushRecover => {
                 let incoming = argument.unwrap();
                 let cap_slot = self.gep(&table, &ir, "0, 1", "");
                 let one = self.int("i64", 1);
@@ -104,32 +104,15 @@ impl<'p> Function<'_, 'p> {
                     let incremented = this.op("add", &len, &one);
                     this.store(&len_slot, &incremented);
                 };
-                if op == Push {
-                    self.require(&accepted, span, "Table allocation refused");
-                    insert(self);
-                    Some(self.unit())
-                } else {
-                    self.choose(
-                        &accepted,
-                        &self.ty(ty),
-                        |this| {
-                            insert(this);
-                            Some(this.sum(ty, VariantId::Ok, &[]))
-                        },
-                        |this| {
-                            let Type::Result { err, .. } = ty else {
-                                unreachable!()
-                            };
-                            let error_ty = layout::field(this.module.program, err, 0);
-                            let refused = layout::variants(this.module.program, error_ty)[0];
-                            let error = this.sum(error_ty, refused, &[]);
-                            let payload = this.zero(&this.ty(err));
-                            let payload = this.insert(&payload, 0, &error);
-                            let payload = this.insert(&payload, 1, &incoming);
-                            Some(this.sum(ty, VariantId::Err, &[(0, payload)]))
-                        },
-                    )
-                }
+                self.choose(
+                    &accepted,
+                    &self.ty(ty),
+                    |this| {
+                        insert(this);
+                        Some(this.sum(ty, VariantId::Ok, &[]))
+                    },
+                    |this| Some(this.unaccepted_item(ty, &incoming)),
+                )
             }
         }
     }

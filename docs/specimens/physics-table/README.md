@@ -28,7 +28,7 @@ match targets.pop() {
 Insert this line in `main` immediately after the `velocities` binding.
 
 ```vero
-particles.push(Particle { x: 0.0, vx: 0.0 })
+particles.push(Particle { x: 0.0, vx: 0.0 })?
 ```
 
 Growth can invalidate the live column view that the subsequent calls
@@ -47,4 +47,4 @@ has a single transferable scalar field and can specialize without boxing
 or virtual dispatch. Mapping to a host result accounts for allocation,
 transfer and completion. The returned list coerces to a shared span at
 `check_mapping`, and `Table.span()` exposes the named columns.
-[Mapping to a host result](../../stdlib.md#mapping-to-a-host-result)
+[Mapping to a host result](../../stdlib/compute.md#mapping-to-a-host-result)

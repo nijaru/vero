@@ -1,4 +1,4 @@
-use super::{Function, Span, Type, UNIT, Value, VariantId, layout};
+use super::{Function, Type, UNIT, Value, VariantId, layout};
 use crate::checked::{CheckedArgument, DequeOp};
 
 const PTR: &str = "!llvm.ptr";
@@ -23,7 +23,6 @@ impl<'p> Function<'_, 'p> {
         op: DequeOp,
         args: &'p [CheckedArgument],
         ty: &Type,
-        span: Span,
     ) -> Option<Value> {
         use DequeOp::*;
         let receiver = self.address(&args[0].value)?;
@@ -79,14 +78,14 @@ impl<'p> Function<'_, 'p> {
                     },
                 )
             }
-            PushFront | PushBack | TryPushFront | TryPushBack => {
+            PushFrontRecover | PushBackRecover => {
                 let item = self.expr(&args[1].value)?;
                 let accepted = self.reserve_deque(&receiver, &ring, elem, &one);
                 let insert = |this: &mut Self| {
                     // Growth may have replaced the buffer and reset the head.
                     let deque = this.load(&receiver, layout::DEQUE);
                     let new = this.deque_ring(&deque);
-                    let index = if matches!(op, PushFront | TryPushFront) {
+                    let index = if op == PushFrontRecover {
                         let previous = this.int("i64", u64::MAX);
                         let head = this.wrapped_index(&new, &previous);
                         let head_ptr = this.deque_field(&receiver, HEAD);
@@ -101,11 +100,6 @@ impl<'p> Function<'_, 'p> {
                     let len_ptr = this.deque_field(&receiver, LEN);
                     this.store(&len_ptr, &next);
                 };
-                if matches!(op, PushFront | PushBack) {
-                    self.require(&accepted, span, "Deque allocation refused");
-                    insert(self);
-                    return Some(self.unit());
-                }
                 self.choose(
                     &accepted,
                     &self.ty(ty),

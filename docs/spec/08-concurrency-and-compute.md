@@ -13,7 +13,7 @@ markers its callers can rely on.
 confer no authority to construct an aggregate or access its private
 fields.
 
-See [standard library concurrency markers](../stdlib.md#concurrency-markers)
+See [standard library concurrency markers](../stdlib/collections.md#concurrency-markers)
 for guarantees on owners and channel endpoints.
 
 - `Shared[T]` and `Weak[T]` are worker-local with neither `Send` nor
@@ -22,15 +22,15 @@ for guarantees on owners and channel endpoints.
   its weak counterpart `ArcWeak[T]` are affine and implement `Send` and
   `Share` when `T` implements both. `Arc.inspect` yields a shared read
   place dependent on the strong handle. See the
-  [shared ownership API](../stdlib.md#shared-ownership).
+  [shared ownership API](../stdlib/sync.md#shared-ownership).
 - `Mutex[T]` is `Send` and `Share` when `T: Send`. A lock grants
   exclusive access through a dependent, thread-confined guard. Release
   ends that access. Contention parks the waiter and leaves the worker
   free to schedule the holder. The guard pins its holder through
-  release. See the [mutex API](../stdlib.md#mutexes).
+  release. See the [mutex API](../stdlib/sync.md#mutexes).
 - `Atomic[T]` is `Send` and `Share` for supported scalar and pointer types.
   Its default operations are sequentially consistent. Weaker ordering
-  uses an explicit `std.sync.Ordering` argument. See the [atomic API](../stdlib.md#atomics).
+  uses an explicit `std.sync.Ordering` argument. See the [atomic API](../stdlib/sync.md#atomics).
 
 <a id="structured-concurrency-scope-and-spawn"></a>
 
@@ -151,7 +151,7 @@ effective deadline.
 `scope s(deadline: instant) { ... }` evaluates
 the deadline once before entering and uses the earlier of that monotonic
 instant and any inherited deadline. Use `Instant.now().after(Duration.ms(n))`
-with [`std.time`](../stdlib.md#stdtime) for a relative timeout. The addition
+with [`std.time`](../stdlib/sync.md#stdtime) for a relative timeout. The addition
 saturates at the maximum representable instant. Reaching the effective deadline
 requests cancellation for that scope and its descendants. Cancellation
 of a child leaves its parent and siblings active.
@@ -176,7 +176,7 @@ This form can run in `defer` to give cancellation-aware shutdown work
 its own time budget. Expiry cancels its waits under the usual cooperative
 rules. On exit the enclosing cancellation context resumes.
 
-Bounded [channels](../stdlib.md#bounded-channels) support backpressure
+Bounded [channels](../stdlib/sync.md#bounded-channels) support backpressure
 and cancellation-aware send and receive. Channels carry storage-eligible
 owned `T` without scoped view dependencies, with `T: Send` across workers.
 Cancellation applies only when the operation would wait. An immediately
@@ -273,7 +273,7 @@ types.
 
 `portable fn` defines a common ceiling for scalar math and tensor
 operations on CPU, GPU and TPU. The current runtime supports CPU and
-GPU placement; [tensor targets](../stdlib.md#mapping-to-a-host-result)
+GPU placement; [tensor targets](../stdlib/compute.md#mapping-to-a-host-result)
 are reserved. Value-only SIMD operations are portable on CPU and GPU.
 Masked loads and stores use the address space of their span. Host
 spans supply host accesses, and device spans supply kernel accesses with
@@ -392,5 +392,5 @@ scope or a runtime retirement operation. Borrowed storage has a
 lexical completion obligation that outlives the handle and drains
 before the backing storage can be reused or destroyed.
 
-See [submission and dependent passes](../stdlib.md#owned-submission-and-dependent-passes)
+See [submission and dependent passes](../stdlib/compute.md#owned-submission-and-dependent-passes)
 for library completion operations.

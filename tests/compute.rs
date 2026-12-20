@@ -75,7 +75,7 @@ fn physics_table_qualifies_unchanged() {
 
     let witness = SPECIMEN.replace(
         "let velocities = rows.vx",
-        "let velocities = rows.vx\n    particles.push(Particle { x: 0.0, vx: 0.0 })",
+        "let velocities = rows.vx\n    particles.push(Particle { x: 0.0, vx: 0.0 })?",
     );
     fs::write(root.join("main.vro"), &witness).unwrap();
     let error = rejection(
@@ -103,7 +103,7 @@ fn physics_table_qualifies_unchanged() {
 
     let optional = SPECIMEN.replace(
         "for target in compute.accelerators() {\n        verify(target, velocities, twice)?\n    }",
-        "var targets = compute.accelerators()\n    match targets.pop() {\n        Some(target) => verify(target, velocities, twice) catch e => fail e,\n        None => {},\n    }",
+        "var targets = compute.accelerators()\n    match targets.pop() {\n        Some(target) => verify(target, velocities, twice)?,\n        None => {},\n    }",
     );
     assert_ne!(optional, SPECIMEN);
     fs::write(root.join("main.vro"), optional).unwrap();

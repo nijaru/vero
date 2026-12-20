@@ -1,0 +1,271 @@
+# SIMD and device compute
+
+[Standard library](../stdlib.md) · [`std.simd`](#stdsimd) · [`std.compute` and `std.gpu`](#stdcompute-and-stdgpu)
+
+## `std.simd`
+
+`Simd[T, N]` is an inline value with `T: SimdLane` and compile-time
+`1 <= N <= 64`. The sealed lane trait, representation, and arithmetic follow
+[portable SIMD](../spec/07-numerics-and-text.md#portable-simd). It is
+`Copy`, `Transfer`, and `Zeroable`. `Mask[N]` is a `Copy` value
+with one boolean per lane.
+
+`Mask[N]` supports lane-wise `&`, `|`, `^`, and `~` and these queries:
+
+```vero
+fn any(self) -> bool
+fn all(self) -> bool
+fn to_bits(self) -> u64
+fn extract(self, index: Index[N]) -> bool
+```
+
+`any` tests whether at least one lane is true; `all` requires every lane.
+`extract` reads one lane. `to_bits` sets bit `i` for each true lane `i`,
+with lane zero in the least significant bit.
+
+Integer vectors provide [wrapping arithmetic and `count_ones`](core.md#integer-methods)
+lane by lane. Each operand and result has type `Simd[T, N]`, including
+shift counts and population counts. Use `splat` for a shared shift count.
+These operations take O(N) work and allocate no storage on the heap.
+
+```vero
+fn Mask.from(lanes: Array[bool, N]) -> Mask[N]
+fn splat(value: T) -> Simd[T, N]
+fn eq(self, other: Simd[T, N]) -> Mask[N]
+fn ne(self, other: Simd[T, N]) -> Mask[N]
+fn lt(self, other: Simd[T, N]) -> Mask[N]
+fn le(self, other: Simd[T, N]) -> Mask[N]
+fn gt(self, other: Simd[T, N]) -> Mask[N]
+fn ge(self, other: Simd[T, N]) -> Mask[N]
+fn select(mask: Mask[N], if_true: Simd[T, N], if_false: Simd[T, N]) -> Simd[T, N]
+fn extract(self, lane: Index[N]) -> T
+fn replace(self, lane: Index[N], value: T) -> Simd[T, N]
+fn reduce_sum(self) -> T
+fn reduce_min(self) -> T
+fn reduce_max(self) -> T
+
+fn masked_load(src: Span[T], base: int, mask: Mask[N],
+    fallback: Simd[T, N]) -> Simd[T, N]
+fn masked_store(self, mut dst: MutSpan[T], base: int, mask: Mask[N]) -> void
+```
+
+Use `Simd.splat(value)` when the expected vector type supplies `T` and
+`N`, or `Simd[T, N].splat(value)` otherwise. For example, with
+`v: Simd[u64, N]`, `v >> Simd.splat(64)` traps, whereas
+`v.wrapping_shr(Simd.splat(64))` returns `v`.
+
+Value-only operations are `portable` on CPU and GPU. `replace` returns
+a vector with the selected lane replaced. Sum uses the scalar addition
+and accumulation order specified in [portable SIMD](../spec/07-numerics-and-text.md#portable-simd).
+Min and max return the smallest and largest lane, respectively. Floating
+min and max propagate NaN and order negative zero below positive zero.
+Masked loads and stores on host spans operate in host space.
+Active lane `i` accesses element `base + i` with ordinary checked
+indexing. Inactive lanes evaluate no address, load the corresponding
+fallback lane, and leave destination memory untouched on store.
+The operations allocate no storage and carry no span loan beyond the call.
+
+## `std.compute` and `std.gpu`
+
+### Storage and views
+
+`compute.Tensor[T]` currently owns a one-dimensional host sequence.
+`compute.Tensor.from_span` copies the input elements in order. The tensor
+retains no loan on the input, and construction performs no GPU upload.
+General tensor slicing and tiling are design targets. A GPU block's
+`tabulate` returns a `Tile` that lends read-only access to workgroup
+scratch, not a slice of a `Tensor`.
+
+`Index[N]` is a checked integer in `0..N`.
+`Index[N].from(i: int) -> Index[N]` traps unless `0 <= i < N`.
+For example, `v.extract(Index.from(i))` checks `i` against the lane count.
+`Index[N].try_from(i: int) -> Index[N] ! NumericError` succeeds exactly
+when `0 <= i < N`. It fails when `N <= 0`, `i < 0`, or `i >= N`.
+Both conversions take constant time and allocate no storage.
+An index widens losslessly to `int` in integer arithmetic. An `R`-by-`C`
+tile uses `Index[R]` for its row and `Index[C]` for its column.
+
+`std.compute` exports `DeviceSpan[T]` and `DeviceMutSpan[T]` for
+shared and exclusive contiguous device regions, respectively. Both
+expose `len(self) -> int` on the host for describing launch or
+transfer regions. Only executing device code can directly index
+their elements. `DeviceMutSpan[T].as_span(self) -> DeviceSpan[T] from self`
+lends the same range for shared access in constant time, excluding
+overlapping writes while the resulting view is live.
+
+`portable fn` supplies the common CPU and GPU ceiling. GPU kernels add
+grid and workgroup operations. See
+[memory spaces and transfer](../spec/08-concurrency-and-compute.md#memory-spaces-and-transfer).
+
+In `std.gpu`, device kernels can use the following operations for
+`T: SimdLane`. Their mask and fallback rules match the host
+[SIMD operations](#stdsimd). Active lanes must satisfy the kernel's
+bounds and disjointness proof.
+
+```vero
+fn DeviceSpan.masked_load[const N: int](self, base: int, mask: Mask[N],
+    fallback: Simd[T, N]) -> Simd[T, N]
+fn DeviceMutSpan.masked_store[const N: int](mut self, base: int, mask: Mask[N],
+    value: Simd[T, N]) -> void
+```
+
+### Mapping to a host result
+
+```vero
+enum Target { Cpu, Gpu(GpuTarget), Tensor(TensorTarget) }
+enum ReducePolicy { FixedTree, WrappingSum }
+
+fn accelerators() -> List[Target]
+fn Tensor.from_span[T: Transfer + Copy](input: Span[T]) -> Tensor[T] ! Error
+fn map_reduce[T: Transfer, U: Transfer](
+    target: Target, input: Tensor[T], map: (T) -> U,
+    reduce: (U, U) -> U, take seed: U, policy: ReducePolicy,
+) -> U ! Error
+fn map_to_host[T: Transfer, U: Transfer](
+    target: Target, input: Tensor[T], map: (T) -> U,
+) -> List[U] ! Error
+```
+
+Choose `.Cpu` explicitly. `compute.accelerators()` currently returns an
+empty list or one `.Gpu` with an opaque `GpuTarget` selector. Discovery
+does not guarantee admission for a later operation. `.Tensor` and its
+opaque `TensorTarget` selector are reserved for future placement; there
+is no TPU discovery or execution yet.
+
+`map_to_host` and `map_reduce` borrow the host tensor and complete before
+returning. GPU placement includes the transfers and does not silently fall
+back to the CPU. `compute.Error` distinguishes `Allocation`, `Unavailable`
+and `Execution`. Mapping and reduction callables must satisfy the portable
+ceiling and the selected placement's capture and transfer rules. A portable
+function or an eligible owned closure can supply a mapper. GPU captures
+transfer as individual values.
+
+`map_reduce` does not materialize the full mapped tensor. GPU reduction
+uses scratch buffers for partial results and waits between passes.
+`.FixedTree` preserves logical order within a fixed tree whose grouping
+is independent of worker count. `.WrappingSum` requires fixed-width
+integer addition modulo the accumulator width and permits regrouping of
+that sum. The seed combines once with the reduced value, and empty
+input returns the seed. `map_to_host` includes output allocation and
+required transfers, returning a completed host owner in logical order.
+
+### Byte histogram
+
+```vero
+fn compute.histogram_u8(target: Target, input: Span[u8]) -> Array[u64, 256] ! Error
+```
+
+`compute.histogram_u8` borrows host bytes directly, without requiring a
+`Tensor`. It returns completed counts on the host: bin `i` counts bytes
+with value `i`. Empty input yields zeroed bins. CPU and GPU paths return
+the same counts.
+
+### GPU geometry and transfer
+
+```vero
+fn open() -> Device ! Error
+fn linear(n: int) -> Launch[1, 1]
+fn tiled[const R: int, const C: int](groups: (int, int)) -> Launch[R, C]
+
+fn upload[T: Transfer + Copy](self, input: Span[T]) -> DeviceBuffer[T] ! Error
+fn allocate_zeroed[T: Zeroable](self, n: int) -> DeviceBuffer[T] ! Error
+fn allocate_filled[T: Transfer + Copy](self, n: int, val: T) -> DeviceBuffer[T] ! Error
+fn span(self) -> DeviceSpan[T] from self
+fn span_mut(mut self) -> DeviceMutSpan[T] from self
+fn len(self) -> int
+```
+
+`gpu.open` opens the default supported device. `gpu.Error` reports
+device discovery, allocation, admission, transfer, or execution failure.
+A device buffer owns initialized elements. `upload` completes a copy
+from a host span. `allocate_zeroed` uses the compiler-checked
+[`Zeroable` marker](../spec/08-concurrency-and-compute.md#memory-spaces-and-transfer)
+to initialize every element with its valid all-zero representation.
+`allocate_filled` repeats a valid value by
+its transferable representation. `span` and `span_mut` belong to
+`DeviceBuffer[T]` and produce shared and exclusive loans respectively.
+Both span types count lengths in elements. An exclusive span
+cannot be duplicated. Device operations borrow the device handle for
+reading and manage admission and allocation through it.
+
+`Launch[R, C]` is a host descriptor for a kernel taking
+`gpu.Grid[R, C]`. `linear(n)` requests `n` one-lane workgroups.
+`tiled[R, C]((gx, gy))` requests a grid of `gx` by `gy` workgroups,
+each with `R` rows and `C` columns. Empty grids do no work and are
+admissible only when the kernel's required coverage is satisfied.
+Admission checks counts, extent arithmetic, shape, device limits,
+the kernel's published requirements, and the conditions for its checked
+access proof before enqueueing.
+
+A direct GPU kernel accepts at most 30 arguments after its `Grid`
+parameter. Each is a `Transfer` value, a shared `DeviceSpan` or a
+`mut DeviceMutSpan`. The kernel's parameter intents determine how to
+forward those arguments to `submit`.
+
+```text
+Device.submit(self, kernel: kernel[gpu] (Grid[R, C], Args...) -> void,
+              geometry: Launch[R, C], args: Args...) -> Completion[void] ! gpu.Error
+Device.download_async[T: Transfer + Copy](self, src: DeviceSpan[T],
+    mut dst: MutSpan[T]) -> Completion[void] ! gpu.Error
+Completion[R].wait(take self) -> R ! gpu.Error
+```
+
+`submit` and `download_async` borrow storage. A refusal releases the
+prepared loans. After admission, the loans protect the spans until
+completion or proven quiescence. `download_async` checks device association
+and matching lengths before admission and copies initialized elements.
+
+Consume the handle with `wait()` to observe the result and release those
+loans, even on failure. An admitted job can leave completed writes in place;
+typed destinations remain initialized and valid. Discarding the handle
+does not release the loans early. The enclosing scope still drains the work.
+The [transpose specimen](../specimens/gpu-transpose/main.vro) explicitly waits
+after each kernel before reusing its buffers and again before reading the
+host result.
+
+On the experimental CUDA backend, a failed wait does not copy staged data
+into the host destination. The runtime retries synchronization, not the
+operation. If it still cannot confirm that the stream has finished, it
+aborts the process rather than returning access to storage the GPU may
+still be using. This applies to scope cleanup as well as explicit waits.
+
+### GPU tiled transpose
+
+```vero
+# Grid[R, C]
+fn groups(self) -> (int, int)
+fn block(self) -> Block[R, C]
+
+# Block[R, C]
+fn index(self) -> (int, int)
+fn lane(self) -> (Index[C], Index[R])
+fn tabulate[T: Transfer](self, cell: (Index[R], Index[C]) -> T) -> Tile[T, R, C] from self
+fn sync(self) -> void
+```
+
+`grid.groups()` returns the workgroup counts `(gx, gy)`. A kernel's
+`requires` predicate can use `grid.groups().0` and `grid.groups().1` to
+check coverage before launch. `grid.block()` identifies the executing
+workgroup. Its `index()` and `lane()` coordinates are ordered `(x, y)`.
+Coordinates widen directly in expressions such as `by * side + r`.
+`tabulate` passes `(row, column)` to its callback
+and publishes a read-only tile after initializing every cell. The
+callback supplies padding or a mask with a defined fallback for tail
+cells. Both `tabulate` and `sync` require workgroup-uniform
+participation. `grid.partition(mut xs)` assigns each element to exactly
+one lane. A lane can receive an empty slice or multiple elements. See
+[direct GPU kernels](../spec/08-concurrency-and-compute.md#direct-gpu-kernels).
+
+### Owned submission and dependent passes
+
+**Design target, not a current API.** Owned submission would return the
+original owners unchanged on refusal and transfer them to the work on
+admission. Completion would return the storage and outcome after the last
+hardware access, including on failure.
+
+An explicit dependency would let a successor use a predecessor's results
+without a host copy or wait between passes. Refusing the successor would
+leave the predecessor handle and completion obligation with the caller.
+If the predecessor failed, work requiring its result would not run. All
+admitted operations that could still access the storage would drain before
+release. For current borrowed submissions, use the explicit waits above.

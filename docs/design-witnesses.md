@@ -214,7 +214,7 @@ fn bump_two() {
   both views and preserves the disjoint split.
 
 [Call-site span views](spec/02-ownership-and-borrowing.md#call-site-span-views) ·
-[Collection APIs](stdlib.md#stdcollections)
+[Collection APIs](stdlib/collections.md#stdcollections)
 
 ## Gate 1: Refillable Each visits
 
@@ -325,7 +325,7 @@ a path that returns before yielding, or a caller that still uses `with`
 after the module drops the guarantee.
 
 [Yielding accessors](spec/02-ownership-and-borrowing.md#yielding-accessors) ·
-[Map entries](stdlib.md#map-entries) ·
+[Map entries](stdlib/collections.md#map-entries) ·
 [Log aggregator](specimens/log-aggregator/README.md)
 
 ## Gate 3: Regional access through task drain
@@ -512,7 +512,7 @@ fn require_payload(packet: Span[u8]) -> Span[u8] ! PacketError from packet {
   cannot propagate `None`.
 
 [Option coalescing](spec/04-control-and-errors.md#option-coalescing) ·
-[Endian byte reads](stdlib.md#endian-byte-reads)
+[Endian byte reads](stdlib/text.md#endian-byte-reads)
 
 ## Late-use defer and non-publishing drop
 
@@ -547,7 +547,7 @@ fn work() -> void ! WorkError {
   propagates and the file stays closed.
 
 [Lexical cleanup](spec/04-control-and-errors.md#deterministic-lexical-cleanup) ·
-[Files](stdlib.md#stdfs)
+[Files](stdlib/files.md#stdfs)
 
 ## Arena reclamation and pool identity
 

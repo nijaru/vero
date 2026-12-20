@@ -64,9 +64,10 @@ List insertion, bulk growth and buffered I/O construction now report
 refusal by default. The [wire encoder](../tests/fixtures/inventory/src/wire/lib.vro)
 and [buffered writer](../stdlib/buffer.vro) use `extend_reserved` where
 growth would violate their contracts. Collections and text builders
-separate empty construction from fallible capacity requests. Review
-insertion and replacement in tables, deques and maps next, along with
-text builder writes and owning conversions.
+separate empty construction from fallible capacity requests. List,
+table and deque pushes share one ownership rule. Next compare map and
+set insertion with replacement, then text builder writes and owning
+conversions.
 
 1. Follow one owner from construction through insertion and replacement.
    Compare a consumed input, an owner returned for retry and a borrowed
@@ -241,7 +242,7 @@ establish that a kernel runs correctly on hardware.
 | Metal on Apple Silicon | Tested on hardware. |
 | Vulkan on Linux | Tested on Lavapipe (software), including [transpose](specimens/gpu-transpose/README.md). |
 | CUDA and hardware Vulkan | Experimental. [Simulated CUDA readback failures](../tests/gpu_gate4.rs) test cleanup on Linux. Neither backend is qualified on hardware. |
-| TPU | Reserved in the placement model. No [discovery or execution](stdlib.md#mapping-to-a-host-result). |
+| TPU | Reserved in the placement model. No [discovery or execution](stdlib/compute.md#mapping-to-a-host-result). |
 
 ### Implementation limits
 

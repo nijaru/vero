@@ -470,6 +470,7 @@ impl Checker<'_> {
         self.register_list();
         self.register_span_accessors();
         self.register_deque();
+        self.register_push_methods();
         self.register_box();
         self.register_search_defaults();
         self.register_sum_methods();

@@ -37,7 +37,7 @@ fn native_deque_refusal_preserves_wrapped_storage_and_item() {
     );
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
-        "refused 1\n99,1,refused 3\n6,refused 4\nfree 2\n2,7,5,4,3,free 5\n",
+        "refused 1\n99,1,refused 3\n6,refused 4\nrefused 5\n8,refused 6\n9,free 2\n2,7,5,4,3,free 7\n",
     );
 }
 
@@ -60,23 +60,26 @@ fn check(q: Deque[Item]) {
 }
 fn main() {
     var q = Deque[Item].new()
-    let Err((.Refused, first)) = q.try_push_front(make(99)) else { assert(false); return }
+    let Err((.Refused, first)) = q.push_front_recover(make(99)) else { assert(false); return }
     assert(q.is_empty() and first.id == 99)
     drop(take first)
-    for n in 1..5 { q.push_back(make(n)) }
+    for n in 1..5 { q.push_back(make(n))? }
     let Some(popped) = q.pop_front() else { assert(false); return }
     assert(popped.id == 1)
     drop(take popped)
-    q.push_back(make(5))
+    q.push_back(make(5))?
     check(q)
-    let Err((.Refused, front)) = q.try_push_front(make(6)) else { assert(false); return }
+    let Err((.Refused, front)) = q.push_front_recover(make(6)) else { assert(false); return }
     check(q)
     assert(front.id == 6)
     drop(take front)
-    let Err((.Refused, back)) = q.try_push_back(make(7)) else { assert(false); return }
+    let Err((.Refused, back)) = q.push_back_recover(make(7)) else { assert(false); return }
     check(q)
     assert(back.id == 7)
-    q.push_back(take back)
+    let Err(.Refused) = q.push_front(make(8)) else { assert(false); return }
+    let Err(.Refused) = q.push_back(make(9)) else { assert(false); return }
+    check(q)
+    q.push_back(take back)?
     assert(q.len() == 5)
     for item in take q { assert(item.id == 2); break }
 }
@@ -89,7 +92,7 @@ static LIVE: std::sync::Mutex<Vec<(usize, u64, usize, usize)>> = std::sync::Mute
 #[unsafe(no_mangle)]
 extern "C" fn __test_alloc_zeroed(size: usize, align: usize) -> *mut u8 {
     let id = ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    if matches!(id, 1 | 3 | 4) {
+    if matches!(id, 1 | 3 | 4 | 5 | 6) {
         println!("refused {id}");
         return std::ptr::null_mut();
     }

@@ -220,7 +220,7 @@ pub fn add(total: Int, cell: Str) -> Result[Int, Problem] {
 `-2` followed by `5` prints `3`. Empty input prints `0`. A blank or
 out-of-range cell is invalid. Adding one to the largest `Int` is
 `Overflow`. Neither error borrows the row. The application knows what the absence of a sum means.
-[`ok_or`](../stdlib.md#option-and-result) turns `None` into the supplied
+[`ok_or`](../stdlib/core.md#option-and-result) turns `None` into the supplied
 error and returns a present sum as `Ok`. The error argument is evaluated
 even on success. A constant tag is cheap; use a branch if constructing
 the diagnostic would allocate or consume an owner.

@@ -827,7 +827,7 @@ fn compare(a: Item, b: Item) -> Ordering { Order.cmp(a.key, b.key) }
 fn sort_generic[T: Order](mut span: MutSpan[T]) { span.sort() }
 fn main() {
     var table = Table[Cell].new()
-    table.push(Cell { value: 5 })
+    table.push(Cell { value: 5 })?
     var rows = table.span_mut()
     rows.value[0] += 2
     assert(table.value[0] == 7)

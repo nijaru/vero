@@ -412,12 +412,12 @@ fn main() {
     var t = Table[Row].new()
     var p = Pool[Token].new()
     assert(t.is_empty() and p.is_empty())
-    for i in 0..4 { t.push(Row { a: Token { drops: d.share() }, b: Token { drops: d.share() } }) }
+    for i in 0..4 { t.push(Row { a: Token { drops: d.share() }, b: Token { drops: d.share() } })? }
     let cap = t.capacity()
     t.clear()
     assert(t.is_empty() and t.capacity() == cap)
     with n = d.inspect() { assert(n.load() == 8) }
-    t.push(Row { a: Token { drops: d.share() }, b: Token { drops: d.share() } })
+    t.push(Row { a: Token { drops: d.share() }, b: Token { drops: d.share() } })?
     drop(take t)
     let Ok(a) = p.try_insert(Token { drops: d.share() }) else { assert(false); return }
     let Ok(b) = p.try_insert(Token { drops: d.share() }) else { assert(false); return }

@@ -363,13 +363,13 @@ fn print_lines(mut file: File) -> ! IoError {
   `try_fold` also permits typed step failure. If both the producer and the
   step can fail, `Result[Acc, F] ! E` distinguishes a producer error `E`
   from a step error `F`. The first failure stops traversal and preserves
-  completed effects. See the [collection APIs](../stdlib.md#stdcollections).
+  completed effects. See the [collection APIs](../stdlib/collections.md#stdcollections).
 
 Statically dispatched traversal adapters specialize into the producer’s
 loop. A `filter`–`map`–`fold` chain must not require a heap iterator,
 clone, intermediate collection or virtual call. A mapped view stays within
 the downstream visit. Both `Each` and `EachStream` provide
-[lazy `filter` and `map`](../stdlib.md#traversal-search), `fold` and
+[lazy `filter` and `map`](../stdlib/collections.md#traversal-search), `fold` and
 `try_fold`. Adapters preserve the source's traversal mode. A stream
 adapter borrows a named source exclusively or owns a fresh or explicitly
 transferred source. Stopping it consumes the deciding item, not the
@@ -397,7 +397,7 @@ Standard aggregates can supply structural implementations without a
 derive. For example, arrays and lists compare lexicographically when
 their elements implement `Order`. Maps and sets compare by contents,
 not iteration order. `TryClone` is a separate fallible interface with
-an associated `Error`, not a derive. See [core traits](../stdlib.md#core-traits).
+an associated `Error`, not a derive. See [core traits](../stdlib/core.md#core-traits).
 
 ## Fixed operator traits and scalar const fn
 
@@ -413,7 +413,7 @@ access, and replaces the value after successful computation.
 `PartialOrder.partial_cmp`, with all ordering predicates false for
 an unordered pair. `Order` supplies the total-order implementation of
 `PartialOrder`. Floats use built-in IEEE equality and partial ordering.
-See [core trait signatures](../stdlib.md#core-traits). Assignment and
+See [core trait signatures](../stdlib/core.md#core-traits). Assignment and
 short-circuit boolean operations are built in.
 
 ### Bounded compile-time evaluation
