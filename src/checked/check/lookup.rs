@@ -113,7 +113,12 @@ impl Checker<'_> {
                 ("read", Function(b.read_text)),
             ],
         );
-        self.namespace("io", io::declarations(b));
+        for &(name, members) in MIXED_MODULES {
+            self.namespace(
+                name,
+                members.iter().map(|&(key, resolve)| (key, resolve(b))),
+            );
+        }
         self.namespace("process", [("report", Report)]);
         self.namespace("text", text::declarations(b));
         self.namespace(

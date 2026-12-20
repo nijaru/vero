@@ -9,38 +9,25 @@ impl Builtins {
     fn line_source_trait(self) -> TraitId {
         TraitId(self.output_trait.0 + 2)
     }
-    fn seek_from(self) -> EnumId {
-        EnumId(self.progress_error_enum.0 + 1)
-    }
-    fn read_exact_error(self) -> EnumId {
-        EnumId(self.progress_error_enum.0 + 2)
-    }
-    fn read_exact(self) -> FnId {
-        FnId(self.write_all_progress.0 + 1)
-    }
 }
 
-pub(super) fn declarations(b: Builtins) -> impl IntoIterator<Item = (&'static str, Declaration)> {
+pub(super) const MEMBERS: &[super::Intrinsic] = {
     use Declaration::*;
-    [
-        ("IoError", Enum(b.io_error_enum)),
-        ("Read", Trait(b.read_trait())),
-        ("LineSource", Trait(b.line_source_trait())),
-        ("ReadExactError", Enum(b.read_exact_error())),
-        ("read_exact", Function(b.read_exact())),
-        ("Write", Trait(b.write_trait)),
-        ("Output", Trait(b.output_trait)),
-        ("ProgressWrite", Trait(b.progress_write_trait)),
-        ("ProgressError", Enum(b.progress_error_enum)),
-        ("write_all_progress", Function(b.write_all_progress)),
-        ("Stdin", Struct(b.streams[0].ty)),
-        ("Stdout", Struct(b.streams[1].ty)),
-        ("Stderr", Struct(b.streams[2].ty)),
-        ("stdin", Function(b.streams[0].constructor)),
-        ("stdout", Function(b.streams[1].constructor)),
-        ("stderr", Function(b.streams[2].constructor)),
+    &[
+        ("IoError", |b| Enum(b.io_error_enum)),
+        ("Read", |b| Trait(b.read_trait())),
+        ("LineSource", |b| Trait(b.line_source_trait())),
+        ("Write", |b| Trait(b.write_trait)),
+        ("Output", |b| Trait(b.output_trait)),
+        ("ProgressWrite", |b| Trait(b.progress_write_trait)),
+        ("Stdin", |b| Struct(b.streams[0].ty)),
+        ("Stdout", |b| Struct(b.streams[1].ty)),
+        ("Stderr", |b| Struct(b.streams[2].ty)),
+        ("stdin", |b| Function(b.streams[0].constructor)),
+        ("stdout", |b| Function(b.streams[1].constructor)),
+        ("stderr", |b| Function(b.streams[2].constructor)),
     ]
-}
+};
 
 pub(super) fn trait_ref(trait_id: TraitId) -> TraitRef {
     TraitRef {
@@ -82,38 +69,6 @@ pub(super) fn binder(name: &str, bounds: Vec<TraitRef>) -> GenericParams {
             default: None,
         }],
         predicates: vec![],
-    }
-}
-
-fn progress_error(name: &str, stopped: &str, cause: &str) -> CheckedEnum {
-    let span = builtin_span();
-    CheckedEnum {
-        is_view: false,
-        name: name.into(),
-        is_pub: true,
-        is_builtin: true,
-        is_hash: false,
-        is_copy: false,
-        is_clone: false,
-        is_equal: false,
-        is_order: false,
-        is_debug: true,
-        generics: binder("E", vec![]),
-        variants: vec![
-            CheckedVariant {
-                from: false,
-                name: stopped.into(),
-                payload: VariantPayload::Unit,
-                span,
-            },
-            CheckedVariant {
-                from: false,
-                name: cause.into(),
-                payload: VariantPayload::Tuple(vec![Type::Param(0)]),
-                span,
-            },
-        ],
-        span,
     }
 }
 
@@ -189,7 +144,6 @@ impl Checker<'_> {
         let span = builtin_span();
         let b = self.checked.builtins;
         let io_error = Type::Enum(b.io_error_enum, vec![]);
-        let bytes = Type::Span(Box::new(Type::U8));
         let mut_bytes = Type::MutSpan(Box::new(Type::U8));
         use Type::{File, FileLines};
         let file_receiver = [("self", Mut, File)];
@@ -246,14 +200,8 @@ impl Checker<'_> {
             span,
         });
 
-        let progress_error_enum = EnumId(self.checked.enums.len());
-        self.checked
-            .enums
-            .push(progress_error("ProgressError", "NoProgress", "Write"));
-        self.checked.builtins.progress_error_enum = progress_error_enum;
         let b = self.checked.builtins;
-        let seek = b.seek_from();
-        assert_eq!(seek.0, self.checked.enums.len());
+        let seek = EnumId(self.checked.enums.len());
         self.checked.enums.push(CheckedEnum {
             name: "SeekFrom".into(),
             variants: ["Start", "Current", "End"]
@@ -266,10 +214,6 @@ impl Checker<'_> {
                 .into(),
             ..self.checked.enums[b.io_error_enum.0].clone()
         });
-        assert_eq!(b.read_exact_error().0, self.checked.enums.len());
-        self.checked
-            .enums
-            .push(progress_error("ReadExactError", "UnexpectedEof", "Read"));
         self.standard
             .entry("fs")
             .or_default()
@@ -398,38 +342,6 @@ impl Checker<'_> {
         );
         let each_id = self.push_io_function(each);
         self.io_impl(FileLines, stream, vec![], each_id);
-
-        let progress = b.progress_write_trait;
-        let progress_err = Type::Enum(progress_error_enum, vec![error_projection(progress)]);
-        let mut all = io_function(
-            "write_all_progress",
-            params(&[("w", Mut, Type::Param(0)), ("bytes", Read, bytes)]),
-            Type::Int,
-            Some(Type::Tuple(vec![progress_err, Type::Int])),
-        );
-        all.generics = binder("W", vec![trait_ref(progress)]);
-        // Use the ordinary span view and trait dispatch, checked once against W's bound.
-        self.check_io_body(
-            &mut all,
-            include_str!("../../../stdlib/write_all_progress.vro"),
-        );
-        self.checked.builtins.write_all_progress = self.push_io_function(all);
-        let mut exact = io_function(
-            "read_exact",
-            params(&[
-                ("reader", Mut, Type::Param(0)),
-                ("buf", Mut, Type::MutSpan(Box::new(Type::U8))),
-            ]),
-            Type::Void,
-            Some(Type::Enum(
-                b.read_exact_error(),
-                vec![error_projection(read)],
-            )),
-        );
-        exact.generics = binder("R", vec![trait_ref(read)]);
-        self.check_io_body(&mut exact, include_str!("../../../stdlib/read_exact.vro"));
-        let id = self.push_io_function(exact);
-        assert_eq!(id, self.checked.builtins.read_exact());
     }
 
     pub(super) fn register_reader(&mut self, owner: Type, op: BuiltinOp) {

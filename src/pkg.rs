@@ -17,6 +17,7 @@ const STD_ROOT: &str = "<std>";
 const STD_SOURCES: &[(&str, &str)] = &[
     ("buffer", include_str!("../stdlib/buffer.vro")),
     ("fmt", include_str!("../stdlib/fmt.vro")),
+    ("io", include_str!("../stdlib/io.vro")),
     ("json", include_str!("../stdlib/json.vro")),
     ("map", include_str!("../stdlib/map.vro")),
     ("path", include_str!("../stdlib/path.vro")),

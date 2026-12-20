@@ -356,6 +356,17 @@ impl<'a> Cursor<'a> {
             }
         }
         repaired.extend(close.into_iter().rev());
+        // An incomplete std.<module>. path has no import yet. Load just that
+        // module in the disposable revision so completion sees source exports.
+        if let [root, dot, member] =
+            &self.tokens[self.tokens.partition_point(|t| t.span.start < start as u32)..]
+            && word(root) == Some("std")
+            && dot.kind == Kind::Symbol(".")
+            && let Some(name) = word(member)
+            && pkg::standard_module(name).is_some()
+        {
+            repaired.push_str(&format!("\nimport std.{name} as __completion\n"));
+        }
         repaired
     }
 }

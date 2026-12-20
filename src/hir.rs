@@ -764,6 +764,16 @@ impl Builder<'_> {
                 },
             );
         }
+        if package.id == pkg::standard_library().id {
+            let namespace = path.file_name().unwrap().to_str().unwrap();
+            for name in crate::checked::intrinsic_names(namespace) {
+                assert!(!module.declarations.contains_key(name));
+                module.exports.insert(
+                    name.into(),
+                    Binding::Standard(vec![namespace.into(), name.into()]),
+                );
+            }
+        }
         self.exports.insert(path.to_owned(), exports);
         self.program.modules.insert(path.to_owned(), module);
         Ok(())

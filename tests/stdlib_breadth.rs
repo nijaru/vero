@@ -160,7 +160,7 @@ fn stdin_and_tcp_are_generic_readers_and_report_eof() {
     fs::write(
         dir.path().join("src/wire/lib.vro"),
         r#"
-import std.io.{Read, ReadExactError, read_exact}
+pub import std.io.{Read, ReadExactError, read_exact}
 
 pub fn frame[R: Read](mut input: R) -> Array[u8, 2] ! ReadExactError[R.Error] {
     var bytes: Array[u8, 2] = [0; 2]
@@ -173,6 +173,7 @@ pub fn frame[R: Read](mut input: R) -> Array[u8, 2] ! ReadExactError[R.Error] {
     fs::write(
         dir.path().join("src/main.vro"),
         r#"
+import .wire
 import .wire.frame
 import std.buffer.Reader
 import std.io.*
@@ -195,7 +196,7 @@ fn main() {
 
     # A source error is not a short frame, even when it has the same name.
     var broken = Broken {}
-    let Err(.Read(.UnexpectedEof)) = frame(mut broken) else { assert(false); return }
+    let Err(.Read(.UnexpectedEof)) = wire.read_exact(mut broken, mut tail) else { assert(false); return }
 
     let server = TcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0))?
     var client = TcpStream.connect(server.local_addr()?)?

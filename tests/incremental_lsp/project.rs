@@ -476,7 +476,7 @@ fn standard_completions_match_the_public_inventory() {
     let file = uri(&write(temp.path(), "src/main.vro", "fn main() {}\n"));
     let mut client = Client::launch(temp.path());
     client.open(&file, "fn main() {}\n");
-    for (version, module) in ["text", "ops", "prelude", "process"]
+    for (version, module) in ["text", "ops", "prelude", "process", "io"]
         .into_iter()
         .enumerate()
     {
@@ -485,6 +485,12 @@ fn standard_completions_match_the_public_inventory() {
         let items = complete(&mut client, &file, &text);
         let expected: &[(&str, u64)] = match module {
             "text" => &[("ParseFloatError", 13)],
+            "io" => &[
+                ("Read", 8),
+                ("stdout", 3),
+                ("read_exact", 3),
+                ("ProgressError", 13),
+            ],
             "ops" => &[("PartialOrder", 8), ("TryClone", 8)],
             "prelude" => &[
                 ("ParseFloatError", 13),

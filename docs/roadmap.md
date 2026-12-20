@@ -20,6 +20,12 @@ takes precedence over the queue. Otherwise prioritize changes that
 remove a rule or unlock a class of programs. Feature counts, test totals
 and lines written in Vero are not completion criteria.
 
+The long-term target is a standard library, compiler and runtime written
+in Vero. Rust is the current bootstrap, not the permanent implementation
+of native interfaces. Migrate one boundary at a time. Before retiring a
+bootstrap stage, build the next compiler with it, rebuild with that compiler
+and compare diagnostics and executable behavior on the same programs.
+
 | In order | Evidence needed to move on |
 | --- | --- |
 | **Library expressiveness** | Replace compiler-only algorithms with checked Vero. A user-defined type must work through the same generic interface as a built-in, including borrowed arguments, effects and rejection diagnostics. Identify what still requires compiler support and why. |

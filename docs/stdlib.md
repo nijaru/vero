@@ -1755,7 +1755,7 @@ including any bytes accepted in the failed offer, even if that offer
 was fully accepted. Zero progress on a nonempty successful offer fails
 with `(.NoProgress, accepted_prefix)`.
 No flush or rollback occurs. When retry is supported, resume with
-the unaccepted suffix and the writer's actual state. The [retry loop](../stdlib/write_all_progress.vro)
+the unaccepted suffix and the writer's actual state. The [retry loop](../stdlib/io.vro)
 calls `write_some` once per round without copying or allocating.
 
 If the caller only needs to know what remains, keep a byte cursor. This

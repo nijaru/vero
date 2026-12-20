@@ -24,6 +24,17 @@ mod gpu_proof;
 mod header;
 mod hosted;
 mod io;
+
+// Mixed modules expose native names to the loader without allocating checker IDs.
+type Intrinsic = (&'static str, fn(Builtins) -> Declaration);
+const MIXED_MODULES: &[(&str, &[Intrinsic])] = &[("io", io::MEMBERS)];
+
+pub(crate) fn intrinsic_names(module: &str) -> impl Iterator<Item = &'static str> {
+    MIXED_MODULES
+        .iter()
+        .filter(move |(name, _)| *name == module)
+        .flat_map(|(_, members)| members.iter().map(|(name, _)| *name))
+}
 mod list;
 mod literal;
 mod lookup;

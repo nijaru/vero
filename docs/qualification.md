@@ -22,7 +22,7 @@ needs a list of special I/O traits.
 
 ## Exact reads
 
-One [checked loop](../stdlib/read_exact.vro) now serves all readers.
+One [checked loop](../stdlib/io.vro) now serves all readers.
 [An imported frame reader](../tests/stdlib_breadth.rs) accepts stdin,
 a buffer, TCP and a custom source. A short frame yields `UnexpectedEof`;
 a source error with that name yields `Read(UnexpectedEof)`. The removed
@@ -33,7 +33,7 @@ reader unless an explicit name shadows it.
 
 ## Buffered progress
 
-The [writer](../stdlib/buffer.vro) uses [the same retry loop](../stdlib/write_all_progress.vro)
+The [writer](../stdlib/buffer.vro) uses [the same retry loop](../stdlib/io.vro)
 as other progress-aware callers. A short write advances a view rather
 than shifting the remaining bytes. Only an interrupted drain can require
 one suffix move. [Tests](../tests/fixtures/buffered_writer.vro) distinguish

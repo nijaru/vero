@@ -1,6 +1,7 @@
 //! Resolved types, operations, acquisitions, and cleanup for inspection and lowering.
 
 mod check;
+pub(crate) use check::intrinsic_names;
 mod const_eval;
 mod const_expr;
 pub(crate) mod gpu;
@@ -112,8 +113,6 @@ pub struct Builtins {
     pub text_sink_trait: TraitId,
     pub writer_sink: StructId,
     pub output_trait: TraitId,
-    pub progress_error_enum: EnumId,
-    pub write_all_progress: FnId,
     pub send_trait: TraitId,
     pub share_trait: TraitId,
     pub diagnostic_trait: TraitId,
