@@ -827,7 +827,7 @@ impl Checker<'_> {
                 } else if matches!(
                     ty.kind,
                     TypeKind::Callable {
-                        mode: None | Some("mut" | "once" | "own" | "own mut" | "own once"),
+                        mode: None | Some("pure" | "mut" | "once" | "own" | "own mut" | "own once"),
                         ..
                     }
                 ) {

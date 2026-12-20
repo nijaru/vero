@@ -226,6 +226,7 @@ impl Checker<'_> {
         else {
             unreachable!()
         };
+        let pure = *mode == Some("pure");
         let owned = matches!(mode, Some("own" | "own mut" | "own once"));
         let abi = match *mode {
             Some("unsafe fn") => CallableAbi::Unsafe,
@@ -233,7 +234,9 @@ impl Checker<'_> {
             _ => CallableAbi::Native,
         };
         let mode = match *mode {
-            None | Some("fn" | "unsafe fn" | "extern C fn" | "own") => CallableMode::Serial,
+            None | Some("pure" | "fn" | "unsafe fn" | "extern C fn" | "own") => {
+                CallableMode::Serial
+            }
             Some("mut" | "own mut") => CallableMode::Mut,
             Some("once" | "own once") => CallableMode::Once,
             _ => {
@@ -275,7 +278,10 @@ impl Checker<'_> {
                 &result,
             )?;
             Ok(CallableSignature {
-                effects: CallableEffects::new(&params, from),
+                effects: CallableEffects {
+                    pure,
+                    ..CallableEffects::new(&params, from)
+                },
                 abi,
                 owned,
                 mode,
@@ -1098,32 +1104,49 @@ impl Checker<'_> {
         env: &mut TypeEnv,
         dependent: bool,
     ) -> Result<Type> {
-        let TypeKind::Bound {
-            mode: "opaque",
-            bounds,
-        } = &ty.kind
-        else {
-            return self.ty_in(ty, env);
+        let (interface, marker) = match &ty.kind {
+            TypeKind::CallableResult(inner, marker) => (inner.as_ref(), Some(marker.as_ref())),
+            _ => (ty, None),
         };
-        let (callable, bounds) = if let [bound] = bounds.as_slice()
-            && matches!(bound.kind, TypeKind::Callable { .. })
-        {
-            let signature = self.callable_signature(bound, env)?;
-            if !signature.owned {
-                return Err(invalid(
-                    bound.span,
-                    "an opaque callable result requires `own`",
-                ));
+        let (callable, bounds) = match &interface.kind {
+            TypeKind::Callable {
+                mode: None | Some("pure" | "mut" | "once"),
+                ..
+            } => {
+                let mut sig = self.callable_signature(interface, env)?;
+                // Result position supplies the hidden environment. Its backing
+                // is checked separately against the factory's from clause.
+                sig.owned = true;
+                let mut bounds = Vec::new();
+                if let Some(marker) = marker {
+                    let bound = self.resolve_trait_ref(marker, env)?;
+                    if bound.trait_id != self.checked.builtins.send_trait {
+                        return Err(invalid(marker.span, "expected Send on a callable result"));
+                    }
+                    bounds.push(bound);
+                }
+                (Some(sig), bounds)
             }
-            (Some(signature), Vec::new())
-        } else {
-            (
-                None,
-                bounds
-                    .iter()
-                    .map(|b| self.resolve_trait_ref(b, env))
-                    .collect::<Result<_>>()?,
-            )
+            TypeKind::Bound {
+                mode: "opaque",
+                bounds,
+            } => {
+                let mut resolved = Vec::new();
+                for bound in bounds {
+                    if matches!(bound.kind, TypeKind::Callable { .. }) {
+                        return Err(invalid(
+                            bound.span,
+                            "write a callable result directly, without `opaque` or `own`",
+                        ));
+                    }
+                    resolved.push(self.resolve_trait_ref(bound, env)?);
+                }
+                (None, resolved)
+            }
+            _ if marker.is_some() => {
+                return Err(invalid(ty.span, "expected a direct callable result"));
+            }
+            _ => return self.ty_in(ty, env),
         };
         let id = OpaqueId(self.checked.opaques.len());
         self.checked.opaques.push(CheckedOpaque {

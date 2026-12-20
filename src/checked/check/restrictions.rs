@@ -324,6 +324,9 @@ impl Ceiling<'_> {
                 }
             }
             CallTarget::Callable { callee, .. } if self.forwarded(callee) => (),
+            CallTarget::Callable {
+                callee, signature, ..
+            } if signature.effects.pure => self.expr(callee)?,
             CallTarget::Builtin(
                 BuiltinOp::Len
                 | BuiltinOp::IsEmpty

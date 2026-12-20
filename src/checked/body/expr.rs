@@ -978,6 +978,18 @@ impl Body<'_, '_> {
         let mut signature = super::super::ffi::function_signature(f)
             .map_types(|ty| self.normalize(&ty.substitute(&args)));
         if let Some(Type::Callable(want) | Type::FnPointer(want)) = expected {
+            if want.effects.pure
+                && !matches!(
+                    self.program().action_bounds.get(&id),
+                    Some(ActionBound::Pure)
+                )
+            {
+                return Err(invalid(
+                    span,
+                    "a pure callback requires a function declared pure",
+                ));
+            }
+            signature.effects.pure = want.effects.pure;
             if !want.effects.covers(&signature.effects) {
                 let dependency = if signature.effects.writes.is_empty() {
                     "return backing"
@@ -999,7 +1011,10 @@ impl Body<'_, '_> {
             // conversion of a mutable pointer slot.
             signature.effects = want.effects.clone();
         }
-        let (ty, kind) = if matches!(expected, Some(Type::Callable(_))) {
+        let (ty, kind) = if let Some(Type::Callable(want)) = expected {
+            // A function item has no captures to retain. It can supply
+            // either a scoped invocation or the entire factory result.
+            signature.owned = want.owned;
             (
                 Type::Closure(Box::new(ClosureShape {
                     function: id,

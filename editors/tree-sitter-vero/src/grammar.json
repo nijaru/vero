@@ -840,6 +840,10 @@
                                       {
                                         "type": "SYMBOL",
                                         "name": "_type"
+                                      },
+                                      {
+                                        "type": "SYMBOL",
+                                        "name": "callable_result"
                                       }
                                     ]
                                   }
@@ -1318,6 +1322,10 @@
                                       {
                                         "type": "SYMBOL",
                                         "name": "_type"
+                                      },
+                                      {
+                                        "type": "SYMBOL",
+                                        "name": "callable_result"
                                       }
                                     ]
                                   }
@@ -1562,6 +1570,10 @@
                                       {
                                         "type": "SYMBOL",
                                         "name": "_type"
+                                      },
+                                      {
+                                        "type": "SYMBOL",
+                                        "name": "callable_result"
                                       }
                                     ]
                                   }
@@ -1831,6 +1843,10 @@
                                       {
                                         "type": "SYMBOL",
                                         "name": "_type"
+                                      },
+                                      {
+                                        "type": "SYMBOL",
+                                        "name": "callable_result"
                                       }
                                     ]
                                   }
@@ -2325,6 +2341,10 @@
                                       {
                                         "type": "SYMBOL",
                                         "name": "_type"
+                                      },
+                                      {
+                                        "type": "SYMBOL",
+                                        "name": "callable_result"
                                       }
                                     ]
                                   }
@@ -2577,6 +2597,10 @@
                                       {
                                         "type": "SYMBOL",
                                         "name": "_type"
+                                      },
+                                      {
+                                        "type": "SYMBOL",
+                                        "name": "callable_result"
                                       }
                                     ]
                                   }
@@ -5925,12 +5949,54 @@
         }
       ]
     },
+    "callable_result": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "SYMBOL",
+          "name": "parenthesized_type"
+        },
+        {
+          "type": "STRING",
+          "value": "+"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "named_type"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": "!"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "_type"
+                }
+              ]
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        }
+      ]
+    },
     "callable_mode": {
       "type": "CHOICE",
       "members": [
         {
           "type": "SYMBOL",
           "name": "_closure_mode"
+        },
+        {
+          "type": "STRING",
+          "value": "pure"
         },
         {
           "type": "STRING",

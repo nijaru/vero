@@ -438,6 +438,70 @@ fn action_restrictions_follow_the_declared_operation() {
 }
 
 #[test]
+fn pure_invocation_is_checked_at_formation_and_survives_storage() {
+    let dir = temp();
+    let program = r#"
+pure fn increment(x: int) -> int { x + 1 }
+fn named() -> (pure (int) -> int) + Send { increment }
+pure fn apply[T](x: T, f: pure (T) -> int) -> int { f(x) }
+fn reader(limit: int) -> (pure (int) -> int ! int) + Send ! int {
+    if limit < 0 { fail 1 }
+    print("prepared") catch _ => assert(false)
+    own |x| if x > limit { Err(2) } else { Ok(x) }
+}
+fn choose(left: bool) -> pure (a: Str, b: Str) -> Str from (value a, value b) {
+    own |a, b| if left { a } else { b }
+}
+fn main() {
+    let n = 4
+    assert(apply(3, increment) == 4)
+    let step = named()
+    assert(apply(3, step) == 4)
+    assert(apply(3, |x| x + n) == 7)
+    let Err(1) = reader(-1) else { assert(false); return }
+    let Ok(read) = reader(5) else { assert(false); return }
+    let Ok(4) = read(4) else { assert(false); return }
+    let Err(2) = read(6) else { assert(false); return }
+    let pick = choose(false)
+    let right = Text.from("right")
+    let selected = pick("left", right.str())
+    drop(take pick)
+    assert(selected == "right")
+}
+"#;
+    fs::write(dir.path().join("main.vro"), program).unwrap();
+    assert_eq!(
+        success(vero(dir.path(), &["run", "main.vro"])),
+        "prepared\n"
+    );
+    reject(
+        &program.replace("drop(take pick)", "drop(take right)"),
+        "V1004",
+        "live loan",
+    );
+    reject(
+        &program.replace("pure fn increment", "fn increment"),
+        "V1010",
+        "declared pure",
+    );
+    reject(
+        &program.replace(
+            "|x| x + n",
+            "|x| { print(x) catch _ => assert(false); x + n }",
+        ),
+        "V1010",
+        "pure contract",
+    );
+    reject(
+        &program
+            .replace("|x| x + n", "|x| { n += 1; x + n }")
+            .replace("let n = 4", "var n = 4"),
+        "V1010",
+        "mutable caller access",
+    );
+}
+
+#[test]
 fn scoped_serial_callbacks_specialize_across_modules() {
     let dir = temp();
     let root = dir.path();
@@ -805,8 +869,8 @@ fn owned_parameter_interfaces_store_forward_and_destroy_concrete_environments() 
 }
 pub fn advance(f: own mut () -> int) -> int { f() + f() }
 pub fn finish(f: own once () -> int) -> int { f() }
-pub fn forward(f: own () -> int) -> int { finish(f) }
-pub fn keep(f: own () -> int) -> opaque own () -> int { f }
+pub fn forward(f: own () -> int) -> int { finish(take f) }
+pub fn keep(f: own () -> int) -> () -> int { f }
 pub fn discard(f: own once () -> int) {}
 "#,
     )
@@ -849,6 +913,15 @@ fn main() {
 
 #[test]
 fn owned_parameters_reject_scoped_captures_wrong_modes_and_reuse() {
+    for contract in ["own", "once", "own once"] {
+        reject(
+            &format!(
+                "fn save[T](f: {contract} () -> T) {{}}\nfn main() {{ let f = own || 1; save(f) }}"
+            ),
+            "V1002",
+            "requires take",
+        );
+    }
     reject(
         "fn save(f: own () -> int) {}\nfn main() { let x = 1; save(|| x) }",
         "V1005",
@@ -865,7 +938,7 @@ fn owned_parameters_reject_scoped_captures_wrong_modes_and_reuse() {
         "use of moved",
     );
     reject(
-        "fn save(f: own () -> int) {}\nfn main() { let f = own || 1; save(f); let _ = f() }",
+        "fn save(f: own () -> int) {}\nfn main() { let f = own || 1; save(take f); let _ = f() }",
         "V1001",
         "use of moved",
     );

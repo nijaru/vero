@@ -1598,7 +1598,8 @@ impl Body<'_, '_> {
         fixed: &[Option<Type>],
         solved: &mut [Option<Type>],
     ) -> Result<CheckedArgument> {
-        if let Type::Callable(sig) = &param.ty
+        let (mut operand, written) = argument_intent(source);
+        let arg = if let Type::Callable(sig) = &param.ty
             && sig.owned
         {
             // A plain function has an empty environment. Check the invocation
@@ -1610,7 +1611,6 @@ impl Body<'_, '_> {
             };
             hint.owned = false;
             let mut arg = self.check_trait_argument(&invocation, source, fixed, solved)?;
-            let mut operand = argument_intent(source).0;
             while let E::Group(inner) = &operand.kind {
                 operand = inner;
             }
@@ -1635,9 +1635,16 @@ impl Body<'_, '_> {
             {
                 return Err(Diagnostic::invalid("V1005", "owned callable parameter requires an owned closure or plain function; a scoped callable cannot escape").at(source.span));
             }
-            return Ok(arg);
+            arg
+        } else {
+            self.check_trait_argument(param, source, fixed, solved)?
+        };
+        // Check escape permission before suggesting a transfer. Taking a
+        // scoped loan cannot make its environment independent.
+        if arg.acquisition == Acquisition::Move && matches!(param.ty, Type::Callable(_)) {
+            self.require_take(&arg.value, written, Some((param.span, &param.name)))?;
         }
-        self.check_trait_argument(param, source, fixed, solved)
+        Ok(arg)
     }
 
     fn partial_closure(
@@ -1946,7 +1953,11 @@ impl Body<'_, '_> {
             attach_param(
                 Diagnostic::invalid(
                     "V1003",
-                    "argument intent does not match the parameter; use mut for exclusive access to a place",
+                    match intent {
+                        ParamIntent::Take => "argument intent does not match the parameter; use take to transfer ownership",
+                        ParamIntent::Read => "argument intent does not match the parameter; pass without mut or take",
+                        ParamIntent::Mut => "argument intent does not match the parameter; use mut for exclusive access to a place",
+                    },
                 )
                 .at(source.span),
                 param_decl,

@@ -75,9 +75,13 @@ design examples, not passing compiler tests.
    hidden logging and a lost worker guarantee. The readings regression
    now covers first ties, a private layout edit, retained configuration and
    logging inside a pure decision helper, with CLI and editor checks.
-   Next carry invocation guarantees through callable types and stored
-   policies. Check worker transfer and measure allocations. The helper's
-   purity alone says nothing about a stored scorer.
+   The stored scorer now publishes pure invocation and worker transfer.
+   The [editor regression](../tests/incremental_lsp/project.rs) checks a
+   logging scorer, a worker-local capture and loss of the transfer promise.
+   The [allocator probe](../src/backend/erasure_tests.rs) checks that a
+   nonempty direct scorer leaves the first allocation for an explicit box.
+   Next qualify a second, resource-owning provider: separate invocation
+   from cleanup on worker refusal, retry and abandonment.
 3. **Generalize.** Recheck the [four gates](#language-design-review)
    before generalizing to collections and streams. Revisit list growth
    and decoding only after the call boundary works across modules.

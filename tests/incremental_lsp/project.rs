@@ -43,7 +43,7 @@ pub pure fn improves(old: int?, next: int) -> bool {
     if let Some(value) = old { exceeds(value, next) } else { true }
 }
 
-pub fn capped(config: Span[int]) -> opaque own (int) -> int {
+pub fn capped(config: Span[int]) -> (pure (int) -> int) + Send {
     let limit = config[0]
     own |x| if x > limit { limit } else { x }
 }
@@ -52,7 +52,7 @@ pub fn capped(config: Span[int]) -> opaque own (int) -> int {
     let file = uri(&path);
     let main = r#"import .policy.{capped, improves}
 
-fn winner(xs: Span[int], score: (int) -> int) -> int? {
+pure fn winner(xs: Span[int], score: pure (int) -> int) -> int? {
     var best: int? = None
     var position: int? = None
     for i in 0..xs.len() {
@@ -73,6 +73,10 @@ fn main() {
     let rising = [3, 7, 9]
     assert((winner(rising.span(), rule) ?? -1) == 1)
     assert((winner(rising.span(), capped(config.span())) ?? -1) == 2)
+    scope s {
+        let Ok(h) = s.spawn_with(take rule, |r| winner(rising.span(), r)) else { assert(false); return }
+        assert(((take h).join() ?? -1) == 1)
+    }
 }
 "#;
     let caller = uri(&write(root, "src/main.vro", main));
@@ -84,6 +88,7 @@ fn main() {
         let text = String::from_utf8(api.stdout.clone()).unwrap();
         success(api);
         assert!(text.contains("pub pure fn improves"), "{text}");
+        assert!(text.contains("(pure (int) -> int) + Send"), "{text}");
         for args in [&["run"][..], &["run", "--no-cache"]] {
             let out = vero(root, args);
             assert!(out.stdout.is_empty(), "{out:?}");
@@ -102,7 +107,23 @@ fn main() {
 
     let retained = changed.replace("let limits = [config[0]]", "let limits = config");
     let logging = policy.replace("next > old", "print(1) catch _ => {}; next > old");
-    for (version, edit, expected) in [(3, retained, "opaque view result"), (4, logging, "pure")] {
+    let noisy_rule = policy.replace(
+        "own |x| if x > limit { limit } else { x }",
+        "own |x| { print(x) catch _ => assert(false); x }",
+    );
+    let local = format!(
+        "import std.sync.Shared\n{}",
+        policy.replace(
+            "own |x| if x > limit { limit } else { x }",
+            "let local = Shared.new(limit)\n    own |x| { let _ = local.share(); x }"
+        )
+    );
+    for (version, edit, expected) in [
+        (3, retained, "opaque view result"),
+        (4, logging, "pure"),
+        (5, noisy_rule, "pure contract"),
+        (6, local, "does not implement Send"),
+    ] {
         client.change(&file, version, &edit);
         let report = reports(&mut client, &file);
         let error = &report[&file][0];
@@ -131,7 +152,17 @@ fn main() {
             }
         }
     }
-    client.change(&file, 5, policy);
+    let lost_send = policy.replace(" + Send", "");
+    client.change(&file, 7, &lost_send);
+    let report = reports(&mut client, &file);
+    assert!(
+        report[&caller][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("requires Send"),
+        "{report:?}"
+    );
+    client.change(&file, 8, policy);
     assert_eq!(reports(&mut client, &file)[&file], json!([]));
     client.finish();
 }

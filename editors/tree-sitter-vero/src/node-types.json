@@ -1201,6 +1201,21 @@
     }
   },
   {
+    "type": "callable_result",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "_type",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "callable_type",
     "named": true,
     "fields": {
@@ -2082,6 +2097,10 @@
         "types": [
           {
             "type": "_type",
+            "named": true
+          },
+          {
+            "type": "callable_result",
             "named": true
           },
           {

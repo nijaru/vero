@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn box_refusal_returns_the_live_owner_and_zst_allocates_nothing() {
+fn direct_scorer_and_zst_skip_allocation_and_box_refusal_preserves_its_owner() {
     let dir = crate::util::TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     let input = root.join("main.vro");
@@ -36,6 +36,7 @@ fn box_refusal_returns_the_live_owner_and_zst_allocates_nothing() {
     assert!(ir.contains("llvm.mlir.global internal constant @vero_vtable_"));
     assert!(ir.contains("!llvm.struct<(ptr, ptr)>"));
     assert!(ir.contains("llvm.call %"));
+    assert!(!ir.contains("llvm.call @__vero_alloc("));
     // Replace allocator calls and the trace observer, not the compiled destructor
     // or its owner flags. The first allocation refuses; every free is checked.
     let ir = ir
@@ -75,7 +76,15 @@ impl Drop for Empty { fn drop(mut self) { record(4) } }
 impl Tag for Tracked { fn tag(self) { self.id } }
 impl Tag for Empty { fn tag(self) { 42 } }
 
+fn capped(limit: int) -> (pure (int) -> int) + Send {
+    own |x| if x > limit { limit } else { x }
+}
+pure fn sum(score: pure (int) -> int) -> int { score(3) + score(9) }
+
 fn main() {
+    let rule = capped(7)
+    assert(sum(rule) == 10)
+    drop(take rule)
     let Err((.Refused, owner)) = Box.try_new(Tracked { id: 1 }) else { assert(false); return }
     record(10)
     assert(owner.id == 1)

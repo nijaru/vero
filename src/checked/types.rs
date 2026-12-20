@@ -187,6 +187,8 @@ fn count_nodes<'a>(roots: impl IntoIterator<Item = &'a Type>, args: &'a [Type]) 
 /// this contract. Source labels are presentation only.
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CallableEffects {
+    /// Invocation only; formation and cleanup are separate operations.
+    pub pure: bool,
     pub from: Vec<DependencySource>,
     pub writes: std::collections::BTreeMap<usize, Vec<DependencySource>>,
 }
@@ -199,7 +201,11 @@ impl CallableEffects {
             .filter(|(_, p)| !p.writeback_from.is_empty())
             .map(|(i, p)| (i, p.writeback_from.clone()))
             .collect();
-        Self { from, writes }
+        Self {
+            from,
+            writes,
+            pure: false,
+        }
     }
 
     pub(crate) fn covers(&self, actual: &Self) -> bool {
@@ -211,7 +217,8 @@ impl CallableEffects {
                         || (source.inherited && source.selector.starts_with(&a.selector)))
             })
         };
-        actual.from.iter().all(|s| covers(&self.from, s))
+        (!self.pure || actual.pure)
+            && actual.from.iter().all(|s| covers(&self.from, s))
             && actual.writes.iter().all(|(i, terms)| {
                 self.writes
                     .get(i)
@@ -316,9 +323,16 @@ impl ResultDisplay<'_> {
         };
         let mut result = match ty {
             Type::Result { ok, err } if implicit || below => {
+                // Without grouping, the trailing error belongs to invocation.
+                let group = implicit
+                    && matches!(ok.as_ref(), Type::Opaque(id, _)
+                    if self.program.opaques[id.0].callable.is_some()
+                        && self.program.opaques[id.0].bounds.is_empty());
                 let ok = child(ok, &[Variant(VariantId::Ok), Field(0)]);
                 let err = child(err, &[Variant(VariantId::Err), Field(0)]);
-                if implicit {
+                if group {
+                    format!("({ok}) ! {err}")
+                } else if implicit {
                     format!("{ok} ! {err}")
                 } else {
                     format!("Result[{ok}, {err}]")
@@ -1178,28 +1192,31 @@ impl Type {
         match self {
             Self::Opaque(id, args) => {
                 let opaque = &program.opaques[id.0];
-                let interface = if let Some(sig) = &opaque.callable {
-                    name(&Self::Callable(Box::new(
-                        sig.map_types(|t| t.substitute(args)),
-                    )))
+                let bounds = opaque
+                    .bounds
+                    .iter()
+                    .map(|bound| bound.substitute(args).display_with(trait_name, &name))
+                    .collect::<Vec<_>>()
+                    .join(" + ");
+                if let Some(sig) = &opaque.callable {
+                    let mut invocation = sig.map_types(|t| t.substitute(args));
+                    invocation.owned = false;
+                    let text = name(&Self::Callable(Box::new(invocation)));
+                    if bounds.is_empty() {
+                        text
+                    } else {
+                        format!("({text}) + {bounds}")
+                    }
                 } else {
-                    opaque
-                        .bounds
-                        .iter()
-                        .map(|bound| {
-                            let bound = bound.substitute(args);
-                            bound.display_with(trait_name, &name)
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" + ")
-                };
-                format!("opaque {interface}")
+                    format!("opaque {bounds}")
+                }
             }
             Self::Callable(sig) | Self::FnPointer(sig) => {
                 let mode = if matches!(self, Self::FnPointer(_)) {
                     sig.abi.prefix()
                 } else {
                     match sig.mode {
+                        CallableMode::Serial if sig.effects.pure => "pure ",
                         CallableMode::Serial => "",
                         CallableMode::Mut => "mut ",
                         CallableMode::Once => "once ",

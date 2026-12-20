@@ -43,17 +43,22 @@ through another `via` declaration requires the original parameter in
 the designated argument slot. Names on supplied arguments do not change
 that slot. Restrictions apply to deferred work and implicit cleanup too.
 
-**Current checked subset.** Use these declarations on ordinary functions.
-The checker accepts integer and boolean computation, string views, indices,
+A parameter such as `score: pure (int) -> int` requires a pure invocation.
+A function supplied by name must declare `pure fn`. An inline closure is
+checked against the required promise, including its private callees.
+A pure callback can supply an unrestricted slot, but not the reverse.
+The promise says nothing about constructing or releasing the environment.
+
+**Current checked subset.** The checker accepts integer and boolean computation, string views, indices,
 arrays, shared spans, ranges, tuples, options and results with supported
 components. It admits scoped callbacks and lending a bare generic input,
 not arbitrary generic destruction. Supported built-in calls are limited
 to length, emptiness, element lookup, shared span formation and drop of
 supported values. The checker rejects mutable parameters, unverified
 storage or cleanup, unsafe blocks, indirect dispatch other than the named
-callback, and forming closures inside restricted code. A callback type or
-opaque function result cannot yet publish purity of invocation. These
-restrictions are on the declaration, not on all uses of a function value.
+callback or a checked pure callback, and forming closures inside
+restricted code. A local closure formed without a pure context does not
+acquire a purity guarantee from a later use.
 
 ### Escape and call permissions
 
@@ -110,9 +115,10 @@ call modes can adapt to a single call. Adaptation preserves escape
 permission and does not duplicate captures. Independent
 concurrent use needs a separate thread-safety proof.
 
-An owned callable parameter acquires the environment. Passing a named
-owned closure to it moves the closure, even if the callee can invoke it
-repeatedly. A plain function needs no captures. A scoped closure cannot
+An owned callable parameter acquires the environment, even when the
+callee can invoke it repeatedly. Passing a named noncopyable callable to
+an owned or single-use parameter requires `take`. Fresh literals and plain
+functions need no transfer marker. A scoped closure cannot
 supply an owned parameter.
 
 ```vero
@@ -123,7 +129,7 @@ fn twice(f: own (int) -> int) -> int {
 fn main() {
     let offset = 4
     let add = own |n: int| n + offset
-    assert(twice(add) == 11)
+    assert(twice(take add) == 11)
 }
 ```
 
@@ -225,7 +231,7 @@ views keep their scoped dependencies and cannot escape. See
 
 A concrete owned closure can be stored in a field of generic type `F`.
 Call such a field explicitly, as in `(bag.callback)(1)`.
-Use an [opaque result](#return-position-opaque-types) when every return
+Use a [direct callable result](#return-position-opaque-types) when every return
 path produces the same concrete environment type. When a factory chooses
 between different types at runtime, return `Box[own (T) -> R]`:
 
@@ -257,10 +263,28 @@ may use its generic inputs to build the type. Callers use the published
 bounds and structural guarantees, and code generation can specialize
 against the concrete representation without boxing or virtual dispatch.
 
-`opaque own (T) -> R` returns a closure with an owned environment.
-An opaque dependent view can use `from param` like any other view result.
-That dependency bounds the result's use. Hiding the type preserves its
-access and cleanup rules.
+A direct callable result hides one concrete environment without boxing.
+The factory must supply an owned callable. Use `mut` for mutable invocation
+or `once` for consuming invocation. A dependent result still needs a
+factory `from` clause; owning the environment does not extend its backing.
+
+```vero
+fn capped(limit: int) -> (pure (int) -> int) + Send {
+    own |x| if x > limit { limit } else { x }
+}
+
+fn main() {
+    let score = capped(7)
+    assert(score(9) == 7)
+}
+```
+
+Here `pure` restricts invocation, not the factory. Group the signature
+before `+ Send` to promise that the environment can cross a worker boundary.
+The provider must prove this even without a worker caller. Without the
+marker, callers cannot rely on the hidden environment being transferable.
+It does not grant overlapping calls. In `((T) -> R ! E) + Send ! F`,
+`E` is an invocation error and `F` is a factory error.
 
 <a id="dynamic-dispatch-dyn-trait-and-erased-callables"></a>
 

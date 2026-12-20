@@ -631,6 +631,15 @@ impl Body<'_, '_> {
             once_captures,
             span: body_span,
         });
+        // A contextual promise is an obligation on this body, not
+        // evidence that the literal is already pure.
+        if signature.effects.pure {
+            child
+                .checker
+                .checked
+                .action_bounds
+                .insert(fun, ActionBound::Pure);
+        }
         if matches!(expected, Some(Type::FnPointer(_))) {
             let ty = Type::FnPointer(Box::new(CallableSignature {
                 owned: false,

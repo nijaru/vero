@@ -446,6 +446,10 @@ impl<'a> Layout<'a> {
                 self.ty(receiver);
                 self.ty(trait_);
             }
+            TypeKind::CallableResult(signature, marker) => {
+                self.ty(signature);
+                self.ty(marker);
+            }
             TypeKind::Callable {
                 parameters,
                 result,

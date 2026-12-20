@@ -434,7 +434,7 @@ in the same drain. The scope waits for both tasks on exit.
   a counter, passing it to two searches, then reading the counter. **Reject**
   replacing the key or reading the counter between calls. A deferred call
   keeps both captures live through that call.
-- **Accept** returning `opaque own (int) -> int` with a closure that
+- **Accept** returning `(int) -> int` with a closure that
   captures a scalar offset by structural copy at formation. Reject an
   escaping closure carrying a non-escaping view, even inside a capture.
 - **Accept** moving an affine owner into an owning capture at formation

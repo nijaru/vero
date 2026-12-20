@@ -134,7 +134,7 @@ Owned bindings register cleanup in pattern order.
 | `fn`, `const fn` | Function and function eligible for constant evaluation |
 | `test "name" { ... }`, `test "name" -> void ! E { ... }` | Private test case in a test build |
 | `accessor` | User-defined yielding projection |
-| `pure fn`, `fn … via action` | [Restrict observable actions](06-callables-and-erasure.md#action-restrictions) |
+| `pure fn`, `pure (T) -> R`, `fn … via action` | [Restrict observable actions](06-callables-and-erasure.md#action-restrictions) |
 | `portable fn`, `kernel[profile] fn` | Portable function and target-profile entry point |
 | `const` | Constant value |
 | `extern "C" fn` | C ABI function declaration |

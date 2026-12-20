@@ -25,21 +25,25 @@ pub fn tagged[T](n: int) -> opaque Metric[int] {
     Tag[T] { n: 0 }
 }
 
-pub fn make_adder(base: int) -> opaque own (int) -> int { own |n| base + n }
+pub fn make_adder(base: int) -> (int) -> int { own |n| base + n }
 struct Counted { n: int }
 impl Drop for Counted { fn drop(mut self) { assert(self.n > 0); self.n = 0 } }
 fn current(c: Counted) -> int { c.n }
 fn bump(mut c: Counted, by: int) -> int { c.n += by; c.n }
-pub fn make_step(base: int) -> opaque own mut (int) -> int {
+pub fn make_step(base: int) -> mut (int) -> int {
     var data = Counted { n: base }
     own mut |n| bump(mut data, n)
 }
-pub fn finish(n: int) -> opaque own once () -> int {
+pub fn finish(n: int) -> once () -> int {
     let data = Counted { n: n }
     own once || current(data)
 }
 
 pub enum ScanError { End }
+pub fn checked_adder(base: int) -> ((int) -> int) ! ScanError {
+    if base < 0 { fail .End }
+    own |n| base + n
+}
 pub fn checked_metric(n: int) -> opaque Metric[int] ! ScanError {
     if n < 0 { fail .End }
     Hidden { n: n }
@@ -192,7 +196,14 @@ fn opaque_returns_and_search_use_native_direct_calls_and_cleanup() {
         let mut args = vec!["inspect", "app/lib"];
         args.extend(mode);
         let output = success(vero(root, &args));
-        assert!(output.contains("opaque own (int) -> int"), "{output}");
+        assert!(
+            output.contains("make_adder(base: int) -> (int) -> int"),
+            "{output}"
+        );
+        assert!(
+            output.contains("checked_adder(base: int) -> ((int) -> int) ! ScanError"),
+            "{output}"
+        );
         assert!(
             output.contains("opaque EachStream[Span[u8], ScanError] from buf"),
             "{output}"
@@ -282,7 +293,7 @@ fn rejects_opaque_identity_leaks_and_visit_escapes() {
             "no concrete return type",
         ),
         (
-            "fn bad(bytes: Span[u8]) -> opaque own (int) -> u8 { own |i| bytes[i] }",
+            "fn bad(bytes: Span[u8]) -> (int) -> u8 { own |i| bytes[i] }",
             "",
             "opaque view result requires a `from`",
         ),
@@ -292,7 +303,7 @@ fn rejects_opaque_identity_leaks_and_visit_escapes() {
             "returned view would escape",
         ),
         (
-            "pub fn reader_fn(bytes: Span[u8]) -> opaque own (int) -> u8 from bytes { own |i| bytes[i] }",
+            "pub fn reader_fn(bytes: Span[u8]) -> (int) -> u8 from bytes { own |i| bytes[i] }",
             "import .lib.reader_fn\nfn main() { var a: Array[u8, 2] = [1, 2]; let f = reader_fn(a.span()); a[0] = 9; assert(f(0) == 1) }",
             "loan",
         ),
@@ -335,13 +346,9 @@ fn rejects_opaque_identity_leaks_and_visit_escapes() {
         (
             "fn bad() -> opaque (int) -> int { |x| x }",
             "",
-            "requires `own`",
+            "write a callable result directly",
         ),
-        (
-            "fn bad() -> opaque own (int) -> int { |x| x }",
-            "",
-            "expected own",
-        ),
+        ("fn bad() -> (int) -> int { |x| x }", "", "expected own"),
         (
             "",
             "fn main() { let f = finish(1); let _ = f(); let _ = f() }",

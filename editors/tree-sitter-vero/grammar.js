@@ -90,7 +90,7 @@ function signature($, kind) {
   const acrossLines = rule => seq(optional($._signature_line), rule);
   return seq(
     field('name', choice($.identifier, alias('view', $.identifier), alias('always', $.identifier))), optional(field('generics', $.generic_parameters)), field('parameters', $.parameters),
-    optional(acrossLines(seq('->', ...(kind === 'accessor' ? [optional($.intent), field('result', $._type)] : [field('result', choice($.intent_type, $._type))])))),
+    optional(acrossLines(seq('->', ...(kind === 'accessor' ? [optional($.intent), field('result', $._type)] : [field('result', choice($.intent_type, $._type, $.callable_result))])))),
     optional(acrossLines($.from_clause)), optional(acrossLines($.where_clause)),
     ...(kind === 'kernel' ? [optional(acrossLines($.requires_clause))] : []),
   );
@@ -291,7 +291,8 @@ module.exports = grammar({
     callable_parameter: $ => seq(optional($.intent), field('name', choice($.identifier, alias('read', $.identifier))), ':', field('type', $._type), optional($.writeback_clause)),
     callable_parameters: $ => seq('(', commaList(choice($.intent_type, $._type)), ')'),
     intent_type: $ => seq($.intent, field('type', $._type)),
-    callable_mode: $ => choice($._closure_mode, 'fn', 'fnptr', seq('unsafe', 'fn'), seq('mut', 'fn'), seq('own', 'fn'), seq('once', 'fn'), seq('extern', $.string_literal, 'fn')),
+    callable_result: $ => seq($.parenthesized_type, '+', $.named_type, optional(seq('!', $._type))),
+    callable_mode: $ => choice($._closure_mode, 'pure', 'fn', 'fnptr', seq('unsafe', 'fn'), seq('mut', 'fn'), seq('own', 'fn'), seq('once', 'fn'), seq('extern', $.string_literal, 'fn')),
     // A leading `mut` before closure parameters is the mode, not unary `mut`.
     _closure_mode: _ => choice(prec(PREC.unary + 1, 'mut'), 'once', seq('own', optional(choice('mut', 'once')))),
     projection_type: $ => seq('type', '[', field('receiver', $._type), 'as', field('trait', $._type), ']', '.', field('name', $._type_identifier)),

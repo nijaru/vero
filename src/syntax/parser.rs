@@ -1093,7 +1093,13 @@ impl<'a> Parser<'a> {
                 }
                 TypeKind::Bound { mode, bounds }
             }
-            Some("(" | "own" | "once" | "mut" | "fn" | "unsafe" | "extern") => {
+            Some(word @ ("(" | "pure" | "own" | "once" | "mut" | "fn" | "unsafe" | "extern"))
+                if word != "pure"
+                    || self
+                        .tokens
+                        .get(self.pos + 1)
+                        .is_some_and(|t| Self::word(t) == Some("(")) =>
+            {
                 let mode = self.callable_mode()?;
                 self.expect("(")?;
                 let mut parameters = self.list(")", |p| {
@@ -1153,7 +1159,7 @@ impl<'a> Parser<'a> {
                             param.name = format!("$arg{i}");
                         }
                     }
-                    // A trailing clause on an unnamed opaque callable belongs
+                    // A trailing clause on an unnamed callable belongs
                     // to its enclosing function, not to the invocation.
                     let from = if named {
                         self.dependencies(false)?
@@ -1180,10 +1186,16 @@ impl<'a> Parser<'a> {
                     match fields.len() {
                         0 => TypeKind::Void,
                         1 if !trailing_comma => {
-                            return Ok(Type {
-                                span: self.span(start),
-                                ..fields.into_iter().next().unwrap()
-                            });
+                            let inner = fields.into_iter().next().unwrap();
+                            if matches!(inner.kind, TypeKind::Callable { .. }) && self.eat("+") {
+                                let marker = self.nested(Self::type_atom)?;
+                                TypeKind::CallableResult(Box::new(inner), Box::new(marker))
+                            } else {
+                                return Ok(Type {
+                                    span: self.span(start),
+                                    ..inner
+                                });
+                            }
                         }
                         _ => TypeKind::Tuple(fields),
                     }
@@ -1236,6 +1248,10 @@ impl<'a> Parser<'a> {
                 } else {
                     "own"
                 })
+            }
+            Some("pure") => {
+                self.bump();
+                Some("pure")
             }
             Some("mut" | "once" | "fn") => Some(static_word(self.bump())),
             Some("unsafe") => {

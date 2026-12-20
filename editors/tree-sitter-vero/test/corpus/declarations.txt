@@ -155,6 +155,8 @@ const fn make() -> int { DEFAULT }
 portable fn tile(x: int) -> int { x * 2 }
 pub pure fn improves(x: int) -> bool { x > 1 }
 fn act(f: (int) -> void) via f { f(1) }
+fn apply(x: int, f: pure (int) -> int) -> int { f(x) }
+fn scale(n: int) -> (pure (int) -> int) + Send ! Error { own |x| x * n }
 unsafe fn unchecked() {}
 
 --------------------------------------------------------------------------------
@@ -375,6 +377,51 @@ unsafe fn unchecked() {}
         function: (identifier)
         arguments: (arguments
           (integer_literal)))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (primitive_type))
+      (parameter
+        name: (identifier)
+        type: (callable_type
+          mode: (callable_mode)
+          (callable_parameters
+            (primitive_type))
+          result: (primitive_type))))
+    result: (primitive_type)
+    body: (block
+      (call_expression
+        function: (identifier)
+        arguments: (arguments
+          (identifier)))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters
+      (parameter
+        name: (identifier)
+        type: (primitive_type)))
+    result: (callable_result
+      (parenthesized_type
+        (callable_type
+          mode: (callable_mode)
+          (callable_parameters
+            (primitive_type))
+          result: (primitive_type)))
+      (named_type
+        name: (type_identifier))
+      (named_type
+        name: (type_identifier)))
+    body: (block
+      (closure_expression
+        mode: (callable_mode)
+        parameters: (closure_parameters
+          (closure_parameter
+            name: (identifier)))
+        body: (binary_expression
+          left: (identifier)
+          right: (identifier)))))
   (function_declaration
     name: (identifier)
     parameters: (parameters)

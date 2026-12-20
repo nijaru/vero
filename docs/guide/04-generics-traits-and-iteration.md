@@ -190,7 +190,7 @@ fn measure(rule: dyn Adjust, raw: int) -> int {
     rule.apply(raw)
 }
 
-fn make_scale(factor: int) -> opaque own (int) -> int {
+fn make_scale(factor: int) -> (int) -> int {
     own |n| n * factor
 }
 

@@ -146,7 +146,7 @@ fn main() {
     let g: Box[own once () -> int] = Box.new(own once || consume(take b))
     let c = Token { n: 3 }
     let h: Box[own () -> int] = Box.new(own || get(c))
-    assert(finish(h) == 3)
+    assert(finish(take h) == 3)
     assert(early() == Err(8))
     assert(read(make(5)) == 13)
     assert(make(-1)(3) == 4)
