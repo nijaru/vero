@@ -6,6 +6,22 @@ opposite retry decisions. These differences shaped Vero's public contracts.
 The [specification](spec/README.md) defines the rules; the
 [standard library](stdlib.md) defines individual operations and their costs.
 
+## Find a decision
+
+Read the result for the edit in question. The workload sections retain
+their original toolchains and revisions; they do not describe a single
+version of Vero. Check [current coverage](roadmap.md#implementation-and-qualification)
+before repeating an experiment.
+
+| Decision | What distinguishes the alternatives |
+| --- | --- |
+| Keep a view or make a copy | [Advance after a match](#can-the-next-search-reuse-the-buffer) and [measure retained input](#how-much-input-does-a-saved-name-keep-alive). |
+| Expose a dependency or hide a representation | [Change a predicate](#what-does-a-hidden-predicate-hide) or [retain a diagnostic](#can-an-importer-predict-when-a-diagnostic-releases-the-reader). |
+| Recover a value or retry an operation | [Fail after an entry write](#does-an-entry-error-undo-a-write) or [after partial output](#can-cleanup-write-after-an-error). |
+| Lend work or transfer it | [Add child tasks](#can-a-worker-add-children-without-escaping) and [stop waiting for a buffer](#does-waiting-return-the-buffer). |
+| Specialize or change storage | [Extract a loop](#does-extracting-the-loop-force-an-indirect-call) and [separate allocator from layout](#is-the-allocator-or-the-layout-doing-the-work). |
+| Move work to a device | [Recycle a buffer](#when-can-a-device-buffer-be-recycled) and [account for synchronization](#does-a-tile-earn-its-barrier). |
+
 ## Select reference models
 
 Choose languages for what they might teach us, not from a fixed shortlist.
@@ -1772,7 +1788,7 @@ allocation failure.
 
 ### Bound a line on an open pipe
 
-The [bounded CLI comparison](design/README.md#1-cli-retain-the-longest-warning)
+The [bounded CLI comparison](design/booking-review.md#1-cli-retain-the-longest-warning)
 needs two independent limits: how much storage a record can consume and
 how much input the reader waits for before rejecting it. Send 65,537 bytes
 without LF and keep the pipe open. A loop accumulating 4 KiB fragments

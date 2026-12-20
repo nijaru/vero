@@ -22,7 +22,7 @@ both, without selling one as the other.
 ## What a programmer should get without asking
 
 Suppose someone writes a command to sell seats, extracts a library and
-then runs it as a service. These are variants of the [booking program](README.md#sell-two-groups-of-tickets),
+then runs it as a service. These are variants of the [booking program](booking-review.md#sell-two-groups-of-tickets),
 not new syntax proposals. The first complete command could look like this:
 
 ```text
@@ -261,7 +261,7 @@ behavior should forget irrelevant addresses; a proof of bounded storage
 must not. These are projections of the same execution, not two definitions
 of the language.
 
-This direction challenges three parts of [the adopted model](candidate.md#language-boundary):
+This direction challenges three parts of [Design 10](candidate.md#language-boundary):
 
 1. **Closures.** Don't make users manually turn every stored computation
    into a record solely because scoped callbacks are easier to check.

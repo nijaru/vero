@@ -57,53 +57,68 @@ controls, not a separate backlog.
 
 ### Active sprint · days
 
-**Define and implement the [Design 11](design/next.md) call boundary.**
-Start with the [readings program](design/next.md#extract-the-decision-not-the-input-loop)
-and [two policy providers](design/next.md#a-second-provider). The proposal
-was adopted at the end of the review of `78a57bc`. The programs are
-design examples, not passing compiler tests.
+**Decode an inventory without guessing its size.** Compare the
+[binary decoder](../tests/fixtures/inventory/src/wire/lib.vro) with the
+[JSON importer](../tests/fixtures/inventory/src/manifest/lib.vro). A wire
+count, a limit and a reservation answer different questions.
 
-1. **Source semantics.** The [call rules](design/next.md#call-semantics)
-   define formation, invocation and release. The checker no longer prefers
-   a receiver over another possible source. It still elides more than
-   direct loans. [Action checking](spec/06-callables-and-erasure.md#action-restrictions)
-   covers direct functions and named scoped callback forwarding.
-2. **First implementation.** Take a reading command and imported policy
-   through checking, inspection, editor feedback and native execution.
-   Start with the smallest complete path, not a broad syntax migration.
-   Check first ties, a valid provider change, a retained refillable view,
-   hidden logging and a lost worker guarantee. The readings regression
-   now covers first ties, a private layout edit, retained configuration and
-   logging inside a pure decision helper, with CLI and editor checks.
-   The stored scorer now publishes pure invocation and worker transfer.
-   The [editor regression](../tests/incremental_lsp/project.rs) checks a
-   logging scorer, a worker-local capture and loss of the transfer promise.
-   The [allocator probe](../src/backend/erasure_tests.rs) checks that a
-   nonempty direct scorer leaves the first allocation for an explicit box.
-   A second [table provider](../tests/scope_gate3.rs) lends a captured
-   owner to a private lookup helper. The worker test observes no release
-   on refusal and one release after retry or abandonment. Logging during
-   lookup and discarding the table in pure code fail at the provider.
-3. **Generalize.** The [four gates](#language-design-review) passed with
-   the table provider changes on macOS arm64 using Metal.
-   [Two searches](../tests/stdlib_modules.rs) now use
-   [`std.query.find`](stdlib.md#stdquery) to borrow from a refillable
-   cursor. Save the first match if it must survive another search.
-   A temporary cursor cannot back a stored result. The same suite checks
-   that `find_map` stops on a projection error, keeps it separate from a
-   read error and rejects a borrowed error payload. The imported warning
-   filter now maps a borrowed slice before projecting it. The
-   [adapter tests](../tests/lang_polish.rs) check replay versus resumption,
-   shared predicates, cleanup and static dispatch. Keep the gates as
-   controls for each change. The [inventory ledger](../src/backend/map_tests.rs)
-   retries binary encoding and decoding after refusal of the output buffer,
-   row list, second name and sort scratch. Next compare this counted input
-   with JSON rows whose count is unknown before traversal.
+1. Compare incremental insertion with a count pass over parsed items.
+   Measure list allocations, peak space and end-to-end time on empty,
+   small, full and over-limit inputs. Include malformed early and late
+   rows. Record which failure wins when several are possible.
+2. Refuse growth after decoding a name. Check the resident prefix, the
+   rejected owner and what gets published. Contrast discarding a failed
+   import with retrying the same owner. Repeat the edit in the
+   [patch decoder](../tests/fixtures/json_patch.vro) before generalizing.
+3. Choose the simplest interface that preserves the required outcomes.
+   Compare against the [collection study](design/collections.md#construction-access-and-failure).
+   Update callers and diagnostics together if the contract changes.
 
-A solver, proof notation, fixed IR layout and verified backend were not
-chosen by adoption. A source guarantee is not a claim about the binary.
+### Review coverage
 
-### Safety decisions for the candidate
+These are questions to close, not nine serial redesigns. Start with the
+highest-risk unanswered question a real edit exposes. Reuse one application
+across rows, then try a different caller that could reverse the decision.
+
+| Area | Existing control | Open decision or distinguishing edit |
+| --- | --- | --- |
+| Ownership and lifetime | [Loans and transfers](design/next.md#rules-at-module-boundaries) | Change an owned result into a view. When does source elision hide a new dependency? |
+| Expressions and control flow | [Iteration](design/iteration.md) | Extract a failing loop body. Preserve exit targets, evaluation order and cleanup. |
+| Calls and abstraction | [Stored policy](design/next.md#retain-the-scoring-rule) | Replace a closure with a named policy. Compare bounds, inference, dispatch and allocation. |
+| Data and failure | [Inventory](../tests/fixtures/inventory/README.md) | Change validation and retry independently. Which conversions repeat information? |
+| Library contracts | [Traversal and growth](design/collections.md) | Replace a stable collection with a refillable source. Account for copies, retention and partial I/O. |
+| Systems and concurrency | [Four gates](#language-design-review) | Change synchronous work to queued work. Check cancellation, foreign lifetime, numeric order and device visibility. |
+| Packages and tooling | [Dependency edits](qualification.md#editing-a-dependency) | Change a private helper, then a public guarantee. Compare fresh, cached and editor explanations. |
+| Compiler architecture | [Local caches](spec/09-representation-and-tooling.md#local-caches) | Separate cold build, changed-body rebuild and relink costs before choosing compilation units. Check specialization and native output. |
+| Whole language | [Programs](specimens/README.md) | Port the chosen rule between a command, library and service. Remove redundant mechanisms or explain the distinction a caller needs. |
+
+For each decision, record the caller, strongest alternative, failure case,
+measured or predicted cost and what would change the verdict. Compare
+[contrasting models](comparisons.md#select-reference-models) where they
+differ. A decision to keep a rule needs evidence too. Close the row with
+links to the contract and checks, not another copy of the design.
+
+### Evidence from the call boundary
+
+The [readings program](design/next.md#extract-the-decision-not-the-input-loop)
+is a design example. The [editor regression](../tests/incremental_lsp/project.rs)
+checks a logging scorer, a worker-local capture and loss of the transfer
+promise. A [table provider](../tests/scope_gate3.rs) checks release after
+retry or abandonment, separate from pure invocation. The
+[allocation probe](../src/backend/erasure_tests.rs) distinguishes a direct
+scorer from explicit boxing. [Action checking](spec/06-callables-and-erasure.md#action-restrictions)
+remains a subset of the target. The checker no longer prefers a receiver
+but still elides more than direct loans.
+
+[Repeated searches](../tests/stdlib_modules.rs) distinguish a projection
+error from a read error and reject escaping a refillable view.
+[Adapter tests](../tests/lang_polish.rs) cover replay versus resumption,
+shared predicates, cleanup and static dispatch. The
+[inventory ledger](../src/backend/map_tests.rs) retries after refusal of
+the encoded buffer, decoded row list, second name and sort scratch.
+These are specific compiler results, not proof of general soundness.
+
+### Safety decisions for the adopted target
 
 Preserve these guarantees during migration:
 

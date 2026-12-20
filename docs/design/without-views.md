@@ -4,7 +4,7 @@ Historical alternative to [returned views](candidate.md#which-loans-survive-a-ca
 a function may use a caller's
 storage during the call but cannot return access to it. Keep scoped callbacks,
 exclusive mutation, owned results and typed failure. No reference counting
-or implicit copying. Apply the [same jobs](README.md#same-work-same-observations).
+or implicit copying. Apply the [same jobs](booking-review.md#same-work-same-observations).
 
 ## 1. Read into the caller's buffer
 
@@ -76,7 +76,7 @@ consumer's error type through otherwise infallible selection code.
 
 ## 3. Keep the request, not a pointer into it
 
-The [service](README.md#3-service-echo-one-path-per-connection) adds a
+The [service](booking-review.md#3-service-echo-one-path-per-connection) adds a
 `/missing` branch returning a generated 404 page. In both versions below,
 `format_text` owns its result and can fail. An imported wrapper records the
 chosen status exactly once **after** successful routing and **before** the

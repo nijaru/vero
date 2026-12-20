@@ -93,7 +93,7 @@ that exchanging two borrowed values detaches either one.
 fails before a visit. The decoder honors the same optional byte limit as `lines`.
 It does not inspect the callback's result. Use `while let Some(x) = ...`
 to iterate over an optional. `replace` copies into reusable capacity and
-leaves the old value intact on failure. `text` creates independent text. See [text and output](README.md#text-and-output)
+leaves the old value intact on failure. `text` creates independent text. See [text and output](booking-review.md#text-and-output)
 for the two accepted input forms.
 
 `normalize` creates an independent request. `into_owned` moves owned bytes

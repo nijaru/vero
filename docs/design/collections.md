@@ -112,7 +112,7 @@ The dashboard may release the lines after the last dependent use. It cannot refr
 Changing the stream example to save descriptors instead must fail at
 `next(mut input)`: the list still needs a previous line. Reserving space
 for every descriptor doesn't fix that. Even a short name can keep a
-large batch live. Use [independent text](README.md#text-and-output) for
+large batch live. Use [independent text](booking-review.md#text-and-output) for
 history.
 
 ### Does insertion need `take`?

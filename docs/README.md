@@ -18,7 +18,8 @@ not a claim of current compiler support.
 | Question | Owner |
 |---|---|
 | Who is Vero for, and what should it optimize for? | [Product strategy](constitution.md#product-strategy) and [constitution](constitution.md) |
-| What choices are being explored? | [Language redesign](design/README.md) |
+| What design are we building toward? | [Design 11](design/next.md) |
+| What choices are being explored? | [Design studies](design/README.md#review-a-choice) |
 | Why does today's language work this way? | [Current model](current-model.md) |
 | What does a program mean? | [Language specification](spec/README.md) and [semantic invariants](spec/README.md#semantic-invariants) |
 | What do standard APIs promise about behavior and cost? | [Standard library](stdlib.md) |

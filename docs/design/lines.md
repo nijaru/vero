@@ -159,7 +159,7 @@ uses a vector and doesn't establish this cost for a map. If names are
 offsets into a shared slab, moving their descriptors does **not** free
 the slab for reset. Transfer its owner as well or copy the live bytes.
 An independently owned report may keep spare capacity; it doesn't make
-the [compact text snapshot](README.md#text-and-output) promise for an
+the [compact text snapshot](booking-review.md#text-and-output) promise for an
 entire table.
 
 On scan failure, release owned entries before reusing the workspace.

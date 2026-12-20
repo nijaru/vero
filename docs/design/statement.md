@@ -79,7 +79,7 @@ fn main() {
 valid records and get a business answer. The test corpus uses LF, ASCII
 digits, optional minus and an optional final newline. `List()` starts
 empty; `push` takes its item and leaves existing rows intact on failure.
-The [text contract](README.md#text-and-output) lets a fixed answer use
+The [text contract](booking-review.md#text-and-output) lets a fixed answer use
 static bytes. Only a sale needs formatting. Growing the list can still
 fail on **any** row. `StorageError` covers both operations. Appending
 a borrowed receipt instead would change [what the helper leaves

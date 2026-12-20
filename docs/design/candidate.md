@@ -3,7 +3,7 @@
 Reference baseline for [Design 11](next.md#changes-from-design-10).
 The later design supersedes the rules here on stored functions, callback
 access, effects, loan elision and private representations.
-The [overview](README.md)
+The [booking review](booking-review.md)
 follows one application as it grows. Here, start with the program
 closest to your edit:
 
@@ -13,7 +13,7 @@ closest to your edit:
 | [Word frequencies](#count-words-on-a-stream) | Switch from whole input to line storage | Keep keys without retaining the input |
 | [Warning command](#a-command-that-reports-the-longest-warning) | Reuse buffers or distinguish partial output | [Inspect or propagate a result](#inspect-first-propagate-once) |
 | [Dashboard](collections.md#keep-the-last-successful-display) | Keep history through a refresh | [Which loans survive a call?](#which-loans-survive-a-call) |
-| [Booking statement](statement.md) | Save a row after a sale | [What survives a failed save?](README.md#what-survives-a-failed-save) |
+| [Booking statement](statement.md) | Save a row after a sale | [What survives a failed save?](booking-review.md#what-survives-a-failed-save) |
 | [Queue selector](#a-library-that-selects-without-copying) | Replace a queue before printing | [When an owner can change](#when-is-an-owner-free-to-change) |
 | [Echo service](#a-service-that-records-a-decision-before-writing) | Overlap handlers or keep a reply | [Sharing](#which-calls-may-overlap) and [detachment](#when-can-the-caller-reuse-the-request) |
 
@@ -163,7 +163,7 @@ a token is not evidence that C has stopped reading.
 | `lines(take input, limit: 0)` | [One function per name](reader.md#which-declaration-runs) in a module. Omit defaulted arguments or supply them by name. |
 | `let x`, `var x` | Bind once or allow mutation. Give an [empty initial state](live-frame.md) a type when needed: `var current: Frame? = None`. |
 | `Desk(seats: 1)` | [Construct a value](construction.md) from public inputs. A separate input list hides the stored fields; `private` hides the field constructor too. |
-| `f"{city}: {left} left"` | [Format](formatting.md) with borrowed text and copied integers. Use `print` to print or `text` for a [snapshot](README.md#text-and-output) that doesn't pin unrelated input. |
+| `f"{city}: {left} left"` | [Format](formatting.md) with borrowed text and copied integers. Use `print` to print or `text` for a [snapshot](booking-review.md#text-and-output) that doesn't pin unrelated input. |
 | `var rows: List[Text] = List()` | Start an empty [growable collection](collections.md). A list owns slots; `push(mut rows, take row)?` transfers the element and can fail to grow. |
 | `for line? in stdin().lines()` | [Propagate each failed read](iteration.md#from-a-file-filter-to-a-compressed-stream). A named cursor requires `in mut cursor`. Use `next(mut cursor)` directly to recover or pause. |
 | `for x in items`, `for x in mut items` | Read each entry or lend it exclusively for one iteration. Neither form takes the collection. [Saving a view](#what-can-a-loop-keep) depends on its backing. |
@@ -346,7 +346,7 @@ Either buffer can fail to grow. [`QueryError.Read`](lines.md#what-the-libraries-
 identifies a source failure; `QueryError.Save` means the line was read
 but couldn't be saved. Both errors own their diagnostic data. To reject oversized records, even
 nonmatches, use `stdin().lines(limit: 65536)`. That's the [comparison
-limit](README.md#1-cli-retain-the-longest-warning), not a default.
+limit](booking-review.md#1-cli-retain-the-longest-warning), not a default.
 
 ### When the caller wants the buffers
 
@@ -631,7 +631,7 @@ a response at most once is a [server promise](../comparisons.md#can-one-audit-le
 not a property of `Result`. To include routes that might omit `audited`,
 [record at the gateway](callback-edits.md#record-every-reply).
 
-The [fixture](README.md#3-service-echo-one-path-per-connection) reserves
+The [fixture](booking-review.md#3-service-echo-one-path-per-connection) reserves
 capacity before accepting. On dispatch refusal the acceptor closes
 the socket. A slot stays occupied until close. Stop admission before
 drain, including on expiry. The [loopback checks](../comparisons.md#count-accepted-connections-through-close)
@@ -1170,7 +1170,7 @@ callback modes.
 
 The [review grammar](surface.lark) checks the examples, not the whole
 language. It does not check name resolution, inference, borrowing,
-arithmetic or foreign contracts. The [four boundaries](README.md#where-the-language-stops)
+arithmetic or foreign contracts. The [four boundaries](booking-review.md#where-the-language-stops)
 are deliberate exclusions, not missing syntax. In particular, a type
 that can only lend data during a visit does not acquire a resumable
 cursor, and a scoped callback does not become a storable value.

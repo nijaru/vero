@@ -31,7 +31,7 @@ input like empty input, so `??` supplies the same default in both cases.
 Vero v0.0.1 is unreleased. Until the first release, the language, library
 and tools can change without [backward compatibility](docs/roadmap.md#compatibility).
 
-The examples use the current compiler. The [language redesign](docs/design/README.md) describes proposed changes.
+The examples use the current compiler. The [design overview](docs/design/README.md) separates the adopted target from proposals.
 
 ## Install and run
 

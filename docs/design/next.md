@@ -1,11 +1,9 @@
 # Design 11 · What a caller needs to know
 
-**Adopted design, not a compiler support claim.** Read these programs as
-one design. [Changes from Design 10](#changes-from-design-10) take
-precedence over earlier sketches. Retain the [previous language boundary](candidate.md#language-boundary)
-where unchanged. See the [specification](../spec/README.md) for today's language. The [foundations review](foundations.md) gives
-the alternatives and [application experiments](correctness.md) describe
-what was actually tested.
+**Adopted target, not a compiler support claim.** Use the
+[specification](../spec/README.md) for today's language. The
+[foundations review](foundations.md) compares alternatives and the
+[application experiments](correctness.md) report what was tested.
 
 **Leave a fact implicit when the expression, the public declaration and a
 uniform rule settle it.** Changing what the program promises should be
@@ -280,6 +278,44 @@ presence or absence of `mut`. A `via` clause doesn't say how often a
 callback runs. A search operation needs a separate promise that it visits
 in order and stops after a match or error. Repeating a stateful predicate
 on one item can invent a streak without violating any effect bound.
+
+## Language boundary
+
+- **Programs.** A file can run alone. Files in a module share declarations,
+  not imports. Public names keep their identity across re-exports. Module
+  dependencies are acyclic; imports run no initialization. Resolve names
+  before checking arguments, without overload search or conversion chains.
+  Calls and record construction use the same labels and evaluation order.
+  A checked factory returns a result, never a partly initialized object.
+- **Control flow.** A block's final expression supplies its value. Branches
+  agree on a type; an exit needs no dummy value. Match exhaustively.
+  Loop exits are lexical; a callback starts a new function boundary.
+  `T?` means absence. A known argument slot can supply one `Some`, not
+  nested tags. Propagate a `Result` with `?`; handle absence separately.
+  No implicit error conversion or silently discarded failure.
+- **Values.** `let` prevents replacement, not transfer. `var` permits
+  replacement, not overlapping loans. Evaluate a replacement before
+  destroying the old value. Don't split an owner with custom destruction.
+  A temporary can supply exclusive access but cannot back a surviving loan.
+  Arrays own fixed inline storage; sequences can lend bounded views without
+  copying. Check bounds and disjointness. Lists own growable slots; an
+  element may still borrow its data. Borrowed map lookup never inserts.
+  Empty containers need no backing allocation. Growth, snapshots and
+  explicit dynamic allocation report failure.
+- **Numbers.** Default literals to native-width `Int` and `F64`. Convert
+  explicitly. Ordinary integer overflow traps in every build; request a
+  checked result, wrapping or saturation explicitly. A trap promises no
+  cleanup. Ordinary loops grant no permission to reassociate arithmetic.
+- **Execution.** Transfer between workers requires `Send`, concurrent reads
+  require `Share`, and exclusive accesses must be disjoint. Admission
+  publishes inputs and completion publishes writes. Drain joined work
+  before reuse. Device placement is explicit, with no silent CPU fallback.
+- **Foreign code.** A C calling convention and record layout do not prove
+  ownership or lifetime. Keep unsafe operations in lexical unsafe blocks.
+  Validate representations before constructing safe values. A wrapper
+  that lends a pointer synchronously must change if the foreign operation
+  starts queuing work. Keep storage until confirmed quiescence. No unwinding
+  across the boundary.
 
 ## Rules at module boundaries
 
