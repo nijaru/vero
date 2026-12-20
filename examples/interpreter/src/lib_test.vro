@@ -1,14 +1,17 @@
 fn evaluate(input: Str) -> int ! Error {
     var session = Session.new()
-    session.evaluate(input)? ?? fail .InvalidProgram
+    let .Number(n) = session.evaluate(input)? else {
+        fail .InvalidProgram
+    }
+    n
 }
 
 test "bindings own their names and publish only after success" -> ! Error {
     var session = Session.new()
     var original = text("price = 7")?
-    assert(session.evaluate(original)? == Some(7))
+    assert(session.evaluate(original)? == .Number(7))
     drop(take original)
-    assert(session.evaluate("price = price * 2")? == Some(14))
+    assert(session.evaluate("price = price * 2")? == .Number(14))
     let Err(.UnknownName(8)) = session.evaluate("price = missing") else {
         assert(false);
         return
@@ -17,35 +20,36 @@ test "bindings own their names and publish only after success" -> ! Error {
         assert(false);
         return
     }
-    assert(session.evaluate("price")? == Some(14))
+    assert(session.evaluate("price")? == .Number(14))
 }
 
 test "closures retain only lexical values after the defining call" -> ! Error {
     var s = Session.new()
     let _ = s.evaluate("base = 10")?
     var source = text("make = fn(x) fn(y) base + x * y")?
-    assert(s.evaluate(source)? == None)
+    assert(s.evaluate(source)? == .Function)
     drop(take source)
     let _ = s.evaluate("base = 100")?
     let _ = s.evaluate("twice = make(2)")?
     let _ = s.evaluate("make = 0")?
-    assert(s.evaluate("twice(3)")? == Some(16))
-    assert(s.evaluate("(fn(x) fn(x) x)(1)(2)")? == Some(2))
-    assert(s.evaluate("(fn(f) f(5))(twice)")? == Some(20))
+    assert(s.evaluate("twice(3)")? == .Number(16))
+    assert(s.evaluate("(fn(x) fn(x) x)(1)(2)")? == .Number(2))
+    assert(s.evaluate("(fn(f) f(5))(twice)")? == .Number(20))
     let Err(.UnknownName(_)) = s.evaluate("twice = fn(x) missing + x") else {
         assert(false);
         return
     }
-    assert(s.evaluate("twice(0)")? == Some(10))
+    assert(s.evaluate("twice(0)")? == .Number(10))
 }
 
 test "bad calls and runaway evaluation do not overwrite bindings" -> ! Error {
     var s = Session.new()
     let _ = s.evaluate("a = 5")?
-    let Err(.NotFunction(5)) = s.evaluate("a = a(2)") else {
+    let Err(.NotFunction(site)) = s.evaluate("a = a(2)") else {
         assert(false);
         return
     }
+    assert(site.byte == 5)
     let Err(.NotNumber(_)) = s.evaluate("a = 1 + fn(x) x") else {
         assert(false);
         return
@@ -55,7 +59,7 @@ test "bad calls and runaway evaluation do not overwrite bindings" -> ! Error {
         assert(false);
         return
     }
-    assert(s.evaluate("a")? == Some(5))
+    assert(s.evaluate("a")? == .Number(5))
 }
 
 test "captured functions remain callable up to the retention limit" -> ! Error {
@@ -68,7 +72,7 @@ test "captured functions remain callable up to the retention limit" -> ! Error {
         assert(false);
         return
     }
-    assert(s.evaluate("f(1)")? == None)
+    assert(s.evaluate("f(1)")? == .Function)
 }
 
 test "multiplication binds first and subtraction associates left" -> ! Error {
@@ -100,10 +104,11 @@ test "syntax reports the first offending byte before execution" {
 test "overflow points to the operator or the literal" -> ! AllocationError {
     let max = int.max
     let product = text(f"2 * {max}")?
-    let Err(.Overflow(2)) = evaluate(product) else {
+    let Err(.Overflow(site)) = evaluate(product) else {
         assert(false);
         return
     }
+    assert(site.line == 1 and site.byte == 2)
     let Err(.Syntax(.LiteralOverflow(4))) = evaluate("1 + 99999999999999999999999") else {
         assert(false);
         return

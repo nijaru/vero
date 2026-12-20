@@ -9,14 +9,20 @@ pub enum ParseError {
     Storage(AllocationError),
 }
 
+@derive(Copy, Debug)
+pub struct Site {
+    pub line: int,
+    pub byte: int,
+}
+
 pub enum Op {
     Number(int),
     Global(int, int),
     Argument,
     Capture(int),
     Function(Shared[List[Op]], int),
-    Call(int),
-    Binary(Operator, int),
+    Call(Site),
+    Binary(Operator, Site),
 }
 
 pub enum Operator {
@@ -32,6 +38,7 @@ struct Name {
 }
 
 struct Parser {
+    line: int,
     parameter: Name?,
     free: List[Name],
     pos: int,
@@ -39,6 +46,20 @@ struct Parser {
 }
 
 impl Parser {
+    fn new(line: int, pos: int, parameter: Name?) -> Self {
+        Self { line, pos, parameter, free: List[Name].new(), code: List[Op].new() }
+    }
+    fn parenthesized(mut self, input: Str, depth: int) -> ! ParseError {
+        if depth == 64 {
+            fail .TooDeep(self.pos)
+        }
+        self.pos += 1
+        self.expression(input, depth + 1)?
+        if input.get(self.pos) != Some(b')') {
+            fail .ExpectedClose(self.pos)
+        }
+        self.pos += 1
+    }
     fn emit(mut self, take op: Op) -> ! ParseError {
         self.code.try_push(take op) catch (error, _) => fail .Storage(error)
     }
@@ -95,7 +116,7 @@ impl Parser {
         if input.get(self.pos) != Some(b')') {
             fail .ExpectedClose(self.pos)
         }
-        var child = Parser { pos: self.pos + 1, parameter: Some(param), free: List[Name].new(), code: List[Op].new() }
+        var child = Parser.new(self.line, self.pos + 1, Some(param))
         child.expression(input, depth + 1)?
         self.pos = child.pos
         # Emit in reverse so popping the operands restores slot order.
@@ -110,15 +131,7 @@ impl Parser {
         self.space(input)
         let start = self.pos
         if input.get(start) == Some(b'(') {
-            if depth == 64 {
-                fail .TooDeep(start)
-            }
-            self.pos += 1
-            self.expression(input, depth + 1)?
-            if input.get(self.pos) != Some(b')') {
-                fail .ExpectedClose(self.pos)
-            }
-            self.pos += 1
+            self.parenthesized(input, depth)?
             return
         }
         if self.name(input) {
@@ -147,16 +160,9 @@ impl Parser {
         self.space(input)
         while input.get(self.pos) == Some(b'(') {
             let at = self.pos
-            if depth == 64 {
-                fail .TooDeep(at)
-            }
-            self.pos += 1
-            self.expression(input, depth + 1)?
-            if input.get(self.pos) != Some(b')') {
-                fail .ExpectedClose(self.pos)
-            }
-            self.pos += 1
-            self.emit(.Call(at))?
+            self.parenthesized(input, depth)?
+            let site = Site { line: self.line, byte: at }
+            self.emit(.Call(site))?
             self.space(input)
         }
     }
@@ -166,7 +172,8 @@ impl Parser {
             let at = self.pos
             self.pos += 1
             self.call(input, depth)?
-            self.emit(.Binary(.Multiply, at))?
+            let site = Site { line: self.line, byte: at }
+            self.emit(.Binary(.Multiply, site))?
         }
     }
     fn expression(mut self, input: Str, depth: int) -> ! ParseError {
@@ -183,7 +190,8 @@ impl Parser {
             } else {
                 .Subtract
             }
-            self.emit(.Binary(take kind, at))?
+            let site = Site { line: self.line, byte: at }
+            self.emit(.Binary(take kind, site))?
         }
     }
 }
@@ -193,8 +201,8 @@ pub view struct Statement {
     pub code: List[Op],
 }
 
-pub fn parse(input: Str) -> Statement ! ParseError from input {
-    var parser = Parser { pos: 0, parameter: None, free: List[Name].new(), code: List[Op].new() }
+pub fn parse(input: Str, line: int) -> Statement ! ParseError from input {
+    var parser = Parser.new(line, 0, None)
     parser.space(input)
     let start = parser.pos
     var binding: Str? = None

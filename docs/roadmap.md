@@ -30,7 +30,7 @@ and compare diagnostics and executable behavior on the same programs.
 | --- | --- |
 | **Library expressiveness** | Replace compiler-only algorithms with checked Vero. A user-defined type must work through the same generic interface as a built-in, including borrowed arguments, effects and rejection diagnostics. Identify what still requires compiler support and why. |
 | **Application simplicity** | Preserve the streaming counter and Logscope guarantees as interfaces change: borrowed hits, lazy key creation, explicit refusal ownership and checked updates. |
-| **General-purpose coverage** | Review the [module map](stdlib.md#module-map) against tools, libraries and services. Classify gaps as missing semantics, library work, external packages or non-goals. Check a contrasting workload such as an interpreter before generalizing from text pipelines. |
+| **General-purpose coverage** | Review the [module map](stdlib.md#module-map) against tools, libraries and services. Classify gaps as missing semantics, library work, external packages or non-goals. Use the interpreter as a contrast to text pipelines. |
 | **Native readiness** | Meet the [release checks](#what-would-make-v001-ready), including clean installs and fresh versus incremental agreement. Keep proposed guarantees and unverified targets out of support claims. |
 
 ### Language simplification · weeks
@@ -60,33 +60,25 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Build a small interpreter in Vero.** The [streaming applications](qualification.md#word-counting-and-buffered-output)
-exercise input and aggregation well. An interpreter instead tests recursive
-data, source locations and values that outlive a single input line.
-Prefer established solutions that fit together. A new feature needs a
-caller that is worse off without it.
+**Simplify recurring library work.** The [interpreter](../examples/interpreter/README.md)
+now keeps lexical captures across reads and shares one evaluator between
+file and interactive execution. Its [tests](../examples/interpreter/src/lib_test.vro)
+and [CLI checks](../tests/e2e_apps.rs) cover shadowing, failed replacement,
+source locations and bounded evaluation. Keep them as controls alongside
+the [streaming applications](qualification.md#word-counting-and-buffered-output).
 
-The [expression interpreter](../examples/interpreter/src/lib.vro) evaluates
-flat instructions rather than walking a recursive tree. Its [CLI tests](../tests/e2e_apps.rs)
-distinguish a long operator chain from deeply nested input. Keep that
-distinction and byte-offset errors through these edits:
-
-1. **Persistent state.** Add names and definitions across input lines.
-   Overwrite the input buffer before looking up a name. A failed definition
-   must leave the previous binding intact.
-2. **Functions.** Add nested scopes and keep a closure alive after its
-   defining scope ends. Change how bindings are stored and check shadowing,
-   cleanup and diagnostics across the parser and evaluator.
-3. **Complete the tool.** Run files and an interactive loop through the
-   same evaluator. A bad expression must not lose earlier definitions.
-   Seed the [frontend checks](../tests/README.md#verify-a-checkout) with
-   the Vero implementation, not the interpreted input.
-
-At each step, remove unnecessary caller work before expanding the API.
-Compare recurring gaps with the [module map](stdlib.md#module-map):
-collections, text, serialization, files and processes first; then services,
-cancellation and time. Choose further workloads only for unresolved
-questions. Reuse the evidence for the first self-hosted compiler components.
+1. **Review actual callers.** Compare interpreter capture construction,
+   JSON parsing and Logscope reporting on allocation refusal. Which callers
+   need the rejected element and which only need the error? Try ordinary
+   Vero before adding an operation. Check cleanup with an owning element.
+2. **Text and streams.** Compare Frequency's partial-word handling with
+   the interpreter's line cursor. Separate reusable decoding and buffering
+   from application policy. Preserve borrowed hits and distinguish EOF,
+   malformed input and source failure.
+3. **Broader coverage.** Check the [module map](stdlib.md#module-map)
+   against these programs and the service specimens. Identify missing
+   library algorithms separately from language limitations and external
+   packages. Choose the next workload for an unresolved question.
 
 Use the [prior application results](qualification.md) as controls.
 Replacing an opcode with another compiler exception does not meet the goal.

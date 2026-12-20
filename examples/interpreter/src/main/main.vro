@@ -1,13 +1,59 @@
 import ".." as interpreter
-import std.io.stdin
+import std.env.args
+import std.fs.File
+import std.io.{IoError, LineSource, stderr, stdin}
 
-fn main() {
+@derive(Debug)
+enum CliError {
+    Usage,
+    @from Argument(Utf8Error),
+    @from Io(IoError),
+    Line(int, interpreter.Error),
+}
+
+fn run[S: LineSource](mut input: S, interactive: bool) -> ! CliError {
     var session = interpreter.Session.new()
-    for line? in stdin().lines() {
-        if let Some(value) = session.evaluate(line)? {
-            print(value)?
-        } else {
-            print("<function>")?
+    var err = stderr()
+    var number = 0
+    loop {
+        if interactive {
+            print("> ", end: "", to: mut err)?
         }
+        let Some(line) = input.next()? else {
+            return
+        }
+        number += 1
+        if line.trim().is_empty() {
+            continue
+        }
+        let result = session.evaluate(line, line: number) catch e => {
+            if not interactive {
+                fail .Line(number, take e)
+            }
+            e.debug(mut err)?
+            print("", to: mut err)?
+            continue
+        }
+        match result {
+            .Number(value) => print(value)?,
+            .Function => print("<function>")?,
+        }
+    }
+}
+
+fn main() -> ! CliError {
+    let argv = args()
+    if argv.len() > 1 {
+        fail .Usage
+    }
+    if let Some(path) = argv.get(0)? {
+        if path == "-i" {
+            run(stdin().lines(), true)?
+        } else {
+            var file = File.open(path)?
+            run(file.lines(), false)?
+        }
+    } else {
+        run(stdin().lines(), false)?
     }
 }

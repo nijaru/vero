@@ -1,15 +1,21 @@
-import .parser.{parse, ParseError, Op}
+import .parser.{parse, ParseError, Op, Site}
 
 @derive(Debug)
 pub enum Error {
     @from Syntax(ParseError),
     @from Storage(AllocationError),
     UnknownName(int),
-    Overflow(int),
-    NotNumber(int),
-    NotFunction(int),
+    Overflow(Site),
+    NotNumber(Site),
+    NotFunction(Site),
     Limit,
     InvalidProgram,
+}
+
+@derive(Equal)
+pub enum Answer {
+    Number(int),
+    Function,
 }
 
 enum Value {
@@ -36,12 +42,18 @@ impl Value {
             .Function(f) => .Function(f.share()),
         }
     }
-    fn number(self, at: int) -> int ! Error {
+    fn number(self, at: Site) -> int ! Error {
         match self {
             .Number(n) => n,
             .Function(_) => fail .NotNumber(at),
         }
     }
+}
+
+# A closure never needs the line from which it was parsed.
+view enum Frame {
+    Top(Str),
+    Call(Value, Span[Value]),
 }
 
 pub struct Session {
@@ -52,14 +64,13 @@ impl Session {
     pub fn new() -> Self {
         Self { values: Map[Text, Value].new() }
     }
-    pub fn evaluate(mut self, input: Str) -> int? ! Error {
-        let statement = parse(input)?
+    pub fn evaluate(mut self, input: Str, line: int = 1) -> Answer ! Error {
+        let statement = parse(input, line)?
         var budget = 100000
-        let empty = List[Value].new()
-        var result = self.run(input, statement.code, empty, None, 0, mut budget)?
-        let output: int? = match result {
-            .Number(n) => Some(n),
-            .Function(_) => None,
+        var result = self.run(.Top(input), statement.code, 0, mut budget)?
+        let output: Answer = match result {
+            .Number(n) => .Number(n),
+            .Function(_) => .Function,
         }
         if let Some(name) = statement.binding {
             if let mut slot = self.values.entry(name) {
@@ -76,17 +87,17 @@ impl Session {
         }
         fail .UnknownName(start)
     }
-    fn call(self, take target: Value, take arg: Value, at: int, depth: int, mut budget: int) -> Value ! Error {
+    fn call(self, take target: Value, take arg: Value, at: Site, depth: int, mut budget: int) -> Value ! Error {
         let .Function(f) = take target else {
             fail .NotFunction(at)
         }
         with closure = f.inspect() {
             with body = closure.body.inspect() {
-                return self.run("", body, closure.captures, Some(take arg), depth + 1, mut budget)?
+                return self.run(.Call(take arg, closure.captures.span()), body, depth + 1, mut budget)?
             }
         }
     }
-    fn run(self, input: Str, code: List[Op], captures: List[Value], take argument: Value?, depth: int, mut budget: int) -> Value ! Error {
+    fn run(self, frame: Frame, code: List[Op], depth: int, mut budget: int) -> Value ! Error {
         if depth == 64 {
             fail .Limit
         }
@@ -98,14 +109,24 @@ impl Session {
             budget -= 1
             let value: Value = match op {
                 .Number(n) => .Number(n),
-                .Global(start, end) => self.lookup(input, start, end)?,
+                .Global(start, end) => {
+                    let .Top(input) = frame else {
+                        fail .InvalidProgram
+                    }
+                    self.lookup(input, start, end)?
+                },
                 .Argument => {
-                    let Some(arg) = argument else {
+                    let .Call(arg, _) = frame else {
                         fail .InvalidProgram
                     }
                     arg.retain()
                 },
-                .Capture(i) => captures[i].retain(),
+                .Capture(i) => {
+                    let .Call(_, captures) = frame else {
+                        fail .InvalidProgram
+                    }
+                    captures[i].retain()
+                },
                 .Function(body, count) => {
                     var saved = List[Value].try_new(capacity: count)?
                     var height = 1

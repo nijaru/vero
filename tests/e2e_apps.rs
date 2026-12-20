@@ -136,6 +136,40 @@ fn interpreter_checks_syntax_before_execution_and_bounds_nesting() {
 }
 
 #[test]
+fn interpreter_files_stop_but_interactive_errors_preserve_bindings() {
+    let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = temp.path();
+    copy_example(root, "interpreter", &[]);
+    let source = format!(
+        "twice = fn(x) x * 2\r\n\r\ntwice = twice({})\ntwice(21)\n",
+        isize::MAX
+    );
+    let path = write(root, "input.expr", &source);
+    let batch = vero(root, &["run", "--", "input.expr"]);
+    assert!(!batch.status.success());
+    assert_eq!(batch.stdout, b"<function>\n");
+    let error = String::from_utf8(batch.stderr).unwrap();
+    assert!(
+        error.contains("Line(3, Overflow(Site { line: 1, byte: 16 }))"),
+        "{error}"
+    );
+
+    let interactive = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(root)
+        .args(["run", "--", "-i"])
+        .stdin(fs::File::open(path).unwrap())
+        .output()
+        .unwrap();
+    assert!(interactive.status.success());
+    assert_eq!(interactive.stdout, b"<function>\n42\n");
+    let feedback = String::from_utf8(interactive.stderr).unwrap();
+    assert!(
+        feedback.starts_with("> ") && feedback.contains("Overflow("),
+        "{feedback}"
+    );
+}
+
+#[test]
 fn frequency_counts_across_reads_and_rejects_invalid_input_before_output() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();
