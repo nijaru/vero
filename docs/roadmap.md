@@ -85,10 +85,16 @@ design examples, not passing compiler tests.
    on refusal and one release after retry or abandonment. Logging during
    lookup and discarding the table in pure code fail at the provider.
 3. **Generalize.** The [four gates](#language-design-review) passed with
-   the table provider changes on macOS arm64 using Metal. Next apply the
-   call rules to collections and streams, starting with two searches on
-   a refillable cursor. Keep the gates as controls for each change.
-   Revisit list growth and decoding after traversal.
+   the table provider changes on macOS arm64 using Metal.
+   [Two searches](../tests/stdlib_modules.rs) now use
+   [`std.query.find`](stdlib.md#stdquery) to borrow from a refillable
+   cursor. Save the first match if it must survive another search.
+   A temporary cursor cannot back a stored result. The same suite checks
+   that `find_map` stops on a projection error, keeps it separate from a
+   read error and rejects a borrowed error payload. Next check how these
+   rules compose through collection and stream adapters. Keep the gates
+   as controls for each change. Revisit list growth and decoding after
+   traversal.
 
 A solver, proof notation, fixed IR layout and verified backend were not
 chosen by adoption. A source guarantee is not a claim about the binary.

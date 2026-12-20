@@ -13,7 +13,7 @@
 | [`std.fmt`](#stdfmt) | Streaming alignment, radix and fixed-point adapters | Implements `std.text.Display` for use with any `TextSink`. |
 | [`std.json`](#stdjson) | Bounded validation, indexed views, and streaming JSON output | Borrows UTF-8 `Str`; file I/O and typed interpretation are separate. |
 | [`std.io`](#stdio) | `IoError`, reader and writer traits, progress helpers, and process standard streams | Files in `std.fs` implement the stream traits. |
-| [`std.query`](#stdquery) | Streaming line selection | `max_by` accepts any `std.io.LineSource` and returns independent text. |
+| [`std.query`](#stdquery) | Streaming line selection | `find` lends the first match; `max_by` returns independent text. |
 | [`std.buffer`](#stdbuffer) | Bounded input and output buffering | `Reader[R]` implements `Read`; `Writer[W]` implements `Write` and `TextSink`, plus `ProgressWrite` when `W` does. |
 | [`std.fs`](#stdfs) | Files, directory operations, and filesystem metadata | Uses `std.io.IoError`, `Write`, and `Output`. |
 | [`std.path`](#stdpath) | Lexical path operations | Does not access the filesystem. |
@@ -617,7 +617,11 @@ returns whether it found one. `find_map` returns the first independent
 owned projection. Neither helper allows a visit loan to escape.
 On `EachStream` a match stops with the cursor immediately past that
 item and unread buffered input intact for a subsequent search.
-Traversal failure propagates unchanged.
+Traversal failure propagates unchanged. For a fallible projection,
+`Some(Err(e))` is a match: the search stops, and the caller handles
+`e` separately from a read error. Neither the success nor the error
+can borrow the visited line. To borrow the current line from a retaining
+cursor instead, use [`std.query.find`](#stdquery).
 
 The same receiver rules apply to folds. For infallible traversals:
 
@@ -1828,6 +1832,42 @@ prefix. `flush` succeeds without further I/O because there is no Vero
 buffer; it does not imply delivery or durability. Use [`std.buffer.Writer`](#stdbuffer) to batch small writes.
 
 ## `std.query`
+
+Both queries accept a [line source](#line-sources). Use `find` to stop
+at the first match and `max_by` to rank the whole remaining input.
+
+```vero
+fn find[S: LineSource](mut input: S, matches: (Str) -> bool) -> Str? ! IoError from input
+```
+
+`find` tests each line once in input order. It returns `None` at EOF and
+forwards the first read error. A match borrows the cursor; the next
+read starts immediately after it, including any buffered lines. Save
+only what you need across that read. Here the first line needs a copy,
+but the second does not:
+
+```vero
+import std.io.stdin
+import std.query.find
+
+fn warning(line: Str) -> bool { line.starts_with("WARN ") }
+
+fn main() {
+    var input = stdin().lines()
+    let Some(line) = find(mut input, warning)? else { return }
+    let first = Text.from(line)
+    let Some(second) = find(mut input, warning)? else { return }
+    print(first.str())?
+    print(second)?
+}
+```
+
+`Text.from` traps on allocation failure. Save `line.len()` instead if you
+only need the size. Bind the cursor before keeping a match: a temporary
+like `stdin().lines()` lasts only through the full expression. Unlike
+the [visit helper](spec/05-generics-and-traits.md#traversal-helpers)
+`input.find(pred, visit_match)`, this query uses `next()` to borrow
+from the cursor. The predicate cannot save its argument.
 
 ```vero
 enum QueryError { Read(IoError), Save(AllocationError) }

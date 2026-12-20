@@ -40,7 +40,11 @@ pub(super) fn may_own_backing(
         |ty: &Type, args: &[Type]| owns(&ty.substitute_and_normalize(program, generics, args));
     match ty {
         Type::Sync(SyncKind::Shared | SyncKind::Arc | SyncKind::MutexGuard, _) => true,
-        Type::Array { .. }
+        // An opaque result can own storage as well as carry loans. Its
+        // public dependencies say nothing about the absence of such storage.
+        Type::Opaque(..)
+        | Type::FileLines
+        | Type::Array { .. }
         | Type::List(_)
         | Type::Deque(_)
         | Type::Arena

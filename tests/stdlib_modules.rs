@@ -445,6 +445,148 @@ fn main() {
 }
 
 #[test]
+fn line_projection_failure_is_a_match_not_a_read_failure() {
+    let dir = warning_package();
+    let root = dir.path();
+    let source = r#"import std.io.stdin
+import std.query.find
+
+fn project(line: Str) -> Option[Result[Text, int]] {
+    if line == "skip" { return None }
+    if line == "bad" { return Some(Err(line.len())) }
+    Some(Ok(Text.from(line)))
+}
+fn main() {
+    var input = stdin().lines()
+    let Some(Err(3)) = input.find_map(project)? else { assert(false); return }
+    let Some(Ok(saved)) = input.find_map(project)? else { assert(false); return }
+    let Err(.InvalidUtf8) = input.find_map(project) else { assert(false); return }
+    assert(find(mut input, |_| true)? == Some("last"))
+    assert(input.find_map(project)?.is_none())
+    drop(take input)
+    assert(saved.str() == "keep")
+}
+"#;
+    fs::write(root.join("src/main.vro"), source).unwrap();
+    success(build_warning_command(root)(b"skip\nbad\nkeep\n\xff\nlast"));
+
+    // The error payload must be independent of the visit too.
+    let bad = source
+        .replace("Text, int", "Text, Str")
+        .replace("Err(line.len())", "Err(line)")
+        .replace("Err(3)", "Err(_)");
+    fs::write(root.join("src/main.vro"), &bad).unwrap();
+    let out = cli(root)
+        .args(["check", "--message-format", "json"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(error["code"], "V1010", "{error}");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("return backing dependency"),
+        "{error}"
+    );
+    assert_eq!(
+        error["primary"]["byte_start"],
+        bad.find("project)?").unwrap(),
+        "{error}"
+    );
+}
+
+#[test]
+fn line_search_lends_the_match_until_the_next_pull() {
+    let dir = warning_package();
+    let root = dir.path();
+    let policy = r#"import std.io.{IoError, LineSource}
+import std.query.find
+
+pub fn warning(mut lines: some LineSource, prefix: Str) -> Str? ! IoError from lines {
+    find(mut lines, |line| line.starts_with(prefix))?
+}
+"#;
+    let main = r#"import std.io.stdin
+import std.query.find
+import .policy.warning
+
+fn main() {
+    var lines = stdin().lines()
+    let Some(line) = warning(mut lines, "WARN ")? else { return }
+    let first = Text.from(line)
+    let Some(second) = warning(mut lines, "WARN ")? else { return }
+    print(first.str())?
+    print(second)?
+    let Err(.InvalidUtf8) = find(mut lines, |_| true) else { assert(false); return }
+    assert(lines.next()? == Some("tail"))
+    assert(find(mut lines, |_| true)? == None)
+}
+"#;
+    fs::write(root.join("src/policy/lib.vro"), policy).unwrap();
+    fs::write(root.join("src/main.vro"), main).unwrap();
+    let run = build_warning_command(root);
+    for gap in [String::new(), format!("INFO {}\n", "a".repeat(131072))] {
+        let mut input = format!("INFO skip\nWARN first\n{gap}WARN second\n").into_bytes();
+        input.extend_from_slice(b"\xff\ntail");
+        assert_eq!(success(run(&input)).stdout, b"WARN first\nWARN second\n");
+    }
+    assert!(success(run(b"WARN only\nINFO last")).stdout.is_empty());
+
+    // A temporary cursor lives through the comparison, not the next statement.
+    let immediate = r#"import std.io.stdin
+import std.query.find
+fn main() {
+    assert(find(stdin().lines(), |_| true)? == Some("abc"))
+}
+"#;
+    fs::write(root.join("src/main.vro"), immediate).unwrap();
+    success(build_warning_command(root)(b"abc\n"));
+
+    let temporary = immediate.replace(
+        "assert(find(stdin().lines(), |_| true)? == Some(\"abc\"))",
+        "let result = find(stdin().lines(), |_| true)?; assert(result == Some(\"abc\"))",
+    );
+    let retained = main
+        .replace("Text.from(line)", "line")
+        .replace("first.str()", "first");
+    let escaped = policy.replace("    find(mut lines, |line| line.starts_with(prefix))?",
+        "    var saved = \"\"\n    find(mut lines, |line| { saved = line; line.starts_with(prefix) })?;\n    Some(saved)");
+    for (caller, provider, code, offset) in [
+        (
+            retained.as_str(),
+            policy,
+            "V1004",
+            retained.rfind("lines, \"WARN ").unwrap(),
+        ),
+        (
+            main,
+            escaped.as_str(),
+            "V1005",
+            escaped.find("saved = line").unwrap(),
+        ),
+        (
+            temporary.as_str(),
+            policy,
+            "V1005",
+            temporary.find("result =").unwrap(),
+        ),
+    ] {
+        fs::write(root.join("src/main.vro"), caller).unwrap();
+        fs::write(root.join("src/policy/lib.vro"), provider).unwrap();
+        let out = cli(root)
+            .args(["check", "--message-format", "json"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        let error: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(error["code"], code, "{error}");
+        assert_eq!(error["primary"]["byte_start"], offset, "{error}");
+    }
+}
+
+#[test]
 fn warning_selection_survives_policy_extraction() {
     let dir = warning_package();
     let root = dir.path();

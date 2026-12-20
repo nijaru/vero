@@ -7,6 +7,15 @@ pub enum QueryError {
     Save(AllocationError)
 }
 
+pub fn find[S: LineSource](mut input: S, matches: (Str) -> bool) -> Str? ! IoError from input {
+    while let Some(line) = input.next()? {
+        if matches(line) {
+            return Some(line)
+        }
+    }
+    None
+}
+
 pub fn max_by[S: LineSource](mut input: S, key: (Str) -> int, where: (Str) -> bool = |_| true) -> Text? ! QueryError {
     var best = TextBuilder.new()
     var score: int? = None

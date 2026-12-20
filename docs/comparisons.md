@@ -578,6 +578,13 @@ nor the generic loop rejection is a proposed Vero requirement. The
 [search contract](design/iteration.md#search-twice-without-losing-the-next-record)
 distinguishes borrowing a cursor from exporting a visit's temporary.
 
+Vero's [`std.query.find`](stdlib.md#stdquery) returns the selected loan
+directly from a generic `LineSource` loop. The [two-search
+test](../tests/stdlib_modules.rs) checks adjacent matches, a refill
+between them, a malformed suffix and resumption. Removing the first
+copy fails at the second search. Saving the predicate argument or
+keeping a loan from a temporary cursor also fails.
+
 ### What does sharing a scan cost?
 
 Rust 1.100.1 on macOS arm64 compiled a report crate, an external reader
