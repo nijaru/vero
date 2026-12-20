@@ -544,17 +544,159 @@ one transaction. No choice of closure syntax eliminates this obligation.
 
 ## What is worth changing from here?
 
-**Recommendation for adoption: keep exclusive resources, make values the
-normal way to describe work, and design for independently checkable
-semantics.** Do not adopt the entire existing surface by default. The
-following choices stand or fall together:
+My recommendation changes when we ask what someone maintaining a whole
+codebase should be able to do, rather than what this particular service
+can get away without. **Support first-class owned functions and checked
+effect restrictions together.** Use data for the booking queue because
+requests have identity, can be inspected and can be replayed. Don't infer
+from that choice that every stored operation should become a data model.
+A library author should be able to add a delayed computation without
+editing a central enum, defining a context record and teaching the host
+how to dispatch it.
 
-| Decision | Rule this removes or avoids | Cost or counterexample |
-| --- | --- | --- |
-| Use ordinary data for deferred requests; borrow behavior for the duration of a call. | No general escaping callable, heap box or dynamic interface is necessary for this service. | Unrelated plugins enqueued without knowing their types are different. A closed enum would require editing the host. Keep that as the case for reopening erasure. |
-| Treat a stored policy as an owned value and distinguish transfer from concurrent sharing. | No special rule that makes a capture safe merely because it is owned. No automatic deep snapshot of borrowed input. | Lifetime and worker eligibility remain visible where work escapes. Persistent values are better for retaining arbitrary historical views. |
-| Separate authority to mutate from restrictions on what an operation may do. | No blanket inference that a read is pure, that `once` is exactly once or that a lock makes two calls atomic. | Without checked restrictions, open callbacks cannot provide a no-I/O guarantee. Don't advertise one. |
-| Give ordinary programs defined behavior independent of proof search. Allow stronger claims only with evidence. | No mandatory theorem language, solver-driven overload resolution or separate verified dialect. | Universal properties such as replay under concurrency require real specifications. Testing is not a substitute. |
+This would change [Design 10](candidate.md#storage-and-abstraction).
+It is a candidate, not an adopted rule. The examples above show why
+the distinction matters; they don't demonstrate the proposed inference,
+diagnostics or verification.
+
+### Design for the next edit
+
+Imagine every candidate already has an excellent compiler. An author
+opens the pricing library to implement a discount, a different author
+moves it onto a worker, and a reviewer sees only the patch and imported
+interfaces. The author may be an agent working with limited context.
+The reviewer shouldn't have to reconstruct how the first author arrived
+at the code. Here is the source experience I would aim for, in sketches:
+
+```text
+// Application: use a local choice immediately.
+let best = offers.min_by(|offer| offer.price)
+
+// Library: keep the order policy replaceable, but make a promise.
+pub pure fn choose(offers: [Offer], score: pure (Offer) -> Cents) -> OfferId? {
+    offers.min_by(score).map(|offer| offer.id)
+}
+
+// Application: retain a rule for later without retaining the reader.
+let rates = Rates.parse(line)?
+let rule = own |offer| rates.discounted(offer.price)
+desk.install(take rule)
+```
+
+Here `Rates` is independent data and `discounted` uses only that data
+and its input. The question for the author is whether to retain the
+rates or consult a live feed. Capturing a mutable live feed is **not**
+an equivalent implementation. It can change the answer between two
+comparisons. A signature that only forbids I/O would still permit a read
+of changing shared state. Even no suspension and no allocation together
+wouldn't make the comparison repeatable.
+
+I would design around the following defaults.
+
+1. **Infer local mechanics, publish stable obligations.** Infer local
+   types, capture sets, call multiplicity and effects. A closure used
+   only for a call borrows by default. Moving a named owner into stored
+   work is visible where the environment forms. No silent promotion of
+   a borrowed buffer to a deep copy. A public guarantee such as purity
+   is written at the declaration and checked at the definition. A private
+   implementation improvement must not silently become a requirement
+   that future versions of the library have to maintain.
+2. **Make ordinary higher-order code transparent to its caller.**
+   A traversal that does nothing effectful except invoke its argument
+   should work in both a pure calculation and an output loop. Give it
+   one public, checked promise: it adds no effects beyond the operations
+   supplied by the caller, including any generic comparisons or drops.
+   Infer the substitution at each call. Don't require a version of
+   `map` per effect or handwritten effect variables on every lambda.
+   A wrapper that starts logging breaks the wrapper's promise even if
+   its current callers already print.
+3. **Make purity useful for reasoning.** On the same logical inputs,
+   normal results must agree and there must be no observable external
+   actions. This excludes clocks, ambient randomness, mutable shared
+   reads and hidden writes through callbacks or finalizers. Include
+   captured immutable values in the inputs. Allow private mutation if
+   it cannot be observed. Distinguish mathematical purity from totality,
+   absence of traps and resource bounds. If allocation refusal is
+   observable and changes the answer, either expose that input or keep
+   that computation outside the pure function. A logical definition
+   used in proofs needs stronger justification than a `pure` label.
+4. **Keep storage, use count and worker eligibility independent.**
+   Ownership doesn't imply transfer safety, and a consuming call doesn't
+   imply somebody will invoke it. Infer the strongest justified facts
+   for a concrete closure. A library taking heterogeneous work can
+   require a transferable, single-use environment with a stated effect
+   bound. Check those requirements when the work enters the queue,
+   not inside an unrelated worker. Preserve them through erasure.
+   Storing a concrete closure inline should not force boxing; choosing
+   a common dynamic representation must expose any allocation and its
+   failure policy.
+5. **Let validated data carry facts.** Parse external data once into
+   ordinary values such as a positive quantity or a checked extent.
+   Preserve the relationship between a view and the extent it describes
+   through calls. Prefer a compiler-proved bound when available and
+   a defined check otherwise. If a caller requires absence of traps,
+   that same unresolved check is an obligation, not permission to trap.
+   Don't turn every index into a proof argument or let a solver timeout
+   change which program a call denotes.
+
+These choices replace two bad defaults: inspecting callees to discover
+what a call can do, and spelling out every inferred property on every
+function. An unrestricted function stays easy to write. Its caller
+cannot rely on an unpromised restriction across a module boundary.
+Explicit guarantees belong where the distinction matters. The editor
+can offer to publish an inferred guarantee; it cannot silently do so.
+
+### What feedback should buy the author
+
+Suppose a patch adds `audit.write(offer.id)` in a helper of the scoring
+rule. The author may have opened only that helper. A useful response
+would be:
+
+```text
+choose promises a pure decision
+  -> min_by calls score
+  -> score calls discounted
+  -> discounted writes to audit here
+
+Record the selected offer after choose returns if the event is a sale.
+```
+
+This is an illustrative explanation, not today's output. If the helper
+is itself declared pure, report the broken promise there. If it is an
+unrestricted import, report the missing guarantee at the call, not a
+claim about its private body. If the audit really means every attempted
+comparison, moving it would change behavior. Don't auto-apply that edit,
+remove the restriction, clone the input or add a lock just to make checking
+pass. Those are decisions about the program.
+
+For frequent agent-authored edits, return the same causal chain as stable
+declaration references, source ranges, the required and available facts,
+and affected public promises. A reviewer needs a short answer to “what
+changed for callers?” A changed local variable name is irrelevant. A new
+retained input, a lost purity guarantee or a newly required allocation is
+not. A structured interface must distinguish **guaranteed**, **observed
+in this build** and **unknown**. The source remains readable without it.
+
+### Where stronger verification belongs
+
+I would make machine-checkable correctness a language goal, not an
+aftermarket annotation format. Give ordinary programs automatic safety,
+defined failure behavior and useful deductions without a proof script.
+Let a library explicitly promise stronger properties and make its build
+fail if the evidence is missing. The consumer of a proven library should
+not have to repeat the proof. For the desk, the strongest useful promise
+is agreement with `step` under the stated storage and concurrency model,
+not a long list of local assertions.
+
+Keep the executable model usable in examples, tests and counterexample
+reports. Permit a proof to abstract away implementation details, but
+require a checked connection to that model. Reject a false claim, report
+an unresolved obligation distinctly, and never present passing tests as
+a proof. Check ordinary edits promptly and report deeper proof status
+separately. A required proof must still gate acceptance; stale success
+after an edit must never count. A small proof checker, dependent core
+or verified backend is worth building if it delivers this experience.
+The amount of engineering isn't an argument against any of them.
 
 **What to formalize first.** Define the meaning of a call across a module
 boundary, including implicit work. A complete rule needs to answer these
@@ -583,15 +725,28 @@ selects the calls. A later validator can check the supplied decisions;
 an optimizer or proof generator shouldn't be the final judge of its own
 output.
 
-**What this decides and what it doesn't.** For the stated applications I
-would not switch to an actor-only runtime, general effect handlers or a
-dependent source language. Keep those alternatives open if persistent
-snapshots, restricted third-party computation or verified libraries become
-central. The strongest argument for changing direction now is the audit
-print: an open callback can violate an important assumption without any
-interface change. If arbitrary restricted callbacks are a core requirement,
-choose effect-aware interfaces before consolidating higher-order APIs.
-Otherwise prefer data and narrower authority. A proof-oriented compiler
-architecture is worth pursuing either way. No current result demonstrates
-that verification will be cheap, that a small checker will suffice or that
-Vero already matches Rattle's executable assurance.
+### How to build toward this language
+
+Start with a precise source account of values, ownership and observable
+actions, including divergence and implicit cleanup. Define a small typed
+core and a correspondence from source constructs to that core. Keep
+one authoritative elaboration; check the decisions it produces rather
+than resolving a second program from source. The core is a semantic
+contract, not a commitment to today's data structures.
+
+Derive access, capture and effect facts from the same operations. Check
+a generic definition against its bounds, validate each instantiation's
+evidence and export only declared guarantees. Use the same facts for
+diagnostics, interface changes and optimization. Make primitive and
+foreign assumptions explicit. Then connect stronger behavioral claims
+to those semantics with independently checked evidence. Carry claims
+through lowering only as far as preservation has actually been established.
+
+The argument against this design is **user-visible complexity**. If a
+routine extraction requires understanding effect rows, if changing a
+private price table causes unrelated proof failures, or if passing a
+closure requires choosing among a dozen callable types, it fails even
+with a perfect implementation. Conversely, an actor model or a dependent
+language that hides those mechanics while preserving predictable costs
+would be preferable. Judge the alternatives on the edits above, not the
+size of the compiler diff.

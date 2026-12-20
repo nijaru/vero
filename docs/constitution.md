@@ -84,6 +84,13 @@ ledger edits](design/edit.md) as examples, not a fixed scoring formula.
 
 ## How to choose between designs
 
+Choose the language we would want to use every day if every candidate
+were already implemented equally well. Don't count compiler engineering,
+migration effort or existing implementation coverage in that choice.
+Do count what authors and reviewers must learn, the context needed to
+edit unfamiliar code, feedback latency, reliability and the resources
+programs consume. Once the design is clear, work out how to build it.
+
 Prefer an expressive default and a direct way to control its cost. A
 caller should be able to add a budget without switching APIs, or reuse
 storage without changing the result. Don't demand ownership when a

@@ -61,25 +61,22 @@ or a correctness, safety or material performance regression is found.
 
 ### Active sprint · days
 
-**Foundation decision before consolidation.** The [service comparison](design/foundations.md#decision-trial-make-the-desk-a-service)
-and [recommendation](design/foundations.md#what-is-worth-changing-from-here)
-favor exclusive resources, ordinary data for stored work and precise
-source semantics that can be checked independently. Design 10 remains
-the adopted baseline. No new verification mode or compiler rewrite is
-approved by these experiments.
+**Choose the everyday language before consolidating it.** The
+[design recommendation](design/foundations.md#what-is-worth-changing-from-here)
+proposes first-class owned functions, checked effect restrictions and
+independently checkable semantics. This would revise Design 10, which
+remains the adopted baseline until a replacement is accepted.
 
-The consequential choice is whether Vero must enforce restrictions such
-as **no I/O through an arbitrary supplied callback**, including captures,
-generic dispatch and cleanup. Today's callable permissions don't do that.
-If required, address effects before consolidating higher-order interfaces.
-Otherwise use explicit data and closed policies where those restrictions
-matter, without claiming a general guarantee.
+Compare the [ordinary edits](design/foundations.md#design-for-the-next-edit)
+as if the alternatives were equally well implemented. Can someone extract
+a helper, retain a policy, move work to a worker and review the resulting
+public changes without reading private dependencies? Include generic
+callbacks, cleanup, structured diagnostics and the difference between
+local inference and a public guarantee. Count the burden on authors,
+reviewers and running programs, not the cost to build the compiler.
 
-After that decision, specify how calls acquire authority, publish work
-and release resources across modules. Use the [application evidence](design/correctness.md)
-to distinguish what can be guaranteed by construction from what needs
-a behavioral specification. Keep proposals separate from the compiler
-and specification until adopted.
+Settle the source contract and [implementation approach](design/foundations.md#how-to-build-toward-this-language)
+before routine consolidation. Keep unadopted rules in design.
 
 ### Safety decisions for the candidate
 
