@@ -4,6 +4,10 @@ import std.io.stdin
 fn main() {
     var session = interpreter.Session.new()
     for line? in stdin().lines() {
-        print(session.evaluate(line)?)?
+        if let Some(value) = session.evaluate(line)? {
+            print(value)?
+        } else {
+            print("<function>")?
+        }
     }
 }

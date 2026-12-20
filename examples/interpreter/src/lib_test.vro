@@ -1,14 +1,14 @@
 fn evaluate(input: Str) -> int ! Error {
     var session = Session.new()
-    session.evaluate(input)?
+    session.evaluate(input)? ?? fail .InvalidProgram
 }
 
 test "bindings own their names and publish only after success" -> ! Error {
     var session = Session.new()
     var original = text("price = 7")?
-    assert(session.evaluate(original)? == 7)
+    assert(session.evaluate(original)? == Some(7))
     drop(take original)
-    assert(session.evaluate("price = price * 2")? == 14)
+    assert(session.evaluate("price = price * 2")? == Some(14))
     let Err(.UnknownName(8)) = session.evaluate("price = missing") else {
         assert(false);
         return
@@ -17,7 +17,58 @@ test "bindings own their names and publish only after success" -> ! Error {
         assert(false);
         return
     }
-    assert(session.evaluate("price")? == 14)
+    assert(session.evaluate("price")? == Some(14))
+}
+
+test "closures retain only lexical values after the defining call" -> ! Error {
+    var s = Session.new()
+    let _ = s.evaluate("base = 10")?
+    var source = text("make = fn(x) fn(y) base + x * y")?
+    assert(s.evaluate(source)? == None)
+    drop(take source)
+    let _ = s.evaluate("base = 100")?
+    let _ = s.evaluate("twice = make(2)")?
+    let _ = s.evaluate("make = 0")?
+    assert(s.evaluate("twice(3)")? == Some(16))
+    assert(s.evaluate("(fn(x) fn(x) x)(1)(2)")? == Some(2))
+    assert(s.evaluate("(fn(f) f(5))(twice)")? == Some(20))
+    let Err(.UnknownName(_)) = s.evaluate("twice = fn(x) missing + x") else {
+        assert(false);
+        return
+    }
+    assert(s.evaluate("twice(0)")? == Some(10))
+}
+
+test "bad calls and runaway evaluation do not overwrite bindings" -> ! Error {
+    var s = Session.new()
+    let _ = s.evaluate("a = 5")?
+    let Err(.NotFunction(5)) = s.evaluate("a = a(2)") else {
+        assert(false);
+        return
+    }
+    let Err(.NotNumber(_)) = s.evaluate("a = 1 + fn(x) x") else {
+        assert(false);
+        return
+    }
+    let _ = s.evaluate("loop = fn(x) x(x)")?
+    let Err(.Limit) = s.evaluate("a = loop(loop)") else {
+        assert(false);
+        return
+    }
+    assert(s.evaluate("a")? == Some(5))
+}
+
+test "captured functions remain callable up to the retention limit" -> ! Error {
+    var s = Session.new()
+    let _ = s.evaluate("f = fn(x) x")?
+    for _ in 1..64 {
+        let _ = s.evaluate("f = fn(x) f")?
+    }
+    let Err(.Limit) = s.evaluate("f = fn(x) f") else {
+        assert(false);
+        return
+    }
+    assert(s.evaluate("f(1)")? == None)
 }
 
 test "multiplication binds first and subtraction associates left" -> ! Error {

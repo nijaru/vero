@@ -2,6 +2,7 @@
 pub enum ParseError {
     ExpectedExpression(int),
     ExpectedClose(int),
+    ExpectedParameter(int),
     Unexpected(int),
     LiteralOverflow(int),
     TooDeep(int),
@@ -10,7 +11,11 @@ pub enum ParseError {
 
 pub enum Op {
     Number(int),
-    Load(int, int),
+    Global(int, int),
+    Argument,
+    Capture(int),
+    Function(Shared[List[Op]], int),
+    Call(int),
     Binary(Operator, int),
 }
 
@@ -20,7 +25,15 @@ pub enum Operator {
     Multiply,
 }
 
+@derive(Copy)
+struct Name {
+    start: int,
+    end: int,
+}
+
 struct Parser {
+    parameter: Name?,
+    free: List[Name],
     pos: int,
     code: List[Op],
 }
@@ -44,6 +57,55 @@ impl Parser {
         }
         self.pos != start
     }
+    # Resolve local names to slots. Only the outermost program reads source bytes.
+    fn load(mut self, input: Str, name: Name) -> ! ParseError {
+        let Some(param) = self.parameter else {
+            self.emit(.Global(name.start, name.end))?
+            return
+        }
+        let label = input.slice(name.start..name.end)
+        if label == input.slice(param.start..param.end) {
+            self.emit(.Argument)?
+            return
+        }
+        for i in 0..self.free.len() {
+            let other = self.free[i]
+            if label == input.slice(other.start..other.end) {
+                self.emit(.Capture(i))?
+                return
+            }
+        }
+        let slot = self.free.len()
+        self.free.try_push(name) catch (e, _) => fail .Storage(e)
+        self.emit(.Capture(slot))?
+    }
+    fn function(mut self, input: Str, depth: int) -> ! ParseError {
+        self.space(input)
+        if input.get(self.pos) != Some(b'(') {
+            fail .ExpectedParameter(self.pos)
+        }
+        self.pos += 1
+        self.space(input)
+        let start = self.pos
+        if not self.name(input) or input.slice(start..self.pos) == "fn" {
+            fail .ExpectedParameter(start)
+        }
+        let param = Name { start, end: self.pos }
+        self.space(input)
+        if input.get(self.pos) != Some(b')') {
+            fail .ExpectedClose(self.pos)
+        }
+        var child = Parser { pos: self.pos + 1, parameter: Some(param), free: List[Name].new(), code: List[Op].new() }
+        child.expression(input, depth + 1)?
+        self.pos = child.pos
+        # Emit in reverse so popping the operands restores slot order.
+        for i in 0..child.free.len() {
+            self.load(input, child.free[child.free.len() - 1 - i])?
+        }
+        let n = child.free.len()
+        let body = Shared.try_new(take child.code) catch (e, _) => fail .Storage(e)
+        self.emit(.Function(take body, n))?
+    }
     fn atom(mut self, input: Str, depth: int) -> ! ParseError {
         self.space(input)
         let start = self.pos
@@ -61,7 +123,14 @@ impl Parser {
         }
         if self.name(input) {
             let end = self.pos
-            self.emit(.Load(start, end))?
+            if input.slice(start..end) == "fn" {
+                if depth == 64 {
+                    fail .TooDeep(start)
+                }
+                self.function(input, depth)?
+            } else {
+                self.load(input, Name { start, end })?
+            }
             return
         }
         while self.pos < input.len() and input.bytes()[self.pos].is_ascii_digit() {
@@ -73,15 +142,31 @@ impl Parser {
         let n = int.parse(input.slice(start..self.pos)) catch _ => fail .LiteralOverflow(start)
         self.emit(.Number(n))?
     }
-    fn product(mut self, input: Str, depth: int) -> ! ParseError {
+    fn call(mut self, input: Str, depth: int) -> ! ParseError {
         self.atom(input, depth)?
         self.space(input)
+        while input.get(self.pos) == Some(b'(') {
+            let at = self.pos
+            if depth == 64 {
+                fail .TooDeep(at)
+            }
+            self.pos += 1
+            self.expression(input, depth + 1)?
+            if input.get(self.pos) != Some(b')') {
+                fail .ExpectedClose(self.pos)
+            }
+            self.pos += 1
+            self.emit(.Call(at))?
+            self.space(input)
+        }
+    }
+    fn product(mut self, input: Str, depth: int) -> ! ParseError {
+        self.call(input, depth)?
         while input.get(self.pos) == Some(b'*') {
             let at = self.pos
             self.pos += 1
-            self.atom(input, depth)?
+            self.call(input, depth)?
             self.emit(.Binary(.Multiply, at))?
-            self.space(input)
         }
     }
     fn expression(mut self, input: Str, depth: int) -> ! ParseError {
@@ -109,7 +194,7 @@ pub view struct Statement {
 }
 
 pub fn parse(input: Str) -> Statement ! ParseError from input {
-    var parser = Parser { pos: 0, code: List[Op].new() }
+    var parser = Parser { pos: 0, parameter: None, free: List[Name].new(), code: List[Op].new() }
     parser.space(input)
     let start = parser.pos
     var binding: Str? = None
@@ -117,6 +202,9 @@ pub fn parse(input: Str) -> Statement ! ParseError from input {
         let end = parser.pos
         parser.space(input)
         if input.get(parser.pos) == Some(b'=') {
+            if input.slice(start..end) == "fn" {
+                fail .Unexpected(start)
+            }
             binding = Some(input.slice(start..end))
             parser.pos += 1
         } else {

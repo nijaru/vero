@@ -1,4 +1,4 @@
-import .parser.{parse, ParseError}
+import .parser.{parse, ParseError, Op}
 
 @derive(Debug)
 pub enum Error {
@@ -6,43 +6,149 @@ pub enum Error {
     @from Storage(AllocationError),
     UnknownName(int),
     Overflow(int),
+    NotNumber(int),
+    NotFunction(int),
+    Limit,
     InvalidProgram,
 }
 
+enum Value {
+    Number(int),
+    Function(Shared[Closure]),
+}
+
+struct Closure {
+    body: Shared[List[Op]],
+    captures: List[Value],
+    depth: int,
+}
+
+fn height_of(f: Shared[Closure]) -> int {
+    with closure = f.inspect() {
+        return closure.depth
+    }
+}
+
+impl Value {
+    fn retain(self) -> Value {
+        match self {
+            .Number(n) => .Number(n),
+            .Function(f) => .Function(f.share()),
+        }
+    }
+    fn number(self, at: int) -> int ! Error {
+        match self {
+            .Number(n) => n,
+            .Function(_) => fail .NotNumber(at),
+        }
+    }
+}
+
 pub struct Session {
-    values: Map[Text, int],
+    values: Map[Text, Value],
 }
 
 impl Session {
     pub fn new() -> Self {
-        Self { values: Map[Text, int].new() }
+        Self { values: Map[Text, Value].new() }
     }
-    pub fn evaluate(mut self, input: Str) -> int ! Error {
+    pub fn evaluate(mut self, input: Str) -> int? ! Error {
         let statement = parse(input)?
-        var stack = List[int].new()
-        for op in statement.code {
-            let value = match op {
-                .Number(n) => n,
-                .Load(start, end) => self.values.get(input.slice(start..end)) ?? fail .UnknownName(start),
+        var budget = 100000
+        let empty = List[Value].new()
+        var result = self.run(input, statement.code, empty, None, 0, mut budget)?
+        let output: int? = match result {
+            .Number(n) => Some(n),
+            .Function(_) => None,
+        }
+        if let Some(name) = statement.binding {
+            if let mut slot = self.values.entry(name) {
+                slot = take result
+            } else {
+                self.values.insert_or_drop(text(name)?, take result)?
+            }
+        }
+        output
+    }
+    fn lookup(self, input: Str, start: int, end: int) -> Value ! Error {
+        if let item = self.values.inspect(input.slice(start..end)) {
+            return item.retain()
+        }
+        fail .UnknownName(start)
+    }
+    fn call(self, take target: Value, take arg: Value, at: int, depth: int, mut budget: int) -> Value ! Error {
+        let .Function(f) = take target else {
+            fail .NotFunction(at)
+        }
+        with closure = f.inspect() {
+            with body = closure.body.inspect() {
+                return self.run("", body, closure.captures, Some(take arg), depth + 1, mut budget)?
+            }
+        }
+    }
+    fn run(self, input: Str, code: List[Op], captures: List[Value], take argument: Value?, depth: int, mut budget: int) -> Value ! Error {
+        if depth == 64 {
+            fail .Limit
+        }
+        var stack = List[Value].new()
+        for op in code {
+            if budget == 0 {
+                fail .Limit
+            }
+            budget -= 1
+            let value: Value = match op {
+                .Number(n) => .Number(n),
+                .Global(start, end) => self.lookup(input, start, end)?,
+                .Argument => {
+                    let Some(arg) = argument else {
+                        fail .InvalidProgram
+                    }
+                    arg.retain()
+                },
+                .Capture(i) => captures[i].retain(),
+                .Function(body, count) => {
+                    var saved = List[Value].try_new(capacity: count)?
+                    var height = 1
+                    for _ in 0..count {
+                        let item = stack.pop() ?? fail .InvalidProgram
+                        if let .Function(f) = item {
+                            let prior = height_of(f)
+                            if prior >= height {
+                                height = prior + 1
+                            }
+                        }
+                        saved.push(take item)
+                    }
+                    if height > 64 {
+                        fail .Limit
+                    }
+                    let closure = Closure { body: body.share(), captures: take saved, depth: height }
+                    let handle = Shared.try_new(take closure) catch (e, _) => fail .Storage(e)
+                    .Function(take handle)
+                },
+                .Call(at) => {
+                    let arg = stack.pop() ?? fail .InvalidProgram
+                    let target = stack.pop() ?? fail .InvalidProgram
+                    self.call(take target, take arg, at, depth, mut budget)?
+                },
                 .Binary(kind, at) => {
                     let right = stack.pop() ?? fail .InvalidProgram
                     let left = stack.pop() ?? fail .InvalidProgram
-                    match kind {
-                        .Add => left.try_add(right) catch _ => fail .Overflow(at),
-                        .Subtract => left.try_sub(right) catch _ => fail .Overflow(at),
-                        .Multiply => left.try_mul(right) catch _ => fail .Overflow(at),
+                    let a = left.number(at)?
+                    let b = right.number(at)?
+                    let n = match kind {
+                        .Add => a.try_add(b) catch _ => fail .Overflow(at),
+                        .Subtract => a.try_sub(b) catch _ => fail .Overflow(at),
+                        .Multiply => a.try_mul(b) catch _ => fail .Overflow(at),
                     }
+                    .Number(n)
                 },
             }
-            stack.try_push(value) catch (e, _) => fail .Storage(e)
+            stack.try_push(take value) catch (e, _) => fail .Storage(e)
         }
         if stack.len() != 1 {
             fail .InvalidProgram
         }
-        let result = stack[0]
-        if let Some(name) = statement.binding {
-            self.values.set(name, result)?
-        }
-        result
+        stack.pop() ?? fail .InvalidProgram
     }
 }
