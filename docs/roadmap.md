@@ -63,12 +63,10 @@ and [two policy providers](design/next.md#a-second-provider). The proposal
 was adopted at the end of the review of `78a57bc`. The programs are
 design examples, not passing compiler tests.
 
-1. **Source semantics.** Define what happens at formation, invocation
-   and release. Cover direct and generic calls, a serial stateful visitor,
-   returned concrete functions, sole-source loans, hidden dependencies,
-   purity and named forwarding. Trace ordinary and nonlocal exits through
-   the [checked program](spec/09-representation-and-tooling.md#one-authoritative-checked-program).
-   Record assumptions about primitives, foreign code and implicit work.
+1. **Source semantics.** The [call rules](design/next.md#call-semantics)
+   define formation, invocation and release. The checker no longer prefers
+   a receiver over another possible source. It still elides more than
+   direct loans. Checked purity and named forwarding remain targets.
 2. **First implementation.** Take a reading command and imported policy
    through checking, inspection, editor feedback and native execution.
    Start with the smallest complete path, not a broad syntax migration.

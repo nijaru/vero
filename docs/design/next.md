@@ -310,6 +310,119 @@ Diagnostics for people and tools should identify the same public promise,
 operation and affected caller. A missing guarantee is not evidence that a
 callee actually performs the forbidden action.
 
+## Call semantics
+
+These are the target rules. The [current return dependencies](../spec/02-ownership-and-borrowing.md#return-dependencies)
+already give receivers no priority, but still allow broader elision for
+dependent results and consuming inputs. A checked acquisition is not
+yet evidence of purity or effect forwarding.
+
+### Form the call
+
+Resolve the declaration and substitute its public contract. For a generic
+body, work with abstract parameters and their declared bounds, not the
+set of instantiations seen in this build. A private helper's inferred
+requirements must fit every public promise that uses it. Recursive helpers
+must satisfy their restrictions together; an unresolved operation is not
+evidence of purity.
+
+Evaluate the callee or receiver first, then supplied arguments in written
+order, acquiring each before the next. A label selects a parameter, not
+an evaluation position. Forming a closure acquires the captures, not the
+result of executing its body. A read capture borrows its required places;
+an exclusive capture excludes competing access for the loan. An owned
+capture acquires its value once, even if the body mentions it twice.
+A later argument failure skips entry. End acquired loans and destroy
+owned temporaries on that path; never restore a transferred argument to
+the caller merely because the callee didn't run.
+
+For a direct loan, count eligible borrowed data parameters before looking
+at any call site. Include the receiver on the same terms, not a scoped
+callback's environment, a transferred owner or a read scalar such as an
+index. A generic read input counts even if some substitutions are scalars.
+An explicit optional loan uses the same test for its payload. An abstract
+error or hidden field is not an optional loan. Check hidden fields against
+the type's declared ceiling, then check each escaping component against
+its operation's sources. A type's permission to carry a loan never grants
+a function a new source.
+
+### Invoke the operation
+
+Serial access ends before another invocation through the same exclusive
+grant. A named stateful visitor is lent, not copied; a second visit sees
+its updated state. A single-use invocation consumes the callable, including
+the obligation to release captures it doesn't move out. Discarding it
+uncalled also releases the environment. A direct returned function has
+one hidden type per defining factory and type substitution, not per call
+or return branch. Each normal return must supply that type. A published
+transfer guarantee must hold for the entire environment.
+
+Check observable actions at their point of origin, including implicit
+operations. For example, in `visit(xs, make_action())`:
+
+| Event | Who must account for it? |
+| --- | --- |
+| Read configuration to construct the visitor | The caller evaluating `make_action()`, even on empty input. |
+| Update a captured counter during a visit | The invocation of `action`. A wrapper may forward this via its parameter. |
+| Print before invoking the visitor | The wrapper. The visitor's permission cannot cover it. |
+| Destroy a temporary the wrapper created | The wrapper, including on early exit. |
+| Release the caller's visitor after the call | The caller, not the traversal borrowing it. |
+
+A forwarding adapter may pass its parameter to another forwarding
+operation. Substitute the actual operation for the formal origin at
+each call. If the adapter wraps the parameter in a closure, check the
+closure's own extra actions too. Do not turn a permission to invoke one
+operation into permission to invoke any operation of the same type.
+
+A pure caller can use a forwarding traversal to update private scratch
+if these writes cannot be observed except through the computed result.
+It cannot expose writes to caller-owned state, observe a mutable shared
+source, or let ambient resource availability choose between two normal
+results. A recoverable allocation failure is a normal result. Check
+implicit comparisons, conversions, dispatch, cleanup and generic release
+under the same rules as explicit calls. Unrestricted imports cannot
+discharge a restriction. A primitive needs a trusted contract covering
+its result, actions, backing and release; a native signature alone is
+insufficient. Traps and divergence are not successful results and purity
+doesn't authorize removing or duplicating a possibly trapping call.
+
+### Leave the call
+
+Protect the selected success or error payload before cleanup. Transfer
+its remaining dependencies with it. On propagation, perform the selected
+error conversion at its source-defined point; include that operation's
+actions and backing. A nonlocal exit requests cancellation of all crossed
+task scopes before abandoning temporaries and running lexical cleanup.
+Normal fallthrough drains without that request. In both cases resume
+each active accessor once and drain each scope at its cleanup position.
+Preserve completed writes, including writes before failure. A borrowed
+argument's storage cannot be reused until the last dependent result,
+writeback or admitted operation permits it.
+
+For example, if the first job was admitted and the next submission
+fails, protect the failure, request cancellation, run intervening defers,
+drain the first job and its descendants, then release the outer storage.
+The refused job never runs. Its inputs follow the refusal payload and
+cleanup contract, not an assumed rollback.
+
+### Evidence in the checked program
+
+Use the [single checked program](../spec/09-representation-and-tooling.md#one-authoritative-checked-program)
+for both execution and explanation:
+
+- Resolve component sources in the header. Preserve the written argument
+  sequence with each `CheckedArgument.parameter` and `acquisition`.
+  `Capture.formation` and projected accesses describe creation, not effects
+  of invoking the resolved `CallTarget`.
+- Retain the declared action restriction and the permitted origin of
+  forwarded work alongside the resolved interface. Validate implicit work
+  on the actual exit paths. Specialization substitutes these checked facts;
+  it cannot strengthen a generic promise by examining a concrete body.
+- `CleanupStep` records protection, release, defers, accessor resumption
+  and drains. The native transfer path in `backend/mlir/flow.rs` derives
+  the cancellation prelude from crossed drains, not a second exit list.
+  A defer entry alone says nothing about which conditional writes it makes.
+
 ## What the candidate must preserve
 
 These are paper predictions against the [cross-module checks](../roadmap.md#language-design-review),

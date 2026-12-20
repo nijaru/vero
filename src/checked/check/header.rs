@@ -1276,7 +1276,7 @@ pub(super) fn elided_source(
     params: &[CheckedParam],
 ) -> Option<DependencySource> {
     let mut inputs = params.iter().enumerate().filter(|(_, p)| {
-        if p.name != "self" && p.intent == ParamIntent::Read {
+        if p.intent == ParamIntent::Read {
             let ty = p.ty.normalize(program, generics);
             if matches!(ty, Type::Bool | Type::F32 | Type::F64 | Type::Index(_))
                 || ty.integer_bounds().is_some()
@@ -1287,7 +1287,7 @@ pub(super) fn elided_source(
         eligible_source_param(program, generics, p)
     });
     let (index, p) = inputs.next()?;
-    if p.name != "self" && inputs.next().is_some() {
+    if inputs.next().is_some() {
         return None;
     }
     let mut source = DependencySource::broad(index);

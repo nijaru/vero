@@ -2418,6 +2418,33 @@ fn main() -> ! int {
 }
 
 #[test]
+fn returned_view_has_no_implicit_receiver_priority() {
+    let provider = r#"pub view struct Reading { pub label: Str }
+impl Reading {
+    pub fn lookup(self, key: Str) -> Str from self {
+        if key.is_empty() { "" } else { self.label }
+    }
+}"#;
+    let client = r#"import .helper.Reading
+fn main() {
+    let sample = Reading { label: "peak" }
+    assert(sample.lookup("id") == "peak")
+}"#;
+    let (ok, diag) = probe_pkg(provider, client);
+    assert!(ok, "{diag}");
+
+    let (ok, diag) = probe_pkg(&provider.replace(" from self", ""), client);
+    assert!(!ok && diag.contains("V1005"), "{diag}");
+
+    let sole = provider
+        .replace("key: Str", "key: int")
+        .replace("key.is_empty()", "key == 0")
+        .replace(" from self", "");
+    let (ok, diag) = probe_pkg(&sole, &client.replace("\"id\"", "1"));
+    assert!(ok, "{diag}");
+}
+
+#[test]
 fn indexed_receiver_storage_is_distinct_from_inherited_views() {
     let source = r#"view struct Packet { data: Array[u8, 2], payload: Str }
 impl Packet {

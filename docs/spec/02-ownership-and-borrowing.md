@@ -234,14 +234,16 @@ fn label(s: Str) -> Str from () {
 `after_prefix` reads two strings but only `line` backs the result. A
 caller can release the owner of `prefix` immediately after the call.
 
-When the clause is omitted, use an eligible receiver first. Otherwise
-use the sole eligible input. With zero or several candidates the result
+When the clause is omitted, use the sole eligible input. A receiver
+has no priority: a method reading both `self` and a `Str` key must
+write `from self` to return a view into the receiver alone.
+With zero or several candidates the result
 may carry no scoped dependency. The checker uses the signature, never
 the body or a particular call's type arguments.
 
 - Read and mutable inputs are candidates. A consuming input qualifies
   only if its type can carry a view, and supplies inherited dependencies only.
-- For this default only, ignore non-receiver read inputs whose normalized
+- For this default only, ignore read inputs whose normalized
   declared type is a primitive integer, a float, `bool`, or `Index[N]`.
   Thus `suffix` retains `s`, not `offset`. Such inputs can still be named
   explicitly. Neither `Copy` nor `Storable` makes an abstract input a scalar.
