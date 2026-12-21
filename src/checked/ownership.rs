@@ -865,14 +865,14 @@ pub(super) fn may_have_custom_drop(
         },
     ) || (matches!(ty, Type::Struct(..) | Type::Enum(..))
         && ty.has_generic()
-        && program.impls.iter().any(|imp| {
-            imp.trait_ref.trait_id == trait_id
-                && types::types_overlap(
-                    std::slice::from_ref(&ty),
-                    env.params.len(),
-                    std::slice::from_ref(&imp.target_ty),
-                    imp.generics.params.len(),
-                )
+        && program.impls_for_trait(trait_id).iter().any(|&impl_id| {
+            let imp = &program.impls[impl_id.0];
+            types::types_overlap(
+                std::slice::from_ref(&ty),
+                env.params.len(),
+                std::slice::from_ref(&imp.target_ty),
+                imp.generics.params.len(),
+            )
         }))
 }
 

@@ -116,6 +116,8 @@ pub(crate) fn specialize_for_artifact(
             proven_indexes: program.proven_indexes.clone(),
             builtins: Builtins::default(),
             gpu: Default::default(),
+            impls_by_trait: Vec::new(),
+            inherent_by_name: Default::default(),
         },
         drop_hooks: BTreeMap::new(),
         debug_hooks: BTreeMap::new(),

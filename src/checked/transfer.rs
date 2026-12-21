@@ -296,20 +296,21 @@ impl<'a> Proofs<'a> {
     fn has_possible_drop(&self, ty: &Type) -> bool {
         // A conditional Drop cannot establish its own disjointness through
         // marker bounds. Only rule out a different, wholly concrete instance.
-        self.program.impls.iter().any(|imp| {
-            if imp.trait_ref.trait_id != self.program.builtins.drop_trait {
-                return false;
-            }
-            let same_nominal = match (ty, &imp.target_ty) {
-                (Type::Struct(a, _), Type::Struct(b, _)) => a == b,
-                (Type::Enum(a, _), Type::Enum(b, _)) => a == b,
-                _ => false,
-            };
-            same_nominal
-                && (ty == &imp.target_ty
-                    || has_unknown_layout(ty)
-                    || has_unknown_layout(&imp.target_ty))
-        })
+        self.program
+            .impls_for_trait(self.program.builtins.drop_trait)
+            .iter()
+            .any(|&impl_id| {
+                let imp = &self.program.impls[impl_id.0];
+                let same_nominal = match (ty, &imp.target_ty) {
+                    (Type::Struct(a, _), Type::Struct(b, _)) => a == b,
+                    (Type::Enum(a, _), Type::Enum(b, _)) => a == b,
+                    _ => false,
+                };
+                same_nominal
+                    && (ty == &imp.target_ty
+                        || has_unknown_layout(ty)
+                        || has_unknown_layout(&imp.target_ty))
+            })
     }
 }
 

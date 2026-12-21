@@ -278,6 +278,7 @@ impl BuiltinContext {
         checker.register_hosted();
         checker.register_set_and_map_traversals();
         checker.register_namespaces();
+        checker.checked.rebuild_inherent_index();
         assert!(
             checker.pending_io_body.is_none(),
             "dangling check_io_body without push_io_function"
@@ -1103,7 +1104,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                 ));
             }
         }
-        checker.checked.impls.push(CheckedImpl {
+        checker.checked.push_impl(CheckedImpl {
             generics: impl_generics,
             trait_ref,
             target_ty,
@@ -1243,6 +1244,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     }
 
     // Pass 6: Check every function, impl method, default trait method, and test body ONCE!
+    checker.checked.rebuild_inherent_index();
     if crate::util::timings_enabled() {
         eprintln!(
             "[vero-timing] {:<28} {:7.2} ms",
@@ -1887,11 +1889,9 @@ impl<'a> Checker<'a> {
                 for super_ref in &self.checked.traits[trait_id.0].supertraits {
                     pending_traits.push(super_ref.trait_id);
                 }
-                for imp in &self.checked.impls {
-                    if imp.trait_ref.trait_id == trait_id {
-                        for &(_, fn_id) in &imp.methods {
-                            enqueue_fn(fn_id, &mut queue);
-                        }
+                for &impl_id in self.checked.impls_for_trait(trait_id) {
+                    for &(_, fn_id) in &self.checked.impls[impl_id.0].methods {
+                        enqueue_fn(fn_id, &mut queue);
                     }
                 }
                 for method in &self.checked.traits[trait_id.0].methods {

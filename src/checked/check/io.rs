@@ -525,13 +525,15 @@ impl Checker<'_> {
         method: FnId,
     ) {
         let f = &mut self.checked.functions[method.0];
-        f.impl_trait = Some(ImplId(self.checked.impls.len()));
-        self.checked.impls.push(CheckedImpl {
+        let name = f.name.clone();
+        let impl_id = ImplId(self.checked.impls.len());
+        f.impl_trait = Some(impl_id);
+        self.checked.push_impl(CheckedImpl {
             generics: GenericParams::default(),
             trait_ref,
             target_ty,
             assoc_bindings,
-            methods: vec![(f.name.clone(), method)],
+            methods: vec![(name, method)],
             span: builtin_span(),
         });
     }

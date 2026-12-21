@@ -2065,8 +2065,9 @@ fn find_matching_impl_depth(
     if depth > 32 {
         return None;
     }
-    for (idx, imp) in program.impls.iter().enumerate() {
-        if imp.trait_ref.trait_id != trait_id || imp.trait_ref.args.len() != trait_args.len() {
+    for &impl_id in program.impls_for_trait(trait_id) {
+        let imp = &program.impls[impl_id.0];
+        if imp.trait_ref.args.len() != trait_args.len() {
             continue;
         }
         let mut bindings = vec![None; imp.generics.params.len()];
@@ -2087,7 +2088,7 @@ fn find_matching_impl_depth(
             continue;
         };
         if check_impl_bounds(program, env, &imp.generics, &subst, depth + 1) {
-            return Some((ImplId(idx), subst));
+            return Some((impl_id, subst));
         }
     }
     // A concrete Copy or Clone value has an infallible fallback, unless

@@ -56,10 +56,9 @@ impl Body<'_, '_> {
         name: &str,
         span: Span,
     ) -> Result<Option<(FnId, Vec<Option<Type>>)>> {
-        for (idx, f) in self.program().functions.iter().enumerate() {
-            if f.name != name {
-                continue;
-            }
+        for &fn_id in self.program().inherent_methods(name) {
+            let idx = fn_id.0;
+            let f = &self.program().functions[idx];
             let Some(owner) = &f.inherent_on else {
                 continue;
             };
@@ -184,8 +183,10 @@ impl Body<'_, '_> {
         span: Span,
         missing_bound: &mut Option<Diagnostic>,
     ) -> Result<Option<(FnId, Vec<Option<Type>>)>> {
-        'candidate: for (idx, f) in self.program().functions.iter().enumerate() {
-            if f.name != name || (f.is_builtin && !f.is_pub && f.span.file != span.file) {
+        'candidate: for &fn_id in self.program().inherent_methods(name) {
+            let idx = fn_id.0;
+            let f = &self.program().functions[idx];
+            if f.is_builtin && !f.is_pub && f.span.file != span.file {
                 continue;
             }
             let Some(owner) = &f.inherent_on else {

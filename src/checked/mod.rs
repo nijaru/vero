@@ -250,6 +250,47 @@ pub struct CheckedProgram {
     pub(crate) proven_indexes: std::collections::BTreeSet<ExprId>,
     pub builtins: Builtins,
     pub(crate) gpu: gpu::GpuProgram,
+    pub(crate) impls_by_trait: Vec<Vec<ImplId>>,
+    pub(crate) inherent_by_name: std::collections::HashMap<String, Vec<FnId>>,
+}
+
+impl CheckedProgram {
+    pub(crate) fn push_impl(&mut self, imp: CheckedImpl) -> ImplId {
+        let trait_idx = imp.trait_ref.trait_id.0;
+        let id = ImplId(self.impls.len());
+        self.impls.push(imp);
+        if self.impls_by_trait.len() <= trait_idx {
+            self.impls_by_trait.resize_with(trait_idx + 1, Vec::new);
+        }
+        self.impls_by_trait[trait_idx].push(id);
+        id
+    }
+
+    pub(crate) fn impls_for_trait(&self, trait_id: TraitId) -> &[ImplId] {
+        self.impls_by_trait
+            .get(trait_id.0)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    pub(crate) fn rebuild_inherent_index(&mut self) {
+        self.inherent_by_name.clear();
+        for (idx, f) in self.functions.iter().enumerate() {
+            if f.inherent_on.is_some() {
+                self.inherent_by_name
+                    .entry(f.name.clone())
+                    .or_default()
+                    .push(FnId(idx));
+            }
+        }
+    }
+
+    pub(crate) fn inherent_methods(&self, name: &str) -> &[FnId] {
+        self.inherent_by_name
+            .get(name)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
 }
 
 #[derive(Clone, Debug)]
