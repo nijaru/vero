@@ -78,23 +78,25 @@ now preserves `fail` under a known result type. Only a written fallible
 header wraps a normal return as success.
 
 The [interpreter](comparisons.md#does-a-second-argument-need-another-owner)
-borrows an argument range directly from the caller's stack. It still
-needs a helper just to inspect a shared owner matched by reference.
+borrows an argument range directly from the caller's stack. Shared
+reads now follow [borrowed bindings](../tests/accessors.rs) without
+a helper, including through a matched list element.
 
 ### Active sprint · days
 
-**Simplify read access through a borrowed binding.** Compare the
-[interpreter call](../examples/interpreter/src/lib.vro) with reading a
-shared payload from a collection in another application.
+**Compare a scoped projection with an ordinary binding.** Use the
+[interpreter](../examples/interpreter/src/lib.vro) to test whether nested
+`with` blocks earn their cost on a read path. Compare the same change
+on a [map entry](stdlib/collections.md#map-entries) with fallible acquisition.
 
-1. Trace the actual backing and cleanup through pattern matching, an
-   indexed receiver and a nested read accessor. Test a caller that
-   replaces the owner too soon and one that returns a retained value.
-2. Compare direct access with passing a read parameter to a helper.
-   Require the same protections without an extra share or copy.
-3. Check whether the implementation can use the existing alias proof.
-   Keep mutable projections separate unless the same proof covers
-   writeback and cleanup. Verify diagnostics and native behavior.
+1. Try a binding that lasts until block exit and one that ends at last
+   use. When can the owner change again? Which code runs before an
+   early return, a second lookup or a suspended call?
+2. Keep a cleanup-bearing accessor as the counterexample. A user must
+   know when cleanup runs even when no later read keeps the loan live.
+3. Compare both against the existing scoped form. Avoid adding a second
+   spelling unless a different contract needs it. Measure the cost of
+   the chosen form in complete callers.
 
 ### Review coverage
 

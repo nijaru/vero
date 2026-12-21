@@ -1221,11 +1221,13 @@ truncates the stack.
 
 A Rust 1.100.1 control for the call step borrowed a slice of a
 `Vec<Value>`, matched an `Rc` payload by reference and truncated the
-stack after evaluating the body. Vero can use the same storage plan,
-but a read pattern binding can't directly receive `inspect()` today.
-Passing the matched `Shared[Closure]` to a helper works without a
-reference-count increment. The extra boundary is a checker limitation,
-not a reason to copy argument values.
+stack after evaluating the body. At `cbd454c`, Vero could use that
+storage plan only by passing the matched `Shared[Closure]` to a helper
+before calling `inspect()`. The checker now follows the binding's loan
+directly. The interpreter can also read capture depth without a helper.
+A Ledger trial matched shared entries during traversal, read each label
+and cleared the list afterward. [Clearing it inside the accessor](../tests/accessors.rs)
+rejects even after the last use of the projected value.
 
 On macOS arm64, opt 3, each command defined `x * 10 + y` once, then
 parsed and ran 120,000 calls from stdin. Every call printed 23. Median

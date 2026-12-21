@@ -37,8 +37,9 @@ establish that a kernel runs correctly on hardware.
   receiver. Built-in map entries track dependent values separately.
   A second mutable argument or writable referent could receive a
   replacement during cleanup. Keep such accessors unsupported until
-  all destinations follow from the signature. A borrowed pattern binding
-  cannot directly receive an accessor call; see the [interpreter trial](comparisons.md#does-a-second-argument-need-another-owner).
+  all destinations follow from the signature. Shared reads through
+  [borrowed pattern bindings](../tests/accessors.rs) keep the original
+  owner protected through cleanup. This does not grant mutable access.
 - Native SIMD reduces integer minima and maxima with vectors. Checked
   sums still add in order to preserve intermediate overflow traps.
   Strict floating-point sums must preserve rounding order.

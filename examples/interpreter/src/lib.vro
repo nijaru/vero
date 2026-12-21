@@ -31,12 +31,6 @@ struct Closure {
     depth: int,
 }
 
-fn height_of(f: Shared[Closure]) -> int {
-    with closure = f.inspect() {
-        return closure.depth
-    }
-}
-
 impl Value {
     fn retain(self) -> Value {
         match self {
@@ -89,7 +83,10 @@ impl Session {
         }
         fail .UnknownName(start)
     }
-    fn call(self, f: Shared[Closure], args: Span[Value], at: Site, depth: int, mut budget: int) -> Value ! Error {
+    fn call(self, target: Value, args: Span[Value], at: Site, depth: int, mut budget: int) -> Value ! Error {
+        let .Function(f) = target else {
+            fail .NotFunction(at)
+        }
         with closure = f.inspect() {
             if args.len() != closure.arity {
                 fail .WrongArity(at, closure.arity, args.len())
@@ -135,9 +132,10 @@ impl Session {
                     for _ in 0..count {
                         let item = stack.pop() ?? fail .InvalidProgram
                         if let .Function(f) = item {
-                            let prior = height_of(f)
-                            if prior >= height {
-                                height = prior + 1
+                            with prior = f.inspect() {
+                                if prior.depth >= height {
+                                    height = prior.depth + 1
+                                }
                             }
                         }
                         saved.push(take item)?
@@ -155,10 +153,7 @@ impl Session {
                     }
                     let base = stack.len() - count - 1
                     let args = stack.span().slice(base + 1..)
-                    let .Function(f) = stack[base] else {
-                        fail .NotFunction(at)
-                    }
-                    let result = self.call(f, args, at, depth, mut budget)?
+                    let result = self.call(stack[base], args, at, depth, mut budget)?
                     stack.truncate(base)
                     take result
                 },

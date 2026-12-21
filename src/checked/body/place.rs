@@ -206,15 +206,26 @@ impl Body<'_, '_> {
             ));
         };
         let root = self.projection_roots.get(&place.root).copied();
-        if (self.locals[place.root.0].borrowed && root.is_none())
-            || place
-                .projections
-                .iter()
-                .any(|p| matches!(p, Projection::Column(..)))
+        let receiver_param = &self.program().functions[accessor.0].params[0];
+        // A shared read follows the binding's existing loan. Publishing
+        // a replacement would also need the original destination.
+        if self.locals[place.root.0].borrowed
+            && root.is_none()
+            && receiver_param.intent != ParamIntent::Read
         {
             return Err(unsupported(
                 receiver.span,
-                "accessor receivers through non-accessor aliases or columns",
+                "mutable accessor through a borrowed binding",
+            ));
+        }
+        if place
+            .projections
+            .iter()
+            .any(|p| matches!(p, Projection::Column(..)))
+        {
+            return Err(unsupported(
+                receiver.span,
+                "accessor receiver through a column",
             ));
         }
         let root = root.unwrap_or(place.root);
@@ -232,7 +243,6 @@ impl Body<'_, '_> {
         let map_entry = matches!(receiver.ty, Type::Map { .. })
             && self.program().functions[accessor.0].span == builtin_span()
             && root == place.root;
-        let receiver_param = &self.program().functions[accessor.0].params[0];
         if !map_entry
             && !contract.publish_receiver
             && receiver_param.intent != ParamIntent::Read

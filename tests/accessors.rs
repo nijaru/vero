@@ -664,6 +664,40 @@ fn main() {
 }
 
 #[test]
+fn read_accessor_through_a_pattern_keeps_the_original_list_borrowed() {
+    let storage = r#"pub enum Item { Saved(Shared[Text]), Empty }
+pub fn make() -> Item ! AllocationError { .Saved(Shared.new(text("abc")?)?) }"#;
+    let caller = r#"import .storage.{Item, make}
+fn main() {
+    var items = List.of(make()?)?
+    let .Saved(owner) = items[0] else { trap() }
+    var saved: Str = ""
+    with s = owner.inspect() {
+        print(s)?
+    }
+    items.clear()
+}"#;
+    let dir = package(storage, caller);
+    assert_eq!(success(vero(dir.path(), &["run"])), "abc\n");
+
+    for operation in ["items.clear(); print(s)?", "print(s)?; items.clear()"] {
+        let conflict = caller.replace("print(s)?", operation);
+        write(dir.path(), "src/main.vro", &conflict);
+        reject(&dir, "V1004", "live loan", line(&conflict, operation));
+    }
+    let escape = caller
+        .replace("print(s)?", "saved = s.str()")
+        .replace("items.clear()", "print(saved)?");
+    write(dir.path(), "src/main.vro", &escape);
+    reject(
+        &dir,
+        "V1005",
+        "view of a yielded place",
+        line(&escape, "saved = s.str()"),
+    );
+}
+
+#[test]
 fn imported_read_accessors_scope_every_view_in_the_yielded_value() {
     let storage = r#"pub view struct Field[T] { pub value: T }
 

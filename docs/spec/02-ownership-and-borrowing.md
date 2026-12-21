@@ -549,8 +549,11 @@ can yield at most once. The declaration determines how callers bind the place:
   cannot infer a stronger guarantee from the body.
 
 A read accessor on a shared receiver can lend a field that is itself
-a view. The loan covers the caller body, not an independent return
-value. Copying a descriptor, selecting a field of a yielded record or
+a view. The receiver can itself be borrowed, for example a shared
+owner bound by matching a list element. The original place stays
+borrowed through accessor cleanup, even after the last use of the
+yielded value. The loan covers the caller body, not an independent
+return value. Copying a descriptor, selecting a field of a yielded record or
 passing it through a generic helper does not extend that loan. A caller
 can keep an independent result such as a byte count or a `text(value)?`
 snapshot. To let a caller keep a borrowed result beyond the body, use a
