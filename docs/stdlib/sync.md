@@ -196,8 +196,8 @@ fn Duration.ms(n: u64) -> Duration
 fn Duration.secs(n: u64) -> Duration
 fn Duration.as_ns(self) -> u64
 fn Duration.as_ms(self) -> u64
-fn Duration.as_us(self) -> int
-fn Duration.as_secs(self) -> int
+fn Duration.as_us(self) -> u64
+fn Duration.as_secs(self) -> u64
 
 fn SystemTime.now() -> SystemTime
 fn SystemTime.unix_secs(self) -> i64

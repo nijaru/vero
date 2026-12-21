@@ -623,7 +623,7 @@ fn main() {
     assert(xs == "xx" and builder.str() == "xx")
     assert(owner.str() == read_owner(owner))
     assert(owner.starts_with(" ") and owner.ends_with(" ") and owner.contains(builder))
-    assert(owner.trim() == "xx,é\nzz" and owner.trim_ascii() == owner.trim())
+    assert(owner.trim() == "xx,é\nzz" and owner.trim(ascii: true) == owner.trim())
     let Some(prefix) = owner.strip_prefix(" ") else { assert(false); return }
     let Some(suffix) = owner.strip_suffix(" ") else { assert(false); return }
     assert(prefix == "xx,é\nzz " and suffix == " xx,é\nzz")

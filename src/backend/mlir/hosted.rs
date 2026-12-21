@@ -52,21 +52,42 @@ impl<'p> Function<'_, 'p> {
         use HostedOp::*;
         self.module.host_runtime = true;
         match op {
-            WriteFile { .. } | Change(_) => {
+            WriteFile => {
+                let [p, n] = self.host_view_arg(args, 0)?;
+                let [d, dn] = self.host_view_arg(args, 1)?;
+                let atomic = self.expr(&args[2].value)?;
+                let operands = [p, n, d, dn];
+                let status = self.choose(
+                    &atomic,
+                    "i32",
+                    |this| Some(this.call("__vero_fs_write_atomic", &operands, "i32")),
+                    |this| Some(this.call("__vero_fs_write", &operands, "i32")),
+                )?;
+                self.host_outcome(ty, &status, |_| None)
+            }
+            Change(FsChange::CreateDir) => {
+                let [p, n] = self.host_view_arg(args, 0)?;
+                let parents = self.expr(&args[1].value)?;
+                let operands = [p, n];
+                let status = self.choose(
+                    &parents,
+                    "i32",
+                    |this| Some(this.call("__vero_fs_create_dir_all", &operands, "i32")),
+                    |this| Some(this.call("__vero_fs_create_dir", &operands, "i32")),
+                )?;
+                self.host_outcome(ty, &status, |_| None)
+            }
+            Change(change) => {
                 let [p, n] = self.host_view_arg(args, 0)?;
                 let mut operands = vec![p, n];
-                if matches!(op, WriteFile { .. } | Change(FsChange::Rename)) {
+                if matches!(change, FsChange::Rename) {
                     operands.extend(self.host_view_arg(args, 1)?);
                 }
-                let symbol = match op {
-                    WriteFile { atomic: false } => "__vero_fs_write",
-                    WriteFile { atomic: true } => "__vero_fs_write_atomic",
-                    Change(FsChange::CreateDir) => "__vero_fs_create_dir",
-                    Change(FsChange::CreateDirAll) => "__vero_fs_create_dir_all",
-                    Change(FsChange::RemoveFile) => "__vero_fs_remove_file",
-                    Change(FsChange::RemoveDir) => "__vero_fs_remove_dir",
-                    Change(FsChange::Rename) => "__vero_fs_rename",
-                    _ => unreachable!(),
+                let symbol = match change {
+                    FsChange::RemoveFile => "__vero_fs_remove_file",
+                    FsChange::RemoveDir => "__vero_fs_remove_dir",
+                    FsChange::Rename => "__vero_fs_rename",
+                    FsChange::CreateDir => unreachable!(),
                 };
                 let status = self.call(symbol, &operands, "i32");
                 self.host_outcome(ty, &status, |_| None)

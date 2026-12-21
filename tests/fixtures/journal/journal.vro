@@ -61,7 +61,7 @@ pub fn repair(path: Str, limit: int) -> ! Error {
     let bytes = fs.read_bytes(path, max_bytes: limit)?
     let result = scan(bytes.span(), false)?
     if result.end < bytes.len() {
-        fs.write_bytes_atomic(path, bytes.span().slice(0..result.end))?
+        fs.write_bytes(path, bytes.span().slice(0..result.end), atomic: true)?
     }
 }
 

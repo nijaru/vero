@@ -225,7 +225,7 @@ fn main() {
     verify_parse()
     verify_file()?
     assert("\u{2003} xx \u{00A0}".trim() == "xx")
-    assert("\r\tx \n".trim_ascii() == "x")
+    assert("\r\tx \n".trim(ascii: true) == "x")
     assert("abc".starts_with("a") and "abc".ends_with("bc") and "abc".contains("b"))
     let Some(s) = "abc".strip_prefix("a") else { assert(false); return }
     assert(s == "bc")

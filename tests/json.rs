@@ -228,7 +228,7 @@ pub fn publish(path: Str, max_depth: int?) -> ! Error {
         .Some(limit) => bundled.json.validate(max_depth: limit, input: text)?,
         .None => bundled.json.validate(text)?,
     }
-    fs.write_atomic("current", text)?
+    fs.write("current", text, atomic: true)?
 }
 "#,
     )

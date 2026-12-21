@@ -451,13 +451,26 @@ unsafe extern "C" fn __vero_env_get(
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_trim(ptr: *const u8, len: usize, mode: i32, out: *mut View) {
-    let text = unsafe { std::str::from_utf8_unchecked(bytes(ptr, len)) };
-    let result = match mode {
-        1 => text.trim_matches([' ', '\t', '\n', '\r', '\x0c']),
-        2 => text.trim_start(),
-        3 => text.trim_end(),
-        _ => text.trim(),
-    };
+    let mut result = unsafe { std::str::from_utf8_unchecked(bytes(ptr, len)) };
+    let start = (mode & 1) != 0;
+    let end = (mode & 2) != 0;
+    let ascii = (mode & 4) != 0;
+    if ascii {
+        const ASCII_WS: [char; 5] = [' ', '\t', '\n', '\r', '\x0c'];
+        if start {
+            result = result.trim_start_matches(ASCII_WS);
+        }
+        if end {
+            result = result.trim_end_matches(ASCII_WS);
+        }
+    } else {
+        if start {
+            result = result.trim_start();
+        }
+        if end {
+            result = result.trim_end();
+        }
+    }
     unsafe {
         out.write(View::of(result.as_bytes()));
     }

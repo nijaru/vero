@@ -112,18 +112,8 @@ impl Checker<'_> {
         );
         self.primitive_flag(now, true);
         for (owner, name, ret, body) in [
-            (
-                d.clone(),
-                "as_us",
-                Type::Int,
-                "int.from(self.as_ns() / 1000)",
-            ),
-            (
-                d,
-                "as_secs",
-                Type::Int,
-                "int.from(self.as_ns() / 1000000000)",
-            ),
+            (d.clone(), "as_us", Type::U64, "self.as_ns() / 1000"),
+            (d, "as_secs", Type::U64, "self.as_ns() / 1000000000"),
             (
                 wall,
                 "unix_secs",

@@ -489,31 +489,15 @@ impl Checker<'_> {
             None,
             None,
         );
-        for (name, op) in [("trim", Trim), ("trim_ascii", TrimAscii)] {
-            make(
-                name,
-                op,
-                Some(str.clone()),
-                &[("self", Read, str.clone())],
-                str.clone(),
-                None,
-                Some(0),
-            );
-        }
         for (name, op, param) in [
             ("starts_with", StartsWith, "prefix"),
             ("ends_with", EndsWith, "suffix"),
             ("contains", Contains, "needle"),
             ("strip_prefix", StripPrefix, "prefix"),
             ("strip_suffix", StripSuffix, "suffix"),
-            ("split_once", SplitOnce, "sep"),
         ] {
             let (ret, from) = match op {
                 StripPrefix | StripSuffix => (Type::Option(Box::new(str.clone())), Some(0)),
-                SplitOnce => (
-                    Type::Option(Box::new(Type::Tuple(vec![str.clone(), str.clone()]))),
-                    Some(0),
-                ),
                 _ => (Type::Bool, None),
             };
             make(
@@ -538,18 +522,6 @@ impl Checker<'_> {
             Type::Text,
             Some(alloc.clone()),
             None,
-        );
-        make(
-            "split_once",
-            SplitOnce,
-            Some(span_bytes.clone()),
-            &[("self", Read, span_bytes.clone()), ("sep", Read, Type::U8)],
-            Type::Option(Box::new(Type::Tuple(vec![
-                span_bytes.clone(),
-                span_bytes.clone(),
-            ]))),
-            None,
-            Some(0),
         );
         make(
             "len",
@@ -850,60 +822,92 @@ impl Checker<'_> {
         );
         self.push_io_function(next);
 
-        // Direction is an operand of the checked primitive, not a lookup of
-        // the original method spelling during specialization or lowering.
-        for (name, op, reverse, ret, from) in [
-            ("trim_start", TextOp::Trim, false, Type::Str, Some(0)),
-            ("trim_end", TextOp::Trim, true, Type::Str, Some(0)),
-            (
-                "to_ascii_lowercase",
-                TextOp::AsciiCase,
-                false,
-                Type::Text,
+        let bool_default = |value| {
+            Some(ParameterDefault::Scalar(ConstExpr {
+                ty: Type::Bool,
+                kind: ConstExprKind::Bool(value),
+            }))
+        };
+        let trim = self.primitive(
+            BuiltinOp::Text(TextOp::Trim),
+            Some(Type::Str),
+            io_function(
+                "trim",
+                params(&[
+                    ("self", Read, Type::Str),
+                    ("start", Read, Type::Bool),
+                    ("end", Read, Type::Bool),
+                    ("ascii", Read, Type::Bool),
+                ]),
+                Type::Str,
                 None,
             ),
-            (
-                "to_ascii_uppercase",
-                TextOp::AsciiCase,
-                true,
-                Type::Text,
+            Some(0),
+        );
+        self.checked.parameter_defaults.insert(
+            trim,
+            vec![
                 None,
-            ),
-            (
+                bool_default(true),
+                bool_default(true),
+                bool_default(false),
+            ],
+        );
+        let find = self.primitive(
+            BuiltinOp::Text(TextOp::SplitOnce),
+            Some(Type::Str),
+            io_function(
                 "find",
-                TextOp::SplitOnce,
-                false,
+                params(&[
+                    ("self", Read, Type::Str),
+                    ("needle", Read, Type::Str),
+                    ("reverse", Read, Type::Bool),
+                ]),
                 Type::Option(Box::new(Type::Int)),
                 None,
             ),
-            (
-                "rfind",
-                TextOp::SplitOnce,
-                true,
-                Type::Option(Box::new(Type::Int)),
-                None,
-            ),
-            (
-                "rsplit_once",
-                TextOp::SplitOnce,
-                true,
-                Type::Option(Box::new(Type::Tuple(vec![Type::Str, Type::Str]))),
+            None,
+        );
+        self.checked
+            .parameter_defaults
+            .insert(find, vec![None, None, bool_default(false)]);
+        let span_bytes = Type::Span(Box::new(Type::U8));
+        for (owner, sep_ty) in [(Type::Str, Type::Str), (span_bytes, Type::U8)] {
+            let split_once = self.primitive(
+                BuiltinOp::Text(TextOp::SplitOnce),
+                Some(owner.clone()),
+                io_function(
+                    "split_once",
+                    params(&[
+                        ("self", Read, owner.clone()),
+                        ("sep", Read, sep_ty),
+                        ("reverse", Read, Type::Bool),
+                    ]),
+                    Type::Option(Box::new(Type::Tuple(vec![owner.clone(), owner]))),
+                    None,
+                ),
                 Some(0),
-            ),
-        ] {
-            let mut ps = vec![("self", Read, Type::Str)];
-            if op == TextOp::SplitOnce {
-                ps.push((
-                    if from.is_some() { "sep" } else { "needle" },
-                    Read,
-                    Type::Str,
-                ));
-            }
-            let error = (op == TextOp::AsciiCase)
-                .then(|| Type::Enum(self.checked.builtins.allocation_error_enum, vec![]));
-            let f = io_function(name, params(&ps), ret, error);
-            let id = self.primitive(BuiltinOp::Text(op), Some(Type::Str), f, from);
-            self.primitive_flag(id, reverse);
+            );
+            self.checked
+                .parameter_defaults
+                .insert(split_once, vec![None, None, bool_default(false)]);
+        }
+
+        // Case direction is an operand of the checked primitive, not a lookup
+        // of the original method spelling during specialization or lowering.
+        for (name, upper) in [("to_ascii_lowercase", false), ("to_ascii_uppercase", true)] {
+            let error = Some(Type::Enum(
+                self.checked.builtins.allocation_error_enum,
+                vec![],
+            ));
+            let f = io_function(
+                name,
+                params(&[("self", Read, Type::Str)]),
+                Type::Text,
+                error,
+            );
+            let id = self.primitive(BuiltinOp::Text(TextOp::AsciiCase), Some(Type::Str), f, None);
+            self.primitive_flag(id, upper);
         }
     }
 

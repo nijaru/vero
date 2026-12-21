@@ -36,42 +36,36 @@ These zero-allocation view operations on `Str` and `Text` preserve the
 source backing dependency and never copy UTF-8 bytes.
 
 ```vero
-fn trim(self) -> Str from self
-fn trim_start(self) -> Str from self
-fn trim_end(self) -> Str from self
-fn find(self, needle: Str) -> int?
-fn rfind(self, needle: Str) -> int?
+fn trim(self, start: bool = true, end: bool = true, ascii: bool = false) -> Str from self
+fn find(self, needle: Str, reverse: bool = false) -> int?
 fn is_char_boundary(self, index: int) -> bool
-fn trim_ascii(self) -> Str from self
 fn starts_with(self, prefix: Str) -> bool
 fn ends_with(self, suffix: Str) -> bool
 fn contains(self, needle: Str) -> bool
 fn strip_prefix(self, prefix: Str) -> Option[Str] from self
 fn strip_suffix(self, suffix: Str) -> Option[Str] from self
-fn split_once(self, sep: Str) -> Option[(Str, Str)] from self
-fn rsplit_once(self, sep: Str) -> (Str, Str)? from self
+fn split_once(self, sep: Str, reverse: bool = false) -> (Str, Str)? from self
 fn lines(self, crlf: bool = false) -> opaque Each[Str] from self
 fn split(self, sep: Str? = None) -> opaque Each[Str] from self, sep
 ```
 
-`find` and `rfind` return the byte offset of the first or last match,
-respectively, or `None`. An empty needle matches at `0` and `len()`,
-respectively. `rsplit_once` splits around the last match, returning `None`
-if absent and `Some((self, ""))` for an empty separator. `is_char_boundary`
-tests whether an index is a valid UTF-8 scalar boundary, including `0`
-and `len()`. Out-of-range indices return `false`.
+`find` returns the byte offset of the first match, or the last match with
+`reverse: true`, or `None`. An empty needle matches at `0` (or `len()` with
+`reverse: true`). `is_char_boundary` tests whether an index is a valid UTF-8
+scalar boundary, including `0` and `len()`. Out-of-range indices return `false`.
 
-`trim` strips leading and trailing Unicode `White_Space` scalars.
-`trim_start` strips only the leading run and `trim_end` only the trailing run.
+`trim` strips leading (`start: true`) and trailing (`end: true`) Unicode
+`White_Space` scalars, or ASCII whitespace (`' '`, `'\t'`, `'\n'`, `'\r'`,
+`'\x0c'`) when `ascii: true`.
 
-`trim_ascii` strips leading and trailing ASCII whitespace (`' '`, `'\t'`,
-`'\n'`, `'\r'`, `'\x0c'`). `strip_prefix` and `strip_suffix` return the
-remaining slice on a match and `None` otherwise. `split_once` returns the
-`(before, after)` views around the first occurrence of `sep` (for empty
-`sep`, `Some(("", self))`), or `None` if absent; both returned views keep
-`from self` and can outlive a helper call. `contains` and `split_once`
-take worst-case linear time in the combined byte lengths of the input
-and search string, including when they share long repeated prefixes.
+`strip_prefix` and `strip_suffix` return the remaining slice on a match and
+`None` otherwise. `split_once` returns the `(before, after)` views around the
+first occurrence of `sep` (or the last with `reverse: true`), returning
+`Some(("", self))` (or `Some((self, ""))` with `reverse: true`) for an empty
+`sep`, or `None` if absent; both returned views keep `from self` and can
+outlive a helper call. `contains` and `split_once` take worst-case linear time
+in the combined byte lengths of the input and search string, including when
+they share long repeated prefixes.
 
 `lines()` splits on LF and preserves CR, just like file and stdin lines.
 Use `lines(crlf: true)` to remove one CR immediately before LF.
@@ -95,13 +89,13 @@ the number of input bytes. Both `lines` and `split` follow the [scoped iteration
 ```vero
 fn lines(self, crlf: bool = false) -> opaque Each[Span[u8]] from self
 fn split(self, sep: u8) -> opaque Each[Span[u8]] from self
-fn split_once(self, sep: u8) -> Option[(Span[u8], Span[u8])] from self
+fn split_once(self, sep: u8, reverse: bool = false) -> (Span[u8], Span[u8])? from self
 ```
 
 `Span[u8].lines` applies the same `b'\n'` / `b'\r'` rules as `Str.lines`.
 `Span[u8].split` visits `k + 1` byte spans around `sep`, and
 `Span[u8].split_once` returns `(before, after)` around the first `sep`
-with `from self`. Because `Bytes` is `List[u8]`, callers can invoke these
+(or last with `reverse: true`) with `from self`. Because `Bytes` is `List[u8]`, callers can invoke these
 through `.span()` or at a `Span[u8]` parameter without copying.
 
 To keep lines across calls, advance a mutable view instead of borrowing

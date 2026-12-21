@@ -48,11 +48,11 @@ import std.fs
 import std.io.IoError
 
 pub fn text(path: Str, content: Str) -> ! IoError {
-    fs.write_atomic(text: content, path: path)?
+    fs.write(text: content, path: path, atomic: true)?
 }
 
 pub fn binary(path: Str, content: Span[u8]) -> ! IoError {
-    fs.write_bytes_atomic(path, content)?
+    fs.write_bytes(path, content, atomic: true)?
 }
 "#,
     )
@@ -239,7 +239,7 @@ import std.io.IoError
 
 fn main() -> ! IoError {
     fs.create_dir("sub")?
-    fs.write_atomic("sub/data.txt", "x")?
+    fs.write("sub/data.txt", "x", atomic: true)?
     # Syncing the parent directory is the step file.sync_all does not do:
     # it asks the host to persist the directory entry just published.
     fs.sync_dir("sub")?

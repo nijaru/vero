@@ -69,25 +69,27 @@ fn recoverable_and_saturating_integer_endpoints() {
 #[test]
 fn search_views_boundaries_and_owned_transforms() {
     run(r#"
-fn last_pair(input: Str, sep: Str) -> (Str, Str)? from input { input.rsplit_once(sep) }
+fn last_pair(input: Str, sep: Str) -> (Str, Str)? from input { input.split_once(sep, reverse: true) }
 fn main() {
     let s = text("é🙂é")?
-    assert(s.find("é") == Some(0) and s.rfind("é") == Some(6))
-    assert(s.find("🙂") == Some(2) and s.rfind("🙂") == Some(2))
-    assert(s.find("") == Some(0) and s.rfind("") == Some(8))
-    assert("".rfind("") == Some(0) and "".find("x").is_none())
-    assert(s.rfind("éé").is_none() and s.rsplit_once("éé").is_none())
-    assert("aaaaa".rfind("aaa") == Some(2))
+    assert(s.find("é") == Some(0) and s.find("é", reverse: true) == Some(6))
+    assert(s.find("🙂") == Some(2) and s.find("🙂", reverse: true) == Some(2))
+    assert(s.find("") == Some(0) and s.find("", reverse: true) == Some(8))
+    assert("".find("", reverse: true) == Some(0) and "".find("x").is_none())
+    assert(s.find("éé", reverse: true).is_none() and s.split_once("éé", reverse: true).is_none())
+    assert("aaaaa".find("aaa", reverse: true) == Some(2))
     let Some((a,b)) = last_pair(s, "é") else { assert(false); return }
     assert(a == "é🙂" and b == "")
-    let Some((a,b)) = s.rsplit_once("") else { assert(false); return }
+    let Some((a,b)) = s.split_once("", reverse: true) else { assert(false); return }
     assert(a == s.str() and b == "")
     for i in -1..10 { assert(s.is_char_boundary(i) == (i == 0 or i == 2 or i == 6 or i == 8)) }
     assert("".is_char_boundary(0) and not "".is_char_boundary(int.max))
     let padded = "\u{2003}\tHi \u{00a0}"
-    assert(padded.trim_start() == "Hi \u{00a0}")
-    assert(padded.trim_end() == "\u{2003}\tHi")
-    assert(padded.trim_start().trim_end() == padded.trim())
+    assert(padded.trim(end: false) == "Hi \u{00a0}")
+    assert(padded.trim(start: false) == "\u{2003}\tHi")
+    assert(padded.trim(end: false).trim(start: false) == padded.trim())
+    assert(padded.trim(start: false, end: false) == padded)
+    assert(" \u{2003}Hi \t".trim(end: false, ascii: true) == "\u{2003}Hi \t")
     let lower = "ÄBz!".to_ascii_lowercase()?
     let upper = lower.to_ascii_uppercase()?
     assert(lower.str() == "Äbz!" and upper.str() == "ÄBZ!")
@@ -309,7 +311,7 @@ fn main() {
     let owner = text(" café ")?
     let word = trim(Some(owner.str()))
     let result = word.ok_or("empty")
-    let Ok(s) = result.map(|s| s.trim_end()) else { assert(false); return }
+    let Ok(s) = result.map(|s| s.trim(start: false)) else { assert(false); return }
     assert(s == "café")
 }
 "#);
@@ -319,7 +321,7 @@ fn escape() -> Label? { let t = text("local") catch _ => trap(); Some(t.str()).m
         r#"fn escape() -> Str? { let t = text("local") catch _ => trap(); Some(t.str()).map(|s| s.trim()) }"#,
         r#"fn escape() -> Result[int, Str] { let t = text("local") catch _ => trap(); let x: int? = None; x.ok_or(t.str()) }"#,
         r#"fn escape() -> Result[Str, int] { let t = text("local") catch _ => trap(); let r: Result[Str, int] = Ok(t.str()); r.map_err(|e| e + 1) }"#,
-        r#"fn escape() -> (Str, Str)? { let t = text("a:b") catch _ => trap(); t.rsplit_once(":") }"#,
+        r#"fn escape() -> (Str, Str)? { let t = text("a:b") catch _ => trap(); t.split_once(":", reverse: true) }"#,
     ] {
         let out = vero("check", source);
         let reason = String::from_utf8_lossy(&out.stderr);

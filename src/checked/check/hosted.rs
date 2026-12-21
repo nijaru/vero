@@ -12,23 +12,30 @@ impl Checker<'_> {
         let byte_span = Type::Span(Box::new(Type::U8));
         let path = ("path", Read, Type::Str);
         let path_arg = std::slice::from_ref(&path);
-        for (name, arg, ty, atomic) in [
-            ("write", "text", Type::Str, false),
-            ("write_bytes", "data", byte_span.clone(), false),
-            ("write_atomic", "text", Type::Str, true),
-            ("write_bytes_atomic", "data", byte_span, true),
+        let false_default = || {
+            Some(ParameterDefault::Scalar(ConstExpr {
+                ty: Type::Bool,
+                kind: ConstExprKind::Bool(false),
+            }))
+        };
+        for (name, arg, ty) in [
+            ("write", "text", Type::Str),
+            ("write_bytes", "data", byte_span),
         ] {
-            self.host_function(
+            let id = self.host_function(
                 "fs",
                 io_function(
                     name,
-                    params(&[path.clone(), (arg, Read, ty)]),
+                    params(&[path.clone(), (arg, Read, ty), ("atomic", Read, Type::Bool)]),
                     Type::Void,
                     fallible.clone(),
                 ),
-                WriteFile { atomic },
+                WriteFile,
                 None,
             );
+            self.checked
+                .parameter_defaults
+                .insert(id, vec![None, None, false_default()]);
         }
         for (name, probe) in [
             ("exists", FsProbe::Exists),
@@ -42,9 +49,21 @@ impl Checker<'_> {
                 None,
             );
         }
+        let create_dir = self.host_function(
+            "fs",
+            io_function(
+                "create_dir",
+                params(&[path.clone(), ("parents", Read, Type::Bool)]),
+                Type::Void,
+                fallible.clone(),
+            ),
+            Change(FsChange::CreateDir),
+            None,
+        );
+        self.checked
+            .parameter_defaults
+            .insert(create_dir, vec![None, false_default()]);
         for (name, change) in [
-            ("create_dir", FsChange::CreateDir),
-            ("create_dir_all", FsChange::CreateDirAll),
             ("remove_file", FsChange::RemoveFile),
             ("remove_dir", FsChange::RemoveDir),
             ("rename", FsChange::Rename),

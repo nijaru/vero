@@ -140,15 +140,12 @@ File operations are synchronous and can block the calling worker.
 ### Filesystem operations
 
 ```vero
-fn write(path: Str, text: Str) -> void ! IoError
-fn write_bytes(path: Str, data: Span[u8]) -> void ! IoError
-fn write_atomic(path: Str, text: Str) -> void ! IoError
-fn write_bytes_atomic(path: Str, data: Span[u8]) -> void ! IoError
+fn write(path: Str, text: Str, atomic: bool = false) -> void ! IoError
+fn write_bytes(path: Str, data: Span[u8], atomic: bool = false) -> void ! IoError
 fn exists(path: Str) -> bool
 fn is_file(path: Str) -> bool
 fn is_dir(path: Str) -> bool
-fn create_dir(path: Str) -> void ! IoError
-fn create_dir_all(path: Str) -> void ! IoError
+fn create_dir(path: Str, parents: bool = false) -> void ! IoError
 fn remove_file(path: Str) -> void ! IoError
 fn remove_dir(path: Str) -> void ! IoError
 fn rename(from: Str, to: Str) -> void ! IoError
@@ -162,11 +159,11 @@ fn file_size(path: Str) -> int ! IoError
 ```
 
 `write` and `write_bytes` create or truncate a file. `write` writes the UTF-8
-bytes of `text` unchanged; `write_bytes` writes the supplied bytes. Neither
-call is atomic or necessarily durable. An error after opening can leave a
-truncated or partially written file.
+bytes of `text` unchanged; `write_bytes` writes the supplied bytes. By default
+neither call is atomic or necessarily durable. An error after opening can leave
+a truncated or partially written file.
 
-Use `write_atomic` or `write_bytes_atomic` to publish a complete replacement.
+Pass `atomic: true` to `write` or `write_bytes` to publish a complete replacement.
 The operation opens the parent directory once, writes to a new file in that
 directory, closes it, then publishes it with one same-directory rename. When
 replacing an existing file on a filesystem that supports atomic rename, a
@@ -192,11 +189,11 @@ copy of it. It does not sync file data or directory metadata for crash
 durability. Use a parent directory whose writers you trust; this is not a
 sandbox or a way to coordinate concurrent writers.
 
-`create_dir` creates one directory; `create_dir_all` creates missing ancestors,
-succeeds for an existing directory, and may leave created directories on
-failure. `remove_dir` removes only an empty directory. `rename` uses the host
-filesystem's rename rules, including restrictions on replacement or moves
-across filesystems.
+`create_dir` creates one directory; with `parents: true` it creates missing
+ancestors, succeeds for an existing directory, and may leave created
+directories on failure. `remove_dir` removes only an empty directory. `rename`
+uses the host filesystem's rename rules, including restrictions on replacement
+or moves across filesystems.
 
 `metadata` follows symlinks and returns the OS byte size and file-kind
 flags from one query. It reports errors rather than treating a missing or

@@ -584,14 +584,21 @@ impl<'p> Function<'_, 'p> {
                     },
                 );
             }
-            Trim | TrimAscii => {
+            Trim => {
                 let text = self.expr(arg(0))?;
                 let (ptr, len) = self.view_parts(&text);
-                let mode = if args.len() == 2 {
-                    self.direction_mode(arg(1))?
-                } else {
-                    self.int("i32", i32::from(op == TrimAscii))
-                };
+                let start = self.expr(arg(1))?;
+                let end = self.expr(arg(2))?;
+                let ascii = self.expr(arg(3))?;
+                let zero = self.int("i32", 0);
+                let one = self.int("i32", 1);
+                let two = self.int("i32", 2);
+                let four = self.int("i32", 4);
+                let b0 = self.select(&start, &one, &zero);
+                let b1 = self.select(&end, &two, &zero);
+                let b2 = self.select(&ascii, &four, &zero);
+                let mode = self.op("or", &b0, &b1);
+                let mode = self.op("or", &mode, &b2);
                 let slot = self.slot(layout::VIEW);
                 self.call("__vero_trim", &[ptr, len, mode, slot.clone()], UNIT);
                 self.load(&slot, layout::VIEW)

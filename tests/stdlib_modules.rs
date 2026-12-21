@@ -1122,8 +1122,8 @@ mod hosted {
 
     fn files() -> void ! IoError {
         fs.create_dir("tree")?
-        fs.create_dir_all("tree/nested/sub")?
-        fs.create_dir_all("tree/nested/sub")?
+        fs.create_dir("tree/nested/sub", parents: true)?
+        fs.create_dir("tree/nested/sub", parents: true)?
         let Err(.AlreadyExists) = fs.create_dir("tree") else { assert(false); return }
         let Err(.Write) = fs.remove_dir("tree") else { assert(false); return }
         assert(fs.exists("tree/nested") and fs.is_dir("tree/nested") and not fs.is_file("tree/nested"))

@@ -1124,7 +1124,7 @@ pub enum IoOp {
 
 #[derive(Clone, Copy, Debug)]
 pub enum HostedOp {
-    WriteFile { atomic: bool },
+    WriteFile,
     Probe(FsProbe),
     Change(FsChange),
     ReadDir,
@@ -1162,7 +1162,6 @@ pub enum FsProbe {
 #[derive(Clone, Copy, Debug)]
 pub enum FsChange {
     CreateDir,
-    CreateDirAll,
     RemoveFile,
     RemoveDir,
     Rename,
@@ -1346,7 +1345,6 @@ pub enum TextOp {
     BuilderAppend,
     BuilderFinish,
     Trim,
-    TrimAscii,
     StartsWith,
     EndsWith,
     Contains,
