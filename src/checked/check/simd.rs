@@ -131,7 +131,7 @@ impl Checker<'_> {
             _ => unreachable!("SIMD type declaration"),
         };
         self.require_simd_type(&ty, env, span)?;
-        Ok(ty)
+        Ok(ty.normalize(&self.checked, &env.generics))
     }
 
     pub(in crate::checked) fn require_simd_type(

@@ -163,8 +163,16 @@ fn main() {
     }
     simd_reject("fn bad() { let _ = Index.from(0) }", "needs an Index bound");
     simd_reject(
-        "import std.simd.Simd\nfn bad(v: Simd[u64, 3]) { let _ = v >> 1 }",
-        "expected Simd[u64, 3], found int",
+        "import std.simd.Simd\nfn bad(v: Simd[u64, 3]) { let _ = v >> 1u8 }",
+        "expected Simd[u64, 3], found u8",
+    );
+    simd_reject(
+        "import std.simd.Simd\nfn bad(a: Simd[i32, 4], b: Simd[i32, 4]) { if a == b {} }",
+        "Use `.any()` or `.all()`",
+    );
+    simd_reject(
+        "import std.simd.Simd\nfn bad() { let _: Simd[f32, 4] = 1.0 + 2.0 }",
+        "expected Simd[f32, 4], found f32",
     );
 }
 
@@ -236,7 +244,7 @@ fn main() {
     let baseline: Simd[i8, 3] = Simd.splat(20)
     let changed = baseline.replace(i, 23)
     let doubled = changed + baseline
-    let picked = Simd.select(doubled.gt(Simd[i8, 3].splat(40)), doubled, baseline)
+    let picked = (doubled > 40).select(doubled, baseline)
     assert(picked.reduce_sum() == 83)
     assert(picked.reduce_min() == 20)
     assert(picked.reduce_max() == 43)
@@ -382,8 +390,8 @@ import std.simd.Simd
 fn float_ops(a: Simd[f32, 4], b: Simd[f32, 4]) -> Simd[f32, 4] {
     let sum = -(a + b)
     let diff = (a - b) * (a / b)
-    let mask = a.lt(b)
-    Simd.select(mask, sum, diff)
+    let mask = a < b
+    mask.select(sum, diff)
 }
 
 fn int_ops(
@@ -393,7 +401,7 @@ fn int_ops(
     lane: Index[3],
 ) -> i32 {
     let shifted = a << counts
-    let chosen = Simd.select(shifted.gt(b), shifted, b)
+    let chosen = (shifted > b).select(shifted, b)
     let updated = chosen.replace(lane, 9)
     updated.extract(lane) + updated.reduce_min() + updated.reduce_max()
 }
@@ -647,7 +655,7 @@ fn invalid_simd_lanes_widths_and_coordinates_are_rejected() {
         "SimdLane",
     );
     simd_reject(
-        "import std.simd.Simd\nfn bad(x: Simd[int, 4]) {}",
+        "import std.simd.Simd\nfn bad(x: Simd[Str, 4]) {}",
         "SimdLane",
     );
     simd_reject("import std.simd.Mask\nfn bad(x: Mask[65]) {}", "1..=64");
@@ -685,5 +693,129 @@ fn make[T, const N: int](x: T) -> Simd[T, N] { Simd.splat(x) }
 fn main() { make[bool, 1](false); }
 "#,
         "SimdLane",
+    );
+    simd_reject(
+        "import std.simd.Simd\nfn bad(v: Simd[f32, 4]) -> f32 { v.reduce_wrapping_sum() }",
+        "reduce_wrapping_sum requires integer SIMD lanes",
+    );
+    simd_reject(
+        "import std.simd.Mask\nfn bad(a: Mask[4], b: Mask[4]) -> bool { a and b }",
+        "Use `.any()` or `.all()`",
+    );
+}
+
+#[test]
+fn simd_scalar_unification_broadcast_memory_and_masks() {
+    let source = r#"
+import std.simd.{Mask, Simd}
+
+portable fn damp_gain[const N: int](v: Simd[f32, N], factor: f32) -> Simd[f32, N] {
+    let scaled = v * factor
+    (v < 0.0).select(scaled * 0.5, scaled)
+}
+
+fn main() {
+    # 1. Scalar unification: Simd[T, 1] == T and Mask[1] == bool
+    let one: f32 = damp_gain(-4.0, 1.5)
+    assert(one == -3.0)
+    assert(damp_gain(2.0, 1.5) == 3.0)
+    let raw: Array[f32, 5] = [-4.0, 2.0, 0.0, 4.0, -4.0]
+    let mapped = raw.span().map(|v| damp_gain(v, 1.5)).fold(0.0f32, |a, b| a + b)
+    assert(mapped == 3.0)
+
+    let vec = Simd[f32, 4].load(raw, 0)
+    let scaled = damp_gain(vec, 1.5)
+    let tail = damp_gain(raw[4], 1.5)
+    assert(scaled.reduce_sum() + tail == 3.0)
+
+    # 2. Same-lane scalar broadcast on both sides, shifts, compound assign, wrapping
+    var a = Simd.from([10i32, 20, 30, 40])
+    a += 5
+    a *= 2
+    let arr = a.to_array()
+    assert(arr[0] == 30 and arr[1] == 50 and arr[2] == 70 and arr[3] == 90)
+    let rev = 100 - a
+    assert(rev.to_array()[0] == 70 and rev.to_array()[3] == 10)
+    let shifted = Simd.from([16u8, 32, 64, 128]) >> 2
+    assert(shifted.to_array()[0] == 4 and shifted.to_array()[3] == 32)
+    let wrapped = Simd.from([200u8, 100, 50, 10]).wrapping_add(10)
+    assert(wrapped.reduce_wrapping_sum() == 144)
+
+    # 3. int and uint are valid SimdLane types
+    let ints = Simd.from([1, 2, 3, 4]) + 10
+    assert(ints.reduce_sum() == 50)
+    let uints = Simd[uint, 2].from([5, 7]) * 2
+    assert(uints.reduce_sum() == 24)
+
+    # 4. Safe load, store, load_or, and full-mask masked_store
+    var dst: Array[i32, 6] = [0; 6]
+    a.store(mut dst, 1)
+    assert(dst[0] == 0 and dst[1] == 30 and dst[4] == 90 and dst[5] == 0)
+    let partial = Simd[i32, 4].load_or(dst, 4, -1)
+    let pa = partial.to_array()
+    assert(pa[0] == 90 and pa[1] == 0 and pa[2] == -1 and pa[3] == -1)
+    let empty_tail = Simd[i32, 4].load_or(dst, 6, -7)
+    assert(empty_tail.reduce_sum() == -28)
+    Simd.from([1i32, 2, 3, 4]).masked_store(mut dst, 2, Mask.from([true; 4]))
+    assert(dst[2] == 1 and dst[5] == 4)
+
+    # 5. Mask.prefix, count, first, and bool == Mask[1]
+    let p = Mask[8].prefix(3)
+    assert(p.count() == 3 and p.to_bits() == 0b111)
+    assert(Mask[8].prefix(-5).count() == 0 and Mask[8].prefix(20).count() == 8)
+    let hits = (Simd.from([1u8, 9, 2, 9]) == 9)
+    assert(hits.count() == 2)
+    let Some(first_hit) = hits.first() else { assert(false); return }
+    assert(first_hit + 0 == 1)
+    assert((Simd.from([1u8, 2, 3, 4]) == 9).first().is_none())
+
+    let b: bool = true
+    let c: bool = false
+    assert((b & c) == false and (b | c) == true and (b ^ b) == false and (~c) == true)
+    assert(b.select(10i32, 20) == 10 and c.select(10i32, 20) == 20)
+    assert(b.count() == 1 and c.count() == 0 and b.to_bits() == 1 and c.to_bits() == 0)
+    assert(b.first().is_some() and c.first().is_none())
+}
+"#;
+    simd_run(source);
+    let mlir = simd_mlir(source);
+    assert!(mlir.contains("llvm.intr.vector.reduce.add"));
+
+    // Verify bounds traps on load, store, and load_or.
+    for (body, expected) in [
+        (
+            "let xs = [1i32, 2]; let _ = Simd[i32, 4].load(xs, 0)",
+            "out of bounds",
+        ),
+        (
+            "var xs = [1i32, 2]; Simd[i32, 4].splat(0).store(mut xs, 0)",
+            "out of bounds",
+        ),
+        (
+            "let xs = [1i32, 2]; let _ = Simd[i32, 4].load_or(xs, -1, 0)",
+            "out of bounds",
+        ),
+        (
+            "let xs = [1i32, 2]; let _ = Simd[i32, 4].load_or(xs, 3, 0)",
+            "out of bounds",
+        ),
+    ] {
+        let trap = simd_cli(
+            "run",
+            &format!("import std.simd.Simd\nfn main() {{\n    {body}\n}}\n"),
+        );
+        assert!(!trap.status.success(), "expected trap for: {body}");
+        let stderr = String::from_utf8_lossy(&trap.stderr);
+        assert!(stderr.contains(expected), "{body}: {stderr}");
+    }
+
+    // Diagnostic hygiene: ordinary scalar errors must never print Simd[..., 1].
+    let err = simd_cli("check", "fn bad(x: f32) -> i32 { x }");
+    let stderr = String::from_utf8_lossy(&err.stderr);
+    assert!(
+        !err.status.success()
+            && stderr.contains("expected i32, found f32")
+            && !stderr.contains("Simd"),
+        "{stderr}"
     );
 }

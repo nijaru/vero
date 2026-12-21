@@ -643,7 +643,13 @@ fn total_builtin(op: &BuiltinOp, args: &[CheckedArgument]) -> bool {
         | Get
         | SpanInspect => true,
         Simd(SimdOp::ReduceSum) => floating(&args[0].value.ty),
-        Simd(SimdOp::MaskedLoad | SimdOp::MaskedStore) => false,
+        Simd(
+            SimdOp::Load
+            | SimdOp::Store
+            | SimdOp::LoadOr
+            | SimdOp::MaskedLoad
+            | SimdOp::MaskedStore,
+        ) => false,
         Simd(_) => true,
         _ => false,
     }

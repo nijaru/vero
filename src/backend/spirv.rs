@@ -1105,6 +1105,9 @@ impl Body<'_, '_> {
             (Shl, ..) => Op::ShiftLeftLogical,
             (Shr, true, _) => Op::ShiftRightArithmetic,
             (Shr, ..) => Op::ShiftRightLogical,
+            (BitAnd, ..) if *ty == Type::Bool => Op::LogicalAnd,
+            (BitOr, ..) if *ty == Type::Bool => Op::LogicalOr,
+            (BitXor, ..) if *ty == Type::Bool => Op::LogicalNotEqual,
             (BitAnd, ..) => Op::BitwiseAnd,
             (BitOr, ..) => Op::BitwiseOr,
             (BitXor, ..) => Op::BitwiseXor,
@@ -1121,6 +1124,7 @@ impl Body<'_, '_> {
         let st = self.m.ty(ty, self.span)?;
         let inst = match op {
             UnaryOp::Not => Op::LogicalNot,
+            UnaryOp::BitNot if *ty == Type::Bool => Op::LogicalNot,
             UnaryOp::BitNot => Op::Not,
             UnaryOp::Negate if floating(ty) => return self.float_negate(ty, a),
             UnaryOp::Negate => Op::SNegate,
@@ -1950,8 +1954,26 @@ impl Body<'_, '_> {
             | CallTarget::Callable {
                 direct: Some(id), ..
             } => return self.invoke(*id, &values),
-            CallTarget::Builtin(BuiltinOp::IndexWiden | BuiltinOp::Simd(SimdOp::MaskFrom)) => {
-                data(0)?
+            CallTarget::Builtin(BuiltinOp::IndexWiden) => data(0)?,
+            CallTarget::Builtin(BuiltinOp::ToBits) if *types[0] == Type::Bool => {
+                let st = self.m.ty(&Type::U64, e.span)?;
+                let one = self.m.literal(&Type::U64, &Constant::Integer(1), e.span)?;
+                let zero = self.m.literal(&Type::U64, &Constant::Integer(0), e.span)?;
+                self.op(Op::Select, st, &[data(0)?, one, zero])
+            }
+            CallTarget::Builtin(BuiltinOp::ToBits) if let Type::Mask(n) = types[0] => {
+                let st = self.m.ty(&Type::U64, e.span)?;
+                let mut acc = self.m.literal(&Type::U64, &Constant::Integer(0), e.span)?;
+                let zero = acc;
+                for i in 0..u32::try_from(n.array_length()).map_err(|_| unsupported(e.span))? {
+                    let lane = self.extract(data(0)?, i, &Type::Bool)?;
+                    let bit = self
+                        .m
+                        .literal(&Type::U64, &Constant::Integer(1i128 << i), e.span)?;
+                    let add = self.op(Op::Select, st, &[lane, bit, zero]);
+                    acc = self.op(Op::BitwiseOr, st, &[acc, add]);
+                }
+                acc
             }
             CallTarget::Builtin(BuiltinOp::RoundFrom { .. }) => {
                 if types[0] == &e.ty {
@@ -2109,10 +2131,75 @@ impl Body<'_, '_> {
         super::layout::of(self.m.program, ty).size.max(4)
     }
     fn simd(&mut self, op: SimdOp, v: &[Val], types: &[&Type], e: &CheckedExpr) -> Result<Id> {
+        let read = |i: usize| v[i].data(e.span);
+        match op {
+            SimdOp::MaskFrom | SimdOp::FromArray => {
+                return if matches!(e.ty, Type::Simd(..) | Type::Mask(_)) {
+                    read(0)
+                } else {
+                    self.extract(read(0)?, 0, &e.ty)
+                };
+            }
+            SimdOp::ToArray => {
+                return if matches!(types[0], Type::Simd(..)) {
+                    read(0)
+                } else {
+                    self.splat(&e.ty, 1, read(0)?)
+                };
+            }
+            SimdOp::Splat if !matches!(e.ty, Type::Simd(..)) => return read(0),
+            SimdOp::Compare(cmp) if !matches!(types[0], Type::Simd(..)) => {
+                return self.binary(cmp, types[0], read(0)?, read(1)?);
+            }
+            SimdOp::Select if *types[0] == Type::Bool => {
+                let st = self.m.ty(&e.ty, e.span)?;
+                return Ok(self.op(Op::Select, st, &[read(0)?, read(1)?, read(2)?]));
+            }
+            SimdOp::Extract if !matches!(types[0], Type::Simd(..) | Type::Mask(_)) => {
+                return read(0);
+            }
+            SimdOp::Replace if !matches!(types[0], Type::Simd(..)) => return read(2),
+            SimdOp::ReduceSum
+            | SimdOp::ReduceWrappingSum
+            | SimdOp::ReduceMin
+            | SimdOp::ReduceMax
+                if !matches!(types[0], Type::Simd(..) | Type::Mask(_)) =>
+            {
+                return read(0);
+            }
+            SimdOp::MaskPrefix => {
+                let count = read(0)?;
+                if e.ty == Type::Bool {
+                    let zero = self.m.i64(0);
+                    return self.binary(BinaryOp::Gt, &Type::Int, count, zero);
+                }
+                let (_, n) = lanes(&e.ty).ok_or_else(|| unsupported(e.span))?;
+                return self.map_lanes(&e.ty, n, |s, i| {
+                    let idx = s.m.i64(u64::from(i));
+                    s.binary(BinaryOp::Lt, &Type::Int, idx, count)
+                });
+            }
+            SimdOp::MaskCount => {
+                let st = self.m.ty(&Type::Int, e.span)?;
+                let one = self.m.i64(1);
+                let zero = self.m.i64(0);
+                if *types[0] == Type::Bool {
+                    return Ok(self.op(Op::Select, st, &[read(0)?, one, zero]));
+                }
+                let (_, n) = lanes(types[0]).ok_or_else(|| unsupported(e.span))?;
+                let mut acc = zero;
+                for i in 0..u32::try_from(n).map_err(|_| unsupported(e.span))? {
+                    let lane = self.extract(read(0)?, i, &Type::Bool)?;
+                    let inc = self.op(Op::Select, st, &[lane, one, zero]);
+                    acc = self.op(Op::IAdd, st, &[acc, inc]);
+                }
+                return Ok(acc);
+            }
+            _ => {}
+        }
         let (lane, n) = lanes(types[usize::from(op == SimdOp::Select)])
             .or_else(|| lanes(&e.ty))
             .ok_or_else(|| unsupported(e.span))?;
-        let read = |i: usize| v[i].data(e.span);
         match op {
             SimdOp::Splat => self.splat(&e.ty, n, read(0)?),
             SimdOp::Compare(op) => self.map_lanes(&e.ty, n, |s, i| {
@@ -2139,11 +2226,14 @@ impl Body<'_, '_> {
                     Ok(self.load(st, slot))
                 }
             }
-            SimdOp::ReduceSum | SimdOp::ReduceMin | SimdOp::ReduceMax => {
+            SimdOp::ReduceSum
+            | SimdOp::ReduceWrappingSum
+            | SimdOp::ReduceMin
+            | SimdOp::ReduceMax => {
                 let mut out = self.extract(read(0)?, 0, lane)?;
                 for i in 1..u32::try_from(n).map_err(|_| unsupported(e.span))? {
                     let other = self.extract(read(0)?, i, lane)?;
-                    out = if op == SimdOp::ReduceSum {
+                    out = if matches!(op, SimdOp::ReduceSum | SimdOp::ReduceWrappingSum) {
                         self.binary(BinaryOp::Add, lane, out, other)?
                     } else {
                         self.simd_minmax(lane, out, other, op == SimdOp::ReduceMin)?

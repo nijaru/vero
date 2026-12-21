@@ -1567,14 +1567,23 @@ impl IntegerOp {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SimdOp {
     MaskFrom,
+    MaskPrefix,
+    MaskCount,
+    MaskFirst,
+    FromArray,
+    ToArray,
     Splat,
     Compare(BinaryOp),
     Select,
     Extract,
     Replace,
     ReduceSum,
+    ReduceWrappingSum,
     ReduceMin,
     ReduceMax,
+    Load,
+    Store,
+    LoadOr,
     MaskedLoad,
     MaskedStore,
 }

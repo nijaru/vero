@@ -800,7 +800,9 @@ pub(super) fn expr_to_ast_type(expr: &ast::Expr) -> Result<ast::Type> {
 fn simd_type_arguments(ty: Type) -> Vec<Type> {
     match ty {
         Type::Index(n) | Type::Mask(n) => vec![*n],
+        Type::Bool => vec![Type::const_integer(1)],
         Type::Simd(elem, n) => vec![*elem, *n],
+        elem if elem.is_simd_lane() => vec![elem, Type::const_integer(1)],
         _ => unreachable!("SIMD type head"),
     }
 }

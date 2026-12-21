@@ -138,6 +138,9 @@ impl Body<'_, '_> {
                     let value = if *op != "=" && ty == Type::Int {
                         let value = self.integer_operand(value)?;
                         self.own(value)?
+                    } else if *op != "=" && matches!(ty, Type::Simd(..)) {
+                        let value = self.simd_broadcast_operand(value, &ty)?;
+                        self.own(value)?
                     } else {
                         self.value(value, Some(&place.ty))?
                     };

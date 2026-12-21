@@ -296,8 +296,11 @@ impl Body<'_, '_> {
                                     let labels: &[&str] = match (decl, name.as_str()) {
                                         (Declaration::Index, _) => &["i"],
                                         (Declaration::Mask, "from") => &["lanes"],
+                                        (Declaration::Mask, "prefix") => &["count"],
                                         (_, "splat") => &["value"],
-                                        (_, "select") => &["mask", "if_true", "if_false"],
+                                        (_, "from") => &["lanes"],
+                                        (_, "load") => &["src", "base"],
+                                        (_, "load_or") => &["src", "base", "fill"],
                                         (_, "masked_load") => &["src", "base", "mask", "fallback"],
                                         _ => &[],
                                     };
@@ -633,20 +636,23 @@ impl Body<'_, '_> {
                                 )?
                             } else if super::simd::has_simd_method(&recv_ty, name) {
                                 let labels: &[&str] = match name.as_str() {
-                                    "extract" if matches!(recv_ty, Type::Mask(_)) => &["index"],
+                                    "select" => &["if_true", "if_false"],
+                                    "extract" if matches!(recv_ty, Type::Mask(_) | Type::Bool) => {
+                                        &["index"]
+                                    }
                                     "extract" => &["lane"],
                                     "replace" => &["lane", "value"],
+                                    "store" => &["dst", "base"],
                                     "masked_store" => &["dst", "base", "mask"],
-                                    "eq" | "ne" | "lt" | "le" | "gt" | "ge" => &["other"],
                                     _ => &[],
                                 };
                                 intrinsic_call(args, labels, 1, |ordered| {
                                     self.simd_method(
                                         &base,
-                                        &recv_ty,
                                         name,
                                         explicit_presence,
                                         ordered,
+                                        expected,
                                         span,
                                     )
                                 })?
@@ -987,6 +993,14 @@ impl Body<'_, '_> {
                     elem: Box::new(elem),
                     len: Box::new(Type::const_integer(items.len() as i128)),
                 });
+            }
+            if hint.is_none()
+                && let Type::Simd(elem, _) = &p.ty
+                && super::expr::untyped_number(argument_intent(&arg.value).0)
+                && let Some(elem) =
+                    partial_subst_and_norm(self.program(), &self.env.generics, elem, &solved)
+            {
+                hint = Some(elem);
             }
             let span_requested = self.requests_span(p, &fixed);
             let arg_hint = match context {

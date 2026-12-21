@@ -617,6 +617,7 @@ impl Emit<'_, '_> {
                 }
                 let op = match op {
                     UnaryOp::Negate => "-",
+                    UnaryOp::BitNot if matches!(ty, Type::Bool | Type::Mask(_)) => "!",
                     UnaryOp::BitNot => "~",
                     UnaryOp::Not => "!",
                 };
@@ -628,6 +629,10 @@ impl Emit<'_, '_> {
                             format!("{op}{a}.data[{i}]")
                         }
                     });
+                }
+                if let Type::Mask(n) = ty {
+                    return self
+                        .map_lanes(ty, n.array_length(), span, |i| format!("{op}{a}.data[{i}]"));
                 }
                 format!("({op}({a}))")
             }
@@ -657,6 +662,26 @@ impl Emit<'_, '_> {
                             &format!("{right}.data[{i}]"),
                         )
                     });
+                }
+                if let Type::Mask(n) = ty {
+                    return self.map_lanes(ty, n.array_length(), span, |i| {
+                        let l = format!("{left}.data[{i}]");
+                        let r = format!("{right}.data[{i}]");
+                        match op {
+                            BinaryOp::BitAnd => format!("({l} && {r})"),
+                            BinaryOp::BitOr => format!("({l} || {r})"),
+                            BinaryOp::BitXor => format!("({l} != {r})"),
+                            _ => operation(dialect, *op, &Type::Bool, &l, &r),
+                        }
+                    });
+                }
+                if a.ty == Type::Bool {
+                    return match op {
+                        BinaryOp::BitAnd => Ok(format!("({left} && {right})")),
+                        BinaryOp::BitOr => Ok(format!("({left} || {right})")),
+                        BinaryOp::BitXor => Ok(format!("({left} != {right})")),
+                        _ => Ok(self.binary(*op, &a.ty, &left, &right)),
+                    };
                 }
                 self.binary(*op, &a.ty, &left, &right)
             }
@@ -879,22 +904,8 @@ impl Emit<'_, '_> {
                     values.get(1).map(String::as_str),
                 )
             }
-            CallTarget::Builtin(BuiltinOp::Simd(op))
-                if !matches!(op, SimdOp::MaskFrom | SimdOp::Splat) =>
-            {
+            CallTarget::Builtin(BuiltinOp::Simd(op)) => {
                 return self.simd(*op, args, &values, e);
-            }
-            CallTarget::Builtin(BuiltinOp::Simd(SimdOp::MaskFrom)) => values.remove(0),
-            CallTarget::Builtin(BuiltinOp::Simd(SimdOp::Splat)) => {
-                let Type::Simd(t, n) = &e.ty else {
-                    return Err(unsupported(e.span));
-                };
-                format!(
-                    "splat<{}, {}>({})",
-                    self.metal.ty(t, e.span)?,
-                    n.array_length(),
-                    values[0]
-                )
             }
             CallTarget::Builtin(BuiltinOp::Gpu(op)) => {
                 match op {
@@ -985,13 +996,82 @@ impl Emit<'_, '_> {
         v: &[String],
         e: &CheckedExpr,
     ) -> Result<String> {
-        let Type::Simd(lane, n) = &args
-            .iter()
-            .find(|a| a.parameter == usize::from(op == SimdOp::Select))
-            .unwrap()
-            .value
-            .ty
-        else {
+        let arg_ty = |i: usize| &args.iter().find(|a| a.parameter == i).unwrap().value.ty;
+        match op {
+            SimdOp::MaskFrom | SimdOp::FromArray => {
+                return Ok(if matches!(e.ty, Type::Simd(..) | Type::Mask(_)) {
+                    v[0].clone()
+                } else {
+                    format!("{}.data[0]", v[0])
+                });
+            }
+            SimdOp::ToArray => {
+                return if matches!(arg_ty(0), Type::Simd(..)) {
+                    Ok(v[0].clone())
+                } else {
+                    self.map_lanes(&e.ty, 1, e.span, |_| v[0].clone())
+                };
+            }
+            SimdOp::Splat => {
+                return if let Type::Simd(t, n) = &e.ty {
+                    Ok(format!(
+                        "splat<{}, {}>({})",
+                        self.metal.ty(t, e.span)?,
+                        n.array_length(),
+                        v[0]
+                    ))
+                } else {
+                    Ok(v[0].clone())
+                };
+            }
+            SimdOp::Compare(cmp) if !matches!(arg_ty(0), Type::Simd(..)) => {
+                return Ok(operation(self.metal.dialect, cmp, arg_ty(0), &v[0], &v[1]));
+            }
+            SimdOp::Select if *arg_ty(0) == Type::Bool => {
+                return Ok(format!("({} ? {} : {})", v[0], v[1], v[2]));
+            }
+            SimdOp::Extract if !matches!(arg_ty(0), Type::Simd(..) | Type::Mask(_)) => {
+                return Ok(v[0].clone());
+            }
+            SimdOp::Replace if !matches!(arg_ty(0), Type::Simd(..)) => return Ok(v[2].clone()),
+            SimdOp::ReduceSum
+            | SimdOp::ReduceWrappingSum
+            | SimdOp::ReduceMin
+            | SimdOp::ReduceMax
+                if !matches!(arg_ty(0), Type::Simd(..) | Type::Mask(_)) =>
+            {
+                return Ok(v[0].clone());
+            }
+            SimdOp::MaskPrefix => {
+                return if e.ty == Type::Bool {
+                    Ok(format!("({} > 0)", v[0]))
+                } else if let Type::Mask(n) = &e.ty {
+                    self.map_lanes(&e.ty, n.array_length(), e.span, |i| {
+                        format!("((long){i} < {})", v[0])
+                    })
+                } else {
+                    Err(unsupported(e.span))
+                };
+            }
+            SimdOp::MaskCount => {
+                return if *arg_ty(0) == Type::Bool {
+                    Ok(format!("({} ? 1L : 0L)", v[0]))
+                } else if let Type::Mask(n) = arg_ty(0) {
+                    let acc = self.temporary(&Type::Int, e.span, "0L")?;
+                    let i = self.metal.name("lane");
+                    self.line(format_args!(
+                        "for (ulong {i} = 0; {i} < {}; ++{i}) if ({}.data[{i}]) {acc} += 1L;",
+                        n.array_length(),
+                        v[0]
+                    ));
+                    Ok(acc)
+                } else {
+                    Err(unsupported(e.span))
+                };
+            }
+            _ => {}
+        }
+        let Type::Simd(lane, n) = arg_ty(usize::from(op == SimdOp::Select)) else {
             return Err(unsupported(e.span));
         };
         let n = n.array_length();
@@ -1018,11 +1098,14 @@ impl Emit<'_, '_> {
                 self.line(format_args!("{result}.data[{}] = {};", v[1], v[2]));
                 Ok(result)
             }
-            SimdOp::ReduceSum | SimdOp::ReduceMin | SimdOp::ReduceMax => {
+            SimdOp::ReduceSum
+            | SimdOp::ReduceWrappingSum
+            | SimdOp::ReduceMin
+            | SimdOp::ReduceMax => {
                 let result = self.temporary(&e.ty, e.span, &format!("{}.data[0]", v[0]))?;
                 let i = self.metal.name("lane");
                 let b = format!("{}.data[{i}]", v[0]);
-                let expr = if op == SimdOp::ReduceSum {
+                let expr = if matches!(op, SimdOp::ReduceSum | SimdOp::ReduceWrappingSum) {
                     self.binary(BinaryOp::Add, lane, &result, &b)
                 } else {
                     let comparison = if op == SimdOp::ReduceMin {

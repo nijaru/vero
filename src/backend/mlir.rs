@@ -267,7 +267,7 @@ fn scalar_leaf(f: &crate::checked::CheckedFunction) -> bool {
 // Only the compiler-provided operator witnesses, never user trait bodies.
 fn mask_operator(f: &crate::checked::CheckedFunction) -> bool {
     f.is_builtin
-        && matches!(f.return_ty, Type::Mask(_))
+        && matches!(f.return_ty, Type::Mask(_) | Type::Bool)
         && matches!(
             f.body.tail.as_deref().map(|e| &e.kind),
             Some(Expr::Binary(..) | Expr::Unary(..))

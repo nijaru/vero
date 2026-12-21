@@ -44,7 +44,7 @@ contiguous column without loading the other fields. This batch has three
 readings for a four-lane computation.
 
 ```vero
-import std.simd.{Mask, Simd}
+import std.simd.Simd
 
 struct Reading {
     station: int,
@@ -57,11 +57,8 @@ fn main() {
     rows.push(Reading { station: 2, value: 12 })?
     rows.push(Reading { station: 1, value: 20 })?
     let values = rows.span().value
-    let active = Mask.from([true, true, true, false])
-    let zero = Simd[i32, 4].splat(0)
-    let lanes = Simd.masked_load(values, 0, active, zero)
-    let high = lanes.gt(Simd.splat(11))
-    print(Simd.select(high, lanes, zero).reduce_sum())?
+    let lanes = Simd[i32, 4].load_or(values, 0, 0)
+    print((lanes > 11).select(lanes, 0).reduce_sum())?
 }
 ```
 

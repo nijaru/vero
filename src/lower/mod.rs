@@ -428,8 +428,22 @@ impl Specializer<'_> {
             Type::List(elem) => Type::List(Box::new(self.mono_type(elem))),
             Type::Deque(elem) => Type::Deque(Box::new(self.mono_type(elem))),
             // Bounds are compile-time identity, not stored values.
-            Type::Index(_) | Type::Mask(_) => ty.clone(),
-            Type::Simd(elem, n) => Type::Simd(Box::new(self.mono_type(elem)), n.clone()),
+            Type::Index(_) => ty.clone(),
+            Type::Mask(n) => {
+                if n.as_const_integer() == Some(1) {
+                    Type::Bool
+                } else {
+                    ty.clone()
+                }
+            }
+            Type::Simd(elem, n) => {
+                let elem = self.mono_type(elem);
+                if n.as_const_integer() == Some(1) {
+                    elem
+                } else {
+                    Type::Simd(Box::new(elem), n.clone())
+                }
+            }
             Type::Box(elem) => Type::Box(Box::new(match elem.as_ref() {
                 Type::Callable(sig) => {
                     Type::Callable(Box::new(sig.map_types(|t| self.mono_type(t))))

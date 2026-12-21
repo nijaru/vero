@@ -335,22 +335,65 @@ impl Body<'_, '_> {
                 } else {
                     expected.filter(|ty| !comparison(op) && !matches!(ty, Type::Index(_)))
                 };
-                let mut operand = |source, hint| {
-                    if matches!(op, BinaryOp::And | BinaryOp::Or) {
-                        self.expr(source, hint)
-                    } else {
-                        self.numeric_operand(source, hint)
+                let (left, right) = if matches!(op, BinaryOp::And | BinaryOp::Or) {
+                    let left = self.expr(left, hint)?;
+                    let right = self.expr(right, Some(&left.ty))?;
+                    (left, right)
+                } else if let Some(expected_simd) =
+                    hint.filter(|ty| matches!(self.normalize(ty), Type::Simd(..)))
+                {
+                    let expected_simd = self.normalize(expected_simd);
+                    let Type::Simd(elem, _) = &expected_simd else {
+                        unreachable!()
+                    };
+                    let check_side = |this: &mut Self, side: &ast::Expr| -> Result<CheckedExpr> {
+                        if untyped_number(side) {
+                            this.numeric_operand(side, Some(elem))
+                        } else if super::simd::is_untyped_simd_constructor(side) {
+                            this.expr(side, Some(&expected_simd))
+                        } else {
+                            this.numeric_operand(side, None)
+                        }
+                    };
+                    let mut left = check_side(self, left)?;
+                    let mut right = check_side(self, right)?;
+                    let lt = self.normalize(&left.ty);
+                    let rt = self.normalize(&right.ty);
+                    if lt == expected_simd && rt == **elem {
+                        right = self.splat_expr(right, expected_simd);
+                    } else if rt == expected_simd && lt == **elem {
+                        left = self.splat_expr(left, expected_simd);
                     }
-                };
-                let (left, right) =
-                    if hint.is_none() && untyped_number(left) && !untyped_number(right) {
-                        let right = operand(right, None)?;
-                        (operand(left, Some(&right.ty))?, right)
+                    (left, right)
+                } else if hint.is_none() && untyped_number(left) && !untyped_number(right) {
+                    let right = self.numeric_operand(right, None)?;
+                    let left = if matches!(self.normalize(&right.ty), Type::Simd(..)) {
+                        self.simd_broadcast_operand(left, &right.ty)?
                     } else {
-                        let left = operand(left, hint)?;
-                        let right = operand(right, Some(&left.ty))?;
+                        self.numeric_operand(left, Some(&right.ty))?
+                    };
+                    (left, right)
+                } else {
+                    let left = self.numeric_operand(left, hint)?;
+                    let lhs_ty = self.normalize(&left.ty);
+                    let right = if matches!(lhs_ty, Type::Simd(..)) {
+                        self.simd_broadcast_operand(right, &lhs_ty)?
+                    } else if lhs_ty.is_simd_lane() && !untyped_number(right) {
+                        self.numeric_operand(right, None)?
+                    } else {
+                        self.numeric_operand(right, Some(&left.ty))?
+                    };
+                    let (left, right) = if lhs_ty.is_simd_lane()
+                        && let Type::Simd(elem, _) = self.normalize(&right.ty)
+                        && *elem == lhs_ty
+                    {
+                        let target = right.ty.clone();
+                        (self.splat_expr(left, target), right)
+                    } else {
                         (left, right)
                     };
+                    (left, right)
+                };
                 let expr = self.build_binary(op, left, right, span)?;
                 self.expect(span, &expr.ty, expected)?;
                 return Ok(expr);
@@ -686,6 +729,30 @@ impl Body<'_, '_> {
                 Type::Never
             };
             return Ok(self.node(span, ty, C::Binary(op, Box::new(left), Box::new(right))));
+        }
+        if let Type::Simd(_, n) = &lhs_ty
+            && comparison(op)
+        {
+            let mask_ty = self.normalize(&Type::Mask(n.clone()));
+            return Ok(self.node(
+                span,
+                mask_ty,
+                C::Call(
+                    CallTarget::Builtin(BuiltinOp::Simd(SimdOp::Compare(op))),
+                    vec![
+                        CheckedArgument {
+                            parameter: 0,
+                            acquisition: Acquisition::Read,
+                            value: left,
+                        },
+                        CheckedArgument {
+                            parameter: 1,
+                            acquisition: Acquisition::Read,
+                            value: right,
+                        },
+                    ],
+                ),
+            ));
         }
         // Primitive comparisons and operators stay as direct BinaryOp.
         let primitive_cmp = is_number(&lhs_ty) || matches!(lhs_ty, Type::Bool | Type::Str);
@@ -1026,7 +1093,8 @@ impl Body<'_, '_> {
 
 pub(super) fn untyped_number(expr: &ast::Expr) -> bool {
     match &expr.kind {
-        E::Group(expr) | E::Unary("-", expr) => untyped_number(expr),
+        E::Group(expr) | E::Unary("-" | "~", expr) => untyped_number(expr),
+        E::Binary(_, a, b) => untyped_number(a) && untyped_number(b),
         E::Literal(Literal::Integer { suffix: None, .. } | Literal::Float { suffix: None, .. }) => {
             true
         }

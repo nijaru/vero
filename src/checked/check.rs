@@ -1709,6 +1709,9 @@ pub(super) fn expect_in(
                     actual_n.display_in(program, generics)
                 ),
             );
+            if expected_n == Type::Bool && matches!(actual_n, Type::Mask(_)) {
+                error = error.hint("Use `.any()` or `.all()` to reduce a SIMD mask to `bool`.");
+            }
             if let (Type::Opaque(want, _), Type::Opaque(got, _)) = (&expected_n, &actual_n)
                 && want != got
             {

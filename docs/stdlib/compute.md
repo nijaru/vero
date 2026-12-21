@@ -5,64 +5,77 @@
 ## `std.simd`
 
 `Simd[T, N]` is an inline value with `T: SimdLane` and compile-time
-`1 <= N <= 64`. The sealed lane trait, representation, and arithmetic follow
+`1 <= N <= 64`. For `N == 1`, `Simd[T, 1]` is `T` and `Mask[1]` is `bool`.
+The sealed lane trait, representation, and arithmetic follow
 [portable SIMD](../spec/07-numerics-and-text.md#portable-simd). It is
 `Copy`, `Transfer`, and `Zeroable`. `Mask[N]` is a `Copy` value
 with one boolean per lane.
 
-`Mask[N]` supports lane-wise `&`, `|`, `^`, and `~` and these queries:
+`Mask[N]` supports lane-wise `&`, `|`, `^`, and `~` and these operations:
 
 ```vero
+fn Mask.from(lanes: Array[bool, N]) -> Mask[N]
+fn Mask.prefix(count: int) -> Mask[N]
+fn select(self, if_true: Simd[T, N], if_false: Simd[T, N]) -> Simd[T, N]
 fn any(self) -> bool
 fn all(self) -> bool
+fn count(self) -> int
+fn first(self) -> Option[Index[N]]
 fn to_bits(self) -> u64
 fn extract(self, index: Index[N]) -> bool
 ```
 
-`any` tests whether at least one lane is true; `all` requires every lane.
-`extract` reads one lane. `to_bits` sets bit `i` for each true lane `i`,
-with lane zero in the least significant bit.
+`Mask.prefix(count)` enables lanes `0..count` (clamped to `0..=N`). `select`
+chooses `if_true` or `if_false` lane by lane and accepts a scalar `T` for
+either or both operands when `T` matches the vector lane type. `any` tests
+whether at least one lane is true; `all` requires every lane; `count` returns
+the number of true lanes; `first` returns the lowest true lane index or
+`None`. `extract` reads one lane. `to_bits` sets bit `i` for each true lane
+`i`, with lane zero in the least significant bit.
 
 Integer vectors provide [wrapping arithmetic and `count_ones`](core.md#integer-methods)
-lane by lane. Each operand and result has type `Simd[T, N]`, including
-shift counts and population counts. Use `splat` for a shared shift count.
+lane by lane. Binary operators (`+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `<<`,
+`>>`, `==`, `!=`, `<`, `<=`, `>`, `>=`), compound assignments, and `wrapping_*`
+methods also accept a scalar of the exact lane type `T` on either side,
+broadcasting it across all lanes. Lane comparisons return `Mask[N]`.
 These operations take O(N) work and allocate no storage on the heap.
 
 ```vero
-fn Mask.from(lanes: Array[bool, N]) -> Mask[N]
 fn splat(value: T) -> Simd[T, N]
-fn eq(self, other: Simd[T, N]) -> Mask[N]
-fn ne(self, other: Simd[T, N]) -> Mask[N]
-fn lt(self, other: Simd[T, N]) -> Mask[N]
-fn le(self, other: Simd[T, N]) -> Mask[N]
-fn gt(self, other: Simd[T, N]) -> Mask[N]
-fn ge(self, other: Simd[T, N]) -> Mask[N]
-fn select(mask: Mask[N], if_true: Simd[T, N], if_false: Simd[T, N]) -> Simd[T, N]
+fn from(lanes: Array[T, N]) -> Simd[T, N]
+fn to_array(self) -> Array[T, N]
 fn extract(self, lane: Index[N]) -> T
 fn replace(self, lane: Index[N], value: T) -> Simd[T, N]
 fn reduce_sum(self) -> T
+fn reduce_wrapping_sum(self) -> T
 fn reduce_min(self) -> T
 fn reduce_max(self) -> T
 
+fn load(src: Span[T], base: int) -> Simd[T, N]
+fn store(self, mut dst: MutSpan[T], base: int) -> void
+fn load_or(src: Span[T], base: int, fill: T) -> Simd[T, N]
 fn masked_load(src: Span[T], base: int, mask: Mask[N],
     fallback: Simd[T, N]) -> Simd[T, N]
 fn masked_store(self, mut dst: MutSpan[T], base: int, mask: Mask[N]) -> void
 ```
 
-Use `Simd.splat(value)` when the expected vector type supplies `T` and
-`N`, or `Simd[T, N].splat(value)` otherwise. For example, with
-`v: Simd[u64, N]`, `v >> Simd.splat(64)` traps, whereas
-`v.wrapping_shr(Simd.splat(64))` returns `v`.
+Use `Simd.splat(value)` or `Simd[T, N].load(src, base)` when the expected
+vector type does not already supply `T` and `N`. For example, with
+`v: Simd[u64, N]`, `v >> 64` traps, whereas `v.wrapping_shr(64)` returns `v`.
 
 Value-only operations are `portable` on CPU and GPU. `replace` returns
-a vector with the selected lane replaced. Sum uses the scalar addition
-and accumulation order specified in [portable SIMD](../spec/07-numerics-and-text.md#portable-simd).
-Min and max return the smallest and largest lane, respectively. Floating
-min and max propagate NaN and order negative zero below positive zero.
-Masked loads and stores on host spans operate in host space.
-Active lane `i` accesses element `base + i` with ordinary checked
-indexing. Inactive lanes evaluate no address, load the corresponding
-fallback lane, and leave destination memory untouched on store.
+a vector with the selected lane replaced. `reduce_sum` uses the scalar
+addition and accumulation order specified in
+[portable SIMD](../spec/07-numerics-and-text.md#portable-simd); integer
+`reduce_wrapping_sum` sums lanes modulo `2^width`. Min and max return the
+smallest and largest lane, respectively. Floating min and max propagate NaN
+and order negative zero below positive zero. `load` and `store` check the
+contiguous range `base..base + N` once. `load_or` checks `0 <= base <= src.len()`,
+loads available lanes up to `src.len()`, and fills trailing lanes with `fill`
+without reading past the end. Masked loads and stores on host spans operate
+in host space: active lane `i` accesses element `base + i` with ordinary
+checked indexing, while inactive lanes evaluate no address, load the
+corresponding fallback lane, and leave destination memory untouched on store.
 The operations allocate no storage and carry no span loan beyond the call.
 
 ## `std.compute` and `std.gpu`

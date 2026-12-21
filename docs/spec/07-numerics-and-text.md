@@ -80,42 +80,54 @@ endpoint uses the source length.
 
 ## Portable SIMD
 
-`std.simd.SimdLane` is sealed and implemented by `i8`, `i16`, `i32`,
-`i64`, `u8`, `u16`, `u32`, `u64`, `f32`, and `f64`.
+`std.simd.SimdLane` is sealed and implemented by `int`, `uint`, `i8`, `i16`,
+`i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `f32`, and `f64`.
 Writing `std.simd.Simd[T, N]` in a generic signature imposes
 `T: SimdLane` and `1 <= N <= 64` for compile-time `N`. These
 constraints are checked at call sites and available inside the generic
 body. `Mask[N]` holds one boolean per lane and imposes the same width
-constraint. Lane zero is stored first in `Simd`. For a
+constraint. For `N == 1`, `Simd[T, 1]` normalizes canonically to `T` and
+`Mask[1]` normalizes canonically to `bool`, so a width-generic function over
+`Simd[T, N]` applies directly to scalars without wrapper conversions.
+Lane zero is stored first in `Simd`. For a
 scalar byte width `W`, lane `i` starts at byte `i * W`, the vector
 has size `N * W` and alignment `W`, and its representation has no
 padding. All bytes are initialized, so vectors satisfy `Transfer`
 and `Zeroable`.
 
 Arithmetic applies the scalar rules independently to each lane.
-Shift counts have the same vector type as the left operand or method
-receiver. This expected type supplies the lane type and width for `Simd.splat`
-in `v >> Simd.splat(1)` and `v.wrapping_shl(Simd.splat(1))`.
-A scalar count is not implicitly broadcast.
+Binary operators, compound assignments, integer methods (`wrapping_*`), and
+`Mask.select` accept a scalar of the **exact same lane type `T`** alongside
+`Simd[T, N]` (broadcasting it to every lane), including unconstrained numeric
+literals inferred to `T` such as `v * 2.0`, `v >> 1`, or `v.wrapping_shl(1)`.
+Mixed scalar widths remain rejected, and ordinary function arguments do not
+implicitly broadcast scalars to multi-lane vectors.
 Checked arithmetic traps if any lane violates its scalar precondition.
 Floats use strict IEEE semantics, with the same explicit relaxation
 policy as scalars. Portable kernels use total operations such as
 `wrapping_add` or prove that every active lane meets the preconditions
 of an operation that could trap.
 
-Lane comparisons apply the scalar comparison to each lane and return
-a mask. `&`, `|`, `^` and `~` combine or invert masks lane by lane.
-`any()` and `all()` test the lanes, and `to_bits()` maps lane zero to
-the least significant bit. Selection chooses the true or false vector
-independently in each lane. Horizontal sum starts with lane zero and
-adds successive lanes. Under strict FP, the result is exactly
-`((v[0] + v[1]) + v[2]) + ...`, rounded at each addition. A one-lane
-reduction returns that lane. An explicit fast-math policy that permits
-reassociation can change the grouping.
+Lane comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`) apply the scalar
+comparison to each lane and return `Mask[N]` (which is `bool` when `N == 1`).
+`&`, `|`, `^`, and `~` combine or invert masks lane by lane (including eager
+bitwise operators on `bool`); `and` and `or` remain short-circuiting
+`bool`-only control flow. `any()` and `all()` test the lanes, `count()` counts
+true lanes, `first()` returns the lowest true `Index[N]` if any, and
+`to_bits()` maps lane zero to the least significant bit. `mask.select(a, b)`
+chooses the true or false vector independently in each lane. Horizontal
+`reduce_sum` starts with lane zero and adds successive lanes. Under strict FP,
+the result is exactly `((v[0] + v[1]) + v[2]) + ...`, rounded at each addition.
+Integer `reduce_wrapping_sum` sums lanes modulo `2^width` and permits
+associative regrouping. A one-lane reduction returns that lane. An explicit
+fast-math policy that permits reassociation can change floating-point grouping.
 
-Masked loads and stores perform no address calculation or memory access
-for masked-off lanes. Active lanes retain the ordinary bounds and
-access checks. Scalar lowering is permitted. Native register width
+`Simd.load` and `Simd.store` access `N` contiguous elements with a checked
+range. `Simd.load_or` checks `0 <= base <= src.len()`, loads available lanes
+up to `src.len()`, and fills trailing lanes with the supplied scalar without
+reading past the end. Masked loads and stores perform no address calculation
+or memory access for masked-off lanes; active lanes retain ordinary bounds
+and access checks. Scalar lowering is permitted. Native register width
 and C ABI compatibility are outside this representation contract.
 See [standard SIMD APIs](../stdlib/compute.md#stdsimd).
 

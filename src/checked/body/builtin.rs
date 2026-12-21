@@ -148,7 +148,16 @@ impl Body<'_, '_> {
         match (op, args) {
             (IntegerOp::CountOnes, []) => {}
             (_, [other]) if op != IntegerOp::CountOnes => {
-                values.push(self.argument(other, 1, ParamIntent::Read, Some(&ty))?);
+                if matches!(ty, Type::Simd(..)) {
+                    let arg = self.simd_broadcast_operand(other, &ty)?;
+                    values.push(CheckedArgument {
+                        parameter: 1,
+                        acquisition: Acquisition::Read,
+                        value: arg,
+                    });
+                } else {
+                    values.push(self.argument(other, 1, ParamIntent::Read, Some(&ty))?);
+                }
             }
             _ => return Err(invalid(span, "incorrect method arity")),
         }

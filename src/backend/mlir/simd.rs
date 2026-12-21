@@ -11,6 +11,9 @@ pub(super) fn lane_update<'a>(
     dest: &CheckedPlace,
     rhs: &'a CheckedExpr,
 ) -> Option<(&'a CheckedPlace, &'a CheckedExpr, &'a CheckedExpr)> {
+    if !matches!(dest.ty, Type::Simd(..)) {
+        return None;
+    }
     let Expr::Call(CallTarget::Builtin(BuiltinOp::Simd(SimdOp::Replace)), args) = &rhs.kind else {
         return None;
     };
@@ -321,7 +324,10 @@ impl<'p> Function<'_, 'p> {
         let mut values = vec![None; args.len()];
         for arg in args {
             values[arg.parameter] = Some(
-                if matches!((op, arg.parameter), (MaskedLoad, 0) | (MaskedStore, 1)) {
+                if matches!(
+                    (op, arg.parameter),
+                    (Load | LoadOr | MaskedLoad, 0) | (Store | MaskedStore, 1)
+                ) {
                     self.sequence(&arg.value)?
                 } else {
                     self.expr(&arg.value)?
@@ -332,92 +338,200 @@ impl<'p> Function<'_, 'p> {
         let a = &values[0];
         let arg_ty = |i: usize| &args.iter().find(|a| a.parameter == i).unwrap().value.ty;
         let result = match op {
-            MaskFrom => a.clone(),
-            Splat => {
-                let (_, n) = shape(ty);
-                self.simd_map(&self.ty(ty), n, |_, _| a.clone())
-            }
-            Compare(cmp) => {
-                let (elem, n) = shape(arg_ty(0));
-                let lane_ir = self.ty(elem);
-                let left = self.pack_vector(a, &lane_ir, n);
-                let right = self.pack_vector(&values[1], &lane_ir, n);
-                let mask_vec_ir = format!("vector<{n}xi1>");
-                let predicate = match cmp {
-                    BinaryOp::Eq => "eq",
-                    BinaryOp::Ne => "ne",
-                    BinaryOp::Lt => "lt",
-                    BinaryOp::Le => "le",
-                    BinaryOp::Gt => "gt",
-                    BinaryOp::Ge => "ge",
-                    _ => unreachable!("checked SIMD comparison"),
-                };
-                let mask = if matches!(elem, Type::F32 | Type::F64) {
-                    let order = if cmp == BinaryOp::Ne { "u" } else { "o" };
-                    self.value(
-                        &mask_vec_ir,
-                        format_args!(
-                            "llvm.fcmp \"{order}{predicate}\" {}, {} : {}",
-                            left.name, right.name, left.ir
-                        ),
-                    )
+            MaskFrom => {
+                if *ty == Type::Bool {
+                    self.extract(a, 0, "i1")
                 } else {
-                    let prefix = match cmp {
-                        BinaryOp::Eq | BinaryOp::Ne => "",
-                        _ if super::numeric::signed(elem) => "s",
-                        _ => "u",
-                    };
-                    self.value(
-                        &mask_vec_ir,
-                        format_args!(
-                            "llvm.icmp \"{prefix}{predicate}\" {}, {} : {}",
-                            left.name, right.name, left.ir
-                        ),
-                    )
-                };
-                let mask_ir = self.ty(ty);
-                self.unpack_vector(&mask, &mask_ir, "i1", n)
-            }
-            Select => {
-                let (elem, n) = shape(ty);
-                let lane_ir = self.ty(elem);
-                let active = self.pack_vector(a, "i1", n);
-                let yes = self.pack_vector(&values[1], &lane_ir, n);
-                let no = self.pack_vector(&values[2], &lane_ir, n);
-                let selected = self.value(
-                    &yes.ir,
-                    format_args!(
-                        "llvm.select {}, {}, {} : {}, {}",
-                        active.name, yes.name, no.name, active.ir, yes.ir
-                    ),
-                );
-                let result_ir = self.ty(ty);
-                self.unpack_vector(&selected, &result_ir, &lane_ir, n)
-            }
-            Extract | Replace => {
-                let (elem, n) = shape(arg_ty(0));
-                let lane_ir = self.ty(elem);
-                let vector = self.pack_vector(a, &lane_ir, n);
-                // The bound of the checked Index equals this vector's width.
-                if op == Extract {
-                    self.value(
-                        &lane_ir,
-                        format_args!(
-                            "llvm.extractelement {}[{} : {}] : {}",
-                            vector.name, values[1].name, values[1].ir, vector.ir
-                        ),
-                    )
-                } else {
-                    let updated = self.value(
-                        &vector.ir,
-                        format_args!(
-                            "llvm.insertelement {}, {}[{} : {}] : {}",
-                            values[2].name, vector.name, values[1].name, values[1].ir, vector.ir
-                        ),
-                    );
-                    self.unpack_vector(&updated, &a.ir, &lane_ir, n)
+                    a.clone()
                 }
             }
+            FromArray => {
+                if !matches!(ty, Type::Simd(..)) {
+                    let lane_ir = self.ty(ty);
+                    self.extract(a, 0, &lane_ir)
+                } else {
+                    a.clone()
+                }
+            }
+            ToArray => {
+                if !matches!(arg_ty(0), Type::Simd(..)) {
+                    let array_ir = self.ty(ty);
+                    let z = self.zero(&array_ir);
+                    self.insert(&z, 0, a)
+                } else {
+                    a.clone()
+                }
+            }
+            MaskPrefix => {
+                if *ty == Type::Bool {
+                    let zero = self.int("i64", 0);
+                    self.icmp("sgt", a, &zero)
+                } else {
+                    let (_, n) = shape(ty);
+                    self.simd_map(&self.ty(ty), n, |this, i| {
+                        let idx = this.int("i64", i);
+                        this.icmp("slt", &idx, a)
+                    })
+                }
+            }
+            MaskCount => {
+                if *arg_ty(0) == Type::Bool {
+                    self.cast("zext", a, "i64")
+                } else {
+                    let (_, n) = shape(arg_ty(0));
+                    let bits = self.mask_bits(a, n);
+                    self.value(
+                        "i64",
+                        format_args!("\"llvm.intr.ctpop\"({}) : (i64) -> i64", bits.name),
+                    )
+                }
+            }
+            MaskFirst => {
+                let option_ir = self.ty(ty);
+                if *arg_ty(0) == Type::Bool {
+                    self.choose(
+                        a,
+                        &option_ir,
+                        |this| {
+                            let zero = this.int("i64", 0);
+                            Some(this.sum(ty, super::VariantId::Some, &[(0, zero)]))
+                        },
+                        |this| Some(this.sum(ty, super::VariantId::None, &[])),
+                    )
+                    .unwrap()
+                } else {
+                    let (_, n) = shape(arg_ty(0));
+                    let bits = self.mask_bits(a, n);
+                    let zero = self.int("i64", 0);
+                    let has = self.icmp("ne", &bits, &zero);
+                    self.choose(
+                        &has,
+                        &option_ir,
+                        |this| {
+                            let tz = this.value(
+                                "i64",
+                                format_args!(
+                                    "\"llvm.intr.cttz\"({}) <{{is_zero_poison = false}}> : (i64) -> i64",
+                                    bits.name
+                                ),
+                            );
+                            Some(this.sum(ty, super::VariantId::Some, &[(0, tz)]))
+                        },
+                        |this| Some(this.sum(ty, super::VariantId::None, &[])),
+                    )
+                    .unwrap()
+                }
+            }
+            Splat => {
+                if !matches!(ty, Type::Simd(..)) {
+                    a.clone()
+                } else {
+                    let (_, n) = shape(ty);
+                    self.simd_map(&self.ty(ty), n, |_, _| a.clone())
+                }
+            }
+            Compare(cmp) => {
+                if !matches!(arg_ty(0), Type::Simd(..)) {
+                    self.binary(cmp, arg_ty(0), a, &values[1], span)
+                } else {
+                    let (elem, n) = shape(arg_ty(0));
+                    let lane_ir = self.ty(elem);
+                    let left = self.pack_vector(a, &lane_ir, n);
+                    let right = self.pack_vector(&values[1], &lane_ir, n);
+                    let mask_vec_ir = format!("vector<{n}xi1>");
+                    let predicate = match cmp {
+                        BinaryOp::Eq => "eq",
+                        BinaryOp::Ne => "ne",
+                        BinaryOp::Lt => "lt",
+                        BinaryOp::Le => "le",
+                        BinaryOp::Gt => "gt",
+                        BinaryOp::Ge => "ge",
+                        _ => unreachable!("checked SIMD comparison"),
+                    };
+                    let mask = if matches!(elem, Type::F32 | Type::F64) {
+                        let order = if cmp == BinaryOp::Ne { "u" } else { "o" };
+                        self.value(
+                            &mask_vec_ir,
+                            format_args!(
+                                "llvm.fcmp \"{order}{predicate}\" {}, {} : {}",
+                                left.name, right.name, left.ir
+                            ),
+                        )
+                    } else {
+                        let prefix = match cmp {
+                            BinaryOp::Eq | BinaryOp::Ne => "",
+                            _ if super::numeric::signed(elem) => "s",
+                            _ => "u",
+                        };
+                        self.value(
+                            &mask_vec_ir,
+                            format_args!(
+                                "llvm.icmp \"{prefix}{predicate}\" {}, {} : {}",
+                                left.name, right.name, left.ir
+                            ),
+                        )
+                    };
+                    let mask_ir = self.ty(ty);
+                    self.unpack_vector(&mask, &mask_ir, "i1", n)
+                }
+            }
+            Select => {
+                if *arg_ty(0) == Type::Bool {
+                    self.select(a, &values[1], &values[2])
+                } else {
+                    let (elem, n) = shape(ty);
+                    let lane_ir = self.ty(elem);
+                    let active = self.pack_vector(a, "i1", n);
+                    let yes = self.pack_vector(&values[1], &lane_ir, n);
+                    let no = self.pack_vector(&values[2], &lane_ir, n);
+                    let selected = self.value(
+                        &yes.ir,
+                        format_args!(
+                            "llvm.select {}, {}, {} : {}, {}",
+                            active.name, yes.name, no.name, active.ir, yes.ir
+                        ),
+                    );
+                    let result_ir = self.ty(ty);
+                    self.unpack_vector(&selected, &result_ir, &lane_ir, n)
+                }
+            }
+            Extract | Replace => {
+                if !matches!(arg_ty(0), Type::Simd(..) | Type::Mask(_)) {
+                    if op == Extract {
+                        a.clone()
+                    } else {
+                        values[2].clone()
+                    }
+                } else {
+                    let (elem, n) = shape(arg_ty(0));
+                    let lane_ir = self.ty(elem);
+                    let vector = self.pack_vector(a, &lane_ir, n);
+                    // The bound of the checked Index equals this vector's width.
+                    if op == Extract {
+                        self.value(
+                            &lane_ir,
+                            format_args!(
+                                "llvm.extractelement {}[{} : {}] : {}",
+                                vector.name, values[1].name, values[1].ir, vector.ir
+                            ),
+                        )
+                    } else {
+                        let updated = self.value(
+                            &vector.ir,
+                            format_args!(
+                                "llvm.insertelement {}, {}[{} : {}] : {}",
+                                values[2].name,
+                                vector.name,
+                                values[1].name,
+                                values[1].ir,
+                                vector.ir
+                            ),
+                        );
+                        self.unpack_vector(&updated, &a.ir, &lane_ir, n)
+                    }
+                }
+            }
+            ReduceMin | ReduceMax if *arg_ty(0) == Type::Bool => a.clone(),
             ReduceMin | ReduceMax if let Type::Mask(n) = arg_ty(0) => {
                 let lanes = self.pack_vector(a, "i1", n.array_length());
                 if op == ReduceMin {
@@ -432,89 +546,245 @@ impl<'p> Function<'_, 'p> {
                     )
                 }
             }
-            ReduceSum | ReduceMin | ReduceMax => {
-                let (elem, n) = shape(arg_ty(0));
-                let lane_ir = self.ty(elem);
-                if matches!(op, ReduceMin | ReduceMax) && !matches!(elem, Type::F32 | Type::F64) {
+            ReduceWrappingSum => {
+                if !matches!(arg_ty(0), Type::Simd(..)) {
+                    a.clone()
+                } else {
+                    let (elem, n) = shape(arg_ty(0));
+                    let lane_ir = self.ty(elem);
                     let vector = self.pack_vector(a, &lane_ir, n);
-                    let sign = if super::numeric::signed(elem) {
-                        "s"
-                    } else {
-                        "u"
-                    };
-                    let kind = if op == ReduceMin { "min" } else { "max" };
                     self.value(
                         &lane_ir,
                         format_args!(
-                            "\"llvm.intr.vector.reduce.{sign}{kind}\"({}) : ({}) -> {lane_ir}",
+                            "\"llvm.intr.vector.reduce.add\"({}) : ({}) -> {lane_ir}",
                             vector.name, vector.ir
                         ),
                     )
+                }
+            }
+            ReduceSum | ReduceMin | ReduceMax => {
+                if !matches!(arg_ty(0), Type::Simd(..)) {
+                    a.clone()
                 } else {
-                    let mut acc = self.extract(a, 0, &lane_ir);
-                    for i in 1..n as usize {
-                        let lane = self.extract(a, i, &lane_ir);
-                        acc = match op {
-                            ReduceSum => self.binary(BinaryOp::Add, elem, &acc, &lane, span),
-                            _ => self.simd_extremum(elem, &acc, &lane, op == ReduceMin, span),
+                    let (elem, n) = shape(arg_ty(0));
+                    let lane_ir = self.ty(elem);
+                    if matches!(op, ReduceMin | ReduceMax) && !matches!(elem, Type::F32 | Type::F64)
+                    {
+                        let vector = self.pack_vector(a, &lane_ir, n);
+                        let sign = if super::numeric::signed(elem) {
+                            "s"
+                        } else {
+                            "u"
                         };
+                        let kind = if op == ReduceMin { "min" } else { "max" };
+                        self.value(
+                            &lane_ir,
+                            format_args!(
+                                "\"llvm.intr.vector.reduce.{sign}{kind}\"({}) : ({}) -> {lane_ir}",
+                                vector.name, vector.ir
+                            ),
+                        )
+                    } else {
+                        let mut acc = self.extract(a, 0, &lane_ir);
+                        for i in 1..n as usize {
+                            let lane = self.extract(a, i, &lane_ir);
+                            acc = match op {
+                                ReduceSum => self.binary(BinaryOp::Add, elem, &acc, &lane, span),
+                                _ => self.simd_extremum(elem, &acc, &lane, op == ReduceMin, span),
+                            };
+                        }
+                        acc
                     }
-                    acc
+                }
+            }
+            Load => {
+                let (ptr, len) = self.view_parts(a);
+                if !matches!(ty, Type::Simd(..)) {
+                    let lane_ir = self.ty(ty);
+                    let addr = self.masked_address(&ptr, &len, &values[1], 0, &lane_ir, span);
+                    self.load(&addr, &lane_ir)
+                } else {
+                    let (elem, n) = shape(ty);
+                    let lane_ir = self.ty(elem);
+                    let array = self.ty(ty);
+                    let addr = self.masked_address(&ptr, &len, &values[1], 0, &lane_ir, span);
+                    self.masked_address(&ptr, &len, &values[1], n as usize - 1, &lane_ir, span);
+                    self.load(&addr, &array)
+                }
+            }
+            Store => {
+                let (ptr, len) = self.view_parts(&values[1]);
+                if !matches!(arg_ty(0), Type::Simd(..)) {
+                    let lane_ir = self.ty(arg_ty(0));
+                    let addr = self.masked_address(&ptr, &len, &values[2], 0, &lane_ir, span);
+                    self.store(&addr, a);
+                    self.unit()
+                } else {
+                    let (elem, n) = shape(arg_ty(0));
+                    let lane_ir = self.ty(elem);
+                    let addr = self.masked_address(&ptr, &len, &values[2], 0, &lane_ir, span);
+                    self.masked_address(&ptr, &len, &values[2], n as usize - 1, &lane_ir, span);
+                    self.store(&addr, a);
+                    self.unit()
+                }
+            }
+            LoadOr => {
+                let (ptr, len) = self.view_parts(a);
+                // Unsigned comparison rejects both base < 0 and base > len.
+                let valid_base = self.icmp("ule", &values[1], &len);
+                self.require(&valid_base, span, "SIMD load_or base index out of bounds");
+                if !matches!(ty, Type::Simd(..)) {
+                    let lane_ir = self.ty(ty);
+                    let has = self.icmp("ult", &values[1], &len);
+                    self.choose(
+                        &has,
+                        &lane_ir,
+                        |this| {
+                            let addr = this.element_ptr(&ptr, &lane_ir, &values[1]);
+                            Some(this.load(&addr, &lane_ir))
+                        },
+                        |_| Some(values[2].clone()),
+                    )
+                    .unwrap()
+                } else {
+                    let (elem, n) = shape(ty);
+                    let lane_ir = self.ty(elem);
+                    let array = self.ty(ty);
+                    let rem = self.op("sub", &len, &values[1]);
+                    let width = self.int("i64", n);
+                    let full = self.icmp("uge", &rem, &width);
+                    self.choose(
+                        &full,
+                        &array,
+                        |this| {
+                            let addr = this.element_ptr(&ptr, &lane_ir, &values[1]);
+                            Some(this.load(&addr, &array))
+                        },
+                        |this| {
+                            Some(this.simd_map(&array, n, |this, i| {
+                                let idx = this.int("i64", i);
+                                let active = this.icmp("ult", &idx, &rem);
+                                this.choose(
+                                    &active,
+                                    &lane_ir,
+                                    |this| {
+                                        let pos = this.op("add", &values[1], &idx);
+                                        let addr = this.element_ptr(&ptr, &lane_ir, &pos);
+                                        Some(this.load(&addr, &lane_ir))
+                                    },
+                                    |_| Some(values[2].clone()),
+                                )
+                                .unwrap()
+                            }))
+                        },
+                    )
+                    .unwrap()
                 }
             }
             MaskedLoad => {
-                let (elem, n) = shape(ty);
-                let lane_ir = self.ty(elem);
                 let (ptr, len) = self.view_parts(a);
-                let array = self.ty(ty);
-                let mask = self.pack_vector(&values[2], "i1", n);
-                let full = self.vector_all_true(&mask);
-                self.choose(
-                    &full,
-                    &array,
-                    |this| {
-                        // All lanes are active and contiguous. Check both ends
-                        // before loading the array with ordinary lane alignment.
-                        let addr = this.masked_address(&ptr, &len, &values[1], 0, &lane_ir, span);
-                        this.masked_address(&ptr, &len, &values[1], n as usize - 1, &lane_ir, span);
-                        Some(this.load(&addr, &array))
-                    },
-                    |this| {
-                        Some(this.simd_map(&array, n, |this, i| {
-                            let active = this.extract(&values[2], i, "i1");
-                            this.choose(
-                                &active,
+                if !matches!(ty, Type::Simd(..)) {
+                    let lane_ir = self.ty(ty);
+                    self.choose(
+                        &values[2],
+                        &lane_ir,
+                        |this| {
+                            let addr =
+                                this.masked_address(&ptr, &len, &values[1], 0, &lane_ir, span);
+                            Some(this.load(&addr, &lane_ir))
+                        },
+                        |_| Some(values[3].clone()),
+                    )
+                    .unwrap()
+                } else {
+                    let (elem, n) = shape(ty);
+                    let lane_ir = self.ty(elem);
+                    let array = self.ty(ty);
+                    let mask = self.pack_vector(&values[2], "i1", n);
+                    let full = self.vector_all_true(&mask);
+                    self.choose(
+                        &full,
+                        &array,
+                        |this| {
+                            // All lanes are active and contiguous. Check both ends
+                            // before loading the array with ordinary lane alignment.
+                            let addr =
+                                this.masked_address(&ptr, &len, &values[1], 0, &lane_ir, span);
+                            this.masked_address(
+                                &ptr,
+                                &len,
+                                &values[1],
+                                n as usize - 1,
                                 &lane_ir,
-                                |this| {
-                                    let addr = this
-                                        .masked_address(&ptr, &len, &values[1], i, &lane_ir, span);
-                                    Some(this.load(&addr, &lane_ir))
-                                },
-                                |this| Some(this.extract(&values[3], i, &lane_ir)),
-                            )
-                            .unwrap()
-                        }))
-                    },
-                )
-                .unwrap()
+                                span,
+                            );
+                            Some(this.load(&addr, &array))
+                        },
+                        |this| {
+                            Some(this.simd_map(&array, n, |this, i| {
+                                let active = this.extract(&values[2], i, "i1");
+                                this.choose(
+                                    &active,
+                                    &lane_ir,
+                                    |this| {
+                                        let addr = this.masked_address(
+                                            &ptr, &len, &values[1], i, &lane_ir, span,
+                                        );
+                                        Some(this.load(&addr, &lane_ir))
+                                    },
+                                    |this| Some(this.extract(&values[3], i, &lane_ir)),
+                                )
+                                .unwrap()
+                            }))
+                        },
+                    )
+                    .unwrap()
+                }
             }
             MaskedStore => {
-                let (elem, n) = shape(arg_ty(0));
-                let lane_ir = self.ty(elem);
                 let (ptr, len) = self.view_parts(&values[1]);
-                for i in 0..n as usize {
-                    let active = self.extract(&values[3], i, "i1");
+                if !matches!(arg_ty(0), Type::Simd(..)) {
+                    let lane_ir = self.ty(arg_ty(0));
                     let yes = self.label();
                     let next = self.label();
-                    self.conditional(&active, yes, next);
+                    self.conditional(&values[3], yes, next);
                     self.begin(yes);
-                    let addr = self.masked_address(&ptr, &len, &values[2], i, &lane_ir, span);
-                    let lane = self.extract(a, i, &lane_ir);
-                    self.store(&addr, &lane);
+                    let addr = self.masked_address(&ptr, &len, &values[2], 0, &lane_ir, span);
+                    self.store(&addr, a);
                     self.jump(next);
                     self.begin(next);
+                    self.unit()
+                } else {
+                    let (elem, n) = shape(arg_ty(0));
+                    let lane_ir = self.ty(elem);
+                    let mask = self.pack_vector(&values[3], "i1", n);
+                    let full = self.vector_all_true(&mask);
+                    let fast = self.label();
+                    let slow = self.label();
+                    let done = self.label();
+                    self.conditional(&full, fast, slow);
+                    self.begin(fast);
+                    let addr = self.masked_address(&ptr, &len, &values[2], 0, &lane_ir, span);
+                    self.masked_address(&ptr, &len, &values[2], n as usize - 1, &lane_ir, span);
+                    self.store(&addr, a);
+                    self.jump(done);
+                    self.begin(slow);
+                    for i in 0..n as usize {
+                        let active = self.extract(&values[3], i, "i1");
+                        let yes = self.label();
+                        let next = self.label();
+                        self.conditional(&active, yes, next);
+                        self.begin(yes);
+                        let addr = self.masked_address(&ptr, &len, &values[2], i, &lane_ir, span);
+                        let lane = self.extract(a, i, &lane_ir);
+                        self.store(&addr, &lane);
+                        self.jump(next);
+                        self.begin(next);
+                    }
+                    self.jump(done);
+                    self.begin(done);
+                    self.unit()
                 }
-                self.unit()
             }
         };
         Some(result)

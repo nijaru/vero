@@ -299,6 +299,10 @@ impl<'p> Function<'_, 'p> {
                     |_, _| converted,
                 );
             }
+            ToBits if receiver.ty == Type::Bool => {
+                let mask = self.expr(receiver)?;
+                self.cast("zext", &mask, "i64")
+            }
             ToBits if let Type::Mask(n) = &receiver.ty => {
                 let mask = self.expr(receiver)?;
                 self.mask_bits(&mask, n.array_length())

@@ -180,10 +180,17 @@ On the controlled literal-search workload, ordinary `Str.find` matched or beat
 the earlier handwritten 32-byte SIMD filter, letting the caller remove its
 manual `std.simd` code entirely.
 
-A [SIMD redesign proposal](design/simd.md) is recorded for pre-`v0.0.1` review,
-settling on `Simd[T, 1] == T` / `Mask[1] == bool` unification alongside
-operator comparisons, same-lane broadcasting, safe contiguous loads/stores,
-proven-length chunk iteration and an internal vector ABI.
+A core slice of the [SIMD redesign](design/simd.md) is now implemented and
+adopted in [portable SIMD](spec/07-numerics-and-text.md#portable-simd) and
+[`std.simd`](stdlib/compute.md#stdsimd): `Simd[T, 1] == T` and
+`Mask[1] == bool` canonical unification, `int`/`uint` lanes, lane comparison
+operators (`==`, `!=`, `<`, `<=`, `>`, `>=`) returning `Mask[N]`, same-lane
+scalar broadcasting, `Mask.select`/`prefix`/`count`/`first`, `Simd.from`/
+`to_array`/`load`/`store`/`load_or`, `reduce_wrapping_sum`, and a full-mask
+contiguous fast path on `masked_store`. Remaining SIMD items (proven-length
+`chunks`/`chunks_mut`, `preferred_width`, permutations/casts, and internal
+vector ABI) stay in [design/simd.md](design/simd.md) to be driven by the
+JSON-query application.
 
 Next, finish the remaining P2/P3 controls before adopting new APIs: check
 directory entry kinds and borrowed record views, investigate remaining dense

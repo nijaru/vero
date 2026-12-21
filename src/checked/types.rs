@@ -914,11 +914,24 @@ impl Type {
             Self::Const(e) if e.literal().is_none() && !self.has_generic() => program
                 .eval_const_type(self, program.const_span())
                 .unwrap_or_else(|_| self.clone()),
-            Self::Const(_)
-            | Self::Array { .. }
-            | Self::Index(_)
-            | Self::Simd(..)
-            | Self::Mask(_) => self.map_children(normalize),
+            Self::Const(_) | Self::Array { .. } | Self::Index(_) => self.map_children(normalize),
+            Self::Simd(elem, width) => {
+                let elem = normalize(elem);
+                let width = normalize(width);
+                if width.as_const_integer() == Some(1) {
+                    elem
+                } else {
+                    Self::Simd(Box::new(elem), Box::new(width))
+                }
+            }
+            Self::Mask(width) => {
+                let width = normalize(width);
+                if width.as_const_integer() == Some(1) {
+                    Self::Bool
+                } else {
+                    Self::Mask(Box::new(width))
+                }
+            }
             Self::Span(elem) => Self::Span(Box::new(elem.normalize_depth(program, env, depth + 1))),
             Self::MutSpan(elem) => {
                 Self::MutSpan(Box::new(elem.normalize_depth(program, env, depth + 1)))
@@ -1420,7 +1433,9 @@ impl Type {
     pub(crate) fn is_simd_lane(&self) -> bool {
         matches!(
             self,
-            Self::I8
+            Self::Int
+                | Self::UInt
+                | Self::I8
                 | Self::I16
                 | Self::I32
                 | Self::I64
@@ -2161,6 +2176,11 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
         (Type::Simd(a, n), Type::Simd(b, m)) => {
             unify_pattern(a, b, bindings) && unify_pattern(n, m, bindings)
         }
+        (Type::Simd(a, n), target) if target.is_simd_lane() => {
+            let lane = unify_pattern(a, target, bindings);
+            unify_pattern(n, &Type::const_integer(1), bindings) && lane
+        }
+        (Type::Mask(n), Type::Bool) => unify_pattern(n, &Type::const_integer(1), bindings),
         (Type::Index(a), Type::Index(b))
         | (Type::Mask(a), Type::Mask(b))
         | (Type::Span(a), Type::Span(b))
@@ -2466,6 +2486,14 @@ fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
             unify_two(&a, &b, env) && unify_two(&la, &lb, env)
         }
         (Type::Simd(a, n), Type::Simd(b, m)) => unify_two(&a, &b, env) && unify_two(&n, &m, env),
+        (Type::Simd(a, n), b) if b.is_simd_lane() => {
+            unify_two(&a, &b, env) && unify_two(&n, &Type::const_integer(1), env)
+        }
+        (a, Type::Simd(b, n)) if a.is_simd_lane() => {
+            unify_two(&a, &b, env) && unify_two(&Type::const_integer(1), &n, env)
+        }
+        (Type::Mask(n), Type::Bool) => unify_two(&n, &Type::const_integer(1), env),
+        (Type::Bool, Type::Mask(n)) => unify_two(&Type::const_integer(1), &n, env),
         (Type::Index(a), Type::Index(b))
         | (Type::Mask(a), Type::Mask(b))
         | (Type::Span(a), Type::Span(b))

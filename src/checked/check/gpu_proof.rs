@@ -927,11 +927,17 @@ impl Proof<'_> {
                 other => Ok(Value::Unknown(other.varies())),
             },
             CallTarget::Builtin(BuiltinOp::Simd(
-                SimdOp::Splat
+                SimdOp::MaskPrefix
+                | SimdOp::MaskCount
+                | SimdOp::MaskFirst
+                | SimdOp::FromArray
+                | SimdOp::ToArray
+                | SimdOp::Splat
                 | SimdOp::Compare(_)
                 | SimdOp::Select
                 | SimdOp::Extract
                 | SimdOp::Replace
+                | SimdOp::ReduceWrappingSum
                 | SimdOp::ReduceMin
                 | SimdOp::ReduceMax,
             )) => Ok(Value::Unknown(values.iter().any(Value::varies))),
