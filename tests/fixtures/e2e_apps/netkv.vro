@@ -28,7 +28,7 @@ fn reply(service: Mutex[Box[dyn Store[Error = StoreError] + Send]], line: Str) -
     }
     let n = words.len()
     var guard = service.lock()
-    if let mut store = guard.access() {
+    with mut store = guard.access() {
         if n == 3 and words[0].str() == "PUT" {
             store.put(words[1], words[2])?
             return text("OK\n")?
@@ -186,10 +186,9 @@ fn exercise(prefix: Str, use_deadline: bool) -> Text ! RunError {
         assert(accept_cancelled.load() and cancelled.load() == 4 and drained.load() == 8)
     }
     let guard = service.lock()
-    if let store = guard.inspect() {
+    with store = guard.inspect() {
         return store.stats()?
     }
-    fail .Protocol
 }
 
 fn main() -> ! RunError {

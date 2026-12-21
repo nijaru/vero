@@ -14,7 +14,7 @@ fn Shared.new(take v: T) -> Shared[T] ! AllocationError
 fn Shared.new_recover(take v: T) -> Shared[T] ! (AllocationError, T)
 fn share(self) -> Shared[T]
 fn downgrade(self) -> Weak[T]
-accessor inspect(self) -> read T
+accessor always inspect(self) -> read T
 ```
 
 `Weak[T]` provides
@@ -32,7 +32,7 @@ fn Arc.new(take v: T) -> Arc[T] ! AllocationError
 fn Arc.new_recover(take v: T) -> Arc[T] ! (AllocationError, T)
 fn share(self) -> Arc[T]
 fn downgrade(self) -> ArcWeak[T]
-accessor inspect(self) -> read T
+accessor always inspect(self) -> read T
 ```
 
 `ArcWeak[T]` provides
@@ -49,8 +49,9 @@ the receiver's strong ownership. The last strong drop destroys the
 payload. `upgrade` returns a new strong handle if the payload is still
 alive, or `None` otherwise. An `ArcWeak` upgrade and the last strong drop
 are ordered atomically. Any derived read depends on a live strong handle.
-`inspect` yields only a shared read place, even when the caller has
-exclusive access to the handle.
+Use `with value = handle.inspect() { ... }` to read the payload.
+A strong handle always has a payload, but never grants mutable access
+to it. The operation that can miss is `weak.upgrade()`.
 
 ### Mutexes
 
@@ -71,10 +72,15 @@ with the error for retry.
 It provides
 
 ```vero
-accessor access(mut self) -> mut T
-accessor inspect(self) -> read T
+accessor always access(mut self) -> mut T
+accessor always inspect(self) -> read T
 fn unlock(take self) -> void
 ```
+
+A successful lock always gives access to the protected value.
+Use `with mut value = guard.access() { ... }` to change it or
+`with value = guard.inspect() { ... }` to read it. Leaving the block
+ends the projection, **not** the lock.
 
 `unlock` consumes the guard and releases the lock. Implicit `Drop` also
 releases it. A guard cannot be released while a derived access is live.

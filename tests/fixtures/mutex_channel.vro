@@ -7,22 +7,28 @@ fn pause() {
 
 fn add(m: Mutex[int], n: int) {
     var guard = m.lock()
-    if let mut value = guard.access() {
+    with mut value = guard.access() {
         value += n
     }
 }
 
 fn read_value(m: Mutex[int]) -> int {
     let guard = m.lock()
-    if let value = guard.inspect() {
+    with value = guard.inspect() {
         return value
     }
-    assert(false)
-    return 0
 }
 
 fn pick(m: Mutex[int]) -> MutexGuard[int]? from m {
     m.try_lock()
+}
+
+fn update_then_fail(m: Mutex[int]) -> ! int {
+    var guard = m.lock()
+    with mut value = guard.access() {
+        value += 1
+        fail value
+    }
 }
 
 fn mutex_operations() -> ! AllocationError {
@@ -32,7 +38,7 @@ fn mutex_operations() -> ! AllocationError {
             assert(false);
             return
         }
-        if let value = guard.inspect() {
+        with value = guard.inspect() {
             assert(value == 1)
         }
         # A failed try_lock must neither release the lock nor change pin depth.
@@ -41,8 +47,18 @@ fn mutex_operations() -> ! AllocationError {
         }
         (take guard).unlock()
     }
+    let Err(2) = update_then_fail(m) else {
+        trap()
+    }
+    let Some(guard) = m.try_lock() else {
+        trap()
+    }
+    with value = guard.inspect() {
+        assert(value == 2)
+    }
+    (take guard).unlock()
     add(m, 2)
-    assert(read_value(m) == 3)
+    assert(read_value(m) == 4)
 }
 
 fn contention() -> ! AllocationError {
@@ -66,8 +82,12 @@ fn contention() -> ! AllocationError {
                 pause()
             }
             # On one worker the contender gets to lock before we resume.
-            pause()
-            assert(not acquired.load())
+            with value = guard.inspect() {
+                pause()
+                assert(value == 0 and not acquired.load())
+            }
+            # Ending the read does not unlock the guard.
+            assert(m.try_lock().is_none())
             s.cancel()
             published.store(42, order: .Relaxed)
             (take guard).unlock()
@@ -86,7 +106,7 @@ struct Item {
 
 impl Drop for Item {
     fn drop(mut self) {
-        if let counter = self.drops.inspect() {
+        with counter = self.drops.inspect() {
             counter.fetch_add(self.weight);
         }
     }
@@ -97,11 +117,9 @@ fn item(drops: Arc[Atomic[int]], weight: int) -> Item {
 }
 
 fn count(drops: Arc[Atomic[int]]) -> int {
-    if let counter = drops.inspect() {
+    with counter = drops.inspect() {
         return counter.load()
     }
-    assert(false)
-    return -1
 }
 
 enum Command {
@@ -483,7 +501,7 @@ fn stress() -> ! AllocationError {
             let share = m.share()
             let sender = tx.clone()
             s.spawn(own || {
-                if let mutex = share.inspect() {
+                with mutex = share.inspect() {
                     add(mutex, 1)
                 }
                 sender.send(i) catch _ => assert(false)
@@ -506,17 +524,15 @@ fn stress() -> ! AllocationError {
         }
     }
     assert(sum == 135460)
-    if let mutex = m.inspect() {
+    with mutex = m.inspect() {
         assert(read_value(mutex) == 520)
     }
 }
 
 fn marker(a: Arc[Atomic[int]]) -> int {
-    if let m = a.inspect() {
+    with m = a.inspect() {
         return m.load(order: .Relaxed)
     }
-    assert(false)
-    return -1
 }
 
 # A free slot proves dequeue, not processing. Only the reply confirms the write.
@@ -551,7 +567,7 @@ fn prefetch() {
                 assert(false);
                 return
             }
-            if let m = worker.inspect() {
+            with m = worker.inspect() {
                 m.store(41, order: .Relaxed)
             }
             reply.send(1) catch _ => assert(false)
@@ -589,7 +605,7 @@ fn natural_eof() {
     scope s {
         s.spawn(own || {
             tx.send(1) catch _ => assert(false)
-            if let m = a.inspect() {
+            with m = a.inspect() {
                 m.store(1, order: .Relaxed)
             }
             (take tx).close()
@@ -599,7 +615,7 @@ fn natural_eof() {
         };
         s.spawn(own || {
             other.send(2) catch _ => assert(false)
-            if let m = b.inspect() {
+            with m = b.inspect() {
                 m.store(2, order: .Relaxed)
             }
         }) catch _ => {
@@ -652,7 +668,7 @@ fn eof_before_completion(local: bool) {
                     return
                 }
             }
-            if let m = worker.inspect() {
+            with m = worker.inspect() {
                 m.store(1, order: .Relaxed)
             }
         }) catch _ => {

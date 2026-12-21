@@ -82,21 +82,25 @@ borrows an argument range directly from the caller's stack. Shared
 reads now follow [borrowed bindings](../tests/accessors.rs) without
 a helper, including through a matched list element.
 
+[Projected bindings](comparisons.md#when-should-a-projected-binding-end)
+keep an explicit release point. Use `with` for guaranteed access,
+including shared owners and mutex guards. Only conditional accessors
+use `if let`.
+
 ### Active sprint · days
 
-**Compare a scoped projection with an ordinary binding.** Use the
-[interpreter](../examples/interpreter/src/lib.vro) to test whether nested
-`with` blocks earn their cost on a read path. Compare the same change
-on a [map entry](stdlib/collections.md#map-entries) with fallible acquisition.
+**Separate the cost of storing a callback from the cost of calling it.**
+Start with the [stored scoring rule](design/next.md#retain-the-scoring-rule).
+Make preparation and invocation independently fallible, then run the
+prepared policy on another worker.
 
-1. Try a binding that lasts until block exit and one that ends at last
-   use. When can the owner change again? Which code runs before an
-   early return, a second lookup or a suspended call?
-2. Keep a cleanup-bearing accessor as the counterexample. A user must
-   know when cleanup runs even when no later read keeps the loan live.
-3. Compare both against the existing scoped form. Avoid adding a second
-   spelling unless a different contract needs it. Measure the cost of
-   the chosen form in complete callers.
+1. Compare a named policy, a returned closure and a boxed callback. Which
+   declarations tell the caller what can escape, move, fail or allocate?
+2. Change just one error type. Compare nested `!`, explicit `Result` and
+   a named type at the definition, in inspection and at the diagnostic.
+3. Keep code pointers distinct from captured environments. Check the
+   simplest surviving interface against a second caller, including cleanup
+   on preparation failure and refusal to transfer.
 
 ### Review coverage
 

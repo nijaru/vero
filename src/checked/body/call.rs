@@ -569,14 +569,9 @@ impl Body<'_, '_> {
                                 self.check_dot_collision(&recv_ty, name, Some(id), field, span)?;
                                 let explicit_fn_args =
                                     self.inherent_method_generics(id, written, &impl_subst, span)?;
-                                if let Some(mut projection) = projection
-                                    && let Some(accessor) = &self.program().functions[id.0].accessor
+                                if let Some(projection) = projection
+                                    && self.program().functions[id.0].accessor.is_some()
                                 {
-                                    // Existing yielding `if let` calls on sync handles
-                                    // still lend their payload unconditionally.
-                                    if matches!(recv_ty, Type::Sync(..)) && accessor.always {
-                                        projection.required = true;
-                                    }
                                     let (_, type_args, args) = self.function_arguments(
                                         id,
                                         impl_subst,

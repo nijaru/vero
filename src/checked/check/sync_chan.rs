@@ -131,7 +131,7 @@ impl Checker<'_> {
             CloseReceiver,
         );
 
-        for (name, intent) in [("access", Mut), ("entry", Mut), ("inspect", Read)] {
+        for (name, intent) in [("access", Mut), ("inspect", Read)] {
             let id = self.register_container_intrinsic(
                 name,
                 guard.clone(),
@@ -142,7 +142,7 @@ impl Checker<'_> {
                 vec![],
                 BuiltinOp::Sync(SyncOp::Hosted(GuardPayload)),
             );
-            self.checked.functions[id.0].project_item(elem.clone(), name != "access");
+            self.checked.functions[id.0].project_item(elem.clone(), true);
         }
     }
 }

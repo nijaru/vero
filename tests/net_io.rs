@@ -683,9 +683,7 @@ fn mixed_load_echo_parked_readers_and_channel_drain() {
 const MIXED: &str = r#"
 import std.sync.{Arc, Channel}
 fn atomic_value(counter: Arc[Atomic[int]]) -> int {
-    if let value = counter.inspect() { return value.load() }
-    assert(false)
-    return 0
+    with value = counter.inspect() { return value.load() }
 }
 
 fn echo_once(mut stream: TcpStream, addr: SocketAddr) -> ! IoError {
@@ -759,7 +757,7 @@ fn mixed() -> ! RunError {
                 var socket = TcpStream.connect(addr) catch _ => { assert(false); return }
                 let peer = socket.peer_addr() catch _ => { assert(false); return }
                 assert(peer == addr)
-                if let counter = started_counter.inspect() { counter.fetch_add(1); }
+                with counter = started_counter.inspect() { counter.fetch_add(1); }
                 sleep(Duration.ms(400)) catch _ => assert(false)
                 let msg = [byte]
                 let written = socket.write_progress(msg.span()) catch _ => 0
@@ -769,7 +767,7 @@ fn mixed() -> ! RunError {
                 assert(got == 1 and echo_buf[0] == byte)
                 let eof = socket.read(mut echo_buf) catch _ => -1
                 assert(eof == 0)
-                if let counter = echoed_counter.inspect() { counter.fetch_add(1); }
+                with counter = echoed_counter.inspect() { counter.fetch_add(1); }
             })?;
         }
         for _ in 0..4 {

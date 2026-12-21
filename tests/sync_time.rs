@@ -459,7 +459,7 @@ import std.sync.{Shared, Arc, Atomic}
 struct Payload { drops: Arc[Atomic[int]], value: int }
 impl Drop for Payload {
     fn drop(mut self) {
-        if let drops = self.drops.inspect() { drops.fetch_add(self.value); }
+        with drops = self.drops.inspect() { drops.fetch_add(self.value); }
     }
 }
 fn assert_count(drops: Arc[Atomic[int]], expected: int) {
@@ -477,7 +477,7 @@ fn main() {{
     let retained = first.share()
     let weak = first.downgrade()
     let other_weak = weak.share()
-    if let p = first.inspect() {{ assert(p.value == 1) }} else {{ assert(false) }}
+    with p = first.inspect() {{ assert(p.value == 1) }}
     drop(take first)
     assert_count(drops, 0)
     let upgraded = other_weak.upgrade() ?? {{ assert(false); loop {{}} }}
@@ -501,7 +501,7 @@ fn main() {{
         source(
             root,
             &format!(
-                "{prelude}\nfn main() {{ var x = {family}.new(1)?; if let mut value = x.inspect() {{ value = 2 }} }}"
+                "{prelude}\nfn main() {{ var x = {family}.new(1)?; with mut value = x.inspect() {{ value = 2 }} }}"
             ),
         );
         failure(
@@ -511,10 +511,20 @@ fn main() {{
         source(
             root,
             &format!(
-                "{prelude}\nfn main() {{ let x = {family}.new(1)?; if let value = x.inspect() {{ drop(take x); assert(value == 1) }} }}"
+                "{prelude}\nfn main() {{ let x = {family}.new(1)?; with value = x.inspect() {{ drop(take x); assert(value == 1) }} }}"
             ),
         );
         failure(vero(root, &["check", "main.vro"]), "loan");
+        source(
+            root,
+            &format!(
+                "{prelude}\nfn main() {{ let x = {family}.new(1)?; if let value = x.inspect() {{ assert(value == 1) }} }}"
+            ),
+        );
+        failure(
+            vero(root, &["check", "main.vro"]),
+            "always yields; use with",
+        );
         source(
             root,
             &format!("{prelude}\nfn main() {{ let x = {family}.new(\"borrowed\") }}"),

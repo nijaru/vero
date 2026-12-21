@@ -104,7 +104,7 @@ import .synclib.{acquire, send}
 fn main() {
     let m = Mutex.new(41)?
     var g = acquire(m)
-    with mut value = g.entry() { value += 1 }
+    with mut value = g.access() { value += 1 }
     let (tx, rx) = Channel[int].bounded(1) catch _ => { assert(false); return }
     rx.close()
     with value = g.inspect() {
@@ -168,7 +168,7 @@ fn main() {}
             r#"fn main() -> ! SpawnError {
     let m = Mutex.new(1) catch _ => trap()
     let g = m.lock()
-    scope s { s.spawn(|| { if let value = g.inspect() { assert(value == 1) } })?; }
+    scope s { s.spawn(|| { with value = g.inspect() { assert(value == 1) } })?; }
 }
 "#,
             "scope s",
@@ -215,7 +215,7 @@ fn main() {}
                 r#"fn main() {{
     let m = Mutex.new(1) catch _ => trap()
     var g = m.lock()
-    if let {access} {{
+    with {access} {{
         {release}
         assert(value == 1)
     }}

@@ -352,11 +352,11 @@ import std.sync.{Arc, Atomic}
 struct Token { drops: Arc[Atomic[int]] }
 impl Drop for Token {
     fn drop(mut self) {
-        if let count = self.drops.inspect() { count.fetch_add(1); }
+        with count = self.drops.inspect() { count.fetch_add(1); }
     }
 }
 fn assert_drops(counter: Arc[Atomic[int]], expected: int) {
-    if let count = counter.inspect() { assert(count.load() == expected) } else { assert(false) }
+    with count = counter.inspect() { assert(count.load() == expected) }
 }
 "#;
 
@@ -453,7 +453,7 @@ import std.sync.{Arc, Atomic}
 struct Table { scores: Array[int, 3], drops: Arc[Atomic[int]] }
 impl Drop for Table {
     fn drop(mut self) {
-        if let n = self.drops.inspect() { n.fetch_add(1); }
+        with n = self.drops.inspect() { n.fetch_add(1); }
     }
 }
 fn lookup(table: Table, i: int) -> int { table.scores[i] }
@@ -472,7 +472,7 @@ import std.sync.{Arc, Atomic}
 
 pure fn total(score: pure (int) -> int) -> int { score(0) + score(2) }
 fn expect(drops: Arc[Atomic[int]], n: int) {
-    if let count = drops.inspect() { assert(count.load() == n) } else { assert(false) }
+    with count = drops.inspect() { assert(count.load() == n) }
 }
 test "retry a refused scorer and abandon another" -> ! SpawnError {
     let drops = Arc.new(Atomic.new(0)) catch _ => trap()

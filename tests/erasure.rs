@@ -249,8 +249,8 @@ impl Memory {
         Box.new(Memory.new(value, drops))?
     }
 }
-impl Drop for Memory { fn drop(mut self) { if let count = self.drops.inspect() { count.fetch_add(1); } } }
-impl Drop for Alternate { fn drop(mut self) { if let count = self.drops.inspect() { count.fetch_add(1); } } }
+impl Drop for Memory { fn drop(mut self) { with count = self.drops.inspect() { count.fetch_add(1); } } }
+impl Drop for Alternate { fn drop(mut self) { with count = self.drops.inspect() { count.fetch_add(1); } } }
 impl SizedStore for Memory { fn len(self) { 1 } }
 impl SizedStore for Alternate { fn len(self) { 2 } }
 impl Store[int] for Memory {
@@ -298,7 +298,7 @@ fn flow() -> void ! StoreError {
     assert(forward[int](alternate(temporary_drops)?, 0)? == 0)
     assert(read_owner(alternate(temporary_drops)?) == 2)
     assert(read_owner(Memory.boxed(7, temporary_drops)?) == 1)
-    if let count = temporary_drops.inspect() { assert(count.load() == 4) }
+    with count = temporary_drops.inspect() { assert(count.load() == 4) }
     let drops = Arc.new(Atomic.new(0))?
     {
         var thin = Memory.boxed(2, drops)?
@@ -326,11 +326,11 @@ fn flow() -> void ! StoreError {
             }) catch _ => { assert(false); loop {} }
             (take task).join()
         }
-        if let count = drops.inspect() { assert(count.load() == 1) }
+        with count = drops.inspect() { assert(count.load() == 1) }
     }
-    if let count = drops.inspect() { assert(count.load() == 3) }
+    with count = drops.inspect() { assert(count.load() == 3) }
     let Err(.Unavailable) = exit_early(drops) else { assert(false); return }
-    if let count = drops.inspect() { assert(count.load() == 4) }
+    with count = drops.inspect() { assert(count.load() == 4) }
 }
 
 fn main() -> void ! StoreError { flow()? }

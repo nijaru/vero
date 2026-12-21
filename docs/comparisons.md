@@ -1241,6 +1241,37 @@ unary interpreter took 128 ms and seven requests per nested call.
 After parser comment edits, median check/rebuild times over five runs
 were 259/473 ms before and 261/466 ms after.
 
+### When should a projected binding end?
+
+A plain `let` could flatten the [interpreter's nested reads](../examples/interpreter/src/lib.vro).
+In that call both reads last until return. A [map entry](specimens/log-aggregator/tally/lib.vro)
+is different: a second lookup after the last use of the count rejected
+inside the projection (V1004) and worked immediately outside it.
+
+We modeled two possible `let` rules by placing the closing brace of
+`with` at the last use or at block exit. An accessor logged its release.
+After the final write the caller registered a defer and printed `next`.
+An earlier defer logged `exit` on both paths.
+
+| Release rule | Normal path | Failure just after the write, before the defer |
+| --- | --- | --- |
+| Last use | release, next, defer, exit | release, exit |
+| Block exit | next, defer, release, exit | release, exit |
+
+Block exit forces an extra block to reuse the map. Last use lets adding
+a read move observable cleanup past an unrelated operation. Keep the
+explicit region: the brace tells the caller when the accessor resumes.
+Ending a [mutex projection](stdlib/sync.md#mutexes) does not release
+its guard. The [contention test](../tests/fixtures/mutex_channel.vro)
+checks both suspension during a read and release on a failing return.
+
+Removing the conditional spelling for guaranteed sync accessors left
+the optimized interpreter and log aggregator binaries byte-identical
+to their respective controls on macOS arm64. Ten runs after two warmups
+gave medians of 111 ms for 120,000 two-argument calls and 7.8 ms for
+300,000 log lines. This checks the selected form, not the cost of a
+hypothetical last-use implementation.
+
 ### When does the writer see the first failure?
 
 With an eight-byte buffer and a single append, a scripted sink accepted
