@@ -140,9 +140,19 @@ return type and contract match: `Str.find` and `split_once` take
 cache checks](qualification.md#tested-targets) passed on both hosts.
 Review outstanding correctness and diagnostic issues before sign-off.
 The first serial search comparison matched enumeration, matching lines,
-paths and counts on two controlled inputs on macOS. Profile full scans
-before changing the walker: even a single large file with no matches
-showed a substantial gap. Memory use and parallel scaling remain unmeasured.
+paths and counts on two controlled inputs on macOS. Forward search now
+filters candidates before Two-Way setup (`51615bf`), line cursors validate
+buffered UTF-8 across pulls (`a6cdac0`), and full SIMD masks allow a single
+contiguous load after endpoint checks (`51477f8`). Buffered scalar search
+still beat the explicit SIMD trial. Memory and scaling remain unmeasured.
+
+**Next: audit generated code and the caller together.** Isolate large fixed
+array build cost, SIMD mask extraction, bounds checks and aggregate copies.
+Compare simpler callers using byte search, full-width loads, borrowed record
+blocks and directory entry kinds against existing APIs. These are questions,
+not adopted interfaces. Preserve failure, cleanup and safe access; check
+a second application and adverse inputs before generalizing. Then revisit
+buffer reuse, search preparation and bounded parallel traversal.
 
 | Stage | Evidence needed to move on |
 | --- | --- |
