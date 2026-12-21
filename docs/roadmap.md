@@ -143,8 +143,11 @@ The first serial search comparison matched enumeration, matching lines,
 paths and counts on two controlled inputs on macOS. Forward search now
 filters candidates before Two-Way setup (`51615bf`), line cursors validate
 buffered UTF-8 across pulls (`a6cdac0`), and full SIMD masks allow a single
-contiguous load after endpoint checks (`51477f8`). Buffered scalar search
-still beat the explicit SIMD trial. Memory and scaling remain unmeasured.
+contiguous load after endpoint checks (`51477f8`). The SIMD trial overtook
+scalar search on sparse matches after primitive mask operators became
+available for inlining across units (`0f8796d`). The bottleneck was passing
+individual lanes across a call, not the semantics of `Mask.to_bits()`.
+Memory and scaling remain unmeasured.
 
 [Native stack qualification](qualification.md#native-tail-calls) passes
 again on both hosts. Recursive functions share code generation units with
@@ -156,8 +159,8 @@ spot check). Shared helpers can broaden invalidation in recursive programs.
 Fresh fixed-array repeats now initialize the local directly (`8fa9d06`).
 A 16 KiB stdin reader's native compilation stage fell from 3,946 to 58 ms
 in a macOS arm64 spot check (LLVM 23, optimized, no object hits).
-Inspect SIMD mask extraction,
-bounds checks and aggregate copies.
+Inspect remaining bounds checks and aggregate copies. Test whether ordinary
+library calls can deliver the same throughput as explicit SIMD.
 Compare simpler callers using byte search, full-width loads, borrowed record
 blocks and directory entry kinds against existing APIs. These are questions,
 not adopted interfaces. Preserve failure, cleanup and safe access; check
