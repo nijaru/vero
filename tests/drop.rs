@@ -408,7 +408,7 @@ fn checker_rejects_partial_moves_and_explicit_hooks() {
         assert!(
             error.contains("must be non-fallible")
                 || error.contains("return type does not match")
-                || error.contains("fail requires a written fallible header"),
+                || error.contains("cannot fail here: no enclosing error result"),
             "{error}"
         );
     }

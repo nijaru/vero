@@ -701,10 +701,10 @@ fn invalid_views_mutability_and_fallibility() {
         Some(1),
     );
     reject(
-        "missing fallible header",
-        "enum Error { Bad }\nfn ordinary() -> Result[void, Error] { fail .Bad }\n",
+        "generic return is not a known result",
+        "enum Error { Bad }\nfn ordinary[T]() -> T { fail .Bad }\n",
         "V1010",
-        "written fallible header",
+        "no enclosing error result",
         2,
         None,
     );

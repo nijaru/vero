@@ -73,20 +73,25 @@ kept stop decisions with the caller. A [fallible binding](spec/04-control-and-er
 and an explicit step now propagate the same causes. Keep explicit reads
 when adding a path or recovering after a bad line.
 
+[Callback extraction](comparisons.md#what-changes-when-the-callback-returns-a-result)
+now preserves `fail` under a known result type. Only a written fallible
+header wraps a normal return as success.
+
 ### Active sprint · days
 
-**Make callback extraction predictable.** A named fallible helper can
-return a bare success and use `fail`. In a contextually typed closure,
-the same body needs a written fallible header or explicit `Ok` and
-`Err`. Decide whether that distinction earns its cost.
+**Review a whole application edit.** Use the [interpreter](../examples/interpreter/README.md)
+to compare the language as written with the [design baseline](design/next.md).
+Add a function of two arguments in the interpreted language. This is
+a workload for Vero, not a proposal to change Vero's call syntax.
 
-1. Move a stopping condition between a named helper, an inline closure
-   and a stored policy. Preserve early exits, captures and error context.
-2. Compare written and inferred result boundaries for a generic caller,
-   including a result that is itself a payload. Check whether changing
-   a provider can silently redirect an exit or add a wrapper.
-3. Compare diagnostics and optimized calls across modules. Keep one
-   rule that explains both the common case and the nested result.
+1. Trace one call through parsing, capture, evaluation, diagnostics and
+   interactive retry. Compare direct arguments with the existing nested
+   functions. Keep source locations and failed-replacement behavior.
+2. Identify which complexity belongs to the interpreter and which Vero
+   imposes. Compare an idiomatic implementation in another language and
+   a clean-sheet interface before changing a contract.
+3. Measure allocations, throughput and edit latency. Test the most
+   promising simplification in a second application before adopting it.
 
 ### Review coverage
 
@@ -97,8 +102,8 @@ across rows, then try a different caller that could reverse the decision.
 | Area | Existing control | Open decision or distinguishing edit |
 | --- | --- | --- |
 | Ownership and lifetime | [Loans and transfers](design/next.md#rules-at-module-boundaries) | Keep the [provider-to-reader edit](../tests/incremental_lsp/project.rs) as a control across extraction. |
-| Expressions and control flow | [Iteration](design/iteration.md) | Extract a failing loop body. Preserve exit targets, evaluation order and cleanup. |
-| Calls and abstraction | [Stored policy](design/next.md#retain-the-scoring-rule) | Replace a closure with a named policy. Compare bounds, inference, dispatch and allocation. |
+| Expressions and control flow | [Iteration](design/iteration.md) | Keep the [extraction trial](comparisons.md#does-extracting-the-loop-force-an-indirect-call) as a control for exits and cleanup. |
+| Calls and abstraction | [Stored policy](design/next.md#retain-the-scoring-rule) | Compare [stored and inline policies](comparisons.md#what-changes-when-the-callback-returns-a-result) with interpreted functions. |
 | Data and failure | [Inventory](../tests/fixtures/inventory/README.md) | Change validation and retry independently. Which conversions repeat information? |
 | Library contracts | [Traversal and growth](design/collections.md) | Replace a stable collection with a refillable source. Account for copies, retention and partial I/O. |
 | Systems and concurrency | [Four gates](#language-design-review) | Change synchronous work to queued work. Check cancellation, foreign lifetime, numeric order and device visibility. |

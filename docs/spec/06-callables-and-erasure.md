@@ -25,13 +25,13 @@ For example, `let saved: Result[int, Failure] = read().map_err(.Input)`
 provides that context. In `read().map_err(Failure.Input)?`, `?` alone
 does not fix the operand's error type.
 
-Postfix `?` uses the ordinary [propagation rules](04-control-and-errors.md#result-first-error-handling),
-including in a contextually typed closure or one with an explicit
-`Result[T, E]` return type. On `T ! never`, it extracts `T`
-in any closure. Only `fail` and automatic `Ok` wrapping require a
-written `-> T ! E` header, including its void abbreviation. For
-example, a contextually typed closure can return
-`|x| Ok(parse_page(x)?)`. A closure's own `return` exits that closure.
+A closure has its own [return boundary](04-control-and-errors.md#result-first-error-handling).
+If the caller expects `(int) -> bool ! Error`, the closure can use
+`|n| { if n < 0 { fail .Negative }; Ok(n == 2) }`. Both `fail` and
+a failed `?` exit the closure, not the caller. Only a written
+`-> bool ! Error` on the closure lets its body return a bare `bool`.
+Without that header, a tail such as `check(n)` passes the whole result
+through.
 
 ### Action restrictions
 

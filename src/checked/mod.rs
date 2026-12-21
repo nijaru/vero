@@ -999,7 +999,6 @@ pub enum Exit {
     Return,
     ReturnOk,
     ReturnNone,
-    ReturnErr,
     Fail,
     Break(LoopId),
     Continue(LoopId),

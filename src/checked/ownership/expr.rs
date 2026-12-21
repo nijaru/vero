@@ -643,7 +643,7 @@ impl Builder<'_> {
                         VariantId::Err
                     };
                     self.refine(value, failure_tag, true);
-                    let payload = if matches!(failure, Exit::Fail | Exit::ReturnErr) {
+                    let payload = if *failure == Exit::Fail {
                         self.project(out, source, payload_path(VariantId::Err));
                         Some(out)
                     } else {

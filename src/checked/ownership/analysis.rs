@@ -1384,7 +1384,7 @@ impl Analyzer<'_> {
                         .collect();
                     let wrapper = match exit {
                         Exit::ReturnOk => Some(VariantId::Ok),
-                        Exit::Fail | Exit::ReturnErr => Some(VariantId::Err),
+                        Exit::Fail => Some(VariantId::Err),
                         _ => None,
                     };
                     if let Some(tag) = wrapper {

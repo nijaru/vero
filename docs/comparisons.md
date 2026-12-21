@@ -1193,6 +1193,23 @@ on stdin, each reported 160,000. Median process times were 26, 28, 25
 and 25 ms respectively (12 rotated runs per version after four warmups;
 22–70 ms overall). The spread doesn't support ranking them.
 
+### What changes when the callback returns a result?
+
+Moving the stop policy into a closure used to require repeating the
+fallible header just to keep `catch e => fail .Invalid(n, take e)`.
+The [closure rule](spec/06-callables-and-erasure.md) now lets the
+expected result supply the error type. Inferring **success wrapping**
+from that same type would change `|| Err(7)` from failure to success
+when the payload is itself a result. The [nested control](../tests/closures.rs)
+requires `Ok(Err(7))` or a written fallible header for that choice.
+
+A second Logscope trial returned the line number at the first API 503.
+An inline closure, the same closure with a written fallible header and
+a named helper produced identical opt-3 executables on macOS arm64.
+Storing a captured limit in a boxed policy added allocation and release
+calls in main. All four stopped on line two, left the next line available,
+and distinguished malformed records from invalid UTF-8 across modules.
+
 ### When does the writer see the first failure?
 
 With an eight-byte buffer and a single append, a scripted sink accepted

@@ -777,7 +777,7 @@ impl<'a> Builder<'a> {
             seen[node] = true;
             let instruction = &self.graph[node];
             if let Event::Exit { span, exit, .. } = instruction.event
-                && !matches!(exit, Exit::Fail | Exit::ReturnErr)
+                && exit != Exit::Fail
             {
                 return Err(
                     Diagnostic::invalid("V1010", "always accessor exits without yielding").at(span),

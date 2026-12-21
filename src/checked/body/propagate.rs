@@ -131,21 +131,24 @@ impl Body<'_, '_> {
         )
     }
 
+    // A written ! header changes what a normal return supplies, not
+    // where fail and ? send their error payload.
+    pub(super) fn error_target(&self) -> Option<Type> {
+        if let Some(err) = &self.err {
+            return Some(self.normalize(err));
+        }
+        match self.normalize(&self.ret) {
+            Type::Result { err, .. } => Some(*err),
+            _ => None,
+        }
+    }
+
     pub(super) fn propagate_value(
         &mut self,
         value: CheckedExpr,
         expected: Option<&Type>,
         span: Span,
     ) -> Result<CheckedExpr> {
-        let ret = self.normalize(&self.ret);
-        let enclosing_error = self
-            .err
-            .as_ref()
-            .map(|e| (self.normalize(e), Exit::Fail))
-            .or_else(|| match &ret {
-                Type::Result { err, .. } => Some(((**err).clone(), Exit::ReturnErr)),
-                _ => None,
-            });
         let mut conversion = None;
         let (ty, failure) = match self.normalize(&value.ty) {
             Type::Result { ok, err } if *err == Type::Never => (*ok, None),
@@ -172,7 +175,7 @@ impl Body<'_, '_> {
             }
             Type::Result { ok, err } => {
                 let error_name = || err.display_in(self.program(), &self.env.generics);
-                let (target, exit) = enclosing_error.ok_or_else(|| {
+                let target = self.error_target().ok_or_else(|| {
                     invalid(
                         span,
                         format!(
@@ -205,9 +208,11 @@ impl Body<'_, '_> {
                     );
                     conversion = Some((target, id, index));
                 }
-                (*ok, Some(exit))
+                (*ok, Some(Exit::Fail))
             }
-            Type::Option(elem) if self.err.is_none() && matches!(ret, Type::Option(_)) => {
+            Type::Option(elem)
+                if self.err.is_none() && matches!(self.normalize(&self.ret), Type::Option(_)) =>
+            {
                 (*elem, Some(Exit::ReturnNone))
             }
             Type::Option(_) => {

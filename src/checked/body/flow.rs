@@ -352,13 +352,11 @@ impl Body<'_, '_> {
             ),
             "fail" => (
                 Exit::Fail,
-                self.err
-                    .clone()
-                    .ok_or_else(|| {
-                        invalid(span, "fail requires a written fallible header").hint(
-                            "Write the signature as `-> T ! E` to use `fail` and implicit success; explicit `Result[T, E]` returns use `Err(...)`.",
-                        )
-                    })?,
+                self.error_target().ok_or_else(|| {
+                    invalid(span, "cannot fail here: no enclosing error result").hint(
+                        "Declare a fallible result such as `-> T ! E` or supply a result type for the closure.",
+                    )
+                })?,
             ),
             _ => unreachable!(),
         };

@@ -445,7 +445,7 @@ in the same drain. The scope waits for both tasks on exit.
 
 [Callables and captures](spec/06-callables-and-erasure.md)
 
-## Error wrapping follows the written signature
+## Success wrapping follows the written signature
 
 ```vero
 enum ReadError { Empty }
@@ -467,9 +467,10 @@ fn id[T](take x: T) -> T {
 ```
 
 - **Accept** `count(4)` as `Ok(4)` and `count(0)` as `Err(.Empty)`.
-  Accept propagation through `explicit` with the same error type.
-- **Reject** substituting a plain `n` in `explicit` or using `fail` under
-  an explicit `Result` or generic result signature.
+  Accept both `count(n)?` inside `Ok` and an early `fail .Empty` in
+  `explicit`.
+- **Reject** substituting a plain `n` in `explicit` or using `fail` in
+  `id`, whose return type is abstract.
 - **Accept** `id(count(0))` preserving the whole result. Under a written
   `-> Result[int, ReadError] ! OuterError`, a normal tail `Err(.Empty)`
   becomes `Ok(Err(.Empty))`. A failing `?` returns its matching outer

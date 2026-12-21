@@ -265,7 +265,7 @@ impl<'p> Function<'_, 'p> {
                     self.ret(&value);
                 }
             }
-            Exit::ReturnOk | Exit::ReturnErr | Exit::Fail | Exit::ReturnNone => {
+            Exit::ReturnOk | Exit::Fail | Exit::ReturnNone => {
                 let (variant, payload) = match exit {
                     Exit::ReturnOk => (VariantId::Ok, vec![(0, value)]),
                     Exit::ReturnNone => (VariantId::None, vec![]),

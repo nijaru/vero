@@ -782,12 +782,14 @@ fn main() {
 }
 
 #[test]
-fn only_a_written_fallible_closure_header_wraps_the_inner_result() {
+fn fail_targets_the_outer_result_but_only_a_fallible_header_wraps_success() {
     let invoke =
         "fn invoke(f: () -> Result[int, int] ! int) -> Result[Result[int, int], int] { f() }";
     let dir = temp();
     let cases = r#"
 fn main() {
+    assert(invoke(|| fail 7) == Err(7))
+    assert(invoke(|| Ok(Err(7))) == Ok(Err(7)))
     assert(invoke(|| Err(7)) == Err(7))
     assert(invoke(|| -> Result[Result[int, int], int] { Err(7) }) == Err(7))
     assert(invoke(|| -> Result[int, int] ! int { Err(7) }) == Ok(Err(7)))
@@ -797,9 +799,74 @@ fn main() {
     fs::write(dir.path().join("main.vro"), format!("{invoke}\n{cases}")).unwrap();
     success(vero(dir.path(), &["run", "main.vro"]));
     reject(
-        &format!("{invoke}\nfn main() {{ let _ = invoke(|| fail 7) }}"),
+        "fn main() -> ! int { let f = || fail 7 }",
         "V1010",
-        "fail requires a written fallible header",
+        "no enclosing error result",
+    );
+    reject(
+        &format!("{invoke}\nfn main() {{ let _ = invoke(|| 7) }}"),
+        "V1010",
+        "expected Result",
+    );
+}
+
+#[test]
+fn failure_stays_in_the_policy_across_extraction_and_storage() {
+    let dir = temp();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'policies'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src/policy")).unwrap();
+    let path = root.join("src/policy/lib.vro");
+    let provider = r#"pub type Check = Result[bool, int]
+pub fn run[T](x: T, test: (T) -> Check) -> Check { test(x) }
+pub fn named(n: int) -> Check {
+    if n < 0 { fail n }
+    Ok(n == 2)
+}
+pub fn stored(limit: int) -> Box[own (int) -> Check] ! AllocationError {
+    Box.new(own |n| {
+        if n < 0 { fail n }
+        Ok(n == limit)
+    })?
+}"#;
+    fs::write(&path, provider).unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"import .policy.{run, named, stored}
+fn main() {
+    let policy = stored(2)?
+    for n in [-1, 2, 3] {
+        var checked = 0
+        let result = run(n, |v| {
+            defer { checked += 1 }
+            if v < 0 { fail v }
+            Ok(v == 2)
+        })
+        assert(checked == 1)
+        assert(result == named(n) and result == policy(n))
+        if n < 0 { assert(result == Err(-1)) } else { assert(result == Ok(n == 2)) }
+    }
+}"#,
+    )
+    .unwrap();
+    success(vero(root, &["run"]));
+
+    // Replacing the callback's result with the success type must not send
+    // its failure to the caller or silently supply a wrapper.
+    fs::write(
+        path,
+        provider.replace("test: (T) -> Check) -> Check", "test: (T) -> bool) -> bool"),
+    )
+    .unwrap();
+    let out = vero(root, &["check"]);
+    assert!(
+        !out.status.success()
+            && String::from_utf8_lossy(&out.stderr).contains("no enclosing error result"),
+        "{out:?}"
     );
 }
 
