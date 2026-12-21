@@ -161,24 +161,36 @@ A 16 KiB stdin reader's native compilation stage fell from 3,946 to 58 ms
 in a macOS arm64 spot check (LLVM 23, optimized, no object hits).
 A byte checksum using ordinary `map` and `fold` made two out-of-line
 calls per byte. Making small static callbacks visible to LLVM (`de55bd2`)
-let it vectorize both the closure and imported-function versions. On
-macOS arm64 at `--opt 2`, 32 passes over 1 MiB plus three bytes took
-3.90 ms with the closure (previously 47.37 ms), 3.96 ms with the imported
-mapper and 3.86 ms with the direct loop (nine warm process runs, medians
-including file input; wrapping u64 sum). This is a control, not a general
-guarantee about traversal.
+let it vectorize both the closure and imported-function versions. Extending
+that visibility to direct calls to small scalar leaves when optimizing
+(`--opt > 0`) closed the remaining cross-module gap for ordinary `for` loops
+and indexed destination writes without widening `-O0` cache invalidation:
+across 32 passes over 1 MiB plus three bytes with an imported mapper (macOS
+arm64, `--opt 2`, nine warm runs), direct wrapping loops fell from `31.94 ms`
+to `4.44 ms` (matching `map().fold()` at `4.63 ms`), checked loops fell from
+`31.75 ms` to `12.54 ms` (matching checked `map().fold()` at `12.61 ms`),
+and indexed destination writes fell from `31.79 ms` to `6.71 ms`. Early stop
+before a trapping element and checked overflow at the vector boundary passed
+at both `-O0` and `-O2`.
 
-Next, [test ordinary map consumers](design/api-audit.md#transforming-a-sequence)
-in a complete application. Check exact lengths, early stop, checked
-arithmetic and a cross-module edit before proposing syntax or new APIs.
-Keep LLVM and MLIR for native code. Compare structured lowering only
-where optimized IR shows a lost fact; measure rebuild time as well as
-execution. Test whether ordinary search calls can match explicit SIMD.
-Compare simpler callers using byte search, full-width loads, borrowed record
-blocks and directory entry kinds against existing APIs. These are questions,
-not adopted interfaces. Preserve failure, cleanup and safe access; check
-a second application and adverse inputs before generalizing. Then revisit
-buffer reuse, search preparation and bounded parallel traversal.
+Runtime forward substring search now uses a NEON/SSE2 packed-pair prefilter
+with linear-time Two-Way fallback on repetitive inputs, and reverse single-byte
+search uses a 16-byte SIMD scan (verified on macOS arm64 and Linux x86-64).
+On the controlled literal-search workload, ordinary `Str.find` matched or beat
+the earlier handwritten 32-byte SIMD filter, letting the caller remove its
+manual `std.simd` code entirely.
+
+A [SIMD redesign proposal](design/simd.md) is recorded for pre-`v0.0.1` review,
+settling on `Simd[T, 1] == T` / `Mask[1] == bool` unification alongside
+operator comparisons, same-lane broadcasting, safe contiguous loads/stores,
+proven-length chunk iteration and an internal vector ABI.
+
+Next, finish the remaining P2/P3 controls before adopting new APIs: check
+directory entry kinds and borrowed record views, investigate remaining dense
+output and memory/scaling costs, build the contrasting JSON-query application
+(as a second test of iteration, ownership, error recovery and SIMD
+permutations), and evaluate adopting the settled [SIMD design](design/simd.md).
+Keep LLVM and MLIR for native code; preserve failure, cleanup and safe access.
 
 | Stage | Evidence needed to move on |
 | --- | --- |
