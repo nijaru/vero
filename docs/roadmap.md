@@ -117,14 +117,16 @@ return type and contract match: `Str.find` and `split_once` take
   `scope_gate3`, `mutex_channel`) pass on HEAD; Friction Ledger #3
   (fine-grained capabilities vs. `pure` + `via`) settled as `keep-binary-pure`
   in [semantic-audit.md](design/semantic-audit.md#1-effects-capabilities-and-error-boundaries).
-- **Compiler architecture (Phase 1 & 2 landed):**
+- **Compiler architecture (Phases 1–3 landed):**
   - Deferred unreachable builtin and stdlib body checking in `check_package`
-    (`eb66e17`), preserving one authoritative `CheckedProgram` while cutting
-    `Inventory` cold/body-edit check time from `49.2–50.8 ms` to `27.1 ms`
-    (`check::builtins` `18.9 ms → 0.5–2.7 ms`).
+    (`eb66e17`), indexed inherent methods by name and trait impls by `TraitId`
+    (`545c21b`), and eliminated redundant state cloning and live-set scans in
+    `ownership::Analyzer::solve` and `liveness`, cutting `Inventory` cold/body-edit
+    check time from `49.2–50.8 ms` to `23.6 ms` (`>2×` faster; `check::builtins`
+    `18.9 ms → 0.6 ms`).
   - Per-module MLIR compilation units (CGUs) with stable cross-CGU symbols,
     parallel `mlir-translate`/`clang -c`, and a content-addressed `.o` cache
-    (`.vero-cache/v1/cgu/`). On [Inventory](../tests/fixtures/inventory/README.md)
+    (`.vero-cache/v1/cgu/`, `b55c39f`). On [Inventory](../tests/fixtures/inventory/README.md)
     (7 modules, macOS arm64, release `vero`, LLVM 23):
     - Cold build: `284 ms → ~260 ms` (`-O0`), `462 ms → ~320 ms` (`-O2`, `-31%`).
     - Real single-module body edit (`src/report`): `11/12` CGU `.o` hits,

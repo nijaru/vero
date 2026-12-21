@@ -526,32 +526,49 @@ impl Analyzer<'_> {
             queued[node] = false;
             let mut state = states[node].clone().unwrap();
             self.apply(node, &mut state, None)?;
-            for &next in &self.graph[node].next {
-                let mut incoming = state.clone();
+            let nexts = &self.graph[node].next;
+            let last_idx = nexts.len().saturating_sub(1);
+            let mut state_opt = Some(state);
+            for (idx, &next) in nexts.iter().enumerate() {
+                let mut incoming = if idx == last_idx {
+                    state_opt.take().unwrap()
+                } else {
+                    state_opt.as_ref().unwrap().clone()
+                };
                 // A live view reaches its backing cell: retain backing slots
                 // transitively so later reads and invalidation checks still
                 // see provenance written through another alias.
-                let mut retained: BTreeSet<_> = self.live[next].keys().copied().collect();
-                loop {
-                    let mut added = Vec::new();
-                    for slot in &retained {
-                        for dep in incoming.values.get(slot).into_iter().flatten() {
-                            if let Some(loan) = &dep.loan {
-                                let backing = Slot::Local(loan.backing.root);
-                                if incoming.values.contains_key(&backing)
-                                    && !retained.contains(&backing)
-                                {
-                                    added.push(backing);
+                if !incoming.values.is_empty() {
+                    let live_next = &self.live[next];
+                    if !incoming
+                        .values
+                        .keys()
+                        .all(|slot| live_next.contains_key(slot))
+                    {
+                        let mut retained: BTreeSet<Slot> = incoming
+                            .values
+                            .keys()
+                            .copied()
+                            .filter(|slot| live_next.contains_key(slot))
+                            .collect();
+                        let mut work: Vec<Slot> = retained.iter().copied().collect();
+                        while let Some(slot) = work.pop() {
+                            if let Some(deps) = incoming.values.get(&slot) {
+                                for dep in deps {
+                                    if let Some(loan) = &dep.loan {
+                                        let backing = Slot::Local(loan.backing.root);
+                                        if incoming.values.contains_key(&backing)
+                                            && retained.insert(backing)
+                                        {
+                                            work.push(backing);
+                                        }
+                                    }
                                 }
                             }
                         }
+                        incoming.values.retain(|slot, _| retained.contains(slot));
                     }
-                    if added.is_empty() {
-                        break;
-                    }
-                    retained.extend(added);
                 }
-                incoming.values.retain(|slot, _| retained.contains(slot));
                 let changed = match &mut states[next] {
                     Some(prior) => prior.merge(incoming),
                     slot @ None => {
@@ -3450,15 +3467,21 @@ pub(super) fn liveness(graph: &[Instruction]) -> Vec<Live<'_>> {
     while let Some(node) = pending.pop_front() {
         queued[node] = false;
         let instruction = &graph[node];
-        let mut incoming = Live::new();
-        for &next in &instruction.next {
-            for (&slot, demand) in &live[next] {
-                incoming
-                    .entry(slot)
-                    .and_modify(|d| d.merge(demand))
-                    .or_insert_with(|| demand.clone());
+        let mut incoming = match instruction.next.as_slice() {
+            [] => Live::new(),
+            [only] => live[*only].clone(),
+            [first, rest @ ..] => {
+                let mut map = live[*first].clone();
+                for &next in rest {
+                    for (&slot, demand) in &live[next] {
+                        map.entry(slot)
+                            .and_modify(|d| d.merge(demand))
+                            .or_insert_with(|| demand.clone());
+                    }
+                }
+                map
             }
-        }
+        };
         if let Some(definition) = instruction.event.definition() {
             incoming.remove(&definition);
         }
