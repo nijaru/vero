@@ -661,6 +661,11 @@ pub enum ProjectionIntent {
 }
 
 impl CheckedFunction {
+    /// Even a required projection can bypass its body on acquisition failure.
+    pub fn guaranteed_yield(&self) -> bool {
+        self.accessor.as_ref().unwrap().always && self.result_header_err.is_none()
+    }
+
     pub fn call_type(&self) -> Type {
         match &self.result_header_err {
             Some(err) => Type::result(self.return_ty.clone(), err.clone()),

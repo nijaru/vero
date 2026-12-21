@@ -140,7 +140,7 @@ limit 5
 ```
 
 `with` requires an `always` accessor: it yields exactly once on a normal
-path. `if let` also works when an accessor can skip the body. `value`
+path. Use `if let` for a conditional accessor, such as a map lookup. `value`
 here names the stored integer, not a copy. The accessor resumes after
 the block releases the place.
 

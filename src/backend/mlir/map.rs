@@ -223,13 +223,11 @@ impl<'p> Function<'_, 'p> {
                         if op == Insert {
                             this.drop_value(&v, value);
                             this.drop_value(&k, key);
-                            let refused = layout::variants(this.module.program, err)[0];
-                            let error = this.sum(err, refused, &[]);
+                            let error = this.allocation_refused(err);
                             return Some(this.sum(ty, VariantId::Err, &[(0, error)]));
                         }
                         let error_ty = layout::field(this.module.program, err, 0);
-                        let refused = layout::variants(this.module.program, error_ty)[0];
-                        let error = this.sum(error_ty, refused, &[]);
+                        let error = this.allocation_refused(error_ty);
                         let tuple = this.zero(&this.ty(err));
                         let tuple = this.insert(&tuple, 0, &error);
                         let tuple = this.insert(&tuple, 1, &k);

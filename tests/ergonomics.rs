@@ -746,11 +746,11 @@ fn main() {
     var map = Map[Key, Item].new()
     let first = Key { key: 1, stamp: 10 }
     let original = Item { value: 100 }
-    if let mut item = map.entry_or_insert(take first, take original) { item.value += 1 } else { trap() }
+    with mut item = map.entry_or_insert(take first, take original) { item.value += 1 }?
     print("inserted") catch _ => assert(false)
     let duplicate = Key { key: 1, stamp: 20 }
     let unused = Item { value: 200 }
-    if let mut item = map.entry_or_insert(take duplicate, default: take unused) { item.value += 1 } else { trap() }
+    with mut item = map.entry_or_insert(take duplicate, default: take unused) { item.value += 1 }?
     assert(map.len() == 1)
     print("updated") catch _ => assert(false)
     drop(take map)
@@ -765,7 +765,7 @@ fn main() {
         root,
         r#"fn main() {
         var map = Map[int, int].new()
-        if let mut n = map.entry_or_insert(1, 2) { map.insert(3, n)? } else { trap() }
+        with mut n = map.entry_or_insert(1, 2) { map.insert(3, n)? }?
     }"#,
     );
     failure(

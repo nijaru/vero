@@ -652,6 +652,11 @@ impl<'p> Function<'_, 'p> {
         })
     }
 
+    pub(super) fn allocation_refused(&mut self, err: &Type) -> Value {
+        let refused = layout::variants(self.module.program, err)[0];
+        self.sum(err, refused, &[])
+    }
+
     /// Only commit after securing capacity or scratch storage.
     pub(super) fn on_allocation(
         &mut self,
@@ -670,8 +675,7 @@ impl<'p> Function<'_, 'p> {
                 Some(this.sum(ty, VariantId::Ok, payload.as_slice()))
             },
             |this| {
-                let refused = layout::variants(this.module.program, err)[0];
-                let error = this.sum(err, refused, &[]);
+                let error = this.allocation_refused(err);
                 Some(this.sum(ty, VariantId::Err, &[(0, error)]))
             },
         )

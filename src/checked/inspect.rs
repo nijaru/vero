@@ -712,6 +712,7 @@ fn declaration(
                     ProjectionIntent::Mut => "mut",
                 };
                 let yielded = display_with(g, &accessor.ty);
+                let failure = err.as_ref().map_or_else(String::new, |e| format!(" ! {e}"));
                 let extra = &function.params[1..];
                 let mut params = vec![regions::receiver_text(program, receiver.unwrap())];
                 params.extend(extra.iter().map(format_param));
@@ -724,11 +725,12 @@ fn declaration(
                 };
                 return json!({
                     "kind": "accessor", "name": name, "public": function.is_pub || api,
-                    "signature": format!("{}accessor {}{name}{gen_str}({params}) -> {intent} {yielded}{where_clause}", prefix(function.is_pub), if accessor.always { "always " } else { "" }),
+                    "signature": format!("{}accessor {}{name}{gen_str}({params}) -> {intent} {yielded}{failure}{where_clause}", prefix(function.is_pub), if accessor.always { "always " } else { "" }),
                     "receiver": receiver_json,
                     "params": extra.iter().map(param_json).collect::<Vec<_>>(),
                     "inherent_on": function.inherent_on.as_ref().map(|ty| display_with(g, ty)),
                     "may_suspend": function.may_suspend,
+                    "result_header_error": err,
                     "yield": { "intent": intent, "type": yielded, "always": accessor.always },
                 });
             }

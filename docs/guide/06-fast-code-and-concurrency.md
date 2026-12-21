@@ -33,8 +33,9 @@ them, so reserve before taking a span or borrowing a map entry.
 `Map[Text, int]` owns its keys but accepts a zero-copy `Str` probe.
 Here only a miss builds a `Text`. The tradeoff is a second lookup on
 insertion. If you already own the key, consider
-[`entry_or_insert`](../stdlib/collections.md#map-entries). Its `else`
-branch means the insertion was refused, not that the key was missing.
+[`entry_or_insert`](../stdlib/collections.md#map-entries) to probe once.
+In `with mut n = counts.entry_or_insert(key, 0) { n += 1 }?`, the final
+`?` propagates allocation refusal.
 
 ## Scan a column and mask the tail
 

@@ -19,11 +19,9 @@ impl Tally {
         Tally { counts: Map[u8, int].new(), releases: 0 }
     }
     fn add(mut self, level: u8) -> ! LogError {
-        if let mut n = self.counts.entry_or_insert(level, 0) {
+        with mut n = self.counts.entry_or_insert(level, 0) {
             n = checked_total(n, 1)?
-        } else {
-            fail .Allocation(.Refused)
-        }
+        }?
     }
     pub fn set(mut self, key: u8, count: int) -> ! LogError {
         self.counts.set(key, count)?

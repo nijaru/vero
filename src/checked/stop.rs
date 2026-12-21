@@ -1056,13 +1056,7 @@ impl Protocol<'_> {
                                 ));
                             }
                         }
-                        // Only conditional accessors have a path around the caller body.
-                        if self.program.functions[accessor.0]
-                            .accessor
-                            .as_ref()
-                            .unwrap()
-                            .always
-                        {
+                        if self.program.functions[accessor.0].guaranteed_yield() {
                             return Ok(paths);
                         }
                         if let Some(otherwise) = otherwise {

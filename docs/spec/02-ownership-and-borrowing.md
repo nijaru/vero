@@ -520,11 +520,17 @@ of type `V` in the exclusive receiver footprint. `-> read V` uses `yield place`
 for a readable place of type `V` in the receiver footprint. An activation
 can yield at most once. The declaration determines how callers bind the place:
 
-- `accessor always` must yield on every path that returns or falls through.
-  Use `with`. The body runs once on normal completion, so there is no
-  `else` or implicit path around the body. The guarantee does not imply
-  termination or rule out a trap.
-- Plain `accessor` may return or fall through without yielding. Use
+- `accessor always` must yield on every successful path. Use `with`.
+  There is no `else`. The guarantee does not imply termination or rule
+  out a trap.
+- An `accessor always` can declare `-> mut V ! E` or `-> read V ! E`.
+  Acquisition can fail **before** yielding. The accessor runs its cleanup,
+  skips the caller body and returns the error. The whole `with` expression
+  has type `void ! E`, so apply `?` or `catch` after the closing brace.
+  These handle acquisition only. A transfer inside the caller body still
+  targets the caller. An error cannot carry a view: the projection loan
+  ends before the handler runs.
+- Plain `accessor` is infallible but may finish without yielding. Use
   `if let`, even if the current implementation always yields. Callers
   cannot infer a stronger guarantee from the body.
 
@@ -580,7 +586,7 @@ and bounds-check the index once before activating the accessor. Inside a
 [`defer`](04-control-and-errors.md#late-use-lexical-defer) body, that
 evaluation happens when the deferred code runs, not at registration.
 
-When an accessor finishes without yielding, the body is skipped and
+When a conditional accessor finishes without yielding, the body is skipped and
 any `else` runs. A map miss takes this path. Ordinary checked indexing
 traps on an invalid index. On yield, the accessor suspends and the
 caller gets direct access to the place under a read or exclusive loan.

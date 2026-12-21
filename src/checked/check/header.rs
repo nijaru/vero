@@ -470,8 +470,22 @@ impl Checker<'_> {
                     "accessor result must describe a place type",
                 ));
             }
-            if err.is_some() {
-                return Err(unsupported(pending.decl.span, "fallible accessors"));
+            if err.is_some() && !always {
+                return Err(invalid(
+                    pending.decl.span,
+                    "a fallible accessor must use accessor always",
+                ));
+            }
+            // The projection loan ends before the caller receives an error.
+            // Accessors have no result-backing clause to extend that loan.
+            if err
+                .as_ref()
+                .is_some_and(|e| e.may_carry_view(&self.checked, &env.generics))
+            {
+                return Err(invalid(
+                    pending.decl.span,
+                    "an accessor error cannot carry a view",
+                ));
             }
             // An ungranted field cannot supply the yielded place or be
             // rebound by the provider, even in deferred cleanup.

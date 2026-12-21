@@ -470,8 +470,8 @@ accessor inspect(self, key: K) -> read V
 fn insert(mut self, take key: K, take value: V) -> void ! AllocationError
 fn insert_recover(mut self, take key: K, take value: V) -> void ! (AllocationError, K, V)
 accessor entry(mut self, key: K) -> mut V
-accessor entry_or_insert(mut self, take key: K, take default: V) -> mut V
-accessor entry_or_insert_with(mut self, take key: K, make: () -> V) -> mut V
+accessor always entry_or_insert(mut self, take key: K, take default: V) -> mut V ! AllocationError
+accessor always entry_or_insert_with(mut self, take key: K, make: () -> V) -> mut V ! AllocationError
 fn remove(mut self, key: K) -> Option[V]
 fn retain(mut self, keep: (K, V) -> bool) -> void
 fn keys(self) -> opaque Each[K] from self
@@ -496,16 +496,15 @@ Both accessors support affine and `Copy` values and skip the body on a miss.
 
 `entry_or_insert` probes once. On a hit it keeps the resident key and
 drops the incoming default and key. On a miss it inserts both. Either
-way it lends the value exclusively. Only allocation refusal skips the
-body: the map stays unchanged and both inputs are dropped.
+way it lends the value exclusively. If growth fails, the map stays
+unchanged, both inputs are dropped and the [`with` expression](../spec/02-ownership-and-borrowing.md#yielding-accessors)
+returns `AllocationError.Refused` without running the body.
 
 ```vero
 fn increment(mut counts: Map[int, int], key: int) -> ! AllocationError {
-    if let mut count = counts.entry_or_insert(key, 0) {
+    with mut count = counts.entry_or_insert(key, 0) {
         count += 1
-    } else {
-        fail .Refused
-    }
+    }?
 }
 ```
 

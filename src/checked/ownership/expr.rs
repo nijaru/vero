@@ -324,6 +324,23 @@ impl Builder<'_> {
     }
 
     pub(super) fn expr(&mut self, expr: &mut CheckedExpr) {
+        self.expr_with_failure(expr, None);
+    }
+
+    // A fallible projection already branches before its body. Do not join
+    // those paths and then invent a successful path that skipped the body.
+    fn sum_paths(&mut self, value: &mut CheckedExpr, ok: Node, err: Node) {
+        if matches!(value.kind, CheckedExprKind::WithProjection { .. }) {
+            self.expr_with_failure(value, Some(err));
+            self.jump(ok);
+        } else {
+            self.expr(value);
+            self.emit(Event::Use(vec![Slot::Expr(value.id)]));
+            self.fork(ok, err);
+        }
+    }
+
+    fn expr_with_failure(&mut self, expr: &mut CheckedExpr, failure_edge: Option<Node>) {
         use CheckedExprKind::*;
         let id = expr.id;
         let span = expr.span;
@@ -614,13 +631,11 @@ impl Builder<'_> {
                 failure,
                 cleanup,
             } => {
-                self.expr(value);
                 let source = Slot::Expr(value.id);
-                self.emit(Event::Use(vec![source]));
                 if let Some(failure) = failure {
                     let ok = self.label();
                     let err = self.label();
-                    self.fork(ok, err);
+                    self.sum_paths(value, ok, err);
                     self.current = Some(err);
                     let failure_tag = if *failure == Exit::ReturnNone {
                         VariantId::None
@@ -642,6 +657,9 @@ impl Builder<'_> {
                     *cleanup = self.run_cleanup(0, payload.is_some());
                     self.protect_exit(payload);
                     self.current = Some(ok);
+                } else {
+                    self.expr(value);
+                    self.emit(Event::Use(vec![source]));
                 }
                 let tag = if matches!(value.ty, Type::Option(_)) {
                     VariantId::Some
@@ -656,13 +674,11 @@ impl Builder<'_> {
                 }
             }
             Catch(value, handler) => {
-                self.expr(value);
                 let source = Slot::Expr(value.id);
-                self.emit(Event::Use(vec![source]));
                 let ok = self.label();
                 let err = self.label();
                 let join = self.label();
-                self.fork(ok, err);
+                self.sum_paths(value, ok, err);
                 self.current = Some(ok);
                 self.refine(value, VariantId::Ok, true);
                 self.finish_value(
@@ -684,13 +700,11 @@ impl Builder<'_> {
                 } else {
                     (VariantId::Ok, VariantId::Err)
                 };
-                self.expr(left);
                 let source = Slot::Expr(left.id);
-                self.emit(Event::Use(vec![source]));
                 let some = self.label();
                 let none = self.label();
                 let join = self.label();
-                self.fork(some, none);
+                self.sum_paths(left, some, none);
                 self.current = Some(some);
                 self.refine(left, present, true);
                 self.finish_value(out, carries, vec![(vec![], source, payload_path(present))]);
@@ -768,12 +782,7 @@ impl Builder<'_> {
                 let yes = self.label();
                 let no = self.label();
                 let join = self.label();
-                if self.program.functions[accessor.0]
-                    .accessor
-                    .as_ref()
-                    .unwrap()
-                    .always
-                {
+                if self.program.functions[accessor.0].guaranteed_yield() {
                     self.jump(yes);
                 } else {
                     self.fork(yes, no);
@@ -845,7 +854,10 @@ impl Builder<'_> {
                     self.expr(otherwise);
                     self.emit(Event::Use(vec![Slot::Expr(otherwise.id)]));
                 }
-                self.jump(join);
+                if failure_edge.is_some() {
+                    self.set(out, vec![]);
+                }
+                self.jump(failure_edge.unwrap_or(join));
                 self.current = Some(join);
                 self.set(out, vec![]);
             }

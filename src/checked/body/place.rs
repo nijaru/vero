@@ -187,6 +187,11 @@ impl Body<'_, '_> {
                 span,
                 if required {
                     "accessor can skip the body; use if let"
+                } else if self.program().functions[accessor.0]
+                    .result_header_err
+                    .is_some()
+                {
+                    "fallible accessor requires with; handle the block result with ? or catch"
                 } else {
                     "accessor always yields; use with"
                 },
@@ -290,7 +295,12 @@ impl Body<'_, '_> {
             .map(|e| self.value(e, Some(&Type::Void)))
             .transpose()?
             .map(Box::new);
-        let ty = if required && body.ty == Type::Never {
+        let ty = if let Some(err) = &self.program().functions[accessor.0].result_header_err {
+            Type::result(
+                Type::Void,
+                err.substitute_and_normalize(self.program(), &self.env.generics, &type_args),
+            )
+        } else if required && body.ty == Type::Never {
             Type::Never
         } else {
             Type::Void
@@ -468,7 +478,7 @@ impl YieldShape<'_> {
         if matches!(
             expr.kind,
             C::Transfer {
-                exit: Exit::Return,
+                exit: Exit::Return | Exit::ReturnOk,
                 value: None,
                 ..
             }
@@ -477,6 +487,11 @@ impl YieldShape<'_> {
         }
         let site = match &expr.kind {
             C::Block(block) => self.block(block, prior)?,
+            C::Propagate { value, .. } | C::Catch(value, _)
+                if matches!(value.kind, C::WithProjection { .. }) =>
+            {
+                self.expr(value, prior)?
+            }
             C::If(_, body, otherwise, _)
             | C::WithProjection {
                 body, otherwise, ..

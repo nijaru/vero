@@ -228,6 +228,7 @@ impl<'p> Function<'_, 'p> {
             self.set_local_live(param.local, true);
         }
         self.frame.suspension = Some(Suspension {
+            result: function.call_type(),
             binding_ptr,
             body: caller_body,
             site_selector,
@@ -272,9 +273,7 @@ impl<'p> Function<'_, 'p> {
         // Arrival here means the activation has already finished cleaning up.
         // An unyielded activation uses tag 0, fallthrough uses 1, and all
         // transfers use distinct tags routed to their own static continuation.
-        if !self.begin(finished) {
-            return None;
-        }
+        let outcome = self.joined(finished, &self.ty(&suspension.result))?;
         let tag = self.load(&select, "i64");
         for (i, destination) in early.into_iter().enumerate() {
             let next = self.label();
@@ -282,6 +281,12 @@ impl<'p> Function<'_, 'p> {
             let matches = self.icmp("eq", &tag, &expected);
             self.conditional(&matches, destination, next);
             self.begin(next);
+        }
+        // Acquisition failure and ordinary completion carry the accessor's
+        // Result. A pending caller transfer has already left above.
+        if function.result_header_err.is_some() {
+            self.drop_temporary_range(arg_temporaries);
+            return Some(outcome);
         }
         // A guaranteed projection has no miss continuation. If its body
         // diverges, only the transfers dispatched above can finish it.

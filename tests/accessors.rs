@@ -761,6 +761,103 @@ fn main() {}
 }
 
 #[test]
+fn fallible_projection_separates_acquisition_from_caller_exits() {
+    let storage = format!(
+        r#"{COUNTER}
+@derive(Debug)
+pub enum OpenError {{ @from Denied(Text) }}
+impl Counter {{
+    pub accessor always open(mut self, bad: bool) -> mut int ! Text {{
+        defer self.mark(6)
+        if bad {{ fail text("closed") catch _ => trap() }}
+        with mut v = self.value() {{ yield mut v }}
+    }}
+    pub accessor always checked(mut self, bad: bool) -> mut int ! OpenError {{
+        with mut v = self.open(bad) {{ yield mut v }}?
+    }}
+}}
+"#
+    );
+    let caller = r#"import .storage.Counter
+fn update(mut c: Counter) -> ! int {
+    with mut n = c.checked(false) {
+        defer { n = n * 10 + 3 }
+        n += 1
+        fail 7
+    } catch _ => fail 8
+}
+fn main() {
+    var a = Counter.new()
+    with mut n = a.checked(true) { trap() } catch .Denied(e) => {
+        assert(e.str() == "closed")
+        with v = a.read_value() { assert(v == 16) }
+    }
+    var b = Counter.new()
+    let Err(7) = update(mut b) else { trap() }
+    with v = b.read_value() { assert(v == 23456) }
+    var c = Counter.new()
+    with mut n = c.checked(false) { n += 1 }?
+    with v = c.read_value() { assert(v == 2456) }
+}
+"#;
+    let dir = package(&storage, caller);
+    success(vero(dir.path(), &["run"]));
+    let api = success(vero(dir.path(), &["inspect", "src/storage", "--api"]));
+    assert!(
+        api.contains("accessor always Counter.checked(mut self, bad: bool) -> mut int ! OpenError"),
+        "{api}"
+    );
+    let ignored = caller.replace("n += 1 }?", "n += 1 }");
+    write(dir.path(), "src/main.vro", &ignored);
+    reject(
+        &dir,
+        "V1010",
+        "Result must be used",
+        line(&ignored, "c.checked(false) { n"),
+    );
+}
+
+#[test]
+fn fallible_accessors_cannot_skip_success_fail_after_yield_or_lend_an_error() {
+    for (decl, body, code, message, site) in [
+        (
+            "always open(mut self) -> mut int ! int",
+            "return",
+            "V1010",
+            "exits without yielding",
+            "return",
+        ),
+        (
+            "always open(mut self) -> mut int ! int",
+            "yield mut self.n; fail 1",
+            "V0501",
+            "resumption other than cleanup",
+            "fail 1",
+        ),
+        (
+            "open(mut self) -> mut int ! int",
+            "fail 1",
+            "V1010",
+            "must use accessor always",
+            "accessor open",
+        ),
+        (
+            "always open(self) -> read int ! Str",
+            "fail self.label.str()",
+            "V1010",
+            "error cannot carry a view",
+            "accessor always",
+        ),
+    ] {
+        let storage = format!(
+            "pub struct Slot {{ n: int, label: Text }}\nimpl Slot {{\n    pub accessor {decl} {{\n        {body}\n    }}\n}}"
+        );
+        let dir = package(&storage, "import .storage.Slot\nfn main() {}");
+        reject(&dir, code, message, line(&storage, site));
+    }
+}
+
+#[test]
 fn guaranteed_projection_preserves_transfers_and_publishes_its_contract() {
     let caller = r#"import .storage.Counter
 fn get(c: Counter) -> int { with v = c.read_value() { return v } }

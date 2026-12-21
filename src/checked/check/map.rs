@@ -262,11 +262,12 @@ impl Checker<'_> {
     fn map_accessor(&mut self, id: FnId) {
         let f = &mut self.checked.functions[id.0];
         let address = f.body.tail.as_mut().unwrap();
-        let CheckedExprKind::Call(CallTarget::Builtin(BuiltinOp::Map(..)), args) =
+        let CheckedExprKind::Call(CallTarget::Builtin(BuiltinOp::Map(op, _)), args) =
             &mut address.kind
         else {
             unreachable!()
         };
+        let inserting = *op == MapOp::EntryOrInsert;
         if let Some(make) = args.get_mut(2)
             && let Type::Callable(signature) = &make.value.ty
         {
@@ -307,7 +308,14 @@ impl Checker<'_> {
             }));
             self.next_expr += 1;
         }
-        f.project_item(Type::Param(1), false);
+        f.project_item(Type::Param(1), inserting);
+        if inserting {
+            f.result_header_err = Some(Type::Enum(
+                self.checked.builtins.allocation_error_enum,
+                vec![],
+            ));
+            f.body.exit = Some(Exit::ReturnOk);
+        }
     }
 
     pub(super) fn require_map_storage(

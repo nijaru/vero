@@ -152,7 +152,18 @@ impl<'p> Function<'_, 'p> {
                 let hit = self.icmp("ne", &address, &null);
                 let lend = self.label();
                 let done = self.label();
-                self.conditional(&hit, lend, done);
+                if let Type::Result { err, .. } =
+                    self.frame.suspension.as_ref().unwrap().result.clone()
+                {
+                    // A null address from a growing intrinsic means refusal.
+                    let refused = self.label();
+                    self.conditional(&hit, lend, refused);
+                    self.begin(refused);
+                    let error = self.allocation_refused(&err);
+                    self.transfer(Exit::Fail, error);
+                } else {
+                    self.conditional(&hit, lend, done);
+                }
                 self.begin(lend);
                 self.yield_address(&address);
                 self.jump(done);
@@ -260,8 +271,18 @@ impl<'p> Function<'_, 'p> {
                     Exit::ReturnNone => (VariantId::None, vec![]),
                     _ => (VariantId::Err, vec![(0, value)]),
                 };
-                let result = self.sum(&self.ret.clone(), variant, &payload);
-                self.ret(&result);
+                let ty = self
+                    .frame
+                    .suspension
+                    .as_ref()
+                    .map_or(&self.ret, |s| &s.result)
+                    .clone();
+                let result = self.sum(&ty, variant, &payload);
+                if let Some(suspension) = &self.frame.suspension {
+                    self.jump_with(suspension.finished, &result);
+                } else {
+                    self.ret(&result);
+                }
             }
             Exit::Break(id) => self.jump_with(self.frame.loops[&id].end, &value),
             Exit::Continue(id) => self.jump(self.frame.loops[&id].next),

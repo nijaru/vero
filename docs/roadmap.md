@@ -77,10 +77,11 @@ with the [collection study](design/collections.md#construction-access-and-failur
   The [wire encoder](../tests/fixtures/inventory/src/wire/lib.vro) and
   [buffered writer](../stdlib/buffer.vro) use `extend_reserved` to rule out growth.
   `compute.accelerator()` returns an optional target, not a list.
-- **Map entries.** [Conditional insertion](stdlib/collections.md#map-entries)
-  lends a slot on a hit or successful insertion. Refusal skips the body
-  and the lazy factory. The [log aggregator](specimens/log-aggregator/README.md)
-  handles refusal separately from count overflow.
+- **Map entries.** [Single-probe insertion](stdlib/collections.md#map-entries)
+  returns a fallible `with` result. Refusal skips the body and lazy factory.
+  The [log aggregator](specimens/log-aggregator/README.md) separates refusal
+  from count overflow. [Frequency](../examples/frequency/src/lib.vro) probes
+  by borrowed word instead, building an owned key only on a miss.
 
 1. Follow one owner from construction through insertion and replacement.
    Compare a consumed input, an owner returned for retry and a borrowed

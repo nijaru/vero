@@ -54,8 +54,9 @@ The structural update conflicts with the projection still needed by `n`.
 Each task borrows one line at a time and keeps at most two map entries.
 `Tally.add` uses [`entry_or_insert`](../../stdlib/collections.md#map-entries)
 to look up the level once and start a missing count at zero. If growth
-fails, the accessor skips the increment and the `else` branch reports
-`.Allocation(.Refused)`. No partial totals are printed.
+fails, the `?` after the block propagates `.Allocation(.Refused)`.
+The `?` inside the block propagates an invalid count. No partial totals
+are printed.
 
 The line reader owns a separate refill buffer. Refusal there reaches
 the caller as `.File(.Read)`, just like a failed read. The sample files

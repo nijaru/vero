@@ -230,7 +230,7 @@ impl Body<'_, '_> {
         if let Some(exit) = failure
             && (self.visit.is_some() || conversion.is_some())
         {
-            let result = self.match_propagation(span, ty, value, exit, conversion)?;
+            let result = self.route_propagation(span, ty, value, exit, conversion)?;
             return self.coerce_expr(result, expected);
         }
         self.finish_expr(
@@ -269,7 +269,7 @@ impl Body<'_, '_> {
         Some((*id, index))
     }
 
-    fn match_propagation(
+    fn route_propagation(
         &mut self,
         span: Span,
         ok: Type,
@@ -277,55 +277,31 @@ impl Body<'_, '_> {
         exit: Exit,
         conversion: Option<ErrorVariant>,
     ) -> Result<CheckedExpr> {
-        let (ok_case, err_case, err) = match self.normalize(&value.ty) {
-            Type::Result { err, .. } => (VariantId::Ok, VariantId::Err, Some(*err)),
-            Type::Option(_) => (VariantId::Some, VariantId::None, None),
-            _ => unreachable!(),
+        // Only the failure needs a routed transfer. Keep the success path
+        // intact, including a projection body that forwards a yield.
+        let Type::Result { err, .. } = self.normalize(&value.ty) else {
+            let absent = self.route_exit(span, exit, None);
+            return Ok(self.node(span, ok, C::Coalesce(Box::new(value), Box::new(absent))));
         };
-        let ok_slot = self.local("$success", ok.clone(), false, span);
-        let ok_value = self.slot_expr(ok_slot, span);
-        let ok_value = self.own(ok_value)?;
-        let success = CheckedArm {
-            pattern: CheckedPattern {
-                ty: value.ty.clone(),
+        let slot = self.local("$failure", *err, false, span);
+        let error = self.slot_expr(slot, span);
+        let error = self.own(error)?;
+        let error = if let Some((target, id, index)) = conversion {
+            self.node(
                 span,
-                kind: Pat::Variant(ok_case, vec![(0, self.slot_pattern(ok_slot, span))]),
-            },
-            guard: None,
-            body: ok_value,
-            cleanup: Vec::new(),
-        };
-        let (parts, error) = if let Some(err) = err {
-            let slot = self.local("$failure", err, false, span);
-            let error = self.slot_expr(slot, span);
-            let error = self.own(error)?;
-            let error = if let Some((target, id, index)) = conversion {
-                self.node(
-                    span,
-                    target,
-                    C::Variant(VariantId::Enum(id, index), vec![(0, error)]),
-                )
-            } else {
-                error
-            };
-            (
-                vec![(0, self.slot_pattern(slot, span))],
-                Some(Box::new(error)),
+                target,
+                C::Variant(VariantId::Enum(id, index), vec![(0, error)]),
             )
         } else {
-            (Vec::new(), None)
+            error
         };
         let failure = CheckedArm {
-            pattern: CheckedPattern {
-                ty: value.ty.clone(),
-                span,
-                kind: Pat::Variant(err_case, parts),
-            },
+            pattern: self.slot_pattern(slot, span),
             guard: None,
-            body: self.route_exit(span, exit, error),
+            body: self.route_exit(span, exit, Some(Box::new(error))),
             cleanup: Vec::new(),
         };
-        Ok(self.node(span, ok, C::Match(Box::new(value), vec![success, failure])))
+        Ok(self.node(span, ok, C::Catch(Box::new(value), Box::new(failure))))
     }
 }
 

@@ -234,24 +234,24 @@ fn entry_refusal_drops_inputs_without_calling_the_factory_or_lending_a_slot() {
             r#"
 fn main() {
     var rows = Map[OwnedKey, OwnedValue].new()
-    if let mut v = rows.entry_or_insert(key(1), value(10)) { trap() }
+    with mut v = rows.entry_or_insert(key(1), value(10)) { trap() } catch .Refused => {}
     assert(rows.is_empty())
     var calls = 0
-    if let mut v = rows.entry_or_insert_with(key(2), || { calls += 1; value(20) }) { trap() }
+    with mut v = rows.entry_or_insert_with(key(2), || { calls += 1; value(20) }) { trap() } catch .Refused => {}
     assert(rows.is_empty() and calls == 0)
-    if let mut v = rows.entry_or_insert_with(key(2), || { calls += 1; value(20) }) {
+    with mut v = rows.entry_or_insert_with(key(2), || { calls += 1; value(20) }) {
         v.current += 1
-    } else { trap() }
-    if let mut v = rows.entry_or_insert_with(key(2), || { calls += 1; value(30) }) {
+    }?
+    with mut v = rows.entry_or_insert_with(key(2), || { calls += 1; value(30) }) {
         assert(v.current == 21)
-    } else { trap() }
+    }?
     assert(rows.len() == 1 and calls == 1)
 
     var full = Map[int, int].with_capacity(1)?  # 10
     let cap = full.capacity()
     for i in 0..cap { full.insert(i, i)? }
-    if let mut v = full.entry_or_insert(0, -1) { v = 42 } else { trap() }
-    if let mut v = full.entry_or_insert_with(cap, || { calls += 1; -1 }) { trap() }  # 11
+    with mut v = full.entry_or_insert(0, -1) { v = 42 }?
+    with mut v = full.entry_or_insert_with(cap, || { calls += 1; -1 }) { trap() } catch .Refused => {}  # 11
     assert(full.get(0) == Some(42) and full.len() == cap and full.capacity() == cap)
     assert(calls == 1)
 }

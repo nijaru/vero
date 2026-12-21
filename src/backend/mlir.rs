@@ -336,6 +336,7 @@ struct PatternInput {
     temporary: Option<usize>,
 }
 struct Suspension {
+    result: Type,
     binding_ptr: Value,
     body: usize,
     site_selector: Value,
