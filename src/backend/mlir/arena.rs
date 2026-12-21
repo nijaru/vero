@@ -21,9 +21,9 @@ impl<'p> Function<'_, 'p> {
             let header = self.call("__vero_arena_new", &[cap], PTR);
             let null = self.zero(PTR);
             let accepted = self.icmp("ne", &header, &null);
-            return self.allocated_owner(&accepted, ty, |this| {
+            return self.on_allocation(&accepted, ty, |this| {
                 let arena = this.zero(layout::ARENA);
-                this.insert(&arena, 0, &header)
+                Some(this.insert(&arena, 0, &header))
             });
         }
         let arena = self.expr(&args[0].value)?;
@@ -59,63 +59,6 @@ impl<'p> Function<'_, 'p> {
     pub(super) fn drop_arena_value(&mut self, ptr: &Value, elem: &Type) {
         let payload = self.load(ptr, PTR);
         self.drop_ptr(&payload, elem);
-    }
-
-    pub(super) fn allocated_owner(
-        &mut self,
-        accepted: &Value,
-        ty: &Type,
-        build: impl FnOnce(&mut Self) -> Value,
-    ) -> Option<Value> {
-        let Type::Result { err, .. } = ty else {
-            unreachable!()
-        };
-        self.choose(
-            accepted,
-            &self.ty(ty),
-            |this| {
-                let owner = build(this);
-                Some(this.sum(ty, VariantId::Ok, &[(0, owner)]))
-            },
-            |this| {
-                let refused = layout::variants(this.module.program, err)[0];
-                let error = this.sum(err, refused, &[]);
-                Some(this.sum(ty, VariantId::Err, &[(0, error)]))
-            },
-        )
-    }
-
-    /// Commit only after capacity or scratch has been secured. The checked
-    /// return type distinguishes a trapping operation from its try_ form.
-    pub(super) fn on_allocation(
-        &mut self,
-        accepted: &Value,
-        ty: &Type,
-        span: Span,
-        trap: &str,
-        commit: impl FnOnce(&mut Self),
-    ) -> Option<Value> {
-        if *ty == Type::Void {
-            self.require(accepted, span, trap);
-            commit(self);
-            return Some(self.unit());
-        }
-        let Type::Result { err, .. } = ty else {
-            unreachable!()
-        };
-        self.choose(
-            accepted,
-            &self.ty(ty),
-            |this| {
-                commit(this);
-                Some(this.sum(ty, VariantId::Ok, &[]))
-            },
-            |this| {
-                let refused = layout::variants(this.module.program, err)[0];
-                let error = this.sum(err, refused, &[]);
-                Some(this.sum(ty, VariantId::Err, &[(0, error)]))
-            },
-        )
     }
 
     pub(super) fn unaccepted_item(&mut self, ty: &Type, item: &Value) -> Value {

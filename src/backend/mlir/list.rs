@@ -72,7 +72,7 @@ impl<'p> Function<'_, 'p> {
                 n
             };
             let (target, accepted) = self.prepare_list(&receiver, &list, &required, elem)?;
-            return self.on_allocation(&accepted, ty, span, "List allocation refused", |this| {
+            return self.on_allocation(&accepted, ty, |this| {
                 if let Some(value) = fill {
                     // Copy elements have no destructor. Shrinking only changes len.
                     let grows = this.icmp("ugt", &required, &len);
@@ -85,6 +85,7 @@ impl<'p> Function<'_, 'p> {
                     });
                     this.store(&len_ptr, &required);
                 }
+                None
             });
         }
         if op == Pop {
@@ -148,19 +149,8 @@ impl<'p> Function<'_, 'p> {
             let (from, count) = self.view_parts(&source);
             // Both lengths are at most int.max, so the sum fits unsigned i64.
             let required = self.op("add", &len, &count);
-            let (target, accepted, message) = if op == ExtendReserved {
-                let capacity = self.extract(&list, 2, "i64");
-                (
-                    base,
-                    self.icmp("ule", &required, &capacity),
-                    "List extension exceeds capacity",
-                )
-            } else {
-                let (target, accepted) = self.prepare_list(&receiver, &list, &required, elem)?;
-                (target, accepted, "List allocation refused")
-            };
-            return self.on_allocation(&accepted, ty, span, message, |this| {
-                let dest = this.element_ptr(&target, &elem_ir, &len);
+            let append = |this: &mut Self, target: &Value| {
+                let dest = this.element_ptr(target, &elem_ir, &len);
                 let stride = layout::of(this.module.program, elem).size;
                 this.copy_elements(&dest, &from, &count, stride);
                 if let Some(other) = moved {
@@ -168,6 +158,18 @@ impl<'p> Function<'_, 'p> {
                     this.store(&other_len, &zero);
                 }
                 this.store(&len_ptr, &required);
+            };
+            if op == ExtendReserved {
+                let capacity = self.extract(&list, 2, "i64");
+                let fits = self.icmp("ule", &required, &capacity);
+                self.require(&fits, span, "List extension exceeds capacity");
+                append(self, &base);
+                return Some(self.unit());
+            }
+            let (target, accepted) = self.prepare_list(&receiver, &list, &required, elem)?;
+            return self.on_allocation(&accepted, ty, |this| {
+                append(this, &target);
+                None
             });
         }
         let item = self.expr(&args[1].value)?;
@@ -233,7 +235,7 @@ impl<'p> Function<'_, 'p> {
             }
             this.insert(&list, 2, n)
         };
-        self.allocated_owner(&accepted, ty, build)
+        self.on_allocation(&accepted, ty, |this| Some(build(this)))
     }
 
     fn prepare_list(

@@ -647,19 +647,27 @@ impl<'p> Function<'_, 'p> {
         if query {
             return Some(result);
         }
-        let trap = "collection allocation refused";
-        if !construct {
-            return self.on_allocation(&result, ty, span, trap, |_| {});
-        }
+        self.on_allocation(&result, ty, |this| {
+            construct.then(|| this.load(&ptr, &this.ty(owner)))
+        })
+    }
+
+    /// Only commit after securing capacity or scratch storage.
+    pub(super) fn on_allocation(
+        &mut self,
+        accepted: &Value,
+        ty: &Type,
+        commit: impl FnOnce(&mut Self) -> Option<Value>,
+    ) -> Option<Value> {
         let Type::Result { err, .. } = ty else {
-            unreachable!("capacity request must report refusal")
+            unreachable!("allocation must report refusal")
         };
         self.choose(
-            &result,
+            accepted,
             &self.ty(ty),
             |this| {
-                let value = this.load(&ptr, &this.ty(owner));
-                Some(this.sum(ty, VariantId::Ok, &[(0, value)]))
+                let payload = commit(this).map(|value| (0, value));
+                Some(this.sum(ty, VariantId::Ok, payload.as_slice()))
             },
             |this| {
                 let refused = layout::variants(this.module.program, err)[0];

@@ -90,14 +90,14 @@ fn main() {
         xs.push(x)?
     }
     let start = Instant.now()
-    xs.sort_by(|a, b| Order.cmp(a, b))
-    print(Instant.now().duration_since(start).as_ns())
+    xs.sort()?
+    print(Instant.now().duration_since(start).as_ns())?
     var digest: i64 = 0
     for i in 0..xs.len() {
         if i > 0 { assert(xs[i - 1] <= xs[i]) }
         digest = (digest * 31 + xs[i]) % 2147483647
     }
-    print(digest)
+    print(digest)?
 }
 """,
 }

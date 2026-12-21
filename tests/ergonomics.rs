@@ -787,7 +787,7 @@ fn main() {
             a.push(v)?
             b.push(v)?
         }
-        let Ok(()) = a.try_sort() else { assert(false); return }
+        let Ok(()) = a.sort() else { assert(false); return }
         sort(mut b)
         assert(a.len() == n and b.len() == n)
         for i in 0..n {
@@ -824,7 +824,7 @@ struct Cell { value: int }
 struct Item { key: int, id: int }
 impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
 fn compare(a: Item, b: Item) -> Ordering { Order.cmp(a.key, b.key) }
-fn sort_generic[T: Order](mut span: MutSpan[T]) { span.sort() }
+fn sort_generic[T: Order](mut span: MutSpan[T]) -> ! AllocationError { span.sort()? }
 fn main() {
     var table = Table[Cell].new()
     table.push(Cell { value: 5 })?
@@ -839,24 +839,23 @@ fn main() {
     let sorted = List.from([1, 2, 3])?
     assert(sorted.len() == 3 and sorted[2] == 3)
     var nums = List.from([3, 1, 2])?
-    sort_generic(mut nums)
+    sort_generic(mut nums)?
     assert(nums[0] == 1 and nums[2] == 3)
     var copy = List.from(nums.span())?
     copy.reverse()
     assert(copy[0] == 3 and nums[0] == 1)
     var small = [3, 2, 1]
     small.reverse()
-    small.sort()
-    small.sort(by: |a, b| Order.cmp(b, a))
+    small.sort()?
+    small.sort(by: |a, b| Order.cmp(b, a))?
     assert(small[0] == 3 and small[2] == 1)
     var span = small.span_mut()
     span.reverse()
-    span.sort(by: |a, b| Order.cmp(a, b))
+    span.sort(by: |a, b| Order.cmp(a, b))?
     assert(span[0] == 1 and span[2] == 3)
     var empty = List[int].from([])?
-    empty.sort()
+    empty.sort()?
     empty.sort_unstable()
-    let Ok(()) = empty.try_sort() else { assert(false); return }
     var other = List[int].new()
     let Ok(()) = empty.append(mut other) else { assert(false); return }
     empty.reverse()
@@ -868,11 +867,10 @@ fn main() {
     items.push(Item { key: 2, id: 30 })?
     items.push(Item { key: 1, id: 40 })?
     let descending = false
-    items.sort(by: |a, b| { if descending { compare(b, a) } else { compare(a, b) } })
+    items.sort(by: |a, b| { if descending { compare(b, a) } else { compare(a, b) } })?
     assert(items[0].id == 20 and items[1].id == 40 and items[2].id == 10 and items[3].id == 30)
     let pointer: fn(Item, Item) -> Ordering = compare
-    items.sort(by: pointer)
-    let Ok(()) = items.try_sort(by: pointer) else { assert(false); return }
+    items.sort(by: pointer)?
     assert(items[0].id == 20 and items[1].id == 40 and items[2].id == 10 and items[3].id == 30)
     items.reverse()
     assert(items[0].id == 30 and items[3].id == 20)
@@ -1111,7 +1109,7 @@ fn main() -> ! Error {
         left.push(int.parse(a)?)?
         right.push(int.parse(b)?)?
     }
-    left.sort(); right.sort()
+    left.sort()?; right.sort()?
     var distance = 0
     for i in 0..left.len() { distance += max(left[i], right[i]) - min(left[i], right[i]) }
     print(distance) catch _ => assert(false)

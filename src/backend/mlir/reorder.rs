@@ -106,22 +106,17 @@ impl<'p> Function<'_, 'p> {
         let allocated = self.icmp("ne", &scratch, &null);
         let trivial = self.invert(&needs_sort);
         let accepted = self.op("or", &trivial, &allocated);
-        self.on_allocation(
-            &accepted,
-            ty,
-            source.span,
-            "sort allocation refused",
-            |this| {
-                let sort = this.label();
-                let done = this.label();
-                this.conditional(&needs_sort, sort, done);
-                this.begin(sort);
-                this.merge_sort(&base, &len, &param, &compare, &scratch);
-                this.call("__vero_dealloc", &[scratch, bytes, align], UNIT);
-                this.jump(done);
-                this.begin(done);
-            },
-        )
+        self.on_allocation(&accepted, ty, |this| {
+            let sort = this.label();
+            let done = this.label();
+            this.conditional(&needs_sort, sort, done);
+            this.begin(sort);
+            this.merge_sort(&base, &len, &param, &compare, &scratch);
+            this.call("__vero_dealloc", &[scratch, bytes, align], UNIT);
+            this.jump(done);
+            this.begin(done);
+            None
+        })
     }
 
     fn merge_sort(

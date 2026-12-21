@@ -1602,7 +1602,6 @@ pub enum ReorderOp {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SortKind {
     Stable,
-    TryStable,
     Unstable,
 }
 

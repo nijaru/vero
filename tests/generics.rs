@@ -2030,12 +2030,12 @@ fn main() {
 "#,
         // Sort dispatch (Order) through a generic wrapper.
         r#"
-fn sort_all[T: Order](mut xs: Array[T, 3]) {
-    xs.sort()
+fn sort_all[T: Order](mut xs: Array[T, 3]) -> ! AllocationError {
+    xs.sort()?
 }
 fn main() {
     var xs: Array[int, 3] = [3, 1, 2]
-    sort_all(mut xs)
+    sort_all(mut xs)?
     assert(xs[0] == 1 and xs[1] == 2 and xs[2] == 3)
 }
 "#,

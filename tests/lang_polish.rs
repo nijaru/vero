@@ -64,9 +64,9 @@ fn main() {
     assert(v.extract(lane: i) == 7)
     var xs = List.from(items: [2, 1])?
     xs.push(item: 3)?
-    xs.sort(by: |a, b| a.cmp(other: b))
+    xs.sort(by: |a, b| a.cmp(other: b))?
     xs.sort_unstable(by: |a, b| a.cmp(b))
-    assert(xs.try_sort(by: |a, b| a.cmp(b)).is_ok())
+    assert(xs.sort(by: |a, b| a.cmp(b)).is_ok())
     assert(xs.span().try_slice(range: 0..1).is_ok())
     assert(xs.contains(target: 1))
     var m = Map[int, int].new()

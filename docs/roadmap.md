@@ -72,7 +72,8 @@ allocates because of a destination type. Box, Shared, Arc and arena placement
 follow the same refusal and recovery rule as insertion. `Arena.new` reports
 backing storage refusal separately from placement. `List.from` and
 collection literals report refusal; literals stop before the next argument.
-Review cloning and operations that need temporary storage.
+Stable `sort` reports scratch refusal before comparing or moving elements.
+Review cloning and remaining operations that need temporary storage.
 
 1. Follow one owner from construction through insertion and replacement.
    Compare a consumed input, an owner returned for retry and a borrowed

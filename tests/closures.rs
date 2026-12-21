@@ -1099,7 +1099,7 @@ fn via_sort(input: Str) -> Str? from value input {
             saved = Some(input)
         }
         a.cmp(b)
-    })
+    }) catch _ => trap()
     saved
 }
 
@@ -1325,7 +1325,7 @@ fn main() {
         if step == 0 { saved = Some(buf.str()) } else { buf = text("freed") catch _ => trap() }
         step += 1
         a.cmp(b)
-    })
+    }) catch _ => trap()
     assert(saved == Some("hi"))
 }
 "#,

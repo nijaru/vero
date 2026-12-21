@@ -295,8 +295,7 @@ still-owned fields in reverse declaration order within each row.
 ```vero
 fn swap(mut self, i: int, j: int) -> void
 fn reverse(mut self) -> void
-fn sort(mut self, by: (T, T) -> Ordering = Order.cmp) -> void
-fn try_sort(mut self, by: (T, T) -> Ordering = Order.cmp) -> ! AllocationError
+fn sort(mut self, by: (T, T) -> Ordering = Order.cmp) -> ! AllocationError
 fn sort_unstable(mut self, by: (T, T) -> Ordering = Order.cmp) -> void
 ```
 
@@ -305,14 +304,13 @@ is out of bounds, even if the indices are equal. Equal in-bounds indices
 leave the element untouched. `reverse` takes linear time. Neither operation
 allocates.
 
-All three sorts require `T: Order` only when `by` is omitted. A supplied
-comparator, as in `rows.sort(by: |a, b| Order.cmp(a.name, b.name))`,
+Both sorts require `T: Order` only when `by` is omitted. A supplied
+comparator, as in `rows.sort(by: |a, b| Order.cmp(a.name, b.name))?`,
 gets two read borrows whose backing cannot escape the call.
 
 `sort` is stable: elements that compare `.Equal` keep their relative
-order. It takes O(n log n) time and O(n) scratch storage for `n` elements,
-traps on allocation refusal and allocates nothing for fewer than two
-elements. `try_sort` has the same stability and cost. It prepares scratch
+order. It takes O(n log n) time and O(n) scratch storage for `n` elements.
+It allocates nothing for fewer than two elements and prepares scratch
 before any comparison or rearrangement. On refusal it returns the error
 without calling the comparator or changing the sequence. This guarantee
 does not cover effects of the comparator.

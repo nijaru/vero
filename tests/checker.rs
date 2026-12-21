@@ -4895,7 +4895,7 @@ fn writeback_diagnostics_point_to_backing_source_and_target() {
         ),
         (
             "closure capture from mutable capture",
-            "fn bad() {\n    var buf = text(\"hi\") catch _ => trap()\n    var saved: Str? = None\n    var step = 0\n    var xs = [3, 1, 2]\n    xs.sort(by: |a, b| {\n        if step == 0 {\n            saved = Some(buf.str())\n        } else {\n            buf = text(\"freed\") catch _ => trap()\n        }\n        step += 1\n        a.cmp(b)\n    })\n    assert(saved == Some(\"hi\"))\n}\nfn main() { assert(true) }\n",
+            "fn bad() {\n    var buf = text(\"hi\") catch _ => trap()\n    var saved: Str? = None\n    var step = 0\n    var xs = [3, 1, 2]\n    xs.sort(by: |a, b| {\n        if step == 0 {\n            saved = Some(buf.str())\n        } else {\n            buf = text(\"freed\") catch _ => trap()\n        }\n        step += 1\n        a.cmp(b)\n    }) catch _ => trap()\n    assert(saved == Some(\"hi\"))\n}\nfn main() { assert(true) }\n",
             "saved = Some(buf.str())",
             &[
                 (

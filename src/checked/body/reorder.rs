@@ -17,11 +17,11 @@ impl Body<'_, '_> {
         let op = match name {
             "reverse" => ReorderOp::Reverse,
             "swap" => ReorderOp::Swap,
-            "sort" | "try_sort" | "sort_unstable" => {
-                let kind = match name {
-                    "try_sort" => SortKind::TryStable,
-                    "sort_unstable" => SortKind::Unstable,
-                    _ => SortKind::Stable,
+            "sort" | "sort_unstable" => {
+                let kind = if name == "sort" {
+                    SortKind::Stable
+                } else {
+                    SortKind::Unstable
                 };
                 if args.is_empty() {
                     ReorderOp::Sort(kind, None)
@@ -82,7 +82,7 @@ impl Body<'_, '_> {
             _ => return Err(invalid(span, "incorrect method arity")),
         }
         let result = match op {
-            ReorderOp::Sort(SortKind::TryStable, _) | ReorderOp::SortBy(SortKind::TryStable, _) => {
+            ReorderOp::Sort(SortKind::Stable, _) | ReorderOp::SortBy(SortKind::Stable, _) => {
                 Type::result(
                     Type::Void,
                     Type::Enum(self.program().builtins.allocation_error_enum, vec![]),
