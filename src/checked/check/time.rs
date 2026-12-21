@@ -677,7 +677,7 @@ impl<'a> Calls<'a> {
                             BuiltinOp::Io(IoOp::NextLine)
                                 | BuiltinOp::Hosted(
                                     HostedOp::NextDirEntry
-                                        | HostedOp::NextRawDirEntry
+                                        | HostedOp::NextDirEntryWithKind
                                         | HostedOp::CommandStreamNext
                                 )
                                 | BuiltinOp::Text(TextOp::SplitNext)

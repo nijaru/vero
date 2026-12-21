@@ -151,6 +151,9 @@ fn remove_dir(path: Str) -> void ! IoError
 fn rename(from: Str, to: Str) -> void ! IoError
 fn entries(path: Str) -> DirEntries ! IoError
 fn entries_bytes(path: Str) -> RawDirEntries ! IoError
+pub enum EntryKind { Unknown, File, Directory, Symlink, Other }
+fn DirEntries.next_with_kind(mut self) -> (Str, EntryKind)? ! IoError from self
+fn RawDirEntries.next_with_kind(mut self) -> (Span[u8], EntryKind)? ! IoError from self
 fn read_dir(path: Str, max_entries: int = 65536) -> List[Text] ! IoError
 fn sync_dir(path: Str) -> void ! IoError
 pub struct Metadata { pub size: int, pub is_file: bool, pub is_dir: bool }
@@ -227,6 +230,23 @@ Each step lends the name's raw OS bytes
 without UTF-8 validation, even for names that `entries` rejects. Copy the
 bytes with `List.from(name)?` to keep them. Stop, resume and drop behavior
 otherwise match `entries`.
+
+Use `while let Some((name, kind)) = cursor.next_with_kind()? { ... }`
+to filter entries before building paths. This method advances the same cursor
+as `next()`, with the same name loan, validation, errors and EOF. The
+`EntryKind` is a copyable hint about the entry itself, not a symlink target:
+
+- `File` means a regular file and `Directory` means a directory.
+- `Symlink` includes dangling links.
+- `Other` is a known different kind, such as a socket or FIFO.
+- `Unknown` means the host could not determine the kind. The name is still
+  returned. Do not treat it as a known non-file.
+
+The host may need an extra no-follow metadata lookup for the hint. Plain
+`next()` does not request it. To include links to regular files, call
+`is_file` on the joined path for `Symlink` and `Unknown`. The directory can
+change before the next operation: a hint does not guarantee what a later
+open will access or prevent it from following a link.
 
 `read_dir` collects owned UTF-8 names in a `List[Text]`. Only `read_dir`
 takes `max_entries`, which counts names, not bytes. A negative limit

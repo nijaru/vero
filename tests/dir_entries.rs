@@ -174,6 +174,80 @@ fn main() -> ! IoError {
 }
 "#;
 
+#[cfg(unix)]
+#[test]
+fn entry_kinds_do_not_follow_links_and_share_the_name_cursor() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let items = root.join("items");
+    fs::create_dir(&items).unwrap();
+    fs::write(items.join("file"), b"").unwrap();
+    fs::create_dir(items.join("dir")).unwrap();
+    std::os::unix::fs::symlink("file", items.join("link")).unwrap();
+    std::os::unix::fs::symlink("missing", items.join("dangling")).unwrap();
+    let _socket = std::os::unix::net::UnixListener::bind(items.join("sock")).unwrap();
+    fs::write(
+        root.join("main.vro"),
+        r#"
+import std.fs.{EntryKind, entries, entries_bytes}
+import std.io.IoError
+
+fn expected(name: Str) -> EntryKind {
+    if name == "file" { return .File }
+    if name == "dir" { return .Directory }
+    if name == "sock" { return .Other }
+    assert(name == "link" or name == "dangling")
+    .Symlink
+}
+
+fn main() -> ! IoError {
+    var cursor = entries("items")?
+    var count = 0
+    while let Some((name, kind)) = cursor.next_with_kind()? {
+        assert(kind == expected(name))
+        count += 1
+    }
+    assert(count == 5)
+    assert(cursor.next()? == None)
+
+    var raw = entries_bytes("items")?
+    let Some(_) = raw.next()? else { trap() }
+    var saved = EntryKind.Unknown
+    while let Some((name, kind)) = raw.next_with_kind()? {
+        assert(name.len() > 0)
+        saved = kind
+        count -= 1
+    }
+    assert(count == 1 and saved != .Unknown)
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["run", "main.vro"]));
+
+    fs::write(
+        root.join("bad.vro"),
+        r#"
+import std.fs.entries
+import std.io.IoError
+
+fn main() -> ! IoError {
+    var cursor = entries("items")?
+    let Some((name, _)) = cursor.next_with_kind()? else { return }
+    let _ = cursor.next()?
+    assert(name.len() > 0)
+}
+"#,
+    )
+    .unwrap();
+    let out = vero(root, &["check", "bad.vro"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && stderr.contains("cursor.next()") && stderr.contains("live loan"),
+        "{stderr}"
+    );
+}
+
 const CLEANUP: &str = r#"
 import std.fs.{entries, read_dir}
 import std.fs.File
@@ -291,6 +365,14 @@ fn main() -> ! IoError {
         if name.len() == 5 and name[0] == 255 { saw_bad = true }
     }
     assert(count == 2 and saw_bad)
+
+    var hints = entries_bytes("fixtures")?
+    saw_bad = false
+    while let Some((name, kind)) = hints.next_with_kind()? {
+        assert(kind == .File)
+        if name.len() == 5 and name[0] == 255 { saw_bad = true }
+    }
+    assert(saw_bad)
 
     var text = entries("fixtures")?
     var seen = 0

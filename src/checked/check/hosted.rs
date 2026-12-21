@@ -93,13 +93,18 @@ impl Checker<'_> {
             None,
         );
         self.host_int_defaults(read_dir, &[None, Some(65_536)]);
+        let kind = self.host_enum(
+            "fs",
+            "EntryKind",
+            ["Unknown", "File", "Directory", "Symlink", "Other"],
+        );
         self.register_dir_cursor(
             path_arg,
             io_error.clone(),
             "DirEntries",
             "entries",
             HostedOp::OpenDirEntries,
-            HostedOp::NextDirEntry,
+            kind.clone(),
             Type::Str,
         );
         self.register_dir_cursor(
@@ -108,7 +113,7 @@ impl Checker<'_> {
             "RawDirEntries",
             "entries_bytes",
             HostedOp::OpenRawDirEntries,
-            HostedOp::NextRawDirEntry,
+            kind,
             Type::Span(Box::new(Type::U8)),
         );
         self.host_function(
@@ -282,35 +287,8 @@ impl Checker<'_> {
             ),
             None,
         );
-        let channel = EnumId(self.checked.enums.len());
-        self.checked.enums.push(CheckedEnum {
-            is_view: false,
-            name: "OutputChannel".into(),
-            is_pub: true,
-            is_builtin: true,
-            is_hash: false,
-            is_copy: true,
-            is_clone: true,
-            is_equal: true,
-            is_order: false,
-            is_debug: true,
-            generics: GenericParams::default(),
-            // Tags match the pipe indices returned by the runtime.
-            variants: ["Stdout", "Stderr"]
-                .map(|name| CheckedVariant {
-                    from: false,
-                    name: name.into(),
-                    payload: VariantPayload::Unit,
-                    span: builtin_span(),
-                })
-                .into(),
-            span: builtin_span(),
-        });
-        self.standard
-            .entry("process")
-            .or_default()
-            .insert("OutputChannel".into(), Declaration::Enum(channel));
-        self.register_process_stream(command, Type::Enum(channel, vec![]), io_error);
+        let channel = self.host_enum("process", "OutputChannel", ["Stdout", "Stderr"]);
+        self.register_process_stream(command, channel, io_error);
         self.host_function(
             "process",
             io_function(
@@ -324,6 +302,43 @@ impl Checker<'_> {
         );
     }
 
+    // Variant order defines the tags returned by the hosted runtime.
+    fn host_enum<const N: usize>(
+        &mut self,
+        module: &'static str,
+        name: &str,
+        variants: [&str; N],
+    ) -> Type {
+        let id = EnumId(self.checked.enums.len());
+        self.checked.enums.push(CheckedEnum {
+            is_view: false,
+            name: name.into(),
+            is_pub: true,
+            is_builtin: true,
+            is_hash: false,
+            is_copy: true,
+            is_clone: true,
+            is_equal: true,
+            is_order: false,
+            is_debug: true,
+            generics: GenericParams::default(),
+            variants: variants
+                .map(|name| CheckedVariant {
+                    from: false,
+                    name: name.into(),
+                    payload: VariantPayload::Unit,
+                    span: builtin_span(),
+                })
+                .into(),
+            span: builtin_span(),
+        });
+        self.standard
+            .entry(module)
+            .or_default()
+            .insert(name.into(), Declaration::Enum(id));
+        Type::Enum(id, vec![])
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn register_dir_cursor(
         &mut self,
@@ -332,7 +347,7 @@ impl Checker<'_> {
         type_name: &'static str,
         open_name: &str,
         open_op: HostedOp,
-        next_op: HostedOp,
+        kind: Type,
         item: Type,
     ) {
         let b = self.checked.builtins;
@@ -355,12 +370,23 @@ impl Checker<'_> {
         );
         let receiver = [("self", Mut, cursor.clone())];
         let next = self.primitive(
-            BuiltinOp::Hosted(next_op),
+            BuiltinOp::Hosted(HostedOp::NextDirEntry),
             Some(cursor.clone()),
             io_function(
                 "next",
                 params(&receiver),
                 Type::Option(Box::new(item.clone())),
+                Some(error.clone()),
+            ),
+            Some(0),
+        );
+        self.primitive(
+            BuiltinOp::Hosted(HostedOp::NextDirEntryWithKind),
+            Some(cursor.clone()),
+            io_function(
+                "next_with_kind",
+                params(&receiver),
+                Type::Option(Box::new(Type::Tuple(vec![item.clone(), kind]))),
                 Some(error.clone()),
             ),
             Some(0),

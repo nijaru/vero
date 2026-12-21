@@ -17,10 +17,9 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_fs_write(!llvm.ptr,
   llvm.func @__vero_fs_rename(!llvm.ptr, i64, !llvm.ptr, i64) -> i32
   llvm.func @__vero_fs_read_dir(!llvm.ptr, i64, i64, !llvm.ptr) -> i32
   llvm.func @__vero_dir_entries_open(!llvm.ptr, i64, !llvm.ptr) -> i32
-  llvm.func @__vero_dir_entries_next(!llvm.ptr, !llvm.ptr) -> i32
+  llvm.func @__vero_dir_entries_next(!llvm.ptr, !llvm.ptr, !llvm.ptr) -> i32
   llvm.func @__vero_dir_entries_drop(!llvm.ptr)
   llvm.func @__vero_dir_entries_bytes_open(!llvm.ptr, i64, !llvm.ptr) -> i32
-  llvm.func @__vero_dir_entries_bytes_next(!llvm.ptr, !llvm.ptr) -> i32
   llvm.func @__vero_fs_sync_dir(!llvm.ptr, i64) -> i32
   llvm.func @__vero_fs_file_size(!llvm.ptr, i64, !llvm.ptr) -> i32
   llvm.func @__vero_fs_metadata(!llvm.ptr, i64, !llvm.ptr) -> i32
@@ -173,16 +172,20 @@ impl<'p> Function<'_, 'p> {
                     Some(this.insert(&wrapper, 0, &handle))
                 })
             }
-            NextDirEntry | NextRawDirEntry => {
+            NextDirEntry | NextDirEntryWithKind => {
                 let cursor = self.expr(&args[0].value)?;
                 let handle = self.extract(&cursor, 0, PTR);
                 let out = self.io_slot(layout::VIEW);
-                let symbol = if matches!(op, NextRawDirEntry) {
-                    "__vero_dir_entries_bytes_next"
+                let kind = if matches!(op, NextDirEntryWithKind) {
+                    self.io_slot("i32")
                 } else {
-                    "__vero_dir_entries_next"
+                    self.zero(PTR)
                 };
-                let status = self.call(symbol, &[handle, out.clone()], "i32");
+                let status = self.call(
+                    "__vero_dir_entries_next",
+                    &[handle, out.clone(), kind.clone()],
+                    "i32",
+                );
                 let Type::Result { ok, .. } = ty else {
                     unreachable!("fallible directory step")
                 };
@@ -195,7 +198,25 @@ impl<'p> Function<'_, 'p> {
                     this.choose(
                         &present,
                         &this.ty(ok),
-                        |this| Some(this.sum(ok, VariantId::Some, &[(0, name)])),
+                        |this| {
+                            let item = if matches!(op, NextDirEntryWithKind) {
+                                let Type::Option(pair) = &**ok else {
+                                    unreachable!()
+                                };
+                                let Type::Tuple(fields) = &**pair else {
+                                    unreachable!()
+                                };
+                                let tag = this.load(&kind, "i32");
+                                let value = this.zero(&this.ty(&fields[1]));
+                                let value = this.insert(&value, 0, &tag);
+                                let pair = this.zero(&this.ty(pair));
+                                let pair = this.insert(&pair, 0, &name);
+                                this.insert(&pair, 1, &value)
+                            } else {
+                                name
+                            };
+                            Some(this.sum(ok, VariantId::Some, &[(0, item)]))
+                        },
                         |this| Some(this.sum(ok, VariantId::None, &[])),
                     )
                 })

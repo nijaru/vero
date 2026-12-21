@@ -1175,7 +1175,7 @@ pub enum HostedOp {
     OpenDirEntries,
     NextDirEntry,
     OpenRawDirEntries,
-    NextRawDirEntry,
+    NextDirEntryWithKind,
     DropDirEntries,
     FileSize,
     Metadata,
