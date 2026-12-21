@@ -1720,8 +1720,28 @@ impl Body<'_, '_> {
                 written == param.intent
             })
         {
+            let constructor = match &inner.kind {
+                E::Case(_) => true,
+                E::Field(base, _) => self.enum_head_expr(base)?.is_some(),
+                _ => false,
+            };
             let value = match &inner.kind {
                 E::Closure { .. } => self.partial_closure(inner, sig, solved)?,
+                _ if constructor => {
+                    let result = partial_subst_and_norm(
+                        self.program(),
+                        &self.env.generics,
+                        &sig.result,
+                        solved,
+                    );
+                    if result.is_none()
+                        && let E::Case(name) = &inner.kind
+                    {
+                        return Err(invalid(inner.span, format!("cannot infer the result enum for '.{name}'"))
+                            .hint(format!("Qualify the constructor as `EnumName.{name}` or specify the result type.")));
+                    }
+                    self.variant_value(inner, None, result.as_ref())?
+                }
                 _ => {
                     let hint = match self.lookup_decl(inner)? {
                         Some(Declaration::Function(id)) => Some(Type::Callable(Box::new(

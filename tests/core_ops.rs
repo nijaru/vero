@@ -263,9 +263,12 @@ fn constructor_values_preserve_payload_intent_and_result_context() {
     run(r#"
 enum Failure { Input(Text), Output(Text) }
 enum Row[T] { Pair(T, int) }
+fn stage[T](wrap: (take T) -> Failure, take value: T) -> Failure { wrap(take value) }
 fn denied() -> int ! Text { fail text("closed") catch _ => trap() }
 fn read() -> int ! Failure { denied().map_err(Failure.Input)? }
 fn main() {
+    let .Input(note) = stage(.Input, text("early")?) else { trap() }
+    assert(note.str() == "early")
     let Err(.Input(reason)) = read() else { trap() }
     assert(reason.str() == "closed")
     let saved: Result[int, Failure] = denied().map_err(.Output)
@@ -286,6 +289,10 @@ fn main() {
         ),
         ("let _ = Failure.Input()", "incorrect variant arity"),
         ("let _ = .Input", "contextual enum"),
+        (
+            "let r: Result[int, Text] = Ok(1); let _ = (take r).map_err(.Input)?",
+            "Qualify the constructor",
+        ),
     ] {
         let source = format!("enum Failure {{ Input(Text) }}\nfn main() {{ {body} }}");
         let out = vero("check", &source);

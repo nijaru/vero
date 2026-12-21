@@ -15,7 +15,9 @@ A positional enum variant without its argument list is a capture-free
 callable. `Failure.Input` takes each payload field by `take`, in declaration
 order, and returns `Failure`. The ordinary callable rules check argument
 intent and result backing. A unit variant remains a value; a named payload
-requires a record construction. Parentheses always invoke the constructor.
+requires a record construction. An inherent method cannot share a variant's
+name: `Failure.Input` and `Failure.Input(cause)` must select the same
+constructor.
 
 When the expected callable's result fixes the enum, `.Input` suffices.
 Otherwise qualify the variant and supply any unresolved type arguments.

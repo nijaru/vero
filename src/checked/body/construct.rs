@@ -626,10 +626,11 @@ impl Body<'_, '_> {
         &mut self,
         constructor: &ast::Expr,
         expected: Option<&Type>,
+        result_hint: Option<&Type>,
     ) -> Result<CheckedExpr> {
         let span = constructor.span;
         let hint = expected.and_then(callable_signature);
-        let result = hint.map(|s| &s.result).or(expected);
+        let result = hint.map(|s| &s.result).or(expected).or(result_hint);
         let (ty, id, payload, _) = self.variant_expr(constructor, result)?;
         let types = match payload {
             VariantPayload::Unit => {

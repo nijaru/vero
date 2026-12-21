@@ -476,6 +476,18 @@ fn main() {
 }
 
 #[test]
+fn method_and_variant_cannot_share_a_qualified_name() {
+    reject(
+        "ambiguous constructor",
+        "enum Token { N(int) }\nimpl Token { fn N(n: int) -> int { n } }",
+        "V1010",
+        "conflicts with an enum variant",
+        2,
+        Some(1),
+    );
+}
+
+#[test]
 fn module_receiver_cannot_duplicate_an_impl_method() {
     reject(
         "duplicate receiver",

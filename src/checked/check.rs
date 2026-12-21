@@ -160,6 +160,21 @@ impl Checker<'_> {
     }
 
     fn check_method_name(&self, name: &str, ty: &Type, arity: usize, span: Span) -> Result<()> {
+        if let Type::Enum(id, _) = ty
+            && let Some(variant) = self.checked.enums[id.0]
+                .variants
+                .iter()
+                .find(|v| v.name == name)
+        {
+            let mut error = invalid(
+                span,
+                format!("inherent method '{name}' conflicts with an enum variant"),
+            );
+            error
+                .related
+                .push((variant.span, format!("variant '{name}' is declared here")));
+            return Err(error);
+        }
         for method in &self.checked.functions {
             if method.name == name
                 && let Some(target) = &method.inherent_on
