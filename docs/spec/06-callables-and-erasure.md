@@ -191,7 +191,12 @@ pointer rejects. Differing ABIs never coerce.
 ## Closures and captures
 
 A scoped closure infers shared or exclusive access from the body. It can
-read and mutate disjoint outer places.
+read and mutate disjoint outer places. Without a contextual signature,
+the [ordinary elision rule](02-ownership-and-borrowing.md#return-dependencies)
+applies to its invocation parameters. To wrap a borrowed string in a
+different record, pass the closure to a parameter such as
+`f: (x: Str) -> Row from value x` or declare a named function with that
+source.
 
 ```vero
 fn sum(items: some Each[int]) -> int {

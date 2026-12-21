@@ -66,8 +66,9 @@ line without a terminator.
   nonempty result and moves it into the batch. Nothing is printed until
   the last file passes validation.
 - [record](src/record/lib.vro) splits each line into views. `LogRecord.parse`
-  returns `LogRecord ! ParseError from line`: the service, level and message
-  borrow the input. `@from` preserves numeric parser errors.
+  returns `(LogRecord from value line) ! ParseError`. The service, level and
+  message borrow the input. Errors can outlive a refill. Numeric failures
+  are tagged at the field that failed.
 - [index](src/index/lib.vro) looks up each service by its borrowed name
   and copies the name only on first use. `Summary.add` keeps counts, the
   latency sum and the first peak, not individual requests. Merging files

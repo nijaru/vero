@@ -1162,12 +1162,15 @@ impl Checker<'_> {
             let ty = result_sources::component(&self.checked, &env.generics, call_ty, &component);
             let carries = ty.may_carry_view(&self.checked, &env.generics);
             let Some(clause) = terms else {
-                if carries
-                    && (expected_trait.is_none() || explicit)
-                    && let Some(mut source) = elided_source(&self.checked, &env.generics, params)
-                {
-                    source.component = component;
-                    from.push(source);
+                if carries && (expected_trait.is_none() || explicit) {
+                    elide_sources(
+                        &self.checked,
+                        &env.generics,
+                        params,
+                        &ty,
+                        component,
+                        &mut from,
+                    );
                 }
                 continue;
             };
@@ -1307,19 +1310,36 @@ impl Checker<'_> {
     }
 }
 
-pub(super) fn elided_source(
+pub(super) fn elide_sources(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    params: &[CheckedParam],
+    result: &Type,
+    component: Vec<LoanProjection>,
+    out: &mut Vec<DependencySource>,
+) {
+    if let Some(mut source) = elided_source(program, generics, params) {
+        source.component = component;
+        let input = params[source.param].ty.normalize(program, generics);
+        result_sources::elide_component(program, generics, result, &input, source, out);
+    }
+}
+
+fn elided_source(
     program: &CheckedProgram,
     generics: &GenericParams,
     params: &[CheckedParam],
 ) -> Option<DependencySource> {
     let mut inputs = params.iter().enumerate().filter(|(_, p)| {
-        if p.intent == ParamIntent::Read {
-            let ty = p.ty.normalize(program, generics);
-            if matches!(ty, Type::Bool | Type::F32 | Type::F64 | Type::Index(_))
-                || ty.integer_bounds().is_some()
-            {
-                return false;
-            }
+        let ty = p.ty.normalize(program, generics);
+        if matches!(&ty, Type::Callable(sig) if !sig.owned) {
+            return false;
+        }
+        if p.intent == ParamIntent::Read
+            && (matches!(ty, Type::Bool | Type::F32 | Type::F64 | Type::Index(_))
+                || ty.integer_bounds().is_some())
+        {
+            return false;
         }
         eligible_source_param(program, generics, p)
     });

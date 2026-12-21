@@ -234,19 +234,33 @@ fn label(s: Str) -> Str from () {
 `after_prefix` reads two strings but only `line` backs the result. A
 caller can release the owner of `prefix` immediately after the call.
 
-When the clause is omitted, use the sole eligible input. A receiver
-has no priority: a method reading both `self` and a `Str` key must
-write `from self` to return a view into the receiver alone.
-With zero or several candidates the result
-may carry no scoped dependency. The checker uses the signature, never
-the body or a particular call's type arguments.
+Without a clause, a signature can imply a source in two cases:
 
-- Read and mutable inputs are candidates. A consuming input qualifies
-  only if its type can carry a view, and supplies inherited dependencies only.
-- For this default only, ignore read inputs whose normalized
-  declared type is a primitive integer, a float, `bool`, or `Index[N]`.
-  Thus `suffix` retains `s`, not `offset`. Such inputs can still be named
-  explicitly. Neither `Copy` nor `Storable` makes an abstract input a scalar.
+- A direct view (`Str`, `Span`, `MutSpan` or `dyn`) can borrow the sole
+  eligible input if that input is read or mutable.
+- Returning the input's own type can forward its dependencies. Thus
+  `fn keep[T](take x: T) -> T` implies `from value x`: the result can
+  keep views already carried by `x`, never borrow its destroyed storage.
+  A read or mutable input supplies the ordinary `from x` bound.
+
+Apply these rules inside tuples, `Option` and `Result`, including `!`.
+In `fn decode[E](line: Str) -> Str ! E` only the success can depend on
+`line`. Replacing `E` with a view record does not grant it a source.
+Write one explicitly to return an excerpt in that record. Compare
+normalized declared types, not private fields, bodies or call-site
+substitutions.
+
+Count eligible inputs once for the signature. With zero or several, an
+unqualified result has no scoped source. A receiver has no priority:
+a method reading both `self` and a `Str` key must write `from self` to
+return a view into the receiver alone.
+
+- Count read and mutable inputs, and consuming inputs that can carry
+  a view. Do not count scoped callbacks.
+- Ignore read inputs of primitive integer, float, `bool` or `Index[N]`
+  type. Thus `suffix` retains `s`, not `offset`. Such inputs can still
+  be named explicitly. Neither `Copy` nor `Storable` makes an abstract
+  input a scalar.
 
 An empty bound applies only to a result that can carry a view. It does
 not grant storage permission, waive cleanup, or restrict writes. A

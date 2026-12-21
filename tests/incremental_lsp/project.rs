@@ -35,6 +35,61 @@ fn symbols(client: &mut Client, file: &str) -> Value {
 }
 
 #[test]
+fn borrowing_a_diagnostic_requires_a_provider_edit_before_the_reader_is_frozen() {
+    let temp = project();
+    let root = temp.path();
+    let owned = r#"pub view enum Problem { Bad(Text) }
+pub fn decode(line: Str) -> int ! Problem {
+    int.parse(line) catch _ => fail .Bad(text(line) catch _ => trap())
+}
+"#;
+    let main = r#"import .record.decode
+fn main() {
+    var buf = TextBuilder.new()
+    buf.append("wrong")?
+    let r = decode(buf.str())
+    buf.clear()
+    if let Err(.Bad(word)) = r { print(word)? }
+}
+"#;
+    let provider = uri(&write(root, "src/record/lib.vro", owned));
+    let caller = uri(&write(root, "src/main.vro", main));
+    let mut client = Client::launch(root);
+    client.open(&caller, main);
+    client.open(&provider, owned);
+    assert_eq!(reports(&mut client, &provider)[&caller], json!([]));
+
+    let borrowed = owned
+        .replace("Bad(Text)", "Bad(Str)")
+        .replace("text(line) catch _ => trap()", "line");
+    client.change(&provider, 2, &borrowed);
+    let report = reports(&mut client, &provider);
+    let fault = &report[&provider][0];
+    assert_eq!(fault["code"], "V1005", "{report:?}");
+    assert_eq!(fault["range"]["start"]["line"], 2);
+    assert!(
+        fault["relatedInformation"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("value line"),
+        "{fault}"
+    );
+
+    let published = borrowed.replace("! Problem {", "! Problem from value line {");
+    client.change(&provider, 3, &published);
+    let report = reports(&mut client, &provider);
+    assert_eq!(report[&provider], json!([]));
+    assert_eq!(report[&caller][0]["code"], "V1004", "{report:?}");
+    assert_eq!(report[&caller][0]["range"]["start"]["line"], 5);
+    let released = main
+        .replace("    buf.clear()\n", "")
+        .replace("print(word)? }", "print(word)? }\n    buf.clear()");
+    client.change(&caller, 2, &released);
+    assert_eq!(reports(&mut client, &caller)[&caller], json!([]));
+    client.finish();
+}
+
+#[test]
 fn scoring_policy_keeps_its_contract_across_private_edits() {
     let temp = project();
     let root = temp.path();

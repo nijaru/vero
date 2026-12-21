@@ -325,12 +325,15 @@ impl Body<'_, '_> {
             .as_ref()
             .map_or_else(|| ret.clone(), |err| Type::result(ret.clone(), err.clone()));
         let mut invocation = effects.cloned().unwrap_or_default();
-        if effects.is_none()
-            && result.may_carry_view(child.program(), &child.env.generics)
-            && let Some(source) =
-                header::elided_source(child.program(), &child.env.generics, &explicit)
-        {
-            invocation.from.push(source);
+        if effects.is_none() && result.may_carry_view(child.program(), &child.env.generics) {
+            header::elide_sources(
+                child.program(),
+                &child.env.generics,
+                &explicit,
+                &result.normalize(child.program(), &child.env.generics),
+                Vec::new(),
+                &mut invocation.from,
+            );
         }
         let signature = CallableSignature {
             effects: invocation,

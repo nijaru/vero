@@ -1013,7 +1013,7 @@ getter. Its generic `validate[S: Pull](mut input: S) -> ! Fault` called
 `reject(input.pull())?`. The application caught the failure, replaced
 the reader's buffer and then displayed the old diagnostic.
 
-| Change in the dependency | Current Vero result |
+| Change in the dependency | Result at `ba13d7c` |
 | --- | --- |
 | Ordinary `struct Fault`, private `Text` copied from the line | The client ran and read the original message. |
 | Change only the field and initializer to borrow a `Str`, adjusting the getter | V1006 in the dependency: an owning struct cannot store the view. |
@@ -1027,15 +1027,29 @@ At that revision the last three versions produced identical
 A conservative reader could reject all three but couldn't explain
 the accepted one.
 
-[Inspection](spec/09-representation-and-tooling.md#checked-interface-inspection-vero-inspect)
-now distinguishes `Fault [loans: none]` from `Fault [loans: direct]`.
-The [regression](../tests/incremental_cache.rs) checks that the re-export
-changes with the private field, even though the written signatures
-and inferred sources don't. The [ownership analysis](../src/checked/ownership/loans.rs)
-supplies the fact without publishing private names or paths.
-Normal and `--no-cache` checks agreed on the conflicts. Restoring
-the owned field restored the original interface and accepted caller.
-This changes inspection, not which programs check.
+Today the [dependency edit](../tests/incremental_cache.rs) stops at
+`reject` (V1005). Publishing `from line` there moves the error to the
+forwarding facade. Only after both operations publish the loan does the
+caller have to delay replacement (V1004). Fresh and cached checks agree.
+The [editor](../tests/incremental_lsp/project.rs) follows the same edit
+from provider to caller. [Inspection](spec/09-representation-and-tooling.md#checked-interface-inspection-vero-inspect)
+also distinguishes `Fault [loans: none]` from `Fault [loans: direct]`
+without publishing private names or paths.
+
+Requiring sources on every generic return also rejected `keep[T](take x: T) -> T`.
+The [adopted rule](spec/02-ownership-and-borrowing.md#return-dependencies)
+allows same-type forwarding. A transformation from `T` to `R` must say
+if the result can retain the input, even if a particular caller chooses
+the same type for both.
+
+In a Logscope trial, a status parser returned the invalid token first as
+`Text`, then as `Str`. The second version needed `from value code`.
+The record parser mapped either error to `InvalidStatus`, so no loan
+crossed the next refill. Both versions passed 17 application tests and
+produced identical optimized summary, JSON and malformed-input results.
+On macOS arm64 the two builds took 978 and 959 ms, unchanged rebuilds
+36 and 34 ms. Median checks after five comment edits took 311 and 313 ms
+(315 and 314 ms without cache). These timings don't establish a speedup.
 
 ### Can a removed value outlive its slot?
 

@@ -50,6 +50,10 @@ leaves a function:
 - `last: Str <= name` says which input can back a view **written into**
   `last`. That write can survive even if the function later fails.
 
+A function returning `Str` from just one string can omit `from line`.
+Here the result is a different type, `Record`. Declaring it as a view
+allows it to hold a loan; `from line` says which input it can retain.
+
 Move `print(last)` below the assignment to `line`. The checker rejects
 the replacement because `last` still needs the old bytes. Restore the
 order, or make an independent `text(last)?` before replacing the line.

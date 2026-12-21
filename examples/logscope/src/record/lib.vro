@@ -33,7 +33,7 @@ fn field(mut rest: Str) -> Str ! ParseError from value rest {
 }
 
 impl LogRecord {
-    pub fn parse(line: Str) -> LogRecord ! ParseError from line {
+    pub fn parse(line: Str) -> (LogRecord from value line) ! ParseError {
         var rest = line
         let time = field(mut rest)?
         let level = field(mut rest)?

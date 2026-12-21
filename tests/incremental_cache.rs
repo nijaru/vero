@@ -384,14 +384,11 @@ fn private_error_edit_changes_the_reexported_loan_contract() {
         "[package]\nname='app'\n[dependencies.report]\npath='report'\n",
     );
     write(root, "report/vero.toml", "[package]\nname='report'\n");
-    write(
-        root,
-        "report/src/lib.vro",
-        r#"pub import .detail.{Fault, message}
+    let facade = r#"pub import .detail.{Fault, message}
 import .detail.reject
 pub fn validate(line: Str) -> ! Fault { reject(line)? }
-"#,
-    );
+"#;
+    let api_file = write(root, "report/src/lib.vro", facade);
     write(
         root,
         "src/main.vro",
@@ -434,7 +431,14 @@ pub fn message(problem: Fault) -> Str from problem { problem.excerpt.str() }
         .replace("excerpt: Text }", "excerpt: Str }")
         .replace("text(line) catch _ => trap()", "line")
         .replace("excerpt.str()", "excerpt");
-    fs::write(&dep, borrowed).unwrap();
+    // A type's permission to hold a view does not grant a new source.
+    // Both the producer and its forwarding facade must publish the loan.
+    let lend = |text: &str| text.replace("! Fault {", "! Fault from line {");
+    fs::write(&dep, &borrowed).unwrap();
+    same_diagnostic(root, &["check"], &dep, "V1005");
+    fs::write(&dep, lend(&borrowed)).unwrap();
+    same_diagnostic(root, &["check"], &api_file, "V1005");
+    fs::write(&api_file, lend(facade)).unwrap();
     let cached = vero(root, &["check", "--message-format", "json"]);
     let fresh = vero(root, &["check", "--message-format", "json", "--no-cache"]);
     assert_eq!(cached.status.code(), Some(1));
@@ -442,7 +446,14 @@ pub fn message(problem: Fault) -> Str from problem { problem.excerpt.str() }
     let diag: Value = serde_json::from_slice(&cached.stderr).unwrap();
     assert_eq!(diag["code"], "V1004");
     assert_eq!(diag["primary"]["line"], 5);
-    assert_eq!(baseline, inspect(true));
+    let published = inspect(true);
+    assert_ne!(baseline, published);
+    // With the same declared source, changing the private field still
+    // changes only the loan carrier summary, not its name or selector.
+    fs::write(&dep, lend(owned)).unwrap();
+    success(root, &["check"]);
+    assert_eq!(published, inspect(false));
+    fs::write(api_file, facade).unwrap();
     fs::write(dep, owned).unwrap();
     success(root, &["check"]);
     assert_eq!(baseline, inspect(false));

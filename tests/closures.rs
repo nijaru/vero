@@ -135,6 +135,50 @@ fn main() { assert(describe() == "present") }
 }
 
 #[test]
+fn elision_distinguishes_direct_loans_forwarding_and_independent_errors() {
+    let dir = temp();
+    let root = dir.path();
+    let provider = r#"pub fn forward[T](take item: T) -> T { take item }
+pub fn first[E](line: Str, accept: (Str) -> bool) -> Str? ! E {
+    if accept(line) { return Some(line) }
+    None
+}
+pub fn both(line: Str, fallback: Str) -> Str { "ok" }
+pub trait Source { fn word(self) -> Str? }
+pub struct Doc { bytes: Text }
+impl Source for Doc { fn word(self) -> Str? from self { Some(self.bytes.str()) } }
+"#;
+    fs::write(root.join("main.vro"), provider).unwrap();
+    let api = success(vero(root, &["inspect", "--api", "main.vro"]));
+    for signature in [
+        "forward[T](take item: T) -> T from value item",
+        "first[E](line: Str, accept: (Str) -> bool) -> (Option[Str] from line) ! (E from ())",
+        "both(line: Str, fallback: Str) -> Str from ()",
+    ] {
+        assert!(api.contains(signature), "{api}");
+    }
+    reject(
+        r#"view struct Row { word: Str }
+fn main() {
+    let project = |line: Str| Row { word: line }
+    assert(project("abc").word == "abc")
+}"#,
+        "V1005",
+        "does not allow its result to borrow from 'line'",
+    );
+    reject(
+        "view struct Row { word: Str }\nfn borrowed(take row: Row) -> Str { row.word }",
+        "V1005",
+        "include 'value row'",
+    );
+    reject(
+        "fn either(line: Str, fallback: Str) -> Str { line }",
+        "V1005",
+        "include 'value line'",
+    );
+}
+
+#[test]
 fn empty_bounds_are_checked_not_elided() {
     for source in [
         "fn bad(s: Str) -> Str from () { s }",
@@ -826,10 +870,11 @@ fn main() {
     reject(
         r#"
 fn visit(xs: Span[u8], cb: (Span[u8]) -> Span[u8]) -> Span[u8] { cb(xs) }
-fn main() { let xs: Array[u8, 1] = [7]; let _ = visit(xs, |item| item) }
+fn bad() -> Span[u8] { let xs: Array[u8, 1] = [7]; visit(xs, |item| item) }
+fn main() {}
 "#,
         "V1005",
-        "returned view would escape",
+        "local backing storage is declared here",
     );
     reject(
         r#"

@@ -60,7 +60,7 @@ fn boxed_callbacks_cross_modules_and_share_one_collection_type() {
         root.join("src/rules/lib.vro"),
         r#"fn inc(x: int) -> int { x + 1 }
 pub fn apply[T](f: Box[own (int) -> T]) -> T { f(3) }
-pub fn finish[T, R](x: T, take f: Box[own once (T) -> R]) -> R { f(x) }
+pub fn finish[T, R](x: T, take f: Box[own once (item: T) -> R from item]) -> R from x { f(x) }
 pub fn choose(n: int) -> Box[own (int) -> int] ! AllocationError {
     if n == 0 { Box.new(inc)? } else { Box.new(own |x| x + n)? }
 }

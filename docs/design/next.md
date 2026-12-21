@@ -333,12 +333,11 @@ on one item can invent a streak without violating any effect bound.
 | `pub view struct Reply` | A hidden representation can carry external backing of its own. Without this permission it can still carry dependencies through type arguments. A visible record or enum exposes them structurally. |
 | `Result[T, E]` | A success or a typed failure. Preserve possible loans until the variant is known. Neither typed failure nor cancellation implies rollback. |
 
-Elide a source only for a direct loan, including one inside an explicit
-variant, with exactly one eligible borrowed data input. Adding a second
-candidate forces a declaration, not silent widening. A transferred value
-may pass along dependencies it already carries, but cannot lend its own
-destroyed storage. A returned callback loan names invocation inputs, never
-an implicit capture. An owned diagnostic changed privately to a borrowed
+With one eligible input, elide a source for a direct loan or a result
+of that same type. Adding a second candidate forces a declaration, not
+silent widening. A transferred value can pass on dependencies it already
+carries, but cannot lend its own destroyed storage. A returned callback
+loan names invocation inputs, never an implicit capture. An owned diagnostic changed privately to a borrowed
 one must fail at its provider unless the public type and operation permit it.
 
 Resolve names before considering effects. Check a generic body once against
@@ -351,9 +350,8 @@ callee actually performs the forbidden action.
 
 ## Call semantics
 
-These are the target rules. The [current return dependencies](../spec/02-ownership-and-borrowing.md#return-dependencies)
-already give receivers no priority, but still allow broader elision for
-dependent results and consuming inputs. The compiler checks a
+See [return dependencies](../spec/02-ownership-and-borrowing.md#return-dependencies)
+for the implemented elision rule. The compiler checks a
 [subset of action restrictions](../spec/06-callables-and-erasure.md#action-restrictions)
 on declarations, not yet on returned function types.
 
@@ -376,15 +374,11 @@ A later argument failure skips entry. End acquired loans and destroy
 owned temporaries on that path; never restore a transferred argument to
 the caller merely because the callee didn't run.
 
-For a direct loan, count eligible borrowed data parameters before looking
-at any call site. Include the receiver on the same terms, not a scoped
-callback's environment, a transferred owner or a read scalar such as an
-index. A generic read input counts even if some substitutions are scalars.
-An explicit optional loan uses the same test for its payload. An abstract
-error or hidden field is not an optional loan. Check hidden fields against
-the type's declared ceiling, then check each escaping component against
-its operation's sources. A type's permission to carry a loan never grants
-a function a new source.
+Count eligible data inputs before looking at any call site. A generic
+read input counts even if some substitutions are scalars. Check hidden
+fields against the type's declared ceiling, then check each escaping
+component against its operation's sources. A type's permission to carry
+a loan never grants a function a new source by itself.
 
 ### Invoke the operation
 
@@ -501,7 +495,7 @@ not results from a new compiler.
 ## Changes from Design 10
 
 Relative to Design 10, admit stored functions, make serial callbacks usable
-with local state, elide a sole direct loan source, bound hidden dependencies
+with local state, elide direct loans and same-type forwarding, bound hidden dependencies
 at the declaration, and support checked purity and forwarding. Keep one
 result convention, visible named transfers and explicit control of storage
 and execution. No general handler syntax, automatic deep snapshots, public

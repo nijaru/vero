@@ -63,21 +63,24 @@ now covers ordinary growth, recovery of rejected owners and
 [error tags](comparisons.md#when-should-propagation-add-a-tag): distinguish
 the cause from the operation, path or byte offset.
 
+[Return dependencies](spec/02-ownership-and-borrowing.md#return-dependencies)
+now distinguish direct loans and same-type forwarding from a new loan
+inside a different record. The [diagnostic edit](comparisons.md#can-an-importer-predict-when-a-diagnostic-releases-the-reader)
+checks the provider, facade and reader separately.
+
 ### Active sprint · days
 
-**Make changes in returned backing predictable across modules.** Compare
-[current elision](spec/02-ownership-and-borrowing.md#return-dependencies)
-with the [direct-loan target](design/next.md#rules-at-module-boundaries).
+**Extract a fallible loop body without changing what exits or gets cleaned up.**
+Start with [Logscope's reader](../examples/logscope/src/main/main.vro).
+Compare a direct loop, a named helper and a callback against the
+[iteration alternatives](design/iteration.md).
 
-1. Change an owned diagnostic to borrow the offending text. Compare a
-   direct slice, a record containing it and a generic wrapper. Check which
-   public signatures change before any caller is rebuilt.
-2. Add a second input, then consume the first. Distinguish a view carried
-   by the input from a loan of its storage. Verify a caller that keeps the
-   result across a refill, and one that releases it before advancing.
-3. Choose the rule that exposes new dependencies without requiring callers
-   to restate the obvious. Check the same edit in CLI and editor diagnostics,
-   migrate callers and compare native output and rebuild cost.
+1. Skip a record, stop early and fail after partial progress. Track the
+   next unread line, error context and cleanup order across extraction.
+2. Repeat with an owning collection instead of a refillable source.
+   Which control decisions belong to the traversal and which to its caller?
+3. Check diagnostics for an invalid extraction and compare optimized
+   output, allocation and throughput before changing the language or API.
 
 ### Review coverage
 
@@ -87,7 +90,7 @@ across rows, then try a different caller that could reverse the decision.
 
 | Area | Existing control | Open decision or distinguishing edit |
 | --- | --- | --- |
-| Ownership and lifetime | [Loans and transfers](design/next.md#rules-at-module-boundaries) | Change an owned result into a view. When does source elision hide a new dependency? |
+| Ownership and lifetime | [Loans and transfers](design/next.md#rules-at-module-boundaries) | Keep the [provider-to-reader edit](../tests/incremental_lsp/project.rs) as a control across extraction. |
 | Expressions and control flow | [Iteration](design/iteration.md) | Extract a failing loop body. Preserve exit targets, evaluation order and cleanup. |
 | Calls and abstraction | [Stored policy](design/next.md#retain-the-scoring-rule) | Replace a closure with a named policy. Compare bounds, inference, dispatch and allocation. |
 | Data and failure | [Inventory](../tests/fixtures/inventory/README.md) | Change validation and retry independently. Which conversions repeat information? |

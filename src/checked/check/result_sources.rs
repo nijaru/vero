@@ -144,6 +144,48 @@ impl Checker<'_> {
     }
 }
 
+// A whole bound and an explicit bound on just one arm have different
+// interface identities. Split only when a sibling must remain independent.
+pub(super) fn elide_component(
+    program: &CheckedProgram,
+    env: &GenericParams,
+    ty: &Type,
+    input: &Type,
+    source: DependencySource,
+    out: &mut Vec<DependencySource>,
+) -> bool {
+    if !ty.may_carry_view(program, env) {
+        return true;
+    }
+    let start = out.len();
+    let mut covered = true;
+    let mut child = |t: &Type, path: &[LoanProjection]| {
+        let mut part = source.clone();
+        part.component.extend_from_slice(path);
+        covered &= elide_component(program, env, t, input, part, out);
+    };
+    match ty {
+        _ if ty == input => {}
+        Type::Str | Type::Span(_) | Type::MutSpan(_) | Type::Dyn(_) if !source.inherited => {}
+        Type::Tuple(parts) => {
+            for (i, t) in parts.iter().enumerate() {
+                child(t, &[Field(i)]);
+            }
+        }
+        Type::Option(t) => child(t, &[Variant(VariantId::Some), Field(0)]),
+        Type::Result { ok, err } => {
+            child(ok, &[Variant(VariantId::Ok), Field(0)]);
+            child(err, &[Variant(VariantId::Err), Field(0)]);
+        }
+        _ => return false,
+    }
+    if covered {
+        out.truncate(start);
+        out.push(source);
+    }
+    covered
+}
+
 pub(in crate::checked) fn component(
     program: &CheckedProgram,
     generics: &GenericParams,
