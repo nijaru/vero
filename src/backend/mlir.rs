@@ -75,7 +75,8 @@ pub(super) fn lower_with_ffi(
     data_layout: &str,
 ) -> Result<(String, String)> {
     let program = &native.checked;
-    let mut module = Module::new(native, sources, triple, false, None);
+    let cyclic = cyclic_functions(&call_graph(program));
+    let mut module = Module::new(native, sources, triple, false, None, &cyclic);
     for (index, function) in program.functions.iter().enumerate() {
         if program.gpu.device_functions.contains(&FnId(index)) {
             continue;
@@ -128,8 +129,11 @@ pub(super) fn lower_cgus_with_ffi(
         return Ok((vec![("program".into(), text)], c_source));
     }
 
-    // Partition eligible functions by owning source file so edits in one module
-    // leave other modules' MLIR (and cached `.o` files) unchanged.
+    let edges = call_graph(program);
+    let cyclic = cyclic_functions(&edges);
+    let owners = recursive_unit_owners(program, &edges, &cyclic);
+    // Default to the defining file except where a recursive caller needs
+    // visibility into helpers borrowing its stack slots.
     let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (index, function) in program.functions.iter().enumerate() {
         if program.gpu.device_functions.contains(&FnId(index))
@@ -138,10 +142,11 @@ pub(super) fn lower_cgus_with_ffi(
         {
             continue;
         }
-        let key = if function.span.file.0 == u32::MAX {
+        let file = program.functions[owners[index]].span.file;
+        let key = if file.0 == u32::MAX {
             "builtin".to_owned()
         } else {
-            sources.get(function.span.file).path.display().to_string()
+            sources.get(file).path.display().to_string()
         };
         groups.entry(key).or_default().push(index);
     }
@@ -154,7 +159,7 @@ pub(super) fn lower_cgus_with_ffi(
     let mut units = Vec::with_capacity(groups.len() + 1);
     let mut all_drop_types = Vec::new();
     for (cgu_index, (group_name, fn_ids)) in groups.into_iter().enumerate() {
-        let mut module = Module::new(native, sources, triple, true, Some(&fn_symbols));
+        let mut module = Module::new(native, sources, triple, true, Some(&fn_symbols), &cyclic);
         let mut defined = BTreeSet::new();
         for index in fn_ids {
             defined.insert(FnId(index));
@@ -177,7 +182,7 @@ pub(super) fn lower_cgus_with_ffi(
     }
 
     // Emit the glue CGU: entry point, vtables, and all drop glue definitions.
-    let mut glue = Module::new(native, sources, triple, true, Some(&fn_symbols));
+    let mut glue = Module::new(native, sources, triple, true, Some(&fn_symbols), &cyclic);
     for ty in &all_drop_types {
         let _ = glue.drop_id(ty);
     }
@@ -243,6 +248,7 @@ impl<'p> Module<'p> {
         triple: &str,
         external_symbols: bool,
         fn_symbols: Option<&'p [String]>,
+        cyclic: &'p BTreeSet<usize>,
     ) -> Self {
         let program = &native.checked;
         Self {
@@ -273,7 +279,7 @@ impl<'p> Module<'p> {
             net_runtime: false,
             host_runtime: false,
             gpu_runtime: false,
-            cyclic: cyclic_functions(program),
+            cyclic,
             gpu_dialect: super::shader::Dialect::for_target(triple),
             ffi: ffi::Foreign::default(),
             external_symbols,
@@ -511,7 +517,7 @@ struct Module<'p> {
     net_runtime: bool,
     host_runtime: bool,
     gpu_runtime: bool,
-    cyclic: BTreeSet<usize>,
+    cyclic: &'p BTreeSet<usize>,
     gpu_dialect: Option<super::shader::Dialect>,
     ffi: ffi::Foreign,
     external_symbols: bool,
@@ -780,20 +786,61 @@ fn collect_expr(expr: &CheckedExpr, out: &mut BTreeSet<usize>, count: usize) {
     }
 }
 
+fn call_graph(program: &CheckedProgram) -> Vec<BTreeSet<usize>> {
+    let count = program.functions.len();
+    let mut edges = vec![BTreeSet::new(); count];
+    for (index, function) in program.functions.iter().enumerate() {
+        collect_block(&function.body, &mut edges[index], count);
+    }
+    edges
+}
+
+// An opaque call taking a local by address can keep its stack frame live
+// across a later recursive call. Give LLVM the actual bodies to analyze;
+// never promise nocapture or a tail call on the strength of a signature.
+// Follow indirect-parameter edges transitively. Shared helpers connect
+// roots so that each function still has exactly one definition.
+fn recursive_unit_owners(
+    program: &CheckedProgram,
+    edges: &[BTreeSet<usize>],
+    cyclic: &BTreeSet<usize>,
+) -> Vec<usize> {
+    let mut neighbors = vec![Vec::new(); edges.len()];
+    let mut pending: Vec<_> = cyclic.iter().copied().collect();
+    let mut seen = cyclic.clone();
+    while let Some(caller) = pending.pop() {
+        for &callee in &edges[caller] {
+            if program.functions[callee].params.iter().any(indirect) {
+                neighbors[caller].push(callee);
+                neighbors[callee].push(caller);
+                if seen.insert(callee) {
+                    pending.push(callee);
+                }
+            }
+        }
+    }
+    let mut owners: Vec<_> = (0..edges.len()).collect();
+    for &root in cyclic {
+        pending.push(root);
+        while let Some(node) = pending.pop() {
+            if seen.remove(&node) {
+                owners[node] = root;
+                pending.extend(&neighbors[node]);
+            }
+        }
+    }
+    owners
+}
+
 /// Functions that can call themselves again through direct static calls.
 /// Outlining them keeps an inter-state call a sibling call: inlining one
 /// member of a mutual pair into another leaves the call behind a phi exit
 /// block, which blocks sibling-call code generation. A direct self-call
 /// still loop-transforms in `opt`. Call semantics do not change; whether a
 /// frame is reused remains LLVM's decision.
-fn cyclic_functions(program: &CheckedProgram) -> BTreeSet<usize> {
-    let count = program.functions.len();
-    let mut edges = vec![BTreeSet::new(); count];
-    for (index, function) in program.functions.iter().enumerate() {
-        collect_block(&function.body, &mut edges[index], count);
-    }
+fn cyclic_functions(edges: &[BTreeSet<usize>]) -> BTreeSet<usize> {
     let mut cyclic = BTreeSet::new();
-    for start in 0..count {
+    for start in 0..edges.len() {
         if edges[start].contains(&start) {
             cyclic.insert(start);
             continue;

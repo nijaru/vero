@@ -146,15 +146,17 @@ buffered UTF-8 across pulls (`a6cdac0`), and full SIMD masks allow a single
 contiguous load after endpoint checks (`51477f8`). Buffered scalar search
 still beat the explicit SIMD trial. Memory and scaling remain unmeasured.
 
-**Next: restore [native stack qualification](qualification.md#native-tail-calls).**
-The scanner failed with per-file units and passed a single-unit control.
-Preserve caller cleanup and live backing; do not assume all final calls
-can discard their frame. Recheck both edit latency and object reuse.
+[Native stack qualification](qualification.md#native-tail-calls) passes
+again on both hosts. Recursive functions share code generation units with
+helpers taking indirect parameters. An optimized Inventory report edit
+still reused 11 of 12 objects and rebuilt in 190 ms on macOS arm64 (one
+spot check). Shared helpers can broaden invalidation in recursive programs.
 
+**Next: continue the caller and code generation audit.**
 Fresh fixed-array repeats now initialize the local directly (`8fa9d06`).
 A 16 KiB stdin reader's native compilation stage fell from 3,946 to 58 ms
 in a macOS arm64 spot check (LLVM 23, optimized, no object hits).
-Continue the caller and code generation audit with SIMD mask extraction,
+Inspect SIMD mask extraction,
 bounds checks and aggregate copies.
 Compare simpler callers using byte search, full-width loads, borrowed record
 blocks and directory entry kinds against existing APIs. These are questions,
@@ -190,7 +192,7 @@ across rows, then try a different caller that could reverse the decision.
 | Library contracts | [Traversal and growth](design/collections.md) | Replace a stable collection with a refillable source. Account for copies, retention and partial I/O. |
 | Systems and concurrency | [Four gates](#language-design-review) | Change synchronous work to queued work. Check cancellation, foreign lifetime, numeric order and device visibility. |
 | Packages and tooling | [Dependency edits](qualification.md#editing-a-dependency) | Change a private helper, then a public guarantee. Compare fresh, cached and editor explanations. |
-| Compiler architecture | [Local caches](spec/09-representation-and-tooling.md#local-caches) | Per-file MLIR CGUs with `.vero-cache/v1/cgu/` `.o` caching (`b55c39f`) and cached direct linker invocation landed. Remaining: intra-package incremental check. |
+| Compiler architecture | [Local caches](spec/09-representation-and-tooling.md#local-caches) | File-based MLIR CGUs with recursive helper grouping, `.vero-cache/v1/cgu/` `.o` caching (`b55c39f`) and cached direct linker invocation landed. Remaining: intra-package incremental check. |
 | Whole language | [Programs](specimens/README.md) | Port the chosen rule between a command, library and service. Remove redundant mechanisms or explain the distinction a caller needs. |
 
 For each decision, record the caller, strongest alternative, failure case,

@@ -270,10 +270,14 @@ checks and lowers the selected program again. If the generated MLIR, C
 adapters, runtime and link inputs still match a cached build under the
 same toolchain and options, it can reuse that binary. Otherwise,
 multi-module executables and test harnesses (without C FFI) partition
-the lowered program into per-file MLIR compilation units plus a glue unit,
-reuse unchanged `.o` files from `.vero-cache/v1/cgu/` under the same
-toolchain and options, compile only changed units in parallel, and relink;
-single-file builds, static libraries and C FFI builds compile as one unit.
+the lowered program by source file by default, with a separate glue unit.
+A recursive caller and helpers reached through calls with indirect
+parameters can share a unit across files so LLVM can analyze stack use.
+An edit can therefore invalidate more than the defining file's unit.
+The compiler reuses unchanged `.o` files from `.vero-cache/v1/cgu/` under
+the same toolchain and options, compiles changed units in parallel and
+relinks. Static libraries, C FFI builds and programs with only one group
+compile as one unit.
 
 `--no-cache` or `VERO_NO_CACHE=1` bypasses compiler and native caches.
 Native cache keys include manifest link lists, **not the contents of
