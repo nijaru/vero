@@ -6,6 +6,12 @@ to repeat a check and the [roadmap](roadmap.md) for release criteria.
 
 ## Tested targets
 
+At `9ab1b41`, the [source-install check](../tests/README.md#verify-a-checkout)
+and all nine [incremental cache tests](../tests/incremental_cache.rs) passed
+on macOS arm64 and Linux x86-64. These cover a temporary installation,
+external packages, changed dependencies and comparisons with fresh results.
+They do not replace full candidate, sanitizer or editor qualification.
+
 [Install from source](../README.md#install-and-run) and try the
 [runnable examples](../examples/README.md). [Ledger](../examples/ledger/README.md)
 shows package checking, tests and inspection. The [seven specimens](specimens/README.md)

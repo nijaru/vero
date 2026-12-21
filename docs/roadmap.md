@@ -6,8 +6,9 @@ and [release criteria](#what-would-make-v001-ready).
 
 ## Current priorities
 
-The [language redesign](design/README.md) is the active project. Start
-from the [constitution](constitution.md), not the compiler's grammar.
+The current goal is a usable native preview. Test the [language
+design](design/README.md) against complete applications and the
+[constitution](constitution.md), not the compiler's grammar.
 The current specification still governs programs built with this checkout.
 [Design 11](design/next.md) is adopted. Implement it across complete
 programs. Revise the design when evidence warrants it, not to preserve
@@ -113,8 +114,9 @@ return type and contract match: `Str.find` and `split_once` take
 - Stdlib consolidation (`bf18141`), closure/boxed callable ergonomics (`233715f`),
   and non-blocking `Channel.try_send`/`try_recv` + executable
   [spooler](design/spool.md) control (`ca652ae`) landed.
-- All four [review gates](#language-design-review) (`ffi`, `gpu_gate4`,
-  `scope_gate3`, `mutex_channel`) pass on HEAD; Friction Ledger #3
+- Native suites (`ffi`, `gpu_gate4`, `scope_gate3`, `mutex_channel`)
+  passed at `5555c8e`. See the separate [review gates](#language-design-review).
+  Friction Ledger #3
   (fine-grained capabilities vs. `pure` + `via`) settled as `keep-binary-pure`
   in [semantic-audit.md](design/semantic-audit.md#1-effects-capabilities-and-error-boundaries).
 - **Compiler architecture (Phases 1–3 landed):**
@@ -134,14 +136,26 @@ return type and contract match: `Str.find` and `split_once` take
       `56 ms` compile + `52–55 ms` direct `ld` link, bypassing the `clang`
       driver via a cached `clang -###` linker template).
 
-**Next: native perf/ergonomics stress test & `v0.0.1` qualification.**
-The core language design and edit-check-build loop (~16–25 ms cold check,
-~190–200 ms single-module `-O2` rebuild on 5–7 module apps) are settled
-enough to prioritize (1) a real systems benchmark (`vgrep` literal/SIMD/parallel
-walk vs `rg` and `bgrep` in `vero-examples`) and smoothing `?` inside
-`Result`-returning closures, followed by (2) [`v0.0.1` qualification](#what-would-make-v001-ready)
-on macOS arm64 and Linux x86-64. Intra-package incremental check is deferred
-until a larger package makes ~24 ms cold checks noticeable.
+**In progress: native readiness and literal search.** The [install and
+cache checks](qualification.md#tested-targets) passed on both hosts.
+Review outstanding correctness and diagnostic issues before sign-off.
+The first serial search comparison matched enumeration, matching lines,
+paths and counts on two controlled inputs on macOS. Profile full scans
+before changing the walker: even a single large file with no matches
+showed a substantial gap. Memory use and parallel scaling remain unmeasured.
+
+| Stage | Evidence needed to move on |
+| --- | --- |
+| P0 · Readiness audit | On macOS arm64 and Linux x86-64, install from source, use a package outside the checkout and compare an edited build with a clean one. Check native linking, diagnostics and known correctness failures before optimizing. |
+| P1 · Literal search | Match output and exit status for enumeration, matching lines, first hit per file and counts on the same file set. Start serial. Measure traversal, sparse and dense matches, long lines and many small files. Add SIMD and workers separately. |
+| P2 · Fix measured costs | Trace expensive operations from ordinary source through optimized IR and assembly. Check allocations, bounds and overflow checks, callbacks, error propagation and scheduling. Keep general improvements that survive a second caller. Investigate propagation inside result-returning closures before changing semantics. |
+| P3 · JSON queries | Test a second application with nested data, borrowed views, parsing, validation and serialization. Check malformed input and recovery as well as throughput and memory. |
+| P4 · First use | Follow the guide from installation through a cross-module change. Show safe reuse, failure and cleanup, useful diagnostics and how to repair a rejected edit. |
+| P5 · [Qualification](#what-would-make-v001-ready) | Repeat the complete release checks on the candidate. A smoke test or a benchmark win does not qualify a target. |
+
+Defer self-hosting, broader regex and compression support, a registry and
+new GPU backends. Revisit intra-package check caching when a larger
+application demonstrates a latency problem.
 
 ### Review coverage
 
@@ -266,9 +280,11 @@ Before tagging a candidate:
   Review skipped checks against the [support table](qualification.md#tested-targets).
   A known safe-code soundness bug, wrong result, stale build or lost cleanup
   on a supported path blocks the release.
-- Compare build time, execution time and memory use against a recorded
-  baseline on the same inputs. Investigate regressions before making performance
-  claims. Document required tools, known limitations and unverified targets.
+- Exercise both search and JSON processing. Compare build time, execution
+  time, peak memory and stripped size on reproducible inputs. Record versions,
+  safety settings, worker counts, cache state, variability and losses. Verify
+  output and status before timing; include output consumption. Investigate
+  regressions and document required tools, limits and unverified targets.
 
 Additional device backends, a package registry and a stable ABI are not
 prerequisites for trying the native language.
