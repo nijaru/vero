@@ -1,4 +1,4 @@
-use super::{Function, Span, Type, UNIT, Value, VariantId, layout};
+use super::{Function, Type, UNIT, Value, VariantId, layout};
 use crate::checked::{CheckedArgument, HostedSyncOp, SyncKind};
 
 const PTR: &str = "!llvm.ptr";
@@ -22,22 +22,28 @@ impl<'p> Function<'_, 'p> {
         op: HostedSyncOp,
         args: &'p [CheckedArgument],
         ty: &Type,
-        span: Span,
     ) -> Option<Value> {
         use HostedSyncOp::*;
         self.module.hosted_sync_runtime = true;
         let receiver = &args[0].value;
         let first = self.expr(receiver)?;
         match op {
-            MutexNew => {
+            MutexNewRecover => {
                 let [size, align, drop] = self.sync_storage(&receiver.ty);
                 let mutex = self.call("__vero_mutex_new", &[size, align, drop], PTR);
                 let null = self.zero(PTR);
                 let accepted = self.icmp("ne", &mutex, &null);
-                self.require(&accepted, span, "mutex allocation refused");
-                let payload = self.call("__vero_mutex_payload", std::slice::from_ref(&mutex), PTR);
-                self.store(&payload, &first);
-                Some(mutex)
+                self.choose(
+                    &accepted,
+                    &self.ty(ty),
+                    |this| {
+                        let payload =
+                            this.call("__vero_mutex_payload", std::slice::from_ref(&mutex), PTR);
+                        this.store(&payload, &first);
+                        Some(this.sum(ty, VariantId::Ok, &[(0, mutex)]))
+                    },
+                    |this| Some(this.unaccepted_item(ty, &first)),
+                )
             }
             Lock | TryLock => {
                 let try_only = self.boolean(op == TryLock);

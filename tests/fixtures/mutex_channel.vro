@@ -25,8 +25,8 @@ fn pick(m: Mutex[int]) -> MutexGuard[int]? from m {
     m.try_lock()
 }
 
-fn mutex_operations() {
-    let m = Mutex.new(1)
+fn mutex_operations() -> ! AllocationError {
+    let m = Mutex.new(1)?
     {
         let Some(guard) = pick(m) else {
             assert(false);
@@ -45,8 +45,8 @@ fn mutex_operations() {
     assert(read_value(m) == 3)
 }
 
-fn contention() {
-    let m = Mutex.new(0)
+fn contention() -> ! AllocationError {
+    let m = Mutex.new(0)?
     let attempting = Atomic.new(false)
     let acquired = Atomic.new(false)
     let published = Atomic.new(0)
@@ -319,9 +319,9 @@ fn receiver_close_drains() {
     assert(count(drops) == 11)
 }
 
-fn receiver_drop_destroys_buffer_and_wakes_sender() {
-    let drops = Arc.new(Atomic.new(0)) catch _ => trap()
-    let m = Mutex.new(item(drops, 1000))
+fn receiver_drop_destroys_buffer_and_wakes_sender() -> ! AllocationError {
+    let drops = Arc.new(Atomic.new(0))?
+    let m = Mutex.new(item(drops, 1000))?
     let (tx, rx) = Channel[Item].bounded(2) catch _ => {
         assert(false);
         return
@@ -470,12 +470,12 @@ fn fifo() {
     }
 }
 
-fn stress() {
+fn stress() -> ! AllocationError {
     var (tx, rx) = Channel[int].bounded(8) catch _ => {
         assert(false);
         return
     }
-    let m = Arc.new(Mutex.new(0)) catch _ => trap()
+    let m = Arc.new(Mutex.new(0)?)?
     var sum = 0
     var seen = [false; 521]
     scope s {
@@ -682,19 +682,19 @@ fn main() {
     eof_before_completion(false)
     prefetch()
     natural_eof()
-    mutex_operations()
-    contention()
+    mutex_operations()?
+    contention()?
     deadline_cancels_blocked_send()
     deadline_cancels_blocked_receive()
     already_cancelled_only_refuses_waits()
     zst()
     fiber_waits()
     receiver_close_drains()
-    receiver_drop_destroys_buffer_and_wakes_sender()
+    receiver_drop_destroys_buffer_and_wakes_sender()?
     last_sender_drop_wakes_receiver()
     invalid_capacity_and_errors()
     fifo()
-    stress()
+    stress()?
 }
 
 test "deadline_cancels_blocked_send" {

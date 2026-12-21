@@ -20,7 +20,15 @@ fn native_refcount_cleanup_and_allocation_refusal() {
     let mono = crate::lower::specialize(&checked).unwrap();
     // Inject allocation refusal at the allocator boundary, not in Vero's
     // generated control flow. The ledger checks every allocation/free pair.
+    let sync = include_str!("runtime_sync.rs").replace(
+        "alloc(storage.layout).cast::<VeroMutex>()",
+        "crate::__test_mutex_alloc(storage.layout).cast::<VeroMutex>()",
+    );
     let source = include_str!("runtime.rs")
+        .replace(
+            "mod runtime_sync;",
+            &format!("mod runtime_sync {{\n{sync}\n}}"),
+        )
         .replace(
             "let header = __vero_alloc_zeroed(",
             "let header = __test_alloc(",
@@ -74,12 +82,12 @@ fn native_refcount_cleanup_and_allocation_refusal() {
     );
     assert_eq!(
         String::from_utf8(result.stdout).unwrap(),
-        "drop 1\nfree 1\nrefused 2\ndrop 2\ndrop 3\nfree 3\nrefused 4\ndrop 4\nfree 5\nrefused 6\ndrop 6\nrefused 7\ndrop 7\n"
+        "drop 1\nfree 1\nrefused 2\ndrop 2\ndrop 3\nfree 3\nrefused 4\ndrop 4\nfree 5\nrefused 6\ndrop 6\nrefused 7\ndrop 7\nrefused mutex\ndrop 8\nrefused mutex\ndrop 9\n"
     );
 }
 
 const SOURCE: &str = r#"
-import std.sync.{Shared, Arc}
+import std.sync.{Shared, Arc, Mutex}
 import std.time.{sleep, sleep_until, Duration, Instant}
 struct Probe { id: int }
 fn observe(id: int) { assert(id > 0) }
@@ -106,6 +114,14 @@ fn main() {
     }
     let Err(.Refused) = Shared.new(Probe { id: 6 }) else { trap() }
     let Err(.Refused) = Arc.new(Probe { id: 7 }) else { trap() }
+    let Err(.Refused) = Mutex.new(Probe { id: 8 }) else { trap() }
+    let Err((.Refused, original)) = Mutex.new_recover(Probe { id: 9 }) else { trap() }
+    assert(original.id == 9)
+    let retry = Mutex.new(take original)?
+    let guard = retry.lock()
+    with value = guard.inspect() { assert(value.id == 9) }
+    (take guard).unlock()
+    drop(take retry)
     race()
     let Err(.Cancelled) = sleep(Duration.ns(0)) else { assert(false); return }
     let Err(.Cancelled) = sleep_until(Instant.now()) else { assert(false); return }
@@ -115,6 +131,15 @@ fn main() {
 const PROBE: &str = r#"
 static ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
 static LIVE: std::sync::Mutex<Vec<(usize, usize, usize, usize)>> = std::sync::Mutex::new(Vec::new());
+
+unsafe fn __test_mutex_alloc(layout: Layout) -> *mut u8 {
+    static MUTEX_ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
+    if MUTEX_ATTEMPTS.fetch_add(1, Relaxed) < 2 {
+        println!("refused mutex");
+        return std::ptr::null_mut();
+    }
+    unsafe { alloc(layout) }
+}
 
 fn __test_alloc(size: usize, align: usize) -> *mut u8 {
     let id = ATTEMPTS.fetch_add(1, Relaxed) + 1;

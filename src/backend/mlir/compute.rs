@@ -23,7 +23,7 @@ impl<'p> Function<'_, 'p> {
         span: Span,
     ) -> Option<Value> {
         match op {
-            ComputeOp::Accelerators => return self.accelerators(ty, span),
+            ComputeOp::Accelerator => return self.accelerator(ty),
             ComputeOp::FromSpan => {
                 let input = self.expr(&args[0].value)?;
                 let (base, len) = self.view_parts(&input);
@@ -74,35 +74,29 @@ impl<'p> Function<'_, 'p> {
         )
     }
 
-    fn accelerators(&mut self, ty: &Type, span: Span) -> Option<Value> {
+    fn accelerator(&mut self, ty: &Type) -> Option<Value> {
         self.module.gpu_runtime = true;
         let selector = self.call("__vero_gpu_discover", &[], "i64");
         let zero = self.int("i64", 0);
         let available = self.icmp("ne", &selector, &zero);
-        let target = ty.element().unwrap();
-        let Type::Enum(id, _) = target else {
+        let Type::Option(target) = ty else {
+            unreachable!()
+        };
+        let Type::Enum(id, _) = target.as_ref() else {
             unreachable!()
         };
         self.choose(
             &available,
-            layout::LIST,
+            &self.ty(ty),
             |this| {
                 let variant = VariantId::Enum(*id, ComputeOp::GPU);
                 let gpu_ty = &layout::fields(this.module.program, target, variant)[0];
                 let gpu = this.zero(&this.ty(gpu_ty));
                 let gpu = this.insert(&gpu, 0, &selector);
                 let value = this.sum(target, variant, &[(0, gpu)]);
-                let one = this.int("i64", 1);
-                let (bytes, align) = this.list_bytes(&one, target);
-                this.module.alloc_zeroed = true;
-                let data = this.call("__vero_alloc_zeroed", &[bytes, align], PTR);
-                let null = this.zero(PTR);
-                let allocated = this.icmp("ne", &data, &null);
-                this.require(&allocated, span, "List allocation refused");
-                this.store(&data, &value);
-                Some(this.compute_list_owner(&data, &one))
+                Some(this.sum(ty, VariantId::Some, &[(0, value)]))
             },
-            |this| Some(this.zero(layout::LIST)),
+            |this| Some(this.sum(ty, VariantId::None, &[])),
         )
     }
 

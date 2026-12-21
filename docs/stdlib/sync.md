@@ -58,10 +58,14 @@ exclusive access to the handle.
 `T: Send`.
 
 ```vero
-fn Mutex.new(take v: T) -> Mutex[T]
+fn Mutex.new(take v: T) -> Mutex[T] ! AllocationError
+fn Mutex.new_recover(take v: T) -> Mutex[T] ! (AllocationError, T)
 fn lock(self) -> MutexGuard[T] from self
 fn try_lock(self) -> MutexGuard[T]? from self
 ```
+
+On refusal, `Mutex.new` drops the input. `Mutex.new_recover` returns it
+with the error for retry.
 
 `MutexGuard[T]` is affine, worker-confined, and dependent on its mutex.
 It provides

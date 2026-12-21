@@ -1317,7 +1317,7 @@ mod hosted {
         let None = env.get_var("VERO_HOSTED_BINARY") else { assert(false); return }
         let None = env.get_var("bad=name") else { assert(false); return }
         let None = env.get_var("bad\0name") else { assert(false); return }
-        let tmp = env.temp_dir()
+        let tmp = env.temp_dir()?
         assert(tmp.str() == here.str())
     }
 

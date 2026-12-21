@@ -32,6 +32,11 @@ impl Checker<'_> {
         let sender = handle(SyncKind::Sender);
         let receiver = handle(SyncKind::Receiver);
         let optional = |ty| Type::Option(Box::new(ty));
+        self.register_owner_constructor(
+            "Mutex",
+            mutex.clone(),
+            BuiltinOp::Sync(SyncOp::Hosted(MutexNewRecover)),
+        );
         let mut method = |name, owner, params, ret, err, from, op| {
             self.register_container_intrinsic(
                 name,
@@ -44,15 +49,6 @@ impl Checker<'_> {
                 BuiltinOp::Sync(SyncOp::Hosted(op)),
             );
         };
-        method(
-            "new",
-            mutex.clone(),
-            vec![("v", Take, elem.clone())],
-            mutex.clone(),
-            None,
-            vec![],
-            MutexNew,
-        );
         method(
             "lock",
             mutex.clone(),

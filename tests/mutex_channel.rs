@@ -102,7 +102,7 @@ pub fn send(tx: Sender[int], value: int) -> ! SendError[int] { tx.send(value)? }
 import std.sync.{Mutex, Channel}
 import .synclib.{acquire, send}
 fn main() {
-    let m = Mutex.new(41)
+    let m = Mutex.new(41)?
     var g = acquire(m)
     with mut value = g.entry() { value += 1 }
     let (tx, rx) = Channel[int].bounded(1) catch _ => { assert(false); return }
@@ -146,7 +146,7 @@ fn guard_escape_capture_and_release_are_checked() {
     for (source, site, message) in [
         (
             r#"fn escape() -> MutexGuard[int] {
-    let m = Mutex.new(1)
+    let m = Mutex.new(1) catch _ => trap()
     return m.lock()
 }
 fn main() {}
@@ -156,7 +156,7 @@ fn main() {}
         ),
         (
             r#"fn main() {
-    let m = Mutex.new(1)
+    let m = Mutex.new(1) catch _ => trap()
     let g = m.lock()
     drop(take m)
 }
@@ -166,7 +166,7 @@ fn main() {}
         ),
         (
             r#"fn main() -> ! SpawnError {
-    let m = Mutex.new(1)
+    let m = Mutex.new(1) catch _ => trap()
     let g = m.lock()
     scope s { s.spawn(|| { if let value = g.inspect() { assert(value == 1) } })?; }
 }
@@ -176,7 +176,7 @@ fn main() {}
         ),
         (
             r#"fn main() -> ! SpawnError {
-    let m = Mutex.new(1)
+    let m = Mutex.new(1) catch _ => trap()
     let g = m.lock()
     scope s { s.spawn(own || (take g).unlock())?; }
 }
@@ -186,7 +186,7 @@ fn main() {}
         ),
         (
             r#"fn main() {
-    let m = Mutex.new(Shared.new(1) catch _ => trap())
+    let m = Mutex.new(Shared.new(1)?)?
     scope s { s.spawn(|| { let g = m.lock() }) catch _ => return; }
 }
 "#,
@@ -200,7 +200,7 @@ fn main() {}
 }
 "#,
             "let x",
-            "Mutex cannot store a dependent view",
+            "Span[int] does not implement Storable",
         ),
     ] {
         reject(root, source, site, message);
@@ -213,7 +213,7 @@ fn main() {}
             root,
             &format!(
                 r#"fn main() {{
-    let m = Mutex.new(1)
+    let m = Mutex.new(1) catch _ => trap()
     var g = m.lock()
     if let {access} {{
         {release}
@@ -232,7 +232,7 @@ fn main() {}
             &format!(
                 r#"fn assert_send[T: Send](x: T) {{}}
 fn main() {{
-    let m = Mutex.new(Shared.new(1) catch _ => trap())
+    let m = Mutex.new(Shared.new(1)?)?
     let g = m.lock()
     assert_send({transfer})
 }}

@@ -24,11 +24,11 @@ fn native_arena_and_list_cleanup_ledger() {
         .iter()
         .position(|f| f.name == "record_drop")
         .unwrap();
-    // Refuse the first text header after byte capacity has been reserved.
+    // Refuse the headers for the temporary path and the first owned rendering.
     // The real builder and checked propagation must leave the source usable.
     let text = include_str!("runtime_text.rs").replace(
         "unsafe { alloc(layout) }",
-        "if crate::REFUSE_TEXT.swap(false, Ordering::Relaxed) { ptr::null_mut() } else { unsafe { alloc(layout) } }",
+        "if crate::TEXT_ATTEMPTS.fetch_add(1, Ordering::Relaxed) < 2 { ptr::null_mut() } else { unsafe { alloc(layout) } }",
     );
     let source = include_str!("runtime.rs").replace(
         "mod runtime_text;",
@@ -129,6 +129,7 @@ fn native_arena_and_list_cleanup_ledger() {
 }
 
 const SOURCE: &str = r#"
+import std.env
 import std.buffer.Writer
 import std.io.Write
 struct Tracked { id: int }
@@ -185,13 +186,16 @@ fn singleton(id: int) -> List[Tracked] {
 }
 
 fn main() {
+    let Err(.Allocation) = env.temp_dir() else { trap() }
     let input = "retry 猫"
-    # Streaming interpolation must leave the first text refusal pending.
+    # Streaming interpolation must leave the next text refusal pending.
     let line = f"reading: {input}"
     print(line)?
     let Err(.Refused) = text(f"reading: {input}") else { assert(false); return }
     let Ok(saved) = text(input) else { assert(false); return }
     assert(saved.str() == input)
+    let temporary = env.temp_dir()?
+    assert(temporary.str().len() > 0)
     let Err(.Refused) = Arena.new(16) else { trap() }
     exercise_arena(false)?
     exercise_arena(true)?
@@ -253,7 +257,7 @@ fn main() {
 
 const PROBE: &str = r#"
 static REFUSE_REGION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-static REFUSE_TEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static TEXT_ATTEMPTS: AtomicUsize = AtomicUsize::new(0);
 static ATTEMPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static LIVE: std::sync::Mutex<Vec<(usize, u64, usize, usize)>> = std::sync::Mutex::new(Vec::new());
 

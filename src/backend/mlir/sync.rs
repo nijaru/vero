@@ -1,4 +1,4 @@
-use super::{Function, Span, Type, UNIT, Value, VariantId, layout};
+use super::{Function, Type, UNIT, Value, VariantId, layout};
 use crate::checked::{AtomicOp, CheckedArgument, SyncKind, SyncOp};
 
 const PTR: &str = "!llvm.ptr";
@@ -15,12 +15,11 @@ impl<'p> Function<'_, 'p> {
         op: SyncOp,
         args: &'p [CheckedArgument],
         ty: &Type,
-        span: Span,
     ) -> Option<Value> {
         use SyncOp::*;
         let value = &args[0].value;
         match op {
-            Hosted(op) => self.hosted_sync_operation(op, args, ty, span),
+            Hosted(op) => self.hosted_sync_operation(op, args, ty),
             AtomicNew => {
                 let item = self.expr(value)?;
                 if value.ty == Type::Bool {

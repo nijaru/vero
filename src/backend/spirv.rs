@@ -2750,7 +2750,7 @@ fn main() -> ! gpu.Error {
     d.submit(fill, gpu.tiled[1, 3]((1, 1)), mut x, 8u32)?.wait()?
     d.submit(fill[u64, 2], gpu.tiled[1, 2]((1, 1)), mut y, 7)?.wait()?
     let t = compute.Tensor.from_span([1.0f32]) catch _ => { return }
-    for target in compute.accelerators() {
+    if let Some(target) = compute.accelerator() {
         let _ = compute.map_reduce(target, t, map, plus, seed: 0.0, policy: .FixedTree) catch _ => { return }
     }
 }

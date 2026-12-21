@@ -56,15 +56,14 @@ fn verify() -> ! compute.Error {
         (f64.from_bits(0x3ff0000000000001u64), f64.from_bits(0x3feffffffffffffeu64), -1.0, 2),
     ])?
     let cpu = compute.map_to_host(.Cpu, dataset, bits)?
-    let targets = compute.accelerators()
-    assert(targets.len() == 1)
-    for target in targets {
-        let output = compute.map_to_host(target, dataset, bits)?
-        for i in 0..output.len() {
-            let (a, b, c) = output[i]
-            let (x, y, z) = cpu[i]
-            assert(same(a, x) and same(b, y) and same(c, z))
-        }
+    let Some(target) = compute.accelerator() else {
+        trap()
+    }
+    let output = compute.map_to_host(target, dataset, bits)?
+    for i in 0..output.len() {
+        let (a, b, c) = output[i]
+        let (x, y, z) = cpu[i]
+        assert(same(a, x) and same(b, y) and same(c, z))
     }
 }
 

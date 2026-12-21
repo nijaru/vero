@@ -32,16 +32,17 @@ fn fixture(text: &str) -> TempDir {
 }
 
 #[test]
-fn physics_table_enters_its_verification_loop_on_hardware() {
+fn physics_table_verifies_a_discovered_gpu_on_hardware() {
     if !gpu_required() {
         return;
     }
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let path = root.join("docs/specimens/physics-table/main.vro");
     let source = fs::read_to_string(&path).unwrap();
-    let loop_header = "    for target in compute.accelerators() {";
-    let witness = source.replace(loop_header, "    var dispatched = 0\n    for target in compute.accelerators() {\n        assert(match target { .Gpu(_) => true, _ => false })\n        dispatched += 1")
-        .replace("    let v = rows.x[0]", "    assert(dispatched >= 1)\n    let v = rows.x[0]");
+    let witness = source.replace(
+        "if let Some(target) = compute.accelerator() {",
+        "let Some(target) = compute.accelerator() else { trap() }\n    {\n        assert(match target { .Gpu(_) => true, _ => false })",
+    );
     assert_ne!(witness, source);
     let dir = fixture(&witness);
     ok(cli(dir.path(), &["run", path.to_str().unwrap()]));
@@ -144,9 +145,8 @@ fn verify(target: compute.Target) -> ! compute.Error {
 }
 
 fn main() -> ! compute.Error {
-    let accelerators = compute.accelerators()
-    assert(accelerators.len() >= 1)
-    for target in accelerators { verify(target)?; }
+    let Some(target) = compute.accelerator() else { trap() }
+    verify(target)?
 }
 "#;
 

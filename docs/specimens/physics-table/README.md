@@ -9,19 +9,8 @@ doubles the velocity samples and returns them to the host.
 Run `vero run main.vro` here. The half-step moves the particles to `1.0`
 and `3.0`. The fixed-tree reduction returns `10.0`, and the completed
 mapping is `[4.0, 8.0]`. The program checks both results on the CPU, then
-on each discovered accelerator. It prints nothing on success. `?` propagates
+on the selected accelerator if one is available. It prints nothing on success. `?` propagates
 a failure from tensor construction, reduction or mapping to `main`.
-
-Discovery currently returns at most one GPU. To select just one target
-even if discovery later returns several, replace the accelerator loop with:
-
-```vero
-var targets = compute.accelerators()
-match targets.pop() {
-    Some(target) => verify(target, velocities, twice)?,
-    None => {},
-}
-```
 
 ## Rejection
 

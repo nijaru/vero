@@ -344,14 +344,19 @@ unsafe extern "C" fn __vero_env_current_dir(out: *mut *mut Buffer) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn __vero_env_temp_dir() -> *mut Buffer {
-    let dir = std::env::temp_dir();
-    let contents = match dir.into_os_string().into_string() {
-        Ok(dir) if !dir.is_empty() => dir.into_bytes(),
+unsafe extern "C" fn __vero_env_temp_dir(out: *mut *mut Buffer) -> i32 {
+    status((|| {
+        let mut path = std::env::temp_dir().into_os_string().into_encoded_bytes();
         // Never return a lossy spelling of a different directory.
-        _ => b"/tmp".to_vec(),
-    };
-    new_buffer(contents)
+        if path.is_empty() || std::str::from_utf8(&path).is_err() {
+            path.clear();
+            path.try_reserve(4).map_err(|_| Error::Allocation)?;
+            path.extend_from_slice(b"/tmp");
+        }
+        let text = utf8_buffer(path)?;
+        unsafe { out.write(text) };
+        Ok(())
+    })())
 }
 
 #[repr(C)]

@@ -168,7 +168,7 @@ fn main() {
     let weak: Weak[int] = local.downgrade()
     let value = Arc.new(Atomic.new(5))?
     with cell = value.inspect() { assert(cell.load() == 5) }
-    let mutex = Mutex.new(1)
+    let mutex = Mutex.new(1)?
     var s = "left"
     var t = "right"
     swap(mut s, mut t)

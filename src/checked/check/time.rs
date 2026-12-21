@@ -741,7 +741,7 @@ impl<'a> Calls<'a> {
                         )
                         | BuiltinOp::GpuSubmit(..)
                         | BuiltinOp::Compute(
-                            ComputeOp::Accelerators
+                            ComputeOp::Accelerator
                             | ComputeOp::MapToHost { .. }
                             | ComputeOp::MapReduce { .. }
                             | ComputeOp::HistogramU8,

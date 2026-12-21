@@ -59,7 +59,7 @@ impl<'p> Function<'_, 'p> {
             Raw(op) => return self.raw_operation(op, args, ty),
             Io(op) => return self.io_operation(*op, args, ty),
             Net(op) => return self.net_operation(*op, args, ty),
-            Hosted(op) => return self.host_operation(*op, args, ty, span),
+            Hosted(op) => return self.host_operation(*op, args, ty),
             Report => {
                 let mut problem = None;
                 let mut context = None;
@@ -108,7 +108,7 @@ impl<'p> Function<'_, 'p> {
             Map(op, dispatch) => return self.map_operation(*op, *dispatch, args, ty, span),
             Pool(op) => return self.pool_operation(*op, args, ty),
             Table(op) => return self.table_operation(*op, args, ty, span),
-            Sync(op) => return self.sync_operation(*op, args, ty, span),
+            Sync(op) => return self.sync_operation(*op, args, ty),
             Time(op) => return self.time_operation(*op, args, ty),
             _ => {}
         }

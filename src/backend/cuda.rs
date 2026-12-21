@@ -225,7 +225,7 @@ fn main() -> ! gpu.Error {
     var y = b.span_mut()
     d.submit(fill, gpu.tiled[3, 3]((1, 1)), mut x, 8u32)?.wait()?
     d.submit(fill[u64, 2], gpu.tiled[2, 2]((1, 1)), mut y, 7)?.wait()?
-    for target in compute.accelerators() { compute_all(target) catch _ => {} }
+    if let Some(target) = compute.accelerator() { compute_all(target) catch _ => {} }
 }
 "#).unwrap();
         let shaders = sources(&lower_linux(&path));

@@ -84,16 +84,16 @@ impl Checker<'_> {
             vec![],
             BuiltinOp::Compute(FromSpan),
         );
-        let accelerators = self.register_intrinsic(
-            "accelerators",
+        let accelerator = self.register_intrinsic(
+            "accelerator",
             None,
             0,
             generic(vec![]),
             vec![],
-            list(target_ty.clone()),
+            Type::Option(Box::new(target_ty.clone())),
             None,
             vec![],
-            BuiltinOp::Compute(Accelerators),
+            BuiltinOp::Compute(Accelerator),
         );
         let mut mapping = vec![
             ("target", Read, target_ty.clone()),
@@ -159,7 +159,7 @@ impl Checker<'_> {
             target,
             policy,
             error,
-            accelerators,
+            accelerator,
             map_reduce,
             map_to_host,
             histogram,
@@ -212,7 +212,7 @@ impl Checker<'_> {
             ("TensorTarget", Struct(b.tensor_target)),
             ("ReducePolicy", Enum(b.policy)),
             ("Error", Enum(b.error)),
-            ("accelerators", Function(b.accelerators)),
+            ("accelerator", Function(b.accelerator)),
             ("map_reduce", Function(b.map_reduce)),
             ("map_to_host", Function(b.map_to_host)),
             ("histogram_u8", Function(b.histogram)),

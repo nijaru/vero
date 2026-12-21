@@ -100,14 +100,6 @@ fn physics_table_qualifies_unchanged() {
             .contains("particles.push"),
         "{error}"
     );
-
-    let optional = SPECIMEN.replace(
-        "for target in compute.accelerators() {\n        verify(target, velocities, twice)?\n    }",
-        "var targets = compute.accelerators()\n    match targets.pop() {\n        Some(target) => verify(target, velocities, twice)?,\n        None => {},\n    }",
-    );
-    assert_ne!(optional, SPECIMEN);
-    fs::write(root.join("main.vro"), optional).unwrap();
-    success(cli(root, &["run", "--manifest", "vero.toml"]));
 }
 
 #[test]

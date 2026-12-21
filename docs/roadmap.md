@@ -61,17 +61,17 @@ controls, not a separate backlog.
 [implemented policy](spec/03-data-and-containers.md#allocation-guarantees)
 with the [collection study](design/collections.md#construction-access-and-failure).
 
-- **Owners.** Ordinary insertion, `Box.new`, `Shared.new`, `Arc.new` and
-  arena placement drop rejected inputs. `_recover` returns them for retry.
+- **Owners.** Ordinary insertion, `Box.new`, `Shared.new`, `Arc.new`,
+  `Mutex.new` and arena placement drop rejected inputs. `_recover` returns them for retry.
   Arena reservation and placement can fail independently. Lists and boxes
   use `TryClone`; `Copy` and `Clone` supply fallbacks.
 - **Storage.** Capacity requests, bulk growth, buffered I/O construction,
-  text transforms and stable sorting report refusal. Collection literals
+  `env.temp_dir`, text transforms and stable sorting report refusal. Collection literals
   stop before the next argument. Use `text(value)?` for an owned rendering.
   The [wire encoder](../tests/fixtures/inventory/src/wire/lib.vro) and
   [buffered writer](../stdlib/buffer.vro) use `extend_reserved` to rule out growth.
-- **Remaining traps.** Review `Mutex.new`, `env.temp_dir`,
-  `compute.accelerators` and map entry accessors. On a map miss, preserve
+  `compute.accelerator()` returns an optional target, not a list.
+- **Remaining traps.** Review map entry accessors. On a miss, preserve
   single lookup and defer the factory until capacity is available.
 
 1. Follow one owner from construction through insertion and replacement.

@@ -141,7 +141,7 @@ impl Checker<'_> {
         );
         self.host_function(
             "env",
-            io_function("temp_dir", vec![], Type::Text, None),
+            io_function("temp_dir", vec![], Type::Text, fallible.clone()),
             TempDir,
             None,
         );

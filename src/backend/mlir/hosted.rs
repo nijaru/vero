@@ -1,6 +1,6 @@
 //! Lower checked hosted primitives to the native runtime ABI.
 
-use super::{Function, Span, Type, UNIT, Value, VariantId, layout};
+use super::{Function, Type, UNIT, Value, VariantId, layout};
 use crate::checked::{CheckedArgument, FsChange, FsProbe, HostedOp};
 
 const PTR: &str = "!llvm.ptr";
@@ -26,7 +26,7 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_fs_write(!llvm.ptr,
   llvm.func @__vero_fs_metadata(!llvm.ptr, i64, !llvm.ptr) -> i32
   llvm.func @__vero_env_get_var(!llvm.ptr, i64) -> !llvm.ptr
   llvm.func @__vero_env_current_dir(!llvm.ptr) -> i32
-  llvm.func @__vero_env_temp_dir() -> !llvm.ptr
+  llvm.func @__vero_env_temp_dir(!llvm.ptr) -> i32
   llvm.func @__vero_command_new(!llvm.ptr, i64) -> !llvm.ptr
   llvm.func @__vero_command_arg(!llvm.ptr, !llvm.ptr, i64, i1)
   llvm.func @__vero_command_env(!llvm.ptr, !llvm.ptr, i64, !llvm.ptr, i64)
@@ -48,18 +48,10 @@ impl<'p> Function<'_, 'p> {
         op: HostedOp,
         args: &'p [CheckedArgument],
         ty: &Type,
-        span: Span,
     ) -> Option<Value> {
         use HostedOp::*;
         self.module.host_runtime = true;
         match op {
-            TempDir => {
-                let text = self.call("__vero_env_temp_dir", &[], PTR);
-                let null = self.zero(PTR);
-                let ok = self.icmp("ne", &text, &null);
-                self.require(&ok, span, "text allocation refused");
-                Some(text)
-            }
             WriteFile { .. } | Change(_) => {
                 let [p, n] = self.host_view_arg(args, 0)?;
                 let mut operands = vec![p, n];
@@ -93,8 +85,8 @@ impl<'p> Function<'_, 'p> {
                 let args = self.host_view_arg(args, 0)?;
                 Some(self.call(symbol, &args, "i1"))
             }
-            ReadDir | FileSize | Metadata | CurrentDir | CommandOutput | CommandStreamStart
-            | CommandStreamFinish => {
+            ReadDir | FileSize | Metadata | CurrentDir | TempDir | CommandOutput
+            | CommandStreamStart | CommandStreamFinish => {
                 let (symbol, mut operands) = match op {
                     ReadDir => {
                         let [p, n] = self.host_view_arg(args, 0)?;
@@ -104,6 +96,7 @@ impl<'p> Function<'_, 'p> {
                     FileSize => ("__vero_fs_file_size", self.host_view_arg(args, 0)?.into()),
                     Metadata => ("__vero_fs_metadata", self.host_view_arg(args, 0)?.into()),
                     CurrentDir => ("__vero_env_current_dir", vec![]),
+                    TempDir => ("__vero_env_temp_dir", vec![]),
                     CommandOutput => {
                         let command = self.expr(&args[0].value)?;
                         let handle = self.extract(&command, 0, PTR);

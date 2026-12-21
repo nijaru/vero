@@ -169,7 +169,7 @@ pub(crate) struct ComputeBuiltins {
     target: EnumId,
     policy: EnumId,
     error: EnumId,
-    accelerators: FnId,
+    accelerator: FnId,
     pub(crate) map_reduce: FnId,
     pub(crate) map_to_host: FnId,
     histogram: FnId,
@@ -1243,7 +1243,7 @@ pub enum SyncOp {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HostedSyncOp {
-    MutexNew,
+    MutexNewRecover,
     Lock,
     TryLock,
     GuardPayload,
@@ -1473,7 +1473,7 @@ pub enum BuiltinOp {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ComputeOp {
     FromSpan,
-    Accelerators,
+    Accelerator,
     MapToHost {
         map: Option<FnId>,
     },

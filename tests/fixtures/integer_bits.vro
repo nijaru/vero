@@ -36,7 +36,7 @@ fn verify(target: compute.Target) -> ! compute.Error {
 
 fn main() -> ! compute.Error {
     verify(.Cpu)?
-    for target in compute.accelerators() {
+    if let Some(target) = compute.accelerator() {
         verify(target)?;
     }
 }

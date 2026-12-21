@@ -115,7 +115,7 @@ fn DeviceMutSpan.masked_store[const N: int](mut self, base: int, mask: Mask[N],
 enum Target { Cpu, Gpu(GpuTarget), Tensor(TensorTarget) }
 enum ReducePolicy { FixedTree, WrappingSum }
 
-fn accelerators() -> List[Target]
+fn accelerator() -> Target?
 fn Tensor.from_span[T: Transfer + Copy](input: Span[T]) -> Tensor[T] ! Error
 fn map_reduce[T: Transfer, U: Transfer](
     target: Target, input: Tensor[T], map: (T) -> U,
@@ -126,8 +126,8 @@ fn map_to_host[T: Transfer, U: Transfer](
 ) -> List[U] ! Error
 ```
 
-Choose `.Cpu` explicitly. `compute.accelerators()` currently returns an
-empty list or one `.Gpu` with an opaque `GpuTarget` selector. Discovery
+Choose `.Cpu` explicitly. `compute.accelerator()` returns `None` or
+`Some(.Gpu(selector))` with an opaque `GpuTarget`. Discovery
 does not guarantee admission for a later operation. `.Tensor` and its
 opaque `TensorTarget` selector are reserved for future placement; there
 is no TPU discovery or execution yet.

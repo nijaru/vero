@@ -77,7 +77,7 @@ fn main() {
     let velocities = rows.vx
     let twice = gain(2.0)
     verify(.Cpu, velocities, twice)?
-    for target in compute.accelerators() {
+    if let Some(target) = compute.accelerator() {
         verify(target, velocities, twice)?
     }
     let v = rows.x[0]
