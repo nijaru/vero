@@ -42,7 +42,7 @@ mod tests {
     const LAYOUT: &str =
         "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
 
-    fn lower_linux(path: &Path) -> String {
+    fn specialize_linux(path: &Path) -> (lower::NativeProgram, SourceMap) {
         let target = pkg::Target {
             os: "linux",
             arch: "x86_64",
@@ -59,7 +59,11 @@ mod tests {
         let mut sources = SourceMap::default();
         let hir = hir::build(&graph, &mut sources).unwrap();
         let program = checked::check_package(&hir, &graph).unwrap();
-        let mono = lower::specialize(&program).unwrap();
+        (lower::specialize(&program).unwrap(), sources)
+    }
+
+    fn lower_linux(path: &Path) -> String {
+        let (mono, sources) = specialize_linux(path);
         let entry = mlir::Entry::Executable(mono.checked.entry.unwrap());
         mlir::lower(&mono, &sources, entry, TRIPLE, LAYOUT).unwrap()
     }
@@ -193,6 +197,58 @@ __device__ unsigned long long atomicAdd(unsigned long long*, unsigned long long)
         assert!(shaders.iter().any(|s| s.contains("__popc(")));
         assert!(shaders.iter().any(|s| s.contains("__popcll(")));
         syntax(dir.path(), &shaders);
+    }
+
+    #[test]
+    fn shared_mask_and_wrapping_reductions() {
+        let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+        let path = dir.path().join("main.vro");
+        fs::write(&path, include_str!("../../tests/fixtures/simd_masks.vro")).unwrap();
+        let (mono, _) = specialize_linux(&path);
+        let program = &mono.checked;
+        let (id, probe) = program
+            .functions
+            .iter()
+            .enumerate()
+            .find(|(_, f)| f.name == "probe")
+            .unwrap();
+        for dialect in [Dialect::Cuda, Dialect::Metal] {
+            let mut source = super::super::shader::compute_source(
+                program,
+                dialect,
+                checked::ComputeOp::MapToHost {
+                    map: Some(checked::FnId(id)),
+                },
+                &probe.params[0].ty,
+                &probe.return_ty,
+                probe.span,
+            )
+            .unwrap();
+            // Both the three-lane mask and normalized bool must pack, not bitcast.
+            assert!(source.matches(" = mask_bits(").count() >= 2);
+            for part in [
+                "ulong(mask.data[i]) << i",
+                "as_type<int>(uint(uint(",
+                " & uint(",
+                " | uint(",
+                ".tag == 1u",
+                ".index = long(",
+                ".index;",
+                "IndexOption{",
+            ] {
+                assert!(source.contains(part), "missing {part}: {source}");
+            }
+            if dialect == Dialect::Cuda {
+                source.push_str(
+                    r#"
+VERO_FN void scalar_mask(DeviceView<int> v, bool active) {
+    masked_store(v, 0L, active, masked_load(v, 0L, active, 0));
+}
+"#,
+                );
+                syntax(dir.path(), &[source]);
+            }
+        }
     }
 
     #[test]

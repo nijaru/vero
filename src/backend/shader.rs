@@ -22,6 +22,19 @@ template<class T, ulong N> VERO_FN Lanes<T, N> splat(T x) {
     for (ulong i = 0; i < N; ++i) result.data[i] = x;
     return result;
 }
+struct IndexOption { uint tag; long index; };
+VERO_FN ulong mask_bits(bool mask) { return ulong(mask); }
+template<ulong N> VERO_FN ulong mask_bits(Lanes<bool, N> mask) {
+    ulong bits = 0;
+    for (ulong i = 0; i < N; ++i) bits |= ulong(mask.data[i]) << i;
+    return bits;
+}
+template<class T> VERO_FN T masked_load(DeviceView<T> v, long base, bool mask, T fallback) {
+    return mask ? vero_read(v, base) : fallback;
+}
+template<class T> VERO_FN void masked_store(DeviceView<T> v, long base, bool mask, T value) {
+    if (mask) vero_write(v, base, value);
+}
 template<class T, ulong N> VERO_FN Lanes<T, N> masked_load(DeviceView<T> v, long base, Lanes<bool, N> mask, Lanes<T, N> fallback) {
     for (ulong i = 0; i < N; ++i)
         if (mask.data[i]) fallback.data[i] = vero_read(v, base + long(i));
@@ -305,6 +318,8 @@ impl<'p> Shader<'p> {
                 format!("Lanes<{}, {}>", self.ty(elem, span)?, len.array_length())
             }
             Type::Tuple(items) => return self.aggregate(ty, items.iter(), span),
+            // Option[Index[N]] has a 32-bit tag followed by an aligned i64 payload.
+            Type::Option(inner) if matches!(**inner, Type::Index(_)) => "IndexOption".into(),
             // Transport a checked sum by its native representation. Sum
             // construction and deconstruction additionally need tag lowering.
             Type::Enum(..) | Type::Option(_) | Type::Result { .. } => {
@@ -667,21 +682,8 @@ impl Emit<'_, '_> {
                     return self.map_lanes(ty, n.array_length(), span, |i| {
                         let l = format!("{left}.data[{i}]");
                         let r = format!("{right}.data[{i}]");
-                        match op {
-                            BinaryOp::BitAnd => format!("({l} && {r})"),
-                            BinaryOp::BitOr => format!("({l} || {r})"),
-                            BinaryOp::BitXor => format!("({l} != {r})"),
-                            _ => operation(dialect, *op, &Type::Bool, &l, &r),
-                        }
+                        operation(dialect, *op, &Type::Bool, &l, &r)
                     });
-                }
-                if a.ty == Type::Bool {
-                    return match op {
-                        BinaryOp::BitAnd => Ok(format!("({left} && {right})")),
-                        BinaryOp::BitOr => Ok(format!("({left} || {right})")),
-                        BinaryOp::BitXor => Ok(format!("({left} != {right})")),
-                        _ => Ok(self.binary(*op, &a.ty, &left, &right)),
-                    };
                 }
                 self.binary(*op, &a.ty, &left, &right)
             }
@@ -692,6 +694,42 @@ impl Emit<'_, '_> {
                 self.block(b, local.as_deref().map_or(Dest::Discard, Dest::Set))?;
                 self.indent -= 1;
                 self.line("}");
+                return Ok(local.unwrap_or_default());
+            }
+            E::Match(input, arms) if matches!(&input.ty, Type::Option(t) if matches!(**t, Type::Index(_))) =>
+            {
+                let value = self.evaluated(input)?;
+                let local = self.result(ty, span)?;
+                let dest = local.as_deref().map_or(Dest::Discard, Dest::Set);
+                for (i, arm) in arms.iter().enumerate() {
+                    if arm.guard.is_some() {
+                        return Err(unsupported(arm.pattern.span));
+                    }
+                    // The checker proves exhaustiveness. Only the last arm is unconditional.
+                    if i + 1 == arms.len() {
+                        self.line(if i == 0 { "{" } else { "else {" });
+                    } else {
+                        let CheckedPatternKind::Variant(id, _) = arm.pattern.kind else {
+                            return Err(unsupported(arm.pattern.span));
+                        };
+                        let tag = super::layout::tag(id);
+                        let prefix = if i == 0 { "" } else { "else " };
+                        self.line(format_args!("{prefix}if ({value}.tag == {tag}u) {{"));
+                    }
+                    self.indent += 1;
+                    match &arm.pattern.kind {
+                        CheckedPatternKind::Variant(_, items) => {
+                            for (_, p) in items {
+                                self.bind(p, &format!("{value}.index"))?;
+                            }
+                        }
+                        _ => self.bind(&arm.pattern, &value)?,
+                    }
+                    let body = self.expr(&arm.body)?;
+                    self.deliver(dest, &body);
+                    self.indent -= 1;
+                    self.line("}");
+                }
                 return Ok(local.unwrap_or_default());
             }
             E::If(condition, yes, no, _) => {
@@ -881,6 +919,11 @@ impl Emit<'_, '_> {
                 };
                 format!("{fma}({})", values.join(", "))
             }
+            CallTarget::Builtin(BuiltinOp::ToBits)
+                if matches!(args[0].value.ty, Type::Bool | Type::Mask(_)) =>
+            {
+                format!("mask_bits({})", values[0])
+            }
             CallTarget::Builtin(BuiltinOp::ToBits | BuiltinOp::FromBits) => {
                 format!("as_type<{}>({})", self.metal.ty(&e.ty, e.span)?, values[0])
             }
@@ -1030,8 +1073,12 @@ impl Emit<'_, '_> {
             SimdOp::Select if *arg_ty(0) == Type::Bool => {
                 return Ok(format!("({} ? {} : {})", v[0], v[1], v[2]));
             }
-            SimdOp::Extract if !matches!(arg_ty(0), Type::Simd(..) | Type::Mask(_)) => {
-                return Ok(v[0].clone());
+            SimdOp::Extract => {
+                return Ok(if matches!(arg_ty(0), Type::Simd(..) | Type::Mask(_)) {
+                    format!("{}.data[{}]", v[0], v[1])
+                } else {
+                    v[0].clone()
+                });
             }
             SimdOp::Replace if !matches!(arg_ty(0), Type::Simd(..)) => return Ok(v[2].clone()),
             SimdOp::ReduceSum
@@ -1053,6 +1100,23 @@ impl Emit<'_, '_> {
                     Err(unsupported(e.span))
                 };
             }
+            SimdOp::MaskFirst => {
+                let none = super::layout::tag(VariantId::None);
+                let some = super::layout::tag(VariantId::Some);
+                if *arg_ty(0) == Type::Bool {
+                    return Ok(format!("IndexOption{{{} ? {some}u : {none}u, 0L}}", v[0]));
+                }
+                let Type::Mask(n) = arg_ty(0) else {
+                    return Err(unsupported(e.span));
+                };
+                let result = self.temporary(&e.ty, e.span, &format!("{{{none}u, 0L}}"))?;
+                let i = self.metal.name("lane");
+                self.line(format_args!(
+                    "for (ulong {i} = 0; {i} < {}; ++{i}) if ({}.data[{i}]) {{ {result}.tag = {some}u; {result}.index = long({i}); break; }}",
+                    n.array_length(), v[0]
+                ));
+                return Ok(result);
+            }
             SimdOp::MaskCount => {
                 return if *arg_ty(0) == Type::Bool {
                     Ok(format!("({} ? 1L : 0L)", v[0]))
@@ -1071,8 +1135,12 @@ impl Emit<'_, '_> {
             }
             _ => {}
         }
-        let Type::Simd(lane, n) = arg_ty(usize::from(op == SimdOp::Select)) else {
-            return Err(unsupported(e.span));
+        let (lane, n) = match arg_ty(usize::from(op == SimdOp::Select)) {
+            Type::Simd(lane, n) => (lane.as_ref(), n),
+            Type::Mask(n) if matches!(op, SimdOp::ReduceMin | SimdOp::ReduceMax) => {
+                (&Type::Bool, n)
+            }
+            _ => return Err(unsupported(e.span)),
         };
         let n = n.array_length();
         let dialect = self.metal.dialect;
@@ -1092,7 +1160,6 @@ impl Emit<'_, '_> {
                     v[0], v[1], v[2]
                 )
             }),
-            SimdOp::Extract => Ok(format!("{}.data[{}]", v[0], v[1])),
             SimdOp::Replace => {
                 let result = self.temporary(&e.ty, e.span, &v[0])?;
                 self.line(format_args!("{result}.data[{}] = {};", v[1], v[2]));
@@ -1105,7 +1172,24 @@ impl Emit<'_, '_> {
                 let result = self.temporary(&e.ty, e.span, &format!("{}.data[0]", v[0]))?;
                 let i = self.metal.name("lane");
                 let b = format!("{}.data[{i}]", v[0]);
-                let expr = if matches!(op, SimdOp::ReduceSum | SimdOp::ReduceWrappingSum) {
+                let expr = if op == SimdOp::ReduceWrappingSum {
+                    let dst = self.metal.ty(lane, e.span)?;
+                    integer_expr(
+                        dialect,
+                        IntegerOp::WrappingAdd,
+                        lane,
+                        &dst,
+                        &result,
+                        Some(&b),
+                    )
+                } else if *lane == Type::Bool {
+                    let combine = if op == SimdOp::ReduceMin {
+                        BinaryOp::BitAnd
+                    } else {
+                        BinaryOp::BitOr
+                    };
+                    self.binary(combine, lane, &result, &b)
+                } else if op == SimdOp::ReduceSum {
                     self.binary(BinaryOp::Add, lane, &result, &b)
                 } else {
                     let comparison = if op == SimdOp::ReduceMin {
@@ -1196,6 +1280,9 @@ impl Place {
 }
 
 fn operation(dialect: Dialect, op: BinaryOp, ty: &Type, a: &str, b: &str) -> String {
+    if *ty == Type::Bool && matches!(op, BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor) {
+        return format!("bool(uint({a}) {} uint({b}))", binary(op));
+    }
     if dialect == Dialect::Metal && *ty == Type::F32 {
         return match op {
             BinaryOp::Add => format!("vero_fadd({a}, {b})"),

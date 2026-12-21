@@ -1328,6 +1328,33 @@ impl Body<'_, '_> {
         }
         Ok(children)
     }
+    fn sum(
+        &mut self,
+        ty: &Type,
+        tag: Id,
+        variant: VariantId,
+        payload: &[Id],
+        span: Span,
+    ) -> Result<Id> {
+        let variants = super::layout::variants(self.m.program, ty);
+        let mut args = vec![tag];
+        for v in variants {
+            let t = Type::Tuple(
+                super::layout::fields(self.m.program, ty, v)
+                    .into_iter()
+                    .cloned()
+                    .collect(),
+            );
+            let st = self.m.ty(&t, span)?;
+            args.push(if v == variant {
+                self.op(Op::CompositeConstruct, st, payload)
+            } else {
+                self.m.zero(st)
+            });
+        }
+        let st = self.m.ty(ty, span)?;
+        Ok(self.op(Op::CompositeConstruct, st, &args))
+    }
     fn variant_index(&self, ty: &Type, v: VariantId) -> Result<u32> {
         super::layout::variants(self.m.program, ty)
             .iter()
@@ -1485,7 +1512,6 @@ impl Body<'_, '_> {
                 self.op(Op::CompositeConstruct, st, &args)
             }
             E::Variant(variant, items) => {
-                let variants = super::layout::variants(self.m.program, ty);
                 let ts = super::layout::fields(self.m.program, ty, *variant);
                 let mut payload = vec![0; ts.len()];
                 for (i, item) in items {
@@ -1494,23 +1520,8 @@ impl Body<'_, '_> {
                 if payload.contains(&0) {
                     return Err(unsupported(span));
                 }
-                let mut args = vec![self.m.u(super::layout::tag(*variant) as u32)];
-                for v in variants {
-                    let t = Type::Tuple(
-                        super::layout::fields(self.m.program, ty, v)
-                            .into_iter()
-                            .cloned()
-                            .collect(),
-                    );
-                    let st = self.m.ty(&t, span)?;
-                    args.push(if v == *variant {
-                        self.op(Op::CompositeConstruct, st, &payload)
-                    } else {
-                        self.m.zero(st)
-                    });
-                }
-                let st = self.m.ty(ty, span)?;
-                self.op(Op::CompositeConstruct, st, &args)
+                let tag = self.m.u(super::layout::tag(*variant) as u32);
+                self.sum(ty, tag, *variant, &payload, span)?
             }
             E::Unary(op, a) => {
                 let value = self.expr(a, f)?.data(a.span)?;
@@ -2077,21 +2088,20 @@ impl Body<'_, '_> {
                 let mask = v[2].data(e.span)?;
                 let values = v[3].data(e.span)?;
                 let simd = &args.iter().find(|a| a.parameter == 3).unwrap().value.ty;
-                let (lane, n) = lanes(simd).ok_or_else(|| unsupported(e.span))?;
+                let Some((lane, n)) = lanes(simd) else {
+                    // Simd[T, 1] and Mask[1] are T and bool, not composites.
+                    if op == GpuOp::MaskedStore {
+                        self.when(mask, |s| s.write_view(view, base, simd, values))?;
+                        return Ok(Val::Void);
+                    }
+                    let value = self.masked_read(view, base, 0, simd, mask, values)?;
+                    return Ok(Val::Data(value));
+                };
                 if op == GpuOp::MaskedLoad {
                     self.map_lanes(simd, n, |s, i| {
                         let default = s.extract(values, i, lane)?;
-                        let st = s.m.ty(lane, e.span)?;
-                        let out = s.spill(st, default);
                         let test = s.extract(mask, i, &Type::Bool)?;
-                        s.when(test, |s| {
-                            let i = s.m.i64(i.into());
-                            let i = s.long(Op::IAdd, base, i);
-                            let v = s.read_view(view, i, lane)?;
-                            s.store(out, v);
-                            Ok(())
-                        })?;
-                        Ok(s.load(st, out))
+                        s.masked_read(view, base, i, lane, test, default)
                     })?
                 } else {
                     for i in 0..u32::try_from(n).map_err(|_| unsupported(e.span))? {
@@ -2109,6 +2119,30 @@ impl Body<'_, '_> {
             _ => return Err(unsupported(e.span)),
         };
         Ok(Val::Data(value))
+    }
+    fn masked_read(
+        &mut self,
+        view: View,
+        base: Id,
+        offset: u32,
+        lane: &Type,
+        test: Id,
+        default: Id,
+    ) -> Result<Id> {
+        let st = self.m.ty(lane, self.span)?;
+        let out = self.spill(st, default);
+        self.when(test, |s| {
+            let index = if offset == 0 {
+                base
+            } else {
+                let i = s.m.i64(offset.into());
+                s.long(Op::IAdd, base, i)
+            };
+            let v = s.read_view(view, index, lane)?;
+            s.store(out, v);
+            Ok(())
+        })?;
+        Ok(self.load(st, out))
     }
     fn shared_size(&self, ty: &Type) -> u64 {
         if let Some((t, n)) = lanes(ty) {
@@ -2179,6 +2213,29 @@ impl Body<'_, '_> {
                     s.binary(BinaryOp::Lt, &Type::Int, idx, count)
                 });
             }
+            SimdOp::MaskFirst => {
+                let mask = read(0)?;
+                let mut index = self.m.i64(0);
+                let mut found = mask;
+                if let Some((lane, n)) = lanes(types[0]) {
+                    let st = self.m.ty(&Type::Int, e.span)?;
+                    found = self
+                        .m
+                        .literal(&Type::Bool, &Constant::Bool(false), e.span)?;
+                    // Visit high lanes first so the lowest true lane wins.
+                    for i in (0..u32::try_from(n).map_err(|_| unsupported(e.span))?).rev() {
+                        let active = self.extract(mask, i, lane)?;
+                        let pos = self.m.i64(i.into());
+                        index = self.op(Op::Select, st, &[active, pos, index]);
+                        found = self.ibool(Op::LogicalOr, found, active);
+                    }
+                }
+                let tag_ty = self.m.ty(&Type::U32, e.span)?;
+                let some = self.m.u(super::layout::tag(VariantId::Some) as u32);
+                let none = self.m.u(super::layout::tag(VariantId::None) as u32);
+                let tag = self.op(Op::Select, tag_ty, &[found, some, none]);
+                return self.sum(&e.ty, tag, VariantId::Some, &[index], e.span);
+            }
             SimdOp::MaskCount => {
                 let st = self.m.ty(&Type::Int, e.span)?;
                 let one = self.m.i64(1);
@@ -2245,6 +2302,9 @@ impl Body<'_, '_> {
         }
     }
     fn simd_minmax(&mut self, ty: &Type, a: Id, b: Id, min: bool) -> Result<Id> {
+        if *ty == Type::Bool {
+            return Ok(self.ibool(if min { Op::LogicalAnd } else { Op::LogicalOr }, a, b));
+        }
         let op = if min { BinaryOp::Lt } else { BinaryOp::Gt };
         let st = self.m.ty(ty, self.span)?;
         let mut test = self.binary(op, ty, a, b)?;
@@ -2745,6 +2805,37 @@ mod tests {
                 assert!(ins.iter().any(|(op, a)| *op == 59 && a[2] == WORKGROUP));
                 assert!(ins.iter().filter(|(op, _)| *op == 57).count() >= 2);
             }
+        }
+    }
+
+    #[test]
+    fn simd_mask_operations() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/simd_masks.vro");
+        let native = checked(&path);
+        let p = &native.checked;
+        let map = FnId(p.functions.iter().position(|f| f.name == "probe").unwrap());
+        let f = &p.functions[map.0];
+        let words = compute(
+            p,
+            ComputeOp::MapToHost { map: Some(map) },
+            &f.params[0].ty,
+            &f.return_ty,
+            f.span,
+        )
+        .unwrap();
+        let ins = inspect("masks", &words, [COMPUTE_WIDTH, 1]);
+        // Match guards also emit logical ops. Require any/all to combine
+        // lanes of the same mask, not just appear somewhere in the shader.
+        let lane_source = |id, lane| {
+            ins.iter().find_map(|&(op, a)| {
+                (op == Op::CompositeExtract as u32 && a[1] == id && a[3] == lane).then(|| a[2])
+            })
+        };
+        for op in [Op::LogicalAnd, Op::LogicalOr] {
+            assert!(ins.iter().any(|&(code, a)| {
+                code == op as u32
+                    && lane_source(a[2], 0).is_some_and(|m| lane_source(a[3], 1) == Some(m))
+            }));
         }
     }
 

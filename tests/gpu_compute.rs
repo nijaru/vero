@@ -166,6 +166,15 @@ fn vulkan_tracks_ieee_f64_and_transfers_aggregate_arguments() {
 }
 
 #[test]
+fn simd_mask_queries_and_signed_wrapping_match_on_device() {
+    let dir = fixture(include_str!("fixtures/simd_masks.vro"));
+    ok(cli(dir.path(), &["check", "main.vro"]));
+    if gpu_required() {
+        ok(cli(dir.path(), &["run", "main.vro"]));
+    }
+}
+
+#[test]
 fn compute_matches_cpu_on_hardware() {
     if !gpu_required() {
         return;

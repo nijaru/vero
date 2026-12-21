@@ -540,6 +540,47 @@ fn main() -> ! gpu.Error {
 }
 
 #[test]
+fn scalar_masked_device_io_proves_only_active_accesses() {
+    let source = r#"
+import std.gpu
+import std.compute.{DeviceSpan, DeviceMutSpan}
+import std.simd.Mask
+
+kernel[gpu] fn copy_one(grid: gpu.Grid[1, 1], src: DeviceSpan[f32], mut dst: DeviceMutSpan[f32])
+    requires grid.groups().1 == 1
+{
+    let (i, _) = grid.block().index()
+    let value = src.masked_load[1](i, i < src.len(), -1.0f32)
+    let active = Mask.from([i < dst.len()])
+    dst.masked_store[1](i, active, value)
+}
+
+fn main() -> ! gpu.Error {
+    let d = gpu.open()?
+    var input = d.upload[f32]([7.0, 8.0])?
+    var output = d.allocate_zeroed[f32](3)?
+    var dst = output.span_mut()
+    d.submit(copy_one, gpu.linear(4), input.span(), mut dst)?.wait()?
+    var host = [0.0f32; 3]
+    d.download_async(output.span(), mut host)?.wait()?
+    assert(host[0] == 7.0 and host[1] == 8.0 and host[2] == -1.0)
+}
+"#;
+    let f = Fixture::new(source, "");
+    ok(f.cli(&["check"]));
+    if gpu_required() {
+        ok(f.cli(&["run"]));
+    }
+    for (guard, site) in [
+        ("i < src.len()", "masked_load"),
+        ("i < dst.len()", "masked_store"),
+    ] {
+        f.write("main.vro", &source.replace(guard, "true"));
+        f.reject("main.vro", site, "bounds proof failed");
+    }
+}
+
+#[test]
 fn masked_device_io_and_partition_tails_execute_natively() {
     let f = Fixture::new(
         r#"

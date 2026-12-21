@@ -1,0 +1,55 @@
+import std.compute
+import std.simd.{Mask, Simd}
+
+portable fn summarize[const N: int](mask: Mask[N]) -> (u64, int, int) {
+    let first = match mask.first() {
+        Some(i) => if mask.extract(i) {
+            i | 0
+        } else {
+            -2
+        },
+        None => -1,
+    }
+    let count = if mask.all() {
+        N
+    } else if mask.any() {
+        mask.count()
+    } else {
+        0
+    }
+    (mask.to_bits(), first, count)
+}
+
+portable fn probe(x: i32) -> (u64, int, int, u64, int, u64) {
+    let lanes = Simd.from([0i32, 1, 1])
+    let (bits, first, count) = summarize(lanes == x)
+    let (one, index, _) = summarize(x == 1)
+    let sum = Simd.from([2147483647i32, x]).reduce_wrapping_sum()
+    let expected = if x == 0 {
+        i32.max
+    } else if x == 1 {
+        i32.min
+    } else {
+        -2147483647i32
+    }
+    (bits, first, count, one, index, (sum == expected).to_bits())
+}
+
+fn verify(target: compute.Target) -> ! compute.Error {
+    let input = compute.Tensor.from_span([1i32, 0, 2])?
+    let out = compute.map_to_host(target, input, probe)?
+    let (a, b, c, d, e, f) = out[0]
+    assert(a == 6 and b == 1 and c == 2 and d == 1 and e == 0 and f == 1)
+    let (a, b, c, d, e, f) = out[1]
+    assert(a == 1 and b == 0 and c == 1 and d == 0 and e == -1 and f == 1)
+    let (a, b, c, d, e, f) = out[2]
+    assert(a == 0 and b == -1 and c == 0 and d == 0 and e == -1 and f == 1)
+}
+
+fn main() -> ! compute.Error {
+    verify(.Cpu)?
+    let Some(target) = compute.accelerator() else {
+        trap()
+    }
+    verify(target)?
+}
