@@ -24,7 +24,7 @@ requirements. Check [what was actually run](../comparisons.md#find-a-decision).
 | What stays alive after a call? | [Removing returned views](without-views.md), [retention](retention.md), [storage](storage.md) |
 | What happens on the next read or insertion? | [Iteration](iteration.md), [reader recovery](reader.md), [collections](collections.md), [API audit](api-audit.md) |
 | What survives a failed operation? | [Construction](construction.md), [failure](failure.md), [propagation](propagation.md), [resource owners](owners.md) |
-| When can work overlap or storage be reused? | [Tasks](tasks.md), [completion](completion.md), [compute](compute.md) |
+| When can work overlap or storage be reused? | [Tasks](tasks.md), [completion](completion.md), [compute](compute.md), [SIMD](simd.md) |
 
 ## Earlier designs
 
