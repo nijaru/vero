@@ -640,10 +640,6 @@ mod file_io {
         InvalidUtf8 = 3,
     }
 
-    fn line_text(bytes: &[u8]) -> Result<&str, LineError> {
-        std::str::from_utf8(bytes).map_err(|_| LineError::InvalidUtf8)
-    }
-
     const REFILL: usize = 4096;
 
     struct LineCursor {
@@ -653,16 +649,32 @@ mod file_io {
         crlf: bool,
         bytes: Vec<u8>,
         start: usize,
+        valid_until: usize,
         eof: bool,
     }
 
     impl LineCursor {
-        fn next_line(&mut self) -> Result<Option<&str>, LineError> {
+        fn next_line(&mut self) -> Result<Option<&[u8]>, LineError> {
             // Framing errors stop the stream. Decode only after consuming
             // the record so malformed UTF-8 does not poison the next one.
             let limit = self.limit?;
             let record = self.next_record(limit).inspect_err(|&err| self.limit = Err(err))?;
-            record.map(|range| line_text(&self.bytes[range])).transpose()
+            let Some(range) = record else { return Ok(None) };
+            // Validate buffered records together. LF and CR are ASCII, so
+            // stripping them cannot split a scalar. A partial scalar at the
+            // refill boundary or an invalid later line stops the proof, not
+            // delivery of earlier records. Retry from the next record after
+            // an error, without reading ahead from the source.
+            if range.end > self.valid_until {
+                self.valid_until = match std::str::from_utf8(&self.bytes[range.start..]) {
+                    Ok(_) => self.bytes.len(),
+                    Err(err) => range.start + err.valid_up_to(),
+                };
+                if range.end > self.valid_until {
+                    return Err(LineError::InvalidUtf8);
+                }
+            }
+            Ok(Some(&self.bytes[range]))
         }
 
         fn next_record(&mut self, limit: usize) -> Result<Option<std::ops::Range<usize>>, LineError> {
@@ -697,6 +709,7 @@ mod file_io {
                 // Only compact when refilling, and only scan newly read bytes
                 // afterwards. A long line grows geometrically without rescanning.
                 if self.start != 0 {
+                    self.valid_until = 0;
                     self.bytes.copy_within(self.start.., 0);
                     self.bytes.truncate(self.bytes.len() - self.start);
                     self.start = 0;
@@ -729,6 +742,7 @@ mod file_io {
             limit: Ok(usize::try_from(limit).unwrap_or(usize::MAX)),
             bytes: Vec::new(),
             start: 0,
+            valid_until: 0,
             eof: false,
         }))
     }

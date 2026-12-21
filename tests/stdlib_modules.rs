@@ -201,6 +201,10 @@ fn malformed_lines_are_consumed_without_losing_the_valid_prefix_or_suffix() {
     // The first multibyte scalar crosses the native cursor's 4096-byte refill.
     let mut data = vec![b'a'; 4095];
     data.extend_from_slice("é\n".as_bytes());
+    // A valid refill must not authorize the bytes that replace it.
+    let mut refill = vec![b'x'; 4095];
+    refill.extend_from_slice(b"\n\xff\nok\n");
+    fs::write(root.join("refill"), refill).unwrap();
     data.extend_from_slice(b"\xff\n\xfe\nsuffix\r\n\xc3");
     fs::write(root.join("input"), data).unwrap();
     fs::write(
@@ -236,6 +240,14 @@ fn exercise[S: Pull[Str, IoError]](mut cursor: S) -> ! IoError {
 fn main() -> ! IoError {
     let Err(.InvalidUtf8) = fs.read("input") else { assert(false); return }
     assert(read_bytes("input")?.len() > 4097)
+    var refill = File.open("refill")?
+    {
+        var lines = refill.lines()
+        assert(lines.find(|s| s.len() == 4095)? != None)
+        let Err(.InvalidUtf8) = lines.find(|_| true) else { assert(false); return }
+        assert(lines.find(|_| true)? == Some("ok"))
+    }
+    refill.close()?
     var file = File.open("input")?
     {
         var cursor = file.lines()
