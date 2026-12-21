@@ -325,7 +325,13 @@ whole-process allocations.
 Vero [does not guarantee tail-call elimination](spec/04-control-and-errors.md#recursion-and-stack-bounds).
 The [stack tests](../tests/drop.rs) run the [ledger scanner](../tests/fixtures/scan_cleanup/main.vro)
 through 65,536 entries on a 512 KiB stack, using direct and mutually
-recursive calls on both success and refusal. Preserve pending defers,
+recursive calls on both success and refusal. **Open regression:** on macOS
+arm64 with LLVM 23, the successful-input runs for `deep`, `mutual` and
+`mutual-result` hit SIGSEGV under that limit with per-file compilation.
+A disposable build of `f646199` forcing the same program through single-unit
+lowering passed all three successful inputs. The failure also reproduces
+after `8fa9d06`. Rerun `cargo test --locked --test drop recursive_scan`
+including refusal paths before claiming qualification. Preserve pending defers,
 caller-owned backing storage and destruction order when optimizing.
 Indirect calls and other calling conventions need separate evidence.
 

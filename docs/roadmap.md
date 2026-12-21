@@ -146,8 +146,16 @@ buffered UTF-8 across pulls (`a6cdac0`), and full SIMD masks allow a single
 contiguous load after endpoint checks (`51477f8`). Buffered scalar search
 still beat the explicit SIMD trial. Memory and scaling remain unmeasured.
 
-**Next: audit generated code and the caller together.** Isolate large fixed
-array build cost, SIMD mask extraction, bounds checks and aggregate copies.
+**Next: restore [native stack qualification](qualification.md#native-tail-calls).**
+The scanner failed with per-file units and passed a single-unit control.
+Preserve caller cleanup and live backing; do not assume all final calls
+can discard their frame. Recheck both edit latency and object reuse.
+
+Fresh fixed-array repeats now initialize the local directly (`8fa9d06`).
+A 16 KiB stdin reader's native compilation stage fell from 3,946 to 58 ms
+in a macOS arm64 spot check (LLVM 23, optimized, no object hits).
+Continue the caller and code generation audit with SIMD mask extraction,
+bounds checks and aggregate copies.
 Compare simpler callers using byte search, full-width loads, borrowed record
 blocks and directory entry kinds against existing APIs. These are questions,
 not adopted interfaces. Preserve failure, cleanup and safe access; check
