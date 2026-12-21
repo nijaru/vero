@@ -3,14 +3,9 @@
 Try a language feature in a [single file](#single-file-programs), or follow
 one of these packages from input to output:
 
-- [Frequency](frequency/src/main/main.vro) counts words from stdin in order
-  of first appearance. Its [library](frequency/src/lib.vro) also works on
-  an in-memory selection. The stream reader borrows complete words and
-  buffers only a trailing word and up to three bytes of an incomplete
-  scalar. A new key gets its own text. EOF completes a final word; a read
-  fault drops that fragment but leaves earlier counts intact. The CLI
-  prints only after a successful scan. From `examples/frequency`, run
-  `printf 'red blue\nred\n' | vero run` to print `red 2` then `blue 1`.
+- [Frequency](frequency/README.md) counts words from `stdin` in order of
+  first appearance, borrowing complete words from a fixed buffer and
+  allocating only for new keys.
 - [Interpreter](interpreter/README.md) evaluates expressions, saves names
   across lines and captures values in nested functions. Run a file or
   recover from a bad definition in the interactive loop.
@@ -56,4 +51,6 @@ Change a copy of a file, predict the output and run it again.
   unvisited jobs.
 
 For the rules behind the examples, see [ownership and borrowing](../docs/spec/02-ownership-and-borrowing.md)
-and [control flow and errors](../docs/spec/04-control-and-errors.md).
+and [control flow and errors](../docs/spec/04-control-and-errors.md). For
+lower-level contract witnesses covering SIMD, GPU readback, arenas, channels,
+and C FFI, see [docs/specimens](../docs/specimens/README.md).
