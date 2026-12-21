@@ -48,6 +48,10 @@ impl Body<'_, '_> {
         expected: Option<&Type>,
     ) -> Result<CheckedExpr> {
         let value = self.expr(source, expected)?;
+        self.acquire_sum_value(value)
+    }
+
+    pub(super) fn acquire_sum_value(&self, value: CheckedExpr) -> Result<CheckedExpr> {
         if value.place().is_some() && value.acquisition.is_none() && !self.is_copy(&value.ty) {
             return Err(Diagnostic::invalid(
                 "V1002",

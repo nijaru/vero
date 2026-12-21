@@ -241,13 +241,14 @@ path produces the same concrete environment type. When a factory chooses
 between different types at runtime, return `Box[own (T) -> R]`:
 
 ```vero
-fn adjust(amount: int) -> Box[own (int) -> int] {
-    if amount == 0 { Box.new(own |x| x) }
-    else { Box.new(own |x| x + amount) }
+fn adjust(amount: int) -> Box[own (int) -> int] ! AllocationError {
+    if amount == 0 { Box.new(own |x| x)? }
+    else { Box.new(own |x| x + amount)? }
 }
 ```
 
-`Box.new` allocates the environment. Erasing a compatible concrete box
+The result type supplies the closure parameter types through `?`.
+`Box.new` allocates for a nonempty environment. Erasing a compatible concrete box
 reuses that allocation and requires `take` for a named owner. Calls
 dispatch indirectly. The interface retains parameter intents and backing
 requirements. `Box[own mut (T) -> R]` requires exclusive access to call;
@@ -296,10 +297,10 @@ It does not grant overlapping calls. In `((T) -> R ! E) + Send ! F`,
 ## Dynamic dispatch
 
 `dyn Trait` gives runtime dispatch through a fixed trait interface.
-`Box.new(take v)` allocates a `Box[T]`, which can coerce to `Box[dyn Trait]`
-without another allocation. `Box.try_new(take v) -> Box[T] ! (AllocationError, T)`
-returns the unaccepted `v` on refusal. The erased box owns and destroys
-its value through runtime metadata.
+[`Box.new(take v)?`](../stdlib/memory.md#box) produces a `Box[T]`, which
+can coerce to `Box[dyn Trait]` without another allocation. Only the
+successful owner is erased. The erased box owns and destroys its value
+through runtime metadata.
 
 A parameter `x: dyn Trait` or `mut x: dyn Trait` borrows a concrete `T`
 or the payload of a `Box[T]` with shared or exclusive access, respectively.

@@ -114,7 +114,7 @@ fn exercise(prefix: Str, use_deadline: bool) -> Text ! RunError {
     let listener = TcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0))?
     let addr = listener.local_addr()?
     assert(addr.port() != 0)
-    let store: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new())
+    let store: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new())?
     let service = Mutex.new(take store)
     let connected = Atomic.new(0)
     let cancelled = Atomic.new(0)

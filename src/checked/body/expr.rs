@@ -379,35 +379,9 @@ impl Body<'_, '_> {
                     },
                 )
             }
-            E::Propagate(inner) => return self.propagate(inner, expected, span),
+            E::Propagate(inner) => return self.propagate(inner, CallHint::Exact(expected), span),
             E::Catch { value, handler } => {
-                let value = self.pattern_value(value, None, true)?;
-                let Type::Result { ok, err } = self.normalize(&value.ty) else {
-                    return Err(invalid(value.span, "catch requires Result"));
-                };
-                if value.acquisition == Some(Acquisition::MatchRead) && !self.is_copy(&ok) {
-                    return Err(Diagnostic::invalid(
-                        "V1002",
-                        "extracting an affine success payload from a named Result requires take",
-                    )
-                    .at(value.span));
-                }
-                let (pattern, guard) = self.arm_head(handler, &err, &value)?;
-                let body = self.value(&handler.body, Some(&ok))?;
-                self.scopes.pop();
-                let handler = CheckedArm {
-                    pattern,
-                    guard,
-                    body,
-                    cleanup: Vec::new(),
-                };
-                if !self.irrefutable(&handler.pattern) {
-                    return Err(invalid(
-                        handler.pattern.span,
-                        "catch pattern must cover every error",
-                    ));
-                }
-                (*ok, C::Catch(Box::new(value), Box::new(handler)))
+                return self.catch(value, handler, CallHint::Exact(expected), span);
             }
             E::Unsafe(b) => self.unsafe_block(b, expected)?,
             E::Comptime(form) => self.comptime(form, expected)?,

@@ -23,6 +23,16 @@ and `size_t`, respectively. See
 when the [interface permits it](../spec/06-callables-and-erasure.md).
 `std.collections.Box` names the same type.
 
+```vero
+fn Box.new(take v: T) -> Box[T] ! AllocationError
+fn Box.new_recover(take v: T) -> Box[T] ! (AllocationError, T)
+```
+
+`Box.new` drops the input before returning refusal. Use `new_recover`
+to get that exact value back for retry. Zero-sized values need no
+allocation but still run their destructor. Erasing a box does not copy
+or reallocate the payload.
+
 ### Raw pointer operations
 
 ```vero

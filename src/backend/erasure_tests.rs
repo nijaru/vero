@@ -38,7 +38,7 @@ fn direct_scorer_and_zst_skip_allocation_and_box_refusal_preserves_its_owner() {
     assert!(ir.contains("llvm.call %"));
     assert!(!ir.contains("llvm.call @__vero_alloc("));
     // Replace allocator calls and the trace observer, not the compiled destructor
-    // or its owner flags. The first allocation refuses; every free is checked.
+    // or its owner flags. The first two allocations refuse; every free is checked.
     let ir = ir
         .replacen('\n', "\n  llvm.func @__probe_record(i64)\n", 1)
         .replace(
@@ -52,17 +52,7 @@ fn direct_scorer_and_zst_skip_allocation_and_box_refusal_preserves_its_owner() {
     assert!(out.status.success(), "{out:?}");
     assert_eq!(
         String::from_utf8(out.stdout).unwrap(),
-        "refused\nevent 10\nevent 1\nalloc\nevent 2\nfree\nalloc\nevent 3\nfree\nevent 4\nevent 4\n"
-    );
-
-    let trap = Command::new(exe)
-        .env("BOX_TEST_REFUSE_ALL", "1")
-        .output()
-        .unwrap();
-    assert!(!trap.status.success(), "{trap:?}");
-    assert!(
-        String::from_utf8_lossy(&trap.stderr).contains("Box allocation refused"),
-        "{trap:?}"
+        "refused\nevent 10\nrefused\nevent 2\nevent 11\nalloc\nevent 1\nfree\nalloc\nevent 3\nfree\nevent 4\nevent 4\n"
     );
 }
 
@@ -85,22 +75,20 @@ fn main() {
     let rule = capped(7)
     assert(sum(rule) == 10)
     drop(take rule)
-    let Err((.Refused, owner)) = Box.try_new(Tracked { id: 1 }) else { assert(false); return }
+    let Err((.Refused, owner)) = Box.new_recover(Tracked { id: 1 }) else { assert(false); return }
     record(10)
     assert(owner.id == 1)
-    drop(take owner)
-    let Ok(thin) = Box.try_new(Tracked { id: 2 }) else {
-        let _ = Box.new(Tracked { id: 9 })
-        assert(false)
-        return
-    }
+    let Err(.Refused) = Box.new(Tracked { id: 2 }) else { trap() }
+    record(11)
+    let thin = Box.new(take owner)?
+    assert(thin.id == 1)
     drop(take thin)
-    let fat: Box[dyn Tag] = Box.new(Tracked { id: 3 })
+    let fat: Box[dyn Tag] = Box.new(Tracked { id: 3 })?
     assert(fat.tag() == 3)
     drop(take fat)
-    let Ok(empty) = Box.try_new(Empty {}) else { assert(false); return }
+    let Ok(empty) = Box.new_recover(Empty {}) else { assert(false); return }
     drop(take empty)
-    let empty: Box[dyn Tag] = Box.new(Empty {})
+    let empty: Box[dyn Tag] = Box.new(Empty {})?
     assert(empty.tag() == 42)
 }
 "#;
@@ -115,8 +103,7 @@ extern "C" fn __probe_record(id: i64) { println!("event {id}"); }
 #[unsafe(no_mangle)]
 extern "C" fn __probe_alloc(size: usize, align: usize) -> *mut u8 {
     assert_ne!(size, 0);
-    if ATTEMPTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0
-        || std::env::var_os("BOX_TEST_REFUSE_ALL").is_some()
+    if ATTEMPTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 2
     {
         println!("refused");
         return std::ptr::null_mut();

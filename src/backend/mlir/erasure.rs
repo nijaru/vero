@@ -191,7 +191,7 @@ impl<'p> Function<'_, 'p> {
                 PTR,
                 format!("llvm.mlir.addressof @box_zst_{} : {PTR}", storage.align),
             );
-            return Some(if op == BoxOp::TryNew {
+            return Some(if op == BoxOp::NewRecover {
                 self.sum(ty, VariantId::Ok, &[(0, data)])
             } else {
                 data
@@ -203,7 +203,7 @@ impl<'p> Function<'_, 'p> {
         let data = self.call("__vero_alloc_zeroed", &[size, align], PTR);
         let null = self.zero(PTR);
         let accepted = self.icmp("ne", &data, &null);
-        if op == BoxOp::New {
+        if op == BoxOp::ClonePayload {
             self.require(&accepted, span, "Box allocation refused");
             self.store(&data, &item);
             return Some(data);

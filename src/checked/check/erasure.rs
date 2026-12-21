@@ -107,25 +107,32 @@ impl Checker<'_> {
     pub(in crate::checked::check) fn register_box(&mut self) {
         let elem = Type::Param(0);
         let owner = Type::Box(Box::new(elem.clone()));
-        for (name, op, error) in [
-            ("new", BoxOp::New, None),
-            (
-                "try_new",
-                BoxOp::TryNew,
-                Some(self.allocation_refusal(elem.clone())),
-            ),
-        ] {
-            self.register_container_intrinsic(
-                name,
-                owner.clone(),
-                Some("T"),
-                vec![("v", ParamIntent::Take, elem.clone())],
-                owner.clone(),
-                error,
-                vec![],
-                BuiltinOp::Box(op),
-            );
-        }
+        let inputs = [("v", ParamIntent::Take, elem.clone())];
+        self.register_container_intrinsic(
+            "new_recover",
+            owner.clone(),
+            Some("T"),
+            inputs.to_vec(),
+            owner.clone(),
+            Some(self.allocation_refusal(elem)),
+            vec![],
+            BuiltinOp::Box(BoxOp::NewRecover),
+        );
+        let b = self.checked.builtins;
+        let mut f = io::io_function(
+            "new",
+            io::params(&inputs),
+            owner.clone(),
+            Some(Type::Enum(b.allocation_error_enum, vec![])),
+        );
+        f.inherent_on = Some(owner);
+        f.impl_generic_count = 1;
+        f.generics = io::binder("T", vec![io::trait_ref(b.storable_trait)]);
+        self.check_io_body(
+            &mut f,
+            "fn body() { Box[T].new_recover(take v) catch (err, _) => fail err }",
+        );
+        self.push_io_function(f);
     }
 
     pub(in crate::checked::check) fn box_type(
@@ -426,7 +433,9 @@ impl Body<'_, '_> {
             && self.normalize(expected).is_erased_box()
         {
             let hint = match expr.kind {
-                E::Call(..) if expected.boxed_callable().is_some() => {
+                E::Call(..) | E::Propagate(_) | E::Catch { .. }
+                    if expected.boxed_callable().is_some() =>
+                {
                     return self.expr_inner(expr, Some(expected), exclusive);
                 }
                 E::Block(_) | E::Group(_) | E::If { .. } | E::Match { .. } | E::Scope { .. } => {
@@ -444,23 +453,6 @@ impl Body<'_, '_> {
             Ok(self.widen_index(value))
         } else {
             Ok(value)
-        }
-    }
-
-    pub(super) fn infer_box_constructor(
-        &self,
-        f: &CheckedFunction,
-        expected: Option<&Type>,
-        solved: &mut [Option<Type>],
-    ) {
-        if f.is_builtin
-            && matches!(f.inherent_on, Some(Type::Box(_)))
-            && let Some(expected) = expected
-        {
-            let mut trial = solved.to_vec();
-            if unify_pattern(&f.call_type(), &self.normalize(expected), &mut trial) {
-                solved.clone_from_slice(&trial);
-            }
         }
     }
 

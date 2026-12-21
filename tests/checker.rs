@@ -939,7 +939,7 @@ fn main() {
 
 #[test]
 fn assigning_through_a_box_requires_a_live_owner() {
-    let source = "struct Row { value: int }\nfn bad() {\n    var owner = Box.new(Row { value: 1 })\n    drop(take owner)\n    owner.value = 2\n}\n";
+    let source = "struct Row { value: int }\nfn bad() {\n    var owner = Box.new(Row { value: 1 }) catch _ => trap()\n    drop(take owner)\n    owner.value = 2\n}\n";
     reject(
         "assignment requires box storage",
         source,
@@ -952,7 +952,7 @@ fn assigning_through_a_box_requires_a_live_owner() {
 
 #[test]
 fn an_index_cannot_exclusively_borrow_its_already_projected_owner() {
-    let source = "struct Row { cells: Array[int, 1] }\nfn index(mut owner: Box[Row]) -> int { 0 }\nfn main() {\n    var owner = Box.new(Row { cells: [1] })\n    owner.cells[index(mut owner)] = 2\n}\n";
+    let source = "struct Row { cells: Array[int, 1] }\nfn index(mut owner: Box[Row]) -> int { 0 }\nfn main() {\n    var owner = Box.new(Row { cells: [1] })?\n    owner.cells[index(mut owner)] = 2\n}\n";
     reject(
         "prepared box projection",
         source,
@@ -3457,7 +3457,7 @@ fn packet1d_audit_regressions() {
         "T4 dyn writeback short reject",
         false,
         probe_single(
-            "pub trait Writer {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8])\n}\nstruct S { dummy: int }\nimpl Writer for S {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\n}\nfn via_dyn(x: dyn Writer, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { x.put(mut dst, src) }\nfn main() {\n    var elems: Array[Span[u8], 1] = [b\"\"]\n    var ms = elems.span_mut()\n    let owner: Box[dyn Writer] = Box.new(S { dummy: 0 })\n    {\n        let short: Array[u8, 1] = [7]\n        via_dyn(owner, mut ms, short.span())\n    }\n    assert(elems[0][0] == 7)\n}\n",
+            "pub trait Writer {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8])\n}\nstruct S { dummy: int }\nimpl Writer for S {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\n}\nfn via_dyn(x: dyn Writer, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { x.put(mut dst, src) }\nfn main() {\n    var elems: Array[Span[u8], 1] = [b\"\"]\n    var ms = elems.span_mut()\n    let owner: Box[dyn Writer] = Box.new(S { dummy: 0 }) catch _ => trap()\n    {\n        let short: Array[u8, 1] = [7]\n        via_dyn(owner, mut ms, short.span())\n    }\n    assert(elems[0][0] == 7)\n}\n",
         ),
         &mut failures,
     );
@@ -3465,7 +3465,7 @@ fn packet1d_audit_regressions() {
         "T4 dyn direct writeback short reject",
         false,
         probe_single(
-            "pub trait Writer {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8])\n}\nstruct S { dummy: int }\nimpl Writer for S {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\n}\nfn main() {\n    var elems: Array[Span[u8], 1] = [b\"\"]\n    var ms = elems.span_mut()\n    let owner: Box[dyn Writer] = Box.new(S { dummy: 0 })\n    {\n        let short: Array[u8, 1] = [7]\n        owner.put(mut ms, short.span())\n    }\n    assert(elems[0][0] == 7)\n}\n",
+            "pub trait Writer {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8])\n}\nstruct S { dummy: int }\nimpl Writer for S {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\n}\nfn main() {\n    var elems: Array[Span[u8], 1] = [b\"\"]\n    var ms = elems.span_mut()\n    let owner: Box[dyn Writer] = Box.new(S { dummy: 0 }) catch _ => trap()\n    {\n        let short: Array[u8, 1] = [7]\n        owner.put(mut ms, short.span())\n    }\n    assert(elems[0][0] == 7)\n}\n",
         ),
         &mut failures,
     );
@@ -3473,7 +3473,7 @@ fn packet1d_audit_regressions() {
         "T4 dyn from value selector inner dies",
         false,
         probe_single(
-            "pub view struct Packet { pub payload: Span[u8], pub data: Array[u8, 2] }\npub trait Getter { fn get(self, p: Packet) -> Span[u8] from value p.payload }\nstruct G { dummy: int }\nimpl Getter for G { fn get(self, p: Packet) -> Span[u8] from value p.payload { p.payload } }\nfn lend(x: dyn Getter, p: Packet) -> Span[u8] from value p.payload { x.get(p) }\nfn main() {\n    var saved: Span[u8] = b\"\"\n    let owner: Box[dyn Getter] = Box.new(G { dummy: 0 })\n    {\n        let inner: Array[u8, 1] = [9]\n        var pkt = Packet { payload: inner.span(), data: [1, 2] }\n        saved = lend(owner, pkt)\n    }\n    assert(saved[0] == 9)\n}\n",
+            "pub view struct Packet { pub payload: Span[u8], pub data: Array[u8, 2] }\npub trait Getter { fn get(self, p: Packet) -> Span[u8] from value p.payload }\nstruct G { dummy: int }\nimpl Getter for G { fn get(self, p: Packet) -> Span[u8] from value p.payload { p.payload } }\nfn lend(x: dyn Getter, p: Packet) -> Span[u8] from value p.payload { x.get(p) }\nfn main() {\n    var saved: Span[u8] = b\"\"\n    let owner: Box[dyn Getter] = Box.new(G { dummy: 0 }) catch _ => trap()\n    {\n        let inner: Array[u8, 1] = [9]\n        var pkt = Packet { payload: inner.span(), data: [1, 2] }\n        saved = lend(owner, pkt)\n    }\n    assert(saved[0] == 9)\n}\n",
         ),
         &mut failures,
     );
@@ -3481,7 +3481,7 @@ fn packet1d_audit_regressions() {
         "T4 dyn from value selector pkt dies accept",
         true,
         probe_single(
-            "pub view struct Packet { pub payload: Span[u8], pub data: Array[u8, 2] }\npub trait Getter { fn get(self, p: Packet) -> Span[u8] from value p.payload }\nstruct G { dummy: int }\nimpl Getter for G { fn get(self, p: Packet) -> Span[u8] from value p.payload { p.payload } }\nfn lend(x: dyn Getter, p: Packet) -> Span[u8] from value p.payload { x.get(p) }\nfn main() {\n    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    let owner: Box[dyn Getter] = Box.new(G { dummy: 0 })\n    {\n        var pkt = Packet { payload: backing.span(), data: [1, 2] }\n        saved = lend(owner, pkt)\n    }\n    assert(saved[0] == 9)\n}\n",
+            "pub view struct Packet { pub payload: Span[u8], pub data: Array[u8, 2] }\npub trait Getter { fn get(self, p: Packet) -> Span[u8] from value p.payload }\nstruct G { dummy: int }\nimpl Getter for G { fn get(self, p: Packet) -> Span[u8] from value p.payload { p.payload } }\nfn lend(x: dyn Getter, p: Packet) -> Span[u8] from value p.payload { x.get(p) }\nfn main() {\n    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    let owner: Box[dyn Getter] = Box.new(G { dummy: 0 }) catch _ => trap()\n    {\n        var pkt = Packet { payload: backing.span(), data: [1, 2] }\n        saved = lend(owner, pkt)\n    }\n    assert(saved[0] == 9)\n}\n",
         ),
         &mut failures,
     );

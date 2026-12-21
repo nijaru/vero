@@ -167,7 +167,7 @@ impl Specializer<'_> {
         self.synth_node(
             ty.clone(),
             CheckedExprKind::Call(
-                CallTarget::Builtin(BuiltinOp::Box(BoxOp::New)),
+                CallTarget::Builtin(BuiltinOp::Box(BoxOp::ClonePayload)),
                 vec![CheckedArgument {
                     parameter: 0,
                     acquisition: Acquisition::Move,

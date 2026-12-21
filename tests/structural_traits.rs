@@ -56,7 +56,7 @@ fn main() {
     let ok: int ! int = Ok(3)
     let err: int ! int = Err(1)
     ordered(ok, err)
-    ordered(Box.new(1), Box.new(2))
+    ordered(Box.new(1)?, Box.new(2)?)
     var rows = List.of([2, 1], [1, 3], [1, 2])
     rows.sort()
     assert(rows[0] == [1, 2] and rows[2] == [2, 1])
@@ -130,7 +130,7 @@ fn main() -> ! AllocationError {
     var owners = words.clone()
     owners.clear()
     assert(words[0].str() == "yes")
-    let boxed = Box.new(take words)
+    let boxed = Box.new(take words)?
     let again = copy(boxed)?
     assert(again == boxed)
     let built = text.build(|mut b| b.append("ok"))?

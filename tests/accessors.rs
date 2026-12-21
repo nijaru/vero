@@ -330,7 +330,7 @@ fn update(mut pair: Pair) -> void ! int {
     }
 }
 fn main() {
-    var pair = Pair { left: Box.new(Counter.new()), right: Box.new(Counter.new()) }
+    var pair = Pair { left: Box.new(Counter.new())?, right: Box.new(Counter.new())? }
     let Err(7) = update(mut pair) else { assert(false); return }
     with n = pair.left.read_value() { assert(n == 2345) }
     with n = pair.right.read_value() { assert(n == 18) }
@@ -346,14 +346,14 @@ fn main() {
 #[test]
 fn boxed_receiver_keeps_the_owner_live_through_cleanup() {
     for access in [
-        "slot = Box.new(Slot.new(false))",
+        "slot = Box.new(Slot.new(false))?",
         "defer { slot.mark(1) }",
         "let moved = take slot",
     ] {
         let caller = format!(
             r#"import .storage.Slot
 fn main() {{
-    var slot = Box.new(Slot.new(true))
+    var slot = Box.new(Slot.new(true))?
     if let mut n = slot.entry() {{
         n += 1
         {access}

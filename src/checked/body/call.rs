@@ -6,6 +6,7 @@ use super::*;
 #[derive(Clone, Copy)]
 pub(super) enum CallHint<'a> {
     Exact(Option<&'a Type>),
+    Success(&'a Type),
     Boxed(&'a CallableSignature, &'a [Option<Type>]),
     Closure(&'a CallableSignature, &'a [Option<Type>]),
 }
@@ -21,7 +22,7 @@ impl<'a> CallHint<'a> {
         Self::Exact(ty)
     }
 
-    fn exact(self) -> Option<&'a Type> {
+    pub(super) fn exact(self) -> Option<&'a Type> {
         match self {
             Self::Exact(ty) => ty,
             _ => None,
@@ -118,7 +119,12 @@ impl Body<'_, '_> {
         if matches!(&callee.kind, E::Name(name) if self.find_local(name).is_some())
             || matches!(
                 callee.kind,
-                E::Group(_) | E::Closure { .. } | E::Call(..) | E::Block(_) | E::Unsafe(_)
+                E::Group(_)
+                    | E::Closure { .. }
+                    | E::Call(..)
+                    | E::Propagate(_)
+                    | E::Block(_)
+                    | E::Unsafe(_)
             )
         {
             let callee = self.expr(callee, None)?;
@@ -876,7 +882,18 @@ impl Body<'_, '_> {
         // a bare parameter to Span. Result and value inference come later.
         let fixed = solved.clone();
         let expected = context.exact();
-        self.infer_box_constructor(&f, expected, &mut solved);
+        // A success hint constrains the payload, never the error type.
+        // Erasure happens after extraction, not inside the Result.
+        let constructor = f.is_builtin && matches!(f.inherent_on, Some(Type::Box(_)));
+        let success = match context {
+            CallHint::Success(ty) if constructor => {
+                if !ty.is_erased_box() {
+                    unify_pattern(&f.return_ty, &self.normalize(ty), &mut solved);
+                }
+                Some(ty)
+            }
+            _ => None,
+        };
         let call_ret_template = f.call_type();
         if let Some(exp) = expected {
             unify_pattern(&call_ret_template, &self.normalize(exp), &mut solved);
@@ -955,10 +972,9 @@ impl Body<'_, '_> {
             // The box stores the concrete environment, not its interface.
             // Only the closure literal gets the interface as a typing hint.
             let boxed_literal = hint.is_none()
-                && f.is_builtin
-                && matches!(f.inherent_on, Some(Type::Box(_)))
+                && constructor
                 && matches!(argument_intent(&arg.value).0.kind, E::Closure { .. });
-            if boxed_literal && let Some(sig) = expected.and_then(Type::boxed_callable) {
+            if boxed_literal && let Some(sig) = success.and_then(Type::boxed_callable) {
                 hint = Some(Type::Callable(Box::new(sig.clone())));
             }
             if hint.is_none()
@@ -2015,8 +2031,11 @@ impl Body<'_, '_> {
             expected
         };
         let mut value = match (context, &source.kind) {
-            (CallHint::Boxed(..), E::Call(callee, args)) => {
-                self.call(callee, args, context, source.span, None)
+            (CallHint::Boxed(..), E::Propagate(inner)) => {
+                self.propagate(inner, context, source.span)
+            }
+            (CallHint::Boxed(..), E::Catch { value, handler }) => {
+                self.catch(value, handler, context, source.span)
             }
             (CallHint::Closure(sig, outer), _) => {
                 // Annotations refine a local copy. Only the checked payload

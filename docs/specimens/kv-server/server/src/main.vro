@@ -17,7 +17,7 @@ enum FlowError {
 }
 
 fn run_flow() -> void ! FlowError {
-    var store: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new())
+    var store: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new())?
     scope s {
         let (cmd_tx, cmd_rx) = Channel[Command].bounded(4) catch _ => fail .Channel
         var (rep_tx, rep_rx) = Channel[Reply].bounded(4) catch _ => fail .Channel
@@ -74,7 +74,7 @@ test "server_put_get_flow" -> void ! FlowError {
 }
 
 test "lost_reply_does_not_undo_write" -> void ! FlowError {
-    var store: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new())
+    var store: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new())?
     var (tx, rx) = Channel[Reply].bounded(1) catch _ => fail .Channel
     let reply = handle_command(mut store, .Put {
         key: text("city")?,

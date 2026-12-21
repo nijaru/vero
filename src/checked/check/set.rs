@@ -483,14 +483,14 @@ impl Checker<'_> {
         }"#,
         );
         // Box forwards the payload method; the outer allocation can refuse
-        // independently and returns the new owner for ordinary cleanup.
+        // independently and drops the new owner on refusal.
         self.collection_method(
             Type::Box(Box::new(t)),
             bounds,
             try_clone,
             r#"fn body() {
             let item = self.try_clone() catch _ => fail .Refused
-            Box[T].try_new(take item) catch (err, _) => fail err
+            Box[T].new(take item)?
         }"#,
         );
     }

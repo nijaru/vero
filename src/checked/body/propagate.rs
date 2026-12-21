@@ -1,3 +1,4 @@
+use super::call::CallHint;
 use super::*;
 
 type ErrorVariant = (Type, EnumId, usize);
@@ -57,15 +58,77 @@ impl Body<'_, '_> {
         ))
     }
 
+    // Pass the success context through extraction, without inventing an
+    // expected error type or coercing the wrapper itself.
+    fn result_operand(&mut self, inner: &ast::Expr, context: CallHint<'_>) -> Result<CheckedExpr> {
+        let hint = match context {
+            CallHint::Exact(Some(ty)) => CallHint::Success(ty),
+            CallHint::Boxed(..) => context,
+            _ => return self.expr(inner, None),
+        };
+        match &inner.kind {
+            E::Group(expr) => {
+                let mut value = self.result_operand(expr, context)?;
+                value.span = inner.span;
+                Ok(value)
+            }
+            E::Call(callee, args) => self.call(callee, args, hint, inner.span, None),
+            _ => self.expr(inner, None),
+        }
+    }
+
     pub(super) fn propagate(
         &mut self,
         inner: &ast::Expr,
-        expected: Option<&Type>,
+        context: CallHint<'_>,
         span: Span,
     ) -> Result<CheckedExpr> {
         self.ensure_transfer(span)?;
-        let value = self.sum_value(inner, None)?;
-        self.propagate_value(value, expected, span, false)
+        let value = self.result_operand(inner, context)?;
+        let value = self.acquire_sum_value(value)?;
+        self.propagate_value(value, context.exact(), span, false)
+    }
+
+    pub(super) fn catch(
+        &mut self,
+        value: &ast::Expr,
+        handler: &ast::Arm,
+        context: CallHint<'_>,
+        span: Span,
+    ) -> Result<CheckedExpr> {
+        let value = self.result_operand(value, context)?;
+        let value = self.acquire_pattern_value(value, true)?;
+        let Type::Result { ok, err } = self.normalize(&value.ty) else {
+            return Err(invalid(value.span, "catch requires Result"));
+        };
+        if value.acquisition == Some(Acquisition::MatchRead) && !self.is_copy(&ok) {
+            return Err(Diagnostic::invalid(
+                "V1002",
+                "extracting an affine success payload from a named Result requires take",
+            )
+            .at(value.span));
+        }
+        let (pattern, guard) = self.arm_head(handler, &err, &value)?;
+        let body = self.value(&handler.body, Some(&ok))?;
+        self.scopes.pop();
+        let handler = CheckedArm {
+            pattern,
+            guard,
+            body,
+            cleanup: Vec::new(),
+        };
+        if !self.irrefutable(&handler.pattern) {
+            return Err(invalid(
+                handler.pattern.span,
+                "catch pattern must cover every error",
+            ));
+        }
+        self.finish_expr(
+            span,
+            *ok,
+            C::Catch(Box::new(value), Box::new(handler)),
+            context.exact(),
+        )
     }
 
     pub(super) fn propagate_value(

@@ -61,15 +61,15 @@ fn boxed_callbacks_cross_modules_and_share_one_collection_type() {
         r#"fn inc(x: int) -> int { x + 1 }
 pub fn apply[T](f: Box[own (int) -> T]) -> T { f(3) }
 pub fn finish[T, R](x: T, take f: Box[own once (T) -> R]) -> R { f(x) }
-pub fn choose(n: int) -> Box[own (int) -> int] {
-    if n == 0 { Box.new(inc) } else { Box.new(own |x| x + n) }
+pub fn choose(n: int) -> Box[own (int) -> int] ! AllocationError {
+    if n == 0 { Box.new(inc)? } else { Box.new(own |x| x + n)? }
 }
-pub fn counter(n: int) -> Box[own mut (int) -> int] {
+pub fn counter(n: int) -> Box[own mut (int) -> int] ! AllocationError {
     var total = n
-    Box.new(own mut |x| { total += x; total })
+    Box.new(own mut |x| { total += x; total })?
 }
-pub fn descending() -> Box[own (int, int) -> Ordering] {
-    Box.new(own |a, b| Order.cmp(b, a))
+pub fn descending() -> Box[own (int, int) -> Ordering] ! AllocationError {
+    Box.new(own |a, b| Order.cmp(b, a))?
 }
 "#,
     )
@@ -79,8 +79,8 @@ pub fn descending() -> Box[own (int, int) -> Ordering] {
         r#"import .rules.{apply, choose, counter, descending, finish}
 import std.collections.{Each, Control}
 import std.mem.Box as Heap
-fn forward[A, B: Copy](ignored: A, x: B) -> B from x {
-    let result = finish(x, Heap.new(own once |y| y))
+fn forward[A, B: Copy](ignored: A, x: B) -> B ! AllocationError from x {
+    let result = finish(x, Heap.new(own once |y| y)?)
     result
 }
 fn positive(x: int) -> bool { x > 0 }
@@ -88,27 +88,27 @@ fn consume(take f: Box[own (int) -> int]) -> int { f(4) }
 fn read(f: Box[own (int) -> int]) -> int { f(4) }
 fn main() {
     var fs = List[Box[own (int) -> int]].new()
-    fs.push(choose(0))?
-    fs.push(choose(7))?
+    fs.push(choose(0)?)?
+    fs.push(choose(7)?)?
     assert(apply(fs[0]) == 4 and (fs[1])(3) == 10)
-    let doubled = apply(Box.new(own |x| x * 2))
-    let negated = finish(4u8, Box.new(own once |n| -int.from(n)))
-    assert(forward(3, true))
-    let ok = apply(Box.new(positive))
-    let job = Box.new(own once |x: u8| int.from(x))
+    let doubled = apply(Box.new(own |x| x * 2) catch _ => trap())
+    let negated = finish(4u8, Box.new(own once |n| -int.from(n))?)
+    assert(forward(3, true)?)
+    let ok = apply(Box.new(positive)?)
+    let job = Box.new(own once |x: u8| int.from(x))?
     let widened = finish(7, take job)
     assert(doubled == 6 and ok and widened == 7 and negated == -4)
-    var add = counter(4)
+    var add = counter(4)?
     assert(add(2) == 6 and add(3) == 9)
-    assert(consume(Box.new(own |x| x + 1)) == 5)
-    assert(read(Box.new(own |x| x + 2)) == 6)
-    assert(read(if add(1) == 10 { Box.new(own |x| x * 2) } else { choose(0) }) == 8)
-    let thin = Box.new(own |x: int| x + 3)
+    assert(consume(Box.new(own |x| x + 1)?) == 5)
+    assert(read(Box.new(own |x| x + 2)?) == 6)
+    assert(read(if add(1) == 10 { Box.new(own |x| x * 2)? } else { choose(0)? }) == 8)
+    let thin = Box.new(own |x: int| x + 3)?
     assert(consume(take thin) == 7)
     var xs = List.from([1, 3, 2])
-    xs.sort(by: descending())
+    xs.sort(by: descending()?)
     assert(xs[0] == 3 and xs[2] == 1)
-    let first: Box[own (int) -> Control] = Box.new(own |x| { print(x) catch _ => assert(false); .Stop })
+    let first: Box[own (int) -> Control] = Box.new(own |x| { print(x) catch _ => assert(false); .Stop })?
     xs.each(first)
 }
 "#,
@@ -128,28 +128,28 @@ fn get(t: Token) -> int { t.n }
 fn consume(take x: Token) -> int { x.n }
 fn finish(f: own once () -> int) -> int { f() }
 fn read(f: (int) -> int) -> int { f(1) + f(2) }
-fn make(n: int) -> Box[own (int) -> int] {
+fn make(n: int) -> Box[own (int) -> int] ! AllocationError {
     let t = Token { n }
-    if n > 0 { Box.new(own |x| get(t) + x) } else { Box.new(own |x| x - get(t)) }
+    if n > 0 { Box.new(own |x| get(t) + x)? } else { Box.new(own |x| x - get(t))? }
 }
 fn cancel() -> int ! int { fail 8 }
 fn early() -> ! int {
     let t = Token { n: 4 }
-    let f: Box[own once (int) -> int] = Box.new(own once |x| consume(take t) + x)
+    let f: Box[own once (int) -> int] = Box.new(own once |x| consume(take t) + x) catch _ => fail 9
     let _ = f(cancel()?)
 }
 fn main() {
     let a = Token { n: 1 }
-    let f: Box[own once () -> int] = Box.new(own once || consume(take a))
+    let f: Box[own once () -> int] = Box.new(own once || consume(take a))?
     assert(f() == 1)
     let b = Token { n: 2 }
-    let g: Box[own once () -> int] = Box.new(own once || consume(take b))
+    let g: Box[own once () -> int] = Box.new(own once || consume(take b))?
     let c = Token { n: 3 }
-    let h: Box[own () -> int] = Box.new(own || get(c))
+    let h: Box[own () -> int] = Box.new(own || get(c))?
     assert(finish(take h) == 3)
     assert(early() == Err(8))
-    assert(read(make(5)) == 13)
-    assert(make(-1)(3) == 4)
+    assert(read(make(5)?) == 13)
+    assert(make(-1)?(3) == 4)
     print("done") catch _ => assert(false)
 }
 "#,
@@ -166,7 +166,7 @@ fn erasing_a_callback_preserves_access_and_backing_requirements() {
     let dir = fixture();
     for (source, message, site) in [
         (
-            "fn read(f: Box[own () -> int]) -> int { f() }\nfn bad() -> int { let thin = Box.new(own || 1); read(thin) }",
+            "fn read(f: Box[own () -> int]) -> int { f() }\nfn bad() -> int { let thin = Box.new(own || 1) catch _ => trap(); read(thin) }",
             "erasing a named Box owner requires take",
             "read(thin)",
         ),
@@ -176,42 +176,42 @@ fn erasing_a_callback_preserves_access_and_backing_requirements() {
             "f()",
         ),
         (
-            "fn apply[T](f: Box[own (int) -> T]) -> T { f(3) }\nfn bad() { let n = apply(Box.new(own |x: bool| x)) }",
+            "fn apply[T](f: Box[own (int) -> T]) -> T { f(3) }\nfn bad() { let n = apply(Box.new(own |x: bool| x) catch _ => trap()) }",
             "cannot erase",
             "Box.new(own |x: bool|",
         ),
         (
-            "fn read[T](f: Box[own () -> T]) -> T { f() }\nfn bad() { let n = read(Box.new(own once || 1)) }",
+            "fn read[T](f: Box[own () -> T]) -> T { f() }\nfn bad() { let n = read(Box.new(own once || 1) catch _ => trap()) }",
             "cannot erase",
             "Box.new(own once",
         ),
         (
-            "fn bad() -> Box[own () -> int] { Box.new(own once || 1) }",
+            "fn bad() -> Box[own () -> int] { Box.new(own once || 1) catch _ => trap() }",
             "found closure own once",
             "own once",
         ),
         (
-            "fn bad() -> Box[own () -> int] { let n = 1; Box.new(|| n) }",
+            "fn bad() -> Box[own () -> int] { let n = 1; Box.new(|| n) catch _ => trap() }",
             "found closure ()",
             "|| n",
         ),
         (
-            "fn bad() -> Box[own () -> int] { let f = Box.new(own || 1); f }",
+            "fn bad() -> Box[own () -> int] { let f = Box.new(own || 1) catch _ => trap(); f }",
             "requires take",
             "f }",
         ),
         (
-            "fn bad() { let f: Box[own mut () -> int] = Box.new(own mut || 1); let _ = f() }",
+            "fn bad() { let f: Box[own mut () -> int] = Box.new(own mut || 1) catch _ => trap(); let _ = f() }",
             "immutable place",
             "f()",
         ),
         (
-            "fn bad() { let f: Box[own once () -> int] = Box.new(own once || 1); let _ = f();\nlet _ = f() }",
+            "fn bad() { let f: Box[own once () -> int] = Box.new(own once || 1) catch _ => trap(); let _ = f();\nlet _ = f() }",
             "use of moved",
             "f() }",
         ),
         (
-            "fn left(x: Str, y: Str) -> Str from value x { x }\nfn bad() -> Box[own (x: Str, y: Str) -> Str from value y] { Box.new(left) }",
+            "fn left(x: Str, y: Str) -> Str from value x { x }\nfn bad() -> Box[own (x: Str, y: Str) -> Str from value y] { Box.new(left) catch _ => trap() }",
             "from value arg1",
             "Box.new(left)",
         ),
@@ -245,8 +245,8 @@ impl Memory {
         Memory { value: value, drops: drops.share() }
     }
     pub fn inc(mut self) { self.value += 1 }
-    pub fn boxed(value: int, drops: Arc[Atomic[int]]) -> Box[Memory] {
-        Box.new(Memory.new(value, drops))
+    pub fn boxed(value: int, drops: Arc[Atomic[int]]) -> Box[Memory] ! AllocationError {
+        Box.new(Memory.new(value, drops))?
     }
 }
 impl Drop for Memory { fn drop(mut self) { if let count = self.drops.inspect() { count.fetch_add(1); } } }
@@ -266,8 +266,8 @@ impl Store[int] for Alternate {
     fn close(take self) { self.value }
 }
 
-pub fn alternate(drops: Arc[Atomic[int]]) -> Box[dyn Store[int, Error = StoreError] + Send + Share] {
-    let box = Box.new(Alternate { value: 0, drops: drops.share() })
+pub fn alternate(drops: Arc[Atomic[int]]) -> Box[dyn Store[int, Error = StoreError] + Send + Share] ! AllocationError {
+    let box = Box.new(Alternate { value: 0, drops: drops.share() })?
     take box
 }
 
@@ -285,7 +285,7 @@ import std.sync.{Atomic, Arc}
 import std.mem.Box
 
 fn exit_early(drops: Arc[Atomic[int]]) -> void ! StoreError {
-    let a: Box[dyn Store[int, Error = StoreError]] = Box.new(Memory.new(11, drops))
+    let a: Box[dyn Store[int, Error = StoreError]] = Box.new(Memory.new(11, drops))?
     a.get(-1)?;
 }
 
@@ -294,14 +294,14 @@ fn read_owner(owner: Box[dyn Store[int, Error = StoreError] + Send + Share]) -> 
 }
 fn flow() -> void ! StoreError {
     let temporary_drops = Arc.new(Atomic.new(0))
-    assert(alternate(temporary_drops).get(0)? == 0)
-    assert(forward[int](alternate(temporary_drops), 0)? == 0)
-    assert(read_owner(alternate(temporary_drops)) == 2)
-    assert(read_owner(Memory.boxed(7, temporary_drops)) == 1)
+    assert(alternate(temporary_drops)?.get(0)? == 0)
+    assert(forward[int](alternate(temporary_drops)?, 0)? == 0)
+    assert(read_owner(alternate(temporary_drops)?) == 2)
+    assert(read_owner(Memory.boxed(7, temporary_drops)?) == 1)
     if let count = temporary_drops.inspect() { assert(count.load() == 4) }
     let drops = Arc.new(Atomic.new(0))
     {
-        var thin = Memory.boxed(2, drops)
+        var thin = Memory.boxed(2, drops)?
         thin.inc()
         assert(thin.value == 3)
         thin.value = 5
@@ -310,7 +310,7 @@ fn flow() -> void ! StoreError {
         var concrete = Memory.new(0, drops)
         assert(handle(mut concrete, 1)? == 2)
         let a: Box[dyn Store[int, Error = StoreError] + Send] = take thin
-        let b: Box[dyn Store[int, Error = StoreError] + Send] = alternate(drops)
+        let b: Box[dyn Store[int, Error = StoreError] + Send] = alternate(drops)?
         assert(forward[int](a, 0)? == 6)
         var list = List[Box[dyn Store[int, Error = StoreError] + Send]].new()
         list.push(take a)?
@@ -392,15 +392,15 @@ fn send[T: Send](v: T) {}
 fn share[T: Share](v: T) {}
 fn debug[T: Debug](v: T) {}
 fn main() {
-    let a = Box.new(11)
-    let byte: Box[u8] = Box.new(255)
-    let from_collections = CollectionBox[int].new(7)
-    let from_mem = MemBox[int].new(8)
+    let a = Box.new(11)?
+    let byte: Box[u8] = (Box.new(255))?
+    let from_collections = CollectionBox[int].new(7)?
+    let from_mem = MemBox[int].new(8)?
     assert(from_collections < from_mem)
     drop(take byte)
     let b = a.clone()
-    assert(a == b and a < Box.new(12))
-    let Ok(c) = Box.try_new(13) else { assert(false); return }
+    assert(a == b and a < Box.new(12)?)
+    let Ok(c) = Box.new_recover(13) else { assert(false); return }
     assert(c > a)
     var map = Map[Box[int], int].new()
     map.insert(take a, 5)?
@@ -408,7 +408,7 @@ fn main() {
     send(b)
     share(b)
     debug(b)
-    let Ok(z) = Box.try_new(Empty {}) else { assert(false); return }
+    let Ok(z) = Box.new_recover(Empty {}) else { assert(false); return }
     drop(take z)
 }
 "#,
@@ -482,12 +482,12 @@ fn rejects_invalid_interfaces_and_access() {
             "cannot add Send or Share",
         ),
         (
-            "fn bad() { let x: Box[dyn Store[Error = bool]] = Box.new(S { count: 0 }) }",
+            "fn bad() { let x: Box[dyn Store[Error = bool]] = Box.new(S { count: 0 }) catch _ => trap() }",
             "associated type Error does not match",
         ),
         (
-            "fn bad() { let _ = Box.new(\"view\") }",
-            "cannot store a dependent view",
+            "fn bad() { let _ = Box.new(\"view\") catch _ => trap() }",
+            "type Str does not implement Storable",
         ),
         ("fn bad(x: Box[Str]) {}", "cannot store a dependent view"),
         (
@@ -495,15 +495,15 @@ fn rejects_invalid_interfaces_and_access() {
             "does not implement Send",
         ),
         (
-            "fn bad() { let x = Box.new(1); debug_erased(x) }",
+            "fn bad() { let x = Box.new(1) catch _ => trap(); debug_erased(x) }",
             "both the box and its payload",
         ),
         (
-            "fn bad() { let x: Box[dyn Store[Error = never]] = Box.new(S { count: 0 }) }",
+            "fn bad() { let x: Box[dyn Store[Error = never]] = Box.new(S { count: 0 }) catch _ => trap() }",
             "associated type Error does not match",
         ),
         (
-            "fn bad() { let x: Box[dyn Plain + Send] = Box.new(Arena.new(4)) }",
+            "fn bad() { let x: Box[dyn Plain + Send] = Box.new(Arena.new(4)) catch _ => trap() }",
             "does not implement Send",
         ),
         ("fn bad(x: dyn Extra) {}", "no fixed erased signature"),
@@ -560,7 +560,7 @@ struct Data { values: Array[int, 2] }
 impl Read for Data { fn bytes(self) { self.values.span() } }
 fn lend(x: dyn Read) -> Span[int] from x { x.bytes() }
 fn bad() -> Span[int] {
-    let owner: Box[dyn Read] = Box.new(Data { values: [1, 2] })
+    let owner: Box[dyn Read] = Box.new(Data { values: [1, 2] }) catch _ => trap()
     return lend(owner)
 }
 fn main() {}
@@ -591,11 +591,11 @@ trait Counter { type Error; fn count(self) -> int ! Self.Error }
 impl Counter for int { type Error = never; fn count(self) { self } }
 fn forward[E](v: dyn Counter[Error = E]) -> int ! E from v { v.count()? }
 fn main() {
-    let owner: Box[dyn Read] = Box.new(Data { values: [7, 9] })
+    let owner: Box[dyn Read] = Box.new(Data { values: [7, 9] })?
     let items = lend(owner)
     assert(items[0] == 7 and items[1] == 9)
     drop(take owner)
-    let counter: Box[dyn Counter[Error = never]] = Box.new(14)
+    let counter: Box[dyn Counter[Error = never]] = Box.new(14)?
     assert(counter.count() == 14)
     assert(forward[never](counter)? == 14)
 }

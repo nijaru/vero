@@ -587,9 +587,9 @@ Set iteration order is unspecified.
 
 A failed `reserve` leaves the collection unchanged. When a call takes
 an owner, check what its error carries. `List.push` drops a rejected item;
-`List.push_recover`, `Box.try_new` and `Map.insert_recover` return unaccepted
-owners in the error. Some operations, including `Box.new` and `Map.of`,
-still trap on refusal. Completed effects from preparing arguments stand.
+`List.push_recover`, `Box.new_recover` and `Map.insert_recover` return unaccepted
+owners in the error. Collection literals such as `Map.of` still trap on
+refusal. Completed effects from preparing arguments stand.
 
 [Hosted collections](../spec/03-data-and-containers.md#allocation-policy-hosted-convenience-over-recoverable-primitives)
 use the process allocator. A collection's capacity describes its own

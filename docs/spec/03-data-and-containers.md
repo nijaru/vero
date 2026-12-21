@@ -276,17 +276,14 @@ Use caller-provided arrays and spans for fixed storage. A scoped
 made by its payloads. Caller-selected allocators and freestanding
 constructors remain design targets.
 
-Hosted convenience operations trap on refusal. Use the corresponding
-recoverable operation to handle it:
-
-| Hosted convenience | Recoverable operation |
-| --- | --- |
-| `Box.new(take x)` | `Box.try_new(take x)` |
-| `x.clone()` | `x.try_clone()` |
+A clone that needs storage can still trap on refusal. Use `try_clone()`
+when the type supports recoverable cloning.
 
 ### Allocation guarantees
 
 A recovery primitive reports refusal without allocating an error.
+[`Box.new(take v)?`](../stdlib/memory.md#box) drops the input on refusal;
+`Box.new_recover(take v)` returns it with the error.
 List and table `push`, deque `push_front` and `push_back`, and list
 `insert` consume the supplied item on both paths. On allocation refusal
 the collection keeps its length, capacity and contents. The rejected
