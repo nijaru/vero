@@ -313,7 +313,7 @@ fn malformed_manifests_and_bounds_are_typed_and_never_publish_json() {
             "new.json",
             serde_json::json!([{ "name": name, "size": 0 }]).to_string(),
         );
-        rejected(diff(), "InvalidName\n");
+        rejected(diff(), "InvalidName(9)\n");
     }
     let max_name = "a".repeat(255);
     app.write(
@@ -355,7 +355,8 @@ fn malformed_manifests_and_bounds_are_typed_and_never_publish_json() {
         "new.json",
         format!("[{},{{\"name\":\"extra\",\"size\":0}}]", rows.join(",")),
     );
-    rejected(diff(), "TooManyRows\n");
+    let too_many_offset = 1 + rows.join(",").len() + 1;
+    rejected(diff(), &format!("TooManyRows({too_many_offset})\n"));
     // Skipped directories still count toward the scan enumeration bound.
     fs::create_dir(app.root().join("many/extra")).unwrap();
     rejected(app.run(&["scan", "many"]), "Directory(TooLarge)\n");

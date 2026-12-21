@@ -54,7 +54,7 @@ fn offset(self) -> int
 fn raw(self) -> Str from value self
 fn boolean(self) -> bool?
 fn string_view(self) -> Str? from value self
-fn decode_string(self) -> Text? ! JsonError
+fn decode_string(self) -> Text? ! AllocationError
 fn items(self) -> Items? from value self
 fn members(self) -> Members? from value self
 
@@ -90,7 +90,7 @@ decode the pieces that must outlive them.
 ### Reading a closed set of object fields
 
 ```vero
-pub enum FieldsError { NotObject(int), Unknown(int), Duplicate(int), Schema(int), @from Json(JsonError) }
+pub enum FieldsError { NotObject(int), Unknown(int), Duplicate(int), Schema(int), @from Allocation(AllocationError) }
 fn Value.fields[K: Copy, const N: int](self, take schema: Array[(Str, K), N]) -> Fields[K, N] ! FieldsError from (self, schema)
 # Schema[K: Copy, const N: int]
 fn Schema.new(take entries: Array[(Str, K), N]) -> Schema[K, N] ! FieldsError from entries
@@ -144,7 +144,7 @@ only its bucket. Collisions can require up to `N` name comparisons per
 lookup and quadratic comparisons during construction. `fields_with` takes
 O(`N`) time without rehashing or revalidating the schema. Unescaped keys
 are borrowed directly. Each attempted visit to an escaped key decodes it
-once into temporary owned text; allocation refusal returns `FieldsError.Json`.
+once into temporary owned text; allocation refusal returns `FieldsError.Allocation`.
 
 ### Writing a JSON string
 

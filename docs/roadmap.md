@@ -98,15 +98,18 @@ no custom cleanup.
 
 ### Active sprint · days
 
-**Cursor consolidation landed.** The [streaming processor](specimens/streaming-processor/README.md)
-borrows a match and resumes through the same `Pull` interface. A break
-requests no further step. Push-only producers still honor `Control.Stop`.
-A fresh adapter's callback captures no longer stay pinned by a returned
-match. See the [adapter contract](stdlib/collections.md#traversal-search).
+**Data and failure in [Inventory](../tests/fixtures/inventory/README.md) landed.**
+`std.json`'s `Value.decode_string` now reports `AllocationError` instead of
+`JsonError`, and `FieldsError` carries `@from Allocation(AllocationError)`
+instead of impossible JSON syntax variants. Inventory's `entries` and `wire`
+modules own domain errors (`EntryError`, `WireError` with byte offsets and
+separate `InvalidUtf8`), `manifest.decode` is public for retry without
+re-reading, and `manifest` flattens all allocation refusals into
+`Failure.Allocation`.
 
-**Next: data and failure in [Inventory](../tests/fixtures/inventory/README.md).**
-Change validation and retry independently and remove error conversions
-that repeat information or lose context.
+**Next: closure ergonomics and systems/concurrency gates.** Revisit fallible
+closure ergonomics from `9cb47f8` or move synchronous work to queued work
+across the [four gates](#language-design-review).
 
 ### Review coverage
 

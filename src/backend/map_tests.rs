@@ -166,10 +166,9 @@ fn main() -> ! PatchError {
 #[test]
 fn inventory_wire_retries_buffer_row_and_sort_refusal() {
     let source = r#"
-import .wire.{encode, decode}
+import .wire.{WireError, encode, decode}
 import .entries.Entry
-import .error.Failure
-fn main() -> ! Failure {
+fn main() -> ! WireError {
     let rows = List.of(
         Entry { name: text("z")?, size: 2 },
         Entry { name: text("a")?, size: 1 },

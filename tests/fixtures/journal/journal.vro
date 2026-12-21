@@ -38,7 +38,7 @@ fn scan(data: Span[u8], emit: bool) -> Scan ! Error {
                 fail .BadRecord(start)
             }
             if emit {
-                let message = (value.decode_string() catch e => fail record_error(start, e)) ?? fail .BadRecord(start)
+                let message = value.decode_string()? ?? fail .BadRecord(start)
                 print(message.len(), ":", message, sep: "")?
             }
             count += 1

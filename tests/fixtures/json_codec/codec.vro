@@ -6,6 +6,7 @@ import std.text.ParseIntError
 pub enum CodecError {
     @from Json(JsonError),
     @from Fields(FieldsError),
+    @from Storage(AllocationError),
     @from Number(ParseIntError),
     @from Endpoint(EndpointError),
     Shape,

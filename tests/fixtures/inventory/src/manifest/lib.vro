@@ -1,7 +1,21 @@
-import ..entries.{Entry, MAX_ROWS, check_name, normalize}
+import ..entries.{Entry, MAX_ROWS, check_name, check_size, normalize}
 import ..error.Failure
 import std.fs
-import std.json.{Schema, Value, parse, write_string}
+import std.json.{FieldsError, JsonError, Schema, Value, parse, write_string}
+
+fn json_failure(take err: JsonError) -> Failure {
+    match take err {
+        .Allocation(e) => .Allocation(take e),
+        other => .Json(take other),
+    }
+}
+
+fn fields_failure(take err: FieldsError) -> Failure {
+    match take err {
+        .Allocation(e) => .Allocation(take e),
+        other => .Fields(take other),
+    }
+}
 
 # A manifest is a JSON array of {"name": string, "size": integer} records.
 # Input order is immaterial. Field and entry names are compared after decoding,
@@ -19,18 +33,24 @@ fn read_size(value: Value) -> int ! Failure {
             fail .SizeRequired(value.offset())
         }
     }
-    int.parse(raw) catch e => fail .Number(value.offset(), e)
+    let parsed = int.parse(raw) catch e => fail .Number(value.offset(), e)
+    check_size(parsed) catch _ => fail .SizeRequired(value.offset())
+    parsed
 }
 
 fn read_entry(value: Value, index: Schema[bool, 2]) -> Entry ! Failure {
-    var fields = value.fields_with(index)?
+    var fields = value.fields_with(index) catch e => fail fields_failure(take e)
     var name: Text? = None
     var size: int? = None
-    for pair? in mut fields {
+    loop {
+        let step = fields.next() catch e => fail fields_failure(take e)
+        let Some(pair) = step else {
+            break
+        }
         let (is_name, field) = pair
         if is_name {
             let decoded = field.decode_string()? ?? fail .NameRequired(field.offset())
-            check_name(decoded)?
+            check_name(decoded) catch _ => fail .InvalidName(field.offset())
             name = Some(take decoded)
         } else {
             size = Some(read_size(field)?)
@@ -40,20 +60,26 @@ fn read_entry(value: Value, index: Schema[bool, 2]) -> Entry ! Failure {
     Entry { name: take name, size: size ?? fail .MissingField(value.offset()) }
 }
 
-fn decode(input: Str) -> List[Entry] ! Failure {
-    let doc = parse(input, max_depth: 2, max_nodes: 2048)?
+pub fn decode(input: Str) -> List[Entry] ! Failure {
+    let doc = parse(input, max_depth: 2, max_nodes: 2048) catch e => fail json_failure(take e)
     let root = doc.root()
     var items = root.items() ?? fail .ArrayRequired(root.offset())
-    let index = Schema.new([("name", true), ("size", false)])?
+    let index = Schema.new([("name", true), ("size", false)]) catch e => fail fields_failure(take e)
     var rows = List[Entry].new()
     for item in mut items {
         if rows.len() == MAX_ROWS {
-            fail .TooManyRows
+            fail .TooManyRows(item.offset())
         }
         let row = read_entry(item, index)?
         rows.push(take row)?
     }
-    normalize(mut rows)?
+    normalize(mut rows) catch e => fail match take e {
+        .DuplicateName(name) => .DuplicateName(take name),
+        .Allocation(e) => .Allocation(take e),
+        .InvalidName => .InvalidName(0),
+        .NegativeSize => .SizeRequired(0),
+        .TooManyRows => .TooManyRows(0),
+    }
     take rows
 }
 

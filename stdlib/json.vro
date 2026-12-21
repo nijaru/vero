@@ -54,7 +54,7 @@ pub enum FieldsError {
     Unknown(int),
     Duplicate(int),
     Schema(int),
-    @from Json(JsonError),
+    @from Allocation(AllocationError),
 }
 
 # Bucket chains use N as the end marker. Keep the original indices for
@@ -751,7 +751,7 @@ impl Value {
         }
         Some(Members { source: self.source, nodes: self.nodes, pos: 1 })
     }
-    pub fn decode_string(self) -> Text? ! JsonError {
+    pub fn decode_string(self) -> Text? ! AllocationError {
         if self.kind() != .String {
             return None
         }
@@ -759,7 +759,7 @@ impl Value {
     }
 
     # The caller has established that this node is a string.
-    fn decoded(self) -> Text ! JsonError {
+    fn decoded(self) -> Text ! AllocationError {
         let node = self.nodes[0]
         let end = node.end - 1
         let bytes = self.source.bytes()
@@ -771,7 +771,10 @@ impl Value {
                 if bytes[pos] == b'\\' {
                     output.append(self.source.slice(start..pos))?
                     pos += 1
-                    let code = escape(bytes, mut pos)?
+                    let code = escape(bytes, mut pos) catch _ => {
+                        assert(false)
+                        0
+                    }
                     append_scalar(mut output, code)?
                     start = pos
                 } else {

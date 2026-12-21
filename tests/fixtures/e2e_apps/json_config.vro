@@ -8,6 +8,7 @@ pub enum ConfigError {
     @from File(IoError),
     @from Json(JsonError),
     @from Fields(FieldsError),
+    @from Storage(AllocationError),
     @from Number(ParseIntError),
     Shape(int),
     Missing,

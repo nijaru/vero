@@ -1,5 +1,26 @@
-import ..entries.{Entry, MAX_ROWS, check_name, normalize}
-import ..error.Failure
+import ..entries.{Entry, EntryError, MAX_ROWS, check_name, check_size, normalize}
+
+@derive(Debug)
+pub enum WireError {
+    Truncated(int),
+    TrailingBytes(int),
+    InvalidUtf8(int, Utf8Error),
+    InvalidName(int),
+    NegativeSize(int),
+    TooManyRows,
+    DuplicateName(Text),
+    @from Allocation(AllocationError),
+}
+
+fn entry_error(pos: int, take err: EntryError) -> WireError {
+    match take err {
+        .InvalidName => .InvalidName(pos),
+        .NegativeSize => .NegativeSize(pos),
+        .TooManyRows => .TooManyRows,
+        .DuplicateName(name) => .DuplicateName(take name),
+        .Allocation(e) => .Allocation(take e),
+    }
+}
 
 # Binary manifest control for the derive evaluation: the same Entry rows as
 # the JSON manifest, in a fixed length-prefixed layout with no JSON parser.
@@ -11,18 +32,16 @@ import ..error.Failure
 # Decoding is strict: truncation, trailing bytes, an oversize name or row
 # count, a negative size, invalid UTF-8, and duplicate names all refuse.
 
-pub fn encode(rows: List[Entry]) -> Bytes ! Failure {
+pub fn encode(rows: List[Entry]) -> Bytes ! WireError {
     if rows.len() > MAX_ROWS {
         fail .TooManyRows
     }
     # MAX_ROWS and check_name bound this sum to 4 + 256 * (10 + 255).
     var length = 4
-    for row in rows {
-        let name = row.name.str()
-        check_name(name)?
-        if row.size < 0 {
-            fail .NegativeSize
-        }
+    for i in 0..rows.len() {
+        let name = rows[i].name.str()
+        check_name(name) catch e => fail entry_error(i, take e)
+        check_size(rows[i].size) catch e => fail entry_error(i, take e)
         length += 10 + name.len()
     }
     var out = Bytes.with_capacity(length)?
@@ -36,30 +55,32 @@ pub fn encode(rows: List[Entry]) -> Bytes ! Failure {
     take out
 }
 
-pub fn decode(bytes: Span[u8]) -> List[Entry] ! Failure {
-    let count = int.from(bytes.try_read_u32_le(0) catch _ => fail .Truncated)
+pub fn decode(bytes: Span[u8]) -> List[Entry] ! WireError {
+    let count = int.from(bytes.try_read_u32_le(0) catch _ => fail .Truncated(0))
     if count > MAX_ROWS {
         fail .TooManyRows
     }
     var pos = 4
     var rows = List[Entry].with_capacity(count)?
     for _ in 0..count {
-        let name_len = int.from(bytes.try_read_u16_le(pos) catch _ => fail .Truncated)
+        let name_len = int.from(bytes.try_read_u16_le(pos) catch _ => fail .Truncated(pos))
         pos += 2
-        let raw = bytes.try_slice(pos..pos + name_len) catch _ => fail .Truncated
+        let name_pos = pos
+        let raw = bytes.try_slice(pos..pos + name_len) catch _ => fail .Truncated(name_pos)
         pos += name_len
-        let name = Str.try_from_bytes(raw) catch _ => fail .InvalidName
-        check_name(name)?
-        let size = bytes.try_read_u64_le(pos) catch _ => fail .Truncated
+        let name = Str.try_from_bytes(raw) catch e => fail .InvalidUtf8(name_pos, take e)
+        check_name(name) catch e => fail entry_error(name_pos, take e)
+        let size_pos = pos
+        let size = bytes.try_read_u64_le(pos) catch _ => fail .Truncated(size_pos)
         if size > u64.from(i64.max) {
-            fail .NegativeSize
+            fail .NegativeSize(size_pos)
         }
         pos += 8
         rows.push(Entry { name: text(name)?, size: int.from(size) })?
     }
     if pos != bytes.len() {
-        fail .TrailingBytes
+        fail .TrailingBytes(pos)
     }
-    normalize(mut rows)?
+    normalize(mut rows) catch e => fail entry_error(pos, take e)
     take rows
 }

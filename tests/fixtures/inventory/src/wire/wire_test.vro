@@ -1,7 +1,6 @@
 import ..entries.{Entry, MAX_ROWS}
-import ..error.Failure
 
-test "binary wire roundtrips with the documented layout" -> ! Failure {
+test "binary wire roundtrips with the documented layout" -> ! WireError {
     let rows = List.of(
         Entry { name: text("a.txt")?, size: 3 },
         Entry { name: text("b")?, size: 0 },
@@ -20,21 +19,22 @@ test "binary wire roundtrips with the documented layout" -> ! Failure {
     assert(big[0].size == 1099511627776)
 }
 
-test "binary wire refuses truncation trailing and invalid fields" -> ! Failure {
+test "binary wire refuses truncation trailing and invalid fields" -> ! WireError {
     let one = List.of(Entry { name: text("a.txt")?, size: 3 })?
     var bytes = encode(one)?
     for cut in 0..bytes.len() {
-        let Err(.Truncated) = decode(bytes.span().slice(..cut)) else {
+        let Err(.Truncated(_)) = decode(bytes.span().slice(..cut)) else {
             assert(false)
             return
         }
     }
     var trailing = encode(one)?
     trailing.push(0)?
-    let Err(.TrailingBytes) = decode(trailing.span()) else {
+    let Err(.TrailingBytes(at)) = decode(trailing.span()) else {
         assert(false);
         return
     }
+    assert(at == bytes.len())
     var bad_count = encode(one)?
     bad_count[0] = 255
     bad_count[1] = 1
@@ -44,13 +44,19 @@ test "binary wire refuses truncation trailing and invalid fields" -> ! Failure {
     }
     var bad_utf8 = encode(one)?
     bad_utf8[6] = 255
-    let Err(.InvalidName) = decode(bad_utf8.span()) else {
+    let Err(.InvalidUtf8(6, _)) = decode(bad_utf8.span()) else {
+        assert(false);
+        return
+    }
+    var bad_name = encode(List.of(Entry { name: text("a")?, size: 1 })?)?
+    bad_name[6] = b'/'
+    let Err(.InvalidName(6)) = decode(bad_name.span()) else {
         assert(false);
         return
     }
     var negative = encode(one)?
     negative[negative.len() - 1] = 255
-    let Err(.NegativeSize) = decode(negative.span()) else {
+    let Err(.NegativeSize(11)) = decode(negative.span()) else {
         assert(false);
         return
     }
