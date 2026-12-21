@@ -1,11 +1,14 @@
 # Vero language specification
 
-Vero is built on **Mutable Value Semantics and Dependent Views**. This
-specification defines the current language. The [current model](../current-model.md)
-explains those choices. [Design 11](../design/next.md) is the adopted target.
-During migration these chapters describe the current language; update
-each contract together with its implementation and callers. See the [roadmap](../roadmap.md) for compiler
-support and [runnable examples](../../examples/README.md) for complete programs.
+This is the language the current compiler targets. See the
+[guide](../guide/README.md) for runnable introductions and the
+[qualification record](../qualification.md) for tested support.
+[Design 11](../design/next.md) describes changes under development.
+
+Vero uses mutable value semantics and dependent views. A program can
+change an owner in place or lend access to part of it without cloning,
+implicit reference counting or a garbage collector. The interface tells
+a caller what must stay alive; the caller needn't inspect a private body.
 
 ## Semantic invariants
 
@@ -17,13 +20,13 @@ support and [runnable examples](../../examples/README.md) for complete programs.
    dependencies through results and aggregates. Live views prevent
    conflicting access and invalidation of backing storage.
 3. **Access is direct and scoped.** An accessor can yield a mutable place
-   to its caller for one body. `Each` uses one scoped iteration protocol
-   for reading, mutation, consumption, and cursors that reuse storage.
+   to its caller for one body. A pull loop checks `next()?` at each step.
+   The `Each` protocols let a producer lend or transfer one item per visit.
 4. **Closures have two storage modes.** Scoped closures can borrow from
    their enclosing code and remain within those dependencies. Owned
    closures carry owned captures and can escape.
 5. **Errors are values.** `T ! E` is `Result[T, E]`. The written return
-   signature determines whether success wrapping and `fail` are available.
+   signature controls success wrapping. `fail` exits a known result.
    `?` forwards the error unchanged or wraps it in a matching `@from` variant.
 6. **Cleanup is lexical.** Ordinary exits protect outgoing values and
    run `Drop` and late-use `defer` in reverse registration order. Destruction

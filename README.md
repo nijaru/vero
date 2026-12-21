@@ -125,7 +125,7 @@ See the [editor guide](editors/README.md) for setup and grammar details.
 | Vulkan on Linux | Tested with Lavapipe (software). |
 | CUDA and hardware Vulkan | Experimental; not qualified on hardware. |
 
-Other hosts are unverified. The [roadmap](docs/roadmap.md#implementation-and-qualification)
+Other hosts are unverified. The [qualification record](docs/qualification.md#implementation-and-qualification)
 links to the tests and explains their limits.
 
 ## Explore the language

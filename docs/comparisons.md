@@ -10,7 +10,7 @@ The [specification](spec/README.md) defines the rules; the
 
 Read the result for the edit in question. The workload sections retain
 their original toolchains and revisions; they do not describe a single
-version of Vero. Check [current coverage](roadmap.md#implementation-and-qualification)
+version of Vero. Check [current coverage](qualification.md#implementation-and-qualification)
 before repeating an experiment.
 
 | Decision | What distinguishes the alternatives |
@@ -1209,6 +1209,35 @@ a named helper produced identical opt-3 executables on macOS arm64.
 Storing a captured limit in a boxed policy added allocation and release
 calls in main. All four stopped on line two, left the next line available,
 and distinguished malformed records from invalid UTF-8 across modules.
+
+### Does a second argument need another owner?
+
+The [interpreter](../examples/interpreter/README.md#calling-with-several-arguments)
+can evaluate `f(2,3)` in one call or `f(2)(3)` via a returned closure.
+The first borrows the argument slots already on the stack. The second
+retains the first argument between calls. Both preserve left-to-right
+evaluation. A returned closure must retain its captures before the caller
+truncates the stack.
+
+A Rust 1.100.1 control for the call step borrowed a slice of a
+`Vec<Value>`, matched an `Rc` payload by reference and truncated the
+stack after evaluating the body. Vero can use the same storage plan,
+but a read pattern binding can't directly receive `inspect()` today.
+Passing the matched `Shared[Closure]` to a helper works without a
+reference-count increment. The extra boundary is a checker limitation,
+not a reason to copy argument values.
+
+On macOS arm64, opt 3, each command defined `x * 10 + y` once, then
+parsed and ran 120,000 calls from stdin. Every call printed 23. Median
+process times over 12 rotated runs after three warmups were 130 ms
+for nested calls and 118 ms for direct calls (ranges 116–150 and
+109–153 ms). The ranges overlap. Separate instrumented builds counted
+seven versus three Vero allocation requests per line (656 versus 256
+bytes), subtracting definition-only totals over 100 calls. These counts
+include parsing, not allocations internal to host libraries. The original
+unary interpreter took 128 ms and seven requests per nested call.
+After parser comment edits, median check/rebuild times over five runs
+were 259/473 ms before and 261/466 ms after.
 
 ### When does the writer see the first failure?
 
@@ -2467,5 +2496,5 @@ for record lookup, input recovery, framed processing, policy refusal and
 write progress. Those runs did not establish equivalent aliasing guarantees,
 native allocation failure behavior, resource release on every exit or
 relative performance. For current Vero evidence, use the
-[qualification matrix](roadmap.md#implementation-and-qualification) and
+[qualification matrix](qualification.md#implementation-and-qualification) and
 [cross-module tests](roadmap.md#language-design-review).

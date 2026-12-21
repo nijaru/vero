@@ -11,8 +11,7 @@ writing the same language.
 
 This is the design brief for [the redesign](design/README.md). It does not
 prescribe a grammar, ownership system, runtime or compiler. The
-[current model](current-model.md) and [specification](spec/README.md)
-describe the language available today.
+[specification](spec/README.md) describes the current language.
 
 ## Product strategy
 

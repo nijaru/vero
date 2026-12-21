@@ -10,9 +10,9 @@ include larger programs and edits the compiler should reject.
 | Question | Reference |
 | --- | --- |
 | How do I check, run, test or inspect a package? | [CLI and project layout](spec/09-representation-and-tooling.md#project-and-target-selection) · [Editor setup](../editors/README.md) |
-| What does a program mean? | [Language specification](spec/README.md) · [Current model](current-model.md) |
+| What does a program mean? | [Language specification](spec/README.md) |
 | What does an operation cost and what happens on failure? | [Standard library by module](stdlib.md) |
-| Which targets and features have been tested? | [Implementation and qualification](roadmap.md#implementation-and-qualification) · [Compatibility](roadmap.md#compatibility) |
+| Which targets and features have been tested? | [Implementation and qualification](qualification.md#implementation-and-qualification) · [Compatibility](roadmap.md#compatibility) |
 
 ## Review or change the language
 

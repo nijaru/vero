@@ -6,7 +6,7 @@ must produce five rows of three values, beginning with `[1, 36, 121]`
 and ending with `[25, 100, 225]`. The host checks every cell.
 
 Run `vero check` here to check the kernels without a device. `vero run`
-requires a [GPU backend](../../roadmap.md#implementation-and-qualification).
+requires a [GPU backend](../../qualification.md#implementation-and-qualification).
 The program exits silently on success and propagates `gpu.Error` on
 failure. It does not fall back to a CPU transpose.
 

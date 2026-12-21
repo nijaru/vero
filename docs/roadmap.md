@@ -1,7 +1,7 @@
 # Vero roadmap
 
 Vero is experimental and unreleased. Start with the [active sprint](#active-sprint--days).
-For today's compiler, see [implementation and qualification](#implementation-and-qualification)
+For today's compiler, see [implementation and qualification](qualification.md#tested-targets)
 and [release criteria](#what-would-make-v001-ready).
 
 ## Current priorities
@@ -77,21 +77,24 @@ when adding a path or recovering after a bad line.
 now preserves `fail` under a known result type. Only a written fallible
 header wraps a normal return as success.
 
+The [interpreter](comparisons.md#does-a-second-argument-need-another-owner)
+borrows an argument range directly from the caller's stack. It still
+needs a helper just to inspect a shared owner matched by reference.
+
 ### Active sprint · days
 
-**Review a whole application edit.** Use the [interpreter](../examples/interpreter/README.md)
-to compare the language as written with the [design baseline](design/next.md).
-Add a function of two arguments in the interpreted language. This is
-a workload for Vero, not a proposal to change Vero's call syntax.
+**Simplify read access through a borrowed binding.** Compare the
+[interpreter call](../examples/interpreter/src/lib.vro) with reading a
+shared payload from a collection in another application.
 
-1. Trace one call through parsing, capture, evaluation, diagnostics and
-   interactive retry. Compare direct arguments with the existing nested
-   functions. Keep source locations and failed-replacement behavior.
-2. Identify which complexity belongs to the interpreter and which Vero
-   imposes. Compare an idiomatic implementation in another language and
-   a clean-sheet interface before changing a contract.
-3. Measure allocations, throughput and edit latency. Test the most
-   promising simplification in a second application before adopting it.
+1. Trace the actual backing and cleanup through pattern matching, an
+   indexed receiver and a nested read accessor. Test a caller that
+   replaces the owner too soon and one that returns a retained value.
+2. Compare direct access with passing a read parameter to a helper.
+   Require the same protections without an extra share or copy.
+3. Check whether the implementation can use the existing alias proof.
+   Keep mutable projections separate unless the same proof covers
+   writeback and cleanup. Verify diagnostics and native behavior.
 
 ### Review coverage
 
@@ -213,7 +216,7 @@ Before tagging a candidate:
   result with a fresh build. Check that the diagnostic explains the repair
   and that the public interface explains the accepted edit.
 - Run the full host, sanitizer, executable documentation and editor checks.
-  Review skipped checks against the [support table](#implementation-and-qualification).
+  Review skipped checks against the [support table](qualification.md#tested-targets).
   A known safe-code soundness bug, wrong result, stale build or lost cleanup
   on a supported path blocks the release.
 - Compare build time, execution time and memory use against a recorded
@@ -236,72 +239,6 @@ library behavior, CLI usage and versioned tool output. Check [released
 callers](../tests/README.md#compatibility-check) and explain any necessary
 breaks and migrations. Fix soundness issues even if that rejects previously
 accepted programs. Rebuild native artifacts after a compiler update.
-
-## Implementation and qualification
-
-[Install from source](../README.md#install-and-run) and try the
-[runnable examples](../examples/README.md). [Ledger](../examples/ledger/README.md)
-shows package checking, tests and inspection. The [seven specimens](specimens/README.md)
-combine features in larger programs, including failure and cleanup paths.
-
-The compiler lowers [one checked program](spec/09-representation-and-tooling.md#one-authoritative-checked-program).
-Native CPU builds use MLIR and LLVM. Device code generation alone does not
-establish that a kernel runs correctly on hardware.
-
-| v0.0.1 target | Evidence |
-| --- | --- |
-| CPU on macOS arm64 and Linux x86-64 | Qualified native hosts with LLVM 23. |
-| Metal on Apple Silicon | Tested on hardware. |
-| Vulkan on Linux | Tested on Lavapipe (software), including [transpose](specimens/gpu-transpose/README.md). |
-| CUDA and hardware Vulkan | Experimental. [Simulated CUDA readback failures](../tests/gpu_gate4.rs) test cleanup on Linux. Neither backend is qualified on hardware. |
-| TPU | Reserved in the placement model. No [discovery or execution](stdlib/compute.md#mapping-to-a-host-result). |
-
-### Implementation limits
-
-- [Declared result sources](spec/02-ownership-and-borrowing.md#component-result-sources)
-  and [regional writebacks](spec/02-ownership-and-borrowing.md#regional-writeback-sources)
-  can keep unrelated backing free on both exits. Whole-record access,
-  indirect calls and wrappers publishing a common bound can still retain
-  all dependencies. See [paired updates](design-witnesses.md#paired-regional-updates)
-  and the [region tests](../tests/regions.rs).
-- [Read accessors](../tests/accessors.rs) on shared receivers can lend
-  views. A sole mutable receiver with shared backing can lend a
-  replaceable `Str` or `Span[T]` through one named region or the whole
-  receiver. Built-in map entries track dependent values separately.
-  A second mutable argument or writable referent could receive a
-  replacement during cleanup. Keep such accessors unsupported until
-  all destinations follow from the signature.
-- Native SIMD reduces integer minima and maxima with vectors. Checked
-  sums still add in order to preserve intermediate overflow traps.
-  Strict floating-point sums must preserve rounding order.
-- Blocked-I/O cancellation and mixed socket load have regression tests.
-  100,000 concurrent connections is a measurement goal, not a capacity claim.
-
-### What the tests cover
-
-These are specific workloads, not a guarantee for every combination of
-features and targets.
-
-| Area | Evidence and limits |
-| --- | --- |
-| Ownership | [Nested writebacks through failing helpers](../tests/checker.rs), [span reborrows](../tests/span_reborrow.rs), [partial moves and destruction](../tests/drop.rs), and [conditional and guaranteed accessors](../tests/accessors.rs), including indexed receivers and access inside `defer`. |
-| Inference and calls | [Generic bounds](../tests/generics.rs), [array and branch inference](../tests/ergonomics.rs), [variadic packs](../tests/variadic_packs.rs), [scoped and owned callables](../tests/closures.rs), [opaque returns](../tests/opaque.rs) and [erased traits and boxed callbacks](../tests/erasure.rs), including cleanup when an argument fails before dispatch. |
-| Traits and errors | [Structural equality, ordering, hashing, `Debug` and `TryClone`](../tests/structural_traits.rs), [discard checks for `Result` and `@must_use`](../tests/must_use.rs), [recoverable and saturating arithmetic and `Option`/`Result` combinators](../tests/core_ops.rs). |
-| Collections | [Borrowed `Str` probes on text maps and sets, list edits, entry updates, `fold` and `try_fold`](../tests/stdlib_contracts.rs), [map compaction](../tests/map_gate2.rs) and [span copies and allocation refusal](../tests/stdlib_modules.rs). [Lazy `Each.filter` and `Each.map` chains](../tests/lang_polish.rs) cover early stop, producer failure and borrowed projections. |
-| Traversal | [Early exits](../tests/each.rs) cover nested loops, forwarded visits, cleanup order and resumption after a body error. The checker rejects known stream advancement and unresolved callbacks during stop-sensitive cleanup. A custom producer must [preserve unread input](spec/05-generics-and-traits.md#scoped-iteration); the checker cannot infer the meaning of arbitrary field updates. |
-| Storage and layout | [Arena lifetimes and refusal](../tests/arena_list.rs), [pool identity recycling, stale IDs and exhaustion](../tests/pool.rs), and [table columns](../tests/table.rs). |
-| Text and I/O | [Streaming `std.fmt` adapters and `f32.parse`/`f64.parse`](../tests/fmt_parse.rs), [stable text and byte line cursors](../tests/text_set_env.rs), [buffered output](../tests/fixtures/buffered_writer.vro) and [journal recovery](../tests/append_journal.rs). |
-| Hosted tasks | [Admission, cancellation and drain](../tests/scope_gate3.rs), [channels](../tests/mutex_channel.rs), [atomic ordering](../tests/sync_time.rs) and [socket readiness and cancellation](../tests/net_io.rs) with `kqueue` on macOS and `epoll` on Linux. Cases include UDP receive, descriptor reuse and early scope exit. |
-| Compute | [Packed SIMD, vector operations and individual lane stores](../tests/compute_foundation/simd.rs), [mask operations](../tests/core_ops.rs), [checked indices and compile-time ranges](../tests/compute_foundation.rs), [portable computation](../tests/compute.rs), [kernel specialization](../tests/gpu_compute.rs) and [device completion](../tests/gpu_gate4.rs). |
-| Native interfaces | [C layout, callbacks, linking and owner-backed spans](../tests/ffi.rs). Raw loads and stores of potentially view-bearing values are unsupported. |
-| CLI and modules | [Package creation, entry validation, `check --all` and test discovery](../tests/cli_tooling.rs), [block-local imports](../tests/block_imports.rs), [atomic per-file formatting](../tests/fmt.rs) and [target-scoped check and inspection caches](../tests/incremental_cache.rs). |
-| Editors | [Dependency refresh and references](../tests/incremental_lsp.rs), [completion, workspace symbols and cross-file rename](../tests/incremental_lsp/project.rs). References cover loaded analyses. Rename checks local bindings, eligible package declarations and struct fields; edits stay within one package. See [editor setup](../editors/README.md) for client testing. |
-| Applications | [CLI examples](../tests/e2e_apps.rs), [JSON codecs](../tests/json_codec.rs), [directory inventory](../tests/fixtures/inventory/README.md) and the [multi-package KV server](../tests/kv_server.rs). |
-
-For a compiler change, start with a complete caller and an edit that should
-fail. Check the diagnostic at the intended operation. Exercise cleanup and
-recovery through the relevant [CLI commands](spec/09-representation-and-tooling.md#project-and-target-selection).
-The [test guide](../tests/README.md#verify-a-checkout) selects checks by change type.
 
 ## Language design review
 

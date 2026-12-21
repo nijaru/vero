@@ -5,6 +5,12 @@
 [foundations review](foundations.md) compares alternatives and the
 [application experiments](correctness.md) report what was tested.
 
+The sketches use target notation. For example, `pure fn(Int) -> Int`
+describes a callback; in current Vero write `pure (int) -> int`.
+Today `fn(int) -> int` is a [function pointer](../spec/06-callables-and-erasure.md#function-pointers),
+not a closure with captures. The [editor test](../../tests/incremental_lsp/project.rs)
+exercises the scoring example in current syntax.
+
 **Leave a fact implicit when the expression, the public declaration and a
 uniform rule settle it.** Changing what the program promises should be
 visible where the choice is made. A caller shouldn't have to mark every

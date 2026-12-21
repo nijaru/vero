@@ -5,7 +5,7 @@ description: Use when implementing or qualifying accepted Vero behavior in the c
 
 # Implement and qualify Vero behavior
 
-1. Check the [test map](../../../docs/roadmap.md#what-the-tests-cover),
+1. Check the [test map](../../../docs/qualification.md#what-the-tests-cover),
    the affected [spec](../../../docs/spec/README.md), [standard APIs](../../../docs/stdlib.md)
    and relevant [witnesses](../../../docs/design-witnesses.md). A witness is an
    expectation, not proof of support. Use [language-contracts](../language-contracts/SKILL.md)

@@ -19,7 +19,7 @@ Vero is experimental and unreleased. Work on `main` and preserve concurrent chan
   obsolete APIs or syntax for backward compatibility.
 - Start with `python3 scripts/verify.py --quick` (no LLVM). Use the
   [test guide](tests/README.md#verify-a-checkout) to select native,
-  sanitizer, differential and editor checks. Check [existing coverage](docs/roadmap.md#what-the-tests-cover)
+  sanitizer, differential and editor checks. Check [existing coverage](docs/qualification.md#what-the-tests-cover)
   before adding examples or fixtures. Teach with examples; keep regressions
   and independent expectations in the owning suite.
 - After documentation changes run `python3 tests/check_docs.py` and

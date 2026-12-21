@@ -195,7 +195,7 @@ affinity.
 Hosted scopes run on a work-stealing M:N scheduler with stackful fibers.
 Network I/O can park the current fiber until the socket is ready, using
 `kqueue` on macOS and `epoll` on Linux. Ordinary calls can suspend without
-`async` or `await` annotations. The [roadmap](../roadmap.md#implementation-limits)
+`async` or `await` annotations. The [qualification record](../qualification.md#implementation-limits)
 distinguishes load targets from tested behavior.
 
 Module interfaces export a checked `may_suspend` fact. This effect

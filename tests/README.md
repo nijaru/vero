@@ -172,7 +172,7 @@ program, and `vero,ignore` for illustrations requiring external context.
 
 ## Suites
 
-Start with the [coverage map](../docs/roadmap.md#what-the-tests-cover).
+Start with the [coverage map](../docs/qualification.md#what-the-tests-cover).
 For the complete list, run `ls tests/*.rs` from the repository root. Each top-level `tests/NAME.rs` is a Cargo test
 target (`--suite NAME`). Keep internal backend probes beside the implementation
 when a source program cannot expose the invariant.
