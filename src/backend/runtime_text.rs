@@ -579,7 +579,25 @@ fn search_subslice(text: &[u8], needle: &[u8], last: bool) -> Option<usize> {
         _ if needle.len() > text.len() => return None,
         _ => {}
     }
-    two_way(text, needle, last)
+    // A run of candidate bytes at the start defeats the cheap filter.
+    if last || (text[0] == needle[0] && text[1] == needle[0]) {
+        return two_way(text, needle, last);
+    }
+    // Most short fields have no candidate. Avoid factoring the needle for
+    // each one. Bound full comparisons so repetitive inputs stay linear.
+    let starts = &text[..=text.len() - needle.len()];
+    let mut from = 0;
+    for _ in 0..2 {
+        let at = from + find_byte(&starts[from..], needle[0])?;
+        if text[at..].starts_with(needle) {
+            return Some(at);
+        }
+        from = at + 1;
+    }
+    if from == starts.len() {
+        return None;
+    }
+    two_way(&text[from..], needle, false).map(|at| from + at)
 }
 
 // Crochemore–Perrin Two-Way search for needles of at least two bytes.
