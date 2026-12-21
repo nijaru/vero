@@ -180,7 +180,8 @@ prelude.
 
 `u8` provides `is_ascii_digit`, `is_ascii_whitespace`,
 `is_ascii_alphabetic`, and `is_ascii_alphanumeric`. These return `bool` and
-reject bytes outside ASCII. Whitespace uses the same set as `trim_ascii`.
+reject bytes outside ASCII. Whitespace uses the same set as
+`trim(ascii: true)`.
 `to_ascii_lowercase` and `to_ascii_uppercase` return `u8`, changing only
 ASCII letters in the opposite case. All six operations take constant time
 and allocate nothing.
