@@ -159,8 +159,21 @@ spot check). Shared helpers can broaden invalidation in recursive programs.
 Fresh fixed-array repeats now initialize the local directly (`8fa9d06`).
 A 16 KiB stdin reader's native compilation stage fell from 3,946 to 58 ms
 in a macOS arm64 spot check (LLVM 23, optimized, no object hits).
-Inspect remaining bounds checks and aggregate copies. Test whether ordinary
-library calls can deliver the same throughput as explicit SIMD.
+A byte checksum using ordinary `map` and `fold` made two out-of-line
+calls per byte. Making small static callbacks visible to LLVM (`de55bd2`)
+let it vectorize both the closure and imported-function versions. On
+macOS arm64 at `--opt 2`, 32 passes over 1 MiB plus three bytes took
+3.90 ms with the closure (previously 47.37 ms), 3.96 ms with the imported
+mapper and 3.86 ms with the direct loop (nine warm process runs, medians
+including file input; wrapping u64 sum). This is a control, not a general
+guarantee about traversal.
+
+Next, [test ordinary map consumers](design/api-audit.md#transforming-a-sequence)
+in a complete application. Check exact lengths, early stop, checked
+arithmetic and a cross-module edit before proposing syntax or new APIs.
+Keep LLVM and MLIR for native code. Compare structured lowering only
+where optimized IR shows a lost fact; measure rebuild time as well as
+execution. Test whether ordinary search calls can match explicit SIMD.
 Compare simpler callers using byte search, full-width loads, borrowed record
 blocks and directory entry kinds against existing APIs. These are questions,
 not adopted interfaces. Preserve failure, cleanup and safe access; check

@@ -273,7 +273,10 @@ multi-module executables and test harnesses (without C FFI) partition
 the lowered program by source file by default, with a separate glue unit.
 A recursive caller and helpers reached through calls with indirect
 parameters can share a unit across files so LLVM can analyze stack use.
-An edit can therefore invalidate more than the defining file's unit.
+A unit can also include definitions of primitive mask operators and
+small statically known scalar callbacks for LLVM to inline. The imported
+bodies contribute to the unit's cache key. An edit can therefore
+invalidate more than the defining file's unit.
 The compiler reuses unchanged `.o` files from `.vero-cache/v1/cgu/` under
 the same toolchain and options, compiles changed units in parallel and
 relinks. Static libraries, C FFI builds and programs with only one group

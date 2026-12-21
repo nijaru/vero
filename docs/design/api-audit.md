@@ -28,6 +28,39 @@ owns current signatures. These are the cases to check before changing them.
   creation and insertion in library code. The [native implementation](../../src/backend/mlir/map.rs)
   can retain a vacant position while invoking a factory.
 
+## Transforming a sequence
+
+Start with a [lazy map](../stdlib/collections.md) over borrowed bytes.
+Consume the same transformation in three ways: fold it into a checksum,
+stop at the first invalid byte, or write into a caller's buffer. Move the
+mapper into an imported module. A change in vectorization after extraction
+is a compiler issue, not a reason to introduce a second kind of map.
+
+The destination case is open. Compare these sketches with an indexed loop
+that checks lengths once before the first write:
+
+```text
+dst.copy_from(src.map(convert))
+dst.map_from(src, convert)
+```
+
+The first spelling separates computation from storage. The second can
+require equal-length spans directly. Can the first retain the same length
+evidence through an ordinary generic helper? A span mapped one-to-one
+has a known count. Filtering it loses that fact. Counting a filtered
+source first can repeat effects; counting a cursor consumes it. Neither
+is a valid implementation of an exact copy. Test a short destination, a
+producer error after two writes and a mapper borrowing the destination.
+Can a reader predict which calls are rejected, which writes survive and
+whether the next item has already been requested?
+
+Keep the direct loop as a candidate for in-place mutation. A new keyword
+or method needs to communicate a choice the existing types, argument
+intents and consumer do not settle. Test optimization separately: use
+wrapping addition as a vectorizable control, then checked arithmetic and
+an early stop immediately before a failing item. Never speculate an
+observable failure or read past a stop to fill a vector.
+
 ## Input and output
 
 - **What stopped the read?** A short read, premature EOF and a delimiter
