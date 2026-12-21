@@ -1830,8 +1830,7 @@ fn implements_trait_depth(
         let structural = match &ty {
             Type::Bool | Type::Str | Type::Index(_) => true,
             Type::Text => !copy,
-            Type::NumericError | Type::SliceError | Type::Void => !hash,
-            Type::Never => !hash && !debug,
+            Type::NumericError | Type::SliceError | Type::Void | Type::Never => !hash,
             Type::F32 | Type::F64 | Type::Simd(..) | Type::Mask(_) => copy || clone || debug,
             Type::Args => copy || clone,
             Type::Range(_) | Type::CaptureAddress => copy,

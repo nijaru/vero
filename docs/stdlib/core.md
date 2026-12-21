@@ -177,13 +177,24 @@ Use `Clone` when duplication cannot fail and `TryClone` when it can.
 An explicit `TryClone` implementation determines the error type and must
 leave the source valid on failure. Otherwise `try_clone()` copies a
 `Copy` value or calls `clone()` on a `Clone` value. Both fallbacks
-always succeed and use `AllocationError` as their declared error type.
+have `Error = never`, so `42.try_clone()` returns `int` directly.
+A generic `T: Clone` can still have an explicit `TryClone` implementation:
+use `clone()` for the infallible operation.
 
 `List[T]` and `Box[T]` require `T: TryClone`. Their error is
 `std.ops.CloneError[T.Error]`. `Storage` means the new container could
 not allocate. `Item` carries the payload error unchanged, even when it
 is itself an allocation error. Nested owners preserve each layer. A
 generic caller cloning any `T: TryClone` can just return `T ! T.Error`.
+
+When the payload cannot fail, `Item(never)` is impossible. A caller that
+only exposes allocation errors can handle `Storage` alone:
+
+```vero
+fn snapshot(rows: List[Text]) -> List[Text] ! AllocationError {
+    rows.try_clone() catch .Storage(e) => fail e
+}
+```
 
 `Equal` is an equivalence relation, and `Order` is a total order
 whose equal comparison agrees with `Equal`. Every `Order` type
@@ -202,7 +213,8 @@ the same bytes for equality and hashing, without normalization.
 
 `Array[T, N]`, `List[T]`, `Span[T]`, `MutSpan[T]`, `Map[K, V]`,
 `Set[T]`, `Box[T]`, `Option[T]`, `Result[T, E]`, and tuples
-implement `Debug` when their component types implement it.
+implement `Debug` when their component types implement it. `never`
+satisfies `Debug`, so an impossible variant does not prevent formatting.
 Arrays, lists, spans, mutable spans, boxes, options, results, and
 tuples implement `Equal`, `Order`, and `Hash` when their components
 satisfy the corresponding traits. Sequences compare lexicographically,

@@ -473,7 +473,7 @@ impl Body<'_, '_> {
             E::Match { scrutinee, arms } => {
                 let scrutinee = self.pattern_value(scrutinee, None, true)?;
                 let (ty, checked) = self.match_arms(&scrutinee, arms, expected)?;
-                self.exhaustive(&scrutinee.ty, &checked, span)?;
+                self.exhaustive(&scrutinee.ty, &checked, span, "non-exhaustive match")?;
                 (ty, C::Match(Box::new(scrutinee), checked))
             }
             E::Loop { label, head, body } => {

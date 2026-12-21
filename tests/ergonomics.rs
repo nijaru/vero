@@ -432,6 +432,10 @@ fn inference_and_coverage_errors_identify_the_conflicting_source() {
             "not all .Some cases are covered",
         ),
         (
+            "fn bad[T: Clone](rows: List[T]) -> List[T] ! AllocationError { rows.try_clone() catch .Storage(e) => fail e }",
+            "non-exhaustive catch: not all .Item cases are covered",
+        ),
+        (
             "fn pick(a: u8) -> int { match a { 0..10 => 0, 11..=255 => 1 } }",
             "missing 10",
         ),

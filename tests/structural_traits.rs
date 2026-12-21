@@ -96,6 +96,7 @@ fn clone_and_try_clone() {
 import std.ops.CloneError
 import std.text
 fn copy[T: Fallible](source: T) -> T ! T.Error from source { source.try_clone()? }
+fn infallible(n: int) -> int { copy(n)? }
 fn copy_items[T: Copy](source: List[T]) -> List[T] ! CloneError[T.Error] { source.try_clone()? }
 @derive(Copy)
 struct Token { value: int }
@@ -106,6 +107,9 @@ struct Explicit { code: int }
 impl TryClone for Explicit {
     type Error = int
     fn try_clone(self) -> Self ! int { fail self.code }
+}
+fn copy_rows(rows: List[Row]) -> List[Row] ! AllocationError {
+    snapshot(rows) catch .Storage(e) => fail e
 }
 fn snapshot[T: Clone](rows: List[T]) -> List[T] ! CloneError[T.Error] { rows.try_clone()? }
 struct Refusing { id: int, drops: Arc[Atomic[int]] }
@@ -123,8 +127,12 @@ fn main() {
     let tokens = List.of(Token { value: 99 })?
     let duplicate = copy_items(tokens)?
     assert(duplicate[0].value == 99)
-    let x = 42.try_clone()?
-    assert(x == 42)
+    let x: int = 42.try_clone()
+    assert(x == 42 and infallible(x) == 42)
+    let storage: CloneError[never] = .Storage(.Refused)
+    var sink = TextBuilder.new()
+    storage.debug(mut sink)?
+    assert(sink.str() == "Storage(Refused)")
     let drops = Arc.new(Atomic.new(0))?
     let items = List.of(Refusing { id: 1, drops: drops.share() }, Refusing { id: 2, drops: drops.share() })?
     let Err(.Item(.Refused)) = items.try_clone() else { assert(false); return }
@@ -145,7 +153,7 @@ fn main() {
     let Err(.Item(.Item(81))) = copy(nested) else { trap() }
     with rows = nested.inspect() { assert(rows[0].code == 81) }
     let rows = List.of(Row { label: text("row")? })?
-    let duplicate_rows = snapshot(rows)?
+    let duplicate_rows = copy_rows(rows)?
     assert(duplicate_rows[0].label.str() == "row")
     var owners = words.try_clone()?
     owners.clear()

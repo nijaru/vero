@@ -216,6 +216,10 @@ call permissions, result dependencies, and the error type. Compare `from`
 and `<=` sources as sets for each result component or writeback destination.
 Reordering sources is harmless; dropping one changes the contract. A call
 to a trait method uses the trait's contract even on a concrete receiver.
+If the method's error type resolves to `never` at the call, the method
+returns its success type directly. A generic body where the error is
+still abstract checks the fallible call once; specialization preserves
+that result shape.
 
 <a id="public-proof-forwarding"></a>
 

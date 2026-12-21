@@ -66,7 +66,8 @@ with the [collection study](design/collections.md#construction-access-and-failur
   them for retry. Pool insertion distinguishes ID exhaustion from allocation refusal.
   Arena reservation and placement can fail independently. Lists and boxes
   use [`CloneError`](stdlib/core.md#core-traits) to distinguish their own
-  storage refusal from a payload error.
+  storage refusal from a payload error. Infallible payloads use `never`,
+  so a `Storage` pattern alone covers every possible failure.
 - **Storage.** Capacity requests, bulk growth, buffered I/O construction,
   environment queries, text transforms and stable sorting report refusal.
   [Command configuration](stdlib/system.md#stdprocess) reports invalid

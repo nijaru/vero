@@ -491,17 +491,16 @@ impl Checker<'_> {
             param.ty = param.ty.substitute(&subst);
         }
         let b = self.checked.builtins;
-        let (error, bindings) = if trait_id == b.infallible_try_clone() {
-            let error = Type::Enum(b.allocation_error_enum, vec![]);
-            (Some(error.clone()), vec![("Error".into(), error)])
+        let bindings = if trait_id == b.infallible_try_clone() {
+            vec![("Error".into(), Type::Never)]
         } else {
-            (None, vec![])
+            vec![]
         };
         let mut f = io_function(
             &method.name,
             inputs,
             method.return_ty.substitute(&subst),
-            error,
+            None,
         );
         f.impl_generic_count = generics.params.len();
         f.generics = all;

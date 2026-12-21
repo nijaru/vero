@@ -412,7 +412,13 @@ impl Body<'_, '_> {
         .is_none()
     }
 
-    pub(super) fn exhaustive(&self, ty: &Type, arms: &[CheckedArm], span: Span) -> Result<()> {
+    pub(super) fn exhaustive(
+        &self,
+        ty: &Type,
+        arms: &[CheckedArm],
+        span: Span,
+        message: &str,
+    ) -> Result<()> {
         let rows: Vec<_> = arms
             .iter()
             .filter(|arm| arm.guard.is_none())
@@ -451,7 +457,7 @@ impl Body<'_, '_> {
             Constructor::Bool(value) => (format!("missing {value}"), None),
             Constructor::Integer(n) => (format!("missing {n}"), None),
             Constructor::Product => {
-                let mut error = invalid(span, "non-exhaustive match");
+                let mut error = invalid(span, message);
                 if let Type::Struct(id, _) = ty.normalize(self.program(), &self.env.generics) {
                     let decl = &self.program().structs[id.0];
                     if decl.span.file != FileId(u32::MAX) {
@@ -464,7 +470,7 @@ impl Body<'_, '_> {
                 return Err(error);
             }
         };
-        let mut error = invalid(span, format!("non-exhaustive match: {example}"));
+        let mut error = invalid(span, format!("{message}: {example}"));
         if let Some(note) = related {
             error.related.push(note);
         }

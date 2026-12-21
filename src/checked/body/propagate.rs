@@ -117,12 +117,12 @@ impl Body<'_, '_> {
             body,
             cleanup: Vec::new(),
         };
-        if !self.irrefutable(&handler.pattern) {
-            return Err(invalid(
-                handler.pattern.span,
-                "catch pattern must cover every error",
-            ));
-        }
+        self.exhaustive(
+            &err,
+            std::slice::from_ref(&handler),
+            handler.pattern.span,
+            "non-exhaustive catch",
+        )?;
         self.finish_expr(
             span,
             *ok,
