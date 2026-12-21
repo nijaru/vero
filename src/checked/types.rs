@@ -1430,6 +1430,14 @@ impl Type {
         }
     }
 
+    pub(crate) fn mask_width(&self) -> Option<Type> {
+        match self {
+            Self::Mask(n) => Some(*n.clone()),
+            Self::Bool => Some(Self::const_integer(1)),
+            _ => None,
+        }
+    }
+
     pub(crate) fn is_simd_lane(&self) -> bool {
         matches!(
             self,

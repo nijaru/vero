@@ -560,6 +560,11 @@ fn main() {
     let wide = Simd[u16, 64].splat(32768) >> counts
     assert(wide.reduce_min() == 1)
     assert(wide.reduce_max() == 32768)
+    let high = wide == 1
+    assert(high.to_bits() == 0x8000000000000000u64 and high.count() == 1)
+    let Some(i) = high.first() else { assert(false); return }
+    assert(i + 0 == 63 and high.extract(i))
+    assert(high.select(0, wide).extract(i) == 0)
 }
 "#,
     );
@@ -734,6 +739,12 @@ fn main() {
     a *= 2
     let arr = a.to_array()
     assert(arr[0] == 30 and arr[1] == 50 and arr[2] == 70 and arr[3] == 90)
+    let low = a < 60
+    let upper = low.select(0, a)
+    let lower = low.select(a, 0)
+    assert(upper.reduce_sum() == 160 and lower.reduce_sum() == 80)
+    assert(low.select(0, 1i32).reduce_sum() == 2)
+    assert(true.select(-1, 2i32) == -1i32)
     let rev = 100 - a
     assert(rev.to_array()[0] == 70 and rev.to_array()[3] == 10)
     let shifted = Simd.from([16u8, 32, 64, 128]) >> 2
@@ -808,6 +819,19 @@ fn main() {
         let stderr = String::from_utf8_lossy(&trap.stderr);
         assert!(stderr.contains(expected), "{body}: {stderr}");
     }
+
+    for arms in ["0u8, x", "x, 0u8"] {
+        simd_reject(
+            &format!(
+                "import std.simd.Simd\nfn bad(x: Simd[i32, 3]) {{ let _ = (x > 0).select({arms}) }}"
+            ),
+            "expected",
+        );
+    }
+    simd_reject(
+        "import std.simd.Simd\nfn bad(x: Simd[i32, 3]) { let _ = true.select(0, x) }",
+        "expected Mask[3]",
+    );
 
     // Diagnostic hygiene: ordinary scalar errors must never print Simd[..., 1].
     let err = simd_cli("check", "fn bad(x: f32) -> i32 { x }");

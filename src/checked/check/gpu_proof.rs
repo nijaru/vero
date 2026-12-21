@@ -921,6 +921,9 @@ impl Proof<'_> {
                 | BuiltinOp::FromBits,
             ) => Ok(Value::Unknown(values.iter().any(Value::varies))),
             CallTarget::Builtin(BuiltinOp::Simd(SimdOp::MaskFrom)) => match values.remove(0) {
+                Value::Tuple(mut items) if e.ty == Type::Bool && items.len() == 1 => {
+                    Ok(items.remove(0))
+                }
                 Value::Tuple(items) => {
                     Ok(Value::Mask(items.into_iter().map(Value::test).collect()))
                 }
@@ -987,17 +990,20 @@ impl Proof<'_> {
                     GpuOp::MaskedLoad | GpuOp::MaskedStore,
                     [Value::Span(p), Value::Num(base), mask, _],
                 ) => {
-                    let Type::Mask(n) = &args[2].value.ty else {
-                        unreachable!()
-                    };
-                    let Some(width) = n.as_const_integer() else {
-                        return Err(outside());
+                    let width = args
+                        .iter()
+                        .find(|a| a.parameter == 2)
+                        .and_then(|a| a.value.ty.mask_width())
+                        .and_then(|n| n.as_const_integer())
+                        .ok_or_else(outside)?;
+                    let tests = match mask {
+                        Value::Bool(test) => std::slice::from_ref(test),
+                        Value::Mask(tests) => tests.as_slice(),
+                        _ => &[],
                     };
                     for lane in 0..width {
                         let mut active = state.clone();
-                        if let Value::Mask(tests) = mask
-                            && let Some(test) = tests.get(lane as usize)
-                        {
+                        if let Some(test) = tests.get(lane as usize) {
                             if *test == Test::Truth(false) {
                                 continue;
                             }

@@ -8,14 +8,6 @@ pub(super) fn simd_shape(ty: &Type) -> Option<(Type, Type)> {
     }
 }
 
-pub(super) fn mask_width(ty: &Type) -> Option<Type> {
-    match ty {
-        Type::Mask(n) => Some(*n.clone()),
-        Type::Bool => Some(Type::const_integer(1)),
-        _ => None,
-    }
-}
-
 pub(super) fn is_untyped_simd_constructor(expr: &ast::Expr) -> bool {
     let mut e = expr;
     while let E::Group(inner) = &e.kind {
@@ -162,7 +154,7 @@ impl Body<'_, '_> {
                 ));
             }
             (Declaration::Mask, "from", [source]) => {
-                let array = hint.and_then(mask_width).map(|n| Type::Array {
+                let array = hint.and_then(Type::mask_width).map(|n| Type::Array {
                     elem: Box::new(Type::Bool),
                     len: Box::new(n),
                 });
@@ -176,7 +168,7 @@ impl Body<'_, '_> {
                 (Type::Mask(len), SimdOp::MaskFrom, vec![input])
             }
             (Declaration::Mask, "prefix", [count]) => {
-                let Some(n) = hint.and_then(mask_width) else {
+                let Some(n) = hint.and_then(Type::mask_width) else {
                     return Err(invalid(
                         span,
                         "Mask.prefix needs a Mask result type or explicit width",
@@ -283,73 +275,44 @@ impl Body<'_, '_> {
         }
         let ty = &self.normalize(&receiver.ty);
         let mut values = vec![read_receiver(receiver)];
-        if let Some(n) = mask_width(ty) {
+        if let Some(n) = ty.mask_width() {
             let (result, op) = match (name, args) {
                 ("select", [if_true, if_false]) => {
-                    let expected_norm = expected.map(|t| self.normalize(t));
-                    let lane_hint = expected_norm.as_ref().and_then(|t| match t {
-                        Type::Simd(elem, _) => Some(elem.as_ref()),
-                        t if t.is_simd_lane() => Some(t),
-                        _ => None,
-                    });
-                    let yes_hint = if super::expr::untyped_number(if_true) {
-                        lane_hint
-                    } else if is_untyped_simd_constructor(if_true) {
-                        expected_norm
-                            .as_ref()
-                            .filter(|t| matches!(t, Type::Simd(..)))
+                    // Infer from the typed operand, but emit arguments in source order.
+                    let reverse = super::expr::untyped_number(if_true)
+                        && !super::expr::untyped_number(if_false);
+                    let (first, second) = if reverse {
+                        (if_false, if_true)
+                    } else {
+                        (if_true, if_false)
+                    };
+                    let expected = expected.map(|t| self.normalize(t));
+                    let hint = if super::expr::untyped_number(first) {
+                        expected.as_ref().and_then(simd_shape).map(|(elem, _)| elem)
+                    } else if is_untyped_simd_constructor(first) {
+                        expected.filter(|t| simd_shape(t).is_some())
                     } else {
                         None
                     };
-                    let mut yes = self.numeric_operand(if_true, yes_hint)?;
-                    let yes_ty = self.normalize(&yes.ty);
-                    let mut no = if matches!(yes_ty, Type::Simd(..)) {
-                        self.simd_broadcast_operand(if_false, &yes_ty)?
-                    } else if yes_ty.is_simd_lane() {
-                        if super::expr::untyped_number(if_false) {
-                            self.numeric_operand(if_false, Some(&yes_ty))?
-                        } else if is_untyped_simd_constructor(if_false) {
-                            let hint = expected_norm
-                                .as_ref()
-                                .filter(|t| matches!(t, Type::Simd(..)));
-                            self.expr(if_false, hint)?
-                        } else {
-                            self.numeric_operand(if_false, None)?
-                        }
-                    } else {
+                    let first = self.numeric_operand(first, hint.as_ref())?;
+                    let first_ty = self.normalize(&first.ty);
+                    let Some((elem, width)) = simd_shape(&first_ty) else {
                         return Err(invalid(
-                            yes.span,
+                            first.span,
                             "Mask.select requires SIMD or scalar lane values",
                         ));
                     };
-                    let no_ty = self.normalize(&no.ty);
-                    let target = match (&yes_ty, &no_ty) {
-                        (Type::Simd(e, m), Type::Simd(..)) => {
-                            self.expect(no.span, &no_ty, Some(&yes_ty))?;
-                            let want_mask = self.normalize(&Type::Mask(m.clone()));
-                            self.expect(receiver.span, ty, Some(&want_mask))?;
-                            Type::Simd(e.clone(), m.clone())
-                        }
-                        (e, Type::Simd(ne, m)) if e == ne.as_ref() => {
-                            let want_mask = self.normalize(&Type::Mask(m.clone()));
-                            self.expect(receiver.span, ty, Some(&want_mask))?;
-                            yes = self.splat_expr(yes, no_ty.clone());
-                            no_ty.clone()
-                        }
-                        (e1, e2) if e1.is_simd_lane() => {
-                            self.expect(no.span, e2, Some(e1))?;
-                            let raw = Type::Simd(Box::new(e1.clone()), Box::new(n.clone()));
-                            let norm = self.normalize(&raw);
-                            if matches!(norm, Type::Simd(..)) {
-                                yes = self.splat_expr(yes, norm.clone());
-                                no = self.splat_expr(no, norm.clone());
-                            }
-                            norm
-                        }
-                        _ => {
-                            self.expect(no.span, &no_ty, Some(&yes_ty))?;
-                            yes_ty
-                        }
+                    if matches!(first_ty, Type::Simd(..)) {
+                        let want_mask = self.normalize(&Type::Mask(Box::new(width)));
+                        self.expect(receiver.span, ty, Some(&want_mask))?;
+                    }
+                    let target = self.normalize(&Type::Simd(Box::new(elem), Box::new(n)));
+                    let first = self.splat_expr(first, target.clone());
+                    let second = self.simd_broadcast_operand(second, &target)?;
+                    let (yes, no) = if reverse {
+                        (second, first)
+                    } else {
+                        (first, second)
                     };
                     values.push(CheckedArgument {
                         parameter: 1,
