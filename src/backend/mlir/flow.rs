@@ -65,6 +65,16 @@ impl<'p> Function<'_, 'p> {
                 value,
                 otherwise,
             } => {
+                // Initialize fresh storage directly. Materializing the full array
+                // as an SSA value can make LLVM scalarize thousands of elements.
+                if let Pattern::Bind(local) = pattern.kind
+                    && let Expr::Repeat(item, len) = &value.kind
+                    && !self.frame.local_types[local.0].borrowed
+                    && self.frame.drop_readiness[local.0].is_none()
+                {
+                    let dest = self.frame.locals[local.0].clone();
+                    return self.repeat_into(&dest, item, len.array_length());
+                }
                 let depth = self.frame.temporaries.len();
                 let input = self.pattern_input(value)?;
                 let yes = self.label();

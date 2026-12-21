@@ -169,6 +169,32 @@ fn main() {
 }
 
 #[test]
+fn repeated_buffer_feeds_simd_without_a_whole_array_load() {
+    let source = r#"
+import std.simd.{Simd, Mask}
+
+fn next(mut calls: int) -> u8 {
+    calls += 1
+    7
+}
+
+fn main() {
+    var calls = 0
+    let buf: Array[u8, 65536] = [next(mut calls); 65536]
+    let tail = Simd.masked_load(buf, 65532, Mask.from([true; 4]), Simd[u8, 4].splat(0))
+    assert(calls == 1 and buf[0] == 7 and tail.reduce_sum() == 28)
+}
+"#;
+    let mlir = simd_mlir(source);
+    assert!(
+        !mlir
+            .lines()
+            .any(|line| line.contains("llvm.load ") && line.contains("!llvm.array<65536 x i8>"))
+    );
+    simd_run(source);
+}
+
+#[test]
 fn simd_masked_access_ignores_inactive_addresses() {
     simd_run(
         r#"

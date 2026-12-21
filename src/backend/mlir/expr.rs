@@ -25,6 +25,25 @@ impl<'p> Function<'_, 'p> {
         }
     }
 
+    pub(super) fn repeat_into(
+        &mut self,
+        dest: &Value,
+        item: &'p CheckedExpr,
+        len: u64,
+    ) -> Option<()> {
+        let value = self.expr(item)?;
+        if len == 0 {
+            self.prepare_owner(&value, &item.ty);
+            return Some(());
+        }
+        let count = self.int("i64", len);
+        self.counted(&count, |this, index| {
+            let ptr = this.element_ptr(dest, &value.ir, &index);
+            this.store(&ptr, &value);
+        });
+        Some(())
+    }
+
     pub(super) fn expr(&mut self, expr: &'p CheckedExpr) -> Option<Value> {
         let ty = &expr.ty;
         let ir = self.ty(ty);
@@ -65,17 +84,8 @@ impl<'p> Function<'_, 'p> {
                 aggregate
             }
             Expr::Repeat(item, len) => {
-                let value = self.expr(item)?;
-                if len.array_length() == 0 {
-                    self.prepare_owner(&value, &item.ty);
-                }
-                let item = value;
-                let count = self.int("i64", len.array_length());
                 let result = self.slot(&ir);
-                self.counted(&count, |this, index| {
-                    let ptr = this.element_ptr(&result, &item.ir, &index);
-                    this.store(&ptr, &item);
-                });
+                self.repeat_into(&result, item, len.array_length())?;
                 self.load(&result, &ir)
             }
             Expr::Record(_, items) => {
