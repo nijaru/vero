@@ -5,7 +5,6 @@ mod dir_entries;
 
 use super::file_io::{close_fd, retry};
 use super::runtime_text::{__vero_text_release, Buffer, NativeList, View, bytes, new_buffer};
-use std::alloc::{Layout, handle_alloc_error};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -318,19 +317,19 @@ unsafe extern "C" fn __vero_fs_file_size(p: *const u8, n: usize, out: *mut i64) 
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_env_get_var(p: *const u8, n: usize) -> *mut Buffer {
-    let name = unsafe { bytes(p, n) };
-    if name.is_empty() || name.contains(&b'=') || name.contains(&0) {
-        return ptr::null_mut();
-    }
-    let Ok(value) = std::env::var(OsStr::from_bytes(name)) else {
-        return ptr::null_mut();
-    };
-    let text = new_buffer(value.into_bytes());
-    if text.is_null() {
-        handle_alloc_error(Layout::new::<Buffer>());
-    }
-    text
+unsafe extern "C" fn __vero_env_get_var(p: *const u8, n: usize, out: *mut *mut Buffer) -> i32 {
+    status((|| {
+        let name = unsafe { bytes(p, n) };
+        if name.is_empty() || name.contains(&b'=') || name.contains(&0) {
+            return Err(Error::InvalidInput);
+        }
+        let text = match std::env::var_os(OsStr::from_bytes(name)) {
+            Some(value) => utf8_buffer(value.into_encoded_bytes())?,
+            None => ptr::null_mut(),
+        };
+        unsafe { out.write(text) };
+        Ok(())
+    })())
 }
 
 #[unsafe(no_mangle)]

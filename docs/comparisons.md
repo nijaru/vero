@@ -359,10 +359,15 @@ the old `int.parse(raw)?` at the call. The explicit handler now reports the
 byte position too. Directory, file and output failures likewise need
 different tags even though all three carry `IoError`.
 
-Keep declared wrapping for one unambiguous cause. The trade-off is that
-a provider changing its error type can select a different declared tag
-without forcing a caller edit. Use explicit mapping where the caller
-must own that choice. Neither form undoes work completed before failure.
+An edit that added a log format override exposed the same risk without
+changing a provider. Logscope's `get_var("LOGSCOPE_MODE")?` compiled but
+sent invalid UTF-8 to `Output`, the declared `IoError` tag. Mapping the
+lookup with `catch e => fail .Config(take e)` identified the variable
+instead. Only an unset variable selected the default.
+
+Use declared wrapping for a cause with one meaning. Map stages explicitly:
+a new call or a changed provider error can select an existing tag without
+a diagnostic.
 
 ### What can inferred errors preserve?
 

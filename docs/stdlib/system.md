@@ -123,19 +123,21 @@ user arguments without UTF-8 validation. All `Args` operations are
 non-suspending and allocate nothing.
 
 ```vero
-fn get_var(name: Str) -> Option[Text]
+fn get_var(name: Str) -> Option[Text] ! IoError
 fn current_dir() -> Text ! IoError
 fn temp_dir() -> Text ! IoError
 ```
 
 `get_var` returns an owned UTF-8 copy of the environment value, including
-an empty value. It returns `None` for an unset name, a non-UTF-8 value, or
-an empty name or one containing `=` or NUL. `current_dir` returns
-an owned path or reports `IoError.Read` for an OS failure and
+an empty value. Only an unset name yields `None`. An empty name or one
+containing `=` or NUL reports `IoError.InvalidInput`; a non-UTF-8 value
+reports `IoError.InvalidUtf8`. All three queries report `IoError.Allocation`
+if the result buffer is refused.
+
+`current_dir` returns an owned path or reports `IoError.Read` for an OS failure and
 `IoError.InvalidUtf8` for a non-UTF-8 path. `temp_dir` returns the host's
 configured temporary directory, falling back to `/tmp` if the path is
-empty or not UTF-8. Both path queries report `IoError.Allocation` if
-building the result fails. `temp_dir` neither creates the directory nor checks its
+empty or not UTF-8. `temp_dir` neither creates the directory nor checks its
 permissions. These operations allocate for owned results.
 
 ## `std.process`

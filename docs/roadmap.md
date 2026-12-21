@@ -67,7 +67,8 @@ with the [collection study](design/collections.md#construction-access-and-failur
   Arena reservation and placement can fail independently. Lists and boxes
   use `TryClone`; `Copy` and `Clone` supply fallbacks.
 - **Storage.** Capacity requests, bulk growth, buffered I/O construction,
-  `env.temp_dir`, text transforms and stable sorting report refusal. Collection literals
+  environment queries, text transforms and stable sorting report refusal.
+  Only an unset variable yields `None` from `env.get_var`. Collection literals
   stop before the next argument. Use `text(value)?` for an owned rendering.
   The [wire encoder](../tests/fixtures/inventory/src/wire/lib.vro) and
   [buffered writer](../stdlib/buffer.vro) use `extend_reserved` to rule out growth.

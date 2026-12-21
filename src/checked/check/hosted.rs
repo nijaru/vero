@@ -128,7 +128,7 @@ impl Checker<'_> {
                 "get_var",
                 params(&[("name", Read, Type::Str)]),
                 Type::Option(Box::new(Type::Text)),
-                None,
+                fallible.clone(),
             ),
             EnvGetVar,
             None,

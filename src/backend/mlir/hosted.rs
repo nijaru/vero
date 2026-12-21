@@ -24,7 +24,7 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_fs_write(!llvm.ptr,
   llvm.func @__vero_fs_sync_dir(!llvm.ptr, i64) -> i32
   llvm.func @__vero_fs_file_size(!llvm.ptr, i64, !llvm.ptr) -> i32
   llvm.func @__vero_fs_metadata(!llvm.ptr, i64, !llvm.ptr) -> i32
-  llvm.func @__vero_env_get_var(!llvm.ptr, i64) -> !llvm.ptr
+  llvm.func @__vero_env_get_var(!llvm.ptr, i64, !llvm.ptr) -> i32
   llvm.func @__vero_env_current_dir(!llvm.ptr) -> i32
   llvm.func @__vero_env_temp_dir(!llvm.ptr) -> i32
   llvm.func @__vero_command_new(!llvm.ptr, i64) -> !llvm.ptr
@@ -180,16 +180,23 @@ impl<'p> Function<'_, 'p> {
                 Some(self.call("__vero_dir_entries_drop", &[handle], UNIT))
             }
             EnvGetVar => {
-                let args = self.host_view_arg(args, 0)?;
-                let text = self.call("__vero_env_get_var", &args, PTR);
-                let null = self.zero(PTR);
-                let found = self.icmp("ne", &text, &null);
-                self.choose(
-                    &found,
-                    &self.ty(ty),
-                    |this| Some(this.sum(ty, VariantId::Some, &[(0, text)])),
-                    |this| Some(this.sum(ty, VariantId::None, &[])),
-                )
+                let [p, n] = self.host_view_arg(args, 0)?;
+                let out = self.io_slot(PTR);
+                let status = self.call("__vero_env_get_var", &[p, n, out.clone()], "i32");
+                let Type::Result { ok, .. } = ty else {
+                    unreachable!("fallible environment lookup")
+                };
+                self.host_outcome(ty, &status, |this| {
+                    let text = this.load(&out, PTR);
+                    let null = this.zero(PTR);
+                    let found = this.icmp("ne", &text, &null);
+                    this.choose(
+                        &found,
+                        &this.ty(ok),
+                        |this| Some(this.sum(ok, VariantId::Some, &[(0, text)])),
+                        |this| Some(this.sum(ok, VariantId::None, &[])),
+                    )
+                })
             }
             CommandNew => {
                 let args = self.host_view_arg(args, 0)?;

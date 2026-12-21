@@ -24,11 +24,11 @@ fn native_arena_and_list_cleanup_ledger() {
         .iter()
         .position(|f| f.name == "record_drop")
         .unwrap();
-    // Refuse the headers for the temporary path and the first owned rendering.
+    // Refuse the headers for the environment value, temporary path and owned rendering.
     // The real builder and checked propagation must leave the source usable.
     let text = include_str!("runtime_text.rs").replace(
         "unsafe { alloc(layout) }",
-        "if crate::TEXT_ATTEMPTS.fetch_add(1, Ordering::Relaxed) < 2 { ptr::null_mut() } else { unsafe { alloc(layout) } }",
+        "if crate::TEXT_ATTEMPTS.fetch_add(1, Ordering::Relaxed) < 3 { ptr::null_mut() } else { unsafe { alloc(layout) } }",
     );
     let source = include_str!("runtime.rs").replace(
         "mod runtime_text;",
@@ -60,7 +60,10 @@ fn native_arena_and_list_cleanup_ledger() {
         .replace("__vero_alloc_zeroed", "__test_alloc_zeroed")
         .replace("__vero_dealloc", "__test_dealloc");
     let exe = compile_mlir(&runtime, &mlir, &[], root, false).unwrap();
-    let output = Command::new(exe).output().unwrap();
+    let output = Command::new(exe)
+        .env("VERO_LEDGER", "retry")
+        .output()
+        .unwrap();
     assert!(
         output.status.success() && output.stderr.is_empty(),
         "{output:?}"
@@ -186,6 +189,7 @@ fn singleton(id: int) -> List[Tracked] {
 }
 
 fn main() {
+    let Err(.Allocation) = env.get_var("VERO_LEDGER") else { trap() }
     let Err(.Allocation) = env.temp_dir() else { trap() }
     let input = "retry 猫"
     # Streaming interpolation must leave the next text refusal pending.
@@ -194,6 +198,8 @@ fn main() {
     let Err(.Refused) = text(f"reading: {input}") else { assert(false); return }
     let Ok(saved) = text(input) else { assert(false); return }
     assert(saved.str() == input)
+    let Some(value) = env.get_var("VERO_LEDGER")? else { trap() }
+    assert(value.str() == "retry")
     let temporary = env.temp_dir()?
     assert(temporary.str().len() > 0)
     let Err(.Refused) = Arena.new(16) else { trap() }

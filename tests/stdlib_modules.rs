@@ -1306,17 +1306,18 @@ mod hosted {
     import std.process.{Command, ProcessOutput}
 
     fn verify_env() -> void ! IoError {
-        let Some(cwd) = env.get_var("VERO_HOSTED_CWD") else { assert(false); return }
+        let Some(cwd) = env.get_var("VERO_HOSTED_CWD")? else { assert(false); return }
         let here = env.current_dir()?
         assert(here == cwd)
-        let Some(value) = get_var("VERO_HOSTED_VALUE") else { assert(false); return }
+        let Some(value) = get_var("VERO_HOSTED_VALUE")? else { assert(false); return }
         assert(value.str() == "東京")
-        let Some(empty) = env.get_var("VERO_HOSTED_EMPTY") else { assert(false); return }
+        let Some(empty) = env.get_var("VERO_HOSTED_EMPTY")? else { assert(false); return }
         assert(empty.is_empty())
-        let None = env.get_var("VERO_HOSTED_MISSING") else { assert(false); return }
-        let None = env.get_var("VERO_HOSTED_BINARY") else { assert(false); return }
-        let None = env.get_var("bad=name") else { assert(false); return }
-        let None = env.get_var("bad\0name") else { assert(false); return }
+        let None = env.get_var("VERO_HOSTED_MISSING")? else { assert(false); return }
+        let Err(.InvalidUtf8) = env.get_var("VERO_HOSTED_BINARY") else { assert(false); return }
+        let Err(.InvalidInput) = env.get_var("bad=name") else { assert(false); return }
+        let Err(.InvalidInput) = env.get_var("bad\0name") else { assert(false); return }
+        let Err(.InvalidInput) = env.get_var("") else { trap() }
         let tmp = env.temp_dir()?
         assert(tmp.str() == here.str())
     }
