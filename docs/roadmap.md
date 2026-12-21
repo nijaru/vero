@@ -133,13 +133,15 @@ return type and contract match: `Str.find` and `split_once` take
       `291 ms → ~200 ms` (`-O0`), `489 ms → ~220 ms` (`-O2`, `-55%`;
       `56 ms` compile + `77 ms` link).
 
-**Next: compiler architecture (intra-package incremental check & link floor).**
-Remaining edit-loop costs on [Inventory](../tests/fixtures/inventory/README.md)
-are (1) rechecking unchanged root modules + reachable stdlib bodies (~27 ms,
-dominated by `ownership::check` and linear method/impl scans) and (2) the
-macOS `clang`+`ld64` link floor (~75–78 ms against `libvero_runtime.a`).
-Next: index method/impl lookups and profile `ownership::check` / intra-package
-body-edit caching.
+**Next: real-program stress testing & remaining edit-loop costs.**
+The core language design is settled enough that larger real-world programs
+(or an initial self-hosted Vero tool/frontend module) are the highest-signal
+way to surface remaining ergonomic or checker edge cases. On the compiler
+architecture front, the remaining edit-loop costs on
+[Inventory](../tests/fixtures/inventory/README.md) are (1) rechecking
+unchanged root modules and reachable stdlib bodies (~23.6 ms) and (2) the
+macOS `clang`+`ld64` link floor (~75–78 ms against the 18 MB
+`libvero_runtime.a`).
 
 ### Review coverage
 
@@ -156,7 +158,7 @@ across rows, then try a different caller that could reverse the decision.
 | Library contracts | [Traversal and growth](design/collections.md) | Replace a stable collection with a refillable source. Account for copies, retention and partial I/O. |
 | Systems and concurrency | [Four gates](#language-design-review) | Change synchronous work to queued work. Check cancellation, foreign lifetime, numeric order and device visibility. |
 | Packages and tooling | [Dependency edits](qualification.md#editing-a-dependency) | Change a private helper, then a public guarantee. Compare fresh, cached and editor explanations. |
-| Compiler architecture | [Local caches](spec/09-representation-and-tooling.md#local-caches) | Separate cold build, changed-body rebuild and relink costs before choosing compilation units. Check specialization and native output. |
+| Compiler architecture | [Local caches](spec/09-representation-and-tooling.md#local-caches) | Per-file MLIR CGUs with `.vero-cache/v1/cgu/` `.o` caching landed (`b55c39f`). Remaining: intra-package incremental check and runtime link floor. |
 | Whole language | [Programs](specimens/README.md) | Port the chosen rule between a command, library and service. Remove redundant mechanisms or explain the distinction a caller needs. |
 
 For each decision, record the caller, strongest alternative, failure case,

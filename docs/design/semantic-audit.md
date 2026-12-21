@@ -107,17 +107,18 @@ and [foundations.md](foundations.md)), **Bend 2** (`law` / `proof` /
 `partition`), Zig (iterator `.rest()`), Rust (large method catalog).
 
 Vero has **named arguments with defaults** (`lines(crlf: true)`,
-`load(order: .Relaxed)`, `read(max_bytes: ...)`), yet parts of the standard
-library copied Rust's method-per-flag catalog verbatim:
+`load(order: .Relaxed)`, `read(max_bytes: ...)`). Parts of the standard
+library previously duplicated Rust's method-per-flag catalog; the table
+below records the consolidation landed in `bf18141`:
 
-| Family | Current Vero surface | True contract split vs. duplicate | Proposed consolidation |
+| Family | Former Vero surface | True contract split vs. duplicate | Landed consolidation |
 | --- | --- | --- | --- |
 | Text search | `find(needle)`, `rfind(needle)` | Same return type (`int?`); differs only in direction | `find(needle, reverse: bool = false)` |
-| Text single split | `split_once(sep)`, `rsplit_once(sep)` | Distinct from `split` (returns `(Str, Str)?` vs. lazy `Each[Str]` cursor), but `split_once`/`rsplit_once` differ only in direction | `split_once(sep, reverse: bool = false)` (or `cut(sep, reverse: bool = false)`) |
-| Text trimming | `trim`, `trim_start`, `trim_end`, `trim_ascii` | Same return type (`Str from self`); differs only in side and charset | `trim(start: bool = true, end: bool = true, ascii: bool = false)` or `trim(side: TrimSide = .Both, ascii: bool = false)` |
+| Text single split | `split_once(sep)`, `rsplit_once(sep)` | Distinct from `split` (returns `(Str, Str)?` vs. lazy `Each[Str]` cursor), but `split_once`/`rsplit_once` differ only in direction | `split_once(sep, reverse: bool = false)` |
+| Text trimming | `trim`, `trim_start`, `trim_end`, `trim_ascii` | Same return type (`Str from self`); differs only in side and charset | `trim(start: bool = true, end: bool = true, ascii: bool = false)` |
 | File writes | `write`, `write_bytes`, `write_atomic`, `write_bytes_atomic` | `Str` vs. `Span[u8]` is a type split; atomic vs. direct is a flag | `write(path, text, atomic: bool = false)` and `write_bytes(path, data, atomic: bool = false)` |
 | Directory creation | `create_dir`, `create_dir_all` | Same signature (`void ! IoError`); differs only in creating parents | `create_dir(path, parents: bool = false)` |
-| Duration accessors | `as_ns -> u64`, `as_ms -> u64`, `as_us -> int`, `as_secs -> int` | Inconsistent return types across the same family | Unify return type across all `Duration.as_*` |
+| Duration accessors | `as_ns -> u64`, `as_ms -> u64`, `as_us -> int`, `as_secs -> int` | Inconsistent return types across the same family | Unified all `Duration.as_*` to return `u64` |
 
 *Note on `split` vs. `split_once`:* In a statically typed language without
 dependent return types, `split(sep)` (lazy `Each[Str]` cursor, zero
