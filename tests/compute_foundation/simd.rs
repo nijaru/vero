@@ -182,6 +182,9 @@ fn main() {
     let mask = Mask.from([false, true, true])
     let never_load = Mask.from([false, false, false])
     let input: Array[i32, 2] = [2, 5]
+    let unaligned: Array[i32, 4] = [99, 2, 5, 7]
+    let full = Simd.masked_load(unaligned, 1, Mask.from([true; 3]), fallback)
+    assert(full.extract(first) == 2 and full.extract(second) == 5 and full.extract(third) == 7)
     let result = Simd.masked_load(input, -1, mask, fallback)
     assert(result.extract(first) == 10)
     assert(result.extract(second) == 2)
@@ -553,25 +556,28 @@ fn main() {
 
 #[test]
 fn simd_active_out_of_bounds_and_lane_overflow_trap() {
-    let out_of_bounds = simd_cli(
-        "run",
-        r#"
+    for first in ["false", "true"] {
+        let out_of_bounds = simd_cli(
+            "run",
+            &r#"
 import std.simd.{Simd, Mask}
 
 fn main() {
     let input: Array[i32, 1] = [1337]
     let fallback = Simd[i32, 2].splat(0)
-    let value = Simd.masked_load(input, 0, Mask.from([false, true]), fallback)
+    let value = Simd.masked_load(input, 0, Mask.from([FIRST, true]), fallback)
     assert(value.reduce_sum() == 0)
 }
-"#,
-    );
-    assert!(!out_of_bounds.status.success());
-    let stderr = String::from_utf8_lossy(&out_of_bounds.stderr);
-    assert!(
-        stderr.contains("masked SIMD lane index out of bounds"),
-        "{stderr}"
-    );
+"#
+            .replace("FIRST", first),
+        );
+        assert!(!out_of_bounds.status.success());
+        let stderr = String::from_utf8_lossy(&out_of_bounds.stderr);
+        assert!(
+            stderr.contains("masked SIMD lane index out of bounds"),
+            "{stderr}"
+        );
+    }
 
     let overflow = simd_cli(
         "run",

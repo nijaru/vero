@@ -466,20 +466,37 @@ impl<'p> Function<'_, 'p> {
                 let (elem, n) = shape(ty);
                 let lane_ir = self.ty(elem);
                 let (ptr, len) = self.view_parts(a);
-                self.simd_map(&self.ty(ty), n, |this, i| {
-                    let active = this.extract(&values[2], i, "i1");
-                    this.choose(
-                        &active,
-                        &lane_ir,
-                        |this| {
-                            let addr =
-                                this.masked_address(&ptr, &len, &values[1], i, &lane_ir, span);
-                            Some(this.load(&addr, &lane_ir))
-                        },
-                        |this| Some(this.extract(&values[3], i, &lane_ir)),
-                    )
-                    .unwrap()
-                })
+                let array = self.ty(ty);
+                let mask = self.pack_vector(&values[2], "i1", n);
+                let full = self.vector_all_true(&mask);
+                self.choose(
+                    &full,
+                    &array,
+                    |this| {
+                        // All lanes are active and contiguous. Check both ends
+                        // before loading the array with ordinary lane alignment.
+                        let addr = this.masked_address(&ptr, &len, &values[1], 0, &lane_ir, span);
+                        this.masked_address(&ptr, &len, &values[1], n as usize - 1, &lane_ir, span);
+                        Some(this.load(&addr, &array))
+                    },
+                    |this| {
+                        Some(this.simd_map(&array, n, |this, i| {
+                            let active = this.extract(&values[2], i, "i1");
+                            this.choose(
+                                &active,
+                                &lane_ir,
+                                |this| {
+                                    let addr = this
+                                        .masked_address(&ptr, &len, &values[1], i, &lane_ir, span);
+                                    Some(this.load(&addr, &lane_ir))
+                                },
+                                |this| Some(this.extract(&values[3], i, &lane_ir)),
+                            )
+                            .unwrap()
+                        }))
+                    },
+                )
+                .unwrap()
             }
             MaskedStore => {
                 let (elem, n) = shape(arg_ty(0));
