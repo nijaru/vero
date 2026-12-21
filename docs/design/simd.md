@@ -116,48 +116,55 @@ distinct from the one deep type-system decision.
   Keep `mask.to_bits() -> u64` for algorithms that manipulate bitmasks across
   blocks (such as carry-less prefix XOR in JSON string scanning).
 
-### Axis 2: Scalar unification — Candidate A vs. Candidate B (open choice)
+### Axis 2: Scalar unification — settling on Candidate A
 
-This is the core question to settle before adopting the design:
+Comparing the two candidates against Vero’s actual type system ([check-once generics](../spec/05-generics-and-traits.md#check-once-generics-inference-and-defaults)
+and scalar representation) settles cleanly in favor of **Candidate A**:
 
-- **Candidate A (Unified scalar/vector):** For every `T: SimdLane`,
-  `Simd[T, 1]` is type-identical to `T`, and `Mask[1]` is type-identical to
-  `bool`.
-- **Candidate B (Distinct `Simd[T, N]`):** `Simd[T, 1]` remains a distinct
-  type from `T`, and `Mask[1]` remains distinct from `bool` (still adopting
-  Axes 1, 3, and 4).
+- **Candidate A (Recommended — Unified scalar/vector):** For every
+  `T: SimdLane`, `Simd[T, 1]` normalizes canonically to `T`, and `Mask[1]`
+  normalizes canonically to `bool`.
+- **Candidate B (Rejected):** Keeping `Simd[T, 1]` distinct from `T` forces
+  either formula duplication between SIMD loops and scalar tails (reintroducing
+  the drift bug from [compute.md](compute.md#change-the-calculation-once)) or
+  `Simd[T, 1].splat(x)` / `.extract(Index.from(0))` noise at every scalar call.
 
-Candidate A unlocks writing one width-generic `portable fn` that works directly
-on scalar `f32`, `Simd[f32, 8]`, `Span.map`, a width-generic tail (`N = 1`),
-and GPU kernels, while collapsing duplicate scalar/vector math methods into
-one API. Adopting it requires explicit, clean answers to four real edge cases:
+Checking all four edge cases against Vero’s rules confirms Candidate A is
+sound without weakening check-once generics or leaking complexity to non-SIMD
+users:
 
-1. **`int` and `uint` asymmetry.** In Vero, `int` and `uint` are target-width
-   integers and default literal types, whereas `SimdLane` currently admits only
-   fixed-width scalars (`i8..i64`, `u8..u64`, `f32`, `f64`). Under Candidate A,
-   either:
-   - *(A1)* `int`/`uint` stay outside `SimdLane` (so `i64 == Simd[i64, 1]` while
-     `int` does not unify—an asymmetry visible whenever someone tries to call a
-     width-generic integer helper on an `int`), or
-   - *(A2)* `int`/`uint` become valid host `SimdLane`s, with `Simd[T, N]`
-     implementing `Transfer` only when `T: Transfer` (excluding host-sized
-     `int`/`uint` from heterogeneous GPU buffers while allowing CPU SIMD and
-     uniform `Simd[int, 1] == int`).
-2. **Diagnostic hygiene.** Per the [constitution](../constitution.md), someone
-   who never imports `std.simd` must pay zero cognitive cost. Canonical type
-   rendering must always print `f32`, `u8`, and `bool`—never `Simd[f32, 1]` or
-   `Mask[1]`—unless `N` is a generic parameter or `N > 1`.
-3. **`bool` vs. `Mask[1]` operators.** Vero uses short-circuiting `and`, `or`,
-   and `not` on `bool`, and eager lane-wise `&`, `|`, `^`, and `~` on
-   `Mask[N]`. Under `Mask[1] == bool`, `bool` also supports eager `&`, `|`,
-   `^`, and `~` (and `cond.select(yes, no)`), while `and`/`or` remain
-   short-circuiting `bool`-only control flow. Using `and`/`or` on `Mask[N]`
-   with `N > 1` remains rejected because lane masks cannot short-circuit.
-4. **`N = 1`-only traits and methods.** Scalars (`N = 1`) implement `Equal`,
-   `Order`, `Hash`, `parse`, and exact scalar conversions; multi-lane vectors
-   (`N > 1`) do not implement `Order` or `Equal`. The checker and trait solver
-   must handle concrete `N = 1` impls cleanly alongside generic
-   `impl[const N: int]` impls without ambiguous lookup.
+1. **`int` and `uint` belong in `SimdLane` (eliminates the asymmetry).**
+   Vero’s `representation::scalar` already gives `int` and `uint` fixed target
+   width (just as `Index[N]` is already `Transfer` and `Zeroable`). Including
+   `int` and `uint` in `SimdLane` means **every** numeric scalar in Vero
+   satisfies `T == Simd[T, 1]` with no `int` vs. `i64` split.
+2. **Diagnostic hygiene is guaranteed by canonical normalization.**
+   Normalizing `Simd[T, 1]` directly to `T` and `Mask[1]` directly to `bool`
+   whenever `N` is concretely `1` ensures non-SIMD code never sees
+   `Simd[f64, 1]` or `Mask[1]` in types, errors, or IR. Specialization of a
+   generic `f[1]` lowers straight to scalar operations with zero vector
+   pack/unpack overhead.
+3. **Check-once generics and inference stay clean.**
+   Inside `fn f[const N: int](x: Simd[f32, N])`, `N` is generic so `Simd[f32, N]`
+   does not normalize to `f32`; only operations valid for all `N in 1..=64`
+   are accepted (`+`, `*`, `<`, `mask.select`, `reduce_sum`), and `if x < 0.0`
+   is rejected once at check time. At call sites, matching a scalar `f32` (or
+   passing `f` to `Span[f32].map`) against `Simd[f32, N]` uniquely unifies
+   `N = 1`. Because function arguments do not implicitly broadcast scalars to
+   multi-lane vectors, passing an unsuffixed literal like `damp_gain(-4.0, 1.5)`
+   also uniquely solves `N = 1`.
+4. **`bool` operators and `N = 1`-only traits.**
+   Under `Mask[1] == bool`, `bool` gains eager `&`, `|`, `^`, `~`, and
+   `cond.select(yes, no)`, while `and`/`or` remain short-circuiting
+   `bool`-only control flow (and stay rejected on `Mask[N]` for `N > 1`).
+   Scalar-only traits (`Equal`, `Order`, `Hash`) and methods (`parse`) live on
+   the concrete scalar types (`N = 1`); multi-lane `Simd[T, N]` does not
+   implement `Equal` or `Order`. The one real trade-off is trait coherence:
+   a user cannot write both `impl MyTrait for f32` and a blanket
+   `impl[const N: int] MyTrait for Simd[f32, N]` (they overlap at `N = 1`).
+   For math/compute traits a single generic impl covering `N >= 1` is strictly
+   better; for wire formats that distinguish scalars from fixed arrays, encode
+   `Array[T, N]` explicitly.
 
 ### Axis 3: Construction, safe memory, target width, and permutations
 
@@ -181,11 +188,25 @@ one API. Adopting it requires explicit, clean answers to four real edge cases:
   to `min(N, src.len() - base)` lanes, and fills trailing lanes with `fill`
   without reading past `src.len()`.
 - **Proven-length chunk iteration (check-once safety):**
-  Providing safe fixed-width chunk views over `Span[T]` and `MutSpan[T]` (and
-  an explicit remainder slice) lets the loop prove length `N` once per chunk so
-  `chunk.load()` / `chunk.store(v)` need zero per-load bounds checks and zero
-  `unsafe`, while preserving Vero’s exclusive-borrow guarantee on mutable
-  chunks.
+  Returning a pair `(chunks, tail)` from `Span.chunks[N]()` and
+  `MutSpan.chunks_mut[N]()`—rather than a callback-based `vectorize`
+  combinator—lets ordinary `for` loops keep `return`, `break`, and `?` while
+  proving chunk length `N` once per iteration (zero per-load bounds checks,
+  zero `unsafe`, exclusive borrows preserved on `MutSpan`). Paired with
+  Candidate A, both loops call the exact same width-generic function:
+  ```text
+  const W = simd.preferred_width[f32]()
+  let (chunks, tail) = speeds.chunks_mut[W]()
+  for mut chunk in chunks {
+      chunk.store(damp_gain(chunk.load(), factor))
+  }
+  for mut x in tail {
+      x = damp_gain(x, factor)
+  }
+  ```
+- **Width cap `1..=64`:** Keep `1 <= N <= 64` for explicit `Simd[T, N]` so
+  `Mask[N].to_bits() -> u64` is always total, exact, and fits in one register
+  (covering NEON 16 B, AVX2 32 B, and AVX-512 / JSON 64 B blocks).
 - **Target width vs. runtime dispatch vs. scalable targets:**
   Separate three distinct mechanisms rather than conflating them:
   - *Algorithmic fixed width* (`Simd[u8, 16]`, `Simd[u8, 64]`): chosen by the
@@ -386,24 +407,22 @@ Any adopted redesign must preserve these rejections and runtime guarantees:
   overlapping read or write to the backing `MutSpan` while a chunk borrow is
   live.
 
-## Open questions and evidence needed before adoption
+## Remaining evidence needed before promoting to `docs/spec/`
 
-Before promoting any part of this proposal into [07-numerics-and-text.md](../spec/07-numerics-and-text.md)
-and [stdlib/compute.md](../stdlib/compute.md):
+Candidate A (`Simd[T, 1] == T`, `Mask[1] == bool`, `int`/`uint` in `SimdLane`)
+plus Axes 1, 3, and 4 form the target design. Before promoting it into
+[07-numerics-and-text.md](../spec/07-numerics-and-text.md) and
+[stdlib/compute.md](../stdlib/compute.md):
 
-1. **Settle Candidate A vs. B on `int`/`uint` and trait lookup.** Test whether
-   *(A2)* (`int`/`uint` as host-only `SimdLane`s, not GPU `Transfer`) keeps the
-   type checker, method resolution, and diagnostics clean without leaking
-   `Simd[..., 1]` into ordinary non-SIMD error messages.
-2. **Verify whether `Span.chunks[N]()` eliminates inner-loop bounds checks**
-   under LLVM 23 on both arm64 and x86-64 without introducing `unsafe` or
-   lifetime friction.
-3. **Check `swizzle` (dynamic 16-byte lookup) vs. compile-time `shuffle`**
+1. **Verify `Span.chunks[N]()` / `MutSpan.chunks_mut[N]()` codegen** under
+   LLVM 23 on both arm64 and x86-64: confirm inner-loop bounds checks disappear
+   and mutable borrows reject overlapping access to the parent span.
+2. **Check `swizzle` (dynamic 16-byte lookup) vs. compile-time `shuffle`**
    against the JSON-query application once built, so we add the permutation
    primitives real callers actually need rather than a speculative catalog.
-4. **Measure internal vector ABI + `MaskedStore` fast path** on both macOS
+3. **Measure internal vector ABI + `MaskedStore` fast path** on both macOS
    arm64 and Linux x86-64, checking compile time and CGU cache reuse alongside
    runtime throughput.
-5. **Design runtime multi-target dispatch separately from fixed-width `Simd`**,
+4. **Design runtime multi-target dispatch separately from fixed-width `Simd`**,
    so portable x86-64 binaries (SSE4/AVX2/AVX-512) and future scalable targets
    (ARM SVE/RVV) fit Tier 1–2 cleanly without forcing fixed widths onto callers.
