@@ -30,7 +30,7 @@ import std.mem.PoolError
 struct Node { edges: Array[NodeId[Node]?, 2], visits: int }
 
 fn node(mut graph: Graph[Node]) -> NodeId[Node] ! Stop {
-    graph.try_insert(Node { edges: [None, None], visits: 0 }) catch _ => fail .Done
+    graph.insert(Node { edges: [None, None], visits: 0 }) catch _ => fail .Done
 }
 
 fn link(mut graph: Graph[Node], id: NodeId[Node], to: NodeId[Node]) {
@@ -180,7 +180,7 @@ fn token_and_error_debug_do_not_require_debug_on_the_item() {
 struct Item { n: int }
 fn main() -> ! (PoolError, Id[Item]) {
     var pool = Pool[Item].new()
-    let id = pool.try_insert(Item { n: 42 }) catch _ => { assert(false); return }
+    let id = pool.insert(Item { n: 42 }) catch _ => { assert(false); return }
     fail (PoolError.Exhausted, id)
 }
 "#,
@@ -206,12 +206,9 @@ fn slot_and_identity_budgets_never_wrap() {
 }
 
 const LIMITS: &str = r#"
-fn insert(mut p: Pool[int], n: int) -> Id[int] ! PoolError {
-    p.try_insert(n) catch (error, _) => fail error
-}
-
 fn exhausted(mut p: Pool[int]) {
-    let _ = p.try_insert(-123) catch (error, returned) => {
+    let Err(.Exhausted) = p.insert(-123) else { trap() }
+    let _ = p.insert_recover(-123) catch (error, returned) => {
         assert(error == PoolError.Exhausted and returned == -123)
         return
     }
@@ -223,10 +220,10 @@ fn main() {
         let Err(.Refused) = Pool[int].with_capacity(16385) else { assert(false); return }
     }
     var p = Pool[int].with_capacity(1)?
-    let first = insert(mut p, -1)?
+    let first = p.insert(-1)?
     assert(p.remove(first) == Some(-1))
     for i in 0..260 {
-        let id = insert(mut p, i)?
+        let id = p.insert(i)?
         assert(id != first)
         if let Some(_) = p.get(first) { assert(false) }
         assert(p.remove(first) == None)
@@ -235,16 +232,16 @@ fn main() {
 
     # One retired slot consumes one of the 16384 slots. Existing tokens
     # must survive growth up to this limit.
-    let live = insert(mut p, 42)?
+    let live = p.insert(42)?
     let Err(.Refused) = p.reserve(16383) else { assert(false); return }
     p.reserve(16382)?
     assert(p.capacity() == 16383)
-    for i in 0..16382 { let _ = insert(mut p, i)? }
+    for i in 0..16382 { let _ = p.insert(i)? }
     exhausted(mut p)
     if let n = p.inspect(live) { assert(n == 42) } else { assert(false) }
     assert(p.remove(live) == Some(42))
     p.reserve(1)?
-    let next = insert(mut p, 43)?
+    let next = p.insert(43)?
     assert(next != live and p.remove(next) == Some(43))
 
     # Retain tokens across multiple trips through the identity space,
@@ -252,7 +249,7 @@ fn main() {
     var stale = List[Id[int]].new()
     for i in 0..5000 {
         var other = Pool[int].new()
-        let first = insert(mut other, i)?
+        let first = other.insert(i)?
         if let n = other.inspect(first) { assert(n == i) } else { assert(false) }
         if let Some(_) = other.get(live) { assert(false) }
         for old in stale.span() {
@@ -261,7 +258,7 @@ fn main() {
         }
         assert(other.remove(first) == Some(i))
         stale.push(first)?
-        stale.push(insert(mut other, i + 1)?)?
+        stale.push(other.insert(i + 1)?)?
     }
     # Exhaustion is still observable when all identities are held at once.
     var held = List[Pool[int]].new()
@@ -272,7 +269,7 @@ fn main() {
     exhausted(mut no_id)
     exhausted(mut no_id)
     drop(take held)
-    let kept = insert(mut p, 44)?
+    let kept = p.insert(44)?
     assert(p.remove(kept) == Some(44))
 }
 "#;
@@ -331,7 +328,7 @@ fn rejects_pool_loan_storage_and_visibility_violations() {
         "cannot move out of a read-only PoolView",
     );
     reject(
-        "fn bad() -> PoolView[int]? {\n var p = Pool[int].new()\n let id = p.try_insert(1) catch _ => return None\n p.get(id)\n}",
+        "fn bad() -> PoolView[int]? {\n var p = Pool[int].new()\n let id = p.insert(1) catch _ => return None\n p.get(id)\n}",
         "p.get",
         "returned view would escape",
     );

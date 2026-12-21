@@ -200,8 +200,9 @@ The 32-bit token space is finite. A pool must retire a slot before its
 generation would repeat. Dropping a pool can release its identity for
 reuse, but no token issued under a previous assignment of that identity
 may name a new entry. Lookup must remain safe even if a stale ID outlives
-its pool. Exhausting the available safe tokens makes `try_insert` return
-`PoolError.Exhausted` with the unaccepted value.
+its pool. `insert` reports `PoolError.Exhausted` for a depleted token
+budget and `PoolError.Allocation` for storage refusal. It drops the rejected
+item; `insert_recover` returns it with the error instead.
 An `Id[T]` grants neither a loan nor thread-safety by itself.
 
 ## Struct-of-arrays `Table[T]`

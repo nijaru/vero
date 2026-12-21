@@ -62,7 +62,8 @@ controls, not a separate backlog.
 with the [collection study](design/collections.md#construction-access-and-failure).
 
 - **Owners.** Ordinary insertion, `Box.new`, `Shared.new`, `Arc.new`,
-  `Mutex.new` and arena placement drop rejected inputs. `_recover` returns them for retry.
+  `Mutex.new` and arena placement drop rejected inputs. `_recover` returns
+  them for retry. Pool insertion distinguishes ID exhaustion from allocation refusal.
   Arena reservation and placement can fail independently. Lists and boxes
   use `TryClone`; `Copy` and `Clone` supply fallbacks.
 - **Storage.** Capacity requests, bulk growth, buffered I/O construction,

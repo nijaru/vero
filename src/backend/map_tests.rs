@@ -540,7 +540,7 @@ fn main() {
     let Some(item) = q.pop_front() else { assert(false); return }
     assert(q.capacity() == 4 and item.str() == "deque")
     var p = Pool[Text].with_capacity(4)?  # 9
-    let Ok(id) = p.try_insert(text("pool")?) else { assert(false); return }
+    let Ok(id) = p.insert(text("pool")?) else { assert(false); return }
     let Err(.Refused) = p.reserve(100) else { assert(false); return }  # 10
     let Some(item) = p.remove(id) else { assert(false); return }
     assert(p.capacity() == 4 and item.str() == "pool")

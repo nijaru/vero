@@ -69,36 +69,37 @@ impl Checker<'_> {
     }
 
     pub(super) fn register_pool(&mut self) {
-        use ParamIntent::{Mut, Read, Take};
+        use ParamIntent::{Mut, Read};
         use PoolOp::*;
 
         let item = Type::Param(0);
         let owner = Type::pool(PoolKind::Pool, item.clone());
         let id_ty = Type::pool(PoolKind::Id, item.clone());
         let view = Type::pool(PoolKind::PoolView, item.clone());
-        let insert_error = Type::Tuple(vec![
-            Type::Enum(self.checked.builtins.pool_error_enum, vec![]),
-            item.clone(),
-        ]);
+        self.register_item_insertion(
+            owner.clone(),
+            "insert",
+            "item",
+            id_ty.clone(),
+            self.checked.builtins.pool_error_enum,
+            BuiltinOp::Pool(InsertRecover),
+        );
         for (name, op, receiver, return_ty) in [
-            ("try_insert", TryInsert, Mut, id_ty.clone()),
             ("get", Get, Read, Type::Option(Box::new(view))),
             ("inspect", Project, Read, Type::CaptureAddress),
             ("entry", Project, Mut, Type::CaptureAddress),
             ("remove", Remove, Mut, Type::Option(Box::new(item.clone()))),
         ] {
-            let operand = if op == TryInsert {
-                ("item", Take, item.clone())
-            } else {
-                ("id", Read, id_ty.clone())
-            };
             let id = self.register_container_intrinsic(
                 name,
                 owner.clone(),
                 Some("T"),
-                vec![("self", receiver, owner.clone()), operand],
+                vec![
+                    ("self", receiver, owner.clone()),
+                    ("id", Read, id_ty.clone()),
+                ],
                 return_ty,
-                (op == TryInsert).then(|| insert_error.clone()),
+                None,
                 if op == Get {
                     vec![DependencySource::broad(0)]
                 } else {

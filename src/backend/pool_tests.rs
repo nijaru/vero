@@ -73,11 +73,11 @@ fn pool_allocation_refusal_and_drop_preserve_exact_owners() {
         .lines()
         .map(|line| line.parse().unwrap())
         .collect();
-    // Old pool storage on successful retry, then the removed owner from the
-    // explicit drop, then all still occupied owners and the new storage.
-    assert_eq!(&frees[..2], &[2, 1]);
+    // Old storage on retry, the rejected owner, then the removed owner.
+    // Occupied owners drop before the replacement storage.
+    assert_eq!(&frees[..3], &[2, 13, 1]);
     assert_eq!(frees.last(), Some(&12));
-    let mut payload_frees = frees[2..frees.len() - 1].to_vec();
+    let mut payload_frees = frees[3..frees.len() - 1].to_vec();
     payload_frees.sort_unstable();
     assert_eq!(payload_frees, (3..=10).collect::<Vec<_>>());
 }
@@ -93,24 +93,24 @@ impl Drop for Owner {
 fn owner(n: int) -> Owner {
     Owner { n: n, stamp: Map.of((0, n)) catch _ => trap() }
 }
-fn offer(mut pool: Pool[Owner], n: int) -> Id[Owner] ! PoolError {
-    pool.try_insert(owner(n)) catch (err, _) => fail err
-}
 fn main() -> ! PoolError {
     var pool = Pool[Owner].new()
-    let keep = offer(mut pool, 0)?
-    for i in 1..8 { let _ = offer(mut pool, i)? }
+    let keep = pool.insert(owner(0))?
+    for i in 1..8 { let _ = pool.insert(owner(i))? }
     let pending = owner(8)
     var caught = false
-    let added = pool.try_insert(take pending) catch (err, returned) => {
+    let added = pool.insert_recover(take pending) catch (err, returned) => {
         assert(err == PoolError.Allocation)
         assert(returned.n == 8 and returned.stamp.get(0) == Some(8))
         if let v = pool.inspect(keep) { assert(v.stamp.get(0) == Some(0)) }
         else { assert(false) }
         caught = true
-        pool.try_insert(take returned) catch (err, _) => fail err
+        pool.insert(take returned)?
     }
     assert(caught)
+    var empty = Pool[Owner].new()
+    let Err(.Allocation) = empty.insert(owner(9)) else { trap() }
+    assert(empty.is_empty())
     if let v = pool.inspect(added) { assert(v.n == 8) } else { assert(false) }
     let Some(retained) = pool.remove(keep) else { assert(false); return }
     assert(retained.stamp.get(0) == Some(0))
@@ -125,7 +125,7 @@ static LIVE: std::sync::Mutex<Vec<(usize, usize, usize, usize)>> = std::sync::Mu
 #[unsafe(no_mangle)]
 pub extern "C" fn __test_alloc_zeroed(size: usize, align: usize) -> *mut u8 {
     let n = ATTEMPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    if n == 11 { return __vero_alloc_zeroed(usize::MAX, align); }
+    if n == 11 || n == 14 { return __vero_alloc_zeroed(usize::MAX, align); }
     let ptr = __vero_alloc_zeroed(size, align);
     assert!(!ptr.is_null());
     LIVE.lock().unwrap().push((ptr as usize, n, size, align));

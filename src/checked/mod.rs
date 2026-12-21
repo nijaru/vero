@@ -1066,7 +1066,7 @@ pub enum PoolKind {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PoolOp {
-    TryInsert,
+    InsertRecover,
     Get,
     Project,
     Remove,

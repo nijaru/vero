@@ -97,7 +97,6 @@ impl Checker<'_> {
     }
 
     pub(super) fn register_push_methods(&mut self) {
-        use ParamIntent::{Mut, Take};
         let item = Type::Param(0);
         let deque = Type::Deque(Box::new(item.clone()));
         for (owner, name, param, op) in [
@@ -126,35 +125,53 @@ impl Checker<'_> {
                 BuiltinOp::Deque(DequeOp::PushBackRecover),
             ),
         ] {
-            let recover = format!("{name}_recover");
-            let inputs = vec![("self", Mut, owner.clone()), (param, Take, item.clone())];
-            let b = self.checked.builtins;
-            let bounds = io::binder("T", vec![trait_ref(b.storable_trait)]);
-            self.register_intrinsic(
-                &recover,
-                Some(owner.clone()),
-                1,
-                bounds.clone(),
-                inputs.clone(),
+            let id = self.register_item_insertion(
+                owner.clone(),
+                name,
+                param,
                 Type::Void,
-                Some(self.allocation_refusal(item.clone())),
-                vec![],
+                self.checked.builtins.allocation_error_enum,
                 op,
-            );
-            let id = self.collection_body(
-                io_function(
-                    name,
-                    params(&inputs),
-                    Type::Void,
-                    Some(Type::Enum(b.allocation_error_enum, vec![])),
-                ),
-                bounds,
-                &format!("fn body() {{ self.{recover}(take {param}) catch (err, _) => fail err }}"),
             );
             if matches!(owner, Type::List(_)) {
                 self.checked.builtins.list_push = id;
             }
         }
+    }
+
+    pub(super) fn register_item_insertion(
+        &mut self,
+        owner: Type,
+        name: &str,
+        param: &str,
+        result: Type,
+        error: EnumId,
+        op: BuiltinOp,
+    ) -> FnId {
+        let item = Type::Param(0);
+        let error = Type::Enum(error, vec![]);
+        let recover = format!("{name}_recover");
+        let inputs = vec![
+            ("self", ParamIntent::Mut, owner.clone()),
+            (param, ParamIntent::Take, item.clone()),
+        ];
+        let bounds = io::binder("T", vec![trait_ref(self.checked.builtins.storable_trait)]);
+        self.register_intrinsic(
+            &recover,
+            Some(owner),
+            1,
+            bounds.clone(),
+            inputs.clone(),
+            result.clone(),
+            Some(Type::Tuple(vec![error.clone(), item])),
+            vec![],
+            op,
+        );
+        self.collection_body(
+            io_function(name, params(&inputs), result, Some(error)),
+            bounds,
+            &format!("fn body() {{ self.{recover}(take {param}) catch (err, _) => fail err }}"),
+        )
     }
 
     pub(super) fn collection_body(

@@ -61,7 +61,7 @@ impl<'p> Function<'_, 'p> {
             unreachable!();
         };
         let slots = self.pool_slots(item);
-        if op == PoolOp::TryInsert {
+        if op == PoolOp::InsertRecover {
             // The take parameter moves into either the slot or the error.
             let item = self.expr(&args[1].value)?;
             return self.pool_insert(&pool, &slots, &item, ty);

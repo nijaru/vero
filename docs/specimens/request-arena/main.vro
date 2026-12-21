@@ -11,7 +11,7 @@ struct Node {
 enum RequestError {
     ArenaFull,
     @from Storage(AllocationError),
-    PoolFull,
+    @from PoolFailure(PoolError),
     MissingNode
 }
 
@@ -29,7 +29,7 @@ fn request_work() -> int ! RequestError {
 }
 
 fn node(mut graph: Pool[Node]) -> Id[Node] ! RequestError {
-    graph.try_insert(Node { edges: [None, None] }) catch _ => fail .PoolFull
+    graph.insert(Node { edges: [None, None] })?
 }
 
 fn link(mut graph: Pool[Node], parent: Id[Node], first: Id[Node], second: Id[Node]) -> ! RequestError {

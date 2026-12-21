@@ -29,7 +29,7 @@ const STORAGE: [&str; 6] = [
     }"#,
     r#"var pool = Pool[Row].new()
     for i in 0..n {
-        let id = pool.try_insert(Row { x: value(i), offset: i }) catch _ => return -1
+        let id = pool.insert(Row { x: value(i), offset: i }) catch _ => return -1
         if let mut row = pool.entry(id) { let delta = row.offset; row.x += delta }
         let removed = pool.remove(id) ?? return -1
         total += removed.x - i

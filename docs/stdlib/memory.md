@@ -122,7 +122,8 @@ fn clear(mut self) -> void
 fn capacity(self) -> int
 fn with_capacity(capacity: int) -> Pool[T] ! AllocationError
 fn reserve(mut self, additional: int) -> void ! AllocationError
-fn try_insert(mut self, take item: T) -> Id[T] ! (PoolError, T)
+fn insert(mut self, take item: T) -> Id[T] ! PoolError
+fn insert_recover(mut self, take item: T) -> Id[T] ! (PoolError, T)
 fn get(self, id: Id[T]) -> Option[PoolView[T]] from self
 accessor inspect(self, id: Id[T]) -> read T
 accessor entry(mut self, id: Id[T]) -> mut T
@@ -132,8 +133,10 @@ fn remove(mut self, id: Id[T]) -> Option[T]
 [Capacity](collections.md#collection-capacity) includes reusable slots but excludes
 permanently retired slots. Growth preserves all live tokens and never
 revives stale ones. A positive reservation that exceeds the safe token
-budget returns `AllocationError.Refused`. `try_insert` reports token
-exhaustion separately.
+budget returns `AllocationError.Refused`. Insertion distinguishes
+`PoolError.Exhausted` from `PoolError.Allocation`. Both leave the pool
+unchanged. `insert` drops a rejected item; `insert_recover` returns it
+with the error.
 
 `PoolView[T]` is the pool's read-only dependent element view and
 projects the visible fields of `T` directly. `inspect` yields the stored
@@ -146,6 +149,4 @@ of those traits on `T`. Removal returns the owner and invalidates the
 token. `len` counts live items. `clear` destroys them and invalidates
 all their tokens. Dropping a pool releases its identity for reuse only
 when a fresh generation is available. Recycling never revives a stale
-`Id[T]` and does not widen the 32-bit token. `PoolError` distinguishes
-allocation refusal from exhausted safe tokens. Both errors preserve the
-pool and return the unaccepted item.
+`Id[T]` and does not widen the 32-bit token.

@@ -91,7 +91,7 @@ fn main() {
     var scratch = Arena.new(256)?
     let sample = scratch.alloc(Sample { value: 42 })?
     var saved = Pool[int].new()
-    let id = saved.try_insert(sample.value) catch _ => return
+    let id = saved.insert(sample.value) catch _ => return
     scratch.reset()
     print(saved.remove(id) ?? 0)?
     print(saved.get(id).is_none())?

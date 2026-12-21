@@ -419,8 +419,8 @@ fn main() {
     with n = d.inspect() { assert(n.load() == 8) }
     t.push(Row { a: Token { drops: d.share() }, b: Token { drops: d.share() } })?
     drop(take t)
-    let Ok(a) = p.try_insert(Token { drops: d.share() }) else { assert(false); return }
-    let Ok(b) = p.try_insert(Token { drops: d.share() }) else { assert(false); return }
+    let Ok(a) = p.insert(Token { drops: d.share() }) else { assert(false); return }
+    let Ok(b) = p.insert(Token { drops: d.share() }) else { assert(false); return }
     let Some(old) = p.remove(a) else { assert(false); return }
     assert(p.len() == 1)
     let room = p.capacity()
@@ -429,7 +429,7 @@ fn main() {
     assert(p.is_empty() and p.capacity() == room)
     with n = d.inspect() { assert(n.load() == 11) }
     for i in 0..2 {
-        let Ok(new) = p.try_insert(Token { drops: d.share() }) else { assert(false); return }
+        let Ok(new) = p.insert(Token { drops: d.share() }) else { assert(false); return }
         assert(new != a and new != b)
     }
     if let item = p.inspect(b) { assert(false) }
@@ -440,7 +440,7 @@ fn main() {
     with n = d.inspect() { assert(n.load() == 14) }
     var ids = Pool[int].new()
     for i in 0..300 {
-        let Ok(id) = ids.try_insert(i) else { assert(false); return }
+        let Ok(id) = ids.insert(i) else { assert(false); return }
         assert(ids.len() == 1)
         ids.clear()
         assert(ids.len() == 0 and ids.remove(id) == None)
