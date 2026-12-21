@@ -109,19 +109,27 @@ return type and contract match: `Str.find` and `split_once` take
 
 ### Active sprint · days
 
-**Closure & boxed callable ergonomics and non-blocking channel handoff landed:**
-`pure own`, `+ Send` / `+ Share` on `Box[...]` and owned callable parameters,
-aliased boxed callables, and lending `Box[pure own ...]` to `pure fn`; plus
-non-suspending `Sender.try_send` / `Receiver.try_recv` with owner recovery
-and an executable multi-module [spooler](design/spool.md) control in
-[tests/mutex_channel.rs](../tests/mutex_channel.rs).
+**Active sprint status:**
+- Stdlib consolidation (`bf18141`), closure/boxed callable ergonomics (`233715f`),
+  and non-blocking `Channel.try_send`/`try_recv` + executable
+  [spooler](design/spool.md) control (`ca652ae`) landed.
+- All four [review gates](#language-design-review) (`ffi`, `gpu_gate4`,
+  `scope_gate3`, `mutex_channel`) pass on HEAD; Friction Ledger #3
+  (fine-grained capabilities vs. `pure` + `via`) settled as `keep-binary-pure`
+  in [semantic-audit.md](design/semantic-audit.md#1-effects-capabilities-and-error-boundaries).
+- **Compiler architecture baseline measured** on [Inventory](../tests/fixtures/inventory/README.md)
+  (7 modules, macOS arm64, release `vero`, LLVM 23): warm check `3.1 ms`,
+  cold check `49.2 ms`, single-module body-edit check `50.8 ms`; warm build
+  hit `28 ms`, comment-edit build `95–102 ms` (recheck + MLIR hash hit),
+  real body-edit build `291 ms` (`-O0`) / `489 ms` (`-O2`/`-O3`, matching
+  cold build `284 ms` / `462–476 ms`).
 
-**Next: remaining systems/concurrency gates, capability evaluation, and compiler architecture.**
-Check foreign lifetime, numeric order, and device visibility across the
-[four gates](#language-design-review); evaluate whether fine-grained
-capabilities (`Fs`/`Net`/`Clock`, Friction Ledger #3) earn changes over
-binary `pure`; then separate cold build, changed-body rebuild, and relink
-costs before choosing compilation units.
+**Next: compiler architecture (incremental check & compilation units).**
+The baseline shows two clear bottlenecks on real body edits: (1) intra-package
+body edits recheck the whole package + stdlib (~51 ms vs. 3.1 ms warm), and
+(2) any MLIR change recompiles and relinks the whole program (~291 ms `-O0`,
+~489 ms `-O2`). Separate stdlib/module check caching and per-module object
+compilation before changing compilation units.
 
 ### Review coverage
 

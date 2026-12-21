@@ -37,11 +37,15 @@ and handlers), Zig (error unions), Go (explicit error values).
   through every intermediate function. Vero's `pure` rejects I/O, which is
   binary (all or nothing), rather than distinguishing "needs clock" from
   "needs filesystem".
-- **Verdict:** Do **not** adopt general algebraic effect handlers (they
-  obscure non-local control flow and dispatch cost). **Do** evaluate
-  whether Vero's closure/capability ergonomics can narrow the gap — e.g.,
-  cleaner fallible closure syntax and explicit capability parameters —
-  during the active closure-ergonomics sprint.
+- **Verdict (`keep-binary-pure`):** Do **not** adopt general algebraic
+  effect handlers or a `needs Fs`/`Net`/`Clock` effect-row system. On
+  `logscope` and `readings`, `pure` + `via` already prevents ambient I/O
+  in pure cores and constrains wrappers to caller-supplied callbacks, while
+  ordinary I/O boundaries (`Pull`, `Write`, `Sender`, `Box[pure own ...]`)
+  are already parameterized without duplicating the type system with effect
+  polymorphism. Reopen only if a multi-package service shows material
+  plumbing friction across >3 intermediate layers that `pure` + `via`
+  cannot absorb.
 
 ### 2. Ownership, views, and bounds
 
@@ -143,6 +147,6 @@ Actionable deltas driving upcoming work. Close and archive rows once landed.
 | --- | --- | --- | --- | --- | --- |
 | 1 | Rust-cloned method proliferation (`rfind`, `rsplit_once`, `trim_*`, `*_atomic`, `create_dir_all`, `Duration.as_*` type mismatch) | Go, Python, stdlib audit | `std.text`, `std.fs`, `std.time`, [views.vro](../../examples/views.vro) | `adopt` | landed |
 | 2 | Fallible closure ergonomics, `pure own`, and `Box[(...) + Send + Share]` after `9cb47f8` | Blood (`fails`), Koka, Readings | [readings](next.md#retain-the-scoring-rule), `tests/closures.rs`, `tests/erasure.rs` | `adopt` | landed |
-| 3 | Coarse binary `pure` vs. explicit fine-grained capabilities (`Fs`/`Net`/`Clock`) | Blood (`needs`), Roc | [logscope](../../examples/logscope/README.md), [readings](next.md#retain-the-scoring-rule) | `experiment` | open |
+| 3 | Coarse binary `pure` vs. explicit fine-grained capabilities (`Fs`/`Net`/`Clock`) | Blood (`needs`), Roc | [logscope](../../examples/logscope/README.md), [readings](next.md#retain-the-scoring-rule) | `keep-binary-pure` | settled |
 | 4 | `slice`/`try_slice` & `read_*`/`try_read_*` duplication vs. static bounds | Blood refinements, Rattle `requires`, Vero `Index[N]` | [inventory wire](../../tests/fixtures/inventory/src/wire/lib.vro) | `defer` | open |
 | 5 | Protocol invariants & verified lowering beyond ownership/match | Rattle (AnTT/MIR refinement), Bend 2 (`law`/`--verdict`) | [spooler](spool.md), [correctness.md](correctness.md#what-rattle-changes-about-the-comparison) | `keep-external` | settled |
