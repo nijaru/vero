@@ -162,7 +162,7 @@ fn main() {
     var (tx, rx) = Channel[List[int]].bounded(1) catch _ => return
     scope work {
         work.spawn(own || {
-            let batch = List.of(10, 12, 20)
+            let batch = List.of(10, 12, 20) catch _ => return
             tx.send(take batch) catch _ => return
         }) catch _ => return
         let batch = rx.recv() catch _ => return
@@ -210,7 +210,7 @@ fn total(take batch: List[int]) -> int ! (SpawnError, List[int]) {
 }
 
 fn main() {
-    match total(List.of(10, 12, 20)) {
+    match total(List.of(10, 12, 20)?) {
         Ok(sum) => print(sum)?,
         Err((_, pending)) => print("not started", pending.len())?,
     }

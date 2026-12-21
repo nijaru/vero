@@ -31,6 +31,12 @@ fixed-width integers `i8` through `i64` and `u8` through `u64`, or
 `Index[N]`. This keeps float representations such as negative zero
 and NaN bit patterns out of type identity.
 
+For a direct function or method call under `?` or `catch`, the expected
+value type constrains the success type, not the error type. For example,
+`let bytes: List[u8] = List.from([1, 255])?` checks both literals as
+`u8`. A value of 256 is rejected at the literal. No narrowing conversion
+is inserted. The same rule applies to the payload of an option under `?`.
+
 Type and constant defaults apply after inference from explicit arguments and
 local constraints. A named parameter can also have a declaration-checked
 constant default such as `limit: int = 100`. An optional parameter can

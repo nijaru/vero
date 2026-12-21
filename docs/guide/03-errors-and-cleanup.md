@@ -104,7 +104,7 @@ fn enqueue(mut queue: List[Text], take item: Text, limit: int) -> Receipt ! Text
 }
 
 fn main() {
-    var queue = List.of(text("west")?)
+    var queue = List.of(text("west")?)?
     let pending = text("east")?
     let receipt = enqueue(mut queue, take pending, 1) catch returned => {
         print("retry", returned)?

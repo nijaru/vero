@@ -52,8 +52,8 @@ impl Body<'_, '_> {
         })?;
         let (owner, target, insert_result) = match decl {
             Declaration::List => (
-                Type::List(Box::new(item)),
-                CallTarget::Builtin(BuiltinOp::List(ListOp::PushLiteral)),
+                Type::List(Box::new(item.clone())),
+                CallTarget::Function(self.program().builtins.list_push, vec![item]),
                 Type::Void,
             ),
             Declaration::Map => {
@@ -67,7 +67,7 @@ impl Body<'_, '_> {
                     .check_map_arguments(key, value, &self.env.generics, span)?;
                 // Keep the writeback contract of an explicit Map.insert.
                 let owner = Type::map(key.clone(), value.clone());
-                let id = self.program().builtins.map_insert_literal;
+                let id = self.program().builtins.map_insert;
                 (owner, CallTarget::Function(id, fields.clone()), Type::Void)
             }
             _ => {
@@ -75,7 +75,7 @@ impl Body<'_, '_> {
                     .check_map_arguments(&item, &Type::Void, &self.env.generics, span)?;
                 (
                     Type::Struct(set, vec![item]),
-                    CallTarget::Builtin(BuiltinOp::Set(SetOp::InsertLiteral, None)),
+                    CallTarget::Builtin(BuiltinOp::Set(SetOp::Insert, None)),
                     Type::Bool,
                 )
             }
@@ -85,6 +85,13 @@ impl Body<'_, '_> {
         // Expand to checked bindings and existing insertion operations. The
         // ordinary cleanup graph owns the partial collection if an argument
         // returns, fails, or otherwise leaves this block before insertion.
+        // A local break returns refusal as a value, even in an infallible
+        // caller. Check arguments before creating this target so written
+        // transfers retain their enclosing loop or function.
+        let id = LoopId(self.next_loop);
+        self.next_loop += 1;
+        let error = Type::Enum(self.program().builtins.allocation_error_enum, vec![]);
+        let result = Type::result(owner.clone(), error.clone());
         self.scopes.push(BTreeMap::new());
         let local = self.local("$collection", owner.clone(), true, span);
         let init = self.node(
@@ -102,7 +109,7 @@ impl Body<'_, '_> {
             otherwise: None,
         }];
         for mut item in items {
-            let receiver = self.collection_place(local, &owner, Acquisition::Mut, span);
+            let receiver = self.collection_place(local, Acquisition::Mut, span);
             let mut operands = vec![CheckedArgument {
                 parameter: 0,
                 acquisition: Acquisition::Mut,
@@ -128,7 +135,7 @@ impl Body<'_, '_> {
                     } else {
                         Acquisition::Move
                     };
-                    let value = self.collection_place(local, ty, acquisition, span);
+                    let value = self.collection_place(local, acquisition, span);
                     operands.push(CheckedArgument {
                         parameter: i + 1,
                         acquisition,
@@ -148,45 +155,67 @@ impl Body<'_, '_> {
                 item.parameter = 1;
                 operands.push(item);
             }
-            let expr = self.node(
+            let inserted = self.node(
                 span,
-                insert_result.clone(),
+                Type::result(insert_result.clone(), error.clone()),
                 C::Call(target.clone(), operands),
             );
-            statements.push(CheckedStmt::Expression(expr));
-        }
-        let tail = self.collection_place(local, &owner, Acquisition::Move, span);
-        self.scopes.pop();
-        Ok((
-            owner.clone(),
-            C::Block(CheckedBlock {
+            let failed = self.local("$refusal", error.clone(), false, span);
+            let cause = self.slot_expr(failed, span);
+            let cause = self.own(cause)?;
+            let handler = CheckedArm {
+                pattern: self.slot_pattern(failed, span),
+                guard: None,
+                body: self.collection_exit(id, &result, VariantId::Err, cause, span),
+                cleanup: vec![],
+            };
+            let checked = self.node(
                 span,
-                statements,
-                tail: Some(Box::new(tail)),
-                ty: owner,
-                cleanup: Vec::new(),
-                exit: None,
-            }),
+                insert_result.clone(),
+                C::Catch(Box::new(inserted), Box::new(handler)),
+            );
+            statements.push(CheckedStmt::Expression(checked));
+        }
+        let value = self.collection_place(local, Acquisition::Move, span);
+        let tail = self.collection_exit(id, &result, VariantId::Ok, value, span);
+        self.scopes.pop();
+        let mut body = empty_block(span);
+        body.statements = statements;
+        body.tail = Some(Box::new(tail));
+        body.ty = Type::Never;
+        Ok((
+            result,
+            C::Loop(id, Box::new(CheckedLoopHead::Loop), body, vec![]),
         ))
+    }
+
+    fn collection_exit(
+        &mut self,
+        id: LoopId,
+        result: &Type,
+        case: VariantId,
+        value: CheckedExpr,
+        span: Span,
+    ) -> CheckedExpr {
+        let payload = self.node(span, result.clone(), C::Variant(case, vec![(0, value)]));
+        self.node(
+            span,
+            Type::Never,
+            C::Transfer {
+                exit: Exit::Break(id),
+                value: Some(Box::new(payload)),
+                cleanup: vec![],
+            },
+        )
     }
 
     fn collection_place(
         &mut self,
         local: LocalId,
-        ty: &Type,
         acquisition: Acquisition,
         span: Span,
     ) -> CheckedExpr {
-        let mut expr = self.node(
-            span,
-            ty.clone(),
-            C::Place(CheckedPlace {
-                root: local,
-                projections: Vec::new(),
-                ty: ty.clone(),
-                span,
-            }),
-        );
+        let mut expr = self.slot_expr(local, span);
         expr.acquisition = Some(acquisition);
         expr
     }

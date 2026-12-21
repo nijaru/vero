@@ -49,7 +49,7 @@ impl Checker<'_> {
                 From,
                 vec![("items", Read, Type::Span(Box::new(elem.clone())))],
                 list.clone(),
-                None,
+                Some(allocation_error),
             ),
             (
                 "pop",
@@ -132,7 +132,7 @@ impl Checker<'_> {
             let bounds = io::binder("T", vec![trait_ref(b.storable_trait)]);
             self.register_intrinsic(
                 &recover,
-                Some(owner),
+                Some(owner.clone()),
                 1,
                 bounds.clone(),
                 inputs.clone(),
@@ -141,7 +141,7 @@ impl Checker<'_> {
                 vec![],
                 op,
             );
-            self.collection_body(
+            let id = self.collection_body(
                 io_function(
                     name,
                     params(&inputs),
@@ -151,6 +151,9 @@ impl Checker<'_> {
                 bounds,
                 &format!("fn body() {{ self.{recover}(take {param}) catch (err, _) => fail err }}"),
             );
+            if matches!(owner, Type::List(_)) {
+                self.checked.builtins.list_push = id;
+            }
         }
     }
 
@@ -159,12 +162,12 @@ impl Checker<'_> {
         mut f: CheckedFunction,
         generics: GenericParams,
         source: &str,
-    ) {
+    ) -> FnId {
         f.inherent_on = Some(f.params[0].ty.clone());
         f.impl_generic_count = generics.params.len();
         f.generics = generics;
         self.check_io_body(&mut f, source);
-        self.push_io_function(f);
+        self.push_io_function(f)
     }
 
     fn register_sequence_methods(&mut self, owner: &Type) {

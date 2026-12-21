@@ -46,10 +46,10 @@ fn main() {
     var left = a.span_mut()
     var right = b.span_mut()
     ordered(left, right)
-    ordered(List.of(1, 2), List.of(1, 2, 0))
-    let by_row = Map.of((List.of(1, 2), 42))
-    assert(by_row.get(List.of(1, 2)) == Some(42))
-    assert(by_row.get(List.of(1, 3)) == None)
+    ordered(List.of(1, 2)?, List.of(1, 2, 0)?)
+    let by_row = Map.of((List.of(1, 2)?, 42))?
+    assert(by_row.get(List.of(1, 2)?) == Some(42))
+    assert(by_row.get(List.of(1, 3)?) == None)
     ordered((1, 2), (1, 3))
     let empty: int? = None
     ordered(empty, Some(9))
@@ -57,32 +57,32 @@ fn main() {
     let err: int ! int = Err(1)
     ordered(ok, err)
     ordered(Box.new(1)?, Box.new(2)?)
-    var rows = List.of([2, 1], [1, 3], [1, 2])
+    var rows = List.of([2, 1], [1, 3], [1, 2])?
     rows.sort()
     assert(rows[0] == [1, 2] and rows[2] == [2, 1])
-    var nested = [List.of(2), List.of(1, 9), List[int].new()]
+    var nested = [List.of(2)?, List.of(1, 9)?, List[int].new()]
     nested.sort()
-    assert(nested[0].is_empty() and nested[1] == List.of(1, 9))
+    assert(nested[0].is_empty() and nested[1] == List.of(1, 9)?)
     let nan = 0.0 / 0.0
     assert([1.0, nan].partial_cmp([1.0, 2.0]) == None)
     assert([1.0, nan] < [2.0, 0.0])
     let source = text("first")?
-    let a = Map.of((1, source.str()), (2, "second"))
-    var b = Map.of((2, "second"), (1, "first"))
+    let a = Map.of((1, source.str()), (2, "second"))?
+    var b = Map.of((2, "second"), (1, "first"))?
     assert(a == b)
     b.insert(1, "changed")?
     assert(a != b)
     b.remove(1)
     b.insert(3, "first")?
     assert(a != b)
-    let m = Map.of((1, text("a")?), (2, text("b")?))
-    assert(m == Map.of((2, text("b")?), (1, text("a")?)))
-    assert(m != Map.of((2, text("c")?), (1, text("a")?)))
-    assert(Set.of(1, 2) == Set.of(2, 1))
+    let m = Map.of((1, text("a")?), (2, text("b")?))?
+    assert(m == Map.of((2, text("b")?), (1, text("a")?))?)
+    assert(m != Map.of((2, text("c")?), (1, text("a")?))?)
+    assert(Set.of(1, 2)? == Set.of(2, 1)?)
     var sink = TextBuilder.new()
     42.debug(mut sink) catch _ => { assert(false) }
-    Map.of((1, text("café\n")?)).debug(mut sink) catch _ => { assert(false) }
-    Set.of(9).debug(mut sink) catch _ => { assert(false) }
+    Map.of((1, text("café\n")?))?.debug(mut sink) catch _ => { assert(false) }
+    Set.of(9)?.debug(mut sink) catch _ => { assert(false) }
     assert(sink.str() == "42{1: \"café\\n\"}{9}")
 }
 "#,
@@ -110,23 +110,23 @@ impl TryClone for Refusing {
     }
 }
 fn main() -> ! AllocationError {
-    let tokens = List.of(Token { value: 99 })
+    let tokens = List.of(Token { value: 99 })?
     let duplicate = copy_items(tokens)?
     assert(duplicate[0].value == 99)
     let x = 42.try_clone()?
     assert(x == 42)
     let drops = Arc.new(Atomic.new(0))
-    let items = List.of(Refusing { id: 1, drops: drops.share() }, Refusing { id: 2, drops: drops.share() })
+    let items = List.of(Refusing { id: 1, drops: drops.share() }, Refusing { id: 2, drops: drops.share() })?
     let Err(.Refused) = items.try_clone() else { assert(false); return }
     assert(items.len() == 2 and items[0].id == 1)
     with n = drops.inspect() { assert(n.load() == 1) }
     drop(take items)
     with n = drops.inspect() { assert(n.load() == 3) }
-    let bytes = Bytes.of(1u8, 2u8)
+    let bytes = Bytes.of(1u8, 2u8)?
     var other = bytes.try_clone()?
     other.push(3)?
     assert(bytes.len() == 2 and other.len() == 3)
-    let words = List.of(text("yes")?, text("no")?)
+    let words = List.of(text("yes")?, text("no")?)?
     var owners = words.clone()
     owners.clear()
     assert(words[0].str() == "yes")

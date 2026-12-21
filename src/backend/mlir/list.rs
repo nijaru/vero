@@ -18,15 +18,14 @@ impl<'p> Function<'_, 'p> {
     ) -> Option<Value> {
         use ListOp::*;
         if matches!(op, From | WithCapacity | Filled) {
-            let list_ty = match ty {
-                Type::Result { ok, .. } => ok.as_ref(),
-                _ => ty,
+            let Type::Result { ok, err } = ty else {
+                unreachable!()
             };
-            let elem = list_ty.element().unwrap();
+            let elem = ok.element().unwrap();
             if op == From {
                 let view = self.sequence(&args[0].value)?;
                 let (base, len) = self.view_parts(&view);
-                return self.new_list(&len, elem, ty, span, Some(ListInit::Copy(base)));
+                return self.new_list(&len, elem, ty, err, Some(ListInit::Copy(base)));
             }
             let n = self.expr(&args[0].value)?;
             let init = if op == Filled {
@@ -35,7 +34,7 @@ impl<'p> Function<'_, 'p> {
                 None
             };
             self.check_list_size(&n, span);
-            return self.new_list(&n, elem, ty, span, init);
+            return self.new_list(&n, elem, ty, err, init);
         }
         let receiver = self.address(&args[0].value)?;
         let owner = &args[0].value.ty;
@@ -188,11 +187,6 @@ impl<'p> Function<'_, 'p> {
             this.store(&slot, &item);
             this.store(&len_ptr, &required);
         };
-        if op == PushLiteral {
-            self.require(&accepted, span, "List allocation refused");
-            insert(self);
-            return Some(self.unit());
-        }
         self.choose(
             &accepted,
             &self.ty(ty),
@@ -215,7 +209,7 @@ impl<'p> Function<'_, 'p> {
         n: &Value,
         elem: &Type,
         ty: &Type,
-        span: Span,
+        err: &Type,
         init: Option<ListInit>,
     ) -> Option<Value> {
         let data = self.allocate_list_data(n, elem);
@@ -239,10 +233,6 @@ impl<'p> Function<'_, 'p> {
                 list = this.insert(&list, 1, n);
             }
             this.insert(&list, 2, n)
-        };
-        let Type::Result { err, .. } = ty else {
-            self.require(&accepted, span, "List allocation refused");
-            return Some(build(self));
         };
         self.choose(
             &accepted,

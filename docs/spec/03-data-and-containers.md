@@ -135,11 +135,11 @@ These owners accept only storage-eligible values. Wrapping a view in an
 option, result, or tuple does not make it eligible. See
 [dependent views](02-ownership-and-borrowing.md#dependent-views).
 
-`List.of(a, b)` constructs a list in argument order. `Map.of((k, v), ...)`
-and `Set.of(a, b)` construct a map or set using ordinary insertion
-semantics. These are hosted conveniences with ordinary ownership
-acquisition and trapping allocation refusal.
-See [constructor contracts](../stdlib/collections.md#list-and-map-constructors).
+`List.of`, `Bytes.of`, `Map.of` and `Set.of` evaluate and insert each
+argument before evaluating the next. On refusal they destroy the rejected
+input and partial collection and return `AllocationError` without evaluating
+later arguments. An exit from an argument still targets its enclosing
+function or loop. See [constructor contracts](../stdlib/collections.md#list-and-map-constructors).
 
 ## Scoped `Arena`
 
@@ -262,7 +262,7 @@ and stores. The type supplies the layout without hand-maintained
 parallel arrays. Vectorization and coalescing still depend on the
 loop's accesses and the target.
 
-## Allocation policy: hosted convenience over recoverable primitives
+## Allocation and storage
 
 Hosted collections use the process allocator. Moving a collection,
 passing it to a helper or sending it to another worker does not rebind

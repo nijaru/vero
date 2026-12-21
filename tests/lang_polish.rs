@@ -62,7 +62,7 @@ fn main() {
     let i = Index[4].from(i: 2)
     v = v.replace(value: 7, lane: i)
     assert(v.extract(lane: i) == 7)
-    var xs = List.from(items: [2, 1])
+    var xs = List.from(items: [2, 1])?
     xs.push(item: 3)?
     xs.sort(by: |a, b| a.cmp(other: b))
     xs.sort_unstable(by: |a, b| a.cmp(b))
@@ -282,7 +282,7 @@ fn main() {
     assert(apply(ys, |x| x * n) == 28)
     assert(apply(ys, |x| x + 2) == 18)
     assert(apply(xs, |x| x + 1) == 8)
-    let words = List.of(text("four")?, text("two")?)
+    let words = List.of(text("four")?, text("two")?)?
     assert(consume(sizes(words.span())) == 7)
     let lengths = sizes(take words)
     assert(consume(lengths) == 7)
@@ -360,7 +360,7 @@ fn main() {
     let input = Input {}
     let Ok(6) = first(input) else { assert(false); return }
     let Err(77) = input.map(|x| x * 2).fold(0, |a,x| a + x) else { assert(false); return }
-    let p = List.of(text("a")?, text("bbb")?).filter(|s| s.len() > 1).map(|s| s.str())
+    let p = List.of(text("a")?, text("bbb")?)?.filter(|s| s.len() > 1).map(|s| s.str())
     for s in p { assert(s == "bbb") }
 }
 "#,
@@ -384,11 +384,11 @@ fn main() {
         "scoped traversal adapter cannot escape",
     );
     reject(
-        "fn main() { var xs = List.of(1); let p = xs.filter(|x| true); xs.push(2)?; for x in p {} }",
+        "fn main() { var xs = List.of(1)?; let p = xs.filter(|x| true); xs.push(2)?; for x in p {} }",
         "live loan",
     );
     reject(
-        "fn main() { var xs = List.of(1); let p = (take xs).map(|n| n); xs.clear(); for n in p {} }",
+        "fn main() { var xs = List.of(1)?; let p = (take xs).map(|n| n); xs.clear(); for n in p {} }",
         "moved or partially moved",
     );
     reject(
@@ -396,7 +396,7 @@ fn main() {
 fn forward(take xs: some Each[int]) -> opaque Each[int] from value xs {
     (take xs).map(|n| n)
 }
-fn main() { var xs = List.of(1); let p = forward(xs.span()); xs.clear(); for n in p {} }"#,
+fn main() { var xs = List.of(1)?; let p = forward(xs.span()); xs.clear(); for n in p {} }"#,
         "live loan",
     );
     reject(

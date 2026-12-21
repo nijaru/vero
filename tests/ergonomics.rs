@@ -73,13 +73,13 @@ fn interrupted() -> void ! int {
         Entry.Pair { first: item(4), second: item(5) },
         .Pair { second: item(6), first: stop()? },
         .Single(item(8)),
-    )
+    ) catch _ => fail 99
 }
 fn main() {
     let entries = List.of(
         Entry.Pair { second: item(2), first: item(1) },
         .Single(item(3)),
-    )
+    )?
     for entry in take entries {
         match take entry {
             .Pair { first, .. } => assert(first.id == 1),
@@ -832,12 +832,16 @@ fn main() {
     rows.value[0] += 2
     assert(table.value[0] == 7)
 
-    let sorted = List.from([1, 2, 3])
+    let bytes: List[u8] = List.from([1, 255])?
+    let repeated: List[u8] = List.filled(2, 255) catch _ => trap()
+    let spare: List[u8] = List.with_capacity(2)?
+    assert(bytes[1] == repeated[1] and spare.capacity() >= 2)
+    let sorted = List.from([1, 2, 3])?
     assert(sorted.len() == 3 and sorted[2] == 3)
-    var nums = List.from([3, 1, 2])
+    var nums = List.from([3, 1, 2])?
     sort_generic(mut nums)
     assert(nums[0] == 1 and nums[2] == 3)
-    var copy = List.from(nums.span())
+    var copy = List.from(nums.span())?
     copy.reverse()
     assert(copy[0] == 3 and nums[0] == 1)
     var small = [3, 2, 1]
@@ -849,7 +853,7 @@ fn main() {
     span.reverse()
     span.sort(by: |a, b| Order.cmp(a, b))
     assert(span[0] == 1 and span[2] == 3)
-    var empty = List[int].from([])
+    var empty = List[int].from([])?
     empty.sort()
     empty.sort_unstable()
     let Ok(()) = empty.try_sort() else { assert(false); return }

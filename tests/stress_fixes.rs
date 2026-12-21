@@ -301,40 +301,46 @@ impl Equal for Key { fn eq(self, other: Self) -> bool { self.id / 10 == other.id
 impl Hash for Key { fn hash[H: Hasher](self, mut h: H) { (self.id / 10).hash(mut h) } }
 fn item(id: int) -> Item { print("make", id) catch _ => assert(false); Item { id } }
 fn stop() -> Item ! int { fail 99 }
-fn partial() -> void ! int { let xs = List.of(item(30), stop()?) }
+fn partial() -> void ! int { let xs = List.of(item(30), stop()?) catch _ => fail 98 }
 fn partial_map() -> void ! int {
-    let entries = Map.of((Key { id: 40 }, item(40)), (Key { id: 50 }, stop()?))
+    let entries = Map.of((Key { id: 40 }, item(40)), (Key { id: 50 }, stop()?)) catch _ => fail 98
 }
 fn main() {
-    let nums: List[u8] = List.of(1, 2, 255)
-    assert(nums[2] == 255 and List[int].of().is_empty())
-    let empty: List[int] = List.of()
+    let pending: List[u8] ! AllocationError = List.of(1, 2, 255)
+    let nums = (take pending)?
+    let exit = loop {
+        let _ = List.of(1, if nums[0] == 1 { break 7 } else { 2 })?
+        break 8
+    }
+    assert(exit == 7)
+    assert(nums[2] == 255 and List[int].of()?.is_empty())
+    let empty: List[int] = List.of()?
     assert(empty.is_empty())
-    let m = Map.of((1, 2), (1, 3))
+    let m = Map.of((1, 2), (1, 3))?
     assert(m.len() == 1 and m.get(1) == Some(3))
-    let typed: Map[u8, u8] = Map.of((1, 2))
-    assert(typed.get(1) == Some(2) and Map[int, int].of().len() == 0)
-    let empty_map: Map[int, int] = Map.of()
+    let typed: Map[u8, u8] = Map.of((1, 2))?
+    assert(typed.get(1) == Some(2) and Map[int, int].of()?.len() == 0)
+    let empty_map: Map[int, int] = Map.of()?
     assert(empty_map.len() == 0)
-    let s = Set.of(1, 2, 1)
-    assert(s.len() == 2 and s.contains(2) and Set[int].of().len() == 0)
-    let empty_set: Set[int] = Set.of()
+    let s = Set.of(1, 2, 1)?
+    assert(s.len() == 2 and s.contains(2) and Set[int].of()?.len() == 0)
+    let empty_set: Set[int] = Set.of()?
     assert(empty_set.len() == 0)
-    let typed_set: Set[u8] = Set.of(255)
+    let typed_set: Set[u8] = Set.of(255)?
     assert(typed_set.contains(255))
     let owned = item(1)
-    let xs = List.of(take owned, item(2))
+    let xs = List.of(take owned, item(2))?
     assert(xs[0].id == 1 and xs[1].id == 2)
     drop(take xs)
     let pair = (Key { id: 10 }, item(3))
-    let entries = Map[Key, Item].of(take pair, (Key { id: 11 }, item(4)), (Key { id: 20 }, item(5)))
+    let entries = Map[Key, Item].of(take pair, (Key { id: 11 }, item(4)), (Key { id: 20 }, item(5)))?
     assert(entries.len() == 2)
     let query = Key { id: 12 }
     if let v = entries.inspect(query) { assert(v.id == 4) } else { assert(false) }
     drop(take query)
     drop(take entries)
     let k = Key { id: 30 }
-    let keys = Set[Key].of(take k, Key { id: 31 })
+    let keys = Set[Key].of(take k, Key { id: 31 })?
     assert(keys.len() == 1)
     drop(take keys)
     partial() catch e => { assert(e == 99) }
@@ -427,7 +433,7 @@ struct Item { id: int }
 impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
 fn item(id: int) -> Item { Item { id } }
 fn main() {
-    var xs = List.of(item(1), item(2), item(3))
+    var xs = List.of(item(1), item(2), item(3))?
     xs.swap(0, 2)
     assert(xs[0].id == 3 and xs[2].id == 1)
     xs.swap(1, 1)
@@ -445,7 +451,7 @@ fn main() {
     );
     assert_eq!(f.run(), "1\n3\n2\n4\n5\n");
     for body in [
-        "var a = List.of(1); a.swap(0, -1)",
+        "var a = List.of(1)?; a.swap(0, -1)",
         "var a = [1]; var s = a.span_mut(); s.swap(1, 1)",
         "var a = [1]; a.swap(-1, 0)",
     ] {

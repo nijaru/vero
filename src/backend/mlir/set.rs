@@ -16,7 +16,6 @@ impl<'p> Function<'_, 'p> {
         let map_op = match op {
             SetOp::Contains => MapOp::Contains,
             SetOp::Insert => MapOp::Insert,
-            SetOp::InsertLiteral => MapOp::InsertLiteral,
             SetOp::InsertRecover => MapOp::InsertRecover,
             SetOp::Remove => MapOp::Remove,
         };

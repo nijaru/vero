@@ -75,6 +75,31 @@ fn package_ledger(
 }
 
 #[test]
+fn refused_construction_drops_the_prefix_and_skips_later_arguments() {
+    let source = r#"
+struct Item { id: int }
+impl Drop for Item { fn drop(mut self) { print(self.id) catch _ => trap() } }
+fn item(id: int) -> Item { Item { id } }
+fn later() -> int { trap() }
+fn main() {
+    let Err(.Refused) = List.of(item(11), item(12), item(13), item(14), item(15), item(later())) else { trap() }
+    print(20)?
+    let Err(.Refused) = Map.of((1, item(21)), (2, item(later()))) else { trap() }
+    let Err(.Refused) = Set.of(1, later()) else { trap() }
+    let input = [31, 32]
+    let Err(.Refused) = List.from(input) else { trap() }
+    let copy = List.from(input)?
+    assert(copy[0] == 31 and copy[1] == 32)
+}
+"#;
+    // Refuse list growth after four items, then each initial allocation.
+    assert_eq!(
+        allocation_ledger(source, &[2, 3, 4, 5]),
+        [15, 14, 13, 12, 11, 1, 20, 21, 6]
+    );
+}
+
+#[test]
 fn ledger_rolls_back_a_batch_on_label_or_list_refusal() {
     let source = r#"
 import .model.{Entry, LedgerError}
@@ -121,7 +146,7 @@ fn refused_label_growth_leaves_the_original_patch_target_ready_for_retry() {
 fn main() -> ! PatchError {
     var config = BoardConfig {
         title: Some(text("Sprint board")?),
-        labels: Some(List.of(text("triage")?, text("planned")?)),
+        labels: Some(List.of(text("triage")?, text("planned")?)?),
     }
     let input = "{\"labels\":[\"a\",\"b\",\"c\",\"d\",\"e\"]}"
     let Err(.Storage(.Refused)) = update(mut config, input) else { assert(false); return }
@@ -147,7 +172,7 @@ fn main() -> ! Failure {
     let rows = List.of(
         Entry { name: text("z")?, size: 2 },
         Entry { name: text("a")?, size: 1 },
-    )
+    )?
     let Err(.Allocation(.Refused)) = encode(rows) else { assert(false); return }
     let bytes = encode(rows)?
     for _ in 0..3 {
@@ -232,8 +257,8 @@ fn main() {
     assert(items.is_empty() and pending.marker.get(0) == Some(2))
     assert(items.insert(take pending)?)
     assert(not items.insert(key(2))?)
-    let a = Set.of(1, 2, 3, 4)
-    let b = Set.of(5)
+    let a = Set.of(1, 2, 3, 4)?
+    let b = Set.of(5)?
     let Err(.Refused) = a.union(b) else { assert(false); return }
     assert(a.len() == 4 and b.contains(5))
     assert(a.union(b)?.len() == 5)
@@ -427,13 +452,13 @@ fn add(mut rows: List[List[int]], take row: List[int]) -> ! (AllocationError, Li
 fn main() {
     var groups = Map[Text, List[List[int]]].new()
     var rows = List[List[int]].with_capacity(1)?  # 1
-    rows.push(List.of(10)) catch _ => assert(false)  # 2
+    rows.push(List.of(10)?) catch _ => assert(false)  # 2
     let Err((.Refused, key, pending)) = groups.insert_recover(text("north")?, take rows) else { assert(false); return }  # 3
     assert(groups.is_empty() and key.str() == "north" and pending[0][0] == 10)
     groups.insert(take key, take pending)?  # 4
 
     if let mut batch = groups.entry("north") {
-        let Err((.Refused, row)) = add(mut batch, List.of(20)) else { assert(false); return }  # 5, 6
+        let Err((.Refused, row)) = add(mut batch, List.of(20)?) else { assert(false); return }  # 5, 6
         assert(batch.len() == 1 and batch[0][0] == 10 and row[0] == 20)
         add(mut batch, take row) catch _ => { assert(false) }  # 7
     } else { assert(false) }

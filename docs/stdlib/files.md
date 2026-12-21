@@ -226,7 +226,7 @@ Dropping the cursor closes the directory.
 `entries_bytes` opens an affine `RawDirEntries` cursor implementing
 `EachStream[Span[u8], IoError]`. Each visit lends the name's raw OS bytes
 without UTF-8 validation, even for names that `entries` rejects. Copy the
-bytes with `List.from(name)` to keep them. Stop, resume and drop behavior
+bytes with `List.from(name)?` to keep them. Stop, resume and drop behavior
 otherwise match `entries`.
 
 `read_dir` collects owned UTF-8 names in a `List[Text]`. Only `read_dir`

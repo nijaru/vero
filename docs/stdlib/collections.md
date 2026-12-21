@@ -323,22 +323,26 @@ without copying or dropping them, including affine elements.
 
 ### List and map constructors
 
-`List.from[T: Copy](items: Span[T]) -> List[T]` creates an independent list
-by copying elements in order. It takes linear time and traps on allocation
-refusal. A span or an array such as `List.from([1, 2, 3])` can supply the input.
+`List.from[T: Copy](items: Span[T]) -> List[T] ! AllocationError`
+copies a span or array in order. It takes linear time and leaves the
+input intact on refusal. For a fixed batch of `Copy` values, prefer
+`List.from([1, 2, 3])?`: it knows the length before allocating. `List.of`
+can grow several times, but accepts affine elements too.
 
-`List.of(a, b)` appends one item per argument. `Map.of((k1, v1), (k2, v2))`
-inserts one key-value pair per argument, and `Set.of(a, b)` inserts one
-item per argument. Each argument is evaluated and stored or inserted
-before the next one. Equal keys or set items follow `insert` semantics:
-the last wins, and the displaced entry is dropped.
+`List.of(a, b)?`, `Bytes.of(1, 2)?`, `Map.of((k1, v1), (k2, v2))?` and
+`Set.of(a, b)?` consume one item or pair at a time, in argument order.
+Each insertion finishes before the next argument runs. The last equal
+key or set item wins, and the displaced entry is dropped.
 
-These homogeneous constructors accept any number of arguments, including
-zero when the type is known. Use `List[T].of(...)`, `Map[K, V].of(...)`, or
-`Set[T].of(...)` to supply the types explicitly, or let the arguments or
-expected collection type supply them. Ordinary consuming-argument rules
-apply to each item or pair. Construction takes the cost of storing or
-inserting the entries and traps on allocation refusal.
+On refusal the constructor drops the rejected item and the partial
+collection, skips later arguments and returns `Err(AllocationError.Refused)`.
+Earlier argument effects stand. Use separate `push_recover` or
+`insert_recover` calls to keep a rejected input or a partial collection.
+
+The argument types or expected collection type supply the element types.
+You can also write `List[T].of(...)`, `Map[K, V].of(...)` or
+`Set[T].of(...)`. With zero arguments and known types, `of()` always
+succeeds. Prefer `new()` for an empty collection.
 
 ### Traversal search
 
@@ -588,10 +592,9 @@ Set iteration order is unspecified.
 A failed `reserve` leaves the collection unchanged. When a call takes
 an owner, check what its error carries. `List.push` drops a rejected item;
 `List.push_recover`, `Box.new_recover` and `Map.insert_recover` return unaccepted
-owners in the error. Collection literals such as `Map.of` still trap on
-refusal. Completed effects from preparing arguments stand.
+owners in the error. Completed effects from preparing arguments stand.
 
-[Hosted collections](../spec/03-data-and-containers.md#allocation-policy-hosted-convenience-over-recoverable-primitives)
+[Hosted collections](../spec/03-data-and-containers.md#allocation-and-storage)
 use the process allocator. A collection's capacity describes its own
 storage, not allocations by elements or callbacks. For example,
 `rows.push(text(s)?)?` propagates two independent failures: copying

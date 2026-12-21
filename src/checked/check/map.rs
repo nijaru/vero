@@ -134,7 +134,6 @@ impl Checker<'_> {
             ("value", Take, value.clone()),
         ];
         for (name, op, error) in [
-            ("$insert_literal", InsertLiteral, None),
             (
                 "insert",
                 Insert,
@@ -144,7 +143,7 @@ impl Checker<'_> {
         ] {
             let id = self.register_intrinsic(
                 name,
-                (op != InsertLiteral).then(|| map.clone()),
+                Some(map.clone()),
                 2,
                 generics.clone(),
                 insert.clone(),
@@ -157,9 +156,8 @@ impl Checker<'_> {
             f.params[0]
                 .writeback_from
                 .push(DependencySource::inherited(2, vec![]));
-            if op == InsertLiteral {
-                f.is_pub = false;
-                self.checked.builtins.map_insert_literal = id;
+            if op == Insert {
+                self.checked.builtins.map_insert = id;
             } else if op == InsertRecover {
                 f.from_sources.push(DependencySource::inherited(2, vec![]));
             }

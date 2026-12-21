@@ -62,7 +62,7 @@ impl<'p> Function<'_, 'p> {
         let slots = self.map_slots(key, value);
         let table = self.map_table(&map);
         let dispatch = dispatch.expect("specialized Map key operations");
-        let inserting = matches!(op, InsertLiteral | Insert | InsertRecover | EntryOrInsert);
+        let inserting = matches!(op, Insert | InsertRecover | EntryOrInsert);
         let (lookup, incoming) = if inserting {
             // The ABI owns these arguments. Move out of the intrinsic's local
             // flags before storing or returning them (no cleanup on a trap).
@@ -172,7 +172,7 @@ impl<'p> Function<'_, 'p> {
                     },
                 )
             }
-            InsertLiteral | Insert | InsertRecover => {
+            Insert | InsertRecover => {
                 let (k, v) = incoming.unwrap();
                 let v = v.unwrap();
                 let slot = self.choose(
@@ -186,9 +186,6 @@ impl<'p> Function<'_, 'p> {
                 )?;
                 let null = self.zero(PTR);
                 let accepted = self.icmp("ne", &slot, &null);
-                if op == InsertLiteral {
-                    self.require(&accepted, span, "Map allocation refused");
-                }
                 let insert = |this: &mut Self| {
                     this.map_write_entry(&slot, &slots, &hash, &k, &v);
                     let zero = this.int("i64", 0);
@@ -197,48 +194,43 @@ impl<'p> Function<'_, 'p> {
                     let new_len = this.op("add", &len, &increment);
                     this.store(&len_ptr, &new_len);
                 };
-                if op == InsertLiteral {
-                    insert(self);
-                    Some(if set { self.invert(&hit) } else { self.unit() })
-                } else {
-                    self.choose(
-                        &accepted,
-                        &self.ty(ty),
-                        |this| {
-                            insert(this);
-                            let fields = if set {
-                                vec![(0, this.invert(&hit))]
-                            } else {
-                                vec![]
-                            };
-                            Some(this.sum(ty, VariantId::Ok, &fields))
-                        },
-                        |this| {
-                            let Type::Result { err, .. } = ty else {
-                                unreachable!()
-                            };
-                            if op == Insert {
-                                this.drop_value(&v, value);
-                                this.drop_value(&k, key);
-                                let refused = layout::variants(this.module.program, err)[0];
-                                let error = this.sum(err, refused, &[]);
-                                return Some(this.sum(ty, VariantId::Err, &[(0, error)]));
-                            }
-                            let error_ty = layout::field(this.module.program, err, 0);
-                            let refused = layout::variants(this.module.program, error_ty)[0];
-                            let error = this.sum(error_ty, refused, &[]);
-                            let tuple = this.zero(&this.ty(err));
-                            let tuple = this.insert(&tuple, 0, &error);
-                            let tuple = this.insert(&tuple, 1, &k);
-                            let tuple = if set {
-                                tuple
-                            } else {
-                                this.insert(&tuple, 2, &v)
-                            };
-                            Some(this.sum(ty, VariantId::Err, &[(0, tuple)]))
-                        },
-                    )
-                }
+                self.choose(
+                    &accepted,
+                    &self.ty(ty),
+                    |this| {
+                        insert(this);
+                        let fields = if set {
+                            vec![(0, this.invert(&hit))]
+                        } else {
+                            vec![]
+                        };
+                        Some(this.sum(ty, VariantId::Ok, &fields))
+                    },
+                    |this| {
+                        let Type::Result { err, .. } = ty else {
+                            unreachable!()
+                        };
+                        if op == Insert {
+                            this.drop_value(&v, value);
+                            this.drop_value(&k, key);
+                            let refused = layout::variants(this.module.program, err)[0];
+                            let error = this.sum(err, refused, &[]);
+                            return Some(this.sum(ty, VariantId::Err, &[(0, error)]));
+                        }
+                        let error_ty = layout::field(this.module.program, err, 0);
+                        let refused = layout::variants(this.module.program, error_ty)[0];
+                        let error = this.sum(error_ty, refused, &[]);
+                        let tuple = this.zero(&this.ty(err));
+                        let tuple = this.insert(&tuple, 0, &error);
+                        let tuple = this.insert(&tuple, 1, &k);
+                        let tuple = if set {
+                            tuple
+                        } else {
+                            this.insert(&tuple, 2, &v)
+                        };
+                        Some(this.sum(ty, VariantId::Err, &[(0, tuple)]))
+                    },
+                )
             }
         }
     }

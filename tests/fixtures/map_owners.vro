@@ -40,7 +40,7 @@ impl Drop for OwnedValue {
 }
 
 fn marker(n: int) -> Map[int, int] {
-    Map.of((0, n))
+    Map.of((0, n)) catch _ => trap()
 }
 
 fn key(i: int) -> OwnedKey {

@@ -13,7 +13,7 @@ test "a selection and its lines give the same counts" -> ! Problem {
 }
 
 test "overflow leaves earlier updates but stops the scan" -> ! AllocationError {
-    var counts = Map.of((text("full")?, int.max))
+    var counts = Map.of((text("full")?, int.max))?
     let Err(.Overflow) = add_words(mut counts, "first full last") else {
         assert(false)
         return

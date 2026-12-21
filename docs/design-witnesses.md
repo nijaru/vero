@@ -194,8 +194,8 @@ fn bump_first(mut xs: MutSpan[int]) {
     xs[0] += 1
 }
 
-fn bump_two() {
-    var items = List.of(10, 20)
+fn bump_two() -> ! AllocationError {
+    var items = List.of(10, 20)?
     var (left, right) = items.split_at(1)
     bump_first(mut left)
     bump_first(mut right)

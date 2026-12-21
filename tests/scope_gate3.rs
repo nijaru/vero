@@ -579,7 +579,7 @@ pub fn transfer[T: Send + Storable](take item: T, cancel: bool) -> T ! (SpawnErr
         r#"
 import .jobs.transfer
 fn main() {
-    let Err((.Refused, pending)) = transfer(List.of(7), true) else { assert(false); return }
+    let Err((.Refused, pending)) = transfer(List.of(7)?, true) else { assert(false); return }
     let Ok(done) = transfer(take pending, false) else { assert(false); return }
     assert(done[0] == 7)
     let Err((.Refused, (left, right))) = transfer((take done, text("right")?), true) else {
@@ -613,7 +613,7 @@ fn spawn_with_keeps_writebacks_from_every_ordinary_capture() {
         dir.path(),
         &source.replace(
             "0, |x| { v = backing.span()",
-            "List.of(1), |x| { v = x.span()",
+            "List.of(1) catch _ => trap(), |x| { v = x.span()",
         ),
         "v = x.span()",
         &["view dependency"],
@@ -638,7 +638,7 @@ fn spawn_with_checks_input_and_preserves_other_admissions() {
         reject_source(
             dir.path(),
             &format!(
-                "fn bad() {{\n let item = List.of(1)\n scope s {{\n  {body} catch _ => return;\n }}\n}}"
+                "fn bad() {{\n let item = List.of(1) catch _ => trap()\n scope s {{\n  {body} catch _ => return;\n }}\n}}"
             ),
             body,
             &[message],

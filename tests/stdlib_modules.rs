@@ -865,11 +865,11 @@ fn main() {
             "Result must be used",
         ),
         (
-            "var xs = List.of(1); let saved = xs.span(); xs.extend(saved)?",
+            "var xs = List.of(1)?; let saved = xs.span(); xs.extend(saved)?",
             "V1004",
         ),
         (
-            "var xs = List.of(1); let saved = xs.span(); xs.reserve(10)?; print(saved[0]) catch _ => assert(false)",
+            "var xs = List.of(1)?; let saved = xs.span(); xs.reserve(10)?; print(saved[0]) catch _ => assert(false)",
             "V1004",
         ),
     ] {
@@ -892,8 +892,8 @@ impl Drop for Item { fn drop(mut self) { print(self.id, end: ",") catch _ => ass
 fn item(id: int) -> Item ! AllocationError { Item { id, label: text(f"item:{id}")? } }
 
 fn main() {
-    var left = List.of(item(1)?, item(2)?, item(3)?)
-    var right = List.of(item(4)?, item(5)?, item(6)?)
+    var left = List.of(item(1)?, item(2)?, item(3)?)?
+    var right = List.of(item(4)?, item(5)?, item(6)?)?
     left.append(mut right)?
     assert(right.len() == 0 and left.len() == 6 and left[3].id == 4)
     left.append(mut right)?
@@ -921,7 +921,7 @@ fn main() {
 
     fs::write(
         root.join("bad.vro"),
-        "fn main() { var list = List.of(1); list.append(mut list)? }\n",
+        "fn main() { var list = List.of(1)?; list.append(mut list)? }\n",
     )
     .unwrap();
     let bad = cli(root).args(["check", "bad.vro"]).output().unwrap();
@@ -934,10 +934,10 @@ fn main() {
     fs::write(
         root.join("trap.vro"),
         r#"
-test "negative length" { var list = List.of(1); list.truncate(int.min) }
-test "negative reserve" { var list = List.of(1); let _ = list.reserve(-1) }
+test "negative length" -> ! AllocationError { var list = List.of(1)?; list.truncate(int.min) }
+test "negative reserve" -> ! AllocationError { var list = List.of(1)?; let _ = list.reserve(-1) }
 test "exceed reservation" { var bytes = Bytes.new(); bytes.extend_reserved(b"x") }
-test "invalid removal" { var list = List.of(1); let end = list.len(); let _ = list.swap_remove(end) }
+test "invalid removal" -> ! AllocationError { var list = List.of(1)?; let end = list.len(); let _ = list.swap_remove(end) }
 "#,
     )
     .unwrap();

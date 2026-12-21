@@ -1,3 +1,4 @@
+use super::call::CallHint;
 use super::call::partial_subst;
 use super::*;
 
@@ -248,7 +249,7 @@ impl Body<'_, '_> {
         method_name: &str,
         explicit_fn_args: Option<&[TypeArgument]>,
         args: &[ast::Argument],
-        expected: Option<&Type>,
+        context: CallHint<'_>,
         span: Span,
     ) -> Result<(Type, C)> {
         if trait_id == self.program().builtins.drop_trait && method_name == "drop" {
@@ -289,7 +290,7 @@ impl Body<'_, '_> {
                 solved[1 + trait_arity + i] = Some(t);
             }
         }
-        let checked = self.trait_arguments(&tm, None, args, expected, &mut solved, span)?;
+        let checked = self.trait_arguments(&tm, None, args, context, &mut solved, span)?;
         let full_subst = self.finish_trait_subst(&tr, &tm, solved, span)?;
         let receiver_ty = full_subst[0].clone();
         let trait_args = full_subst[1..1 + trait_arity].to_vec();
@@ -483,7 +484,7 @@ impl Body<'_, '_> {
         name: &str,
         explicit_fn_args: Option<&[TypeArgument]>,
         args: &[ast::Argument],
-        expected: Option<&Type>,
+        context: CallHint<'_>,
         span: Span,
     ) -> Result<(Type, C)> {
         let recv_ty = self.normalize(&base.ty);
@@ -579,7 +580,7 @@ impl Body<'_, '_> {
                 value: base,
             }),
             args,
-            expected,
+            context,
             &mut solved,
             span,
         )?;
@@ -625,7 +626,7 @@ impl Body<'_, '_> {
         name: &str,
         explicit_fn_args: Option<&[TypeArgument]>,
         args: &[ast::Argument],
-        expected: Option<&Type>,
+        context: CallHint<'_>,
         span: Span,
     ) -> Result<(Type, C)> {
         let recv_ty = Type::Param(param);
@@ -701,7 +702,7 @@ impl Body<'_, '_> {
                 solved[1 + trait_arity + i] = Some(t);
             }
         }
-        let checked = self.trait_arguments(&tm, None, args, expected, &mut solved, span)?;
+        let checked = self.trait_arguments(&tm, None, args, context, &mut solved, span)?;
         let full_subst = self.finish_trait_subst(&tr, &tm, solved, span)?;
         let trait_args = full_subst[1..1 + trait_arity].to_vec();
         let fn_args = full_subst[1 + trait_arity..].to_vec();
@@ -735,7 +736,7 @@ impl Body<'_, '_> {
         method: &CheckedTraitMethod,
         receiver: Option<CheckedArgument>,
         args: &[ast::Argument],
-        expected: Option<&Type>,
+        context: CallHint<'_>,
         solved: &mut [Option<Type>],
         span: Span,
     ) -> Result<Vec<CheckedArgument>> {
@@ -746,15 +747,13 @@ impl Body<'_, '_> {
         // Inferred types provide context for literals and closures, but do
         // not grant the conversions reserved for fixed parameter types.
         let fixed = solved.to_vec();
-        if let Some(expected) = expected {
-            let template = match method.result_header_err.as_ref() {
-                Some(err) if partial_subst(err, solved) != Some(Type::Never) => {
-                    Type::result(method.return_ty.clone(), err.clone())
-                }
-                _ => method.return_ty.clone(),
-            };
-            unify_pattern(&template, &self.normalize(expected), solved);
-        }
+        let template = match method.result_header_err.as_ref() {
+            Some(err) if partial_subst(err, solved) != Some(Type::Never) => {
+                Type::result(method.return_ty.clone(), err.clone())
+            }
+            _ => method.return_ty.clone(),
+        };
+        self.infer_call_result(&template, context, solved);
         let mut checked = Vec::with_capacity(method.params.len());
         checked.extend(receiver);
         let (indices, _) = self.map_arguments(

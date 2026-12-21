@@ -105,7 +105,7 @@ fn main() {
     assert(read(if add(1) == 10 { Box.new(own |x| x * 2)? } else { choose(0)? }) == 8)
     let thin = Box.new(own |x: int| x + 3)?
     assert(consume(take thin) == 7)
-    var xs = List.from([1, 3, 2])
+    var xs = List.from([1, 3, 2])?
     xs.sort(by: descending()?)
     assert(xs[0] == 3 and xs[2] == 1)
     let first: Box[own (int) -> Control] = Box.new(own |x| { print(x) catch _ => assert(false); .Stop })?

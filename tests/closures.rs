@@ -144,7 +144,7 @@ fn empty_bounds_are_checked_not_elided() {
         "fn bad[T: Copy](s: Str, control: T) -> Str { s }",
         "trait Label { fn label(self, s: Str) -> Str from () }\nstruct Test {}\nimpl Label for Test { fn label(self, s: Str) -> Str { s } }",
         "fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { f(s) }\nfn bad(s: Str) -> Str from () { apply(\"\", |x| s) }",
-        "fn prefix(xs: List[int], n: int) -> Span[int] { xs.span().slice(..n) }\nfn bad() -> Span[int] { let list = List.of(1, 2); prefix(list, 1) }",
+        "fn prefix(xs: List[int], n: int) -> Span[int] { xs.span().slice(..n) }\nfn bad() -> Span[int] { let list = List.of(1, 2) catch _ => trap(); prefix(list, 1) }",
     ] {
         reject(
             &format!("{source}\nfn main() {{}}"),

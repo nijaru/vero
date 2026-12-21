@@ -222,11 +222,11 @@ fn late(mut records: List[Counter], mut maps: List[Map[int, int]]) {
     maps[i].insert(3, 5) catch _ => assert(false)
 }
 fn main() {
-    var records = List[Counter].of(Counter.new(), Counter.new())
+    var records = List[Counter].of(Counter.new(), Counter.new())?
     var count = 0
     let Err(7) = update(mut records, mut count) else { assert(false); return }
     assert(count == 1)
-    var maps = List[Map[int, int]].of(Map[int, int].new(), Map[int, int].new())
+    var maps = List[Map[int, int]].of(Map[int, int].new(), Map[int, int].new())?
     late(mut records, mut maps)
     with n = records[0].read_value() { assert(n == 23456) }
     with n = records[1].read_value() { assert(n == 1445) }
@@ -1273,7 +1273,7 @@ fn read_len(sp: Span[Text], i: int) -> int {
 }
 
 fn main() {
-    var xs = List[Text].of(text("alpha")?, text("beta")?)
+    var xs = List[Text].of(text("alpha")?, text("beta")?)?
     let sp = xs.span()
     assert(read_len(sp, 0) == 5)
     assert(read_len(sp, 1) == 4)
@@ -1303,7 +1303,7 @@ fn main() {
     }
     assert(xs[0].str() == "alpha")
 
-    let units = List[Unit].of(Unit {}, Unit {})
+    let units = List[Unit].of(Unit {}, Unit {})?
     let usp = units.span()
     var hits = 0
     if let _u = usp.inspect(1) { hits += 1 }

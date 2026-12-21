@@ -139,7 +139,7 @@ impl Drop for Marker {
     }
 }
 fn marker(id: int) -> Marker {
-    Marker { id, owner: Map.of((0, id)) }
+    Marker { id, owner: Map.of((0, id)) catch _ => trap() }
 }
 struct Row { first: Marker, last: Marker }
 fn row(id: int) -> Row { Row { first: marker(id), last: marker(id + 1) } }

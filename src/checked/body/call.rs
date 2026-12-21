@@ -107,6 +107,27 @@ enum ArgumentType {
 }
 
 impl Body<'_, '_> {
+    // Extraction constrains only the success payload. Erase a box
+    // after extraction, never the concrete owner inside its wrapper.
+    pub(super) fn infer_call_result(
+        &self,
+        template: &Type,
+        context: CallHint<'_>,
+        solved: &mut [Option<Type>],
+    ) {
+        match (context, template) {
+            (CallHint::Success(ty), Type::Result { ok, .. } | Type::Option(ok))
+                if !ty.is_erased_box() && *ty != Type::Void =>
+            {
+                unify_pattern(ok, &self.normalize(ty), solved);
+            }
+            (CallHint::Exact(Some(ty)), _) => {
+                unify_pattern(template, &self.normalize(ty), solved);
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn call(
         &mut self,
         callee: &ast::Expr,
@@ -213,7 +234,15 @@ impl Body<'_, '_> {
                     ));
                 }
                 self.checker.prepare_const_fn(id)?;
-                self.function_call(id, None, explicit_fn_args.as_deref(), args, expected, span)?
+                self.function_call_with_impl_subst(
+                    id,
+                    vec![None; self.program().functions[id.0].impl_generic_count],
+                    None,
+                    explicit_fn_args.as_deref(),
+                    args,
+                    context,
+                    span,
+                )?
             }
             _ => {
                 match &inner_callee.kind {
@@ -247,7 +276,13 @@ impl Body<'_, '_> {
                                         decl,
                                         head_type_args,
                                         &positional()?,
-                                        expected,
+                                        match context {
+                                            CallHint::Success(ty) => Some(ty),
+                                            CallHint::Exact(Some(Type::Result { ok, .. })) => {
+                                                Some(ok)
+                                            }
+                                            _ => None,
+                                        },
                                         span,
                                     )?
                                 }
@@ -285,7 +320,7 @@ impl Body<'_, '_> {
                                         name,
                                         written,
                                         args,
-                                        expected,
+                                        context,
                                         span,
                                     )?
                                 }
@@ -478,7 +513,7 @@ impl Body<'_, '_> {
                             // Static trait call on a generic type parameter: `T.name(...)`
                             // resolves associated functions through the declared bounds.
                             self.static_param_trait_call(
-                                param, target, name, written, args, expected, span,
+                                param, target, name, written, args, context, span,
                             )?
                         } else if matches!(
                             &binding,
@@ -560,7 +595,7 @@ impl Body<'_, '_> {
                                     Some(base),
                                     explicit_fn_args.as_deref(),
                                     args,
-                                    CallHint::Exact(expected),
+                                    context,
                                     span,
                                 )?
                             } else if let Some(res) =
@@ -640,7 +675,7 @@ impl Body<'_, '_> {
                                     name,
                                     written,
                                     args,
-                                    expected,
+                                    context,
                                     span,
                                 )?
                             }
@@ -737,27 +772,6 @@ impl Body<'_, '_> {
                 .note_call(span, &CallTarget::Function(*accessor, vec![])),
             _ => {}
         }
-    }
-
-    fn function_call(
-        &mut self,
-        id: FnId,
-        receiver: Option<CheckedExpr>,
-        explicit_type_args: Option<&[Type]>,
-        args: &[ast::Argument],
-        expected: Option<&Type>,
-        span: Span,
-    ) -> Result<(Type, C)> {
-        let impl_count = self.program().functions[id.0].impl_generic_count;
-        self.function_call_with_impl_subst(
-            id,
-            vec![None; impl_count],
-            receiver,
-            explicit_type_args,
-            args,
-            CallHint::Exact(expected),
-            span,
-        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -881,23 +895,8 @@ impl Body<'_, '_> {
         // Only receiver/interface bindings and written type arguments may fix
         // a bare parameter to Span. Result and value inference come later.
         let fixed = solved.clone();
-        let expected = context.exact();
-        // A success hint constrains the payload, never the error type.
-        // Erasure happens after extraction, not inside the Result.
-        let constructor = f.is_builtin && matches!(f.inherent_on, Some(Type::Box(_)));
-        let success = match context {
-            CallHint::Success(ty) if constructor => {
-                if !ty.is_erased_box() {
-                    unify_pattern(&f.return_ty, &self.normalize(ty), &mut solved);
-                }
-                Some(ty)
-            }
-            _ => None,
-        };
         let call_ret_template = f.call_type();
-        if let Some(exp) = expected {
-            unify_pattern(&call_ret_template, &self.normalize(exp), &mut solved);
-        }
+        self.infer_call_result(&call_ret_template, context, &mut solved);
         let mut checked = Vec::new();
         if let Some(mut value) = receiver {
             let param = f
@@ -972,9 +971,13 @@ impl Body<'_, '_> {
             // The box stores the concrete environment, not its interface.
             // Only the closure literal gets the interface as a typing hint.
             let boxed_literal = hint.is_none()
-                && constructor
+                && f.is_builtin
+                && matches!(f.inherent_on, Some(Type::Box(_)))
                 && matches!(argument_intent(&arg.value).0.kind, E::Closure { .. });
-            if boxed_literal && let Some(sig) = success.and_then(Type::boxed_callable) {
+            if boxed_literal
+                && let CallHint::Success(ty) = context
+                && let Some(sig) = ty.boxed_callable()
+            {
                 hint = Some(Type::Callable(Box::new(sig.clone())));
             }
             if hint.is_none()

@@ -198,8 +198,8 @@ impl Slot {
 
 pub struct Index { counts: Map[int, int] }
 impl Index {
-    pub fn new() -> Index {
-        Index { counts: Map.of((0, 1)) }
+    pub fn new() -> Index ! AllocationError {
+        Index { counts: Map.of((0, 1))? }
     }
     pub accessor entry(mut self, key: int) -> mut int {
         if let mut v = self.counts.entry(key) {
@@ -303,7 +303,7 @@ fn exercise() -> ! AllocationError {
     trace = 0
     caught = false
     let hit = Key { code: 1, stamp: 999 }
-    var seen = Set.of(Key { code: 1, stamp: 1 })
+    var seen = Set.of(Key { code: 1, stamp: 1 })?
     assert(not seen.insert(Key { code: 1, stamp: 999 })?)
     let Some(stored) = seen.remove(hit) else { assert(false); return }
     assert(stored.stamp == 999)
@@ -341,7 +341,7 @@ fn exercise() -> ! AllocationError {
     update_slot(mut disabled) catch _ => { assert(false) }
     assert(disabled.total() == 17)
 
-    var index = Index.new()
+    var index = Index.new()?
     caught = false
     update_index(mut index, 0) catch .Refused(total, saved) => {
         assert(total == 2 and saved == 92 and index.total() == 2357)
@@ -581,7 +581,7 @@ fn main() {
     let west = resolve(routes, "west") ?? return
     assert(resolve(routes, "east") == None and routes.len() == 1)
     assert(not routes.is_empty())
-    assert(same(routes, Map.of((text("west")?, west))))
+    assert(same(routes, Map.of((text("west")?, west))?))
     drop(take routes)
     print(old, current, west)?
     config = text("")?
@@ -829,7 +829,7 @@ fn checker_rejects_map_loan_and_storage_violations() {
         assert!(hint.contains(operation), "{error}");
     }
     reject(
-        "fn bad() -> Map[int, Str] {\n    let config = text(\"a\") catch _ => trap()\n    Map.of((1, config.str()))\n}",
+        "fn bad() -> Map[int, Str] {\n    let config = text(\"a\") catch _ => trap()\n    Map.of((1, config.str())) catch _ => trap()\n}",
         "Map.of",
         "returned view would escape",
     );

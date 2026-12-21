@@ -9,7 +9,7 @@ fn main() {
         .Run { name: text("test")? },
         .Stop,
         .Run { name: text("deploy")? },
-    )
+    )?
     for job in take jobs {
         match take job {
             .Run { name } => print(name.str())?,

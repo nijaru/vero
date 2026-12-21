@@ -91,7 +91,7 @@ impl Drop for Owner {
     }
 }
 fn owner(n: int) -> Owner {
-    Owner { n: n, stamp: Map.of((0, n)) }
+    Owner { n: n, stamp: Map.of((0, n)) catch _ => trap() }
 }
 fn offer(mut pool: Pool[Owner], n: int) -> Id[Owner] ! PoolError {
     pool.try_insert(owner(n)) catch (err, _) => fail err

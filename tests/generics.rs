@@ -1690,13 +1690,16 @@ fn trait_call_spelling_preserves_context_for_literals_and_constructors() {
         root,
         "app/pipes/lib.vro",
         r#"
+pub fn checked[T: Storable](take x: T) -> T ! AllocationError { take x }
 pub trait Relay {
+    fn checked[T: Storable](self, take x: T) -> T ! AllocationError
     fn pass[T: Storable](self, take x: T) -> T
     fn send[T: Storable](take x: T) -> T
     fn map[T: Storable](self, f: (T) -> T, x: T) -> T
 }
 pub struct Pipe {}
 impl Relay for Pipe {
+    fn checked[T: Storable](self, take x: T) -> T ! AllocationError { take x }
     fn pass[T: Storable](self, take x: T) -> T { take x }
     fn send[T: Storable](take x: T) -> T { take x }
     fn map[T: Storable](self, f: (T) -> T, x: T) -> T { f(x) }
@@ -1707,25 +1710,35 @@ impl Relay for Pipe {
         root,
         "app/main.vro",
         r#"
-import .pipes.{Pipe, Relay}
-fn relay[P: Relay](p: P) {
+import .pipes.{Pipe, Relay, checked}
+fn relay[P: Relay](p: P) -> ! AllocationError {
+    let first: u8 = checked(1)?
+    let second: u8 = p.checked(2)?
+    let third: u8 = Relay.checked(p, 3) catch _ => trap()
+    assert(first + second == third)
     let dot: u8 = p.pass(7)
     let qualified: u8 = Relay.pass(p, 8)
     let bound: u8 = P.send(9)
     let empty: Option[u8] = Relay.pass(p, None)
-    let xs: List[u8] = P.send(List.of())
+    let xs: List[u8] = P.send(List.of()?)
     let mapped: u8 = Relay.map(p, |x| x + 1, 9)
     assert(int.from(mapped) == 10)
     let None = empty else { assert(false); return }
     assert(xs.len() == 0)
     assert(int.from(dot) + int.from(qualified) + int.from(bound) == 24)
 }
-fn main() { relay(Pipe {}) }
+fn main() { relay(Pipe {})? }
 "#,
     );
     expect_ok(vero(root, &["check"]));
     expect_ok(vero(root, &["run"]));
 
+    expect_reject(
+        "propagation retains the expected element type",
+        "fn main() { let bytes: List[u8] = List.from([1, 256])? }",
+        "V1010",
+        "integer value is out of range",
+    );
     expect_reject(
         "result context checks the literal at its argument",
         "trait Relay { fn pass[T: Storable](self, take x: T) -> T }\nfn bad[P: Relay](p: P) { let v: u8 = Relay.pass(p, 256) }\nfn main() {}",
