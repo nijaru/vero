@@ -86,7 +86,7 @@ impl<'p> Function<'_, 'p> {
                 let (key, value) = dispatch.expect("specialized hash table equality");
                 return self.hash_table_equal(args, key, value);
             }
-            Set(op, dispatch) => return self.set_operation(*op, *dispatch, args, ty, span),
+            Set(op, dispatch) => return self.set_operation(*op, *dispatch, args, ty),
             MapView => return self.map_view(args, ty),
             HashTraverse {
                 item,
@@ -105,7 +105,7 @@ impl<'p> Function<'_, 'p> {
             }
             List(op) => return self.list_operation(*op, args, ty, span),
             Deque(op) => return self.deque_operation(*op, args, ty),
-            Map(op, dispatch) => return self.map_operation(*op, *dispatch, args, ty, span),
+            Map(op, dispatch) => return self.map_operation(*op, *dispatch, args, ty),
             Pool(op) => return self.pool_operation(*op, args, ty),
             Table(op) => return self.table_operation(*op, args, ty, span),
             Sync(op) => return self.sync_operation(*op, args, ty),

@@ -18,6 +18,13 @@ impl Tally {
     pub fn new() -> Tally {
         Tally { counts: Map[u8, int].new(), releases: 0 }
     }
+    fn add(mut self, level: u8) -> ! LogError {
+        if let mut n = self.counts.entry_or_insert(level, 0) {
+            n = checked_total(n, 1)?
+        } else {
+            fail .Allocation(.Refused)
+        }
+    }
     pub fn set(mut self, key: u8, count: int) -> ! LogError {
         self.counts.set(key, count)?
     }
@@ -44,14 +51,6 @@ pub fn checked_total(n: int, amount: int) -> int ! LogError {
     n + amount
 }
 
-fn add(mut counts: Tally, level: u8) -> ! LogError {
-    if let mut n = counts.entry_mut(level) {
-        n = checked_total(n, 1)?
-    } else {
-        counts.set(level, 1)?
-    }
-}
-
 fn level_of(line: Str) -> u8? {
     if line.is_empty() {
         return None
@@ -68,7 +67,7 @@ pub fn scan(path: Str) -> (int, int) ! LogError {
     var counts = Tally.new()
     for line in mut file.lines() {
         if let Some(level) = level_of(line) {
-            add(mut counts, level)?
+            counts.add(level)?
         }
     } catch e => fail .File(e)
     let info = counts.get(b'I') ?? 0

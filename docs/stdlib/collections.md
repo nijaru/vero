@@ -470,8 +470,8 @@ accessor inspect(self, key: K) -> read V
 fn insert(mut self, take key: K, take value: V) -> void ! AllocationError
 fn insert_recover(mut self, take key: K, take value: V) -> void ! (AllocationError, K, V)
 accessor entry(mut self, key: K) -> mut V
-accessor always entry_or_insert(mut self, take key: K, take default: V) -> mut V
-accessor always entry_or_insert_with(mut self, take key: K, make: () -> V) -> mut V
+accessor entry_or_insert(mut self, take key: K, take default: V) -> mut V
+accessor entry_or_insert_with(mut self, take key: K, make: () -> V) -> mut V
 fn remove(mut self, key: K) -> Option[V]
 fn retain(mut self, keep: (K, V) -> bool) -> void
 fn keys(self) -> opaque Each[K] from self
@@ -493,20 +493,25 @@ take ownership. On a hit, `inspect` yields a read place and holds a shared loan
 on the map until the body exits. `entry` yields the existing place
 exclusively and structural changes wait until the accessor resumes.
 Both accessors support affine and `Copy` values and skip the body on a miss.
-`entry_or_insert` hashes and looks up the key once. On a hit, it drops the
-incoming default and key, keeping the resident key and yielding the resident
-value exclusively. On a miss, it inserts the two incoming owners and yields
-the new value exclusively, trapping on allocation refusal. Both paths
-lend the slot once and hold an exclusive loan on the map for the body:
+
+`entry_or_insert` probes once. On a hit it keeps the resident key and
+drops the incoming default and key. On a miss it inserts both. Either
+way it lends the value exclusively. Only allocation refusal skips the
+body: the map stays unchanged and both inputs are dropped.
 
 ```vero
-with mut count = counts.entry_or_insert(key, 0) {
-    count += 1
+fn increment(mut counts: Map[int, int], key: int) -> ! AllocationError {
+    if let mut count = counts.entry_or_insert(key, 0) {
+        count += 1
+    } else {
+        fail .Refused
+    }
 }
 ```
 
-`entry_or_insert_with` lends the same exclusive place but calls `make()`
-only on a miss, avoiding construction of an unused default.
+`entry_or_insert_with` calls `make()` only after securing a vacant
+slot. A hit or refusal drops the incoming key without calling `make`.
+Use `insert_recover` if you need rejected inputs back for retry.
 
 On a hit, `insert` and `insert_recover` replace both owners in place,
 destroying the old value and then the old key. Use `entry` to change just

@@ -52,10 +52,10 @@ The structural update conflicts with the projection still needed by `n`.
 ## Storage and refusal
 
 Each task borrows one line at a time and keeps at most two map entries.
-A hit increments the count in place. On a miss, `Tally.set` uses
-[`Map.set`](../../stdlib/map.md#stdmap). If growth fails, the map
-is unchanged. The tally reports
-`.Allocation(.Refused)` rather than retrying. No partial totals are printed.
+`Tally.add` uses [`entry_or_insert`](../../stdlib/collections.md#map-entries)
+to look up the level once and start a missing count at zero. If growth
+fails, the accessor skips the increment and the `else` branch reports
+`.Allocation(.Refused)`. No partial totals are printed.
 
 The line reader owns a separate refill buffer. Refusal there reaches
 the caller as `.File(.Read)`, just like a failed read. The sample files

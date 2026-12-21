@@ -1,5 +1,5 @@
 //! Open addressing over monomorphic slots. Only occupied slots own a key and value.
-use super::{Function, Span, Type, UNIT, Value, VariantId, layout};
+use super::{Function, Type, UNIT, Value, VariantId, layout};
 use crate::checked::{CallTarget, CheckedArgument, CheckedExprKind, FnId, MapDispatch, MapOp};
 
 const PTR: &str = "!llvm.ptr";
@@ -32,9 +32,8 @@ impl<'p> Function<'_, 'p> {
         dispatch: Option<MapDispatch>,
         args: &'p [CheckedArgument],
         ty: &Type,
-        span: Span,
     ) -> Option<Value> {
-        self.hash_table_operation(op, dispatch, args, ty, span, false)
+        self.hash_table_operation(op, dispatch, args, ty, false)
     }
 
     pub(super) fn hash_table_operation(
@@ -43,7 +42,6 @@ impl<'p> Function<'_, 'p> {
         dispatch: Option<MapDispatch>,
         args: &'p [CheckedArgument],
         ty: &Type,
-        span: Span,
         set: bool,
     ) -> Option<Value> {
         use MapOp::*;
@@ -65,7 +63,7 @@ impl<'p> Function<'_, 'p> {
         let inserting = matches!(op, Insert | InsertRecover | EntryOrInsert);
         let (lookup, incoming) = if inserting {
             // The ABI owns these arguments. Move out of the intrinsic's local
-            // flags before storing or returning them (no cleanup on a trap).
+            // flags before storing, returning or dropping them.
             let k = self.expr(&args[1].value)?;
             let v = if set {
                 Some(self.unit())
@@ -145,30 +143,42 @@ impl<'p> Function<'_, 'p> {
             ),
             EntryOrInsert => {
                 let (k, v) = incoming.unwrap();
+                let discard = |this: &mut Self| {
+                    if let Some(v) = &v {
+                        this.drop_value(v, value);
+                    }
+                    this.drop_ptr(&lookup, key);
+                };
                 self.choose(
                     &hit,
                     PTR,
                     |this| {
-                        if let Some(v) = &v {
-                            this.drop_value(v, value);
-                        }
-                        this.drop_ptr(&lookup, key);
+                        discard(this);
                         Some(this.map_slot_field(&probe.hit, &slots, VALUE))
                     },
                     |this| {
                         let slot =
                             this.map_vacant(&map, &table, &slots, &hash, &len, &probe.vacant);
                         let allocated = this.icmp("ne", &slot, &null);
-                        this.require(&allocated, span, "Map allocation refused");
-                        let v = match &v {
-                            Some(v) => v.clone(),
-                            None => this.expr(&args[2].value)?,
-                        };
-                        let field = this.map_write_entry(&slot, &slots, &hash, &k, &v);
-                        let one = this.int("i64", 1);
-                        let new_len = this.op("add", &len, &one);
-                        this.store(&len_ptr, &new_len);
-                        Some(field)
+                        this.choose(
+                            &allocated,
+                            PTR,
+                            |this| {
+                                let v = match &v {
+                                    Some(v) => v.clone(),
+                                    None => this.expr(&args[2].value)?,
+                                };
+                                let field = this.map_write_entry(&slot, &slots, &hash, &k, &v);
+                                let one = this.int("i64", 1);
+                                let new_len = this.op("add", &len, &one);
+                                this.store(&len_ptr, &new_len);
+                                Some(field)
+                            },
+                            |this| {
+                                discard(this);
+                                Some(null)
+                            },
+                        )
                     },
                 )
             }

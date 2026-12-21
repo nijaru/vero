@@ -437,7 +437,7 @@ fn main() {
         if op < 3 {
             rows.insert(take key, step)?
         } else if op < 5 {
-            with mut n = rows.entry_or_insert(take key, 0) { n += 1 }
+            if let mut n = rows.entry_or_insert(take key, 0) { n += 1 } else { trap() }
         } else if op < 7 {
             let _ = rows.remove(key)
         } else {
@@ -628,7 +628,7 @@ fn keep(s: Str) -> Str from value s { s }
 fn main() {
     var config = text("new")?
     var routes = Map[Text, Str].new()
-    with mut slot = routes.entry_or_insert(text("east")?, "old") { assert(slot == "old") }
+    if let mut slot = routes.entry_or_insert(text("east")?, "old") { assert(slot == "old") } else { trap() }
     let Err(7) = update(mut routes, "east", config.str(), keep) else { assert(false); return }
     let service = read(routes, "east")
     var ids = Map[int, Str].new()
@@ -691,7 +691,7 @@ fn main() {
 fn main() {
     var config = text("new")?
     var shards = [Map[int, Str].new(), Map[int, Str].new()]
-    with mut v = shards[1].entry_or_insert(1, "old") { assert(v == "old") }
+    if let mut v = shards[1].entry_or_insert(1, "old") { assert(v == "old") } else { trap() }
     var window = shards.span_mut()
     let Err(7) = update(mut window, 1, config.str()) else { assert(false); return }
     let rows = shards.span()
@@ -772,7 +772,7 @@ fn checker_rejects_map_loan_and_storage_violations() {
         diagnostic
     };
     for action in [
-        "with mut v = map.entry_or_insert(1, config.str()) { assert(v != \"\") }",
+        "if let mut v = map.entry_or_insert(1, config.str()) { assert(v != \"\") }",
         "if let mut v = map.entry(1) { v = config.str() }",
     ] {
         reject(

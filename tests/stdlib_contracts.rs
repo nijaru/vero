@@ -193,7 +193,7 @@ fn main() {
     m.retain(|k, v| k % 2 == 1)
     assert(m.remove(1) == Some(2) and m.remove(127) == Some(128))
     m.insert(1, 2)?
-    with mut last = m.entry_or_insert(127, 0) { last = 128 }
+    if let mut last = m.entry_or_insert(127, 0) { last = 128 } else { trap() }
     m.reserve(512)?
     var i = 0
     for key in m.keys() {
@@ -336,8 +336,8 @@ impl Hash for Key {
 fn main() {
     let calls = Arc.new(Atomic.new(0))?
     var m = Map[Key, int].with_capacity(4)?
-    with mut v = m.entry_or_insert(Key { calls: calls.share() }, 1) { v += 1 }
-    with mut v = m.entry_or_insert_with(Key { calls: calls.share() }, || 0) { v += 1 }
+    if let mut v = m.entry_or_insert(Key { calls: calls.share() }, 1) { v += 1 } else { trap() }
+    if let mut v = m.entry_or_insert_with(Key { calls: calls.share() }, || 0) { v += 1 } else { trap() }
     let key = Key { calls: calls.share() }
     if let mut v = m.entry(key) { v += 1 }
     assert(m.get(key) == Some(4))
@@ -364,10 +364,10 @@ fn main() {
     let cap = m.capacity()
     var calls = 0
     for i in 0..32 {
-        with mut v = m.entry_or_insert_with(make(i % 16, keys), || { calls += 1; make(i, vals) }) {
+        if let mut v = m.entry_or_insert_with(make(i % 16, keys), || { calls += 1; make(i, vals) }) {
             assert(v.id == i)
             v.id += 16
-        }
+        } else { trap() }
     }
     assert(calls == 16 and m.len() == 16)
     with d = keys.inspect() { assert(d.load() == 16) }
@@ -589,7 +589,7 @@ fn rejects_conflicting_loans_and_missing_bounds_at_the_operation() {
             "live loan",
         ),
         (
-            "fn bad(mut m: Map[int, int]) { with mut v = m.entry_or_insert_with(1, || 0) {",
+            "fn bad(mut m: Map[int, int]) { if let mut v = m.entry_or_insert_with(1, || 0) {",
             "let _ = m.get(1)",
             "v += 1 } }",
             "live loan",

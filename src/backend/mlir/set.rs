@@ -1,7 +1,7 @@
 //! Shared native traversal over live hash-table entries. Borrowing visits use
 //! the address of the resident tuple or field, not a reconstructed copy.
 use super::map::{HASH, KEY, PAIR, VALUE};
-use super::{Function, Span, Type, Value, VariantId, layout};
+use super::{Function, Type, Value, VariantId, layout};
 use crate::checked::{CheckedArgument, EntryVisit, FnId, MapDispatch, MapOp, ParamIntent, SetOp};
 
 impl<'p> Function<'_, 'p> {
@@ -11,7 +11,6 @@ impl<'p> Function<'_, 'p> {
         dispatch: Option<MapDispatch>,
         args: &'p [CheckedArgument],
         ty: &Type,
-        span: Span,
     ) -> Option<Value> {
         let map_op = match op {
             SetOp::Contains => MapOp::Contains,
@@ -19,7 +18,7 @@ impl<'p> Function<'_, 'p> {
             SetOp::InsertRecover => MapOp::InsertRecover,
             SetOp::Remove => MapOp::Remove,
         };
-        self.hash_table_operation(map_op, dispatch, args, ty, span, true)
+        self.hash_table_operation(map_op, dispatch, args, ty, true)
     }
 
     pub(super) fn hash_table_equal(

@@ -71,8 +71,10 @@ with the [collection study](design/collections.md#construction-access-and-failur
   The [wire encoder](../tests/fixtures/inventory/src/wire/lib.vro) and
   [buffered writer](../stdlib/buffer.vro) use `extend_reserved` to rule out growth.
   `compute.accelerator()` returns an optional target, not a list.
-- **Remaining traps.** Review map entry accessors. On a miss, preserve
-  single lookup and defer the factory until capacity is available.
+- **Map entries.** [Conditional insertion](stdlib/collections.md#map-entries)
+  lends a slot on a hit or successful insertion. Refusal skips the body
+  and the lazy factory. The [log aggregator](specimens/log-aggregator/README.md)
+  handles refusal separately from count overflow.
 
 1. Follow one owner from construction through insertion and replacement.
    Compare a consumed input, an owner returned for retry and a borrowed
