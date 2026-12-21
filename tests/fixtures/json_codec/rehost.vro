@@ -10,6 +10,7 @@ pub fn rehost(take route: Route, take host: Text) -> Route {
 }
 
 pub enum HostError {
+    @from Storage(AllocationError),
     Empty
 }
 
@@ -17,5 +18,5 @@ pub fn try_rehost(mut route: Route, host: Str) -> ! HostError {
     if host == "" {
         fail .Empty
     }
-    set_host(mut route.listener, Text.from(host))
+    set_host(mut route.listener, text(host)?)
 }

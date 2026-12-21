@@ -376,7 +376,8 @@ import std.io.stdin
 fn main() {
     var lines = stdin().lines()
     var warnings = lines.filter(|s| s.starts_with("W ")).map(|s| s.slice(2..))
-    let Some(first) = warnings.find_map(|s| Some(Text.from(s)))? else { return }
+    let Some(saved) = warnings.find_map(|s| Some(text(s)))? else { return }
+    let first = (take saved)?
     if warnings.any(|s| s == first.str())? {
         print(first.str())?
     }
@@ -593,8 +594,8 @@ still trap on refusal. Completed effects from preparing arguments stand.
 [Hosted collections](../spec/03-data-and-containers.md#allocation-policy-hosted-convenience-over-recoverable-primitives)
 use the process allocator. A collection's capacity describes its own
 storage, not allocations by elements or callbacks. For example,
-`rows.push(Text.from(s))?` can trap while constructing the argument.
-Use `rows.push(text(s)?)?` to propagate both failures.
+`rows.push(text(s)?)?` propagates two independent failures: copying
+`s` into owned text, then growing the list.
 
 ### Concurrency markers
 

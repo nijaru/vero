@@ -82,7 +82,7 @@ fn drain[K: Copy, const N: int](mut fields: Fields[K, N]) -> int ! FieldsError {
 fn main() -> ! Error {
     let doc = parse("{\"🐦\":0,\"b\":null,\"\\uD83D\\uDC26\":1}")?
     let obj = doc.root()
-    let name = Text.from("🐦")
+    let name = text("🐦") catch _ => trap()
     # The tag is metadata: two distinct declared names can share it.
     var cursor = obj.fields([(name.str(), true), ("b", true)])?
     var count = 0
@@ -117,7 +117,7 @@ fn main() -> ! Error {
     # Precomposed and decomposed names are distinct: matching never normalizes.
     let uni = parse("{\"é\":[{},0],\"e\\u0301\":true,\"?\":null}")?
     let u = uni.root()
-    let tag = Text.from("accent")
+    let tag = text("accent") catch _ => trap()
     var unicode = u.fields([("é", tag.str()), ("e\u{301}", "sequence")])?
     for pair in mut unicode {
         let (k, v) = pair
@@ -154,33 +154,33 @@ fn main() -> ! Error {
     for (body, code) in [
         (
             r#"fn leak(obj: Value) -> Fields[bool, 1] ! FieldsError from obj {
-    let key = Text.from("name")
+    let key = text("name") catch _ => trap()
     return obj.fields([(key.str(), true)])?
 }"#,
             "V1005",
         ),
         (
             r#"fn tag_leak(obj: Value) -> Fields[Str, 1] ! FieldsError from obj {
-    let tag = Text.from("label")
+    let tag = text("label") catch _ => trap()
     return obj.fields([("key", tag.str())])?
 }"#,
             "V1005",
         ),
         (
             r#"fn indexed(obj: Value) -> ! FieldsError {
-    var key = Text.from("name")
+    var key = text("name") catch _ => trap()
     let index = Schema.new([(key.str(), true)])?
     var fields = obj.fields_with(index)?
-    key = Text.from("other")
+    key = text("other") catch _ => trap()
     let _ = drain(mut fields)?
 }"#,
             "V1004",
         ),
         (
             r#"fn change(obj: Value) -> ! FieldsError {
-    var key = Text.from("name")
+    var key = text("name") catch _ => trap()
     var fields = obj.fields([(key.str(), true)])?
-    key = Text.from("other")
+    key = text("other") catch _ => trap()
     let _ = drain(mut fields)?
 }"#,
             "V1004",

@@ -36,10 +36,10 @@ fn lookup[V: Copy](m: Map[Text, V], key: Str) -> V? from value m { m.get(key) }
 fn main() {
     var m = Map[Text, int].new()
     var s = Set[Text].new()
-    let backing = Text.from("!héllo?")
+    let backing = text("!héllo?")?
     let key = backing.str().slice(1..7)
-    m.insert(Text.from("héllo"), 41)?
-    assert(s.insert(Text.from(key))?)
+    m.insert(text("héllo")?, 41)?
+    assert(s.insert(text(key)?)?)
     assert(m.contains(key) and s.contains(key))
     assert(not m.contains("hello") and not s.contains("hello"))
     assert(lookup(m, key) == Some(41) and m.get("missing") == None)
@@ -47,15 +47,15 @@ fn main() {
     if let n = m.inspect(key) { assert(n == 42) } else { assert(false) }
     if let mut n = m.entry("absent") { assert(false) }
     if let n = m.inspect("absent") { assert(false) }
-    let owned = Text.from(key)
+    let owned = text(key)?
     assert(m.get(owned) == Some(42) and s.contains(owned))
     assert(m.remove(key) == Some(42) and m.remove(key) == None)
     let Some(old) = s.remove(key) else { assert(false); return }
     assert(old.str() == key and s.is_empty() and m.is_empty())
     if let Some(_) = s.remove(key) { assert(false) }
-    m.insert(Text.from(""), 7)?
+    m.insert(text("")?, 7)?
     assert(m.get("") == Some(7))
-    var words = Map.of((Text.from(key), Text.from("value")))
+    var words = Map.of((text(key)?, text("value")?))
     if let v = words.inspect(key) { assert(v.str() == "value") } else { assert(false) }
     let Some(v) = words.remove(key) else { assert(false); return }
     assert(v.str() == "value" and words.is_empty())
@@ -158,11 +158,11 @@ fn main() {
     assert(digits == 36)
 
     var names = Map[Text, Receipt].new()
-    var name = Text.from("Lima")
+    var name = text("Lima")?
     let None = save(mut names, name.str(), 4)? else { assert(false); return }
     let Some(before) = save(mut names, "Lima", 2)? else { assert(false); return }
     assert(before.left == 4)
-    name = Text.from("Rome")
+    name = text("Rome")?
     let Some(old) = names.get("Lima") else { assert(false); return }
     assert(old.left == 2 and not names.contains(name))
 
@@ -253,8 +253,8 @@ fn main() {
     var (left, right) = xs.split_at(1)
     left.copy_from(right.as_span())
     assert(xs == List.of(6, 6))
-    let words = List.of(Text.from("cat"), Text.from("dog"))
-    let Ok(1) = search(words, Text.from("dog")) else { assert(false); return }
+    let words = List.of(text("cat")?, text("dog")?)
+    let Ok(1) = search(words, text("dog")?) else { assert(false); return }
     assert(words.span().position(|s| s.str() == "owl") == None)
     var empty = List[int].new()
     var slice = empty.span_mut()
@@ -273,7 +273,7 @@ fn span_copies_preserve_element_dependencies() {
 fn fill(mut xs: MutSpan[Str] <= value label, label: Str) { xs.fill(label) }
 fn copy(mut xs: MutSpan[Str] <= value labels[*], labels: Span[Str]) { xs.copy_from(labels) }
 fn main() {
-    let word = Text.from("word")
+    let word = text("word")?
     var dst = ["", ""]
     var span = dst.span_mut()
     fill(mut span, word.str())
@@ -473,7 +473,7 @@ fn keep(xs: some Each[int], seed: Str) -> Str from value seed {
 }
 fn main() {
     let steps = List.of(1, 2)
-    let word = Text.from("xxseed")
+    let word = text("xxseed")?
     assert(keep(steps, word.str()) == "xxseed")
     assert(steps.fold(word.str(), |a, n| a.strip_prefix("x") ?? a) == "seed")
     let Err(rest) = steps.try_fold(word.str(), |a, n| -> Str ! Str {
@@ -484,7 +484,7 @@ fn main() {
     var stream = Steps { n: 0 }
     let Err(first) = stream.try_fold(word.str(), |a, n| -> Str ! Str { fail a }) else { assert(false); return }
     assert(first == "xxseed" and stream.n == 1)
-    var backing = Text.from("seed")
+    var backing = text("seed")?
     let xs = List[int].new()
     let result = keep(xs, backing.str())
     let Ok(other) = xs.try_fold(backing.str(), |a, n| -> Str ! int { "visited" }) else { assert(false); return }
@@ -495,7 +495,7 @@ fn main() {
     exercise(source);
     for keep in ["result", "other"] {
         let bad = source
-            .replace("drop(take xs)", "backing = Text.from(\"new\")")
+            .replace("drop(take xs)", "backing = text(\"new\")?")
             .replace(
                 "result == \"seed\" and other == result",
                 &format!("{keep} == \"seed\""),
@@ -505,7 +505,7 @@ fn main() {
         assert!(
             !out.status.success()
                 && err.contains("live loan")
-                && err.contains("backing = Text.from(\"new\")"),
+                && err.contains("backing = text(\"new\")?"),
             "{err}"
         );
     }
@@ -527,7 +527,7 @@ impl Each[int, int] for Broken {
 fn main() {
     let xs = List.of(1, 2, 3, 4)
     assert(total(xs) == 10 and total(xs.span()) == 10 and total(1..5) == 10)
-    assert(count(List.of(Text.from("x"))) == 1)
+    assert(count(List.of(text("x")?)) == 1)
     assert((0..0).fold(7, |a, n| a + n) == 7)
     let built = xs.fold(List[int].new(), |take a, n| { a.push(n) catch _ => assert(false); take a })
     assert(built == xs)

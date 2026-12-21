@@ -45,7 +45,7 @@ const STORAGE: [&str; 6] = [
     while i < n {
         defer { i += 1 }
         if i % 2 == 0 { total += value(i); continue }
-        let text = Text.from("é:odd")
+        let text = text("é:odd") catch _ => return -1
         let (prefix, _) = text.str().split_once(":") ?? return -1
         total += value(i) + prefix.len() - 2
     }"#,

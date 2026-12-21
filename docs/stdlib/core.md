@@ -35,6 +35,8 @@ to the corresponding outer wrapper. See
 
 `fn assert(cond: bool) -> void` does nothing when `cond` is true and traps
 when it is false in every build, including test builds.
+`trap() -> never` stops at the call site without running cleanup. Use it
+for a broken invariant, not to propagate an expected error.
 Standard library error types implement `Debug`.
 Payload-bearing errors such as `SendError[T]` require their payload
 types to implement `Debug`.

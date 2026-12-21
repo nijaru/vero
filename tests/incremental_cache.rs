@@ -88,7 +88,7 @@ fn changing_a_borrow_to_a_move_requires_a_caller_edit() {
     let code = "import .feed.open\nfn main() { var feed = open(); print(feed.count())? }\n";
     let caller = write(root, "src/main/main.vro", code);
     let api = r#"pub struct Feed { data: Text }
-pub fn open() -> Feed { Feed { data: Text.from("abc") } }
+pub fn open() -> Feed { Feed { data: text("abc") catch _ => trap() } }
 impl Feed { pub fn count(self) -> int { self.data.len() } }
 "#;
     let provider = write(root, "src/main/feed/lib.vro", api);
@@ -397,16 +397,16 @@ pub fn validate(line: Str) -> ! Fault { reject(line)? }
         "src/main.vro",
         r#"import report.{validate, message}
 fn main() {
-    var line = Text.from("bad")
+    var line = text("bad") catch _ => trap()
     if let Err(problem) = validate(line.str()) {
-        line = Text.from("next")
+        line = text("next") catch _ => trap()
         assert(message(problem) == "bad")
     }
 }
 "#,
     );
     let owned = r#"pub view struct Fault { excerpt: Text }
-pub fn reject(line: Str) -> ! Fault { fail Fault { excerpt: Text.from(line) } }
+pub fn reject(line: Str) -> ! Fault { fail Fault { excerpt: text(line) catch _ => trap() } }
 pub fn message(problem: Fault) -> Str from problem { problem.excerpt.str() }
 "#;
     let dep = write(root, "report/src/detail/lib.vro", owned);
@@ -432,7 +432,7 @@ pub fn message(problem: Fault) -> Str from problem { problem.excerpt.str() }
     let baseline = inspect(false);
     let borrowed = owned
         .replace("excerpt: Text }", "excerpt: Str }")
-        .replace("Text.from(line)", "line")
+        .replace("text(line) catch _ => trap()", "line")
         .replace("excerpt.str()", "excerpt");
     fs::write(&dep, borrowed).unwrap();
     let cached = vero(root, &["check", "--message-format", "json"]);

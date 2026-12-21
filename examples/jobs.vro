@@ -5,10 +5,10 @@ enum Job {
 
 fn main() {
     let jobs = List.of(
-        Job.Run { name: Text.from("build") },
-        .Run { name: Text.from("test") },
+        Job.Run { name: text("build")? },
+        .Run { name: text("test")? },
         .Stop,
-        .Run { name: Text.from("deploy") },
+        .Run { name: text("deploy")? },
     )
     for job in take jobs {
         match take job {

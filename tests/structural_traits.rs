@@ -66,7 +66,7 @@ fn main() {
     let nan = 0.0 / 0.0
     assert([1.0, nan].partial_cmp([1.0, 2.0]) == None)
     assert([1.0, nan] < [2.0, 0.0])
-    let source = Text.from("first")
+    let source = text("first")?
     let a = Map.of((1, source.str()), (2, "second"))
     var b = Map.of((2, "second"), (1, "first"))
     assert(a == b)
@@ -75,13 +75,13 @@ fn main() {
     b.remove(1)
     b.insert(3, "first")?
     assert(a != b)
-    let m = Map.of((1, Text.from("a")), (2, Text.from("b")))
-    assert(m == Map.of((2, Text.from("b")), (1, Text.from("a"))))
-    assert(m != Map.of((2, Text.from("c")), (1, Text.from("a"))))
+    let m = Map.of((1, text("a")?), (2, text("b")?))
+    assert(m == Map.of((2, text("b")?), (1, text("a")?)))
+    assert(m != Map.of((2, text("c")?), (1, text("a")?)))
     assert(Set.of(1, 2) == Set.of(2, 1))
     var sink = TextBuilder.new()
     42.debug(mut sink) catch _ => { assert(false) }
-    Map.of((1, Text.from("café\n"))).debug(mut sink) catch _ => { assert(false) }
+    Map.of((1, text("café\n")?)).debug(mut sink) catch _ => { assert(false) }
     Set.of(9).debug(mut sink) catch _ => { assert(false) }
     assert(sink.str() == "42{1: \"café\\n\"}{9}")
 }
@@ -126,7 +126,7 @@ fn main() -> ! AllocationError {
     var other = bytes.try_clone()?
     other.push(3)?
     assert(bytes.len() == 2 and other.len() == 3)
-    let words = List.of(Text.from("yes"), Text.from("no"))
+    let words = List.of(text("yes")?, text("no")?)
     var owners = words.clone()
     owners.clear()
     assert(words[0].str() == "yes")
@@ -160,10 +160,10 @@ fn main() {
     swap(mut s, mut t)
     let previous = replace(mut t, "replaced")
     assert(previous == "left" and s == "right" and t == "replaced")
-    var a = Text.from("a")
-    var b = Text.from("b")
+    var a = text("a")?
+    var b = text("b")?
     swap(mut a, mut b)
-    let old = replace(mut a, Text.from("c"))
+    let old = replace(mut a, text("c")?)
     assert(old.str() == "b" and b.str() == "a" and a.str() == "c")
     exchange(mut a, mut b)
     let prev = put(mut b, take a)
@@ -205,11 +205,11 @@ fn main() -> ! AllocationError {
     let Err(17) = emit([1, 2], mut sink) else { assert(false); return }
     assert(sink.calls == 2)
     var reject = RejectName { seen: 0 }
-    let wrapped = Envelope.Named(Name { label: Text.from("custom") })
+    let wrapped = Envelope.Named(Name { label: text("custom")? })
     let Err(23) = emit(wrapped, mut reject) else { assert(false); return }
     assert(reject.seen == 1)
     var b = TextBuilder.new()
-    emit(Name { label: Text.from("custom") }, mut b)?
+    emit(Name { label: text("custom")? }, mut b)?
     Debug.debug(42, mut b)?
     assert(b.str() == "custom42")
 }

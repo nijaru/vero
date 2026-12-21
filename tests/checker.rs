@@ -127,7 +127,7 @@ fn optional_arguments_require_a_known_exact_payload() {
     }
     reject(
         "optional owner",
-        "fn f(take x: Text?) {}\nfn main() { let x = Text.from(\"x\"); f(x) }\n",
+        "fn f(take x: Text?) {}\nfn main() { let x = text(\"x\")?; f(x) }\n",
         "V1002",
         "requires take",
         2,
@@ -315,10 +315,10 @@ fn field_liveness_includes_other_paths_cleanup_and_indirect_reads() {
             r#"view struct Row {{ key: Str, value: Str }}
 fn consume(row: Row) {{ print(row.key) catch _ => assert(false) }}
 fn check(flag: bool) {{
-    var text = Text.from("value")
-    let row = Row {{ key: "key", value: text.str() }}
+    var backing = text("value") catch _ => trap()
+    let row = Row {{ key: "key", value: backing.str() }}
     {before}
-    text = Text.from("reuse")
+    backing = text("reuse") catch _ => trap()
     {after}
 }}
 fn main() {{ check(true) }}
@@ -330,7 +330,7 @@ fn main() {{ check(true) }}
             "V1004",
             "live loan",
             line(&source, "reuse"),
-            Some(line(&source, "text.str()")),
+            Some(line(&source, "backing.str()")),
         );
     }
 
@@ -338,11 +338,11 @@ fn main() {{ check(true) }}
     // still reaches the current contents of values through the same row.
     let alias = r#"view struct Row { key: Str, values: Array[Str, 1] }
 fn main() {
-    var text = Text.from("value")
+    var backing = text("value")?
     var row = Row { key: "key", values: [""] }
     var alias = row.values.span_mut()
-    alias[0] = text.str()
-    text = Text.from("reuse")
+    alias[0] = backing.str()
+    backing = text("reuse")?
     assert(row.key == "key")
     assert(alias[0] == "value")
 }
@@ -353,7 +353,7 @@ fn main() {
         "V1004",
         "live loan",
         line(alias, "reuse"),
-        Some(line(alias, "text.str()")),
+        Some(line(alias, "backing.str()")),
     );
 }
 
@@ -400,7 +400,7 @@ fn acquired_values_no_longer_designate_the_source_place() {
         ),
         (
             "move",
-            "fn touch(mut x: Text) {}\nfn main() { var x = Text.from(\"a\"); touch(mut (take x)) }",
+            "fn touch(mut x: Text) {}\nfn main() { var x = text(\"a\")?; touch(mut (take x)) }",
         ),
         ("assignment", "fn main() { var x = 0\n    (take x) = 2 }"),
     ] {
@@ -437,7 +437,7 @@ fn fresh_mutable_arguments_do_not_hide_places_or_leak_storage() {
         reject(
             signature,
             &format!(
-                "fn peek(mut x: Text) -> {signature}\nfn main() {{ let result = peek(Text.from(\"abc\")) }}"
+                "fn peek(mut x: Text) -> {signature}\nfn main() {{ let result = peek(text(\"abc\")?) }}"
             ),
             "V1005",
             "view of temporary storage",
@@ -450,7 +450,7 @@ fn fresh_mutable_arguments_do_not_hide_places_or_leak_storage() {
         r#"fn save(mut dst: Str <= src, mut src: Text) -> ! int { dst = src.str(); fail 1 }
 fn main() {
     var dst: Str = ""
-    let _ = save(mut dst, Text.from("abc"))
+    let _ = save(mut dst, text("abc")?)
     print(dst) catch _ => assert(false)
 }"#,
         "V1005",
@@ -501,12 +501,22 @@ fn map_key_contract_is_closed_to_custom_hash_types() {
 
 #[test]
 fn named_formats_cannot_outlive_their_fields() {
+    for ty in ["Text", "Str"] {
+        reject(
+            "implicit snapshot",
+            &format!(r#"fn main() {{ let saved: {ty} = f"item {{1}}" }}"#),
+            "V1010",
+            "a format does not implicitly allocate text",
+            1,
+            None,
+        );
+    }
     reject(
         "retained city",
         r#"fn main() {
-    var city = Text.from("Lima")
+    var city = text("Lima")?
     let line = f"{city}: {2} left"
-    city = Text.from("Rome")
+    city = text("Rome")?
     print(line)?
 }"#,
         "V1004",
@@ -517,7 +527,7 @@ fn named_formats_cannot_outlive_their_fields() {
     reject(
         "temporary field",
         r#"fn main() {
-    let line = f"{Text.from("abc")}"
+    let line = f"{text("abc")?}"
     print(line) catch _ => assert(false)
 }"#,
         "V1005",
@@ -567,9 +577,9 @@ fn printing_checks_results_and_destination_loans() {
 fn direct_line_fields_remain_borrowed_until_the_write() {
     reject(
         "later argument invalidates a captured text field",
-        r#"fn reset(mut t: Text) -> int { t = Text.from("bye"); 2 }
+        r#"fn reset(mut t: Text) -> int { t = text("bye") catch _ => trap(); 2 }
 fn main() {
-    var t = Text.from("hi")
+    var t = text("hi")?
     print(f"{t}",
         reset(mut t))?
 }"#,
@@ -636,7 +646,7 @@ fn only_the_untyped_entry_can_report_directly() {
     }
     reject(
         "success still borrows its backing",
-        "fn keep(s: Str) -> Str ! int from s { s }\nfn main() { let held = keep(Text.from(\"temp\").str())?; print(held) catch _ => assert(false) }",
+        "fn keep(s: Str) -> Str ! int from s { s }\nfn main() { let held = keep((text(\"temp\")?).str())?; print(held) catch _ => assert(false) }",
         "V1005",
         "view of temporary storage",
         2,
@@ -2549,7 +2559,7 @@ impl Select for First {
     fn choose(self, a: Str, b: Str) -> Str from (value b, value a) { a }
 }
 fn main() {
-    var other = Text.from("other")
+    var other = text("other")?
     let result = select(First {}, "first", other.str())
     assert(result == "first")
 }
@@ -2570,7 +2580,7 @@ fn main() {
 
     let early = caller.replace(
         "    assert(result",
-        "    other = Text.from(\"gone\")\n    assert(result",
+        "    other = text(\"gone\")?\n    assert(result",
     );
     let (ok, diagnostic) = probe_pkg(api, &early);
     assert!(!ok && diagnostic.contains("V1004"), "{diagnostic}");
@@ -2599,21 +2609,21 @@ pub fn propagate(a: Str, b: Str) -> (Str from value a) ! (Str from value b) { lo
 "#;
     let main = r#"import .helper.{relay, propagate, explicit, nested, Picker, generic, erased}
 fn main() {
-    let long = Text.from("ok")
-    var short = Text.from("short")
+    let long = text("ok")?
+    var short = text("short")?
     let (direct, _) = generic(Picker {}, long.str(), short.str())
     let (dynamic, _) = erased(Picker {}, long.str(), short.str())
     let (first, _) = relay(long.str(), short.str())
-    short = Text.from("ok")
+    short = text("ok")?
     assert(first == "ok" and direct == first and dynamic == first)
     let .Ok(row) = propagate(long.str(), short.str()) else { assert(false); return }
-    short = Text.from("short")
+    short = text("short")?
     assert(row == "ok")
     let .Err(key) = explicit(short.str(), long.str()) else { assert(false); return }
-    short = Text.from("later")
+    short = text("later")?
     assert(key == "ok")
     let (maybe, _) = nested(long.str(), short.str())
-    short = Text.from("new")
+    short = text("new")?
     assert((maybe ?? "") == "ok")
 }
 "#;
@@ -2662,7 +2672,7 @@ fn main() {
         "let .Ok(saved) = explicit(b.str(), a.str()) else { return }",
     ] {
         let source = format!(
-            "import .helper.{{pair, wide, lookup, explicit}}\nfn main() {{\n    let a = Text.from(\"a\")\n    let b = Text.from(\"b\")\n    {projection}\n    drop(take b)\n    assert(saved == \"b\")\n}}\n"
+            "import .helper.{{pair, wide, lookup, explicit}}\nfn main() {{\n    let a = text(\"a\")?\n    let b = text(\"b\")?\n    {projection}\n    drop(take b)\n    assert(saved == \"b\")\n}}\n"
         );
         put(root, "src/main.vro", &source);
         let out = vero(root, "check", &["--message-format", "json"]);
@@ -2792,29 +2802,29 @@ pub fn maybe_row(a: Str, b: Str) -> Row(key from value a, value from value b) ! 
 "#;
     let main = r#"import .helper.{row, key_of, value_of, through, Maker, maybe_row}
 fn main() {
-    var key_owner = Text.from("key")
-    var value_owner = Text.from("value")
+    var key_owner = text("key")?
+    var value_owner = text("value")?
     let first = row(key_owner.str(), value_owner.str())
     let key = key_of(first)
-    value_owner = Text.from("released value")
+    value_owner = text("released value")?
     assert(key == "key")
 
     let value = value_of(row(key_owner.str(), value_owner.str()))
-    key_owner = Text.from("released key")
+    key_owner = text("released key")?
     assert(value == "released value")
 
-    var c = Text.from("key3")
-    var d = Text.from("value3")
+    var c = text("key3")?
+    var d = text("value3")?
     let generic = through(Maker {}, c.str(), d.str())
     let key3 = key_of(generic)
-    d = Text.from("released value3")
+    d = text("released value3")?
     assert(key3 == "key3")
 
-    var e = Text.from("key4")
-    var f = Text.from("value4")
+    var e = text("key4")?
+    var f = text("value4")?
     let fallible = maybe_row(e.str(), f.str()) catch _ => { assert(false); return }
     let key4 = key_of(fallible)
-    f = Text.from("released value4")
+    f = text("released value4")?
     assert(key4 == "key4")
 }
 "#;
@@ -2859,12 +2869,12 @@ fn main() {
 
     let main = r#"import .helper.{row, key_of, value_of}
 fn main() {
-    var key_owner = Text.from("key")
-    var value_owner = Text.from("value")
+    var key_owner = text("key")?
+    var value_owner = text("value")?
     let held = row(key_owner.str(), value_owner.str())
     let key = key_of(held)
     let value = value_of(held)
-    value_owner = Text.from("changed value")
+    value_owner = text("changed value")?
     assert(key == "key" and value == "value")
 }
 "#;
@@ -2879,8 +2889,8 @@ fn main() {
         "pub fn row(a: Str, b: Str) -> Row from (value a, value b)",
     );
     let broad_main = main.replace(
-        "value_owner = Text.from(\"changed value\")",
-        "key_owner = Text.from(\"changed key\")",
+        "value_owner = text(\"changed value\")?",
+        "key_owner = text(\"changed key\")?",
     );
     let (ok, diag) = probe_pkg(&broad, &broad_main);
     assert!(
@@ -2993,7 +3003,7 @@ pub fn event(s: Str) -> Event[Str] from value s { .Data(Guard { id: 73 }, s) }
 "#;
     let main = r#"import .helper.{Token, token, word, Event, event}
 fn main() {
-    let owner = Text.from("猫")
+    let owner = text("猫")?
     let first = word(token(owner.str()))
     let other = word(Token.Named { value: owner.str() })
     assert(first == "猫" and other == first)
@@ -3003,7 +3013,7 @@ fn main() {
     assert(payload == first and guard.id == 73)
     let empty: Event[Str] = .End
     drop(take empty)
-    let blank = Text.from("")
+    let blank = text("")?
     let t = token(blank.str())
     if let .Empty = t {
         drop(take blank)
@@ -3047,7 +3057,7 @@ fn main() {
 fn main() {{
     var saved: Str = ""
     {{
-        let owner = Text.from("local")
+        let owner = text("local")?
         {body}
     }}
     print(saved) catch _ => assert(false)
@@ -3311,7 +3321,7 @@ fn packet1d_audit_regressions() {
         "T2 id_str text mutate",
         false,
         probe_single(
-            "pub fn id_str(s: Str) -> Str from value s { s }\nfn main() {\n    var text = Text.from(\"x\")\n    let v = id_str(text)\n    text = Text.from(\"y\")\n    assert(v == \"x\")\n}\n",
+            "pub fn id_str(s: Str) -> Str from value s { s }\nfn main() {\n    var backing = text(\"x\")?\n    let v = id_str(backing)\n    backing = text(\"y\")?\n    assert(v == \"x\")\n}\n",
         ),
         &mut failures,
     );
@@ -3319,7 +3329,7 @@ fn packet1d_audit_regressions() {
         "T2 id_str text escape",
         false,
         probe_single(
-            "pub fn id_str(s: Str) -> Str from value s { s }\nfn main() {\n    var saved: Str = \"\"\n    {\n        let text = Text.from(\"x\")\n        saved = id_str(text)\n    }\n    assert(saved == \"x\")\n}\n",
+            "pub fn id_str(s: Str) -> Str from value s { s }\nfn main() {\n    var saved: Str = \"\"\n    {\n        let text = text(\"x\")?\n        saved = id_str(text)\n    }\n    assert(saved == \"x\")\n}\n",
         ),
         &mut failures,
     );
@@ -3651,13 +3661,13 @@ pub fn value(row: Row) -> Str from value row.value { row.value }
     );
     let good = r#"import .helper.{Row, update, value}
 fn main() {
-    var old = Text.from("old")
-    var next = Text.from("new")
+    var old = text("old")?
+    var next = text("new")?
     var row = Row { key: old.str(), value: old.str() }
     update(mut row.value, next.str()) catch e => assert(e == 7)
     let kept = value(row)
     assert(kept == "new")
-    next = Text.from("reuse")
+    next = text("reuse")?
     assert(row.key == "old")
 }
 "#;
@@ -3667,9 +3677,8 @@ fn main() {
     // The callee may publish next, but its contract doesn't promise to replace old.
     for owner in ["old", "next"] {
         let (prefix, _) = good.split_once("    assert(kept").unwrap();
-        let bad = format!(
-            "{prefix}    {owner} = Text.from(\"changed\")\n    assert(kept == \"new\")\n}}"
-        );
+        let bad =
+            format!("{prefix}    {owner} = text(\"changed\")?\n    assert(kept == \"new\")\n}}");
         put(root, "src/main.vro", &bad);
         let out = vero(root, "check", &["--message-format", "json"]);
         assert!(!out.status.success(), "{owner}");
@@ -3691,7 +3700,7 @@ fn main() {
     // Reading a sibling first does not explain why next is still borrowed.
     let bad = good.replace(
         "    let kept = value(row)",
-        r#"    next = Text.from("changed")
+        r#"    next = text("changed")?
     assert(row.key == "old")
     let kept = row.value"#,
     );
@@ -3742,18 +3751,18 @@ pub fn store_and_read(mut xs: MutSpan[Str] <= other, other: Str) -> Str from (va
     // declared indirect store through a parameter span.
     let valid_main = r#"import .helper.{put_span, store_and_read}
 fn main() {
-    var a = Text.from("a")
-    var evil = Text.from("evil")
+    var a = text("a")?
+    var evil = text("evil")?
     var arr = [a.str(), a.str()]
     var raw = arr.span_mut()
     var sp = raw.slice(0..1)
     put_span(mut sp, evil.str())
     let saved = arr[1]
     arr[0] = a.str()
-    evil = Text.from("freed")
+    evil = text("freed")?
     assert(saved == "a")
 
-    var b = Text.from("b")
+    var b = text("b")?
     var arr2 = [a.str()]
     var sp2 = arr2.span_mut()
     let got = store_and_read(mut sp2, b.str())
@@ -3767,14 +3776,14 @@ fn main() {
     // The write survives both helper extraction and a caught failure.
     let nested = r#"import .helper.{Wrap, put_then_fail}
 fn visit(i: int) {
-    var owner = Text.from("new")
+    var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
     var raw = rows[i].span_mut()
     var wrappers = [Wrap { sp: raw.slice(1..2) }]
     put_then_fail(mut wrappers, owner.str()) catch _ => ()
     assert(rows[0][1] == "new")
     let saved = rows[0][0]
-    owner = Text.from("replaced")
+    owner = text("replaced") catch _ => trap()
     assert(saved == "a")
 }
 fn main() { visit(0) }
@@ -3805,12 +3814,12 @@ fn main() { visit(0) }
             "broad aggregate method indirect store",
             r#"import .helper.{Holder, Packet}
 fn main() {
-    var evil = Text.from("evil")
+    var evil = text("evil")?
     var h = Holder { rows: [Packet { payload: "a" }, Packet { payload: "b" }] }
     var sp = h.rows_mut()
     sp[0].payload = evil.str()
     let saved = h.rows[0].payload
-    evil = Text.from("freed")
+    evil = text("freed")?
     assert(saved == "evil")
 }"#,
         ),
@@ -3818,14 +3827,14 @@ fn main() {
             "sliced writeback read directly from array",
             r#"import .helper.put_span
 fn main() {
-    var a = Text.from("a")
-    var evil = Text.from("evil")
+    var a = text("a")?
+    var evil = text("evil")?
     var arr = [a.str(), a.str()]
     var raw = arr.span_mut()
     var sp = raw.slice(0..1)
     put_span(mut sp, evil.str())
     let saved = arr[0]
-    evil = Text.from("freed")
+    evil = text("freed")?
     assert(saved == "evil")
 }"#,
         ),
@@ -3833,13 +3842,13 @@ fn main() {
             "wrapped descriptor writeback through mut struct",
             r#"import .helper.{Wrap, put_wrap}
 fn main() {
-    var a = Text.from("a")
-    var evil = Text.from("evil")
+    var a = text("a")?
+    var evil = text("evil")?
     var arr = [a.str()]
     var w = Wrap { sp: arr.span_mut() }
     put_wrap(mut w, evil.str())
     let saved = arr[0]
-    evil = Text.from("freed")
+    evil = text("freed")?
     assert(saved == "evil")
 }"#,
         ),
@@ -3847,13 +3856,13 @@ fn main() {
             "nested wrapped descriptor writeback",
             r#"import .helper.{Outer, Wrap, put_outer}
 fn main() {
-    var a = Text.from("a")
-    var evil = Text.from("evil")
+    var a = text("a")?
+    var evil = text("evil")?
     var arr = [a.str()]
     var o = Outer { inner: Wrap { sp: arr.span_mut() } }
     put_outer(mut o, evil.str())
     let saved = arr[0]
-    evil = Text.from("freed")
+    evil = text("freed")?
     assert(saved == "evil")
 }"#,
         ),
@@ -3861,13 +3870,13 @@ fn main() {
             "opaque mut callee rebinds descriptor from sibling field",
             r#"import .helper.{Pair, copy_pair}
 fn main() {
-    var a = Text.from("a")
-    var evil = Text.from("evil")
+    var a = text("a")?
+    var evil = text("evil")?
     var arr = [a.str()]
     var pair = Pair { sp: arr.span_mut(), s: evil.str() }
     copy_pair(mut pair)
     let saved = arr[0]
-    evil = Text.from("freed")
+    evil = text("freed")?
     assert(saved == "evil")
 }"#,
         ),
@@ -3875,13 +3884,13 @@ fn main() {
             "opaque take callee rebinds descriptor from sibling field",
             r#"import .helper.{Pair, copy_pair_take}
 fn main() {
-    var a = Text.from("a")
-    var evil = Text.from("evil")
+    var a = text("a")?
+    var evil = text("evil")?
     var arr = [a.str()]
     var pair = Pair { sp: arr.span_mut(), s: evil.str() }
     copy_pair_take(take pair)
     let saved = arr[0]
-    evil = Text.from("freed")
+    evil = text("freed")?
     assert(saved == "evil")
 }"#,
         ),
@@ -3889,14 +3898,14 @@ fn main() {
             "opaque callee rebinds descriptor from sibling span",
             r#"import .helper.{PairSpan, copy_pair_span}
 fn main() {
-    var a = Text.from("a")
-    var evil = Text.from("evil")
+    var a = text("a")?
+    var evil = text("evil")?
     var out = [a.str()]
     var src = [evil.str()]
     var pair = PairSpan { dst: out.span_mut(), src: src.span() }
     copy_pair_span(mut pair)
     let saved = out[0]
-    evil = Text.from("freed")
+    evil = text("freed")?
     assert(saved == "evil")
 }"#,
         ),
@@ -4009,7 +4018,7 @@ pub fn copy_byte(mut p: PairByte) { p.dst[0] = p.src }
 }
 
 fn check_nested_slice(i: int) {
-    var owner = Text.from("new")
+    var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
     var raw = rows[i].span_mut()
     var wraps = [Wrap { sp: raw.slice(1..2) }]
@@ -4017,7 +4026,7 @@ fn check_nested_slice(i: int) {
     put_nested(mut ws, owner.str())
     assert(rows[0][1] == "new")
     let saved = rows[0][0]
-    owner = Text.from("replaced")
+    owner = text("replaced") catch _ => trap()
     assert(saved == "a")
 }
 
@@ -4037,15 +4046,15 @@ fn main() {
     check_nested_slice(0)
 
     # Only the descriptor survives. An exact store releases the old view.
-    var backing = Text.from("first")
+    var backing = text("first")?
     var buf = [backing.str()]
     var scratch = buf.span_mut()
     clear(mut scratch)
     scratch[0] = "cleared"
-    backing = Text.from("released")
+    backing = text("released")?
     assert(scratch[0] == "cleared")
 
-    var owner = Text.from("new")
+    var owner = text("new")?
     var a = ["a", "b"]
     var b = ["c", "d"]
     var wraps = [Wrap { sp: a.span_mut() }, Wrap { sp: b.span_mut() }]
@@ -4096,13 +4105,13 @@ fn main() {
             "writeback through MutSpan[Wrap]",
             r#"import .helper.{Wrap, put_nested}
 fn main() {
-    var owner = Text.from("new")
+    var owner = text("new")?
     var arr = ["a", "b"]
     var wraps = [Wrap { sp: arr.span_mut() }]
     var ws = wraps.span_mut()
     put_nested(mut ws, owner.str())
     let saved = arr[0]
-    owner = Text.from("replaced")
+    owner = text("replaced")?
     assert(saved == "new")
 }"#,
         ),
@@ -4110,12 +4119,12 @@ fn main() {
             "writeback through temporary take MutSpan[Wrap]",
             r#"import .helper.{Wrap, put_nested_take}
 fn main() {
-    var owner = Text.from("new")
+    var owner = text("new")?
     var arr = ["a", "b"]
     var wraps = [Wrap { sp: arr.span_mut() }]
     put_nested_take(take wraps.span_mut(), owner.str())
     let saved = arr[0]
-    owner = Text.from("replaced")
+    owner = text("replaced")?
     assert(saved == "new")
 }"#,
         ),
@@ -4123,13 +4132,13 @@ fn main() {
             "writeback through MutSpan[MutSpan[Str]]",
             r#"import .helper.put_nested_span
 fn main() {
-    var owner = Text.from("new")
+    var owner = text("new")?
     var arr = ["a", "b"]
     var wraps = [arr.span_mut()]
     var ws = wraps.span_mut()
     put_nested_span(mut ws, owner.str())
     let saved = arr[0]
-    owner = Text.from("replaced")
+    owner = text("replaced")?
     assert(saved == "new")
 }"#,
         ),
@@ -4137,14 +4146,14 @@ fn main() {
             "writeback through nested slice into written column",
             r#"import .helper.{Wrap, put_nested}
 fn visit(i: int) {
-    var owner = Text.from("new")
+    var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
     var raw = rows[i].span_mut()
     var wraps = [Wrap { sp: raw.slice(1..2) }]
     var ws = wraps.span_mut()
     put_nested(mut ws, owner.str())
     let saved = rows[0][1]
-    owner = Text.from("replaced")
+    owner = text("replaced") catch _ => trap()
     assert(saved == "new")
 }
 fn main() { visit(0) }"#,
@@ -4153,13 +4162,13 @@ fn main() { visit(0) }"#,
             "writeback through coarse from-self wrapper holder",
             r#"import .helper.{Wrap, WrapHolder, put_nested}
 fn main() {
-    var owner = Text.from("new")
+    var owner = text("new")?
     var arr = ["a", "b"]
     var h = WrapHolder { rows: [Wrap { sp: arr.span_mut() }] }
     var ws = h.rows_mut()
     put_nested(mut ws, owner.str())
     let saved = arr[0]
-    owner = Text.from("replaced")
+    owner = text("replaced")?
     assert(saved == "new")
 }"#,
         ),
@@ -4167,12 +4176,12 @@ fn main() {
             "writeback through Option[Wrap]",
             r#"import .helper.{Wrap, put_opt}
 fn main() {
-    var owner = Text.from("new")
+    var owner = text("new")?
     var arr = ["a", "b"]
     var w: Wrap? = Some(Wrap { sp: arr.span_mut() })
     put_opt(take w, owner.str())
     let saved = arr[0]
-    owner = Text.from("replaced")
+    owner = text("replaced")?
     assert(saved == "new")
 }"#,
         ),
@@ -4180,13 +4189,13 @@ fn main() {
             "sibling field rebind through nested MutSpan[Wrap]",
             r#"import .helper.{Wrap, PairNested, copy_nested}
 fn main() {
-    var owner = Text.from("new")
+    var owner = text("new")?
     var arr = ["a", "b"]
     var wraps = [Wrap { sp: arr.span_mut() }]
     var p = PairNested { ws: wraps.span_mut(), s: owner.str() }
     copy_nested(mut p)
     let saved = arr[0]
-    owner = Text.from("replaced")
+    owner = text("replaced")?
     assert(saved == "new")
 }"#,
         ),
@@ -4194,13 +4203,13 @@ fn main() {
             "inner element sibling view rebind through MutSpan[WrapExtra]",
             r#"import .helper.{WrapExtra, copy_inner}
 fn main() {
-    var owner = Text.from("new")
+    var owner = text("new")?
     var arr = ["a", "b"]
     var wraps = [WrapExtra { sp: arr.span_mut(), extra: owner.str() }]
     var ws = wraps.span_mut()
     copy_inner(mut ws)
     let saved = arr[0]
-    owner = Text.from("replaced")
+    owner = text("replaced")?
     assert(saved == "new")
 }"#,
         ),
@@ -4208,13 +4217,13 @@ fn main() {
             "sibling element copy across Array[Wrap, 2]",
             r#"import .helper.{Wrap, copy_arr2}
 fn main() {
-    var owner = Text.from("new")
+    var owner = text("new")?
     var a = [owner.str(), "b"]
     var b = ["c", "d"]
     var wraps = [Wrap { sp: a.span_mut() }, Wrap { sp: b.span_mut() }]
     copy_arr2(mut wraps)
     let saved = b[0]
-    owner = Text.from("replaced")
+    owner = text("replaced")?
     assert(saved == "new")
 }"#,
         ),
@@ -4222,13 +4231,13 @@ fn main() {
             "sibling span copy across Pair2",
             r#"import .helper.{Pair2, copy_pair2}
 fn main() {
-    var owner = Text.from("new")
+    var owner = text("new")?
     var a = [owner.str(), "b"]
     var b = ["c", "d"]
     var p = Pair2 { a: a.span_mut(), b: b.span_mut() }
     copy_pair2(mut p)
     let saved = b[0]
-    owner = Text.from("replaced")
+    owner = text("replaced")?
     assert(saved == "new")
 }"#,
         ),
@@ -4261,7 +4270,7 @@ fn main() { assert(true) }"#,
             "pair rebind publishes local owner into mut array",
             r#"import .helper.{Pair, copy_pair}
 fn leak(mut arr: Array[Str, 2]) {
-    var local = Text.from("dangling")
+    var local = text("dangling") catch _ => trap()
     var p = Pair { sp: arr.span_mut(), s: local.str() }
     copy_pair(mut p)
 }
@@ -4439,7 +4448,7 @@ pub fn run_pair[S: Slot](mut p: GenPair[S]) -> ! int {
 }
 
 fn check_slices(i: int) {
-    var owner = Text.from("new")
+    var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
     var raw = rows[i].span_mut()
     var wraps = [Wrap { sp: raw.slice(1..2) }]
@@ -4448,30 +4457,30 @@ fn check_slices(i: int) {
     drive_span(mut ws, owner.str()) catch e => { code = e }
     assert(code == 7 and rows[0][1] == "new")
     let saved = rows[0][0]
-    owner = Text.from("replaced")
+    owner = text("replaced") catch _ => trap()
     assert(saved == "a")
 
-    var owner2 = Text.from("new2")
+    var owner2 = text("new2") catch _ => trap()
     var rows2 = [["a", "b"], ["c", "d"]]
     var raw2 = rows2[i].span_mut()
     var wraps2 = [Wrap { sp: raw2.slice(1..2) }]
     drive_arr(mut wraps2, owner2.str()) catch e => { code = e }
     assert(code == 7 and rows2[0][1] == "new2")
     let saved2 = rows2[0][0]
-    owner2 = Text.from("replaced")
+    owner2 = text("replaced") catch _ => trap()
     assert(saved2 == "a")
 
-    var owner3 = Text.from("new3")
+    var owner3 = text("new3") catch _ => trap()
     var rows3 = [["a", "b"], ["c", "d"]]
     var raw3 = rows3[i].span_mut()
     var w3 = Wrap { sp: raw3.slice(1..2) }
     drive_one(mut w3, owner3.str()) catch e => { code = e }
     assert(code == 7 and rows3[0][1] == "new3")
     let saved3 = rows3[0][0]
-    owner3 = Text.from("replaced")
+    owner3 = text("replaced") catch _ => trap()
     assert(saved3 == "a")
 
-    var owner4 = Text.from("new4")
+    var owner4 = text("new4") catch _ => trap()
     var rows4 = [["a", "b"], ["c", "d"]]
     var raw4 = rows4[i].span_mut()
     var wraps4 = [Wrap { sp: raw4.slice(1..2) }]
@@ -4479,10 +4488,10 @@ fn check_slices(i: int) {
     drive_default(mut ws4, owner4.str()) catch e => { code = e }
     assert(code == 11 and rows4[0][1] == "new4")
     let saved4 = rows4[0][0]
-    owner4 = Text.from("replaced")
+    owner4 = text("replaced") catch _ => trap()
     assert(saved4 == "a")
 
-    var owner5 = Text.from("new5")
+    var owner5 = text("new5") catch _ => trap()
     var rows5 = [["a", "b"], ["c", "d"]]
     var raw5 = rows5[i].span_mut()
     var wraps5 = [Wrap { sp: raw5.slice(1..2) }]
@@ -4491,10 +4500,10 @@ fn check_slices(i: int) {
     via_dyn(imp, mut ws5, owner5.str()) catch e => { code = e }
     assert(code == 3 and rows5[0][1] == "new5")
     let saved5 = rows5[0][0]
-    owner5 = Text.from("replaced")
+    owner5 = text("replaced") catch _ => trap()
     assert(saved5 == "a")
 
-    var owner6 = Text.from("new6")
+    var owner6 = text("new6") catch _ => trap()
     var rows6 = [["a", "b"], ["c", "d"]]
     var raw6 = rows6[i].span_mut()
     var wraps6 = [Wrap { sp: raw6.slice(1..2) }]
@@ -4502,10 +4511,10 @@ fn check_slices(i: int) {
     via_some(Impl {}, mut ws6, owner6.str()) catch e => { code = e }
     assert(code == 3 and rows6[0][1] == "new6")
     let saved6 = rows6[0][0]
-    owner6 = Text.from("replaced")
+    owner6 = text("replaced") catch _ => trap()
     assert(saved6 == "a")
 
-    var owner7 = Text.from("new7")
+    var owner7 = text("new7") catch _ => trap()
     var rows7 = [["a", "b"], ["c", "d"]]
     var raw7 = rows7[i].span_mut()
     var wraps7 = [Wrap { sp: raw7.slice(1..2) }]
@@ -4513,14 +4522,14 @@ fn check_slices(i: int) {
     call_ptr(put_nested_fail, mut ws7, owner7.str()) catch e => { code = e }
     assert(code == 3 and rows7[0][1] == "new7")
     let saved7 = rows7[0][0]
-    owner7 = Text.from("replaced")
+    owner7 = text("replaced") catch _ => trap()
     assert(saved7 == "a")
 }
 
 fn main() {
     check_slices(0)
 
-    var owner = Text.from("new")
+    var owner = text("new")?
     var src = [owner.str(), "b"]
     var dst = ["x", "y"]
     var sp = dst.span_mut()
@@ -4541,14 +4550,14 @@ fn main() {
             "generic MutSpan[S: Slot] writeback survives failure",
             r#"import .helper.{Wrap, drive_span}
 fn visit(i: int) {
-    var owner = Text.from("new")
+    var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
     var raw = rows[i].span_mut()
     var wraps = [Wrap { sp: raw.slice(1..2) }]
     var ws = wraps.span_mut()
     drive_span(mut ws, owner.str()) catch _ => ()
     let saved = rows[0][1]
-    owner = Text.from("replaced")
+    owner = text("replaced") catch _ => trap()
     assert(saved == "new")
 }
 fn main() { visit(0) }"#,
@@ -4557,13 +4566,13 @@ fn main() { visit(0) }"#,
             "generic Array[S: Slot, 1] writeback survives failure",
             r#"import .helper.{Wrap, drive_arr}
 fn visit(i: int) {
-    var owner = Text.from("new")
+    var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
     var raw = rows[i].span_mut()
     var wraps = [Wrap { sp: raw.slice(1..2) }]
     drive_arr(mut wraps, owner.str()) catch _ => ()
     let saved = rows[0][1]
-    owner = Text.from("replaced")
+    owner = text("replaced") catch _ => trap()
     assert(saved == "new")
 }
 fn main() { visit(0) }"#,
@@ -4572,13 +4581,13 @@ fn main() { visit(0) }"#,
             "generic S: Slot inherited-writeback impl survives failure",
             r#"import .helper.{Wrap, drive_one}
 fn visit(i: int) {
-    var owner = Text.from("new")
+    var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
     var raw = rows[i].span_mut()
     var w = Wrap { sp: raw.slice(1..2) }
     drive_one(mut w, owner.str()) catch _ => ()
     let saved = rows[0][1]
-    owner = Text.from("replaced")
+    owner = text("replaced") catch _ => trap()
     assert(saved == "new")
 }
 fn main() { visit(0) }"#,
@@ -4587,14 +4596,14 @@ fn main() { visit(0) }"#,
             "trait default method writeback survives failure",
             r#"import .helper.{Wrap, drive_default}
 fn visit(i: int) {
-    var owner = Text.from("new")
+    var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
     var raw = rows[i].span_mut()
     var wraps = [Wrap { sp: raw.slice(1..2) }]
     var ws = wraps.span_mut()
     drive_default(mut ws, owner.str()) catch _ => ()
     let saved = rows[0][1]
-    owner = Text.from("replaced")
+    owner = text("replaced") catch _ => trap()
     assert(saved == "new")
 }
 fn main() { visit(0) }"#,
@@ -4603,7 +4612,7 @@ fn main() { visit(0) }"#,
             "dyn Writer writeback survives failure",
             r#"import .helper.{Wrap, Impl, via_dyn}
 fn visit(i: int) {
-    var owner = Text.from("new")
+    var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
     var raw = rows[i].span_mut()
     var wraps = [Wrap { sp: raw.slice(1..2) }]
@@ -4611,7 +4620,7 @@ fn visit(i: int) {
     let imp = Impl {}
     via_dyn(imp, mut ws, owner.str()) catch _ => ()
     let saved = rows[0][1]
-    owner = Text.from("replaced")
+    owner = text("replaced") catch _ => trap()
     assert(saved == "new")
 }
 fn main() { visit(0) }"#,
@@ -4620,14 +4629,14 @@ fn main() { visit(0) }"#,
             "some Writer writeback survives failure",
             r#"import .helper.{Wrap, Impl, via_some}
 fn visit(i: int) {
-    var owner = Text.from("new")
+    var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
     var raw = rows[i].span_mut()
     var wraps = [Wrap { sp: raw.slice(1..2) }]
     var ws = wraps.span_mut()
     via_some(Impl {}, mut ws, owner.str()) catch _ => ()
     let saved = rows[0][1]
-    owner = Text.from("replaced")
+    owner = text("replaced") catch _ => trap()
     assert(saved == "new")
 }
 fn main() { visit(0) }"#,
@@ -4636,14 +4645,14 @@ fn main() { visit(0) }"#,
             "function pointer writeback survives failure",
             r#"import .helper.{Wrap, put_nested_fail, call_ptr}
 fn visit(i: int) {
-    var owner = Text.from("new")
+    var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
     var raw = rows[i].span_mut()
     var wraps = [Wrap { sp: raw.slice(1..2) }]
     var ws = wraps.span_mut()
     call_ptr(put_nested_fail, mut ws, owner.str()) catch _ => ()
     let saved = rows[0][1]
-    owner = Text.from("replaced")
+    owner = text("replaced") catch _ => trap()
     assert(saved == "new")
 }
 fn main() { visit(0) }"#,
@@ -4652,13 +4661,13 @@ fn main() { visit(0) }"#,
             "generic MutSpan[GenWrap[T]] writeback survives failure",
             r#"import .helper.{GenWrap, put_gen_span}
 fn main() {
-    var owner = Text.from("new")
+    var owner = text("new")?
     var arr = ["a", "b"]
     var wraps = [GenWrap { sp: arr.span_mut() }]
     var ws = wraps.span_mut()
     put_gen_span(mut ws, take owner.str()) catch _ => ()
     let saved = arr[0]
-    owner = Text.from("replaced")
+    owner = text("replaced")?
     assert(saved == "new")
 }"#,
         ),
@@ -4666,13 +4675,13 @@ fn main() {
             "generic value-selector span copy survives failure",
             r#"import .helper.copy_gen
 fn main() {
-    var owner = Text.from("new")
+    var owner = text("new")?
     var src = [owner.str(), "b"]
     var dst = ["x", "y"]
     var sp = dst.span_mut()
     copy_gen(mut sp, src.span()) catch _ => ()
     let saved = dst[0]
-    owner = Text.from("replaced")
+    owner = text("replaced")?
     assert(saved == "new")
 }"#,
         ),
@@ -4680,13 +4689,13 @@ fn main() {
             "generic Copier rebind through MutSpan[WrapExtra] survives failure",
             r#"import .helper.{WrapExtra, run_copy}
 fn main() {
-    var owner = Text.from("new")
+    var owner = text("new")?
     var arr = ["a", "b"]
     var wraps = [WrapExtra { sp: arr.span_mut(), extra: owner.str() }]
     var ws = wraps.span_mut()
     run_copy(mut ws) catch _ => ()
     let saved = arr[0]
-    owner = Text.from("replaced")
+    owner = text("replaced")?
     assert(saved == "new")
 }"#,
         ),
@@ -4694,13 +4703,13 @@ fn main() {
             "generic GenPair[S: Slot] rebind survives failure",
             r#"import .helper.{Wrap, GenPair, run_pair}
 fn main() {
-    var owner = Text.from("new")
+    var owner = text("new")?
     var arr = ["a", "b"]
     var wraps = [Wrap { sp: arr.span_mut() }]
     var p = GenPair { ws: wraps.span_mut(), s: owner.str() }
     run_pair(mut p) catch _ => ()
     let saved = arr[0]
-    owner = Text.from("replaced")
+    owner = text("replaced")?
     assert(saved == "new")
 }"#,
         ),
@@ -4856,13 +4865,13 @@ fn writeback_diagnostics_point_to_backing_source_and_target() {
         ),
         (
             "loop exit local backing",
-            "fn bad(input: Str) -> Str? from input {\n    for line in input.lines() {\n        let local = Text.from(line)\n        return Some(local.str())\n    }\n    None\n}\nfn main() { assert(true) }\n",
+            "fn bad(input: Str) -> Str? from input {\n    for line in input.lines() {\n        let local = text(line) catch _ => trap()\n        return Some(local.str())\n    }\n    None\n}\nfn main() { assert(true) }\n",
             "return Some(local.str())",
             &[("let local", "local backing storage is declared here")],
         ),
         (
             "loop exit captured binding",
-            "fn bad(names: Str, mut owner: Text) -> Str? from owner {\n    for name in names.split(\",\") {\n        owner = Text.from(name)\n        return Some(owner.str())\n    }\n    None\n}\nfn main() { assert(true) }\n",
+            "fn bad(names: Str, mut owner: Text) -> Str? from owner {\n    for name in names.split(\",\") {\n        owner = text(name) catch _ => trap()\n        return Some(owner.str())\n    }\n    None\n}\nfn main() { assert(true) }\n",
             "return Some(owner.str())",
             &[(
                 "mut owner: Text",
@@ -4871,7 +4880,7 @@ fn writeback_diagnostics_point_to_backing_source_and_target() {
         ),
         (
             "closure capture from callback parameter",
-            "import std.collections.Map\nfn bad(mut m: Map[Text, Text]) -> Str? from m {\n    var saved: Str? = None\n    m.each_entry_mut(|k, mut v| {\n        saved = Some(k.str())\n        v = Text.from(\"changed\")\n        .Stop\n    })\n    saved\n}\nfn main() { assert(true) }\n",
+            "import std.collections.Map\nfn bad(mut m: Map[Text, Text]) -> Str? from m {\n    var saved: Str? = None\n    m.each_entry_mut(|k, mut v| {\n        saved = Some(k.str())\n        v = text(\"changed\") catch _ => trap()\n        .Stop\n    })\n    saved\n}\nfn main() { assert(true) }\n",
             "saved = Some(k.str())",
             &[
                 (
@@ -4886,11 +4895,11 @@ fn writeback_diagnostics_point_to_backing_source_and_target() {
         ),
         (
             "closure capture from mutable capture",
-            "fn bad() {\n    var buf = Text.from(\"hi\")\n    var saved: Str? = None\n    var step = 0\n    var xs = [3, 1, 2]\n    xs.sort(by: |a, b| {\n        if step == 0 {\n            saved = Some(buf.str())\n        } else {\n            buf = Text.from(\"freed\")\n        }\n        step += 1\n        a.cmp(b)\n    })\n    assert(saved == Some(\"hi\"))\n}\nfn main() { assert(true) }\n",
+            "fn bad() {\n    var buf = text(\"hi\") catch _ => trap()\n    var saved: Str? = None\n    var step = 0\n    var xs = [3, 1, 2]\n    xs.sort(by: |a, b| {\n        if step == 0 {\n            saved = Some(buf.str())\n        } else {\n            buf = text(\"freed\") catch _ => trap()\n        }\n        step += 1\n        a.cmp(b)\n    })\n    assert(saved == Some(\"hi\"))\n}\nfn main() { assert(true) }\n",
             "saved = Some(buf.str())",
             &[
                 (
-                    "var buf = Text.from(\"hi\")",
+                    "var buf = text(\"hi\") catch _ => trap()",
                     "stored view depends on mutable capture 'buf', which can be modified across invocations",
                 ),
                 (
@@ -4979,7 +4988,7 @@ fn match_and_escape_diagnostics_point_to_declarations() {
         (
             "owning capture of local view",
             "V1005",
-            "fn bad() {\n    let buf = Text.from(\"hi\")\n    let s = buf.str()\n    let cb = own || s.len()\n    assert(cb() == 2)\n}\nfn main() { assert(true) }\n",
+            "fn bad() {\n    let buf = text(\"hi\") catch _ => trap()\n    let s = buf.str()\n    let cb = own || s.len()\n    assert(cb() == 2)\n}\nfn main() { assert(true) }\n",
             "own || s.len()",
             &[("let buf =", "local backing storage is declared here")],
         ),
@@ -5112,7 +5121,7 @@ fn call_argument_diagnostics_point_to_callee_and_parameter() {
         (
             "missing take on affine argument",
             "V1002",
-            "fn consume(\n    take label: Text,\n) {}\nfn main() {\n    let s = Text.from(\"a\")\n    consume(s)\n}\n",
+            "fn consume(\n    take label: Text,\n) {}\nfn main() {\n    let s = text(\"a\")?\n    consume(s)\n}\n",
             "consume(s)",
             &[(
                 "take label: Text,",

@@ -252,7 +252,7 @@ fn route_updates_respect_ownership_and_field_visibility() {
             None,
         ),
         (
-            "fn bad(take route: Route) -> Route { rehost(take route, Text.from(route.listener.host.str())) }",
+            "fn bad(take route: Route) -> Route { rehost(take route, text(route.listener.host.str()) catch _ => trap()) }",
             "V1001",
             "moved",
             Some(("route.listener.host", "route")),

@@ -80,7 +80,7 @@ fn main() {
     for part in "x\r\n".bytes().lines() { assert(part.len() == 2); seen += 1 }
     for part in "x\r\r\n".lines(crlf: true) { assert(part == "x\r"); seen += 1 }
     assert(seen == 3)
-    var owner = Text.from("one\ntwo\r\nthree\r")
+    var owner = text("one\ntwo\r\nthree\r")?
     var rest = owner.str()
     let first = line(mut rest) ?? ""
     let second = rest.next_line(crlf: true) ?? ""
@@ -99,7 +99,7 @@ fn main() {
 
     // Only the first line returned through the module boundary is still live.
     for (use_site, mutation) in [
-        ("assert(first", r#"owner = Text.from("")"#),
+        ("assert(first", r#"owner = text("")?"#),
         ("assert(a.len", "bytes[0] = 0"),
     ] {
         fs::write(
@@ -249,15 +249,15 @@ fn main() {
     let Ok(saved) = text(b.str()) else { assert(false); return }
     let Ok(empty) = text("") else { assert(false); return }
     assert(saved.str() == "café!" and empty.is_empty())
-    let text = (take b).finish()
-    var compact = text.clone()
-    let third = retain(text)
+    let frozen = (take b).finish()
+    var compact = frozen.clone()
+    let third = retain(frozen)
     assert(compact == third and compact.len() == 6 and not compact.is_empty())
-    let bytes = (take text).into_bytes()?
+    let bytes = (take frozen).into_bytes()?
     assert(bytes.len() == 6 and bytes[0] == b'c')
     compact.compact()?
     assert(compact.str() == "café!" and third.str() == "café!")
-    let str: Text = f"{compact} {true}:{42}"
+    let str = text(f"{compact} {true}:{42}")?
     assert(str.str() == "café! true:42")
     let argv = args()
     assert(argv.len() == 2 and not argv.is_empty())
@@ -332,32 +332,32 @@ fn affine_hash_traversal() {
         r#"
 fn main() {
     var set = Set[Text].with_capacity(1)?
-    assert(set.insert(Text.from("hi"))?)
+    assert(set.insert(text("hi")?)?)
     set.reserve(100)?
     assert(set.capacity() >= 101)
-    assert(not set.insert(Text.from("hi"))?)
-    assert(set.insert(Text.from("bye"))?)
-    assert(set.len() == 2 and set.contains(Text.from("hi")))
+    assert(not set.insert(text("hi")?)?)
+    assert(set.insert(text("bye")?)?)
+    assert(set.len() == 2 and set.contains(text("hi")?))
     var another = Set[Text].new()
-    let Ok(true) = another.insert_recover(Text.from("hi")) else { assert(false); return }
+    let Ok(true) = another.insert_recover(text("hi")?) else { assert(false); return }
     assert(another != set)
-    another.insert(Text.from("bye"))?
+    another.insert(text("bye")?)?
     assert(another == set)
-    let Some(removed) = another.remove(Text.from("hi")) else { assert(false); return }
+    let Some(removed) = another.remove(text("hi")?) else { assert(false); return }
     assert(removed.str() == "hi")
     for s in set { assert(not s.is_empty()) }
     for s in take set { drop(take s); break }
     var m = Map[Text, Text].with_capacity(1)?
-    m.insert(Text.from("city"), f"Lima{4}")?
+    m.insert(text("city")?, text(f"Lima{4}")?)?
     m.reserve(100)?
     assert(m.capacity() >= 101)
     for (k, v) in m { assert(k.str() == "city" and v.str() == "Lima4") }
     for k in m.keys() { assert(k.str() == "city") }
     for v in m.values() { assert(v.str() == "Lima4") }
-    for mut v in m.values_mut() { v = Text.from("ok") }
+    for mut v in m.values_mut() { v = text("ok")? }
     m.each_entry_mut(|k, mut v| {
         assert(k.str() == "city" and v.str() == "ok")
-        v = Text.from("done")
+        v = text("done") catch _ => trap()
         .Stop
     })
     for (k, v) in take m { assert(k.str() == "city" and v.str() == "done"); break }
@@ -460,7 +460,7 @@ fn main() {
     w = Writer { seen: TextBuilder.new(), calls: 0 }
     let Err(.Full) = print(f"id={label}!", to: mut w) else { assert(false); return }
     assert(w.calls == 3 and w.seen.str() == "id=#")
-    let rendered: Text = f"{label}"
+    let rendered = text(label)?
     assert(rendered.str() == "#83")
     print(label)?
 }
@@ -475,7 +475,7 @@ fn dependent_views_cannot_escape() {
     for (name, source) in [
         (
             "text",
-            "fn escape() -> Str { let owner = Text.from(\"ephemeral\"); owner.str() }",
+            "fn escape() -> Str { let owner = text(\"ephemeral\") catch _ => trap(); owner.str() }",
         ),
         (
             "bytes",
@@ -487,7 +487,7 @@ fn dependent_views_cannot_escape() {
         ),
         (
             "split",
-            "fn escape() -> opaque Each[Str] { let t = Text.from(\",\"); \"hi,bye\".split(t.str()) }",
+            "fn escape() -> opaque Each[Str] { let t = text(\",\") catch _ => trap(); \"hi,bye\".split(t.str()) }",
         ),
         (
             "map",

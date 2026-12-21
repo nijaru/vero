@@ -204,36 +204,6 @@ impl<'p> Function<'_, 'p> {
         }
     }
 
-    pub(super) fn interpolate(
-        &mut self,
-        renders: &[FnId],
-        args: &'p [CheckedArgument],
-        span: Span,
-    ) -> Option<Value> {
-        let null = self.zero(PTR);
-        let slot = self.spill(&null);
-        let owner = self.own_temporary(&slot, &Type::Text);
-        for (&method, arg) in renders.iter().zip(args) {
-            let value = self.format_argument(method, &arg.value)?;
-            let result_ty = self.module.program.functions[method.0].call_type();
-            let result = self.call(
-                &format!("vero_fn_{}", method.0),
-                &[value, slot.clone()],
-                &self.ty(&result_ty),
-            );
-            let accepted = self.tag_is(&result, VariantId::Ok);
-            self.require(&accepted, span, "text allocation refused");
-        }
-        self.relinquish(owner);
-        Some(self.load(&slot, PTR))
-    }
-
-    fn require_text_success(&mut self, status: &Value, span: Span) {
-        let zero = self.int("i32", 0);
-        let accepted = self.icmp("eq", status, &zero);
-        self.require(&accepted, span, "text allocation refused");
-    }
-
     pub(super) fn text_view(&mut self, owner: &Value) -> Value {
         let slot = self.slot(layout::VIEW);
         self.call("__vero_text_view", &[owner.clone(), slot.clone()], UNIT);
@@ -577,20 +547,12 @@ impl<'p> Function<'_, 'p> {
                 };
                 return self.owned_text_result(ty, buffer);
             }
-            BuilderAppend | From => {
-                let (slot, str) = if op == From {
-                    let null = self.zero(PTR);
-                    (self.spill(&null), self.expr(arg(0))?)
-                } else {
-                    (self.address(arg(0))?, self.expr(arg(1))?)
-                };
-                let (ptr, len) = self.view_parts(&str);
-                let status = self.call("__vero_builder_push", &[slot.clone(), ptr, len], "i32");
-                if op == BuilderAppend {
-                    return self.text_result(ty, &status, |_| None);
-                }
-                self.require_text_success(&status, span);
-                self.load(&slot, PTR)
+            BuilderAppend => {
+                let slot = self.address(arg(0))?;
+                let text = self.expr(arg(1))?;
+                let (ptr, len) = self.view_parts(&text);
+                let status = self.call("__vero_builder_push", &[slot, ptr, len], "i32");
+                return self.text_result(ty, &status, |_| None);
             }
             IntoBytes => {
                 let owner = self.expr(arg(0))?;

@@ -213,7 +213,7 @@ name to the query directory.
 `entries` opens an affine `DirEntries` cursor implementing
 `EachStream[Str, IoError]`. Traversal is synchronous and advances one
 entry at a time without collecting the directory. Each name is valid
-only during its visit; use `Text.from(name)` to keep an owned copy.
+only during its visit; use `text(name)?` to keep an owned copy.
 The cursor keeps one name at a time; the host directory iterator can
 buffer entries and allocate the current name.
 When a loop breaks or `.find` matches, the cursor stays immediately

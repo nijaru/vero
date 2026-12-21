@@ -125,11 +125,8 @@ impl Body<'_, '_> {
         expected: Option<&Type>,
     ) -> Result<(Type, C)> {
         if expected.is_some_and(|ty| matches!(self.normalize(ty), Type::Text | Type::Str)) {
-            let args = self.display_fields(parts, span, None)?;
-            return Ok((
-                Type::Text,
-                C::Call(CallTarget::Builtin(BuiltinOp::Interpolate(vec![])), args),
-            ));
+            return Err(invalid(span, "a format does not implicitly allocate text")
+                .hint("Use text(f\"...\")? for an owned snapshot or print the format directly."));
         }
 
         let mut fields = Vec::with_capacity(parts.len());
@@ -146,7 +143,7 @@ impl Body<'_, '_> {
                             expr.span,
                             "a format field must be text or implement Copy and Display",
                         )
-                        .hint("Use an explicit Text result to render an owned string now."));
+                        .hint("Use text(value)? for a snapshot or print the value directly."));
                     }
                     self.own(field)?
                 }
@@ -177,17 +174,14 @@ impl Body<'_, '_> {
         &mut self,
         parts: &[ast::Interpolation],
         span: Span,
-        pack: Option<usize>,
+        parameter: usize,
     ) -> Result<Vec<CheckedArgument>> {
         let mut args = Vec::new();
-        for (index, part) in parts.iter().enumerate() {
-            let parameter = pack.unwrap_or(index);
+        for part in parts {
             args.push(match part {
                 // The lexer includes empty fragments around adjacent fields.
                 // They are not writes, but an empty literal is still one value.
-                ast::Interpolation::Text(text)
-                    if pack.is_some() && parts.len() > 1 && text.is_empty() =>
-                {
+                ast::Interpolation::Text(text) if parts.len() > 1 && text.is_empty() => {
                     continue;
                 }
                 ast::Interpolation::Text(text) => CheckedArgument {
@@ -265,7 +259,7 @@ impl Body<'_, '_> {
             if parameter == VALUE
                 && let E::Interpolated(parts) = &arg.value.kind
             {
-                let mut fields = self.display_fields(parts, arg.value.span, Some(CONTINUATION))?;
+                let mut fields = self.display_fields(parts, arg.value.span, CONTINUATION)?;
                 if let Some(first) = fields.first_mut() {
                     first.parameter = VALUE;
                     values.extend(fields);

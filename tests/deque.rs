@@ -82,18 +82,18 @@ fn texts() -> ! AllocationError {
     var q = Queue[Text].with_capacity(4)?
     assert(q.capacity() >= 4)
     if let item = q.inspect_front() { assert(false) }
-    for i in 0..4 { q.push_back(f"item {i}")? }
+    for i in 0..4 { q.push_back(text(f"item {i}")?)? }
     let Some(a) = q.pop_front() else { assert(false); return }
     let Some(b) = q.pop_front() else { assert(false); return }
     assert(a.str() == "item 0" and b.str() == "item 1")
-    q.push_back(Text.from("item 4"))?
-    q.push_back(Text.from("item 5"))?
+    q.push_back(text("item 4")?)?
+    q.push_back(text("item 5")?)?
     let before = q.capacity()
     let Err(.Refused) = q.reserve(int.max) else { assert(false); return }
     assert(q.capacity() == before and q.len() == 4)
     q.reserve(17)?
     assert(q.capacity() >= 21)
-    q.push_front(Text.from("first"))?
+    q.push_front(text("first")?)?
     if let first = q.inspect_front() {
         if let last = q.inspect_back() {
             let held = first.str()
@@ -106,7 +106,7 @@ fn texts() -> ! AllocationError {
     var i = 0
     for item in q { assert(item.str() == expected[i]); i += 1 }
     assert(i == 4)
-    for mut item in q { item = Text.from("replacement") }
+    for mut item in q { item = text("replacement")? }
     for item in q { assert(item.str() == "replacement") }
     q.clear()
     q.clear()
@@ -124,7 +124,7 @@ impl Drop for Tracked {
         print(self.id, end: ",") catch _ => assert(false)
     }
 }
-fn item(id: int) -> Tracked { Tracked { id: id, text: Text.from("owned") } }
+fn item(id: int) -> Tracked { Tracked { id: id, text: text("owned") catch _ => trap() } }
 
 fn destruction() -> ! AllocationError {
     var q = Queue[Tracked].new()
@@ -204,12 +204,15 @@ fn deque_rejects_structural_changes_during_end_loans() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     for (accessor, mutation) in [
-        ("inspect_front", "q.push_back(Text.from(\"extra\"))?"),
+        (
+            "inspect_front",
+            "q.push_back(text(\"extra\") catch _ => trap())?",
+        ),
         ("inspect_back", "let _ = q.pop_front()"),
         ("inspect_back", "q.clear()"),
     ] {
         let source = format!(
-            "import std.collections.Deque\nfn main() {{\n    var q = Deque[Text].new()\n    q.push_back(Text.from(\"held\"))?\n    if let item = q.{accessor}() {{\n        let held = item.str()\n        {mutation}\n        assert(held == \"held\")\n    }}\n}}\n"
+            "import std.collections.Deque\nfn main() {{\n    var q = Deque[Text].new()\n    q.push_back(text(\"held\") catch _ => trap())?\n    if let item = q.{accessor}() {{\n        let held = item.str()\n        {mutation}\n        assert(held == \"held\")\n    }}\n}}\n"
         );
         fs::write(root.join("main.vro"), source).unwrap();
         let out = vero(root, &["check", "main.vro", "--message-format", "json"]);

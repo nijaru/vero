@@ -368,7 +368,7 @@ fn main() {
     var rest = "Aé猫🌍\0"
     for code in [65u32, 233, 29483, 127757, 0] { assert(rest.next_char() == Some(code)) }
     assert(rest.is_empty() and rest.next_char() == None)
-    let sep = Text.from("·")
+    let sep = text("·")?
     let joined = text.join(["a", "", "é"], sep.str())?
     assert(joined.str() == "a··é")
     let none: Array[Str, 0] = []
@@ -523,7 +523,7 @@ fn main() {
     assert(xs.chunks(int.max).fold(0, |n, part| n + part.len()) == 5)
     for _ in xs.windows(int.max) { assert(false) }
     for _ in xs.slice(0..0).chunks(1) { assert(false) }
-    let words = List.of(Text.from("one"), Text.from("two"), Text.from("three"))
+    let words = List.of(text("one")?, text("two")?, text("three")?)
     assert(count(words.span()) == 3)
     for group in words.span().windows(2) { assert(group[0].str() == "one"); break }
 }

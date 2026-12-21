@@ -462,7 +462,7 @@ import .policy.warnings
 fn project(line: Str) -> Option[Result[Text, int]] {
     if line == "skip" { return None }
     if line == "bad" { return Some(Err(line.len())) }
-    Some(Ok(Text.from(line)))
+    Some(Ok(text(line) catch _ => trap()))
 }
 fn main() {
     var input = stdin().lines()
@@ -527,7 +527,7 @@ import .policy.warning
 fn main() {
     var lines = stdin().lines()
     let Some(line) = warning(mut lines, "WARN ")? else { return }
-    let first = Text.from(line)
+    let first = text(line)?
     let Some(second) = warning(mut lines, "WARN ")? else { return }
     print(first.str())?
     print(second)?
@@ -561,7 +561,7 @@ fn main() {
         "let result = find(stdin().lines(), |_| true)?; assert(result == Some(\"abc\"))",
     );
     let retained = main
-        .replace("Text.from(line)", "line")
+        .replace("text(line)?", "line")
         .replace("first.str()", "first");
     let escaped = policy.replace("    find(mut lines, |line| line.starts_with(prefix))?",
         "    var saved = \"\"\n    find(mut lines, |line| { saved = line; line.starts_with(prefix) })?;\n    Some(saved)");
@@ -839,12 +839,9 @@ fn main() {
     let out = success(cli(root).arg("run").output().unwrap());
     assert_eq!(out.stdout, b"2\n1\n");
     for (body, reason) in [
+        ("let xs = List[Text].filled(2, text(\"owner\")?)", "Copy"),
         (
-            "let xs = List[Text].filled(2, Text.from(\"owner\"))",
-            "Copy",
-        ),
-        (
-            "var xs = List[Text].new(); xs.resize(2, Text.from(\"owner\"))",
+            "var xs = List[Text].new(); xs.resize(2, text(\"owner\")?)",
             "Copy",
         ),
         (
@@ -892,15 +889,15 @@ fn list_mutators_transfer_and_destroy_only_the_owned_elements() {
         r#"
 struct Item { id: int, label: Text }
 impl Drop for Item { fn drop(mut self) { print(self.id, end: ",") catch _ => assert(false) } }
-fn item(id: int) -> Item { Item { id, label: f"item:{id}" } }
+fn item(id: int) -> Item ! AllocationError { Item { id, label: text(f"item:{id}")? } }
 
 fn main() {
-    var left = List.of(item(1), item(2), item(3))
-    var right = List.of(item(4), item(5), item(6))
+    var left = List.of(item(1)?, item(2)?, item(3)?)
+    var right = List.of(item(4)?, item(5)?, item(6)?)
     left.append(mut right)?
     assert(right.len() == 0 and left.len() == 6 and left[3].id == 4)
     left.append(mut right)?
-    right.push(item(7))?
+    right.push(item(7)?)?
     right.clear()
     right.clear()
     let removed = left.swap_remove(1)
@@ -912,7 +909,7 @@ fn main() {
     assert(left.len() == 3 and left[2].id == 3)
     left.clear()
     assert(left.len() == 0)
-    left.push(item(8))?
+    left.push(item(8)?)?
     let only = left.swap_remove(0)
     assert(only.id == 8 and left.len() == 0)
 }
@@ -971,20 +968,20 @@ import std.collections.Table
 struct Marker { id: int }
 impl Drop for Marker { fn drop(mut self) { print(self.id, end: ",") catch _ => assert(false) } }
 struct Row { name: Text, value: Text, marker: Marker }
-fn row(id: int, name: Str) -> Row {
-    Row { name: Text.from(name), value: f"value:{name}", marker: Marker { id } }
+fn row(id: int, name: Str) -> Row ! AllocationError {
+    Row { name: text(name)?, value: text(f"value:{name}")?, marker: Marker { id } }
 }
 fn main() {
     var rows = Table[Row].new()
-    rows.push(row(1, "first"))?
-    rows.push(row(2, "middle"))?
-    rows.push(row(3, "last"))?
+    rows.push(row(1, "first")?)?
+    rows.push(row(2, "middle")?)?
+    rows.push(row(3, "last")?)?
     let removed = rows.swap_remove(index: 1)
     assert(rows.len() == 2 and rows.name[1].str() == "last")
     let last = rows.swap_remove(1)
     assert(last.name.str() == "last" and last.value.str() == "value:last")
     drop(take last)
-    rows.push(row(4, "replacement"))?
+    rows.push(row(4, "replacement")?)?
     drop(take rows)
     assert(removed.name.str() == "middle" and removed.value.str() == "value:middle")
 }
@@ -1240,19 +1237,19 @@ mod hosted {
             (
                 r#"
     fn bad() {
-        var owner = Text.from("a/b")
+        var owner = text("a/b") catch _ => trap()
         let Some(name) = final_part(owner) else { return }
-        owner = Text.from("moved")
+        owner = text("moved") catch _ => trap()
         print(name) catch _ => assert(false)
     }
     "#,
-                "owner = Text.from(\"moved\")",
+                "owner = text(\"moved\") catch _ => trap()",
                 "loan",
             ),
             (
                 r#"
     fn bad() -> Option[Str] {
-        let local = Text.from("a/b")
+        let local = text("a/b") catch _ => trap()
         final_part(local)
     }
     "#,
@@ -1325,14 +1322,14 @@ mod hosted {
     }
 
     fn add_args(mut cmd: Command) {
-        let flag = Text.from("-c")
+        let flag = text("-c") catch _ => trap()
         cmd.arg(arg: flag)
-        let script = Text.from("if read x; then exit 90; fi; head -c 131072 /dev/zero; head -c 131072 /dev/zero >&2; printf '\\377'; printf '\\376' >&2; exit 23")
+        let script = text("if read x; then exit 90; fi; head -c 131072 /dev/zero; head -c 131072 /dev/zero >&2; printf '\\377'; printf '\\376' >&2; exit 23") catch _ => trap()
         cmd.arg(script)
     }
 
     fn verify_child() -> void ! IoError {
-        let program = Text.from("/bin/sh")
+        let program = text("/bin/sh") catch _ => trap()
         var cmd = Command.new(program)
         drop(take program)
         add_args(mut cmd)

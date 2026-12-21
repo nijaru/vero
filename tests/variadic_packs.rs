@@ -120,8 +120,7 @@ pub fn log[W: Write, ...T: Display](mut out: W, values: ...T, sep: Str) -> void 
     print(f"sep={sep}:", ...values, sep: "|", to: mut out)?
     line(mut out, "[", ...values, "]", separator: sep)?
     comptime for v in values {
-        let item: Text = f"{v}"
-        print(item, end: ";", to: mut out)?
+        print(v, end: ";", to: mut out)?
     }
     print(...values, sep: sep) catch _ => assert(false)
 }
@@ -203,7 +202,7 @@ fn pairs[...T: Display](values: ...T, end: Str = ";") {
     }
 }
 fn main() {
-    let owner = Text.from("msg")
+    let owner = text("msg")?
     pairs(1, owner)
     assert(owner.str() == "msg")
     copies(17, "copy", false)

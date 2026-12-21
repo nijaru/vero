@@ -156,9 +156,9 @@ fn reject_patches(mut config: BoardConfig) {
 
 fn main() -> ! PatchError {
     var labels = List[Text].new()
-    labels.push(Text.from("triage"))?
-    labels.push(Text.from("planned"))?
-    var config = BoardConfig { title: Some(Text.from("Sprint board")), labels: Some(take labels) }
+    labels.push(text("triage")?)?
+    labels.push(text("planned")?)?
+    var config = BoardConfig { title: Some(text("Sprint board")?), labels: Some(take labels) }
     reject_patches(mut config)
     update(mut config, "{}")?
     expect_original(config)

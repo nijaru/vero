@@ -71,7 +71,7 @@ fn search_views_boundaries_and_owned_transforms() {
     run(r#"
 fn last_pair(input: Str, sep: Str) -> (Str, Str)? from input { input.rsplit_once(sep) }
 fn main() {
-    let s = Text.from("é🙂é")
+    let s = text("é🙂é")?
     assert(s.find("é") == Some(0) and s.rfind("é") == Some(6))
     assert(s.find("🙂") == Some(2) and s.rfind("🙂") == Some(2))
     assert(s.find("") == Some(0) and s.rfind("") == Some(8))
@@ -232,7 +232,7 @@ fn main() {
 fn invalidated_owners_and_mask_coordinates_are_rejected() {
     for (source, cause) in [
         (
-            r#"fn bad() { let x = Some(Text.from("hi")); let y = (take x).map(|s| s.len()); assert(x.is_some()) }"#,
+            r#"fn bad() { let x = Some(text("hi") catch _ => trap()); let y = (take x).map(|s| s.len()); assert(x.is_some()) }"#,
             "moved",
         ),
         (
@@ -263,7 +263,7 @@ fn inherited_view_dependencies_survive_consuming_methods() {
     run(r#"
 fn trim(input: Str?) -> Str? from value input { input.map(|s| s.trim()) }
 fn main() {
-    let owner = Text.from(" café ")
+    let owner = text(" café ")?
     let word = trim(Some(owner.str()))
     let result = word.ok_or("empty")
     let Ok(s) = result.map(|s| s.trim_end()) else { assert(false); return }
@@ -271,10 +271,10 @@ fn main() {
 }
 "#);
     for source in [
-        r#"fn escape() -> Str? { let t = Text.from("local"); Some(t.str()).map(|s| s.trim()) }"#,
-        r#"fn escape() -> Result[int, Str] { let t = Text.from("local"); let x: int? = None; x.ok_or(t.str()) }"#,
-        r#"fn escape() -> Result[Str, int] { let t = Text.from("local"); let r: Result[Str, int] = Ok(t.str()); r.map_err(|e| e + 1) }"#,
-        r#"fn escape() -> (Str, Str)? { let t = Text.from("a:b"); t.rsplit_once(":") }"#,
+        r#"fn escape() -> Str? { let t = text("local") catch _ => trap(); Some(t.str()).map(|s| s.trim()) }"#,
+        r#"fn escape() -> Result[int, Str] { let t = text("local") catch _ => trap(); let x: int? = None; x.ok_or(t.str()) }"#,
+        r#"fn escape() -> Result[Str, int] { let t = text("local") catch _ => trap(); let r: Result[Str, int] = Ok(t.str()); r.map_err(|e| e + 1) }"#,
+        r#"fn escape() -> (Str, Str)? { let t = text("a:b") catch _ => trap(); t.rsplit_once(":") }"#,
     ] {
         let out = vero("check", source);
         let reason = String::from_utf8_lossy(&out.stderr);

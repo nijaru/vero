@@ -87,7 +87,7 @@ through a tail or `return`.
 Parenthesized variant constructors take their payload arguments. Write
 `Some(take text)`, `Err(take cause)` or `.Input(take cause)` for a named
 affine value, just as for a consuming function. A fresh expression
-(`Some(Text.from("ok"))`) or a proved copy (`Some(7)`) needs no marker.
+(`Some(text("ok")?)`) or a proved copy (`Some(7)`) needs no marker.
 This rule applies even when another branch supplies the result type.
 It does not apply to patterns: `Err(cause)` binds a payload there.
 

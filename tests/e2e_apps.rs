@@ -834,7 +834,7 @@ fn json_cli_sorts_keys_and_preserves_typed_errors_and_input_lifetimes() {
     escaping.push_str(
         r#"
 fn leak() -> Str ! JsonError {
-    let scratch = Text.from("\"borrowed\"")
+    let scratch = text("\"borrowed\"") catch _ => trap()
     let doc = parse(scratch)?
     let value = doc.root()
     return value.raw()

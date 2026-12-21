@@ -352,11 +352,11 @@ pub struct Record {
     region stats { count }
 }
 impl Record {
-    pub fn new() -> Record { Record { row: Text.from(" result "), count: 0 } }
+    pub fn new() -> Record { Record { row: text(" result ") catch _ => trap(), count: 0 } }
     pub fn text(read(data) self) -> Str from self { self.row.str() }
     pub fn hits(read(stats) self) -> int { self.count }
     pub fn charge(mut(stats) self) { self.count += 1 }
-    pub fn replace(mut(data) self) { self.row = Text.from("changed") }
+    pub fn replace(mut(data) self) { self.row = text("changed") catch _ => trap() }
     pub fn find(read(data) self, keys: Str) -> Str? from self {
         for key in keys.lines() {
             if key == "yes" { return Some(self.text().trim()) }
@@ -440,10 +440,7 @@ fn main() {
             "pub struct Record {",
             "pub view struct Record { label: Str,",
         )
-        .replace(
-            "Record { row: Text.from",
-            "Record { label: \"label\", row: Text.from",
-        );
+        .replace("Record { row: text", "Record { label: \"label\", row: text");
     write(root, "src/rows/lib.vro", &labeled);
     write(
         root,
@@ -498,14 +495,14 @@ impl Row {
     fn hits(read(stats) self) -> int { self.count }
 }
 fn main() {
-    var r = Row { text: Text.from("saved"), count: 0 }
+    var r = Row { text: text("saved")?, count: 0 }
     let saved: Str? = 'found: loop {
         for key in "yes".lines() {
             if r.hits() == 0 { break 'found Some(r.text.str()) }
         }
         break None
     }
-    r.text = Text.from("changed")
+    r.text = text("changed")?
     assert((saved ?? "") == "saved")
 }"#,
         "V1004",
@@ -535,10 +532,10 @@ impl Row {
 "#;
     let main = r#"import .rows.Row
 fn main() {
-    var tag = Text.from("tag")
-    var body = Text.from("body")
+    var tag = text("tag")?
+    var body = text("body")?
     let row = Row { key: "key", tag: tag.str(), value: body.str() }
-    body = Text.from("reuse")
+    body = text("reuse")?
     for _ in [1, 2] { assert(row.name() == "key") }
 }
 "#;
@@ -554,8 +551,8 @@ fn main() {
         ("read(header) self", "tag"),
     ] {
         let caller = main.replace(
-            "body = Text.from(\"reuse\")",
-            &format!("{owner} = Text.from(\"reuse\")"),
+            "body = text(\"reuse\")?",
+            &format!("{owner} = text(\"reuse\")?"),
         );
         write(
             root,
@@ -587,13 +584,13 @@ impl Row {
 "#;
     let caller = r#"import .rows.Row
 fn main() {
-    var name = Text.from("first")
-    var note = Text.from("old")
+    var name = text("first")?
+    var note = text("old")?
     var row = Row.new(name.str())
     row.record(note.str())
     let saved = row.name()
     row = Row.new("second")
-    note = Text.from("reuse")
+    note = text("reuse")?
     assert(saved == "first")
 }
 "#;
@@ -610,7 +607,7 @@ fn main() {
     for (api, main, conflict) in [
         (
             library.to_owned(),
-            caller.replace("note = Text.from(\"reuse", "name = Text.from(\"reuse"),
+            caller.replace("note = text(\"reuse", "name = text(\"reuse"),
             "reuse",
         ),
         (
@@ -666,10 +663,10 @@ impl Record {
         let source = format!(
             r#"{record}
 fn main() {{
-    var storage = Text.from(" result ")
+    var storage = text(" result ")?
     let r = Record {{ row: storage.str(), count: 0 }}
     let saved: Str? = {lookup}
-    storage = Text.from("changed")
+    storage = text("changed")?
     assert((saved ?? "") == "result")
 }}"#
         );
@@ -701,8 +698,8 @@ pub fn lookup(mut r: Cursor, keys: Str) -> Str? from value r {
 "#;
     let main = r#"import .rows.{Cursor, lookup}
 fn main() {
-    var a = Text.from(" alpha ")
-    var b = Text.from(" beta ")
+    var a = text(" alpha ")?
+    var b = text(" beta ")?
     var r = Cursor { row: a.str(), next: b.str() }
     let saved = lookup(mut r, "skip\nyes")
     r.reset()
@@ -735,7 +732,7 @@ fn main() {
         for owner in ["a", "b"] {
             let bad = caller.replace(
                 "    r.reset()\n",
-                &format!("    r = Cursor {{ row: \"x\", next: \"y\" }}\n    {owner} = Text.from(\"changed\")\n"),
+                &format!("    r = Cursor {{ row: \"x\", next: \"y\" }}\n    {owner} = text(\"changed\")?\n"),
             );
             write(root, "src/main.vro", &bad);
             let out = vero(root, &["check"]);
@@ -798,8 +795,8 @@ impl Cursor {
 "#;
     let main = r#"import .rows.Cursor
 fn main() {
-    var a = Text.from(" alpha ")
-    var b = Text.from(" beta ")
+    var a = text(" alpha ")?
+    var b = text(" beta ")?
     var nums = [1]
     var r = Cursor { row: a.str(), next: b.str(), scratch: nums.span_mut() }
     let saved = r.lookup("skip\nyes")
@@ -825,7 +822,7 @@ fn main() {
     for owner in ["a", "b"] {
         let bad = main.replace(
             "    assert((saved",
-            &format!("    {owner} = Text.from(\"new\")\n    assert((saved"),
+            &format!("    {owner} = text(\"new\")?\n    assert((saved"),
         );
         write(root, "src/main.vro", &bad);
         let out = vero(root, &["check"]);
@@ -833,7 +830,7 @@ fn main() {
         assert!(
             !out.status.success()
                 && stderr.contains("V1004")
-                && stderr.contains(&format!("{owner} = Text.from")),
+                && stderr.contains(&format!("{owner} = text")),
             "{stderr}"
         );
     }
@@ -873,15 +870,15 @@ impl Cursor {
 "#;
     let main = r#"import .rows.Cursor
 fn main() {
-    var a = Text.from(" alpha ")
-    var b = Text.from(" beta ")
+    var a = text(" alpha ")?
+    var b = text(" beta ")?
     var nums = [1]
     var r = Cursor { row: a.str(), next: b.str(), scratch: nums.span_mut() }
     let saved = r.lookup("skip\nyes")
     r.reset()
     assert(r.scratch[0] == 3)
     nums[0] = 9
-    b = Text.from("new")
+    b = text("new")?
     assert((saved ?? "") == "alpha")
 }"#;
     let inline = main.replace(
@@ -906,14 +903,14 @@ fn main() {
     for caller in [main, &inline] {
         write(root, "src/main.vro", caller);
         success(vero(root, &["run", "--no-cache"]));
-        let bad = caller.replace("b = Text.from(\"new\")", "a = Text.from(\"new\")");
+        let bad = caller.replace("b = text(\"new\")?", "a = text(\"new\")?");
         write(root, "src/main.vro", &bad);
         let out = vero(root, &["check"]);
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(
             !out.status.success()
                 && stderr.contains("V1004")
-                && stderr.contains("a = Text.from(\"new\")"),
+                && stderr.contains("a = text(\"new\")?"),
             "{stderr}"
         );
     }
@@ -939,7 +936,7 @@ fn main() {
         root,
         "src/main.vro",
         &main
-            .replace("b = Text.from(\"new\")", "a = Text.from(\"new\")")
+            .replace("b = text(\"new\")?", "a = text(\"new\")?")
             .replace("== \"alpha\"", "== \"beta\""),
     );
     success(vero(root, &["run", "--no-cache"]));
@@ -991,8 +988,8 @@ impl Cursor {
 "#;
     let main = r#"import .rows.Cursor
 fn main() {
-    var a = Text.from(" alpha ")
-    var b = Text.from(" beta ")
+    var a = text(" alpha ")?
+    var b = text(" beta ")?
     var nums = [1]
     var r = Cursor { row: a.str(), next: b.str(), scratch: nums.span_mut() }
     let saved = r.lookup("skip\nyes")
@@ -1024,7 +1021,7 @@ fn main() {
         write(root, "src/main.vro", caller);
         success(vero(root, &["run", "--no-cache"]));
         for owner in ["a", "b"] {
-            let mutation = format!("{owner} = Text.from(\"new\")");
+            let mutation = format!("{owner} = text(\"new\")?");
             write(
                 root,
                 "src/main.vro",
@@ -1083,8 +1080,8 @@ impl Cursor {
 "#;
     let valid_main = r#"import .rows.Cursor
 fn main() {
-    var a = Text.from("alpha")
-    var evil = Text.from("evil")
+    var a = text("alpha")?
+    var evil = text("evil")?
     var buf = ["init"]
     var r = Cursor {
         rows: ["x", "y"],
@@ -1096,7 +1093,7 @@ fn main() {
     var sp = r.rows_mut()
     sp[0] = evil.str()
     let saved = r.label
-    evil = Text.from("freed")
+    evil = text("freed")?
     assert(saved == "alpha")
 }
 "#;
@@ -1120,7 +1117,7 @@ fn main() {
     let out = vero(root, &["check"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        !out.status.success() && stderr.contains("V1004") && stderr.contains("evil = Text.from"),
+        !out.status.success() && stderr.contains("V1004") && stderr.contains("evil = text"),
         "{stderr}"
     );
 
@@ -1178,9 +1175,9 @@ impl Entry {
 "#;
     let caller = r#"import .rows.Entry
 fn main() {
-    var old = Text.from("first")
-    var line = Text.from("second")
-    var path = Text.from("file")
+    var old = text("first")?
+    var line = text("second")?
+    var path = text("file")?
     var entry = Entry.empty()
     assert(entry.set(old.str(), "old", false) == Ok(()))
     assert(entry.set("", path.str(), false) == Err(1))
@@ -1189,7 +1186,7 @@ fn main() {
     assert(entry.file() == "file")
     let saved = entry.text()
     entry = Entry.empty()
-    path = Text.from("reuse")
+    path = text("reuse")?
     assert(saved == "second")
 }
 "#;
@@ -1225,7 +1222,7 @@ fn main() {
 
     let reverse = caller
         .replace("saved = entry.text()", "saved = entry.file()")
-        .replace("path = Text.from(\"reuse", "line = Text.from(\"reuse")
+        .replace("path = text(\"reuse", "line = text(\"reuse")
         .replace("saved == \"second\"", "saved == \"file\"");
     write(root, "src/main.vro", &reverse);
     success(vero(root, &["run"]));
@@ -1247,19 +1244,19 @@ fn main() {
     for (api, main) in [
         (
             library,
-            caller.replace("path = Text.from(\"reuse", "line = Text.from(\"reuse"),
+            caller.replace("path = text(\"reuse", "line = text(\"reuse"),
         ),
         (
             library,
-            caller.replace("path = Text.from(\"reuse", "old = Text.from(\"reuse"),
+            caller.replace("path = text(\"reuse", "old = text(\"reuse"),
         ),
         (
             library,
-            reverse.replace("line = Text.from(\"reuse", "path = Text.from(\"reuse"),
+            reverse.replace("line = text(\"reuse", "path = text(\"reuse"),
         ),
         (
             library,
-            indirect.replace("path = Text.from(\"reuse", "line = Text.from(\"reuse"),
+            indirect.replace("path = text(\"reuse", "line = text(\"reuse"),
         ),
         (&broad, caller.to_owned()),
     ] {
@@ -1314,12 +1311,12 @@ impl Pair {
     }
 }
 fn main() {
-    var old = Text.from("old")
-    var next = Text.from("new")
+    var old = text("old")?
+    var next = text("new")?
     var pair = Pair { current: old.str(), prior: "" }
     pair.rotate(next.str())
     let saved = pair.prior
-    next = Text.from("reuse")
+    next = text("reuse")?
     assert(saved == "old")
 }
 "#;
@@ -1327,7 +1324,7 @@ fn main() {
     write(dir.path(), "main.vro", source);
     success(vero(dir.path(), &["run", "main.vro"]));
     reject(
-        &source.replace("next = Text.from(\"reuse", "old = Text.from(\"reuse"),
+        &source.replace("next = text(\"reuse", "old = text(\"reuse"),
         "V1004",
         "conflicts with a live loan",
     );
@@ -1358,16 +1355,16 @@ impl Cursor {
 }
 "#;
     let caller = r#"fn main() {
-    var line = Text.from("first")
-    var path = Text.from("file")
-    var old = Text.from("old")
+    var line = text("first")?
+    var path = text("file")?
+    var old = text("old")?
     var buf = ["empty"]
     var cursor = Cursor { scratch: buf.span_mut(), file: old.str() }
     cursor.advance(line.str(), path.str()) catch _ => {};
     let saved = cursor.scratch[0]
     cursor.scratch[0] = "cleared"
-    path = Text.from("reuse")
-    old = Text.from("reuse")
+    path = text("reuse")?
+    old = text("reuse")?
     assert(saved == "first")
 }
 "#;
@@ -1376,7 +1373,7 @@ impl Cursor {
     write(dir.path(), "main.vro", &source);
     success(vero(dir.path(), &["run", "main.vro"]));
     reject(
-        &source.replace("path = Text.from(\"reuse", "line = Text.from(\"reuse"),
+        &source.replace("path = text(\"reuse", "line = text(\"reuse"),
         "V1004",
         "conflicts with a live loan",
     );
@@ -1506,7 +1503,7 @@ impl Cursor {
 "#;
     let caller = r#"import .rows.Cursor
 fn main() {
-    var backing = Text.from("first")
+    var backing = text("first")?
     var buf = ["old"]
     var cursor = Cursor { row: "old", scratch: buf.span_mut() }
     cursor.scratch[0] = backing.str()
@@ -1514,7 +1511,7 @@ fn main() {
     let saved = cursor.row
     cursor.scratch[0] = "cleared"
     assert(saved == "first")
-    backing = Text.from("released")
+    backing = text("released")?
 }
 "#;
     let dir = temp();
@@ -1534,8 +1531,8 @@ fn main() {
         let bad = caller
             .replace("    assert(saved == \"first\")\n", "")
             .replace(
-                "    backing = Text.from(\"released\")",
-                "    backing = Text.from(\"released\")\n    print(saved) catch _ => assert(false)",
+                "    backing = text(\"released\")?",
+                "    backing = text(\"released\")?\n    print(saved) catch _ => assert(false)",
             );
         write(root, "src/main.vro", &bad);
         let out = vero(root, &["check", "--no-cache"]);
@@ -1783,7 +1780,7 @@ fn via_view_store(input: Str) -> Str? from value input {
 }
 
 fn main() {
-    var store = Store { name: Text.from("ok"), total: 0 }
+    var store = Store { name: text("ok")?, total: 0 }
     var saved: Str? = None
     for _ in [1, 2] {
         store.bump()
@@ -1792,7 +1789,7 @@ fn main() {
     store.bump()
     assert(saved == Some("ok") and store.total == 3)
 
-    let text = Text.from("hello")
+    let text = text("hello")?
     assert(via_view_store(text.str()) == Some("hello"))
 }
 "#
@@ -1804,13 +1801,13 @@ fn main() {
         (
             r#"
 fn main() {
-    var store = Store { name: Text.from("ok"), total: 0 }
+    var store = Store { name: text("ok")?, total: 0 }
     var saved: Str? = None
     for _ in [1, 2] {
         store.bump()
         saved = Some(store.name_str())
     }
-    store.set_name(Text.from("freed"))
+    store.set_name(text("freed")?)
     assert(saved == Some("ok"))
 }
 "#,
@@ -1820,11 +1817,11 @@ fn main() {
         (
             r#"
 fn main() {
-    var store = Store { name: Text.from("ok"), total: 0 }
+    var store = Store { name: text("ok")?, total: 0 }
     var saved: Str? = None
     var step = 0
     for _ in [1, 2] {
-        if step == 0 { saved = Some(store.name_str()) } else { store.set_name(Text.from("freed")) }
+        if step == 0 { saved = Some(store.name_str()) } else { store.set_name(text("freed")?) }
         step += 1
     }
     assert(saved == Some("ok"))
@@ -1836,14 +1833,14 @@ fn main() {
         (
             r#"
 fn main() {
-    var store = Store { name: Text.from("ok"), total: 0 }
+    var store = Store { name: text("ok")?, total: 0 }
     var saved: Str? = None
     var step = 0
     for _ in [1, 2] {
         if step == 0 {
             saved = Some(store.name_str())
         } else {
-            store = Store { name: Text.from("freed"), total: 0 }
+            store = Store { name: text("freed")?, total: 0 }
         }
         step += 1
     }
@@ -1856,7 +1853,7 @@ fn main() {
         (
             r#"
 fn bad() -> Str? {
-    var store = Store { name: Text.from("dead"), total: 0 }
+    var store = Store { name: text("dead") catch _ => trap(), total: 0 }
     var saved: Str? = None
     for _ in [1] {
         store.bump()
@@ -1872,7 +1869,7 @@ fn main() {}
         (
             r#"
 fn bad(input: Str) -> Str? from value input {
-    let local = Text.from("dead")
+    let local = text("dead") catch _ => trap()
     var vs = ViewStore { row: local.str(), count: 0 }
     var saved: Str? = None
     for _ in [1] {

@@ -164,8 +164,8 @@ fn save_then_fail(mut dst: Str<=(a,b), past: bool, a: Str, b: Str) -> void ! int
     fail 7
 }
 fn main() {
-    let a = Text.from("alpha")
-    let b = Text.from("beta")
+    let a = text("alpha")?
+    let b = text("beta")?
     var dst = "old"
     assert(select(true, a.str(), b.str()) == "alpha")
     save(mut dst, a.str())
@@ -199,7 +199,7 @@ fn main() {
             "undeclared or self-referential view dependency",
         ),
         (
-            "fn bad(mut dst: Str <= src, src: Str) { let local = Text.from(src); dst = local.str() }",
+            "fn bad(mut dst: Str <= src, src: Str) { let local = text(src) catch _ => trap(); dst = local.str() }",
             "undeclared or self-referential view dependency",
         ),
         (
@@ -219,7 +219,7 @@ fn main() {
             "undeclared or self-referential writeback dependency",
         ),
         (
-            "fn save(mut dst: Str <= src, src: Str) { dst = src }\nfn bad() -> Str { let local = Text.from(\"local\"); var dst = \"static\"; save(mut dst, local.str()); dst }",
+            "fn save(mut dst: Str <= src, src: Str) { dst = src }\nfn bad() -> Str { let local = text(\"local\") catch _ => trap(); var dst = \"static\"; save(mut dst, local.str()); dst }",
             "returned view would escape",
         ),
         (
@@ -263,7 +263,7 @@ pub fn forward[W: Writer](w: W, mut dst: Str <= src, src: Str) { w.write(mut dst
     let caller = r#"
 import .helper.{forward, Replace}
 fn main() {
-    let owner = Text.from("retained")
+    let owner = text("retained")?
     var dst = "static"
     forward(Replace {}, mut dst, owner.str())
     assert(dst == "retained")
@@ -366,7 +366,7 @@ fn main() {
     );
     f.reject("fn f() { let x = Map.of(1) }", "requires key-value pairs");
     f.reject(
-        "fn f() { let t = Text.from(\"owner\"); let x = List.of(t.str()) }",
+        "fn f() { let t = text(\"owner\") catch _ => trap(); let x = List.of(t.str()) }",
         "dependent view",
     );
 }
@@ -475,9 +475,9 @@ fn fields(sep: Str?) -> int {
     n
 }
 fn main() {
-    let space = Text.from(" ")
+    let space = text(" ")?
     assert(fields(None) == 2 and fields(space) == 5)
-    let source = Text.from("  α\tβ γ delta\r\n ")
+    let source = text("  α\tβ γ delta\r\n ")?
     var count = 0
     for word in source.split() {
         assert(word == ["α", "β", "γ", "delta"][count])
@@ -495,9 +495,9 @@ fn main() {
     f.reject(
         r#"
 fn bad() {
-    var sep = Text.from(",")
+    var sep = text(",") catch _ => trap()
     let parts = "a,b".split(sep)
-    sep = Text.from(":")
+    sep = text(":") catch _ => trap()
     for part in parts { print(part) catch _ => assert(false) }
 }
 "#,
@@ -506,7 +506,7 @@ fn bad() {
     f.reject(
         r#"
 fn bad() {
-    let words = Text.from("temporary words").split()
+    let words = (text("temporary words") catch _ => trap()).split()
     for word in words { print(word) catch _ => assert(false) }
 }
 "#,

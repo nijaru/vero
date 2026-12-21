@@ -81,14 +81,14 @@ pub fn has[T: Equal](items: Span[T], needle: T) -> bool {
         "src/main.vro",
         r#"import .storage.{Token, has}
 fn main() {
-    let target = Token { name: Text.from("hit") }
-    var xs = [Token { name: Text.from("miss") }, Token { name: Text.from("hit") }, Token { name: Text.from("stop") }]
+    let target = Token { name: text("hit")? }
+    var xs = [Token { name: text("miss")? }, Token { name: text("hit")? }, Token { name: text("stop")? }]
     assert(xs.contains(target))
     assert(has(xs, target))
     assert(xs.span_mut().contains(target))
     var list = List[Token].new()
     assert(not list.contains(target))
-    list.push(Token { name: Text.from("hit") })?
+    list.push(Token { name: text("hit")? })?
     assert(list.contains(target))
     assert(xs[0].name.str() == "miss" and target.name.str() == "hit")
 }
@@ -287,7 +287,7 @@ pub type Dup[T: Copy] = (T, T)
         r#"import .helper.{Rows, Entry, append, get, val, Count, Page, whole}
 fn main() {
     var rows = Rows[Text].new()
-    let entry = Entry[Text] { value: Text.from("hi") }
+    let entry = Entry[Text] { value: text("hi")? }
     append(mut rows, get(take entry)) catch _ => { assert(false); return }
     assert(rows[0].str() == "hi")
     let .Ok(n) = val() else { assert(false); return }
@@ -417,7 +417,7 @@ fn main() {
     let h = Hooks { size: answer }
     assert((h.size)() == 42)
     assert(Size.size(h) == 9)
-    let t = Text.from("one declaration")
+    let t = text("one declaration")?
     assert(t.clone().str() == t.str())
 }
 "#,
@@ -1029,7 +1029,7 @@ pub fn tag[T](x: Tag[T]) -> int { x.n }
         r#"import .helper.{append, wrap, unwrap, fresh, nested, device, Tag, tag}
 fn main() {
     var xs = List[Text].new()
-    let item = unwrap(wrap(Text.from("owned")))
+    let item = unwrap(wrap(text("owned")?))
     append(mut xs, take item) catch _ => { assert(false); return }
     assert(xs[0].str() == "owned")
     assert(fresh[Text]() == 0)

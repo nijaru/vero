@@ -36,10 +36,10 @@ impl Write for Limited {
     }
 }
 
-test "report preserves the accepted prefix and stops at refusal" {
+test "report preserves the accepted prefix and stops at refusal" -> ! AllocationError {
     let rows = List.of(
-        Entry { name: Text.from("a"), size: 83 },
-        Entry { name: Text.from("two"), size: int.max },
+        Entry { name: text("a")?, size: 83 },
+        Entry { name: text("two")?, size: int.max },
     )
     let expected = "                 83 \"a\"\n9223372036854775807 \"two\"\n"
     for n in 0..expected.len() + 1 {

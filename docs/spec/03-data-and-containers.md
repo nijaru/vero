@@ -282,8 +282,6 @@ recoverable operation to handle it:
 | Hosted convenience | Recoverable operation |
 | --- | --- |
 | `Box.new(take x)` | `Box.try_new(take x)` |
-| `Text.from(s)` | `text(s)` |
-| `let s: Text = f"..."` | `text(f"...")` |
 | `x.clone()` | `x.try_clone()` |
 
 ### Allocation guarantees

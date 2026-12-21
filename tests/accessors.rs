@@ -456,7 +456,7 @@ fn change(mut route: Route <= value name, name: Str) -> ! Stop {
     }
 }
 fn main() {
-    let owner = Text.from("new")
+    let owner = text("new")?
     var route = Route.new("old")
     change(mut route, owner.str()) catch _ => {}
     assert(route.saved() == "new")
@@ -481,7 +481,7 @@ fn main() {
 
     let local = caller.replace(
         "defer { replace(mut slot, name) }",
-        "let temp = Text.from(name); slot = temp.str()",
+        "let temp = text(name) catch _ => trap(); slot = temp.str()",
     );
     write(dir.path(), "src/main.vro", &local);
     reject(&dir, "V1004", "live loan", line(&local, "let temp"));
@@ -534,7 +534,7 @@ impl Pair {
 "#;
     let caller = r#"import .storage.Pair
 fn main() {
-    let owner = Text.from("new")
+    let owner = text("new")?
     var pair = Pair { left: "old", right: "fixed" }
     with mut item = pair.edit() { item = owner.str() }
     assert(pair.left == "new")
@@ -688,7 +688,7 @@ fn snapshot[T: Display](field: Field[T]) -> Text ! AllocationError {
 }
 fn main() {
     var bytes: Array[u8, 2] = [65, 66]
-    let owner = Text.from("head")
+    let owner = text("head")?
     let field = Field[Page] { value: Page { payload: bytes.span(), label: owner.str() } }
     with page = field.inspect() {
         let payload = page.bytes()
@@ -1256,7 +1256,7 @@ fn update(mut xs: List[Text], i: int, suffix: Str) -> bool ! Err {
         if suffix == "bad" {
             fail .Stop
         }
-        slot = Text.from(suffix)
+        slot = text(suffix) catch _ => trap()
         return true
     }
     false
@@ -1273,7 +1273,7 @@ fn read_len(sp: Span[Text], i: int) -> int {
 }
 
 fn main() {
-    var xs = List[Text].of(Text.from("alpha"), Text.from("beta"))
+    var xs = List[Text].of(text("alpha")?, text("beta")?)
     let sp = xs.span()
     assert(read_len(sp, 0) == 5)
     assert(read_len(sp, 1) == 4)
@@ -1327,13 +1327,13 @@ fn main() {
 
     for (source, code, msg, site) in [
         (
-            "fn main() {\n    var xs = [Text.from(\"a\"), Text.from(\"b\")]\n    let sp = xs.span()\n    if let item = sp.inspect(0) {\n        xs[0] = Text.from(\"freed\")\n        assert(item.str() == \"a\")\n    }\n}\n",
+            "fn main() {\n    var xs = [text(\"a\")?, text(\"b\")?]\n    let sp = xs.span()\n    if let item = sp.inspect(0) {\n        xs[0] = text(\"freed\")?\n        assert(item.str() == \"a\")\n    }\n}\n",
             "V1004",
             "conflicts with a live loan",
-            "xs[0] = Text.from(\"freed\")",
+            "xs[0] = text(\"freed\")?",
         ),
         (
-            "fn main() {\n    var xs = [Text.from(\"a\"), Text.from(\"b\")]\n    var sp = xs.span_mut()\n    if let mut item = sp.entry(0) {\n        let _ = xs[1].len()\n        item = Text.from(\"c\")\n    }\n}\n",
+            "fn main() {\n    var xs = [text(\"a\")?, text(\"b\")?]\n    var sp = xs.span_mut()\n    if let mut item = sp.entry(0) {\n        let _ = xs[1].len()\n        item = text(\"c\")?\n    }\n}\n",
             "V1004",
             "conflicts with a live loan",
             "let _ = xs[1].len()",
@@ -1345,25 +1345,25 @@ fn main() {
             "return Some(item.str())",
         ),
         (
-            "fn main() {\n    var xs = [Text.from(\"a\")]\n    let sp = xs.span()\n    if let mut item = sp.inspect(0) {\n        item = Text.from(\"b\")\n    }\n}\n",
+            "fn main() {\n    var xs = [text(\"a\")?]\n    let sp = xs.span()\n    if let mut item = sp.inspect(0) {\n        item = text(\"b\")?\n    }\n}\n",
             "V1010",
             "projection binding intent",
             "if let mut item",
         ),
         (
-            "fn main() {\n    let xs = [Text.from(\"a\")]\n    let sp = xs.span()\n    if let mut item = sp.entry(0) {\n        item = Text.from(\"b\")\n    }\n}\n",
+            "fn main() {\n    let xs = [text(\"a\")?]\n    let sp = xs.span()\n    if let mut item = sp.entry(0) {\n        item = text(\"b\")?\n    }\n}\n",
             "V1010",
             "unknown method entry",
             "sp.entry(0)",
         ),
         (
-            "fn main() {\n    var xs = [Text.from(\"a\")]\n    var sp = xs.span_mut()\n    if let mut item = sp.entry(0) {\n        drop(take item)\n    }\n}\n",
+            "fn main() {\n    var xs = [text(\"a\")?]\n    var sp = xs.span_mut()\n    if let mut item = sp.entry(0) {\n        drop(take item)\n    }\n}\n",
             "V1002",
             "cannot move out of a borrowed pattern binding",
             "drop(take item)",
         ),
         (
-            "fn main() {\n    let xs = [Text.from(\"a\")]\n    let sp = xs.span()\n    with item = sp.inspect(0) {\n        assert(item.len() == 1)\n    }\n}\n",
+            "fn main() {\n    let xs = [text(\"a\")?]\n    let sp = xs.span()\n    with item = sp.inspect(0) {\n        assert(item.len() == 1)\n    }\n}\n",
             "V1010",
             "accessor can skip the body; use if let",
             "sp.inspect(0)",

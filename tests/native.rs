@@ -198,6 +198,7 @@ test "open slice out of bounds" { let a = [4, 5]; let b = a.slice(3..) }
 test "narrowing" { let byte = u8.from(256) }
 test "shift count" { let x: u8 = 5; let y = x >> 8 }
 test "left shift overflow" { let x: i8 = 64; let y = x << 1 }
+test "explicit trap" { let absent: int ! int = Err(1); let _ = absent catch _ => trap() }
 "#,
     )
     .canonicalize()
@@ -222,6 +223,7 @@ test "left shift overflow" { let x: i8 = 64; let y = x << 1 }
         "integer conversion out of range",
         "shift count out of bounds",
         "left shift overflow",
+        "explicit trap",
     ];
     assert_eq!(values.len(), expectations.len() + 1);
     for (index, (value, message)) in values.iter().zip(expectations).enumerate() {
@@ -288,9 +290,9 @@ fn main() {
         let looping = loop {
             var n = 6
             defer { n = 99; log = 1 }
-            if i == 0 { break Text.from("first") }
+            if i == 0 { break text("first")? }
             break match i {
-                1 => Text.from("second"),
+                1 => text("second")?,
                 _ => text(n)?,
             }
         }
@@ -360,11 +362,11 @@ fn main() {
     assert((missing(data) ?? 6) == 6)
     assert((u8.try_from(256) catch _ => 5) == 5)
     assert((u8.try_from(255) catch _ => 0) == 255)
-    let text = "éclair"
-    assert(text.len() == 7 and not text.is_empty())
-    assert(text.slice(0..2) == "é")
-    assert((text.try_slice(1..2) catch _ => text.slice(7..)).is_empty())
-    assert(text.bytes()[0] == 195)
+    let label = "éclair"
+    assert(label.len() == 7 and not label.is_empty())
+    assert(label.slice(0..2) == "é")
+    assert((label.try_slice(1..2) catch _ => label.slice(7..)).is_empty())
+    assert(label.bytes()[0] == 195)
     assert("a" < "b")
     var values: Array[u8, 4] = [5; 4]
     set_first(mut values)
@@ -396,7 +398,7 @@ fn main() {
     assert(num % -1 == 0)
     let large: u64 = 18446744073709551615
     assert(large & 255 == 255)
-    let rendered: Text = f"{num} {large} {tiny} {0} {false}"
+    let rendered = text(f"{num} {large} {tiny} {0} {false}")?
     assert(rendered.str() == "-9223372036854775808 18446744073709551615 -8 0 false")
     let real: f32 = 1.5
     assert(-real * 2.0 == -3.0)
@@ -445,7 +447,7 @@ impl Debug for Detail {
         sink.write_str("redacted")?
     }
 }
-pub fn detail() -> Detail { Detail { hidden: Text.from("private") } }
+pub fn detail() -> Detail { Detail { hidden: text("private") catch _ => trap() } }
 "#,
     );
     write(
@@ -605,14 +607,14 @@ pub fn check(input: Str) -> ! Rejected from input {
 }
 pub enum Problem { Refused(Text) }
 impl Drop for Problem { fn drop(mut self) { print("drop") catch _ => assert(false) } }
-pub fn save() -> ! Problem { fail .Refused(Text.from("sensitive")) }
+pub fn save() -> ! Problem { fail .Refused(text("sensitive") catch _ => trap()) }
 "#,
     );
     let main = r#"
 import .service.{check, save}
 fn main() {
     defer print("outer") catch _ => assert(false)
-    check(Text.from("").str())?
+    check(text("")?.str())?
     for i in [1, 2] {
         defer print(i) catch _ => assert(false)
         save()?
@@ -628,7 +630,7 @@ fn main() {
     write(
         root,
         "src/main.vro",
-        &main.replace("Text.from(\"\")", "Text.from(\"secret\")"),
+        &main.replace("text(\"\")?", "text(\"secret\")?"),
     );
     let result = output(&mut vero(root, &["run"]));
     expect_code(&result, 1);
@@ -639,7 +641,7 @@ fn main() {
     write(
         root,
         "src/main.vro",
-        &main.replace("save()?", "check(Text.from(\"secret\").str())?"),
+        &main.replace("save()?", "check(text(\"secret\")?.str())?"),
     );
     let result = output(&mut vero(root, &["run"]));
     expect_code(&result, 1);
@@ -673,14 +675,14 @@ pub fn announce[T: Display](line: T) -> ! IoError {
 import .output.announce
 fn count(n: int) -> int { print("capture") catch _ => assert(false); n }
 fn main() {
-    var city = Text.from("Lima")
+    var city = text("Lima")?
     var left = 2
     let line = f"{city}: {count(left)} left"
     left = 1
     announce(line)?
     announce(line)?
-    let saved: Text = f"{city}: {left} left"
-    city = Text.from("Rome")
+    let saved = text(f"{city}: {left} left")?
+    city = text("Rome")?
     announce(saved)?
     let next = f"{city}"
     announce(next)?
@@ -719,7 +721,7 @@ pub fn note[E: Diagnostic](problem: E) {
 import .alerts.note
 view enum Issue { Rejected(Str) }
 fn main() {
-    note(Issue.Rejected(Text.from("secret").str()))
+    note(Issue.Rejected(text("secret")?.str()))
     note((3, 42))
     print("done")?
 }
@@ -745,7 +747,7 @@ fn record(path: Str) {
     report(Problem.Invalid("sensitive", 3), context: path)
 }
 fn main() {
-    let path = Text.from("input.txt")
+    let path = text("input.txt")?
     record(path.str())
     drop(take path)
     report(false)

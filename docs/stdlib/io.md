@@ -211,14 +211,14 @@ fn warning(line: Str) -> bool { line.starts_with("WARN ") }
 fn main() {
     var input = stdin().lines()
     let Some(line) = find(mut input, warning)? else { return }
-    let first = Text.from(line)
+    let first = text(line)?
     let Some(second) = find(mut input, warning)? else { return }
     print(first.str())?
     print(second)?
 }
 ```
 
-`Text.from` traps on allocation failure. Save `line.len()` instead if you
+Save `line.len()` instead if you
 only need the size. Bind the cursor before keeping a match: a temporary
 like `stdin().lines()` lasts only through the full expression. Unlike
 the [visit helper](../spec/05-generics-and-traits.md#traversal-helpers)

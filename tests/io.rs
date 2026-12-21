@@ -427,8 +427,8 @@ impl ProgressWrite for Sink {
 fn main() -> ! ProgressError[int] {
     let bytes = "aéb".bytes()
     for stop in 0..=bytes.len() {
-        var text = Text.from("aéb")
-        var pending = text.str().bytes()
+        var backing = text("aéb") catch _ => trap()
+        var pending = backing.str().bytes()
         var sink = Sink { data: Bytes.new(), stop, calls: 0 }
         let Err(.Write(7)) = drain(mut sink, mut pending) else {
             assert(false)
@@ -439,7 +439,7 @@ fn main() -> ! ProgressError[int] {
         assert(pending.is_empty() and sink.data.span() == bytes)
         let expected_calls = if stop == bytes.len() { 1 } else { 2 }
         assert(sink.calls == expected_calls)
-        text = Text.from("reuse")
+        backing = text("reuse") catch _ => trap()
     }
 }
 "#;
@@ -447,13 +447,18 @@ fn main() -> ! ProgressError[int] {
     fs::write(&main, caller).unwrap();
     success(vero(root, &["run"]));
 
-    // The descriptor changed on failure, but its suffix still borrows text.
+    // The descriptor changed on failure, but its suffix still borrows backing.
     let invalid = caller.replace(
         "        assert(pending ==",
-        "        text = Text.from(\"early\")\n        assert(pending ==",
+        "        backing = text(\"early\") catch _ => trap()\n        assert(pending ==",
     );
     fs::write(main, invalid).unwrap();
-    reject(root, &["check"], "text = Text.from(\"early\")", "V1004");
+    reject(
+        root,
+        &["check"],
+        "backing = text(\"early\") catch _ => trap()",
+        "V1004",
+    );
 }
 
 const PROGRESS: &str = r#"

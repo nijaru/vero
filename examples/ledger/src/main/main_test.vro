@@ -1,6 +1,8 @@
 import ".." as ledger
 
-struct Interrupted {}
+struct Interrupted {
+    reason: Text
+}
 
 struct Fault {
     message: Text
@@ -11,13 +13,13 @@ impl Each[Str, Fault] for Interrupted {
         if let .Stop = visit("deposit:50") {
             return
         }
-        fail Fault { message: Text.from("disconnected") }
+        fail Fault { message: self.reason.clone() }
     }
 }
 
-test "input failure rolls back a batch" {
+test "input failure rolls back a batch" -> ! AllocationError {
     var book = ledger.Ledger.new()
-    let Err(.Input(fault)) = book.post_batch(Interrupted {}) else {
+    let Err(.Input(fault)) = book.post_batch(Interrupted { reason: text("disconnected")? }) else {
         assert(false)
         return
     }

@@ -237,8 +237,6 @@ library functions: the constant-time/no-allocation guarantee and the
 trap-before-access bounds rule are part of their lowering, so they stay
 intrinsic rather than moving to pure Vero.
 
-`Text.from(s: Str) -> Text` copies runtime-backed text into an
-independent owner and traps on allocation refusal.
 The prelude function `text[T: Display](value: T) -> Text ! AllocationError`
 renders once into an independent owner, with no separator or newline.
 For a `Str` this copies the bytes. For a named format or

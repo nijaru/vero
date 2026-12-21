@@ -692,7 +692,7 @@ fn changed_backing_and_inferred_suspension_invalidate_cached_callers() {
         from_left,
         r#"import lib.{choose}
 fn select(src: Str) -> Str from src {
-    let local = Text.from("local")
+    let local = text("local") catch _ => trap()
     choose(src, local.str())
 }
 "#,
@@ -1040,11 +1040,11 @@ fn retained_map_values_keep_the_same_loan_after_helper_extraction() {
         let imported = format!(
             r#"import .routes.save
 fn main() {{
-    var config = Text.from("east")
+    var config = text("east")?
     {setup}
     {receiver}.insert(1, "old")?
     save(mut {receiver}, 1, config.str())
-    config = Text.from("west")
+    config = text("west")?
     assert({receiver}.get(1) == Some("east"))
 }}
 "#
@@ -1075,7 +1075,7 @@ fn main() {{
                 "{report}"
             );
         }
-        let fixed = imported.replace("    config = Text.from(\"west\")\n", "");
+        let fixed = imported.replace("    config = text(\"west\")?\n", "");
         client.change(&main, version + 2, &fixed);
         assert_eq!(client.diagnostics(&main)["diagnostics"], json!([]));
     }

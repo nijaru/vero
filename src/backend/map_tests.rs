@@ -120,8 +120,8 @@ fn refused_label_growth_leaves_the_original_patch_target_ready_for_retry() {
         + r#"
 fn main() -> ! PatchError {
     var config = BoardConfig {
-        title: Some(Text.from("Sprint board")),
-        labels: Some(List.of(Text.from("triage"), Text.from("planned"))),
+        title: Some(text("Sprint board")?),
+        labels: Some(List.of(text("triage")?, text("planned")?)),
     }
     let input = "{\"labels\":[\"a\",\"b\",\"c\",\"d\",\"e\"]}"
     let Err(.Storage(.Refused)) = update(mut config, input) else { assert(false); return }
@@ -145,8 +145,8 @@ import .entries.Entry
 import .error.Failure
 fn main() -> ! Failure {
     let rows = List.of(
-        Entry { name: Text.from("z"), size: 2 },
-        Entry { name: Text.from("a"), size: 1 },
+        Entry { name: text("z")?, size: 2 },
+        Entry { name: text("a")?, size: 1 },
     )
     let Err(.Allocation(.Refused)) = encode(rows) else { assert(false); return }
     let bytes = encode(rows)?
@@ -283,6 +283,25 @@ fn main() -> ! AllocationError {
     let runtime = refuse_text_headers(&[1, 3, 5, 6]);
     assert!(run_ledger(source, &[], &runtime).is_empty());
 
+    // Refuse the first extension after the prefix, not the initial buffer.
+    // The same captured fields must still render on retry.
+    let snapshot = r#"
+fn main() {
+    let city = text("Lima")?
+    let line = f"city: {city}"
+    let Err(.Refused) = text(line) else { trap() }
+    assert(city.str() == "Lima")
+    assert(text(line)?.str() == "city: Lima")
+}
+"#;
+    let runtime = refuse_text_headers(&[]).replace(
+        "return b.contents.try_reserve(additional).is_ok();",
+        r#"static REFUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if b.contents == b"city: " && !REFUSED.swap(true, Ordering::Relaxed) { return false; }
+        return b.contents.try_reserve(additional).is_ok();"#,
+    );
+    assert!(run_ledger(snapshot, &[], &runtime).is_empty());
+
     // Numeric formatting can be linked from a separate runtime unit.
     let radix = r#"
 fn main() {
@@ -380,7 +399,7 @@ fn main() {
 fn refused_borrowed_insert_returns_the_view_for_retry() {
     let source = r#"
 fn main() {
-    let config = Text.from("orders")
+    let config = text("orders")?
     var routes = Map[int, Str].new()
     let Err((.Refused, key, pending)) = routes.insert_recover(7, config.str()) else { assert(false); return }
     assert(routes.is_empty() and key == 7 and pending == "orders")
@@ -409,7 +428,7 @@ fn main() {
     var groups = Map[Text, List[List[int]]].new()
     var rows = List[List[int]].with_capacity(1)?  # 1
     rows.push(List.of(10)) catch _ => assert(false)  # 2
-    let Err((.Refused, key, pending)) = groups.insert_recover(Text.from("north"), take rows) else { assert(false); return }  # 3
+    let Err((.Refused, key, pending)) = groups.insert_recover(text("north")?, take rows) else { assert(false); return }  # 3
     assert(groups.is_empty() and key.str() == "north" and pending[0][0] == 10)
     groups.insert(take key, take pending)?  # 4
 
@@ -434,36 +453,36 @@ import std.collections.Deque
 struct Row { a: Text, b: int }
 fn main() {
     var m = Map[int, Text].with_capacity(4)?  # 1
-    m.insert(0, Text.from("kept"))?
+    m.insert(0, text("kept")?)?
     for i in 1..500 {
         if m.capacity() == 1 { break }
-        m.insert(i, Text.from("churn"))?
+        m.insert(i, text("churn")?)?
         let _ = m.remove(i)
     }
     assert(m.capacity() == 1)
     let Err(.Refused) = m.reserve(1) else { assert(false); return }  # 2
-    let Err((.Refused, k, v)) = m.insert_recover(501, Text.from("retry")) else { assert(false); return }  # 3
+    let Err((.Refused, k, v)) = m.insert_recover(501, text("retry")?) else { assert(false); return }  # 3
     assert(m.capacity() == 1 and m.len() == 1 and k == 501 and v.str() == "retry")
     m.reserve(1)?  # 4: same size, no tombstones
     assert(m.capacity() == 4)
     m.insert(k, take v)?
     if let item = m.inspect(0) { assert(item.str() == "kept") } else { assert(false) }
     var s = Set[Text].with_capacity(4)?  # 5
-    s.insert(Text.from("set"))?
+    s.insert(text("set")?)?
     let Err(.Refused) = s.reserve(100) else { assert(false); return }  # 6
-    assert(s.capacity() == 4 and s.contains(Text.from("set")))
+    assert(s.capacity() == 4 and s.contains(text("set")?))
     var q = Deque[Text].with_capacity(4)?  # 7
-    q.push_back(Text.from("deque"))?
+    q.push_back(text("deque")?)?
     let Err(.Refused) = q.reserve(100) else { assert(false); return }  # 8
     let Some(item) = q.pop_front() else { assert(false); return }
     assert(q.capacity() == 4 and item.str() == "deque")
     var p = Pool[Text].with_capacity(4)?  # 9
-    let Ok(id) = p.try_insert(Text.from("pool")) else { assert(false); return }
+    let Ok(id) = p.try_insert(text("pool")?) else { assert(false); return }
     let Err(.Refused) = p.reserve(100) else { assert(false); return }  # 10
     let Some(item) = p.remove(id) else { assert(false); return }
     assert(p.capacity() == 4 and item.str() == "pool")
     var t = Table[Row].with_capacity(4)?  # 11, 12
-    t.push(Row { a: Text.from("table"), b: 42 })?
+    t.push(Row { a: text("table")?, b: 42 })?
     let Err(.Refused) = t.reserve(100) else { assert(false); return }  # 13, 14
     assert(t.capacity() == 4 and t.a[0].str() == "table" and t.b[0] == 42)
     let Err(.Refused) = Table[Row].with_capacity(4) else { assert(false); return }  # 15, 16

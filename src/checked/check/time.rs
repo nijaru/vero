@@ -777,12 +777,10 @@ impl<'a> Calls<'a> {
                     CallTarget::Builtin(BuiltinOp::SequenceReorder(ReorderOp::SortBy(..))) => {
                         self.callable(&args[1].value, None, site);
                     }
-                    CallTarget::Builtin(BuiltinOp::Print { .. } | BuiltinOp::Interpolate(_)) => {
+                    CallTarget::Builtin(BuiltinOp::Print { .. }) => {
                         let b = self.program.builtins;
                         for arg in args {
-                            if matches!(target, CallTarget::Builtin(BuiltinOp::Interpolate(_)))
-                                || crate::checked::print_slot::renders(arg.parameter)
-                            {
+                            if crate::checked::print_slot::renders(arg.parameter) {
                                 self.trait_call(b.display_trait, 0, &arg.value.ty, &[], site);
                             } else if arg.parameter == crate::checked::print_slot::SINK {
                                 self.trait_call(b.text_sink_trait, 0, &arg.value.ty, &[], site);

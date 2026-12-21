@@ -1,6 +1,6 @@
 import .codec.{decode, encode}
 import .rehost.{rehost, try_rehost}
-import .route.{Action, Endpoint, EndpointError, Route}
+import .route.{Action, Endpoint, Route}
 
 fn rebuilt(take route: Route, take host: Text) -> Route {
     var listener = take route.listener
@@ -17,7 +17,7 @@ test "changing a listener preserves the route and its validated port" -> void ! 
         return
     }
     assert(encode(route)?.str() == old)
-    let original_host = Text.from(route.listener.host.str())
+    let original_host = text(route.listener.host.str())?
     let Ok(_) = try_rehost(mut route, "edge") else {
         assert(false);
         return
@@ -25,8 +25,12 @@ test "changing a listener preserves the route and its validated port" -> void ! 
     assert(encode(route)?.str() == expected)
     let restored = rehost(take route, take original_host)
     assert(encode(restored)?.str() == old)
-    let other = rebuilt(decode(expected)?, Text.from("localhost"))
+    let other = rebuilt(decode(expected)?, text("localhost")?)
     assert(encode(other)?.str() == old)
+}
+
+fn endpoint(host: Str, port: u16) -> Endpoint ! Failure {
+    Endpoint.new(text(host)?, port) catch e => fail .Codec(.Endpoint(take e))
 }
 
 fn redirects(route: Route, host: Str, path: Str) -> bool {
@@ -36,19 +40,19 @@ fn redirects(route: Route, host: Str, path: Str) -> bool {
     route.listener.host.str() == host and target.str() == path
 }
 
-test "transfer a redirect and keep the old listener serving a maintenance page" -> void ! EndpointError {
-    var old = Route { label: Text.from("primary"), listener: Endpoint.new(Text.from("blue"), 8443)?, action: Action.Moved(Text.from("/orders")) }
-    let next = Route { label: Text.from("replacement"), listener: Endpoint.new(Text.from("green"), old.listener.port())?, action: take old.action }
+test "transfer a redirect and keep the old listener serving a maintenance page" -> void ! Failure {
+    var old = Route { label: text("primary")?, listener: endpoint("blue", 8443)?, action: Action.Moved(text("/orders")?) }
+    let next = Route { label: text("replacement")?, listener: endpoint("green", old.listener.port())?, action: take old.action }
     assert(old.label.str() == "primary" and old.listener.host.str() == "blue")
-    old.action = Action.Moved(Text.from("/maintenance"))
+    old.action = Action.Moved(text("/maintenance")?)
     assert(redirects(next, "green", "/orders"))
     assert(redirects(old, "blue", "/maintenance"))
     assert(next.listener.port() == old.listener.port())
 }
 
-test "keep the original endpoint when only a copied port is needed" -> void ! EndpointError {
-    let original = Endpoint.new(Text.from("localhost"), 8443)?
-    let other = Endpoint.new(Text.from("edge"), original.port())?
+test "keep the original endpoint when only a copied port is needed" -> void ! Failure {
+    let original = endpoint("localhost", 8443)?
+    let other = endpoint("edge", original.port())?
     assert(original.host.str() == "localhost" and other.host.str() == "edge")
     assert(original.port() == other.port())
 }

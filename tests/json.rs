@@ -497,7 +497,7 @@ fn main() -> ! Error {
     let source = fs::read_to_string(&main).unwrap();
     for (action, later) in [
         (
-            "text = Text.from(\"[]\")",
+            "backing = text(\"[]\") catch _ => trap()",
             "assert(value.raw() == \"[true]\")",
         ),
         ("drop(take doc)", "assert(value.raw() == \"[true]\")"),
@@ -506,11 +506,11 @@ fn main() -> ! Error {
             "assert(first.raw() == \"true\")",
         ),
         (
-            "var cursor = value.items() ?? return\n    let Some(first) = cursor.next() else { return }\n    drop(take cursor)\n    text = Text.from(\"[]\")",
+            "var cursor = value.items() ?? return\n    let Some(first) = cursor.next() else { return }\n    drop(take cursor)\n    backing = text(\"[]\") catch _ => trap()",
             "assert(first.raw() == \"true\")",
         ),
     ] {
-        fs::write(&main, format!("{source}\nfn overwrite() -> ! JsonError {{\n    var text = Text.from(\"[true]\")\n    let doc = parse(text)?\n    let value = doc.root()\n    {action}\n    {later}\n}}\n")).unwrap();
+        fs::write(&main, format!("{source}\nfn overwrite() -> ! JsonError {{\n    var backing = text(\"[true]\") catch _ => trap()\n    let doc = parse(backing)?\n    let value = doc.root()\n    {action}\n    {later}\n}}\n")).unwrap();
         let out = vero(root, &["check", "--message-format", "json"]);
         assert!(
             !out.status.success(),

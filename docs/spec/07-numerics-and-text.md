@@ -162,17 +162,17 @@ transfers the buffer to `Text` without allocating.
 
 ### Named formats
 
-An inferred format literal captures values instead:
+A format literal captures values without allocating a string:
 
 ```vero
 fn main() {
-    var city = Text.from("Lima")
+    var city = text("Lima")?
     var left = 2
     let line = f"{city}: {left} left"
     left = 1
     print(line)?
     let saved = text(f"{city}: {left} left")?
-    city = Text.from("Rome")
+    city = text("Rome")?
     print(saved)?
 }
 ```
@@ -190,10 +190,9 @@ storage, returning `AllocationError` on refusal. It does not retain any
 field loans. Use a generic `T: Display` parameter to pass a named format
 to another module without taking a snapshot.
 
-An explicit `Text` destination instead renders through `Display` immediately and
-traps on allocation refusal. A `Str` destination borrows that temporary
-owned rendering. Use the [standard text APIs](../stdlib/text.md#stdtext) for
-recoverable construction.
+A `Text` annotation or a `Str` parameter does not trigger rendering.
+Use `text(f"...")?` to make a snapshot, or pass the format directly
+to `print` to stream it. See [standard text APIs](../stdlib/text.md#stdtext).
 
 ## I/O and formatting
 

@@ -412,20 +412,20 @@ fn first(xs: Span[int], take fallback: Text) -> Text {
 }
 fn main() {
     var a = Reader.new()
-    let hit = recover(mut a, Text.from("hit"), true)
+    let hit = recover(mut a, text("hit")?, true)
     assert(hit.str() == "hit" and a.fills() == 1 and a.cleanups() == 1)
     var b = Reader.new()
-    let miss = recover(mut b, Text.from("miss"), false)
+    let miss = recover(mut b, text("miss")?, false)
     assert(miss.str() == "miss" and b.fills() == 2 and b.cleanups() == 1)
     var c = Reader.new()
-    let text = Text.from("backing")
-    let saved = select(mut c, text.str())
+    let backing = text("backing")?
+    let saved = select(mut c, backing.str())
     drop(take c)
     assert(saved == "backing")
     let items = [1,2]
-    let empty = first(items.slice(0..0), Text.from("empty"))
+    let empty = first(items.slice(0..0), text("empty")?)
     assert(empty.str() == "empty")
-    let found = first(items.span(), Text.from("found"))
+    let found = first(items.span(), text("found")?)
     assert(found.str() == "found")
 }
 "#,
@@ -439,7 +439,7 @@ fn main() {
             "conflicts with a live loan",
         ),
         (
-            "fn bad(mut r: Reader, x: Text) -> Text { for line in mut r { return take x } catch _ => {}; Text.from(\"\") }",
+            "fn bad(mut r: Reader, x: Text) -> Text { for line in mut r { return take x } catch _ => {}; text(\"\") catch _ => trap() }",
             "cannot move out of a borrowed parameter",
         ),
         (
@@ -481,13 +481,13 @@ pub fn pair(input: Str, a: Str, b: Str) -> (Str from value a, Str from value b) 
         r#"import .source.{select, pair}
 fn lookup(backup: Str) -> Str? from value backup {
     var reader = Reader.new()
-    let key = Text.from("hit")
+    let key = text("hit") catch _ => trap()
     let answer = select(mut reader, key.str(), backup)
     assert(reader.fills() == 1 and reader.cleanups() == 1)
     answer
 }
 fn main() {
-    let owner = Text.from(" backup ")
+    let owner = text(" backup ")?
     assert((lookup(owner.str()) ?? "") == "backup")
     var miss = Reader.new()
     let None = select(mut miss, "miss", owner.str()) else { assert(false); return }
@@ -504,7 +504,7 @@ fn main() {
             "cannot outlive the visit",
         ),
         (
-            "fn bad(input: Str) -> Str? from input { for line in input.lines() { let local = Text.from(line); return Some(local.str()) }; None }",
+            "fn bad(input: Str) -> Str? from input { for line in input.lines() { let local = text(line) catch _ => trap(); return Some(local.str()) }; None }",
             "cannot outlive the visit",
         ),
         (
@@ -516,12 +516,12 @@ fn main() {
             "returned view would escape",
         ),
         (
-            "fn bad(input: Str) -> Str? { let owner = Text.from(input); for line in input.lines() { return Some(owner.str()) }; None }",
+            "fn bad(input: Str) -> Str? { let owner = text(input) catch _ => trap(); for line in input.lines() { return Some(owner.str()) }; None }",
             "returned view would escape",
         ),
         (
             r#"fn bad() -> Str? {
-    let words = [Text.from("local")]
+    let words = [text("local") catch _ => trap()]
     let items = words.span()
     for line in "x".lines() { return Some(items[0].str()) }
     None
@@ -530,12 +530,12 @@ fn main() {
         ),
         (
             r#"fn bad(input: Str) {
-    var owner = Text.from("local")
+    var owner = text("local") catch _ => trap()
     let saved: Str? = 'done: loop {
         for line in input.lines() { break 'done Some(owner.str()) }
         break None
     }
-    owner = Text.from("changed")
+    owner = text("changed") catch _ => trap()
     assert((saved ?? "") == "local")
 }"#,
             "conflicts with a live loan",
@@ -544,9 +544,9 @@ fn main() {
             r#"import .source.select
 fn main() {
     var reader = Reader.new()
-    var text = Text.from("backup")
-    let result = select(mut reader, "hit", text.str())
-    text = Text.from("changed")
+    var backing = text("backup")?
+    let result = select(mut reader, "hit", backing.str())
+    backing = text("changed")?
     assert((result ?? "") == "backup")
 }"#,
             "conflicts with a live loan",
@@ -592,7 +592,7 @@ pub fn lookup(names: Str, mut cursor: Str?, key: Str) -> Str? from value cursor 
         &producer,
         r#"import .source.{lookup, choose}
 fn main() {
-    let row = Text.from("a, b ,c")
+    let row = text("a, b ,c")?
     var cursor = Some(row.str())
     let result = lookup("x,y,z", mut cursor, "y")
     assert((cursor ?? "") == "c")
@@ -623,7 +623,7 @@ fn main() {
         ),
         (
             r#"fn bad(names: Str, row: Str) -> Str? from row {
-    let local = Text.from("dead")
+    let local = text("dead") catch _ => trap()
     var cursor = row
     for name in names.split(",") {
         if name == "skip" { cursor = local.str(); continue }
@@ -636,7 +636,7 @@ fn main() {
         (
             r#"fn bad(names: Str, mut owner: Text) -> Str? from owner {
     for name in names.split(",") {
-        owner = Text.from(name)
+        owner = text(name) catch _ => trap()
         return Some(owner.str())
     }
     None
@@ -646,11 +646,11 @@ fn main() {
         (
             r#"import .source.lookup
 fn main() {
-    var owner = Text.from("a,b")
+    var owner = text("a,b")?
     var cursor = Some(owner.str())
     let saved = lookup("x,y", mut cursor, "y")
     cursor = None
-    owner = Text.from("changed")
+    owner = text("changed")?
     assert((saved ?? "") == "b")
 }"#,
             "conflicts with a live loan",
@@ -783,17 +783,17 @@ fn main() {
         ),
         (
             "",
-            "fn bad(pair: Pair) -> Text { for n in [1] { return take pair.answer }; Text.from(\"\") }",
+            "fn bad(pair: Pair) -> Text { for n in [1] { return take pair.answer }; text(\"\") catch _ => trap() }",
             "cannot move out of a borrowed parameter",
         ),
         (
             "impl Drop for Pair { fn drop(mut self) {} }",
-            "fn bad(take pair: Pair) -> Text { for n in [1] { return take pair.answer }; Text.from(\"\") }",
+            "fn bad(take pair: Pair) -> Text { for n in [1] { return take pair.answer }; text(\"\") catch _ => trap() }",
             "cannot partially move",
         ),
         (
             "",
-            "fn bad(take pair: Pair) -> Text { for n in [1] { defer { let _ = pair.answer.str() }; return take pair.answer }; Text.from(\"\") }",
+            "fn bad(take pair: Pair) -> Text { for n in [1] { defer { let _ = pair.answer.str() }; return take pair.answer }; text(\"\") catch _ => trap() }",
             "protected traversal exit place",
         ),
     ] {
@@ -2087,7 +2087,7 @@ fn seek_marker(mut rows: Records, marker: Str) -> bool {
 }
 
 fn check_resume(skip_to: (mut Records, Str) -> bool) {
-    let owner = Text.from("# header\n[dev]\nport=80\n[prod]\nport = 443\n[empty]\n")
+    let owner = text("# header\n[dev]\nport=80\n[prod]\nport = 443\n[empty]\n") catch _ => trap()
     var rows = Records.new(owner.str())
     assert(skip_to(mut rows, "[prod]"))
     assert(rows.visits() == 3 and rows.scans() == 1)

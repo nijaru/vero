@@ -44,7 +44,7 @@ fn main() -> ! ParseFloatError {
     assert(f32.parse("-.25E+2")? == -25.0f32)
     assert(f64.parse("1.e-3")? == 0.001)
     assert(f32.parse("+4.")? == 4.0f32)
-    assert(f64.parse(Text.from("-0.00"))?.to_bits() == 0x8000000000000000u64)
+    assert(f64.parse(text("-0.00") catch _ => trap())?.to_bits() == 0x8000000000000000u64)
     assert(f32.parse("-0")?.to_bits() == 0x80000000u32)
     assert(f64.parse("5e-324")?.to_bits() == 1)
     assert(f32.parse("1.4e-45")?.to_bits() == 1)
@@ -219,9 +219,9 @@ fn aligned_str_keeps_the_original_loan() {
         r#"
 import std.fmt
 fn main() {
-    var s = Text.from("before")
+    var s = text("before")?
     let field = fmt.align(s.str(), 8, .Right)
-    s = Text.from("after")
+    s = text("after")?
     print(field) catch _ => assert(false)
 }
 "#,

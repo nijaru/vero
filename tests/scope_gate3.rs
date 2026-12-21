@@ -582,7 +582,7 @@ fn main() {
     let Err((.Refused, pending)) = transfer(List.of(7), true) else { assert(false); return }
     let Ok(done) = transfer(take pending, false) else { assert(false); return }
     assert(done[0] == 7)
-    let Err((.Refused, (left, right))) = transfer((take done, Text.from("right")), true) else {
+    let Err((.Refused, (left, right))) = transfer((take done, text("right")?), true) else {
         assert(false)
         return
     }

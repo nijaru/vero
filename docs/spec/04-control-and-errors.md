@@ -366,8 +366,9 @@ to a longer-lived owner. Iteration bodies clean up on each ordinary
 exit, including `continue`. A labeled transfer crosses only the
 scopes between the transfer and its target.
 
-A trap aborts without unwinding. A trap during cleanup stops that
-cleanup and all subsequent cleanup.
+A trap aborts without unwinding. `trap() -> never` raises one explicitly
+at the call site. A trap during cleanup stops that cleanup and all
+subsequent cleanup.
 
 ### Late-use lexical `defer`
 

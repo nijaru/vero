@@ -1,6 +1,8 @@
-test "message and service borrow the original line" -> ! ParseError {
-    let line = Text.from("1700000000123 WARN edge-1 429 1.25e2 café  busy")
-    let record = LogRecord.parse(line)?
+test "message and service borrow the original line" -> ! AllocationError {
+    let line = text("1700000000123 WARN edge-1 429 1.25e2 café  busy")?
+    let Ok(record) = LogRecord.parse(line) else {
+        trap()
+    }
     assert(record.timestamp_ms == 1700000000123 and record.level == "WARN")
     assert(record.service == "edge-1" and record.status == 429)
     assert(record.latency_ms == 125.0 and record.message == "café  busy")

@@ -360,15 +360,6 @@ impl Checker<'_> {
             Some(utf8.clone()),
             Some(0),
         );
-        make(
-            "from",
-            From,
-            Some(text.clone()),
-            &[("s", Read, str.clone())],
-            text.clone(),
-            None,
-            None,
-        );
         let text_view = make(
             "str",
             StrView,

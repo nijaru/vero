@@ -231,7 +231,7 @@ Compare searches over the same refillable line producer.
 
 - **Accept** `find(is_match, |line| { report_line(line) })` when
   `report_line` uses the line within the visit. Accept `find_map` returning
-  `Some(Text.from(line))` on a match. Searching again starts immediately
+  `Some(text(line))` on a match. Searching again starts immediately
   after the previous match, with unread buffered lines intact. Producer
   errors remain visible.
 - **Reject** `find_map` returning `Some(line)` or saving that view through a

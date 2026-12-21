@@ -65,12 +65,12 @@ pub fn flag(ok: bool) -> Str { if ok { "yes" } else { "no" } }
         r#"import .labels.{label, labels, apply, decode, suffix, flag}
 import std.text.Text
 fn independent() -> Str {
-    let local = Text.from("word")
+    let local = text("word") catch _ => trap()
     let (_, second) = labels(local.str())
     second
 }
 fn classify() -> Str {
-    let local = Text.from("word")
+    let local = text("word") catch _ => trap()
     apply(local.str(), label)
 }
 fn status() -> Str {
@@ -114,7 +114,7 @@ fn main() {
         root.join("src/main.vro"),
         r#"import .labels.label
 import std.text.Text
-fn describe() -> Str { let local = Text.from("word"); label(local.str()) }
+fn describe() -> Str { let local = text("word") catch _ => trap(); label(local.str()) }
 fn main() { assert(describe() == "present") }
 "#,
     )
@@ -201,8 +201,8 @@ pub fn project(a: Str, b: Str, f: (x: Str, y: Str) -> (Str from value x, Str fro
         &path,
         r#"import .helper.{apply, first, pass, save, publish, id, pair, project}
 fn main() {
-    let a = Text.from("long")
-    let b = Text.from("short")
+    let a = text("long")?
+    let b = text("short")?
     let p: fn(Str) -> Str = id
     let local = own |s: Str| s
     assert(local(a.str()) == p(a.str()))
@@ -242,7 +242,7 @@ fn main() {
         "let f = save; var saved = \"\"; f(mut saved, a.str())",
         "var saved = \"\"; publish(mut saved, a.str(), save)",
     ] {
-        fs::write(&path, format!("import .helper.{{apply, id, publish, save}}\nfn main() {{\n    let a = Text.from(\"x\")\n    {action}\n    drop(take a)\n    assert(saved == \"x\")\n}}\n")).unwrap();
+        fs::write(&path, format!("import .helper.{{apply, id, publish, save}}\nfn main() {{\n    let a = text(\"x\")?\n    {action}\n    drop(take a)\n    assert(saved == \"x\")\n}}\n")).unwrap();
         let out = vero(root, &["check", "--message-format", "json"]);
         assert!(!out.status.success(), "{action}");
         let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
@@ -326,7 +326,7 @@ fn main() {
     assert(apply(|xs| widen(xs[0][1]), [[0, 1], [2, byte]]) == cell)
     assert(apply(|xs| widen(xs[1][1]), [[2, byte], [0, 1]]) == cell)
     assert(apply(|xs: Array[u8, 3]| int.from(xs[2]), [0, 1, 2]) == 2)
-    let text = Text.from("abc")
+    let text = text("abc")?
     assert(apply(|xs: Array[Str, 1]| xs[0].len(), [text]) == 3)
     assert(apply(|x| x.len(), "example") == 7)
     assert(apply(|x| x.len(), b"abc") == 3)
@@ -463,7 +463,7 @@ fn main() {
     let Ok(4) = read(4) else { assert(false); return }
     let Err(2) = read(6) else { assert(false); return }
     let pick = choose(false)
-    let right = Text.from("right")
+    let right = text("right")?
     let selected = pick("left", right.str())
     drop(take pick)
     assert(selected == "right")
@@ -633,7 +633,7 @@ fn run_deferred() -> int {
     runs
 }
 fn main() {
-    let owner = Text.from("d")
+    let owner = text("d")?
     assert(lookup(owner.str()) == 15)
     assert(lookup("b") == 12)
     assert(find("a\n\nlast", missing))
@@ -696,10 +696,10 @@ fn main() {
     );
     reject(
         r#"fn main() {
-        var text = Text.from("abc")
-        let slice = text.str()
+        var backing = text("abc")?
+        let slice = backing.str()
         let size = || slice.len()
-        text = Text.from("")
+        backing = text("")?
         let _ = size()
     }"#,
         "V1004",
@@ -1081,7 +1081,7 @@ impl Ledger {
 }
 
 fn via_for(input: Str) -> Str? from value input {
-    let scratch = Text.from("unused")
+    let scratch = text("unused") catch _ => trap()
     var saved: Str? = None
     for x in [1, 2, 6] {
         if x == scratch.len() {
@@ -1114,7 +1114,7 @@ fn via_nested(input: Str) -> Str? from value input {
 }
 
 fn via_selector(input: Str) -> Str? from value input {
-    let local = Text.from("dead")
+    let local = text("dead") catch _ => trap()
     let pair = Pair { first: input, second: local.str() }
     var saved: Str? = None
     for _ in [1] {
@@ -1130,7 +1130,7 @@ fn via_declared_param(mut out: Str? <= value src, src: Str) {
 }
 
 fn via_scope() -> void ! SpawnError {
-    let data = Text.from("task")
+    let data = text("task") catch _ => trap()
     var saved: Str? = None
     scope s {
         s.spawn(|| { saved = Some(data.str()) })?;
@@ -1139,7 +1139,7 @@ fn via_scope() -> void ! SpawnError {
 }
 
 fn main() {
-    let owned = Text.from("hello")
+    let owned = text("hello")?
     assert(via_for(owned.str()) == Some("hello"))
     assert(via_sort(owned.str()) == Some("hello"))
     assert(via_nested(owned.str()) == Some("hello"))
@@ -1149,19 +1149,19 @@ fn main() {
     via_declared_param(mut out, owned.str())
     assert(out == Some("hello"))
 
-    let local = Text.from("alive")
+    let local = text("alive")?
     var saved: Str? = None
     for _ in [1] {
         saved = Some(local.str())
     }
     assert(saved == Some("alive"))
 
-    var ledger = Ledger { a: Text.from("keep"), b: Text.from("old") }
+    var ledger = Ledger { a: text("keep")?, b: text("old")? }
     var reg_saved: Str? = None
     for _ in [1] {
         reg_saved = Some(ledger.left_str())
     }
-    ledger.set_right(Text.from("new"))
+    ledger.set_right(text("new")?)
     assert(reg_saved == Some("keep") and ledger.b.str() == "new")
 
     let Ok(_) = via_scope() else {
@@ -1178,7 +1178,7 @@ fn main() {
     reject(
         r#"
 fn bad(input: Str) -> Str? from value input {
-    let local = Text.from("dead")
+    let local = text("dead") catch _ => trap()
     var saved: Str? = None
     for _ in [1] { saved = Some(local.str()) }
     saved
@@ -1191,7 +1191,7 @@ fn main() {}
     reject(
         r#"
 fn main() {
-    let local = Text.from("dead")
+    let local = text("dead")?
     var saved: Str? = None
     for _ in [1] { saved = Some(local.str()) }
     drop(take local)
@@ -1204,7 +1204,7 @@ fn main() {
     reject(
         r#"
 fn main() {
-    let local = Text.from("dead")
+    let local = text("dead")?
     var arr = ["a", "b"]
     var sp = arr.span_mut()
     for _ in [1] { sp[0] = local.str() }
@@ -1219,7 +1219,7 @@ fn main() {
         r#"
 view struct Wrap { pub sp: MutSpan[Str] }
 fn main() {
-    let local = Text.from("dead")
+    let local = text("dead")?
     var arr = [local.str(), "ok"]
     let w = Wrap { sp: arr.span_mut() }
     var saved: Str? = None
@@ -1234,7 +1234,7 @@ fn main() {
     reject(
         r#"
 fn main() {
-    let local = Text.from("dead")
+    let local = text("dead")?
     var saved: Str? = None
     for _ in [1] { defer { saved = Some(local.str()) } }
     drop(take local)
@@ -1252,10 +1252,10 @@ impl Ledger {
     fn set_left(mut(left) self, take t: Text) { self.a = take t }
 }
 fn main() {
-    var l = Ledger { a: Text.from("keep"), b: Text.from("old") }
+    var l = Ledger { a: text("keep")?, b: text("old")? }
     var saved: Str? = None
     for _ in [1] { saved = Some(l.left_str()) }
-    l.set_left(Text.from("freed"))
+    l.set_left(text("freed")?)
     assert(saved == Some("keep"))
 }
 "#,
@@ -1268,7 +1268,7 @@ import std.sync.SpawnError
 fn bad() -> void ! SpawnError {
     var saved: Str? = None
     scope s {
-        let inner = Text.from("dead")
+        let inner = text("dead") catch _ => trap()
         s.spawn(|| { saved = Some(inner.str()) })?;
     }
     assert(saved == Some("dead"))
@@ -1283,7 +1283,7 @@ fn main() {}
 fn bad(input: Str) -> Str? from value input {
     var saved: Str? = None
     for _ in [1] {
-        let inner = Text.from("dead")
+        let inner = text("dead") catch _ => trap()
         for _ in [2] { saved = Some(inner.str()) }
     }
     saved
@@ -1317,12 +1317,12 @@ fn main() {}
     reject(
         r#"
 fn main() {
-    var buf = Text.from("hi")
+    var buf = text("hi")?
     var saved: Str? = None
     var step = 0
     var xs = [3, 1, 2]
     xs.sort(by: |a, b| {
-        if step == 0 { saved = Some(buf.str()) } else { buf = Text.from("freed") }
+        if step == 0 { saved = Some(buf.str()) } else { buf = text("freed") catch _ => trap() }
         step += 1
         a.cmp(b)
     })
@@ -1335,7 +1335,7 @@ fn main() {
     reject(
         r#"
 fn main() {
-    let local = Text.from("hi")
+    let local = text("hi")?
     var saved: Str? = None
     var cb = own mut || { saved = Some(local.str()) }
     cb()

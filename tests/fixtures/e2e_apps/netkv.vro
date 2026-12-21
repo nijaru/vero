@@ -84,7 +84,7 @@ fn client(addr: SocketAddr, id: int, done: Sender[int], connected: Atomic[int], 
     wire.send(f"rich{id}\nPUT k{id} café{id}\r\nGET k{id}\nDEL k{id}\nGET k{id}\nNOPE\nSTATS\n")?
     expect(mut wire, "OK")?
     expect(mut wire, "OK")?
-    expect(mut wire, f"VALUE café{id}")?
+    expect(mut wire, text(f"VALUE café{id}")?)?
     expect(mut wire, "DELETED")?
     expect(mut wire, "MISS")?
     expect(mut wire, "ERR command")?
@@ -198,7 +198,7 @@ fn main() -> ! RunError {
     # Stay under the process descriptor limit over multiple bind/drain cycles.
     for round in 0..8 {
         let stats = exercise(expected, round == 0)?
-        assert(stats == f"{expected}0 16\n")
+        assert(stats == text(f"{expected}0 16\n")?)
     }
     print("eight clients, eight clean shutdowns")?
 }

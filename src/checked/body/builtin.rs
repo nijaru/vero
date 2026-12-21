@@ -10,6 +10,7 @@ impl Body<'_, '_> {
         span: Span,
     ) -> Result<(Type, C)> {
         let (ty, op, values) = match (name, args) {
+            ("trap", []) => (Type::Never, BuiltinOp::Trap, vec![]),
             ("assert", [arg]) => (
                 Type::Void,
                 BuiltinOp::Assert,

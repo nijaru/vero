@@ -609,41 +609,41 @@ fn text_coercions_and_views_keep_their_backing() {
 fn borrow(text: Str) -> Str from text { text }
 fn read_owner(text: Text) -> Str from text { borrow(text) }
 fn main() {
-    let text = Text.from(" xx,é\nzz ")
-    let tuple = (Text.from("field"),)
+    let owner = text(" xx,é\nzz ")?
+    let tuple = (text("field")?,)
     let field: Str = tuple.0
     assert(field == "field")
     var builder = TextBuilder.new()
     builder.append("xx")?
     let xs: Str = builder
     assert(xs == "xx" and builder.str() == "xx")
-    assert(text.str() == read_owner(text))
-    assert(text.starts_with(" ") and text.ends_with(" ") and text.contains(builder))
-    assert(text.trim() == "xx,é\nzz" and text.trim_ascii() == text.trim())
-    let Some(prefix) = text.strip_prefix(" ") else { assert(false); return }
-    let Some(suffix) = text.strip_suffix(" ") else { assert(false); return }
+    assert(owner.str() == read_owner(owner))
+    assert(owner.starts_with(" ") and owner.ends_with(" ") and owner.contains(builder))
+    assert(owner.trim() == "xx,é\nzz" and owner.trim_ascii() == owner.trim())
+    let Some(prefix) = owner.strip_prefix(" ") else { assert(false); return }
+    let Some(suffix) = owner.strip_suffix(" ") else { assert(false); return }
     assert(prefix == "xx,é\nzz " and suffix == " xx,é\nzz")
-    let Some((a, b)) = text.split_once(",") else { assert(false); return }
+    let Some((a, b)) = owner.split_once(",") else { assert(false); return }
     assert(a == " xx" and b == "é\nzz ")
     var parts = 0
-    for part in text.split(",") { assert(part == a or part == b); parts += 1 }
-    for line in text.lines() { assert(not line.is_empty()); parts += 1 }
-    assert(parts == 4 and text.bytes()[0] == b' ' and a.bytes()[1] == b'x')
-    assert(text.slice(4..6) == "é")
-    let Ok(accent) = text.try_slice(4..6) else { assert(false); return }
-    let Err(_) = text.try_slice(4..5) else { assert(false); return }
+    for part in owner.split(",") { assert(part == a or part == b); parts += 1 }
+    for line in owner.lines() { assert(not line.is_empty()); parts += 1 }
+    assert(parts == 4 and owner.bytes()[0] == b' ' and a.bytes()[1] == b'x')
+    assert(owner.slice(4..6) == "é")
+    let Ok(accent) = owner.try_slice(4..6) else { assert(false); return }
+    let Err(_) = owner.try_slice(4..5) else { assert(false); return }
     assert(accent == "é")
-    assert(borrow(Text.from("temporary")) == "temporary")
+    assert(borrow(text("temporary")?) == "temporary")
 }
 "#,
     );
     success(vero(root, &["run", "main.vro"]));
     for body in [
-        "let text = Text.from(\"x\"); text",
-        "Text.from(\"x\")",
+        "let text = text(\"x\") catch _ => trap(); text",
+        "text(\"x\") catch _ => trap()",
         "let b = TextBuilder.new(); b",
-        "let text = Text.from(\"x\"); borrow(text)",
-        "let text = Text.from(\"x\"); text.trim()",
+        "let text = text(\"x\") catch _ => trap(); borrow(text)",
+        "let text = text(\"x\") catch _ => trap(); text.trim()",
     ] {
         source(
             root,
@@ -909,7 +909,7 @@ fn main() {
                 r#"
             fn flip(mut s: MutSpan[Str]) {{ s.reverse() }}
             fn escape() -> Str {{
-                let owner = Text.from("local")
+                let owner = text("local") catch _ => trap()
                 var xs = ["static", owner.str()]
                 {reorder}
                 xs[0]
@@ -926,7 +926,7 @@ fn main() {
         root,
         r#"
         fn escape() -> Str {
-            let owner = Text.from("local")
+            let owner = text("local") catch _ => trap()
             var xs = [["static", owner.str()]]
             var s = xs.span_mut()
             s[0].reverse()
@@ -1036,7 +1036,7 @@ fn text_retention_uses_the_clone_trait_spelling() {
     let root = dir.path();
     source(
         root,
-        r#"fn main() { let t = Text.from("value"); let _ = t.share() }"#,
+        r#"fn main() { let t = text("value")?; let _ = t.share() }"#,
     );
     failure(vero(root, &["check", "main.vro"]), "unknown method share");
 }

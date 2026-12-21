@@ -646,9 +646,13 @@ impl Body<'_, '_> {
                     E::Name(name)
                         if (binding.is_none() && self.find_local(name).is_none()
                             || matches!(&binding, Some(Binding::Standard(path)) if path.first().is_some_and(|m| m != "math")))
-                            && matches!(name.as_str(), "assert" | "drop" | "min" | "max") =>
+                            && matches!(
+                                name.as_str(),
+                                "trap" | "assert" | "drop" | "min" | "max"
+                            ) =>
                     {
                         let labels: &[&str] = match name.as_str() {
+                            "trap" => &[],
                             "assert" => &["cond"],
                             "drop" => &["value"],
                             _ => &["x", "y"],

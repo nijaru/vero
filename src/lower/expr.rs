@@ -733,13 +733,6 @@ impl Specializer<'_> {
                                 renders,
                             }
                         }
-                        crate::checked::BuiltinOp::Interpolate(_) => {
-                            crate::checked::BuiltinOp::Interpolate(self.render_pack(
-                                args.iter(),
-                                src_subst,
-                                &Type::TextBuilder,
-                            ))
-                        }
                         crate::checked::BuiltinOp::HashTraverse { item, intent, .. } => {
                             let visit = match self.expression_type(&args[1].value, src_subst) {
                                 Type::Closure(shape) => Some(self.request_closure(*shape)),

@@ -24,14 +24,14 @@ fn remember(mut last: Str <= name, name: Str) {
 }
 
 fn main() {
-    var line = Text.from("west=42")
+    var line = text("west=42")?
     var last: Str = "unknown"
     match parse(line) {
         .Reading(field) => remember(mut last, field.name),
         .Invalid => print("missing separator")?,
     }
     print(last)?
-    line = Text.from("east=7")
+    line = text("east=7")?
     print(line)?
 }
 ```
@@ -52,7 +52,7 @@ leaves a function:
 
 Move `print(last)` below the assignment to `line`. The checker rejects
 the replacement because `last` still needs the old bytes. Restore the
-order, or make an independent `Text.from(last)` before replacing the line.
+order, or make an independent `text(last)?` before replacing the line.
 Copying a `Str` alone would keep the dependency.
 
 ## Change the caller's data

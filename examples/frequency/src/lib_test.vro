@@ -1,7 +1,7 @@
 import std.io.Read
 
 test "a selection and its lines give the same counts" -> ! Problem {
-    var selection = Text.from("red blue\nred\u{2003}茶")
+    var selection = text("red blue\nred\u{2003}茶")?
     var all = Map[Text, int].new()
     add_words(mut all, selection.str())?
     drop(take selection)
@@ -12,8 +12,8 @@ test "a selection and its lines give the same counts" -> ! Problem {
     assert(all.len() == 3 and all.get("red") == Some(2))
 }
 
-test "overflow leaves earlier updates but stops the scan" {
-    var counts = Map.of((Text.from("full"), int.max))
+test "overflow leaves earlier updates but stops the scan" -> ! AllocationError {
+    var counts = Map.of((text("full")?, int.max))
     let Err(.Overflow) = add_words(mut counts, "first full last") else {
         assert(false)
         return

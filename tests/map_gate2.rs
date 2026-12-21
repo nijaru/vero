@@ -581,10 +581,10 @@ fn main() {
     let west = resolve(routes, "west") ?? return
     assert(resolve(routes, "east") == None and routes.len() == 1)
     assert(not routes.is_empty())
-    assert(same(routes, Map.of((Text.from("west"), west))))
+    assert(same(routes, Map.of((text("west")?, west))))
     drop(take routes)
     print(old, current, west)?
-    config = Text.from("")
+    config = text("")?
 }
 "#;
     write(root, "src/main.vro", caller);
@@ -626,9 +626,9 @@ pub fn read[K: Key](routes: Map[K, Str], host: K.Query) -> Str from value routes
     let client = r#"import .routes.{read, update}
 fn keep(s: Str) -> Str from value s { s }
 fn main() {
-    var config = Text.from("new")
+    var config = text("new")?
     var routes = Map[Text, Str].new()
-    with mut slot = routes.entry_or_insert(Text.from("east"), "old") { assert(slot == "old") }
+    with mut slot = routes.entry_or_insert(text("east")?, "old") { assert(slot == "old") }
     let Err(7) = update(mut routes, "east", config.str(), keep) else { assert(false); return }
     let service = read(routes, "east")
     var ids = Map[int, Str].new()
@@ -656,7 +656,7 @@ fn main() {
         "src/main.vro",
         &client.replace(
             "drop(take routes)",
-            "drop(take routes); config = Text.from(\"expired\")",
+            "drop(take routes); config = text(\"expired\")?",
         ),
     );
     let out = vero(root, &["check"]);
@@ -665,7 +665,10 @@ fn main() {
         "{out:?}"
     );
 
-    let escaped = client.replace("|s| s", "|s| { let tmp = Text.from(s); tmp.str() }");
+    let escaped = client.replace(
+        "|s| s",
+        "|s| { let tmp = text(s) catch _ => trap(); tmp.str() }",
+    );
     write(root, "src/main.vro", &escaped);
     let out = vero(root, &["check", "--message-format", "json"]);
     assert!(!out.status.success());
@@ -686,7 +689,7 @@ fn main() {
 "#;
     let client = r#"import .routes.update
 fn main() {
-    var config = Text.from("new")
+    var config = text("new")?
     var shards = [Map[int, Str].new(), Map[int, Str].new()]
     with mut v = shards[1].entry_or_insert(1, "old") { assert(v == "old") }
     var window = shards.span_mut()
@@ -711,7 +714,7 @@ fn main() {
             sharded.to_owned(),
             client.replace(
                 "drop(take shards)",
-                "drop(take shards); config = Text.from(\"expired\")",
+                "drop(take shards); config = text(\"expired\")?",
             ),
             "live loan",
         ),
@@ -732,14 +735,14 @@ fn main() {
 
     write(root, provider, routes);
     for before in ["let old", "print(old"] {
-        let invalid = caller.replace(before, &format!("config = Text.from(\"\")\n    {before}"));
+        let invalid = caller.replace(before, &format!("config = text(\"\")?\n    {before}"));
         write(root, "src/main.vro", &invalid);
         let out = vero(root, &["check", "--message-format", "json"]);
         assert!(!out.status.success());
         let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
         let line = invalid
             .lines()
-            .position(|s| s.contains("config = Text"))
+            .position(|s| s.contains("config = text(\"\")"))
             .unwrap()
             + 1;
         assert_eq!(diag["primary"]["line"], line, "{diag}");
@@ -774,9 +777,9 @@ fn checker_rejects_map_loan_and_storage_violations() {
     ] {
         reject(
             &format!(
-                "fn bad() {{\n    var config = Text.from(\"east\")\n    var map = Map[int, Str].new()\n    {action}\n    config = Text.from(\"west\")\n    assert(map.get(1) != None)\n}}"
+                "fn bad() {{\n    var config = text(\"east\") catch _ => trap()\n    var map = Map[int, Str].new()\n    {action}\n    config = text(\"west\") catch _ => trap()\n    assert(map.get(1) != None)\n}}"
             ),
-            "config = Text.from(\"west\")",
+            "config = text(\"west\") catch _ => trap()",
             "conflicts with a live loan",
         );
     }
@@ -826,7 +829,7 @@ fn checker_rejects_map_loan_and_storage_violations() {
         assert!(hint.contains(operation), "{error}");
     }
     reject(
-        "fn bad() -> Map[int, Str] {\n    let config = Text.from(\"a\")\n    Map.of((1, config.str()))\n}",
+        "fn bad() -> Map[int, Str] {\n    let config = text(\"a\") catch _ => trap()\n    Map.of((1, config.str()))\n}",
         "Map.of",
         "returned view would escape",
     );

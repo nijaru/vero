@@ -30,7 +30,7 @@ import std.io.IoError
 
 pub fn first_fixture[S: EachStream[Str, IoError]](mut cursor: S) -> Option[Text] ! IoError {
     var selected: Option[Text] = None
-    let _ = cursor.find(|name| name.ends_with(".fixture"), |name| { selected = Some(Text.from(name)) })?
+    let _ = cursor.find(|name| name.ends_with(".fixture"), |name| { selected = Some(text(name) catch _ => trap()) })?
     selected
 }
 "#;
@@ -50,10 +50,10 @@ fn fixture_id(name: Str) -> int {
 fn exercise() -> ! IoError {
     var cursor: DirEntries = entries("fixtures")?
     let Some(first) = first_fixture(mut cursor)? else { assert(false); return }
-    var second = Text.from("")
+    var second = text("") catch _ => trap()
     for name in mut cursor {
         if name == "README" { continue }
-        second = Text.from(name)
+        second = text(name) catch _ => trap()
         break
     }?
     let a = fixture_id(first.str())

@@ -94,7 +94,10 @@ impl<'p> Function<'_, 'p> {
                 visit,
             } => return self.hash_traverse(args, *item, *intent, *visit),
             ParseInt => return self.parse_number(args, ty, span),
-            Interpolate(renders) => return self.interpolate(renders, args, span),
+            Trap => {
+                self.trap(span, "explicit trap");
+                return None;
+            }
             Arena(op) => return self.arena_operation(*op, args, ty, span),
             Box(op) => return self.box_operation(*op, args, ty, span),
             List(op @ (ListOp::WithCapacity | ListOp::Reserve)) => {
@@ -129,7 +132,7 @@ impl<'p> Function<'_, 'p> {
             | MapView
             | HashTraverse { .. }
             | ParseInt
-            | Interpolate(_)
+            | Trap
             | DisplayScalar(_)
             | WriteSink(_)
             | Io(_)

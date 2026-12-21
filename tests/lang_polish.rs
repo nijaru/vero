@@ -282,7 +282,7 @@ fn main() {
     assert(apply(ys, |x| x * n) == 28)
     assert(apply(ys, |x| x + 2) == 18)
     assert(apply(xs, |x| x + 1) == 8)
-    let words = List.of(Text.from("four"), Text.from("two"))
+    let words = List.of(text("four")?, text("two")?)
     assert(consume(sizes(words.span())) == 7)
     let lengths = sizes(take words)
     assert(consume(lengths) == 7)
@@ -360,7 +360,7 @@ fn main() {
     let input = Input {}
     let Ok(6) = first(input) else { assert(false); return }
     let Err(77) = input.map(|x| x * 2).fold(0, |a,x| a + x) else { assert(false); return }
-    let p = List.of(Text.from("a"), Text.from("bbb")).filter(|s| s.len() > 1).map(|s| s.str())
+    let p = List.of(text("a")?, text("bbb")?).filter(|s| s.len() > 1).map(|s| s.str())
     for s in p { assert(s == "bbb") }
 }
 "#,

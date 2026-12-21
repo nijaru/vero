@@ -51,7 +51,7 @@ impl Drop for Item {
         print(self.id, end: ",") catch _ => assert(false)
     }
 }
-fn make(id: int) -> Item { Item { id: id, text: Text.from("kept") } }
+fn make(id: int) -> Item { Item { id: id, text: text("kept") catch _ => trap() } }
 fn check(q: Deque[Item]) {
     assert(q.len() == 4)
     var n = 2
