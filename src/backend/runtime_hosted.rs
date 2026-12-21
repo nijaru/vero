@@ -5,17 +5,16 @@ mod dir_entries;
 
 use super::file_io::{close_fd, retry};
 use super::runtime_text::{__vero_text_release, Buffer, NativeList, View, bytes, new_buffer};
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::mem::ManuallyDrop;
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, RawFd};
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::ptr;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 // The lowering decodes nonzero statuses as IoErrorTag + 1.
@@ -316,13 +315,19 @@ unsafe extern "C" fn __vero_fs_file_size(p: *const u8, n: usize, out: *mut i64) 
     })())
 }
 
+fn check_env_name(name: &[u8]) -> Result<(), Error> {
+    if name.is_empty() || name.contains(&b'=') || name.contains(&0) {
+        Err(Error::InvalidInput)
+    } else {
+        Ok(())
+    }
+}
+
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_env_get_var(p: *const u8, n: usize, out: *mut *mut Buffer) -> i32 {
     status((|| {
         let name = unsafe { bytes(p, n) };
-        if name.is_empty() || name.contains(&b'=') || name.contains(&0) {
-            return Err(Error::InvalidInput);
-        }
+        check_env_name(name)?;
         let text = match std::env::var_os(OsStr::from_bytes(name)) {
             Some(value) => utf8_buffer(value.into_encoded_bytes())?,
             None => ptr::null_mut(),
@@ -365,27 +370,69 @@ struct ProcessOutput {
     stderr: NativeList<u8>,
 }
 
-// Retain validation failure until the command is run.
-struct CommandBuilder(Result<CommandSpec, Error>);
-
-struct CommandSpec {
+struct CommandBuilder {
     program: OsString,
     args: Vec<OsString>,
-    env: BTreeMap<OsString, OsString>,
+    env: HashMap<OsString, OsString>,
     cwd: Option<OsString>,
-    input: Option<Arc<[u8]>>,
+    input: Option<Vec<u8>>,
+}
+
+fn host_storage<T>() -> Result<Box<std::mem::MaybeUninit<T>>, Error> {
+    const { assert!(size_of::<T>() > 0) };
+    let ptr = super::__vero_alloc(size_of::<T>(), align_of::<T>());
+    if ptr.is_null() {
+        return Err(Error::Allocation);
+    }
+    // __vero_alloc uses the global allocator and the exact Box layout.
+    Ok(unsafe { Box::from_raw(ptr.cast()) })
+}
+
+fn copy_bytes(value: &[u8]) -> Result<Vec<u8>, Error> {
+    let mut owned = Vec::new();
+    owned.try_reserve_exact(value.len()).map_err(|_| Error::Allocation)?;
+    owned.extend_from_slice(value);
+    Ok(owned)
+}
+
+fn copy_os(value: &[u8]) -> Result<OsString, Error> {
+    copy_bytes(value).map(OsString::from_vec)
+}
+
+fn copy_arg(value: &[u8]) -> Result<OsString, Error> {
+    if value.contains(&0) {
+        return Err(Error::Argument);
+    }
+    copy_os(value)
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_command_new(p: *const u8, n: usize) -> *mut CommandBuilder {
-    let cmd = path(unsafe { bytes(p, n) }).map(|program| CommandSpec {
-        program: program.to_owned(),
-        args: vec![],
-        env: BTreeMap::new(),
-        cwd: None,
-        input: None,
-    });
-    Box::into_raw(Box::new(CommandBuilder(cmd)))
+unsafe extern "C" fn __vero_command_new(
+    p: *const u8,
+    n: usize,
+    views: *const View,
+    count: usize,
+    out: *mut *mut CommandBuilder,
+) -> i32 {
+    status((|| {
+        let program = path(unsafe { bytes(p, n) })?;
+        let program = copy_os(program.as_bytes())?;
+        let mut args = Vec::new();
+        args.try_reserve_exact(count).map_err(|_| Error::Allocation)?;
+        for i in 0..count {
+            // The checked Span[Str] and all its backing bytes live through this call.
+            args.push(copy_arg(unsafe { (*views.add(i)).as_bytes() })?);
+        }
+        let builder = Box::write(host_storage()?, CommandBuilder {
+            program,
+            args,
+            env: HashMap::new(),
+            cwd: None,
+            input: None,
+        });
+        unsafe { out.write(Box::into_raw(builder)) };
+        Ok(())
+    })())
 }
 
 #[unsafe(no_mangle)]
@@ -394,20 +441,18 @@ unsafe extern "C" fn __vero_command_arg(
     p: *const u8,
     n: usize,
     cwd: bool,
-) {
-    if let Ok(builder) = &mut cmd.0 {
+) -> i32 {
+    status((|| {
         let value = unsafe { bytes(p, n) };
         if cwd {
-            match path(value) {
-                Ok(dir) => builder.cwd = Some(dir.to_owned()),
-                Err(e) => cmd.0 = Err(e),
-            }
-        } else if value.contains(&0) {
-            cmd.0 = Err(Error::Argument);
+            cmd.cwd = Some(copy_os(path(value)?.as_bytes())?);
         } else {
-            builder.args.push(OsStr::from_bytes(value).to_owned());
+            let arg = copy_arg(value)?;
+            cmd.args.try_reserve(1).map_err(|_| Error::Allocation)?;
+            cmd.args.push(arg);
         }
-    }
+        Ok(())
+    })())
 }
 
 #[unsafe(no_mangle)]
@@ -417,26 +462,29 @@ unsafe extern "C" fn __vero_command_env(
     n: usize,
     val: *const u8,
     m: usize,
-) {
-    if let Ok(builder) = &mut cmd.0 {
+) -> i32 {
+    status((|| {
         let key = unsafe { bytes(key, n) };
         let val = unsafe { bytes(val, m) };
-        if key.is_empty() || key.contains(&b'=') || key.contains(&0) || val.contains(&0) {
-            cmd.0 = Err(Error::Argument);
-        } else {
-            builder.env.insert(
-                OsStr::from_bytes(key).to_owned(),
-                OsStr::from_bytes(val).to_owned(),
-            );
+        check_env_name(key)?;
+        if val.contains(&0) {
+            return Err(Error::Argument);
         }
-    }
+        let value = copy_os(val)?;
+        if let Some(slot) = cmd.env.get_mut(OsStr::from_bytes(key)) {
+            *slot = value;
+        } else {
+            let key = copy_os(key)?;
+            cmd.env.try_reserve(1).map_err(|_| Error::Allocation)?;
+            cmd.env.insert(key, value);
+        }
+        Ok(())
+    })())
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_command_stdin(cmd: &mut CommandBuilder, p: *const u8, n: usize) {
-    if let Ok(builder) = &mut cmd.0 {
-        builder.input = Some(Arc::from(unsafe { bytes(p, n) }));
-    }
+unsafe extern "C" fn __vero_command_stdin(cmd: &mut CommandBuilder, p: *const u8, n: usize) -> i32 {
+    status(copy_bytes(unsafe { bytes(p, n) }).map(|input| cmd.input = Some(input)))
 }
 
 #[repr(C)]
@@ -471,20 +519,20 @@ impl Deadline {
 
 const PROCESS_CHUNK: usize = 8192;
 
-struct ChildPipes {
+struct ChildPipes<'a> {
     stdout: Option<ChildStdout>,
     stderr: Option<ChildStderr>,
-    stdin: Option<InputPipe>,
+    stdin: Option<InputPipe<'a>>,
     fds: [PollFd; 3],
 }
 
-struct InputPipe {
+struct InputPipe<'a> {
     pipe: ChildStdin,
-    bytes: Arc<[u8]>,
+    bytes: &'a [u8],
     written: usize,
 }
 
-impl InputPipe {
+impl InputPipe<'_> {
     // A single nonblocking write per readiness round gives the output pipes
     // and deadline checks a turn even when the child is constantly reading.
     fn pump(&mut self) -> Result<bool, Error> {
@@ -522,8 +570,8 @@ fn nonblocking(fd: RawFd) -> io::Result<()> {
     retry(|| check(unsafe { fcntl(fd, 4, flags | NONBLOCK) })).map(drop)
 }
 
-impl ChildPipes {
-    fn take(child: &mut Child, input: Option<Arc<[u8]>>) -> Result<Self, Error> {
+impl<'a> ChildPipes<'a> {
+    fn take(child: &mut Child, input: Option<&'a [u8]>) -> Result<Self, Error> {
         const POLLIN: i16 = 1;
         const POLLOUT: i16 = 4;
         let stdout = child.stdout.take();
@@ -617,7 +665,7 @@ impl ChildPipes {
 }
 
 fn capture(
-    mut pipes: ChildPipes,
+    mut pipes: ChildPipes<'_>,
     mut remaining_bytes: u64,
     deadline: &Deadline,
 ) -> Result<[Vec<u8>; 2], Error> {
@@ -817,12 +865,11 @@ fn wait_until(child: &mut Child, deadline: &Deadline) -> Result<ExitStatus, Erro
 }
 
 fn spawn(
-    cmd: &CommandBuilder,
+    spec: &CommandBuilder,
     timeout_ms: i64,
     inherit: bool,
-) -> Result<(Child, ChildPipes, Deadline), Error> {
+) -> Result<(Child, ChildPipes<'_>, Deadline), Error> {
     let timeout_ms = u64::try_from(timeout_ms).map_err(|_| Error::Argument)?;
-    let spec = cmd.0.as_ref().map_err(|error| *error)?;
     let mut builder = Command::new(&spec.program);
     builder.args(&spec.args).envs(&spec.env);
     if let Some(dir) = &spec.cwd {
@@ -844,7 +891,7 @@ fn spawn(
     loop {
         deadline.remaining()?;
         match builder.spawn() {
-            Ok(mut child) => match ChildPipes::take(&mut child, spec.input.clone()) {
+            Ok(mut child) => match ChildPipes::take(&mut child, spec.input.as_deref()) {
                 Ok(pipes) => return Ok((child, pipes, deadline)),
                 Err(e) => {
                     stop_child(&mut child)?;
@@ -866,7 +913,7 @@ fn exit_code(exit: ExitStatus) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn __vero_command_status(cmd: &CommandBuilder, timeout_ms: i64, out: &mut i64) -> i32 {
+extern "C" fn __vero_command_status(cmd: &CommandBuilder, timeout_ms: i64, out: &mut i32) -> i32 {
     status((|| {
         let (mut child, mut pipes, deadline) = spawn(cmd, timeout_ms, true)?;
         // Output is inherited, so this only pumps a configured stdin.
@@ -874,7 +921,7 @@ extern "C" fn __vero_command_status(cmd: &CommandBuilder, timeout_ms: i64, out: 
         drop(pipes);
         match result.and_then(|_| wait_until(&mut child, &deadline)) {
             Ok(exit) => {
-                *out = i64::from(exit_code(exit));
+                *out = exit_code(exit);
                 Ok(())
             }
             Err(e) => {
@@ -887,7 +934,7 @@ extern "C" fn __vero_command_status(cmd: &CommandBuilder, timeout_ms: i64, out: 
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_command_output(
-    cmd: &mut CommandBuilder,
+    cmd: &CommandBuilder,
     max_bytes: i64,
     timeout_ms: i64,
     out: *mut ProcessOutput,
@@ -918,14 +965,16 @@ unsafe extern "C" fn __vero_command_output(
 
 // Only the private checked stream wrapper can use this owner. `next` lends
 // its scratch buffer from an exclusive receiver until the end of a visit.
-struct ProcessStream {
-    pipes: Option<ChildPipes>,
+// The private stream cannot outlive the shared command loan. Replay
+// borrows the configured bytes instead of copying or refcounting them.
+struct ProcessStream<'a> {
+    pipes: Option<ChildPipes<'a>>,
     child: Option<Child>,
     deadline: Deadline,
     chunk: [u8; PROCESS_CHUNK],
 }
 
-impl ProcessStream {
+impl ProcessStream<'_> {
     fn stop(&mut self) -> Result<(), Error> {
         drop(self.pipes.take());
         match self.child.take() {
@@ -935,7 +984,7 @@ impl ProcessStream {
     }
 }
 
-impl Drop for ProcessStream {
+impl Drop for ProcessStream<'_> {
     fn drop(&mut self) {
         // Normal exits close explicitly so any cleanup error is reported.
         let _ = self.stop();
@@ -943,14 +992,14 @@ impl Drop for ProcessStream {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_command_stream_start(
-    cmd: &mut CommandBuilder,
+unsafe extern "C" fn __vero_command_stream_start<'a>(
+    cmd: &'a CommandBuilder,
     timeout_ms: i64,
-    out: *mut *mut ProcessStream,
+    out: *mut *mut ProcessStream<'a>,
 ) -> i32 {
     status((|| {
         // Set aside the fixed chunk buffer before starting an external child.
-        let storage = Box::<ProcessStream>::new_uninit();
+        let storage = host_storage()?;
         let (child, pipes, deadline) = spawn(cmd, timeout_ms, false)?;
         let stream = Box::write(
             storage,
@@ -968,7 +1017,7 @@ unsafe extern "C" fn __vero_command_stream_start(
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_command_stream_next(
-    stream: &mut ProcessStream,
+    stream: &mut ProcessStream<'_>,
     channel: *mut i32,
     view: *mut View,
 ) -> i32 {
@@ -997,7 +1046,7 @@ unsafe extern "C" fn __vero_command_stream_next(
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn __vero_command_stream_finish(
-    stream: &mut ProcessStream,
+    stream: &mut ProcessStream<'_>,
     out: *mut i32,
 ) -> i32 {
     status((|| {
@@ -1018,12 +1067,12 @@ unsafe extern "C" fn __vero_command_stream_finish(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn __vero_command_stream_stop(stream: &mut ProcessStream) -> i32 {
+extern "C" fn __vero_command_stream_stop(stream: &mut ProcessStream<'_>) -> i32 {
     status(stream.stop())
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_command_stream_drop(stream: *mut ProcessStream) {
+unsafe extern "C" fn __vero_command_stream_drop(stream: *mut ProcessStream<'_>) {
     drop(unsafe { Box::from_raw(stream) });
 }
 

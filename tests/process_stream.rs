@@ -43,18 +43,18 @@ import std.fs.File
 import std.io.{IoError, Write}
 import std.process.{Command, OutputChannel}
 
-pub fn forward(mut cmd: Command, visit: (OutputChannel, Span[u8]) -> Control ! IoError) -> Option[i32] ! IoError {
+pub fn forward(cmd: Command, visit: (OutputChannel, Span[u8]) -> Control ! IoError) -> Option[i32] ! IoError {
     cmd.stream(visit)?
 }
 
-pub fn stream_to_files(mut cmd: Command) -> i32 ! IoError {
+pub fn stream_to_files(cmd: Command) -> i32 ! IoError {
     var out = File.create("stream.out")?
     var err = File.create("stream.err")?
     var out_count = 0
     var err_count = 0
     var out_nonzero = 0
     var err_nonzero = 0
-    let status = forward(mut cmd, |channel, chunk| {
+    let status = forward(cmd, |channel, chunk| {
         assert(chunk.len() > 0 and chunk.len() <= 8192)
         var nonzero = 0
         for byte in chunk { if byte != 0 { nonzero += 1 } }
@@ -72,7 +72,7 @@ pub fn stream_to_files(mut cmd: Command) -> i32 ! IoError {
     code
 }
 
-pub fn collect_to_files(mut cmd: Command) -> i32 ! IoError {
+pub fn collect_to_files(cmd: Command) -> i32 ! IoError {
     let Err(.TooLarge) = cmd.output(max_bytes: 262144) else { assert(false); return -1 }
     let output = cmd.output(max_bytes: 524290)?
     var out = File.create("collect.out")?
@@ -94,10 +94,11 @@ import std.io.IoError
 import std.process.Command
 
 fn main() -> void ! IoError {
-    var cmd = Command.new("/bin/sh")
-    cmd.arg("producer.sh")
-    assert(stream_to_files(mut cmd)? == 23)
-    assert(collect_to_files(mut cmd)? == 23)
+    let script = text("producer.sh") catch _ => fail .Allocation
+    let cmd = Command.new("/bin/sh", [script.str()])?
+    drop(take script)
+    assert(stream_to_files(cmd)? == 23)
+    assert(collect_to_files(cmd)? == 23)
 }
 "#,
     )
@@ -158,18 +159,14 @@ fn unexpected_chunk(channel: OutputChannel, chunk: Span[u8]) -> Control ! IoErro
 }
 
 fn child_alive() -> bool ! IoError {
-    var probe = Command.new("/bin/sh")
-    probe.arg("-c")
-    probe.arg("read pid < child.pid && [ -n \"$pid\" ] || exit 2; kill -0 \"$pid\" 2>/dev/null")
+    let probe = Command.new("/bin/sh", ["-c", "read pid < child.pid && [ -n \"$pid\" ] || exit 2; kill -0 \"$pid\" 2>/dev/null"])?
     let output = probe.output()?
     assert(output.status == 0 or output.status == 1)
     output.success()
 }
 
 fn main() -> void ! IoError {
-    var cmd = Command.new("/bin/sh")
-    cmd.arg("-c")
-    cmd.arg("echo $$ > child.pid; if [ -f finish ]; then exit 19; fi; printf x; exec /bin/sleep 6")
+    let cmd = Command.new("/bin/sh", ["-c", "echo $$ > child.pid; if [ -f finish ]; then exit 19; fi; printf x; exec /bin/sleep 6"])?
     let Err(.Argument) = cmd.stream(|channel, chunk| Ok(.More), timeout_ms: -1) else { assert(false); return }
     let Err(.Timeout) = cmd.stream(|channel, chunk| Ok(.More), timeout_ms: 0) else { assert(false); return }
     assert(not exists("child.pid"))
@@ -193,9 +190,7 @@ fn main() -> void ! IoError {
     assert(cmd.stream(unexpected_chunk)? == Some(19))
     assert(not child_alive()?)
 
-    var signal = Command.new("/bin/sh")
-    signal.arg("-c")
-    signal.arg("kill -TERM $$")
+    let signal = Command.new("/bin/sh", ["-c", "kill -TERM $$"])?
     assert(signal.stream(unexpected_chunk)? == Some(143))
 }
 "#,
@@ -217,18 +212,13 @@ import std.io.IoError
 import std.process.Command
 
 fn pause() -> void ! IoError {
-    var sleepy = Command.new("/bin/sleep")
-    sleepy.arg("1")
+    let sleepy = Command.new("/bin/sleep", ["1"])?
     assert(sleepy.output()?.success())
 }
 
 fn main() -> void ! IoError {
-    var cmd = Command.new("/bin/sh")
-    cmd.arg("-c")
-    cmd.arg("echo $$ > child.pid; if [ -f wait ]; then exec /bin/sleep 6 >&- 2>&-; fi; if [ -f visit ]; then printf x; printf y >&2; exit 0; fi; if [ -f finish ]; then exit 19; fi; exec /bin/sleep 6")
-    var probe = Command.new("/bin/sh")
-    probe.arg("-c")
-    probe.arg("read pid < child.pid && [ -n \"$pid\" ] && ! kill -0 \"$pid\" 2>/dev/null")
+    let cmd = Command.new("/bin/sh", ["-c", "echo $$ > child.pid; if [ -f wait ]; then exec /bin/sleep 6 >&- 2>&-; fi; if [ -f visit ]; then printf x; printf y >&2; exit 0; fi; if [ -f finish ]; then exit 19; fi; exec /bin/sleep 6"])?
+    let probe = Command.new("/bin/sh", ["-c", "read pid < child.pid && [ -n \"$pid\" ] && ! kill -0 \"$pid\" 2>/dev/null"])?
 
     let Err(.Timeout) = cmd.stream(|channel, chunk| Ok(.More), timeout_ms: 500) else { assert(false); return }
     assert(probe.output()?.success())
@@ -272,7 +262,7 @@ fn checker_rejects_escaping_chunk_and_private_stream_entry_points() {
 import std.io.IoError
 import std.process.Command
 fn main() -> void ! IoError {
-    var cmd = Command.new("/usr/bin/true")
+    var cmd = Command.new("/usr/bin/true", [])?
     var saved = b"initial"
     BODY
     assert(saved.len() != 0)
@@ -285,14 +275,19 @@ fn main() -> void ! IoError {
             "saved",
         ),
         (
+            "let _ = cmd.stream(|channel, chunk| { cmd.stdin_bytes(chunk)?; Ok(.More) })?",
+            "access conflicts with a live loan",
+            "cmd",
+        ),
+        (
             "let _ = cmd.start_stream(1)?",
             "start_stream",
             "cmd.start_stream(1)",
         ),
         (
-            "let _ = Command.start_stream(mut cmd, 1)?",
+            "let _ = Command.start_stream(cmd, 1)?",
             "start_stream",
-            "Command.start_stream(mut cmd, 1)",
+            "Command.start_stream(cmd, 1)",
         ),
     ] {
         let source = template.replace("BODY", body);

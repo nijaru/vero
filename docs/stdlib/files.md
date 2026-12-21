@@ -208,7 +208,8 @@ returns the size of a regular file in bytes, follows symlinks, and reports
 
 `entries`, `entries_bytes` and `read_dir` yield names, not paths, in OS
 iteration order, without `.` or `..`. Use `std.path.join` to join a UTF-8
-name to the query directory.
+name to the query directory. `entries` and `entries_bytes` report
+`IoError.Allocation` if cursor storage is refused and close the directory.
 
 `entries` opens an affine `DirEntries` cursor implementing
 `EachStream[Str, IoError]`. Traversal is synchronous and advances one

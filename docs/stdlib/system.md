@@ -168,14 +168,14 @@ nonzero exit status is preserved.
 
 ```vero
 # Command methods
-fn new(program: Str) -> Command
-fn arg(mut self, arg: Str) -> void
-fn env(mut self, key: Str, val: Str) -> void
-fn cwd(mut self, dir: Str) -> void
-fn stdin_bytes(mut self, input: Span[u8]) -> void
-fn status(self, timeout_ms: int = 30000) -> int ! IoError
-fn output(mut self, max_bytes: int = 67108864, timeout_ms: int = 30000) -> ProcessOutput ! IoError
-fn stream(mut self, visit: (OutputChannel, Span[u8]) -> Control ! IoError, timeout_ms: int = 30000) -> Option[i32] ! IoError
+fn new(program: Str, args: Span[Str]) -> Command ! IoError
+fn arg(mut self, arg: Str) -> void ! IoError
+fn env(mut self, key: Str, val: Str) -> void ! IoError
+fn cwd(mut self, dir: Str) -> void ! IoError
+fn stdin_bytes(mut self, input: Span[u8]) -> void ! IoError
+fn status(self, timeout_ms: int = 30000) -> i32 ! IoError
+fn output(self, max_bytes: int = 67108864, timeout_ms: int = 30000) -> ProcessOutput ! IoError
+fn stream(self, visit: (OutputChannel, Span[u8]) -> Control ! IoError, timeout_ms: int = 30000) -> Option[i32] ! IoError
 
 pub enum OutputChannel { Stdout, Stderr }
 pub struct ProcessOutput { pub status: i32, pub stdout: Bytes, pub stderr: Bytes }
@@ -184,12 +184,26 @@ fn success(self) -> bool
 fn exit(code: i32) -> never
 ```
 
-`Command` owns the program and copies each argument as written. It does
-not split arguments or parse a shell command line. `env` overrides one
+`Command.new("/usr/bin/printf", ["%s", "a b"])?` copies the program
+and two arguments without splitting words or invoking a shell. Pass
+`[]` for no arguments. `arg` appends one more. `env` overrides one
 inherited variable and `cwd` sets the child's working directory. Neither
 changes the parent. For a program without a slash, lookup uses `PATH`.
-`stdin_bytes` copies arbitrary bytes for replay on each run. These setters
-can allocate and the last setting wins, per key for `env`.
+`stdin_bytes` copies arbitrary bytes for replay on each run. The last
+successful setting wins, per key for `env`.
+
+Construction and setters validate and copy their inputs before returning.
+An empty or NUL-containing program or working directory reports
+`IoError.InvalidPath`. An invalid environment name reports `IoError.InvalidInput`,
+as in `get_var`. A NUL in an argument or environment value reports `IoError.Argument`.
+Configuration storage refusal reports `IoError.Allocation`. A failed setter
+leaves the previous configuration ready to run. `stream` reserves its
+buffer before spawning and reports `IoError.Allocation` on refusal.
+The host process library copies configuration again at launch; its
+internal allocations are outside this refusal guarantee.
+
+All three run methods borrow the configuration for reading. A stream
+visitor cannot change the command while its input is in use.
 
 `status` inherits stdout and stderr and returns the exit status without
 capturing output. By default
@@ -236,11 +250,8 @@ for nor kills a process group. Failure returns no partial capture and does
 not undo chunks already delivered or any other completed effects.
 
 A nonzero child status is not an I/O error. The status is the exit code, or
-`128 + signal` after termination by a signal. An invalid program path
-or working directory (empty or containing NUL) returns `IoError.InvalidPath`.
-A NUL in an argument, key or environment value, or an empty key or one
-containing `=`, invalidates the builder; subsequent runs return
-`IoError.Argument`. Spawn errors report `IoError.Open`; unclassified input
+`128 + signal` after termination by a signal. Spawn errors report
+`IoError.Open`; unclassified input
 write failures return `IoError.Write`, and other pipe or wait failures
 default to `IoError.Read`. A valid builder remains
 reusable after completion, stop, or failure. Dropping it releases its

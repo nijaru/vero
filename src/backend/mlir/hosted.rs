@@ -27,10 +27,10 @@ pub(super) const DECLARATIONS: &str = r#"  llvm.func @__vero_fs_write(!llvm.ptr,
   llvm.func @__vero_env_get_var(!llvm.ptr, i64, !llvm.ptr) -> i32
   llvm.func @__vero_env_current_dir(!llvm.ptr) -> i32
   llvm.func @__vero_env_temp_dir(!llvm.ptr) -> i32
-  llvm.func @__vero_command_new(!llvm.ptr, i64) -> !llvm.ptr
-  llvm.func @__vero_command_arg(!llvm.ptr, !llvm.ptr, i64, i1)
-  llvm.func @__vero_command_env(!llvm.ptr, !llvm.ptr, i64, !llvm.ptr, i64)
-  llvm.func @__vero_command_stdin(!llvm.ptr, !llvm.ptr, i64)
+  llvm.func @__vero_command_new(!llvm.ptr, i64, !llvm.ptr, i64, !llvm.ptr) -> i32
+  llvm.func @__vero_command_arg(!llvm.ptr, !llvm.ptr, i64, i1) -> i32
+  llvm.func @__vero_command_env(!llvm.ptr, !llvm.ptr, i64, !llvm.ptr, i64) -> i32
+  llvm.func @__vero_command_stdin(!llvm.ptr, !llvm.ptr, i64) -> i32
   llvm.func @__vero_command_status(!llvm.ptr, i64, !llvm.ptr) -> i32
   llvm.func @__vero_command_output(!llvm.ptr, i64, i64, !llvm.ptr) -> i32
   llvm.func @__vero_command_stream_start(!llvm.ptr, i64, !llvm.ptr) -> i32
@@ -129,17 +129,22 @@ impl<'p> Function<'_, 'p> {
                 let status = self.call(symbol, &operands, "i32");
                 self.host_outcome(ty, &status, |this| Some(this.load(&out, &ir)))
             }
-            OpenDirEntries | OpenRawDirEntries => {
+            OpenDirEntries | OpenRawDirEntries | CommandNew => {
                 let [p, n] = self.host_view_arg(args, 0)?;
                 let out = self.io_slot(PTR);
-                let symbol = if matches!(op, OpenRawDirEntries) {
-                    "__vero_dir_entries_bytes_open"
-                } else {
-                    "__vero_dir_entries_open"
+                let mut operands = vec![p, n];
+                let symbol = match op {
+                    CommandNew => {
+                        operands.extend(self.host_view_arg(args, 1)?);
+                        "__vero_command_new"
+                    }
+                    OpenRawDirEntries => "__vero_dir_entries_bytes_open",
+                    _ => "__vero_dir_entries_open",
                 };
-                let status = self.call(symbol, &[p, n, out.clone()], "i32");
+                operands.push(out.clone());
+                let status = self.call(symbol, &operands, "i32");
                 let Type::Result { ok, .. } = ty else {
-                    unreachable!("fallible directory open")
+                    unreachable!("fallible hosted handle construction")
                 };
                 self.host_outcome(ty, &status, |this| {
                     let handle = this.load(&out, PTR);
@@ -198,29 +203,24 @@ impl<'p> Function<'_, 'p> {
                     )
                 })
             }
-            CommandNew => {
-                let args = self.host_view_arg(args, 0)?;
-                let handle = self.call("__vero_command_new", &args, PTR);
-                let wrapper = self.zero(&self.ty(ty));
-                Some(self.insert(&wrapper, 0, &handle))
-            }
             CommandArg | CommandDrop | CommandStreamDrop | CommandStreamStop => {
                 let wrapper = self.expr(&args[0].value)?;
                 let handle = self.extract(&wrapper, 0, PTR);
                 match op {
                     CommandArg => {
                         let [p, n] = self.host_view_arg(args, 1)?;
-                        match args.get(2) {
-                            None => Some(self.call("__vero_command_stdin", &[handle, p, n], UNIT)),
+                        let status = match args.get(2) {
+                            None => self.call("__vero_command_stdin", &[handle, p, n], "i32"),
                             Some(arg) if arg.value.ty == Type::Bool => {
                                 let cwd = self.expr(&arg.value)?;
-                                Some(self.call("__vero_command_arg", &[handle, p, n, cwd], UNIT))
+                                self.call("__vero_command_arg", &[handle, p, n, cwd], "i32")
                             }
                             Some(_) => {
                                 let [q, m] = self.host_view_arg(args, 2)?;
-                                Some(self.call("__vero_command_env", &[handle, p, n, q, m], UNIT))
+                                self.call("__vero_command_env", &[handle, p, n, q, m], "i32")
                             }
-                        }
+                        };
+                        self.host_outcome(ty, &status, |_| None)
                     }
                     CommandDrop => Some(self.call("__vero_command_drop", &[handle], UNIT)),
                     CommandStreamDrop => {

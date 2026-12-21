@@ -115,6 +115,10 @@ pub(super) struct View {
 }
 
 impl View {
+    pub(super) unsafe fn as_bytes(&self) -> &[u8] {
+        unsafe { bytes(self.data, self.len) }
+    }
+
     pub(super) fn of(bytes: &[u8]) -> Self {
         Self {
             data: bytes.as_ptr(),

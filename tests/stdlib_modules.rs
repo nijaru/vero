@@ -1322,18 +1322,18 @@ mod hosted {
         assert(tmp.str() == here.str())
     }
 
-    fn add_args(mut cmd: Command) {
+    fn add_args(mut cmd: Command) -> ! IoError {
         let flag = text("-c") catch _ => trap()
-        cmd.arg(arg: flag)
+        cmd.arg(arg: flag)?
         let script = text("if read x; then exit 90; fi; head -c 131072 /dev/zero; head -c 131072 /dev/zero >&2; printf '\\377'; printf '\\376' >&2; exit 23") catch _ => trap()
-        cmd.arg(script)
+        cmd.arg(script)?
     }
 
     fn verify_child() -> void ! IoError {
         let program = text("/bin/sh") catch _ => trap()
-        var cmd = Command.new(program)
+        var cmd = Command.new(program, [])?
         drop(take program)
-        add_args(mut cmd)
+        add_args(mut cmd)?
         for _ in 0..2 {
             let result: ProcessOutput = cmd.output()?
             assert(result.status == 23 and not result.success())
@@ -1342,34 +1342,27 @@ mod hosted {
             assert(result.stderr[0] == 0 and result.stderr[131072] == 254)
         }
         drop(take cmd)
-        var printf = Command.new("/usr/bin/printf")
-        printf.arg("%s")
-        printf.arg("a b; $PWD")
+        var printf = Command.new("/usr/bin/printf", ["%s", "a b; $PWD"])?
         let literal = printf.output()?
         let out = Str.try_from_bytes(literal.stdout) catch _ => ""
         assert(literal.success() and out == "a b; $PWD" and literal.stderr.is_empty())
-        var signalled = Command.new("/bin/sh")
-        signalled.arg("-c")
-        signalled.arg("kill -TERM $$")
+        let signalled = Command.new("/bin/sh", ["-c", "kill -TERM $$"])?
         let signal = signalled.output()?
         assert(signal.status == 143 and not signal.success())
         # Use a controlled lookup miss. Under Rosetta an absent absolute
         # path can start the emulator, which itself exits with status 127.
-        var absent = Command.new("no-such-executable-for-vero")
-        absent.env("PATH", ".")
+        var absent = Command.new("no-such-executable-for-vero", [])?
+        absent.env("PATH", ".")?
         let Err(.Open) = absent.output() else { assert(false); return }
-        var started = Command.new("/bin/sh")
-        started.arg("-c")
-        started.arg("exit 127")
+        let started = Command.new("/bin/sh", ["-c", "exit 127"])?
         let result = started.output()?
         assert(result.status == 127 and not result.success())
-        var invalid = Command.new("/bin/sh\0")
-        let Err(.InvalidPath) = invalid.output() else { assert(false); return }
-        var bad_arg = Command.new("/bin/sh")
-        bad_arg.arg("nul\0")
-        let Err(.Argument) = bad_arg.output() else { assert(false); return }
-        bad_arg.arg("ok")
-        let Err(.Argument) = bad_arg.output() else { assert(false); return }
+        let Err(.InvalidPath) = Command.new("/bin/sh\0", []) else { trap() }
+        let Err(.InvalidPath) = Command.new("", []) else { trap() }
+        let Err(.Argument) = Command.new("/bin/sh", ["-c", "nul\0"]) else { trap() }
+        let Err(.Argument) = printf.arg("nul\0") else { trap() }
+        printf.arg("ok")?
+        assert(printf.output()?.stdout.span() == b"a b; $PWDok")
     }
 
     fn main() -> void ! IoError { verify_env()?; verify_child()? }
@@ -1400,9 +1393,7 @@ mod hosted {
     import std.process.Command
 
     fn main() -> void ! IoError {
-        var cmd = Command.new("/bin/sh")
-        cmd.arg("-c")
-        cmd.arg(": > spawned; printf ab; printf cd >&2")
+        let cmd = Command.new("/bin/sh", ["-c", ": > spawned; printf ab; printf cd >&2"])?
         let Err(.Argument) = cmd.output(max_bytes: -1) else { assert(false); return }
         let Err(.Argument) = cmd.output(timeout_ms: -1) else { assert(false); return }
         let Err(.Timeout) = cmd.output(timeout_ms: 0) else { assert(false); return }
@@ -1411,14 +1402,11 @@ mod hosted {
         let both = cmd.output(max_bytes: 4, timeout_ms: 5000)?
         assert(both.stdout.len() == 2 and both.stderr.len() == 2 and both.success())
 
-        var out = Command.new("/usr/bin/printf")
-        out.arg("x")
+        let out = Command.new("/usr/bin/printf", ["x"])?
         let Err(.TooLarge) = out.output(0) else { assert(false); return }
-        var err = Command.new("/bin/sh")
-        err.arg("-c")
-        err.arg("printf x >&2")
+        let err = Command.new("/bin/sh", ["-c", "printf x >&2"])?
         let Err(.TooLarge) = err.output(0) else { assert(false); return }
-        var empty = Command.new("/usr/bin/true")
+        let empty = Command.new("/usr/bin/true", [])?
         let result = empty.output(0)?
         assert(result.stdout.is_empty() and result.stderr.is_empty() and result.success())
     }
@@ -1440,20 +1428,14 @@ mod hosted {
     import std.process.Command
 
     fn main() -> void ! IoError {
-        var direct = Command.new("/bin/sh")
-        direct.arg("-c")
-        direct.arg("echo $$ > direct.pid; exec sleep 15 >&- 2>&-")
+        let direct = Command.new("/bin/sh", ["-c", "echo $$ > direct.pid; exec sleep 15 >&- 2>&-"])?
         let Err(.Timeout) = direct.output(timeout_ms: 750) else { assert(false); return }
         assert(exists("direct.pid"))
-        var probe = Command.new("/bin/sh")
-        probe.arg("-c")
-        probe.arg("read pid < direct.pid && ! kill -0 \"$pid\" 2>/dev/null")
+        let probe = Command.new("/bin/sh", ["-c", "read pid < direct.pid && ! kill -0 \"$pid\" 2>/dev/null"])?
         let gone = probe.output()?
         assert(gone.success())
 
-        var parent = Command.new("/bin/sh")
-        parent.arg("-c")
-        parent.arg("(i=0; while [ ! -f release ] && [ \"$i\" -lt 300 ]; do i=$((i+1)); sleep 0.05; done; : > descendant.done) & : > parent.started; exit 0")
+        let parent = Command.new("/bin/sh", ["-c", "(i=0; while [ ! -f release ] && [ \"$i\" -lt 300 ]; do i=$((i+1)); sleep 0.05; done; : > descendant.done) & : > parent.started; exit 0"])?
         let Err(.Timeout) = parent.output(timeout_ms: 750) else { assert(false); return }
         assert(exists("parent.started") and not exists("descendant.done"))
     }

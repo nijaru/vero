@@ -69,6 +69,8 @@ with the [collection study](design/collections.md#construction-access-and-failur
   storage refusal from a payload error.
 - **Storage.** Capacity requests, bulk growth, buffered I/O construction,
   environment queries, text transforms and stable sorting report refusal.
+  [Command configuration](stdlib/system.md#stdprocess) reports invalid
+  inputs and refusal at the call, preserving the last valid settings.
   Only an unset variable yields `None` from `env.get_var`. Collection literals
   stop before the next argument. Use `text(value)?` for an owned rendering.
   The [wire encoder](../tests/fixtures/inventory/src/wire/lib.vro) and

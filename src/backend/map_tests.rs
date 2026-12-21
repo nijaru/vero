@@ -324,6 +324,47 @@ fn refuse_text_headers(attempts: &[usize]) -> String {
 }
 
 #[test]
+fn hosted_refusal_preserves_command_configuration_and_precedes_spawn() {
+    let hosted = include_str!("runtime_hosted.rs")
+        .replace(
+            "super::__vero_alloc(size_of::<T>(), align_of::<T>())",
+            "if matches!(crate::HANDLES.fetch_add(1, crate::Relaxed), 0 | 1 | 2 | 4) { ptr::null_mut() } else { super::__vero_alloc(size_of::<T>(), align_of::<T>()) }",
+        )
+        .replace(
+            "owned.try_reserve_exact(value.len())",
+            r#"owned.try_reserve_exact(if value == b"refuse" { usize::MAX } else { value.len() })"#,
+        );
+    let runtime = include_str!("runtime.rs").replace(
+        "mod runtime_hosted;",
+        &format!(
+            "static HANDLES: AtomicUsize = AtomicUsize::new(0); mod runtime_hosted {{ {hosted} }}"
+        ),
+    );
+    let source = r#"
+import std.fs
+import std.process.Command
+fn main() {
+    let Err(.Allocation) = fs.entries(".") else { trap() }
+    let Err(.Allocation) = fs.entries_bytes(".") else { trap() }
+    let Err(.Allocation) = Command.new("/bin/sh", []) else { trap() }
+    let Err(.Allocation) = Command.new("refuse", []) else { trap() }
+    let Err(.Allocation) = Command.new("/bin/sh", ["-c", "refuse"]) else { trap() }
+    var cmd = Command.new("/bin/sh", ["-c", "read line && test \"$line:$SETTING:$#\" = data:ok:0", "script"])?
+    cmd.env("SETTING", "ok")?
+    cmd.stdin_bytes(b"data\n")?
+    let Err(.Allocation) = cmd.arg("refuse") else { trap() }
+    let Err(.Allocation) = cmd.cwd("refuse") else { trap() }
+    let Err(.Allocation) = cmd.env("SETTING", "refuse") else { trap() }
+    let Err(.Allocation) = cmd.stdin_bytes(b"refuse") else { trap() }
+    let Err(.Allocation) = cmd.stream(|channel, chunk| { trap() }) else { trap() }
+    assert(cmd.status()? == 0)
+    assert(cmd.stream(|channel, chunk| { trap() })? == Some(0))
+}
+"#;
+    assert!(run_ledger(source, &[], &runtime).is_empty());
+}
+
+#[test]
 fn text_operations_publish_only_complete_results() {
     let source = r#"
 fn main() -> ! AllocationError {

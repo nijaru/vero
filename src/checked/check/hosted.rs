@@ -163,20 +163,21 @@ impl Checker<'_> {
                 ("stderr", byte_list),
             ],
         );
-        for (name, op, ps, ret, err) in [
+        for (name, op, ps, ret) in [
             (
                 "new",
                 CommandNew,
-                params(&[("program", Read, Type::Str)]),
+                params(&[
+                    ("program", Read, Type::Str),
+                    ("args", Read, Type::Span(Box::new(Type::Str))),
+                ]),
                 command.clone(),
-                None,
             ),
             (
                 "arg",
                 CommandArg,
                 params(&[("self", Mut, command.clone()), ("arg", Read, Type::Str)]),
                 Type::Void,
-                None,
             ),
             (
                 "env",
@@ -187,14 +188,12 @@ impl Checker<'_> {
                     ("val", Read, Type::Str),
                 ]),
                 Type::Void,
-                None,
             ),
             (
                 "cwd",
                 CommandArg,
                 params(&[("self", Mut, command.clone()), ("dir", Read, Type::Str)]),
                 Type::Void,
-                None,
             ),
             (
                 "stdin_bytes",
@@ -204,7 +203,6 @@ impl Checker<'_> {
                     ("input", Read, Type::Span(Box::new(Type::U8))),
                 ]),
                 Type::Void,
-                None,
             ),
             (
                 "status",
@@ -213,25 +211,23 @@ impl Checker<'_> {
                     ("self", Read, command.clone()),
                     ("timeout_ms", Read, Type::Int),
                 ]),
-                Type::Int,
-                fallible.clone(),
+                Type::I32,
             ),
             (
                 "output",
                 CommandOutput,
                 params(&[
-                    ("self", Mut, command.clone()),
+                    ("self", Read, command.clone()),
                     ("max_bytes", Read, Type::Int),
                     ("timeout_ms", Read, Type::Int),
                 ]),
                 output.clone(),
-                fallible.clone(),
             ),
         ] {
             let id = self.primitive(
                 BuiltinOp::Hosted(op),
                 Some(command.clone()),
-                io_function(name, ps, ret, err),
+                io_function(name, ps, ret, fallible.clone()),
                 None,
             );
             match name {
@@ -403,11 +399,11 @@ impl Checker<'_> {
                 CommandStreamStart,
                 command.clone(),
                 params(&[
-                    ("self", Mut, command.clone()),
+                    ("self", Read, command.clone()),
                     ("timeout_ms", Read, Type::Int),
                 ]),
                 stream.clone(),
-                None,
+                Some(0),
             ),
             (
                 "next",
@@ -463,7 +459,7 @@ impl Checker<'_> {
         let mut f = io_function(
             "stream",
             params(&[
-                ("self", Mut, command.clone()),
+                ("self", Read, command.clone()),
                 ("visit", Read, visit),
                 ("timeout_ms", Read, Type::Int),
             ]),
