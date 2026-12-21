@@ -1085,19 +1085,11 @@ fn validate_native_target(triple: &str, os: &str, arch: &str) -> Result<(), Stri
     }
 }
 
-#[test]
-fn mask_operator_body_is_visible_to_the_calling_unit() {
+#[cfg(test)]
+fn codegen_units(source: &str) -> Vec<(String, String)> {
     let dir = crate::util::TempDir::new(&std::env::temp_dir()).unwrap();
     let input = dir.path().join("main.vro");
-    fs::write(
-        &input,
-        r#"
-import std.simd.Mask
-fn combine(a: Mask[32], b: Mask[32]) -> u64 { (a & b).to_bits() }
-fn main() { assert(combine(Mask.from([true; 32]), Mask.from([false; 32])) == 0) }
-"#,
-    )
-    .unwrap();
+    fs::write(&input, source).unwrap();
     let graph = crate::pkg::load(
         dir.path(),
         Some(&input),
@@ -1111,7 +1103,46 @@ fn main() { assert(combine(Mask.from([true; 32]), Mask.from([false; 32])) == 0) 
     let checked = crate::checked::check_package(&hir, &graph).unwrap();
     let native = crate::lower::specialize(&checked).unwrap();
     let entry = mlir::Entry::Executable(native.checked.entry.unwrap());
-    let (units, _) = mlir::lower_cgus_with_ffi(&native, &sources, entry, "", "").unwrap();
+    mlir::lower_cgus_with_ffi(&native, &sources, entry, "", "")
+        .unwrap()
+        .0
+}
+
+#[test]
+fn traversal_unit_sees_both_scalar_callbacks() {
+    let units = codegen_units(
+        r#"
+fn widen(x: u8) -> u64 { u64.from(x) }
+fn sum(xs: Span[u8]) -> u64 {
+    xs.map(widen).fold(0, |s, n| s.wrapping_add(n))
+}
+fn main() { assert(sum("abc".bytes()) == 294) }
+"#,
+    );
+    // Static dispatch alone still left two out-of-line calls per byte.
+    assert!(units.iter().any(|(_, ir)| {
+        let imports: Vec<_> = ir
+            .lines()
+            .filter(|line| line.contains("llvm.func available_externally"))
+            .collect();
+        imports
+            .iter()
+            .any(|line| line.contains(": i8)") && line.contains("-> i64"))
+            && imports
+                .iter()
+                .any(|line| line.contains(": i64, %arg1: i64)") && line.contains("-> i64"))
+    }));
+}
+
+#[test]
+fn mask_operator_body_is_visible_to_the_calling_unit() {
+    let units = codegen_units(
+        r#"
+import std.simd.Mask
+fn combine(a: Mask[32], b: Mask[32]) -> u64 { (a & b).to_bits() }
+fn main() { assert(combine(Mask.from([true; 32]), Mask.from([false; 32])) == 0) }
+"#,
+    );
     // A declaration alone forces all lanes through the aggregate ABI.
     assert!(units.iter().any(|(_, ir)| ir.lines().any(|line| {
         line.contains("llvm.func available_externally")

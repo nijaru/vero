@@ -124,6 +124,7 @@ impl<'p> Function<'_, 'p> {
         }
         let ret = &signature.result;
         let value = if let Some(id) = direct {
+            self.module.direct_callbacks.insert(*id);
             let Type::Tuple(fields) = &callee.ty else {
                 unreachable!("specialized callable environment")
             };

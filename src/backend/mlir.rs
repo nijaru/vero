@@ -166,14 +166,16 @@ pub(super) fn lower_cgus_with_ffi(
             let sym = format!("@{}", fn_symbols[index]);
             module.emit_function(index, &sym);
         }
-        // A call across units forces even primitive mask operators through
-        // the aggregate ABI. Expose the checked wrappers for LLVM to inline,
-        // keeping a single linkable definition in the owning unit.
+        // Keep one linkable definition. Imported bodies participate in this
+        // unit's content key, so a callback edit invalidates its consumers.
         let imports: Vec<_> = module
             .referenced_fns
             .difference(&defined)
             .copied()
-            .filter(|id| mask_operator(&program.functions[id.0]))
+            .filter(|id| {
+                let f = &program.functions[id.0];
+                mask_operator(f) || (module.direct_callbacks.contains(id) && scalar_leaf(f))
+            })
             .collect();
         for id in imports {
             defined.insert(id);
@@ -217,6 +219,45 @@ pub(super) fn lower_cgus_with_ffi(
     )?;
     units.push(("cgu_glue".into(), glue_text));
     Ok((units, c_source))
+}
+
+// A specialized traversal can live in a different unit from its mapper
+// and reducer. Give LLVM the same small arithmetic expressions it would
+// see in a direct loop. Bound duplication; don't chase calls or import
+// arbitrary single-expression bodies (which can contain whole loops).
+fn scalar_leaf(f: &crate::checked::CheckedFunction) -> bool {
+    use crate::checked::BuiltinOp as Op;
+    fn small(e: &CheckedExpr, depth: u8) -> bool {
+        if e.ty.integer_layout().is_none() && !matches!(e.ty, Type::Bool | Type::F32 | Type::F64) {
+            return false;
+        }
+        match &e.kind {
+            Expr::Literal(_) => true,
+            Expr::Place(p) => p.projections.is_empty(),
+            _ if depth == 0 => false,
+            Expr::Unary(_, x) => small(x, depth - 1),
+            Expr::Binary(_, x, y) => small(x, depth - 1) && small(y, depth - 1),
+            Expr::Call(
+                CallTarget::Builtin(
+                    Op::Integer(_)
+                    | Op::Convert { .. }
+                    | Op::RoundFrom { .. }
+                    | Op::Min
+                    | Op::Max
+                    | Op::MulAdd,
+                ),
+                args,
+            ) => args.iter().all(|a| small(&a.value, depth - 1)),
+            _ => false,
+        }
+    }
+    f.params.len() <= 3
+        && f.body.statements.is_empty()
+        && matches!(
+            f.body.cleanup.as_slice(),
+            [] | [crate::checked::CleanupStep::ProtectOutgoing]
+        )
+        && f.body.tail.as_deref().is_some_and(|e| small(e, 2))
 }
 
 // Only the compiler-provided operator witnesses, never user trait bodies.
@@ -308,6 +349,7 @@ impl<'p> Module<'p> {
             external_symbols,
             fn_symbols,
             referenced_fns: BTreeSet::new(),
+            direct_callbacks: BTreeSet::new(),
             referenced_drops: BTreeSet::new(),
             referenced_vtables: BTreeSet::new(),
         }
@@ -550,6 +592,7 @@ struct Module<'p> {
     external_symbols: bool,
     fn_symbols: Option<&'p [String]>,
     referenced_fns: BTreeSet<FnId>,
+    direct_callbacks: BTreeSet<FnId>,
     referenced_drops: BTreeSet<String>,
     referenced_vtables: BTreeSet<usize>,
 }
