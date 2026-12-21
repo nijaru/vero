@@ -839,6 +839,10 @@
                                       },
                                       {
                                         "type": "SYMBOL",
+                                        "name": "result_type"
+                                      },
+                                      {
+                                        "type": "SYMBOL",
                                         "name": "_type"
                                       },
                                       {
@@ -1321,6 +1325,10 @@
                                       },
                                       {
                                         "type": "SYMBOL",
+                                        "name": "result_type"
+                                      },
+                                      {
+                                        "type": "SYMBOL",
                                         "name": "_type"
                                       },
                                       {
@@ -1566,6 +1574,10 @@
                                       {
                                         "type": "SYMBOL",
                                         "name": "intent_type"
+                                      },
+                                      {
+                                        "type": "SYMBOL",
+                                        "name": "result_type"
                                       },
                                       {
                                         "type": "SYMBOL",
@@ -1842,6 +1854,10 @@
                                       },
                                       {
                                         "type": "SYMBOL",
+                                        "name": "result_type"
+                                      },
+                                      {
+                                        "type": "SYMBOL",
                                         "name": "_type"
                                       },
                                       {
@@ -2340,6 +2356,10 @@
                                       },
                                       {
                                         "type": "SYMBOL",
+                                        "name": "result_type"
+                                      },
+                                      {
+                                        "type": "SYMBOL",
                                         "name": "_type"
                                       },
                                       {
@@ -2593,6 +2613,10 @@
                                       {
                                         "type": "SYMBOL",
                                         "name": "intent_type"
+                                      },
+                                      {
+                                        "type": "SYMBOL",
+                                        "name": "result_type"
                                       },
                                       {
                                         "type": "SYMBOL",
@@ -3546,6 +3570,10 @@
                       {
                         "type": "SYMBOL",
                         "name": "intent_type"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "result_type"
                       },
                       {
                         "type": "SYMBOL",
@@ -4970,10 +4998,6 @@
         {
           "type": "SYMBOL",
           "name": "option_type"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "result_type"
         }
       ]
     },
@@ -8114,6 +8138,10 @@
                         },
                         {
                           "type": "SYMBOL",
+                          "name": "result_type"
+                        },
+                        {
+                          "type": "SYMBOL",
                           "name": "_type"
                         }
                       ]
@@ -9330,6 +9358,10 @@
                         {
                           "type": "SYMBOL",
                           "name": "intent_type"
+                        },
+                        {
+                          "type": "SYMBOL",
+                          "name": "result_type"
                         },
                         {
                           "type": "SYMBOL",

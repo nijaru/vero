@@ -73,7 +73,7 @@ function expressionRules(context) {
         seq(optional(field('mode', alias($._closure_mode, $.callable_mode))), field('parameters', $.closure_parameters)),
         seq('fn', optional($.closure_captures), field('parameters', $.fn_closure_parameters)),
       ),
-      optional(seq('->', field('result', choice($.intent_type, $._type)))), field('body', e),
+      optional(seq('->', field('result', choice($.intent_type, $.result_type, $._type)))), field('body', e),
     ))),
     exprRule('transfer_expression', ($, e) => prec.right(seq(
       choice(
@@ -90,7 +90,7 @@ function signature($, kind) {
   const acrossLines = rule => seq(optional($._signature_line), rule);
   return seq(
     field('name', choice($.identifier, alias('view', $.identifier), alias('always', $.identifier))), optional(field('generics', $.generic_parameters)), field('parameters', $.parameters),
-    optional(acrossLines(seq('->', ...(kind === 'accessor' ? [optional($.intent), field('result', $._type)] : [field('result', choice($.intent_type, $._type, $.callable_result))])))),
+    optional(acrossLines(seq('->', ...(kind === 'accessor' ? [optional($.intent), field('result', $._type)] : [field('result', choice($.intent_type, $.result_type, $._type, $.callable_result))])))),
     optional(acrossLines($.from_clause)), optional(acrossLines($.where_clause)),
     ...(kind === 'kernel' ? [optional(acrossLines($.requires_clause))] : []),
   );
@@ -213,7 +213,7 @@ module.exports = grammar({
     result_field_path: $ => seq($.identifier, repeat(seq('.', $.identifier))),
     writeback_clause: $ => seq('<=', choice($._origin, $._origin_group)),
     requires_clause: $ => seq('requires', field('condition', $._head_expression)),
-    test_declaration: $ => seq('test', field('name', $.string_literal), optional(seq('->', field('result', choice($.intent_type, $._type)))), field('body', $.block)),
+    test_declaration: $ => seq('test', field('name', $.string_literal), optional(seq('->', field('result', choice($.intent_type, $.result_type, $._type)))), field('body', $.block)),
 
     struct_declaration: $ => seq(
       repeat($.attribute), optional($._visibility), optional('view'), 'struct', field('name', $.identifier),
@@ -260,7 +260,7 @@ module.exports = grammar({
     where_clause: $ => seq('where', commaList1($.where_predicate)),
     where_predicate: $ => seq(field('type', $._type), ':', field('bounds', $.bounds)),
 
-    _type: $ => choice($._type_atom, $.option_type, $.result_type),
+    _type: $ => choice($._type_atom, $.option_type),
     _type_atom: $ => choice($.field_sourced_type, $.named_type, $.primitive_type, 'Self', $.tuple_type, $.parenthesized_type,
       $.callable_type, $.projection_type, $.pack_type, $.bound_type, $.origin_type, $.origin_ref),
     named_type: $ => choice(

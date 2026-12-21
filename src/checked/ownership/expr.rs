@@ -300,7 +300,7 @@ impl Builder<'_> {
             if let Some(borrower) = borrower
                 && !matches!(expr.ty, Type::Closure(_))
                 && !(matches!(&expr.ty, Type::Opaque(id, _) if self.program.opaques[id.0].dependent)
-                    && Self::borrows_cursor(expr))
+                    && Self::borrowed_cursor_root(expr).is_some())
                 && (!expr.ty.may_carry_view(self.program, self.env())
                     || may_own_backing(self.program, self.env(), &expr.ty))
             {
@@ -1001,19 +1001,23 @@ impl Builder<'_> {
     }
 
     // A fresh Pull adapter can forward views into a borrowed cursor, but
-    // not into a producer owned by the temporary. Its projection can only
-    // return backing inherited from the item, never storage in the closure.
-    fn borrows_cursor(expr: &CheckedExpr) -> bool {
+    // not into a producer owned by the temporary. Returning the root cursor
+    // expression keeps callback captures (which cannot escape via bool or
+    // `from value item`) off the returned item's loan.
+    fn borrowed_cursor_root(expr: &CheckedExpr) -> Option<ExprId> {
         let CheckedExprKind::Closure(captures) = &expr.kind else {
-            return false;
+            return None;
         };
-        let Some(source) = captures.first() else {
-            return false;
-        };
-        source.formation == Acquisition::Mut
-            || (source.formation == Acquisition::Move
-                && matches!(source.value.ty, Type::Opaque(..))
-                && Self::borrows_cursor(&source.value))
+        let source = captures.first()?;
+        if source.formation == Acquisition::Mut {
+            Some(source.value.id)
+        } else if source.formation == Acquisition::Move
+            && matches!(source.value.ty, Type::Opaque(..))
+        {
+            Self::borrowed_cursor_root(&source.value)
+        } else {
+            None
+        }
     }
 
     fn mode_for_source(source: &DependencySource) -> TransferMode {
@@ -1192,12 +1196,20 @@ impl Builder<'_> {
                                 ..
                             }
                         ));
+                let cursor_root = (*trait_id == self.program.builtins.pull_trait
+                    && arg.parameter == 0)
+                    .then(|| Self::borrowed_cursor_root(&arg.value))
+                    .flatten();
                 method
                     .from_sources
                     .iter()
                     .filter(|s| s.param == arg.parameter)
                     .filter_map(|source| {
                         let mut transfer = declared(source);
+                        if let Some(root) = cursor_root {
+                            transfer.slot = Slot::Expr(root);
+                            transfer.place = self.places.get(&root).cloned();
+                        }
                         if infallible && !transfer.component.is_empty() {
                             transfer.component = transfer
                                 .component

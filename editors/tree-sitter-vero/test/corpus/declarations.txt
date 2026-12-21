@@ -455,9 +455,9 @@ impl Window {
     }
 }
 
-type OptionResult = int? ! Error
-type OptionalResult = (int ! Error)?
-type NoValue = ! Error
+fn opt_result() -> int? ! Error {}
+fn paren_result() -> (int) -> Result[int, Error] {}
+fn no_value() -> ! Error {}
 type Callback = own once (read int, take Text) -> bool
 type Handler = (mut (int) -> int, fn () -> void) -> never
 type Dynamic = Box[dyn Debug + Display]
@@ -624,26 +624,35 @@ fn open(store: some Store[Row]) -> opaque Display { store }
             value: (unary_expression
               operand: (field_expression
                 member: (identifier))))))))
-  (type_declaration
+  (function_declaration
     name: (identifier)
-    value: (result_type
+    parameters: (parameters)
+    result: (result_type
       success: (option_type
         value: (primitive_type))
       error: (named_type
-        name: (type_identifier))))
-  (type_declaration
+        name: (type_identifier)))
+    body: (block))
+  (function_declaration
     name: (identifier)
-    value: (option_type
-      value: (parenthesized_type
-        (result_type
-          success: (primitive_type)
-          error: (named_type
-            name: (type_identifier))))))
-  (type_declaration
+    parameters: (parameters)
+    result: (callable_type
+      (callable_parameters
+        (primitive_type))
+      result: (named_type
+        name: (type_identifier)
+        (type_arguments
+          (primitive_type)
+          (named_type
+            name: (type_identifier)))))
+    body: (block))
+  (function_declaration
     name: (identifier)
-    value: (result_type
+    parameters: (parameters)
+    result: (result_type
       error: (named_type
-        name: (type_identifier))))
+        name: (type_identifier)))
+    body: (block))
   (type_declaration
     name: (identifier)
     value: (callable_type

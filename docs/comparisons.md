@@ -677,9 +677,9 @@ One `next` supports loops, borrowed search and resumption. `Each` keeps
 its visitor for items that cannot survive a step. Two soundness checks
 matter: `Pull.map` requires `from value item` because the item slot dies
 before `next` returns, and fallible defaults retain the producer error's
-dependency on `self` even when success is independent. Precision is still
-limited: adapter loans merge, so a match from `c.filter(pred).find(test)`
-can keep `pred`'s captures borrowed until the match's last use.
+dependency on `self` even when success is independent. A fresh adapter's
+match traces directly to the underlying cursor, so callback captures end
+with the call instead of staying pinned until the match's last use.
 
 Vero's [`std.query.find`](stdlib/io.md#stdquery) returns the selected loan
 directly from a generic `Pull[Str, IoError]` loop. The [two-search

@@ -534,10 +534,6 @@
         "named": true
       },
       {
-        "type": "result_type",
-        "named": true
-      },
-      {
         "type": "tuple_type",
         "named": true
       }
@@ -1406,6 +1402,10 @@
           {
             "type": "intent_type",
             "named": true
+          },
+          {
+            "type": "result_type",
+            "named": true
           }
         ]
       }
@@ -2105,6 +2105,10 @@
           },
           {
             "type": "intent_type",
+            "named": true
+          },
+          {
+            "type": "result_type",
             "named": true
           }
         ]
@@ -4071,6 +4075,10 @@
           },
           {
             "type": "intent_type",
+            "named": true
+          },
+          {
+            "type": "result_type",
             "named": true
           }
         ]

@@ -388,9 +388,9 @@ fn main() {
 ```
 
 Finish using the chain before advancing `lines` directly. The mapped
-slice still borrows the line buffer. The checker currently merges callback
-loans into the adapter environment: a match from `c.filter(pred).find(test)`
-can keep `pred`'s captures borrowed until the match's last use.
+slice still borrows the line buffer. On a fresh adapter chain such as
+`c.filter(pred).find(test)`, the match traces to `c`, so `pred`'s
+captures are released when the call returns.
 
 For example, `xs.filter(|x| x > 0).map(|x| x * 2).fold(0, |s, x| s + x)`
 sums twice the positive items. A `for` loop over the same adapters can

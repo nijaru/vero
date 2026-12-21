@@ -101,8 +101,12 @@ no custom cleanup.
 **Cursor consolidation landed.** The [streaming processor](specimens/streaming-processor/README.md)
 borrows a match and resumes through the same `Pull` interface. A break
 requests no further step. Push-only producers still honor `Control.Stop`.
-One precision limit remains: a borrowed match can keep a filter predicate's
-captures borrowed. See the [adapter contract](stdlib/collections.md#traversal-search).
+A fresh adapter's callback captures no longer stay pinned by a returned
+match. See the [adapter contract](stdlib/collections.md#traversal-search).
+
+**Next: data and failure in [Inventory](../tests/fixtures/inventory/README.md).**
+Change validation and retry independently and remove error conversions
+that repeat information or lose context.
 
 ### Review coverage
 

@@ -2226,3 +2226,53 @@ fn main() {
     .unwrap();
     success(vero(root, &["run"]));
 }
+
+#[test]
+fn pull_adapter_match_does_not_pin_callback_captures() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'pull_loan'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    let ok = r#"
+import std.collections.Pull
+struct BufCursor { data: Array[u8, 4], done: bool }
+impl Pull[Span[u8]] for BufCursor {
+    fn next(mut self) -> Span[u8]? {
+        if self.done { return None }
+        self.done = true
+        Some(self.data.span())
+    }
+}
+fn pick(mut c: BufCursor, min_arr: Array[u8, 1]) -> Span[u8]? from c {
+    c.filter(|s| s.len() >= min_arr.len()).find(|_| true)
+}
+fn main() {
+    var needle = [1u8, 2u8]
+    var c = BufCursor { data: [10u8, 20u8, 30u8, 40u8], done: false }
+    let Some(hit) = c.filter(|s| s.len() >= needle.len()).find(|_| true) else { assert(false); return }
+    needle[0] = 9u8
+    assert(hit[0] == 10u8 and needle[0] == 9u8)
+    var c2 = BufCursor { data: [5u8, 6u8, 7u8, 8u8], done: false }
+    let min_arr = [1u8]
+    let Some(hit2) = pick(mut c2, min_arr) else { assert(false); return }
+    assert(hit2[0] == 5u8)
+}
+"#;
+    fs::write(root.join("src/main.vro"), ok).unwrap();
+    success(vero(root, &["run"]));
+
+    // Advancing the cursor while the match is live must still be rejected.
+    let bad = ok.replace(
+        "assert(hit[0] == 10u8 and needle[0] == 9u8)",
+        "let _ = c.next()\n    assert(hit[0] == 10u8 and needle[0] == 9u8)",
+    );
+    fs::write(root.join("src/main.vro"), bad).unwrap();
+    let out = vero(root, &["check", "--message-format", "json"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("V1004"), "{stderr}");
+}
