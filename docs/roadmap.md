@@ -96,20 +96,26 @@ invocation failure. A declaration's `!` marks its own success wrapping.
 Pure code can now return records and enums with checked components and
 no custom cleanup.
 
+[Stdlib surface area](design/semantic-audit.md#4-standard-library-surface-area)
+now uses named defaults instead of duplicate method spellings where the
+return type and contract match: `Str.find` and `split_once` take
+`reverse: bool = false`, `Str.trim` takes `start`, `end` and `ascii`,
+`std.fs.write` and `write_bytes` take `atomic: bool = false`,
+`std.fs.create_dir` takes `parents: bool = false`, and all
+`Duration.as_*` accessors return `u64`.
+
 ### Active sprint · days
 
-**Data and failure in [Inventory](../tests/fixtures/inventory/README.md) landed.**
-`std.json`'s `Value.decode_string` now reports `AllocationError` instead of
-`JsonError`, and `FieldsError` carries `@from Allocation(AllocationError)`
-instead of impossible JSON syntax variants. Inventory's `entries` and `wire`
-modules own domain errors (`EntryError`, `WireError` with byte offsets and
-separate `InvalidUtf8`), `manifest.decode` is public for retry without
-re-reading, and `manifest` flattens all allocation refusals into
-`Failure.Allocation`.
+**Stdlib surface-area consolidation and [semantic audit](design/semantic-audit.md) landed**
+(following [Inventory](../tests/fixtures/inventory/README.md) data/failure
+decoupling). Duplicate `std.text` and `std.fs` spellings were collapsed into
+named defaults, `Duration.as_*` return types were unified to `u64`, and
+cross-language comparisons against Blood (Anomaly), Bend 2, Rattle, Goose,
+and established peers are tracked by axis in the [friction ledger](design/semantic-audit.md#active-friction-ledger).
 
-**Next: closure ergonomics and systems/concurrency gates.** Revisit fallible
-closure ergonomics from `9cb47f8` or move synchronous work to queued work
-across the [four gates](#language-design-review).
+**Next: closure ergonomics, then systems/concurrency gates.** Revisit fallible
+closure ergonomics, `Box`/aliased callables, and `pure` + `own` after `9cb47f8`,
+then move synchronous work to queued work across the [four gates](#language-design-review).
 
 ### Review coverage
 
