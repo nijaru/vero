@@ -21,7 +21,7 @@ mod table_tests;
 use crate::checked::CheckedProgram;
 use crate::diag::{DiagClass, Diagnostic, Result as DiagnosticResult, SourceMap};
 use crate::util::{TempDir, base64_encode, sha256_hex, sha256_hex16};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -801,26 +801,249 @@ fn compile_cgus_with_ffi(
         Some(object)
     };
 
+    crate::util::time_phase("backend::clang_link", || {
+        link_native_executable(
+            tools,
+            &runtime.triple,
+            sanitize,
+            &objects,
+            adapters.as_deref(),
+            &runtime_archive,
+            &runtime.native_libraries,
+            libraries,
+            &executable,
+        )
+    })?;
+    Ok(executable)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct DirectLinker {
+    program: PathBuf,
+    prefix: Vec<String>,
+    suffix: Vec<String>,
+}
+
+const PROBE_INPUT: &str = "__vero_probe_in__.o";
+const PROBE_OUTPUT: &str = "__vero_probe_out__";
+
+fn parse_clang_quoted_line(line: &str) -> Option<Vec<String>> {
+    let mut tokens = Vec::new();
+    let mut chars = line.chars().peekable();
+    while let Some(&ch) = chars.peek() {
+        if ch.is_ascii_whitespace() {
+            chars.next();
+            continue;
+        }
+        if ch == '"' {
+            chars.next();
+            let mut token = String::new();
+            let mut closed = false;
+            while let Some(c) = chars.next() {
+                if c == '\\' {
+                    token.push(chars.next()?);
+                } else if c == '"' {
+                    closed = true;
+                    break;
+                } else {
+                    token.push(c);
+                }
+            }
+            if !closed {
+                return None;
+            }
+            tokens.push(token);
+        } else {
+            let mut token = String::new();
+            while let Some(&c) = chars.peek() {
+                if c.is_ascii_whitespace() {
+                    break;
+                }
+                token.push(c);
+                chars.next();
+            }
+            tokens.push(token);
+        }
+    }
+    (!tokens.is_empty()).then_some(tokens)
+}
+
+fn parse_direct_linker_probe(stderr: &str, probe_input: &str) -> Option<DirectLinker> {
+    // `clang -###` prints the linker command as the last indented line containing
+    // both our probe input and output placeholders.
+    let line = stderr
+        .lines()
+        .rev()
+        .find(|line| line.contains(probe_input) && line.contains(PROBE_OUTPUT))?;
+    let tokens = parse_clang_quoted_line(line)?;
+    let program = PathBuf::from(tokens.first()?);
+    if !program.is_file() {
+        return None;
+    }
+    let mut cleaned = Vec::with_capacity(tokens.len());
+    let mut i = 1;
+    let mut saw_output = false;
+    while i < tokens.len() {
+        if tokens[i] == "-o" && tokens.get(i + 1).is_some_and(|arg| arg == PROBE_OUTPUT) {
+            saw_output = true;
+            i += 2;
+            continue;
+        }
+        cleaned.push(tokens[i].clone());
+        i += 1;
+    }
+    if !saw_output {
+        return None;
+    }
+    let mut input_positions = cleaned
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, arg)| (arg == probe_input).then_some(idx));
+    let split = input_positions.next()?;
+    if input_positions.next().is_some() {
+        return None;
+    }
+    let prefix = cleaned[..split].to_vec();
+    let suffix = cleaned[split + 1..].to_vec();
+    Some(DirectLinker {
+        program,
+        prefix,
+        suffix,
+    })
+}
+
+fn direct_linker_cache_record(clang_cmd: &Command, triple: &str) -> Option<(PathBuf, String)> {
+    if !crate::cache::enabled() {
+        return None;
+    }
+    let path = resolve(Path::new(clang_cmd.get_program()))?;
+    let key_material = (
+        stamp(path)?,
+        triple,
+        std::env::var_os("SDKROOT"),
+        std::env::var_os("DEVELOPER_DIR"),
+        std::env::var_os("MACOSX_DEPLOYMENT_TARGET"),
+        std::env::var_os("LIBRARY_PATH"),
+    );
+    let encoded = serde_json::to_vec(&key_material).ok()?;
+    let hash = sha256_hex16(&encoded);
+    let root = std::env::temp_dir().join("vero-runtime-cache");
+    Some((root.join(format!("linker-{hash}.json")), hash))
+}
+
+fn probe_direct_linker(tools: &Tools, triple: &str) -> Option<DirectLinker> {
+    let mut probe = tools.command("clang");
+    let record = direct_linker_cache_record(&probe, triple);
+    if let Some((file, _)) = &record
+        && let Ok(text) = fs::read_to_string(file)
+        && let Ok(linker) = serde_json::from_str::<DirectLinker>(&text)
+        && linker.program.is_file()
+    {
+        return Some(linker);
+    }
+    let probe_dir = TempDir::new(&std::env::temp_dir()).ok()?;
+    let probe_input_path = probe_dir.path().join(PROBE_INPUT);
+    fs::write(&probe_input_path, b"").ok()?;
+    let probe_input = probe_input_path.to_str()?;
+    let output = probe
+        .arg("-###")
+        .arg("-target")
+        .arg(triple)
+        .args(link_gc_args(triple))
+        .arg(probe_input)
+        .arg("-o")
+        .arg(PROBE_OUTPUT)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let linker = parse_direct_linker_probe(&stderr, probe_input)?;
+    if let Some((file, _)) = record
+        && let Some(parent) = file.parent()
+    {
+        let _ = fs::create_dir_all(parent);
+        if let Ok(temp) = TempDir::new(parent)
+            && let Ok(json) = serde_json::to_string(&linker)
+        {
+            let staged = temp.path().join("linker.json");
+            if fs::write(&staged, json).is_ok() {
+                let _ = fs::rename(staged, file);
+            }
+        }
+    }
+    Some(linker)
+}
+
+fn can_direct_link(native_libraries: &str, libraries: &[String]) -> bool {
+    let native_ok = native_libraries
+        .split_ascii_whitespace()
+        .all(|arg| !arg.starts_with("-Wl,"));
+    let libs_ok = libraries
+        .iter()
+        .all(|name| !name.is_empty() && !name.starts_with('-'));
+    native_ok && libs_ok
+}
+
+#[allow(clippy::too_many_arguments)]
+fn link_native_executable(
+    tools: &Tools,
+    triple: &str,
+    sanitize: &str,
+    objects: &[PathBuf],
+    adapters: Option<&Path>,
+    runtime_archive: &Path,
+    native_libraries: &str,
+    libraries: &[String],
+    executable: &Path,
+) -> Result<(), String> {
+    if sanitize.is_empty()
+        && can_direct_link(native_libraries, libraries)
+        && let Some(linker) = probe_direct_linker(tools, triple)
+    {
+        let mut cmd = Command::new(&linker.program);
+        cmd.args(&linker.prefix)
+            .args(objects)
+            .args(adapters)
+            .arg(runtime_archive);
+        for arg in native_libraries.split_ascii_whitespace() {
+            // Avoid duplicate `-lSystem` warnings on macOS when the driver suffix
+            // already links `-lSystem`.
+            if arg == "-lSystem" && linker.suffix.iter().any(|s| s == "-lSystem") {
+                continue;
+            }
+            cmd.arg(arg);
+        }
+        cmd.args(libraries.iter().map(|name| format!("-l{name}")))
+            .args(&linker.suffix)
+            .arg("-o")
+            .arg(executable);
+        execute(&mut cmd, "native linker")?;
+        return Ok(());
+    }
+
     let mut link = tools.command("clang");
-    link.arg("-target").arg(&runtime.triple);
+    link.arg("-target").arg(triple);
     if !sanitize.is_empty() {
         link.arg(format!("-fsanitize={sanitize}"))
             .arg("-fno-omit-frame-pointer");
     }
-    crate::util::time_phase("backend::clang_link", || {
-        execute(
-            link.args(&objects)
-                .args(adapters)
-                .arg(&runtime_archive)
-                .args(runtime.native_libraries.split_ascii_whitespace())
-                .args(libraries.iter().map(|name| format!("-l{name}")))
-                .args(link_gc_args(&runtime.triple))
-                .arg("-o")
-                .arg(&executable),
-            "native linker",
-        )
-    })?;
-    Ok(executable)
+    execute(
+        link.args(objects)
+            .args(adapters)
+            .arg(runtime_archive)
+            .args(native_libraries.split_ascii_whitespace())
+            .args(libraries.iter().map(|name| format!("-l{name}")))
+            .args(link_gc_args(triple))
+            .arg("-o")
+            .arg(executable),
+        "native linker",
+    )?;
+    Ok(())
 }
 
 fn link_gc_args(triple: &str) -> Vec<&'static str> {
@@ -875,6 +1098,21 @@ fn runtime_target_must_match_the_checked_host() {
     assert!(validate_native_target("aarch64-unknown-linux-gnu", "macos", "aarch64").is_err());
     assert!(validate_native_target("arm64-apple-ios18.0.0", "macos", "aarch64").is_err());
     assert!(validate_native_target("x86_64-apple-macosx15.0.0", "macos", "aarch64").is_err());
+}
+
+#[test]
+fn parse_direct_linker_probe_extracts_prefix_and_suffix() {
+    let exe = std::env::current_exe().unwrap();
+    let exe_str = exe.to_string_lossy();
+    let stderr = format!(
+        "clang version 23.1.7\n \"{exe_str}\" \"-demangle\" \"-dynamic\" \"-o\" \"{PROBE_OUTPUT}\" \"-dead_strip\" \"{PROBE_INPUT}\" \"-lSystem\" \"/opt/lib/libclang_rt.a\"\n"
+    );
+    let parsed = parse_direct_linker_probe(&stderr, PROBE_INPUT).expect("should parse probe");
+    assert_eq!(parsed.program, exe);
+    assert_eq!(parsed.prefix, vec!["-demangle", "-dynamic", "-dead_strip"]);
+    assert_eq!(parsed.suffix, vec!["-lSystem", "/opt/lib/libclang_rt.a"]);
+    assert!(can_direct_link("-lSystem -liconv -lm", &["z".to_owned()]));
+    assert!(!can_direct_link("-Wl,-rpath,/tmp -lm", &[]));
 }
 
 fn write(path: &Path, text: &str) -> Result<(), String> {

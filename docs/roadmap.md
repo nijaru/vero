@@ -130,18 +130,17 @@ return type and contract match: `Str.find` and `split_once` take
     (7 modules, macOS arm64, release `vero`, LLVM 23):
     - Cold build: `284 ms → ~260 ms` (`-O0`), `462 ms → ~320 ms` (`-O2`, `-31%`).
     - Real single-module body edit (`src/report`): `11/12` CGU `.o` hits,
-      `291 ms → ~200 ms` (`-O0`), `489 ms → ~220 ms` (`-O2`, `-55%`;
-      `56 ms` compile + `77 ms` link).
+      `291 ms → ~190 ms` (`-O0`), `489 ms → ~200 ms` (`-O2`, `-59%`;
+      `56 ms` compile + `52–55 ms` direct `ld` link, bypassing the `clang`
+      driver via a cached `clang -###` linker template).
 
-**Next: real-program stress testing & remaining edit-loop costs.**
+**Next: intra-package incremental check & real-program stress testing.**
 The core language design is settled enough that larger real-world programs
-(or an initial self-hosted Vero tool/frontend module) are the highest-signal
+(and the updated external `vero-examples` corpus) are the highest-signal
 way to surface remaining ergonomic or checker edge cases. On the compiler
-architecture front, the remaining edit-loop costs on
-[Inventory](../tests/fixtures/inventory/README.md) are (1) rechecking
-unchanged root modules and reachable stdlib bodies (~23.6 ms) and (2) the
-macOS `clang`+`ld64` link floor (~75–78 ms against the 18 MB
-`libvero_runtime.a`).
+architecture front, the main remaining edit-loop cost on
+[Inventory](../tests/fixtures/inventory/README.md) is rechecking unchanged
+root modules and reachable stdlib bodies (~23.6 ms).
 
 ### Review coverage
 
@@ -158,7 +157,7 @@ across rows, then try a different caller that could reverse the decision.
 | Library contracts | [Traversal and growth](design/collections.md) | Replace a stable collection with a refillable source. Account for copies, retention and partial I/O. |
 | Systems and concurrency | [Four gates](#language-design-review) | Change synchronous work to queued work. Check cancellation, foreign lifetime, numeric order and device visibility. |
 | Packages and tooling | [Dependency edits](qualification.md#editing-a-dependency) | Change a private helper, then a public guarantee. Compare fresh, cached and editor explanations. |
-| Compiler architecture | [Local caches](spec/09-representation-and-tooling.md#local-caches) | Per-file MLIR CGUs with `.vero-cache/v1/cgu/` `.o` caching landed (`b55c39f`). Remaining: intra-package incremental check and runtime link floor. |
+| Compiler architecture | [Local caches](spec/09-representation-and-tooling.md#local-caches) | Per-file MLIR CGUs with `.vero-cache/v1/cgu/` `.o` caching (`b55c39f`) and cached direct linker invocation landed. Remaining: intra-package incremental check. |
 | Whole language | [Programs](specimens/README.md) | Port the chosen rule between a command, library and service. Remove redundant mechanisms or explain the distinction a caller needs. |
 
 For each decision, record the caller, strongest alternative, failure case,
