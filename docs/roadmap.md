@@ -192,12 +192,17 @@ contiguous fast path on `masked_store`. Remaining SIMD items (proven-length
 vector ABI) stay in [design/simd.md](design/simd.md) to be driven by the
 JSON-query application.
 
-Next, finish the remaining P2/P3 controls before adopting new APIs: check
-directory entry kinds and borrowed record views, investigate remaining dense
-output and memory/scaling costs, build the contrasting JSON-query application
-(as a second test of iteration, ownership, error recovery and SIMD
-permutations), and evaluate adopting the settled [SIMD design](design/simd.md).
-Keep LLVM and MLIR for native code; preserve failure, cleanup and safe access.
+The [directory cursors](stdlib/files.md) now lend a name with an optional
+no-follow kind hint. The search control streams unsorted traversal and
+collects paths only for sorting. A scalar JSON Lines query now exercises
+borrowed records, nested object and array iteration, escaped keys and
+recovery after malformed input. It emits selected source slices, so it
+does not yet test constructing and serializing new objects.
+
+Next, compare projection with reserialization, measure dense output and
+memory scaling, and profile parsing separately from traversal before
+adopting more [SIMD APIs](design/simd.md). Keep LLVM and MLIR for native
+code; preserve failure, cleanup and safe access.
 
 | Stage | Evidence needed to move on |
 | --- | --- |
