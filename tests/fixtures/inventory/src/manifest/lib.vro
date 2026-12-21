@@ -26,7 +26,7 @@ fn read_entry(value: Value, index: Schema[bool, 2]) -> Entry ! Failure {
     var fields = value.fields_with(index)?
     var name: Text? = None
     var size: int? = None
-    for pair in mut fields {
+    for pair? in mut fields {
         let (is_name, field) = pair
         if is_name {
             let decoded = field.decode_string()? ?? fail .NameRequired(field.offset())
@@ -35,7 +35,7 @@ fn read_entry(value: Value, index: Schema[bool, 2]) -> Entry ! Failure {
         } else {
             size = Some(read_size(field)?)
         }
-    }?
+    }
     let name = (take name) ?? fail .MissingField(value.offset())
     Entry { name: take name, size: size ?? fail .MissingField(value.offset()) }
 }

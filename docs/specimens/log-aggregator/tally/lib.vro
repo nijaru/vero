@@ -63,11 +63,12 @@ fn level_of(line: Str) -> u8? {
 pub fn scan(path: Str) -> (int, int) ! LogError {
     var file = File.open(path) catch e => fail .File(e)
     var counts = Tally.new()
-    for line in mut file.lines() {
+    var lines = file.lines()
+    while let Some(line) = lines.next() catch e => fail .File(e) {
         if let Some(level) = level_of(line) {
             counts.add(level)?
         }
-    } catch e => fail .File(e)
+    }
     let info = counts.get(b'I') ?? 0
     let errors = counts.get(b'E') ?? 0
     (info, errors)

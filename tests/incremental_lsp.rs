@@ -753,12 +753,12 @@ fn select(src: Str) -> Str from src {
 #[test]
 fn deferred_helper_cannot_restart_traversal_after_stop() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
-    let library = r#"import std.collections.EachStream
+    let library = r#"import std.collections.Pull
 pub struct Cursor { pos: int, cleanups: int }
-impl EachStream[int] for Cursor {
-    fn each_stream(mut self, visit) {
+impl Pull[int] for Cursor {
+    fn next(mut self) -> int? {
         self.pos += 1
-        if let .Stop = visit(self.pos) { return }
+        Some(self.pos)
     }
 }
 fn finish(mut c: Cursor) { c.cleanups += 1 }

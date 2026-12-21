@@ -218,39 +218,37 @@ fn bump_two() -> ! AllocationError {
 
 ## Gate 1: Refillable Each visits
 
-Apply all four forms to sources implementing the trait selected by the loop head.
+Apply these forms to sources implementing the trait selected by the loop head.
 
 | Loop head | Accept | Reject |
 |---|---|---|
 | `for x in xs` | Read each stable item through `Each`. | Move an affine element out of the borrowed source. |
 | `for mut x in xs` | Update the yielded place through `EachMut`. | Access an overlapping place through the source during the visit. |
 | `for x in take xs` | Use `EachTake` to keep an owned item and break. Drop each item in the unvisited suffix once. | Read the transferred source after the loop. |
-| `for x in mut reader` | Use an `EachStream` view before advancing the reader and handle a fallible traversal's result. | Save the view for an outer use across visits. |
+| `for x in mut reader` | Resume an infallible `Pull` after a break. | Use this form for a fallible cursor. |
+| `for x? in mut reader` | Propagate a read error after the last item. | Keep a buffer loan across the next read. |
 
 Compare searches over the same refillable line producer.
 
-- **Accept** `find(is_match, |line| { report_line(line) })` when
-  `report_line` uses the line within the visit. Accept `find_map` returning
+- **Accept** `lines.find(is_match)?` when the match's last use precedes
+  the next read. Accept `find_map` returning
   `Some(text(line))` on a match. Searching again starts immediately
   after the previous match, with unread buffered lines intact. Producer
   errors remain visible.
 - **Reject** `find_map` returning `Some(line)` or saving that view through a
-  captured outer place. Reject a returning `find(pred)` on the refillable
-  producer. A stable collection may lend the matched place from an
-  accessor or return an actual dependent view as `Option[View] from self`.
+  captured outer place. Reject advancing `lines` before the last use
+  of the borrowed match.
 - **Accept** a failing `?` in a loop body when its error is independent of
   the visit. Protect the error, run visit cleanup, stop further visits, and
   finish producer cleanup before resuming the exit. A pending stop cannot
   be replaced by a new traversal error.
 - **Reject** continuing to `visit` or failing after a callback returns
-  `.Stop`, including by calling a helper that does either.
-- **Accept** `for line in mut file.lines() { report_line(line) }?` under
-  an `IoError` result signature, or the same loop followed by
-  `catch e => fail .File(e)` under a domain error signature. In both
-  cases the cursor finishes cleanup before the error handler runs or
-  propagation exits. A local `break` yields `Ok(())`.
-- **Reject** discarding the result of the fallible loop, including under
-  a signature with the same error type. An infallible loop yields `()`.
+  `.Stop`, including through helpers. Reject advancing a `Pull` or JSON
+  cursor during stop-sensitive cleanup.
+- **Accept** `for line? in file.lines() { report_line(line) }` under
+  an `IoError` result signature. For a domain error, bind the cursor and
+  use `while let Some(line) = cursor.next() catch e => fail .File(e)`.
+  A local `break` requests no further step.
 
 [Scoped iteration](spec/05-generics-and-traits.md#scoped-iteration) ·
 [Streaming processor](specimens/streaming-processor/README.md)

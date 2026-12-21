@@ -145,9 +145,13 @@ fn flush_output[S: Output](mut sink: S) -> ! S.Error {
     sink.flush()?
 }
 
+fn check_closed(mut file: File) -> ! IoError {
+    for _? in mut file.lines() { assert(false) }
+}
+
 fn read_bad() -> ! IoError {
     var file = File.open("bad.log")?
-    for line in mut file.lines() { assert(line == "ok") }?
+    for line? in mut file.lines() { assert(line == "ok") }
     assert(false)
 }
 
@@ -163,7 +167,7 @@ fn main() -> ! IoError {
     let .Err(.Write) = file.write_str("!") else { assert(false); return }
     let .Err(.Write) = file.flush() else { assert(false); return }
     let .Err(.Read) = file.read(mut buf) else { assert(false); return }
-    let .Err(.Read) = (for _ in mut file.lines() { assert(false) }) else { assert(false); return }
+    let .Err(.Read) = check_closed(mut file) else { assert(false); return }
 
     var input = File.open("output.txt")?
     drop(take file)  # Must not close input even if the OS reused the descriptor.
@@ -221,7 +225,7 @@ fn exercise() -> ! IoError {
     var file = File.open("stream.log")?
     var lines = file.lines()
     assert(measure(mut lines, 4)? == 9)
-    for _ in mut lines { assert(false) }?
+    for _? in mut lines { assert(false) }
     drop(take lines)
     file.close()?
 
@@ -253,7 +257,7 @@ fn exercise() -> ! IoError {
         visits += 1
     }
     assert(visits == 3)
-    for _ in mut long_lines { assert(false) }?
+    for _? in mut long_lines { assert(false) }
 
     var fresh = File.open("tail.log")?
     for line? in fresh.lines() { assert(line == "four"); break }
@@ -261,7 +265,7 @@ fn exercise() -> ! IoError {
 
     var bad = File.open("bad.log")?
     var bad_lines = bad.lines()
-    assert(bad_lines.find(|line| line == "ok", |_| {})?)
+    assert(bad_lines.find(|line| line == "ok")? == Some("ok"))
     let .Err(.InvalidUtf8) = bad_lines.find_map(|line| Some(line.len())) else { assert(false); return }
 }
 fn main() -> ! IoError { exercise()? }
@@ -310,7 +314,7 @@ fn file_cursor_loans_and_affine_file() {
             r#"
             var lines = file.lines()
             file.close()?
-            for _ in mut lines {}?
+            for _? in mut lines {}
         "#,
             "file.close()",
             "loan",
@@ -320,7 +324,7 @@ fn file_cursor_loans_and_affine_file() {
             var lines = file.lines()
             var buf: Array[u8, 2] = [0; 2]
             let _ = file.read(mut buf)?
-            for _ in mut lines {}?
+            for _? in mut lines {}
         "#,
             "file.read(mut buf)",
             "loan",
@@ -328,11 +332,11 @@ fn file_cursor_loans_and_affine_file() {
         (
             r#"
             var retained = ""
-            for line in mut file.lines() { retained = line }?
+            for line? in mut file.lines() { retained = line }
             assert(retained.is_empty())
         "#,
             "retained = line",
-            "cannot retain a view of 'line' in 'retained'",
+            "still held by 'retained'",
         ),
         (
             r#"

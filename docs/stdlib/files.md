@@ -15,7 +15,7 @@ fn create(path: Str) -> File ! IoError
 fn open_append(path: Str) -> File ! IoError
 fn sync_all(mut self) -> void ! IoError
 fn read(mut self, mut buf: MutSpan[u8]) -> int ! IoError
-fn lines(mut self, limit: uint? = None, crlf: bool = false) -> opaque EachStream[Str, IoError] from self
+fn lines(mut self, limit: uint? = None, crlf: bool = false) -> opaque Pull[Str, IoError] from self
 fn close(mut self) -> void ! IoError
 
 impl Write for File {
@@ -80,11 +80,10 @@ It may read ahead and validates UTF-8. Only LF ends a record and is
 omitted. By default CR is data, even immediately before LF. Use
 `file.lines(crlf: true)` or `stdin().lines(crlf: true)` to remove one CR
 immediately before LF, as `Str.lines(crlf: true)` does. A bare CR at EOF remains data.
-Both file and standard input cursors expose `next(mut self) -> Str? ! IoError`
-in addition to `EachStream`. A successful read gives `Some(line)` (even
+Both file and standard input cursors implement `Pull[Str, IoError]`
+with `next(mut self) -> Str? ! IoError from self`. A successful read gives `Some(line)` (even
 for an empty line) or `None` at EOF. Finish using a borrowed line before
-advancing or dropping the cursor. A visitor can only use it during the
-visit.
+advancing or dropping the cursor.
 
 There is no preset line limit. For untrusted input, set a byte budget
 such as `stdin().lines(limit: 65536)`. It counts bytes before LF or
@@ -102,8 +101,9 @@ A later traversal of the same cursor resumes with the next line, or reaches
 EOF if there is none. An overlong line returns `IoError.TooLarge` even if it also
 contains invalid UTF-8.
 
-A `for line in mut file.lines() { ... }` returns `Result[void, IoError]`
-for explicit propagation or recovery. Unread buffered bytes remain with
+`for line? in file.lines() { ... }` propagates each read error. For
+recovery, bind the cursor and handle `cursor.next()` with `catch`.
+Unread buffered bytes remain with
 the live cursor between traversals. Dropping the cursor
 discards unread buffered bytes and leaves the file at the position reached
 by read-ahead. For exact byte resumption, keep the cursor for subsequent
@@ -212,9 +212,9 @@ name to the query directory. `entries` and `entries_bytes` report
 `IoError.Allocation` if cursor storage is refused and close the directory.
 
 `entries` opens an affine `DirEntries` cursor implementing
-`EachStream[Str, IoError]`. Traversal is synchronous and advances one
-entry at a time without collecting the directory. Each name is valid
-only during its visit; use `text(name)?` to keep an owned copy.
+`Pull[Str, IoError]`. Traversal is synchronous and advances one
+entry at a time without collecting the directory. Finish using a name
+before advancing; use `text(name)?` to keep an owned copy.
 The cursor keeps one name at a time; the host directory iterator can
 buffer entries and allocate the current name.
 When a loop breaks or `.find` matches, the cursor stays immediately
@@ -224,8 +224,9 @@ entry, so a later traversal can try the remaining entries. An OS iteration
 error returns `IoError.Read`; resumption after that error is not guaranteed.
 Dropping the cursor closes the directory.
 
-`entries_bytes` opens an affine `RawDirEntries` cursor implementing
-`EachStream[Span[u8], IoError]`. Each visit lends the name's raw OS bytes
+`entries_bytes` opens an affine cursor implementing `Pull[Span[u8], IoError]`.
+The current compiler exports it as `RawDirEntries`, not `DirEntryBytes`.
+Each step lends the name's raw OS bytes
 without UTF-8 validation, even for names that `entries` rejects. Copy the
 bytes with `List.from(name)?` to keep them. Stop, resume and drop behavior
 otherwise match `entries`.

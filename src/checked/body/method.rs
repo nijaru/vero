@@ -344,6 +344,16 @@ impl Body<'_, '_> {
         name: &str,
         span: Span,
     ) -> Vec<(TraitRef, usize)> {
+        self.dot_trait_candidates_with(recv_ty, name, span, false)
+    }
+
+    fn dot_trait_candidates_with(
+        &self,
+        recv_ty: &Type,
+        name: &str,
+        span: Span,
+        pull_next_fallback: bool,
+    ) -> Vec<(TraitRef, usize)> {
         let receiver_method = |m: &CheckedTraitMethod| {
             m.name == name && m.params.first().is_some_and(|p| p.name == "self")
         };
@@ -368,13 +378,17 @@ impl Body<'_, '_> {
             // Concrete receiver: collect in-scope traits (plus supertraits of implemented ones).
             let mut queue = self.checker.traits_in_scope(span.file);
             let b = self.program().builtins;
-            for (id, _) in b.search_traits() {
-                if self.program().traits[id.0]
-                    .methods
-                    .iter()
-                    .any(|m| m.default_body.is_some() && receiver_method(m))
-                {
-                    queue.push(id);
+            if pull_next_fallback && name == "next" {
+                queue.push(b.pull_trait);
+            } else {
+                for (id, _) in b.search_traits() {
+                    if self.program().traits[id.0]
+                        .methods
+                        .iter()
+                        .any(|m| m.default_body.is_some() && receiver_method(m))
+                    {
+                        queue.push(id);
+                    }
                 }
             }
             let mut checked_traits = BTreeSet::new();
@@ -489,6 +503,9 @@ impl Body<'_, '_> {
     ) -> Result<(Type, C)> {
         let recv_ty = self.normalize(&base.ty);
         let mut candidates = self.dot_trait_candidates(&recv_ty, name, span);
+        if candidates.is_empty() && name == "next" {
+            candidates = self.dot_trait_candidates_with(&recv_ty, name, span, true);
+        }
         if candidates.is_empty() {
             if name == "drop" {
                 return Err(Diagnostic::invalid(

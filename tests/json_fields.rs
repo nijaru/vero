@@ -33,14 +33,14 @@ fn main() -> ! Error {{
     let large = items.next() ?? fail .Json(.Argument)
     let duplicate = items.next() ?? fail .Json(.Argument)
     var other = duplicate.fields_with(index)?
-    for pair in mut other {{ assert(pair.0 == 255); break }}?
+    for pair? in mut other {{ assert(pair.0 == 255); break }}
     for pass in 0..16 {{
         var cursor = large.fields_with(index)?
         var remaining = {N}
-        for pair in mut cursor {{
+        for pair? in mut cursor {{
             remaining -= 1
             assert(pair.0 == remaining and int.parse(pair.1.raw())? == remaining)
-        }}?
+        }}
         assert(remaining == 0)
     }}
     let Err(.Duplicate(at)) = drain(mut other) else {{ assert(false); return }}
@@ -48,7 +48,7 @@ fn main() -> ! Error {{
     let Err(.Schema(3)) = json.Schema.new([("a", 0), ("b", 1), ("c", 2), ("b", 3), ("a", 4)]) else {{ assert(false); return }}
 }}
 fn drain(mut cursor: json.Fields[int, {N}]) -> ! json.FieldsError {{
-    for pair in mut cursor {{ assert(false) }}?
+    for pair? in mut cursor {{ assert(false) }}
 }}
 "#
     );
@@ -76,7 +76,7 @@ enum Error { @from Json(JsonError), @from Field(FieldsError) }
 
 fn drain[K: Copy, const N: int](mut fields: Fields[K, N]) -> int ! FieldsError {
     var n = 0
-    for pair in mut fields { n += 1 }?
+    for pair? in mut fields { n += 1 }
     n
 }
 fn main() -> ! Error {
@@ -86,18 +86,18 @@ fn main() -> ! Error {
     # The tag is metadata: two distinct declared names can share it.
     var cursor = obj.fields([(name.str(), true), ("b", true)])?
     var count = 0
-    for pair in mut cursor {
+    for pair? in mut cursor {
         let (tag, value) = pair
         assert(tag and value.raw() == "0")
         count += 1
         break
-    }?
-    for pair in mut cursor {
+    }
+    for pair? in mut cursor {
         let (tag, value) = pair
         assert(tag and value.kind() == .Null)
         count += 1
         break
-    }?
+    }
     assert(count == 2)
     for attempt in 0..2 {
         let Err(.Duplicate(19)) = drain(mut cursor) else { assert(false); return }
@@ -119,16 +119,16 @@ fn main() -> ! Error {
     let u = uni.root()
     let tag = text("accent") catch _ => trap()
     var unicode = u.fields([("é", tag.str()), ("e\u{301}", "sequence")])?
-    for pair in mut unicode {
+    for pair? in mut unicode {
         let (k, v) = pair
         assert(k == "accent" and v.raw() == "[{},0]")
         break
-    }?
-    for pair in mut unicode {
+    }
+    for pair? in mut unicode {
         let (k, v) = pair
         assert(k == "sequence" and v.boolean() == Some(true))
         break
-    }?
+    }
     for attempt in 0..2 {
         let Err(.Unknown(28)) = drain(mut unicode) else { assert(false); return }
     }

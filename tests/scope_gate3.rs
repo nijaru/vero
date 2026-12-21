@@ -1260,8 +1260,8 @@ fn full_streaming_processor_and_readme_controls() {
         root,
         &[],
         "processor/lib.vro",
-        "first = line",
-        &["cannot retain a view of 'line' in 'first' after the callback returns"],
+        "lines.find_map",
+        &["conflicts with a live loan"],
     );
 
     write(root, "processor/lib.vro", STREAM_PROCESSOR);

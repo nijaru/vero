@@ -144,18 +144,12 @@ it as bytes. If the writer accepted everything and reported an error,
 
 ### Line sources
 
-```vero
-trait LineSource {
-    fn next(mut self) -> Str? ! IoError from self
-}
-```
+File and stdin line cursors implement [`Pull[Str, IoError]`](collections.md#stdcollections).
+Their step is `next(mut self) -> Str? ! IoError from self`.
 
 A successful step returns `Some(line)` or `None` at EOF. The line can
 borrow the cursor; finish using it before advancing. A source defines
-its own recovery position after an error. File and stdin cursors
-implement both `LineSource` and `EachStream[Str, IoError]`, sharing one
-position across pull and visit calls. A visitor alone cannot implement
-a resumable pull step.
+its own recovery position after an error.
 
 ### Standard streams
 
@@ -166,13 +160,12 @@ fn stderr() -> Stderr
 
 # Stdin methods
 fn read(mut self, mut buf: MutSpan[u8]) -> int ! IoError
-fn lines(take self, limit: uint? = None, crlf: bool = false) -> opaque EachStream[Str, IoError]
+fn lines(take self, limit: uint? = None, crlf: bool = false) -> opaque Pull[Str, IoError] from self
 ```
 
 Use `for line? in stdin().lines() { ... }` to propagate read errors.
 `lines` consumes the input handle. To pause or recover, bind
 `var cursor = stdin().lines()` and call `cursor.next()` directly.
-The cursor has the same pull and visit operations as a file cursor.
 
 These handles refer to the existing process streams; dropping them does
 not close the descriptors. Reads and line traversal have the same
@@ -193,7 +186,7 @@ Both queries accept a [line source](#line-sources). Use `find` to stop
 at the first match and `max_by` to rank the whole remaining input.
 
 ```vero
-fn find[S: LineSource](mut input: S, matches: (Str) -> bool) -> Str? ! IoError from input
+fn find[S: Pull[Str, IoError]](mut input: S, matches: (Str) -> bool) -> Str? ! IoError from input
 ```
 
 `find` tests each line once in input order. It returns `None` at EOF and
@@ -220,15 +213,13 @@ fn main() {
 
 Save `line.len()` instead if you
 only need the size. Bind the cursor before keeping a match: a temporary
-like `stdin().lines()` lasts only through the full expression. Unlike
-the [visit helper](../spec/05-generics-and-traits.md#traversal-helpers)
-`input.find(pred, visit_match)`, this query uses `next()` to borrow
-from the cursor. The predicate cannot save its argument.
+like `stdin().lines()` lasts only through the full expression. Like
+`input.find(pred)`, this query borrows the match from the cursor. The predicate cannot save its argument.
 
 ```vero
 enum QueryError { Read(IoError), Save(AllocationError) }
 
-fn max_by[S: LineSource](mut input: S, key: (Str) -> int,
+fn max_by[S: Pull[Str, IoError]](mut input: S, key: (Str) -> int,
     where: (Str) -> bool = |_| true) -> Text? ! QueryError
 ```
 
@@ -251,7 +242,7 @@ malformed record. Calling `max_by` again ranks only the remaining input.
 To skip bad records **without losing the earlier winner**, keep the
 winner outside the call to `next()` and continue only on `.InvalidUtf8`.
 Stop on `.TooLarge` or `.Read`: either would repeat indefinitely.
-A generic `LineSource` need not advance on any error, even `.InvalidUtf8`.
+A generic `Pull[Str, IoError]` need not advance on any error, even `.InvalidUtf8`.
 
 The predicate runs once per line, then the key once per match. The
 first match wins even with a negative score or an empty line. Only a

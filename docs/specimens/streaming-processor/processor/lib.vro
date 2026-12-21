@@ -1,4 +1,4 @@
-import std.collections.EachStream
+import std.collections.Pull
 import std.fs.File
 import std.io.IoError
 
@@ -30,14 +30,11 @@ impl Processor {
     }
 }
 
-pub fn measure(mut lines: some EachStream[Str, IoError], threshold: int) -> int ! IoError {
+pub fn measure(mut lines: some Pull[Str, IoError], threshold: int) -> int ! IoError {
     var first = 0
-    let _ = lines.find(
-        |line| line.len() >= threshold,
-        |line| {
-            first = line.len()
-        },
-    )?
+    if let Some(line) = lines.find(|line| line.len() >= threshold)? {
+        first = line.len()
+    }
     let second = lines.find_map(|line| {
         let size = line.len()
         if size >= threshold {

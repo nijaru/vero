@@ -30,9 +30,9 @@ backend; the KV server links against zlib.
 
 ## Cross-module soundness gates
 
-1. [Scoped visits](streaming-processor/README.md#gate-1-scoped-visits) let a
-   continuation read a line and retain an owned projection. A visit's view
-   cannot survive the producer's next step.
+1. [Resumable cursor search](streaming-processor/README.md#gate-1-resumable-cursor-search)
+   lends a matching line. Finish using it before the next read or retain
+   an independent projection.
 2. [Projected updates](log-aggregator/README.md#gate-2-projected-updates)
    release the map entry exactly once when `?` leaves its body.
 3. [Regional captures](streaming-processor/README.md#gate-3-regional-captures)

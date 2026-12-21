@@ -50,7 +50,7 @@ fn decode_patch(input: Str) -> Patch ! PatchError {
     var fields = root.fields([("title", Key.Title), ("labels", Key.Labels)])?
     var title: Change[Text] = .Keep
     var labels: Change[List[Text]] = .Keep
-    for pair in mut fields {
+    for pair? in mut fields {
         let (key, value) = pair
         match key {
             .Title => {
@@ -68,7 +68,7 @@ fn decode_patch(input: Str) -> Patch ! PatchError {
                 }
             },
         }
-    }?
+    }
     Patch { title: take title, labels: take labels }
 }
 

@@ -13,25 +13,20 @@ The processor uses a three-byte threshold. The scan finds two qualifying
 lines, totaling nine bytes. The accounting task records seven. The program checks both
 totals and the retry below, then exits without printing.
 
-## Gate 1: scoped visits
+## Gate 1: resumable cursor search
 
-`measure` uses an `EachStream[Str, IoError]` producer with the advancing
-entry `fn each_stream(mut self, visit: (Str) -> Control) -> void ! IoError`.
-With the fixture above, `find` stops on `"four"` and leaves the cursor
-immediately after that line. `find_map` resumes at `"y"`, skips it,
-and returns the owned length of `"seven"`. The total is `4 + 5 = 9`.
+`measure` uses a `Pull[Str, IoError]` cursor with the advancing entry
+`fn next(mut self) -> Str? ! IoError from self`. With the fixture above,
+`find` stops on `"four"` and leaves the cursor immediately after that
+line. `find_map` resumes at `"y"`, skips it, and returns the owned
+length of `"seven"`. The total is `4 + 5 = 9`.
 
-Try retaining the first line instead of its length. Change the declaration
-to `var first: Str = ""`, assign `first = line` in the callback and use
-`first.len()` in the final sum. The checker rejects the assignment: the
-producer may reuse the backing buffer before the second search finishes.
-Keeping the integer length works because it no longer depends on the buffer.
-
-A user-defined `each_stream` must honor `.Stop` as soon as a visitor
-returns it. Apply either change independently to a producer's `.Stop`
-branch. Calling `visit` a second time rejects. Executing `fail` with an
-`IoError` after the stop also rejects. The branch can clean up and
-return successfully.
+Try retaining the first line instead of its length. Bind
+`let Some(first) = lines.find(|line| line.len() >= threshold)? else { return 0 }`
+and keep `first.len()` in the final sum after calling `find_map`. The
+checker rejects the second search: advancing `lines` may reuse the
+backing buffer while `first` is still live. Keeping the integer length
+works because it no longer depends on the buffer.
 
 ## Gate 3: regional captures
 

@@ -138,8 +138,15 @@ impl Body<'_, '_> {
         self.ensure_transfer(pattern.span)?;
         let (source, intent) = super::call::argument_intent(source);
         let span = source.span;
+        fn is_place(expr: &ast::Expr) -> bool {
+            match &expr.kind {
+                E::Name(_) => true,
+                E::Field(base, _) => is_place(base),
+                _ => false,
+            }
+        }
         let (receiver, binding) = match (&source.kind, intent) {
-            (E::Name(_), Some(ParamIntent::Mut)) => (source.clone(), None),
+            (_, Some(ParamIntent::Mut)) if is_place(source) => (source.clone(), None),
             (E::Call(..) | E::Propagate(_), None | Some(ParamIntent::Mut)) => {
                 let value = self.value(source, None)?;
                 let name = "$cursor";

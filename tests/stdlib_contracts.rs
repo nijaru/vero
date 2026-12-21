@@ -458,14 +458,12 @@ fn main() {
 #[test]
 fn folds_retain_the_seed_not_the_collection() {
     let source = r#"import std.collections.Each
-import std.collections.EachStream
 struct Steps { n: int }
-impl EachStream[int] for Steps {
-    fn each_stream(mut self, visit) {
+impl Pull[int] for Steps {
+    fn next(mut self) -> int? {
+        if self.n == 2 { return None }
         self.n += 1
-        if let .Stop = visit(self.n) { return }
-        self.n += 1
-        if let .Stop = visit(self.n) { return }
+        Some(self.n)
     }
 }
 fn keep(xs: some Each[int], seed: Str) -> Str from value seed {

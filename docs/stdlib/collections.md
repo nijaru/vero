@@ -193,8 +193,8 @@ lists must be distinct places and both are exclusively borrowed.
 `left.append(mut right)?` prepares capacity before moving any item.
 On refusal both lists are unchanged, ready for retry.
 
-`std.collections` exports `Control`, `Each`, `EachStream`, `EachMut`,
-and `EachTake`. Arrays, lists, and spans implement the applicable stable
+`std.collections` exports `Control`, `Each`, `EachMut`, `EachTake`,
+and `Pull`. Arrays, lists, and spans implement the applicable stable
 [iteration traits](../spec/05-generics-and-traits.md#scoped-iteration).
 Lists, maps, and sets also implement `EachTake`. Maps and sets implement
 `Each` (see [Map entries](#map-entries) and
@@ -349,26 +349,27 @@ It generates [successive integers](../spec/07-numerics-and-text.md#ranges)
 in constant space without allocating or computing the range length.
 An open range can stop at the first match just like a bounded one.
 
-`Each[Item, E]` and `EachStream[Item, E]` offer two lazy adapters:
+`Each[Item, E]` and `Pull[Item, E]` offer two lazy adapters:
 
 ```vero
 fn filter(self, pred: (Item) -> bool) -> opaque Each[Item, E] from self, pred
 fn map[Out](self, f: (Item) -> Out) -> opaque Each[Out, E] from self, f
 
-fn filter(mut self, pred: (Item) -> bool) -> opaque EachStream[Item, E] from self, pred
-fn map[Out](mut self, f: (Item) -> Out) -> opaque EachStream[Out, E] from self, f
+fn filter(mut self, pred: (Item) -> bool) -> opaque Pull[Item, E] from self, pred
+fn map[Out](mut self, f: (Item) -> Out from value item) -> opaque Pull[Out, E] from self, f
 ```
 
 Construction does not visit any items. A traversal calls `pred` once per
 input and forwards only matches. `map` calls `f` once per forwarded item
-and lends its result for the downstream visit. A mapped view may borrow the
-input but cannot escape that visit. The adapter retains the source and
+and, on `Each`, lends its result for the downstream visit. On `Pull`,
+`next` drops `item` before returning `Out`. The mapper can forward backing
+carried by the value but cannot borrow the item slot. Adapters retain source and
 callback loans. A temporary or explicitly moved source lives in the adapter
 itself: `(take xs).map(f)` consumes `xs` but keeps any loans it carries.
 An adapter that borrows a scoped callback cannot escape the call, even
 with a `from` clause.
 
-An `Each` chain starts a new traversal on each use. An `EachStream`
+An `Each` chain starts a new traversal on each use. A `Pull`
 chain advances the same cursor. Bind it with `var` to resume it. This
 prints the first warning only if it occurs again:
 
@@ -386,20 +387,19 @@ fn main() {
 }
 ```
 
-The chain borrows `lines` exclusively, not the predicate's storage.
 Finish using the chain before advancing `lines` directly. The mapped
-slice lasts only for the visit. A stream adapter does not promise
-`LineSource.next`: its mapped item might be a temporary.
+slice still borrows the line buffer. The checker currently merges callback
+loans into the adapter environment: a match from `c.filter(pred).find(test)`
+can keep `pred`'s captures borrowed until the match's last use.
 
 For example, `xs.filter(|x| x > 0).map(|x| x * 2).fold(0, |s, x| s + x)`
 sums twice the positive items. A `for` loop over the same adapters can
-`break` without requesting another input. Both adapters forward `.Stop`
-and producer errors unchanged. Statically dispatched chains use no heap
+`break` without requesting another input. `Each` forwards `.Stop`; `Pull`
+requests no further steps. Both forward producer errors unchanged. Statically dispatched chains use no heap
 iterator, intermediate collection or indirect callback dispatch.
 
 `Each[Item, E]` provides the following search helpers using a shared
-receiver. `EachStream[Item, E]` provides the same search signatures with
-`mut self`.
+receiver.
 
 ```vero
 fn any(self, pred: (Item) -> bool) -> bool ! E
@@ -414,18 +414,33 @@ Each calls the predicate once per visited item, without collecting items.
 A stream resumes after the deciding item. An error before a decision
 propagates; neither method requests another item after deciding.
 
-`find` calls `visit_match` on the first match within the visit and
+`Pull[Item, E]` advances the cursor and can lend the match directly:
+
+```vero
+fn any(mut self, pred: (Item) -> bool) -> bool ! E
+fn all(mut self, pred: (Item) -> bool) -> bool ! E
+fn find(mut self, pred: (Item) -> bool) -> Item? ! E from self
+fn find_map[U](mut self, project: (Item) -> U?) -> U? ! E
+fn fold[Acc](mut self, take init: Acc, step: (take Acc, Item) -> Acc) -> Acc ! E
+fn try_fold[Acc, F](mut self, take init: Acc, step: (take Acc, Item) -> Result[Acc, F]) -> Result[Acc, F] ! E
+```
+
+`Each.find` calls `visit_match` on the first match within the visit and
 returns whether it found one. `find_map` returns the first independent
 owned projection. Neither helper allows a visit loan to escape.
-On `EachStream` a match stops with the cursor immediately past that
+On `Pull` a match stops with the cursor immediately past that
 item and unread buffered input intact for a subsequent search.
 Traversal failure propagates unchanged. For a fallible projection,
 `Some(Err(e))` is a match: the search stops, and the caller handles
 `e` separately from a read error. Neither the success nor the error
-can borrow the visited line. To borrow the current line from a retaining
-cursor instead, use [`std.query.find`](io.md#stdquery).
+can borrow the visited line. `Pull.find` and [`std.query.find`](io.md#stdquery)
+lend the match until the next exclusive access.
 
-The same receiver rules apply to folds. For infallible traversals:
+For fallible `Pull`, the producer error of `any`, `all`, `find_map`, `fold`
+and `try_fold` retains its dependency on `self`. The success of `fold` and
+both branches of `try_fold`'s inner result inherit the backing of `init`.
+
+For infallible `Each` traversals:
 
 ```vero
 fn fold[Acc](self, take init: Acc, step: (take acc: Acc, item: Item) -> Acc from value acc) -> Acc from value init

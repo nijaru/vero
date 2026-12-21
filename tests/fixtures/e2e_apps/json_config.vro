@@ -44,7 +44,7 @@ pub fn load(path: Str) -> Config ! ConfigError {
     var port: u16? = None
     var enabled: bool? = None
     var labels: List[Text]? = None
-    for pair in mut fields {
+    for pair? in mut fields {
         let (tag, value) = pair
         match tag {
             .Port => {
@@ -60,7 +60,7 @@ pub fn load(path: Str) -> Config ! ConfigError {
                 labels = Some(read_labels(value)?)
             },
         }
-    }?
+    }
     let port = port ?? fail .Missing
     let enabled = enabled ?? fail .Missing
     let labels = (take labels) ?? fail .Missing

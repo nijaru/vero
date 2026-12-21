@@ -173,16 +173,13 @@ fn main() {
 }
 
 const CURSOR: &str = r#"
-import std.collections.{EachStream, Control}
 struct Cursor { next: int }
-impl EachStream[int, int] for Cursor {
-    fn each_stream(mut self, visit) -> ! int {
-        while self.next < 5 {
-            let n = self.next
-            self.next += 1
-            if let .Stop = visit(n) { return }
-        }
-        fail 77
+impl Pull[int, int] for Cursor {
+    fn next(mut self) -> int? ! int {
+        if self.next == 5 { fail 77 }
+        let n = self.next
+        self.next += 1
+        Some(n)
     }
 }
 "#;

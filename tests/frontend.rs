@@ -645,7 +645,8 @@ fn choose[const N: int = 8](
             continue 'outer
         }
         while let Some(item) = next() { defer close(item) }
-        for mut value in mut b { value += 1 }?
+        for mut value in b { value += 1 }?
+        for value? in mut cursor { consume(value) }
         match x {
             -10..=0 => continue 'outer,
             _ if run(n) => break 'outer,

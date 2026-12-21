@@ -25,12 +25,13 @@ fn success(out: Output) {
 }
 
 const SELECTOR: &str = r#"
-import std.collections.EachStream
 import std.io.IoError
 
-pub fn first_fixture[S: EachStream[Str, IoError]](mut cursor: S) -> Option[Text] ! IoError {
+pub fn first_fixture[S: Pull[Str, IoError]](mut cursor: S) -> Option[Text] ! IoError {
     var selected: Option[Text] = None
-    let _ = cursor.find(|name| name.ends_with(".fixture"), |name| { selected = Some(text(name) catch _ => trap()) })?
+    if let Some(name) = cursor.find(|name| name.ends_with(".fixture"))? {
+        selected = Some(text(name) catch _ => trap())
+    }
     selected
 }
 "#;
@@ -51,28 +52,28 @@ fn exercise() -> ! IoError {
     var cursor: DirEntries = entries("fixtures")?
     let Some(first) = first_fixture(mut cursor)? else { assert(false); return }
     var second = text("") catch _ => trap()
-    for name in mut cursor {
+    for name? in mut cursor {
         if name == "README" { continue }
         second = text(name) catch _ => trap()
         break
-    }?
+    }
     let a = fixture_id(first.str())
     let b = fixture_id(second.str())
     assert(a != b)
     var remaining = 0
-    for name in mut cursor {
+    for name? in mut cursor {
         if name == "README" { continue }
         let c = fixture_id(name)
         assert(c != a and c != b)
         remaining += 1
-    }?
+    }
     assert(remaining == 1)
-    for _ in mut cursor { assert(false) }?
-    assert(not cursor.find(|_| true, |_| {})?)
+    for _? in mut cursor { assert(false) }
+    assert(cursor.find(|_| true)? == None)
 
     var empty = entries("empty")?
-    for _ in mut empty { assert(false) }?
-    for _ in mut empty { assert(false) }?
+    for _? in mut empty { assert(false) }
+    for _? in mut empty { assert(false) }
 
     let Err(.InvalidPath) = entries("") else { assert(false); return }
     let Err(.InvalidPath) = entries("fixtures\0ignored") else { assert(false); return }
@@ -120,7 +121,7 @@ fn directory_cursor_cross_module_stop_resume_and_escape() {
         root.join("app/selector/lib.vro"),
         SELECTOR.replace(
             "    selected\n",
-            "    var retained = \"\"\n    for name in mut cursor { retained = name }?\n    assert(retained.is_empty())\n    selected\n",
+            "    var retained = \"\"\n    for name? in mut cursor { retained = name }\n    assert(retained.is_empty())\n    selected\n",
         ),
     )
     .unwrap();
@@ -129,7 +130,8 @@ fn directory_cursor_cross_module_stop_resume_and_escape() {
     assert!(
         !out.status.success()
             && stderr.contains("retained = name")
-            && stderr.contains("cannot retain a view of 'name' in 'retained'"),
+            && stderr.contains("access conflicts with a live loan")
+            && stderr.contains("still held by 'retained'"),
         "{stderr}"
     );
 }
@@ -141,25 +143,29 @@ import std.io.IoError
 
 fn read_bad() -> ! IoError {
     var cursor = entries("%BAD%")?
-    for _ in mut cursor {}?
+    for _? in mut cursor {}
     assert(false)
+}
+
+fn count_valid(mut cursor: some Pull[Str, IoError], mut before: int) -> ! IoError {
+    for name? in mut cursor {
+        assert(name.starts_with("fixture-"))
+        before += 1
+    }
 }
 
 fn main() -> ! IoError {
     var cursor = entries("%BAD%")?
     var before = 0
-    let Err(.InvalidUtf8) = (for name in mut cursor {
-        assert(name.starts_with("fixture-"))
-        before += 1
-    }) else { assert(false); return }
+    let Err(.InvalidUtf8) = count_valid(mut cursor, mut before) else { assert(false); return }
     assert(before == %BEFORE%)
     var after = 0
-    for name in mut cursor {
+    for name? in mut cursor {
         assert(name.starts_with("fixture-"))
         after += 1
-    }?
+    }
     assert(after == %AFTER%)
-    for _ in mut cursor { assert(false) }?
+    for _? in mut cursor { assert(false) }
     drop(take cursor)
 
     let baseline = read_dir("/dev/fd")?.len()
@@ -184,10 +190,10 @@ fn main() -> ! IoError {
         {
             var scoped = entries("fixtures")?
             assert(descriptors()? == baseline + 1)
-            for name in mut scoped {
+            for name? in mut scoped {
                 assert(name == "fixture")
                 break
-            }?
+            }
             assert(descriptors()? == baseline + 1)
         }
         assert(descriptors()? == baseline)
@@ -272,23 +278,27 @@ fn raw_entries_yield_non_utf8_names_while_text_entries_reject_them() {
 import std.fs.{entries, entries_bytes}
 import std.io.IoError
 
+fn count_valid(mut text: some Pull[Str, IoError], mut seen: int) -> ! IoError {
+    for name? in mut text { seen += 1 }
+}
+
 fn main() -> ! IoError {
     var raw = entries_bytes("fixtures")?
     var count = 0
     var saw_bad = false
-    for name in mut raw {
+    for name? in mut raw {
         count += 1
         if name.len() == 5 and name[0] == 255 { saw_bad = true }
-    }?
+    }
     assert(count == 2 and saw_bad)
 
     var text = entries("fixtures")?
     var seen = 0
-    let Err(.InvalidUtf8) = (for name in mut text { seen += 1 }) else { assert(false); return }
+    let Err(.InvalidUtf8) = count_valid(mut text, mut seen) else { assert(false); return }
     # The invalid entry is consumed; the remaining name still visits.
-    for _ in mut text { seen += 1 }?
+    for _? in mut text { seen += 1 }
     assert(seen == 1)
-    for _ in mut text { assert(false) }?
+    for _? in mut text { assert(false) }
 }
 "#,
     )

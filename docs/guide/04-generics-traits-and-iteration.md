@@ -62,33 +62,33 @@ matching readings to `fold` without collecting them into another list.
 | `for n in xs` | `Each` | Read access to an item. |
 | `for mut n in xs` | `EachMut` | Exclusive access to the stored item. |
 | `for n in take xs` | `EachTake` | An owned item. Exiting early drops the remaining items. |
-| `for line in mut cursor` | `EachStream` | One step of a writable cursor, which can resume after a break. |
+| `for n in mut cursor` | `Pull[int]` | The next item, until `next()` returns `None`. |
+| `for line? in mut lines` | `Pull[Str, IoError]` | The next line, propagating read errors. |
 
-A cursor must resume just past the last item it offered. Advance its
-position **before** calling `visit`, then honor `.Stop` immediately.
+Advance the cursor before returning an item so a second loop resumes
+just past it:
 
 ```vero
-import std.collections.EachStream
+import std.collections.Pull
 
 struct Cursor {
-    next: int,
+    pos: int,
     end: int,
 }
 
-impl EachStream[int] for Cursor {
-    fn each_stream(mut self, visit) {
-        while self.next < self.end {
-            let n = self.next
-            self.next += 1
-            if let .Stop = visit(n) {
-                return
-            }
+impl Pull[int] for Cursor {
+    fn next(mut self) -> int? {
+        if self.pos >= self.end {
+            return None
         }
+        let n = self.pos
+        self.pos += 1
+        Some(n)
     }
 }
 
 fn main() {
-    var ids = Cursor { next: 1, end: 4 }
+    var ids = Cursor { pos: 1, end: 4 }
     for id in mut ids {
         print("first", id)?
         break
@@ -105,17 +105,11 @@ next 2
 next 3
 ```
 
-The `impl` gets the callback signature from the trait. `break` makes
-`visit` return `.Stop`. A file cursor may reuse the same bytes on its
-next step, so finish with a lent line inside the loop or copy what must
-survive. A fallible traversal also needs `?` or `catch` on the loop
-expression. See the [streaming processor](../specimens/streaming-processor/README.md).
-
-To report progress on every exit, put `defer { report(count) }` in the
-function that runs the loop. It runs after the cursor finishes cleanup,
-even if the loop body returns early. Putting the same callback in
-`each_stream` can fail to check: a callback could start another traversal
-while the producer is still handling `.Stop`.
+`break` stops asking for items. You can also call `ids.next()` yourself.
+For `for line? in file.lines()`, the `?` checks each read, including the
+one that tests for EOF. A file cursor may reuse the same bytes on its
+next step. Finish with a borrowed line before advancing or copy what must
+survive. See the [streaming processor](../specimens/streaming-processor/README.md).
 
 ## Separate the decision from the action
 

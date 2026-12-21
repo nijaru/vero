@@ -39,7 +39,7 @@ fn main() -> ! IoError {
     assert(input.read(mut one)? == 1 and one[0] == b'!')
     drop(take input)
     var lines = stdin().lines()
-    assert(lines.find(|line| line == "first\r", |_| {})?)
+    assert(lines.find(|line| line == "first\r")? == Some("first\r"))
     var output: Stdout = stdout()
     for line? in mut lines { print(line, to: mut output)? }
     drop(take lines)
@@ -144,10 +144,10 @@ fn main() -> ! IoError {
     }
     assert(seen)
     var lines = stdin().lines(2)
-    assert(lines.find(|line| line == "a\r", |_| {})?)
-    assert(lines.find(|line| line == "bc", |_| {})?)
-    let Err(.TooLarge) = lines.find(|_| true, |_| {}) else { assert(false); return }
-    let Err(.TooLarge) = lines.find(|_| true, |_| {}) else { assert(false); return }
+    assert(lines.find(|line| line == "a\r")? == Some("a\r"))
+    assert(lines.find(|line| line == "bc")? == Some("bc"))
+    let Err(.TooLarge) = lines.find(|_| true) else { assert(false); return }
+    let Err(.TooLarge) = lines.find(|_| true) else { assert(false); return }
     drop(take lines)
     var next: Array[u8, 1] = [0]
     var input = stdin()
@@ -166,8 +166,8 @@ fn main() -> ! IoError {
     var file = File.open("tail")?
     let configured = Config { limit: 4 }
     var tail = file.lines(limit: configured.limit)
-    assert(tail.find(|line| line == "tail", |_| {})?)
-    assert(not tail.find(|_| true, |_| {})?)
+    assert(tail.find(|line| line == "tail")? == Some("tail"))
+    assert(tail.find(|_| true)? == None)
 
     var checked = 0
     var output = [stdout()]
@@ -210,23 +210,27 @@ import std.fs.{File, read_bytes}
 import std.fs
 import std.io.{IoError, stdin}
 
-fn exercise[S: EachStream[Str, IoError]](mut cursor: S) -> ! IoError {
+fn consume[S: Pull[Str, IoError]](mut cursor: S, visit: (Str) -> void) -> ! IoError {
+    for line? in mut cursor { visit(line) }
+}
+
+fn exercise[S: Pull[Str, IoError]](mut cursor: S) -> ! IoError {
     var visits = 0
-    let first = for line in mut cursor {
+    let first = consume(mut cursor, |line| {
         visits += 1
         assert(line.len() == 4097 and line.ends_with("é"))
-    }
+    })
     let Err(.InvalidUtf8) = first else { assert(false); return }
     assert(visits == 1)
 
-    let Err(.InvalidUtf8) = cursor.find(|_| true, |_| { assert(false) }) else { assert(false); return }
-    let second = for line in mut cursor {
+    let Err(.InvalidUtf8) = cursor.find(|_| { assert(false); true }) else { assert(false); return }
+    let second = consume(mut cursor, |line| {
         visits += 1
         assert(line == "suffix\r")
-    }
+    })
     let Err(.InvalidUtf8) = second else { assert(false); return }
     assert(visits == 2)
-    assert(not cursor.find(|_| true, |_| {})?)
+    assert(cursor.find(|_| true)? == None)
 }
 
 fn main() -> ! IoError {
@@ -239,7 +243,7 @@ fn main() -> ! IoError {
     }
     file.close()?
     var closed = file.lines(limit: None)
-    let Err(.Read) = closed.find(|_| true, |_| {}) else { assert(false); return }
+    let Err(.Read) = closed.find(|_| true) else { assert(false); return }
 
     var cursor = stdin().lines()
     exercise(mut cursor)?
@@ -274,11 +278,11 @@ fn max_by_ranks_once_keeps_the_first_tie_and_resumes_after_bad_text() {
     fs::write(
         root.join("main.vro"),
         r#"
-import std.io.{stdin, LineSource, IoError}
+import std.io.{stdin, IoError}
 import std.query.{max_by, QueryError}
 
 struct Single { done: bool }
-impl LineSource for Single {
+impl Pull[Str, IoError] for Single {
     fn next(mut self) -> Str? ! IoError from self {
         if self.done { return None }
         self.done = true
@@ -448,13 +452,18 @@ fn main() {
 fn line_projection_failure_is_a_match_not_a_read_failure() {
     let dir = warning_package();
     let root = dir.path();
-    fs::write(root.join("src/policy/lib.vro"), r#"import std.io.IoError
-import std.collections.EachStream
+    fs::write(
+        root.join("src/policy/lib.vro"),
+        r#"import std.io.IoError
 
-pub fn warnings(mut lines: some EachStream[Str, IoError]) -> opaque EachStream[Str, IoError] from lines {
-    lines.filter(|s| s.starts_with("W ")).map(|s| s.slice(2..))
+fn message(item: Str) -> Str from value item { item.slice(2..) }
+
+pub fn warnings(mut lines: some Pull[Str, IoError]) -> opaque Pull[Str, IoError] from lines {
+    lines.filter(|s| s.starts_with("W ")).map(message)
 }
-"#).unwrap();
+"#,
+    )
+    .unwrap();
     let source = r#"import std.io.stdin
 import std.query.find
 import .policy.warnings
@@ -513,10 +522,10 @@ fn main() {
 fn line_search_lends_the_match_until_the_next_pull() {
     let dir = warning_package();
     let root = dir.path();
-    let policy = r#"import std.io.{IoError, LineSource}
+    let policy = r#"import std.io.IoError
 import std.query.find
 
-pub fn warning(mut lines: some LineSource, prefix: Str) -> Str? ! IoError from lines {
+pub fn warning(mut lines: some Pull[Str, IoError], prefix: Str) -> Str? ! IoError from lines {
     find(mut lines, |line| line.starts_with(prefix))?
 }
 "#;
@@ -602,9 +611,9 @@ fn main() {
 fn warning_selection_survives_policy_extraction() {
     let dir = warning_package();
     let root = dir.path();
-    let policy = r#"import std.io.LineSource
+    let policy = r#"import std.io.IoError
 import std.query.{max_by, QueryError}
-pub fn best(mut lines: some LineSource, prefix: Str = "WARN ") -> Text? ! QueryError {
+pub fn best(mut lines: some Pull[Str, IoError], prefix: Str = "WARN ") -> Text? ! QueryError {
     max_by(mut lines, |s| s.len(), where: |s| s.starts_with(prefix))?
 }
 "#;
@@ -686,7 +695,7 @@ fn main() -> ! IoError {
     var lines = (take input).lines()
     var one: Array[u8, 1] = [0]
     let _ = input.read(mut one)?
-    for _ in mut lines {}?
+    for _? in mut lines {}
 }
 "#,
     )

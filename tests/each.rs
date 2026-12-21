@@ -97,7 +97,7 @@ fn main() -> ! int {
 }
 
 const PRODUCER: &str = r#"
-import std.collections.{Control, EachStream}
+import std.collections.{Control, EachMut, Pull}
 
 pub enum ScanError { Refused }
 pub struct Reader { buffer: Array[u8, 2], cursor: int, fills: int, cleanups: int }
@@ -106,28 +106,38 @@ impl Reader {
     pub fn new() -> Reader { Reader { buffer: [0; 2], cursor: 2, fills: 0, cleanups: 0 } }
     pub fn fills(self) -> int { self.fills }
     pub fn cleanups(self) -> int { self.cleanups }
+    pub fn finish(mut self) {
+        self.cleanups += 1
+        if self.cursor > 0 { self.buffer[self.cursor - 1] = 0 }
+    }
 }
 
-fn offer(item: Span[u8], visit: (Span[u8]) -> Control) -> Control {
-    visit(item)
-}
-
-impl EachStream[Span[u8], ScanError] for Reader {
-    fn each_stream(mut self, visit) {
-        defer {
-            self.cleanups += 1
-            if self.cursor > 0 { self.buffer[self.cursor - 1] = 0 }
+impl Pull[Span[u8], ScanError] for Reader {
+    fn next(mut self) -> Span[u8]? ! ScanError {
+        if self.cursor == 2 {
+            if self.fills == 2 { fail .Refused }
+            self.buffer = [u8.from(self.fills * 2 + 1), u8.from(self.fills * 2 + 2)]
+            self.fills += 1
+            self.cursor = 0
         }
-        loop {
-            if self.cursor == 2 {
-                if self.fills == 2 { fail .Refused }
-                self.buffer = [u8.from(self.fills * 2 + 1), u8.from(self.fills * 2 + 2)]
-                self.fills += 1
-                self.cursor = 0
-            }
-            let start = self.cursor
-            self.cursor += 1
-            if let .Stop = offer(self.buffer.slice(start..self.cursor), visit) { return }
+        let start = self.cursor
+        self.cursor += 1
+        Some(self.buffer.slice(start..self.cursor))
+    }
+}
+
+# Offer a local view slot, not mutable access to the bytes. Visitor exits
+# must unwind through the producer before the caller resumes.
+fn offer(mut item: Span[u8], visit: (mut Span[u8]) -> Control) -> Control {
+    visit(mut item)
+}
+
+impl EachMut[Span[u8], ScanError] for Reader {
+    fn each_mut(mut self, visit) {
+        defer { self.finish() }
+        for item? in mut self {
+            var slot = item
+            if let .Stop = offer(mut slot, visit) { return }
         }
     }
 }
@@ -138,7 +148,7 @@ pub fn find_with(
     on_match: (Span[u8]) -> void,
 ) -> bool ! ScanError {
     var matched = false
-    for item in mut reader {
+    for mut item in reader {
         if pred(item) {
             on_match(item)
             matched = true
@@ -153,7 +163,7 @@ pub fn find_map[T: Storable](
     project: (Span[u8]) -> Option[T],
 ) -> Option[T] ! ScanError {
     var answer: Option[T] = None
-    for item in mut reader {
+    for mut item in reader {
         if let Some(value) = project(item) {
             answer = Some(take value)
             break
@@ -218,7 +228,7 @@ enum BodyError { Body(Payload), Wrapped(ScanError) }
 fn refuse(n: u8) -> void ! BodyError { fail .Body(Payload { value: int.from(n) }) }
 
 fn drain_wrapped(mut reader: Reader) -> void ! BodyError {
-    for item in mut reader {
+    for mut item in reader {
         let _ = item[0]
     } catch e => {
         # Producer cleanup runs before the catch error handler executes.
@@ -232,7 +242,7 @@ fn pending(mut reader: Reader, mut trace: int) -> void ! BodyError {
         assert(reader.cleanups() == 3)
         trace = trace * 10 + 9
     }
-    for item in mut reader {
+    for mut item in reader {
         defer { trace = trace * 10 + int.from(item[0]) }
         refuse(item[0])?
     } catch _ => { assert(false) }
@@ -243,35 +253,41 @@ fn add(take total: int, item: Span[u8]) -> int ! int {
     total + int.from(item[0])
 }
 
+# One cleanup per terminal operation, even when it takes several pulls.
+fn scan[T: Storable](mut reader: Reader, consume: (mut Reader) -> T) -> T {
+    defer { reader.finish() }
+    consume(mut reader)
+}
+
 fn folds() {
     var reader = Reader.new()
-    let Ok(Err(3)) = reader.try_fold(0, add) else { assert(false); return }
+    let Ok(Err(3)) = scan(mut reader, |mut r| r.try_fold(0, add)) else { assert(false); return }
     assert(reader.fills() == 2 and reader.cleanups() == 1)
     # The step stopped at 3. Resume at 4, then surface the producer's error.
     var last = 0
-    let Err(.Refused) = reader.fold(0, |take total, item| {
+    let Err(.Refused) = scan(mut reader, |mut r| r.fold(0, |take total, item| {
         last = int.from(item[0])
         total + last
-    }) else { assert(false); return }
+    })) else { assert(false); return }
     assert(last == 4 and reader.cleanups() == 2)
-    let Err(.Refused) = reader.try_fold(0, add) else { assert(false); return }
+    let Err(.Refused) = scan(mut reader, |mut r| r.try_fold(0, add)) else { assert(false); return }
     assert(reader.cleanups() == 3)
 }
 
 fn exercise() {
     folds()
     var stream = Reader.new()
-    let Ok(true) = stream.any(|item| item[0] == 1) else { assert(false); return }
+    let Ok(true) = scan(mut stream, |mut r| r.any(|item| item[0] == 1)) else { assert(false); return }
     assert(stream.fills() == 1 and stream.cleanups() == 1)
-    let Ok(false) = stream.all(|item| item[0] != 2) else { assert(false); return }
+    let Ok(false) = scan(mut stream, |mut r| r.all(|item| item[0] != 2)) else { assert(false); return }
     assert(stream.fills() == 1 and stream.cleanups() == 2)
     var trace_bytes = 0
-    let Err(.Refused) = stream.any(|item| {
+    let Err(.Refused) = scan(mut stream, |mut r| r.any(|item| {
         trace_bytes = trace_bytes * 10 + int.from(item[0])
         false
-    }) else { assert(false); return }
+    })) else { assert(false); return }
     assert(trace_bytes == 34 and stream.cleanups() == 3)
-    let Err(.Refused) = stream.all(|item| true) else { assert(false); return }
+    let Err(.Refused) = scan(mut stream, |mut r| r.all(|item| true)) else { assert(false); return }
     var reader = Reader.new()
     var seen_first: u8 = 0
     let .Ok(true) = find_with(mut reader, |item| item[0] == 1, |item| { seen_first = item[0] }) else {
@@ -287,7 +303,7 @@ fn exercise() {
     assert(trace == 39)
     # Local break on a fallible loop yields Ok(()), leaving producer cleanup complete.
     var stopped_at: u8 = 0
-    let .Ok(_) = for item in mut reader {
+    let .Ok(_) = for mut item in reader {
         stopped_at = item[0]
         break
     } else { assert(false); return }
@@ -349,7 +365,7 @@ fn scan(mut reader: Reader, mut log: int, propagate: bool) -> ! ScanError {
     defer { log = log * 10 + 8 }
     scope s {
         defer { if s.is_cancelled() { log = log * 10 + 6 } }
-        for item in mut reader {
+        for mut item in reader {
             defer { if s.is_cancelled() { log = log * 10 + 4 } else { log = log * 10 + 5 } }
             if item[0] == 2 {
                 if propagate { refuse()? }
@@ -360,8 +376,8 @@ fn scan(mut reader: Reader, mut log: int, propagate: bool) -> ! ScanError {
 }
 fn nested(mut first: Reader, mut second: Reader, mut observed: bool) -> ! ScanError {
     scope s {
-        for a in mut first {
-            for b in mut second {
+        for mut a in first {
+            for mut b in second {
                 defer { observed = s.is_cancelled() }
                 return
             }?
@@ -386,7 +402,7 @@ fn main() {
         var cancelled = false
         'done: loop {
             scope inner {
-                for item in mut reader {
+                for mut item in reader {
                     defer { cancelled = inner.is_cancelled() }
                     break 'done
                 } catch _ => { assert(false); return }
@@ -407,13 +423,13 @@ fn outer_places_survive_empty_and_stopped_traversals() {
     let dir = project(
         PRODUCER,
         r#"fn recover(mut reader: Reader, take fallback: Text, choose: bool) -> Text {
-    for line in mut reader {
+    for mut line in reader {
         if choose and line[0] == 2 and fallback.str() == "hit" { return take fallback }
     } catch _ => {}
     take fallback
 }
 fn select(mut reader: Reader, backup: Str) -> Str from backup {
-    for line in mut reader {
+    for mut line in reader {
         if line[0] == 2 { return backup }
     } catch _ => {}
     "empty"
@@ -447,19 +463,19 @@ fn main() {
 
     for (source, message) in [
         (
-            "fn bad(mut r: Reader, take x: Text) -> Text { for line in mut r { let s = x.str(); defer { print(s) catch _ => assert(false) }; return take x } catch _ => {}; take x }",
+            "fn bad(mut r: Reader, take x: Text) -> Text { for mut line in r { let s = x.str(); defer { print(s) catch _ => assert(false) }; return take x } catch _ => {}; take x }",
             "conflicts with a live loan",
         ),
         (
-            "fn bad(mut r: Reader, x: Text) -> Text { for line in mut r { return take x } catch _ => {}; text(\"\") catch _ => trap() }",
+            "fn bad(mut r: Reader, x: Text) -> Text { for mut line in r { return take x } catch _ => {}; text(\"\") catch _ => trap() }",
             "cannot move out of a borrowed parameter",
         ),
         (
-            "fn bad(mut r: Reader, take x: Text) -> Text { for line in mut r { defer { let _ = x.str() }; return take x } catch _ => {}; take x }",
+            "fn bad(mut r: Reader, take x: Text) -> Text { for mut line in r { defer { let _ = x.str() }; return take x } catch _ => {}; take x }",
             "protected traversal exit place",
         ),
         (
-            "fn bad(mut r: Reader, backup: Str, other: Str) -> Str from other { for line in mut r { return backup } catch _ => {}; other }",
+            "fn bad(mut r: Reader, backup: Str, other: Str) -> Str from other { for mut line in r { return backup } catch _ => {}; other }",
             "returned view would escape",
         ),
         (
@@ -476,7 +492,7 @@ fn traversal_exit_views_keep_their_own_backing_across_modules() {
     let producer = format!(
         "{PRODUCER}\n{}",
         r#"pub fn select(mut reader: Reader, key: Str, backup: Str) -> Str? from value backup {
-    for item in mut reader {
+    for mut item in reader {
         if item[0] == 2 and key == "hit" { return Some(backup.trim()) }
     } catch _ => {}
     None
@@ -679,7 +695,7 @@ fn traversal_can_update_an_owner_before_returning_it() {
         r#"struct State { text: TextBuilder, count: int }
 fn collect(mut reader: Reader, stop: u8) -> TextBuilder {
     var state = State { text: TextBuilder.new(), count: 0 }
-    for line in mut reader {
+    for mut line in reader {
         state.count += 1
         state.text.append("x") catch _ => assert(false)
         if line[0] == stop {
@@ -705,7 +721,7 @@ fn main() {
         r#"view struct Saved { line: Span[u8] }
 fn bad(mut reader: Reader, fallback: Span[u8]) -> Saved from fallback {
     var saved = Saved { line: fallback }
-    for line in mut reader {
+    for mut line in reader {
         saved.line = line
         return take saved
     } catch _ => {}
@@ -722,7 +738,7 @@ fn bad(mut reader: Reader, fallback: Span[u8]) -> Saved from fallback {
             &format!(
                 r#"fn bad(mut reader: Reader) -> TextBuilder {{
     var x = TextBuilder.new()
-    for line in mut reader {{
+    for mut line in reader {{
         x.append("before") catch _ => assert(false)
         defer {{ {cleanup} }}
         return take x
@@ -747,7 +763,7 @@ impl Drop for Token { fn drop(mut self) { print(self.id) catch _ => assert(false
 struct Pair { answer: Token, other: Token }
 struct Request { pair: Pair, needle: u8 }
 fn choose(mut reader: Reader, take request: Request) -> Token {
-    for line in mut reader {
+    for mut line in reader {
         if line[0] == request.needle and request.pair.answer.id == 1 {
             defer { assert(request.pair.other.id == 2) }
             return take request.pair.answer
@@ -848,7 +864,12 @@ fn reject(producer: &str, main: &str, message: &str) -> serde_json::Value {
 fn a_visitor_alone_cannot_supply_a_pull_step() {
     reject(
         PRODUCER,
-        "fn scan() -> ! ScanError { for item? in Reader.new() {} }\nfn main() {}",
+        r#"struct Visits {}
+impl Each[int, ScanError] for Visits {
+    fn each(self, visit) { if let .Stop = visit(1) { return } }
+}
+fn scan(mut visits: Visits) -> ! ScanError { for item? in mut visits {} }
+fn main() {}"#,
         "unknown method next",
     );
 }
@@ -1076,14 +1097,29 @@ fn main() {
 
 #[test]
 fn discarded_traversal_points_to_the_loop_and_explains_propagation() {
+    let pull = "fn bad(mut r: Reader) -> ! ScanError { for item in mut r {} }";
+    let diag = reject(
+        PRODUCER,
+        &format!("import std.collections.Pull\n{pull}"),
+        "fallible cursor requires `for x? in mut cursor`",
+    );
+    assert_eq!(diag["primary"]["col"], pull.rfind("r {}").unwrap() + 1);
+    assert!(
+        diag["message"].as_str().unwrap().contains("catch"),
+        "{diag}"
+    );
+
     for main in [
-        "fn bad(mut r: Reader) { for item in mut r {} }",
-        "fn bad(mut r: Reader) -> void ! ScanError { for item in mut r {} }",
-        "fn bad(mut r: Reader) { let _ = for item in mut r {} }",
-        "fn bad(mut r: Reader) { for item in mut r {}; return }",
+        "fn bad(mut r: Reader) { for mut item in r {} }",
+        "fn bad(mut r: Reader) -> void ! ScanError { for mut item in r {} }",
+        "fn bad(mut r: Reader) { let _ = for mut item in r {} }",
+        "fn bad(mut r: Reader) { for mut item in r {}; return }",
     ] {
         let diag = reject(PRODUCER, main, "fallible traversal result must be used");
-        assert_eq!(diag["primary"]["col"], main.find("for item").unwrap() + 1);
+        assert_eq!(
+            diag["primary"]["col"],
+            main.find("for mut item").unwrap() + 1
+        );
         let hint = diag["hint"].as_str().unwrap();
         assert!(hint.contains("}?") && hint.contains("catch"), "{diag}");
     }
@@ -1093,7 +1129,7 @@ fn discarded_traversal_points_to_the_loop_and_explains_propagation() {
 fn rejects_escape_overlap_discard_and_moves() {
     for (main, message) in [
         (
-            "fn bad(mut r: Reader, mut saved: Span[u8]) { let _ = for item in mut r { saved = item } }",
+            "fn bad(mut r: Reader, mut saved: Span[u8]) { let _ = for mut item in r { saved = item } }",
             "cannot retain a view of 'item' in 'saved'",
         ),
         (
@@ -1101,11 +1137,11 @@ fn rejects_escape_overlap_discard_and_moves() {
             "cannot retain a view of 'item' in 'saved'",
         ),
         (
-            "fn bad(mut r: Reader, backup: Span[u8]) -> Span[u8] from backup { let _ = for item in mut r { return item }; backup }",
+            "fn bad(mut r: Reader, backup: Span[u8]) -> Span[u8] from backup { let _ = for mut item in r { return item }; backup }",
             "view dependency",
         ),
         (
-            "fn use_cb(f: (Span[u8]) -> void, item: Span[u8]) { f(item) }\nfn bad(mut r: Reader, mut saved: Span[u8]) { let _ = for item in mut r { use_cb(|line| { saved = line }, item) } }",
+            "fn use_cb(f: (Span[u8]) -> void, item: Span[u8]) { f(item) }\nfn bad(mut r: Reader, mut saved: Span[u8]) { let _ = for mut item in r { use_cb(|line| { saved = line }, item) } }",
             "cannot retain a view of 'line' in 'saved'",
         ),
         (
@@ -1348,7 +1384,7 @@ fn adapters_forward_stop_through_loops_and_scoped_callbacks() {
         "{PRODUCER}\n{}",
         r#"
 pub fn even(mut r: Reader, visit: (u8) -> Control) -> ! ScanError {
-    for item in mut r {
+    for mut item in r {
         if item[0] % 2 == 0 {
             if let .Stop = visit(item[0]) { break }
         }
@@ -1356,7 +1392,7 @@ pub fn even(mut r: Reader, visit: (u8) -> Control) -> ! ScanError {
 }
 
 pub fn until_stop(mut r: Reader, visit: (u8) -> Control) -> ! ScanError {
-    for item in mut r {
+    for mut item in r {
         if item[0] == 0 { fail .Refused }
         if let .Stop = visit(item[0]) { return }
     }?
@@ -1755,7 +1791,7 @@ fn consumer_reports_after_cleanup_without_forwarding_a_stop() {
         "{PRODUCER}\n{}",
         r#"pub fn search(mut r: Reader, accept: (u8) -> bool, report: (int) -> void) -> bool ! int {
     defer { report(r.cleanups()) }
-    for item in mut r {
+    for mut item in r {
         if accept(item[0]) { return true }
         if item[0] == 2 { fail 2 }
     } catch _ => fail 3
@@ -1784,7 +1820,7 @@ fn main() {
     // Even a scalar-only hook is unresolved while forwarding a visitor.
     let forward = r#"fn forward(mut r: Reader, report: (int) -> void, visit: (u8) -> Control) -> ! ScanError {
     defer { report(r.cleanups()) }
-    for item in mut r {
+    for mut item in r {
         if let .Stop = visit(item[0]) { return }
     }?
 }"#;
@@ -2052,28 +2088,17 @@ impl Records {
     }
 }
 
-impl EachStream[Str] for Records {
-    fn each_stream(mut self, visit) {
-        var count = 0
-        defer { self.finish(count) }
-        while let Some(line) = self.next() {
-            count += 1
-            if let .Stop = visit(line) { return }
-        }
-    }
-}
-
-pub trait Pull {
+pub trait Source {
     type Item
     fn pull(mut self) -> Self.Item? from self
 }
 
-impl Pull for Input {
+impl Source for Input {
     type Item = Str
     fn pull(mut self) -> Str? from self { significant(mut self.rest) }
 }
 
-pub fn seek[S: Pull](mut source: S, matches: (S.Item) -> bool, finish: (int) -> void) -> bool {
+pub fn seek[S: Source](mut source: S, matches: (S.Item) -> bool, finish: (int) -> void) -> bool {
     var count = 0
     defer { finish(count) }
     while let Some(item) = source.pull() {
@@ -2088,7 +2113,10 @@ pub fn seek[S: Pull](mut source: S, matches: (S.Item) -> bool, finish: (int) -> 
     let main = r##"import .source.{Records, SettingError, seek}
 
 fn visit_marker(mut rows: Records, marker: Str) -> bool {
+    var count = 0
+    defer { rows.finish(count) }
     for row in mut rows {
+        count += 1
         if row == marker { return true }
     }
     false
@@ -2114,7 +2142,7 @@ fn check_reader() -> ! ScanError {
     # Gate 1 refillable Reader: defer scrubs consumed byte and tracks cleanups.
     var reader = Reader.new()
     var seen: u8 = 0
-    for item in mut reader {
+    for mut item in reader {
         seen = item[0]
         break
     }?
@@ -2156,4 +2184,45 @@ fn main() {
     let bad_seek_main = main.replace("|count| rows.finish(count)", "|_| { let _ = rows.next() }");
     let diag = reject(&producer, &bad_seek_main, "conflicts with a live loan");
     assert_eq!(diag["code"], "V1004", "{diag}");
+}
+
+#[test]
+fn pull_impl_without_inherent_next_works_in_for_and_field_place() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'pull_trait'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"
+import std.collections.Pull
+struct Counter { n: int, limit: int }
+impl Pull[int] for Counter {
+    fn next(mut self) -> int? {
+        if self.n >= self.limit { return None }
+        self.n += 1
+        Some(self.n)
+    }
+}
+struct Holder { cursor: Counter }
+fn main() {
+    var c = Counter { n: 0, limit: 4 }
+    assert((c.next() ?? 0) == 1)
+    var sum = 0
+    for x in mut c { sum += x }
+    assert(sum == 9)
+
+    var h = Holder { cursor: Counter { n: 0, limit: 3 } }
+    var hsum = 0
+    for x in mut h.cursor { hsum += x }
+    assert(hsum == 6)
+}
+"#,
+    )
+    .unwrap();
+    success(vero(root, &["run"]));
 }

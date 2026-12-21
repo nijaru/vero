@@ -240,8 +240,8 @@ pub trait Each[Item, E = never] {
     fn each(self, visit: (Item) -> Control) -> void ! E
 }
 
-pub trait EachStream[Item, E = never] {
-    fn each_stream(mut self, visit: (Item) -> Control) -> void ! E
+pub trait Pull[Item, E = never] {
+    fn next(mut self) -> Item? ! E from self
 }
 
 pub trait EachMut[Item, E = never] {
@@ -256,11 +256,17 @@ pub trait EachTake[Item, E = never] {
 | Loop | Required trait | Access and traversal |
 |---|---|---|
 | `for x in xs` | `Each` | Borrow a stable source and read its items. |
-| `for x in mut reader` | `EachStream` | Borrow an advancing producer exclusively and read each offered item. |
+| `for x in mut cursor` | `Pull[Item]` | Read successive items with `next()`. |
+| `for x? in mut cursor` | `Pull[Item, E]` | Read with `next()?`, propagating step errors. |
 | `for mut x in xs` | `EachMut` | Borrow a stable source exclusively and update each yielded place in situ. |
 | `for x in take xs` | `EachTake` | Acquire the source and transfer ownership of each visited item. |
 
-The checker rejects a missing or ambiguous witness for the selected trait.
+For a concrete cursor, both `c.next()` and a pull loop use an inherent
+`next` first, otherwise the `Pull` implementation. With `E = never`,
+`next` returns `Item?`. An inherent method can specify a more precise
+loan than the trait, as [JSON cursors](../stdlib/json.md) do.
+
+For visiting loops the checker rejects a missing or ambiguous witness for the selected trait.
 Traversal never copies or acquires a source to supply a missing entry.
 In a consuming loop, `break` preserves items already transferred out of
 the body. Body cleanup disposes of any item still owned there, and the
@@ -276,7 +282,7 @@ reuse its buffer.
 The loop prepares its source once, before starting traversal. A
 `break` or `continue` in the source targets an enclosing loop under
 the [loop rules](04-control-and-errors.md#loops-and-scoped-iteration).
-Once traversal begins, body fallthrough and local `continue` yield
+In a visiting loop, body fallthrough and local `continue` yield
 `.More`. A `break` yields `.Stop`. A `return`, `fail`, failing `?`, or
 transfer to an outer loop saves any outgoing payload and yields `.Stop`.
 The outgoing value cannot depend on the visit. A terminating path may
@@ -295,15 +301,10 @@ cleanup, the checker rejects recognized stream advancement and unresolved
 callbacks or trait dispatch. A helper receiving `visit` must preserve this
 contract in its checked interface.
 
-For `EachStream`, the item that triggered `.Stop` counts as consumed,
-even when the loop body exited with an error. The next traversal starts
-at the next logical item. A producer may already have buffered more input. Cleanup must keep
-that unread input available and must not fetch another item. It may release
-the consumed bytes or update counters. This is a producer obligation:
-the checker cannot tell whether an arbitrary field update increments a
-counter or skips a record. Give a bookkeeping helper exclusive access
-only to the counters, or use a [region](02-ownership-and-borrowing.md#named-disjoint-regions-partial-self-borrowing)
-that excludes the cursor position.
+A pull loop stops by not calling `next` again. The deciding item has
+already been consumed. Effect checking tracks `Pull.next` and JSON cursor
+steps (`json_cursors`) so a visiting producer cannot advance a cursor
+in stop-sensitive cleanup.
 
 A function that consumes a loop without forwarding a visitor can run an
 ordinary callback in its enclosing `defer`. At that point the producer has
@@ -328,7 +329,10 @@ it may resume traversal after the call.
 
 ### Fallible loops
 
-The selected traversal requirement determines the loop's result type.
+Pull loops yield `void`. The `?` on the binding propagates errors from
+individual steps, including the final check for EOF.
+
+For visiting loops the selected trait determines the loop's result type.
 With `E` known to be `never`, the loop yields `()`. Otherwise it yields `Result[void, E]`,
 preserving the producer's result after cleanup. Apply `?` or `catch` to
 the completed loop expression to propagate or handle its error. A `?`
@@ -341,22 +345,23 @@ import std.fs.File
 import std.io.IoError
 
 fn print_lines(mut file: File) -> ! IoError {
-    for line in mut file.lines() {
+    for line? in file.lines() {
         print(line)?
-    }?
+    }
 }
 ```
 
 ### Traversal helpers
 
-- On `Each` and `EachStream`, `any(pred)` stops at the first true result
+- On `Each` and `Pull`, `any(pred)` stops at the first true result
   and `all(pred)` at the first false result. On exhaustion they return
   false and true respectively. Producer errors propagate. A stopped
   stream resumes after the deciding item.
-- `find(pred, visit_match)` calls the continuation on the first match
-  during its visit. `find_map(project)` stops at the first `Some` and
+- `Each.find(pred, visit_match)` calls the continuation during the first
+  matching visit. `Pull.find(pred)` returns the match borrowed from the
+  cursor. On both traits `find_map(project)` stops at the first `Some` and
   returns that independently owned result. Both distinguish absence
-  from a producer error. On `EachStream`, either helper leaves the cursor
+  from a producer error. On `Pull`, either helper leaves the cursor
   immediately after the matched item. Unread buffered input stays intact
   for the next traversal.
 - A stable collection can offer a yielding read or mutable `accessor`
@@ -377,13 +382,14 @@ fn print_lines(mut file: File) -> ! IoError {
 
 Statically dispatched traversal adapters specialize into the producer’s
 loop. A `filter`–`map`–`fold` chain must not require a heap iterator,
-clone, intermediate collection or virtual call. A mapped view stays within
-the downstream visit. Both `Each` and `EachStream` provide
+clone, intermediate collection or virtual call. An `Each` map lends its result during the visit.
+`Pull.map` requires `from value item`: `next` drops the item slot before
+returning the mapped value. Both `Each` and `Pull` provide
 [lazy `filter` and `map`](../stdlib/collections.md#traversal-search), `fold` and
 `try_fold`. Adapters preserve the source's traversal mode. A stream
 adapter borrows a named source exclusively or owns a fresh or explicitly
 transferred source. Stopping it consumes the deciding item, not the
-remaining input. The adapter does not turn a visit into a pull step.
+remaining input.
 
 ## Closed structural derives
 

@@ -4,7 +4,7 @@ use std::process::{Command, Output};
 use vero::util::TempDir;
 
 const LIB: &str = r#"
-import std.collections.{Control, Each, EachStream}
+import std.collections.Each
 
 pub trait Metric[T] { fn measure(self, bias: T) -> T }
 pub trait Flag { fn present(self) -> bool }
@@ -52,29 +52,33 @@ pub struct Buf { bytes: Array[u8, 4] }
 impl Buf {
     pub fn new() -> Buf { Buf { bytes: [1, 2, 3, 4] } }
     pub fn first(self) -> u8 { self.bytes[0] }
-    pub fn stream(mut self) -> opaque EachStream[Span[u8], ScanError] from self {
+    pub fn stream(mut self) -> opaque Pull[Span[u8], ScanError] from self {
         stream_of(mut self)
     }
 }
 view struct Reader { bytes: MutSpan[u8], cursor: int }
-impl EachStream[Span[u8], ScanError] for Reader {
-    fn each_stream(mut self, visit) {
-        while self.cursor < self.bytes.len() {
-            let i = self.cursor
-            self.cursor += 1
-            let control = visit(self.bytes.as_span().slice(i..self.cursor))
-            self.bytes[i] = 0
-            if let .Stop = control { return }
-        }
-        fail .End
+impl Reader {
+    fn scrub(mut self) {
+        if self.cursor > 0 { self.bytes[self.cursor - 1] = 0 }
     }
 }
-pub fn stream_of(mut buf: Buf) -> opaque EachStream[Span[u8], ScanError] from buf {
+impl Drop for Reader { fn drop(mut self) { self.scrub() } }
+impl Pull[Span[u8], ScanError] for Reader {
+    fn next(mut self) -> Span[u8]? ! ScanError {
+        self.scrub()
+        if self.cursor == self.bytes.len() { fail .End }
+        let i = self.cursor
+        self.cursor += 1
+        Some(self.bytes.as_span().slice(i..self.cursor))
+    }
+}
+pub fn stream_of(mut buf: Buf) -> opaque Pull[Span[u8], ScanError] from buf {
     Reader { bytes: buf.bytes.span_mut(), cursor: 0 }
 }
 pub fn direct_reader(mut buf: Buf) -> void ! ScanError {
     var reader = Reader { bytes: buf.bytes.span_mut(), cursor: 0 }
-    assert(reader.find(|item| item[0] == 1, |_| {})?)
+    let Some(first) = reader.find(|item| item[0] == 1)? else { assert(false); return }
+    assert(first[0] == 1)
     let .Some(n) = reader.find_map(|item| Some(item[0]))? else { assert(false); return }
     assert(n == 2)
 }
@@ -89,18 +93,17 @@ fn double(x: int) -> Option[int] { Some(x * 2) }
 fn apply(f: (int) -> int, n: int) -> int { f(n) }
 fn exercise_stream(mut buf: Buf) -> void ! ScanError {
     var s = stream_of(mut buf)
-    for item in mut s {
+    for item? in mut s {
         assert(item[0] == 1)
         break
-    }?
-    var matched: u8 = 0
-    assert(s.find(|item| item[0] == 2, |item| { matched = item[0] })?)
-    assert(matched == 2)
+    }
+    let Some(matched) = s.find(|item| item[0] == 2)? else { assert(false); return }
+    assert(matched[0] == 2)
     let .Some(n) = s.find_map(|item| Some(item[0]))? else { assert(false); return }
     assert(n == 3)
     let .Some(n) = s.find_map[u8](|item| if item[0] == 4 { Some(item[0]) } else { None })? else { assert(false); return }
     assert(n == 4)
-    let .Err(.End) = s.find(|_| true, |_| {}) else { assert(false); return }
+    let .Err(.End) = s.find(|_| true) else { assert(false); return }
     let .Err(.End) = s.find_map(|item| Some(item[0])) else { assert(false); return }
 }
 fn exercise() {
@@ -130,7 +133,9 @@ fn exercise() {
     assert(buf.first() == 0)
     var method_buf = Buf.new()
     var stream = method_buf.stream()
-    let .Ok(true) = stream.find(|item| item[0] == 1, |_| {}) else { assert(false); return }
+    let .Ok(Some(_)) = stream.find(|item| item[0] == 1) else { assert(false); return }
+    drop(take stream)
+    assert(method_buf.first() == 0)
     let xs = [6, 7, 8]
     var seen = 0
     assert(xs.find(|x| x == 7, |x| { seen = x }))
@@ -205,7 +210,7 @@ fn opaque_returns_and_search_use_native_direct_calls_and_cleanup() {
             "{output}"
         );
         assert!(
-            output.contains("opaque EachStream[Span[u8], ScanError] from buf"),
+            output.contains("opaque Pull[Span[u8], ScanError] from buf"),
             "{output}"
         );
         if mode == Some("--api") {
@@ -324,12 +329,12 @@ fn rejects_opaque_identity_leaks_and_visit_escapes() {
             "expected opaque",
         ),
         (
-            "fn bad(mut buf: Buf) -> opaque EachStream[Span[u8], ScanError] { Reader { bytes: buf.bytes.span_mut(), cursor: 0 } }",
+            "fn bad(mut buf: Buf) -> opaque Pull[Span[u8], ScanError] { Reader { bytes: buf.bytes.span_mut(), cursor: 0 } }",
             "",
             "opaque view result requires a `from`",
         ),
         (
-            "fn bad(mut a: Buf, mut b: Buf) -> opaque EachStream[Span[u8], ScanError] from a { stream_of(mut b) }",
+            "fn bad(mut a: Buf, mut b: Buf) -> opaque Pull[Span[u8], ScanError] from a { stream_of(mut b) }",
             "",
             "returned view would escape",
         ),
@@ -366,12 +371,12 @@ fn rejects_opaque_identity_leaks_and_visit_escapes() {
         ),
         (
             "",
-            "fn main() { var b = Buf.new(); var s = stream_of(mut b); var saved: Option[Span[u8]] = None; let _ = s.find(|_| true, |item| { saved = Some(item) }) }",
+            "fn main() { var b = Buf.new(); var s = stream_of(mut b); var saved: Option[Span[u8]] = None; let _ = s.find(|item| { saved = Some(item); true }) }",
             "cannot retain a view of 'item' in 'saved'",
         ),
         (
             "",
-            "fn main() { var b = Buf.new(); var s = stream_of(mut b); let _ = b.first(); let _ = s.find(|_| true, |_| {}) }",
+            "fn main() { var b = Buf.new(); var s = stream_of(mut b); let _ = b.first(); let _ = s.find(|_| true) }",
             "loan",
         ),
     ] {

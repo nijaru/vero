@@ -299,6 +299,8 @@ impl Builder<'_> {
             }
             if let Some(borrower) = borrower
                 && !matches!(expr.ty, Type::Closure(_))
+                && !(matches!(&expr.ty, Type::Opaque(id, _) if self.program.opaques[id.0].dependent)
+                    && Self::borrows_cursor(expr))
                 && (!expr.ty.may_carry_view(self.program, self.env())
                     || may_own_backing(self.program, self.env(), &expr.ty))
             {
@@ -1177,20 +1179,16 @@ impl Builder<'_> {
                 ..
             } => {
                 let method = &self.program.traits[trait_id.0].methods[*method_index];
-                let pull = *trait_id == self.program.builtins.pull_trait;
-                let borrowed_adapter = pull
-                    && arg.parameter == 0
-                    && matches!(arg.value.ty, Type::Opaque(..))
-                    && Self::borrows_cursor(&arg.value);
                 // Component paths are declared against Result, but ! never
                 // exposes the success payload directly, including its loans.
-                let infallible = pull
+                // On DynMethod, `strip_never_error` is `error != Type::Never`.
+                let infallible = *trait_id == self.program.builtins.pull_trait
                     && (matches!(target, CallTarget::TraitMethod { trait_args, .. }
-                    if trait_args.last() == Some(&Type::Never))
+                        if trait_args.last() == Some(&Type::Never))
                         || matches!(
                             target,
                             CallTarget::DynMethod {
-                                strip_never_error: true,
+                                strip_never_error: false,
                                 ..
                             }
                         ));
@@ -1200,9 +1198,6 @@ impl Builder<'_> {
                     .filter(|s| s.param == arg.parameter)
                     .filter_map(|source| {
                         let mut transfer = declared(source);
-                        if borrowed_adapter {
-                            transfer.mode = TransferMode::WholeValue;
-                        }
                         if infallible && !transfer.component.is_empty() {
                             transfer.component = transfer
                                 .component

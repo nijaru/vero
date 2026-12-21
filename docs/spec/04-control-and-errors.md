@@ -110,7 +110,12 @@ before each iteration. `while let Pat = expr` re-evaluates its head,
 binding the successful pattern for that iteration and stopping
 on mismatch.
 
-`for line? in mut cursor { ... }` is a pull loop. It checks the same
+`for x in mut cursor` calls `cursor.next()` until it returns `None`.
+It accepts irrefutable patterns such as `for (k, v) in mut h.cursor`.
+If `next` can fail, the unmarked binding rejects. Use `for x? in mut cursor`
+to propagate or `while let Some(x) = cursor.next() catch e => ...` to recover.
+
+`for line? in mut cursor { ... }` checks the same
 step as `while let Some(line) = cursor.next()? { ... }`. The method
 must take just a mutable receiver and return `T? ! E`. The binding's
 `?` follows [ordinary propagation](#result-first-error-handling), including
@@ -125,18 +130,19 @@ return or failure does not request another item. Loans from the cursor
 cannot remain live across the next exclusive access. The loop itself
 returns `void`; it does not use a visitor or require a trailing `?`.
 
-The unmarked bindings below use the collection protocols:
+A fresh cursor call also works without a named place, as in `for x? in open()`.
 
 | Loop head | Requirement | Access |
 | --- | --- | --- |
 | `for x in xs` | `Each` | Borrow the source for reading and bind an item for reading |
 | `for mut x in xs` | `EachMut` | Borrow the source exclusively and bind each yielded mutable place |
 | `for x in take xs` | `EachTake` | Transfer the source to the loop and bind owned items |
-| `for x in mut reader` | `EachStream` | Borrow a stateful source exclusively and bind the item from each step |
+| `for x in mut cursor` | `Pull[Item]` | Advance an infallible cursor exclusively |
+| `for x? in mut cursor` | `Pull[Item, E]` | Propagate each step's error, including on the check for EOF |
 
 Each loop head selects a [scoped iteration trait](05-generics-and-traits.md#scoped-iteration).
 The selected form determines source access and item acquisition. The source is prepared once. An
-iteration step may stop or yield one item to the loop body. `Control`
+iteration step may stop or yield one item to the loop body. For the three visiting forms, `Control`
 represents continuation or exit when the body hands control back to
 the iteration protocol. A yielded place or dependent view is scoped
 to the current step. The cursor can resume or reuse its buffer only
@@ -154,16 +160,17 @@ While a `for` source expression is being evaluated, a `break` or
 `continue` can target only an enclosing loop. It rejects if there is
 no enclosing loop or if its label names the not-yet-entered `for`.
 
-When the selected traversal's `E` is known to be `never`, the loop is
+For a visiting loop, when the selected trait's `E` is known to be `never`, the loop is
 infallible. Otherwise the `for` expression has type `Result[void, E]`.
 Exhaustion or a local `break` yields `Ok(())`. A producer failure yields
 `Err(e)` after iteration cleanup. Use postfix `?` to propagate the error
 or `catch` to recover or map it.
 
 ```vero
-for line in mut file.lines() {
+var cursor = file.lines()
+while let Some(line) = cursor.next() catch e => fail .File(e) {
     inspect(line)
-} catch e => fail .File(e)
+}
 ```
 
 ### Recursion and stack bounds

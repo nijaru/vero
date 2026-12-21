@@ -347,7 +347,7 @@ for access and dependency rules.
 - Traits and ordering: `Copy`, `Storable`, `Clone`, `TryClone`, `Drop`,
   `Send`, `Share`, `Transfer`, `Zeroable`, `Equal`, `PartialOrder`, `Order`,
   `Ordering`, `Hash`, `Debug`, `Display`, `TextSink`.
-- Iteration: `Each`, `EachMut`, `EachTake`, `EachStream`, `Control`.
+- Iteration: `Each`, `EachMut`, `EachTake`, `Pull`, `Control`.
 - Values and containers: `Option` (`Some`, `None`), `Result` (`Ok`, `Err`),
   `Array`, `Box`, `List`, `Span`, `MutSpan`, `Range`, `Index`, `Map`, `Set`,
   `Arena`, `ArenaVal`, `Pool`, `PoolView`, `Id`, `Table`, `TableSpan`,

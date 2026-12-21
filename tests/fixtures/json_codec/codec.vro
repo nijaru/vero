@@ -35,7 +35,7 @@ fn read_endpoint(value: Value) -> Endpoint ! CodecError {
     var fields = value.fields([("host", EndpointTag.Host), ("port", EndpointTag.Port)])?
     var host: Text? = None
     var port: u16? = None
-    for pair in mut fields {
+    for pair? in mut fields {
         let (tag, field) = pair
         match tag {
             .Host => {
@@ -48,7 +48,7 @@ fn read_endpoint(value: Value) -> Endpoint ! CodecError {
                 port = Some(u16.parse(field.raw())?)
             },
         }
-    }?
+    }
     let host = (take host) ?? fail .Missing
     Endpoint.new(take host, port ?? fail .Missing)?
 }
@@ -83,7 +83,7 @@ pub fn decode(input: Str) -> Route ! CodecError {
     var label: Text? = None
     var listener: Endpoint? = None
     var action: Action? = None
-    for pair in mut fields {
+    for pair? in mut fields {
         let (tag, value) = pair
         match tag {
             .Label => {
@@ -96,7 +96,7 @@ pub fn decode(input: Str) -> Route ! CodecError {
                 action = Some(read_action(value)?)
             },
         }
-    }?
+    }
     let label = (take label) ?? fail .Missing
     let listener = (take listener) ?? fail .Missing
     let action = (take action) ?? fail .Missing

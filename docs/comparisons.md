@@ -149,7 +149,7 @@ That result concerns the tested interface, not all Rust iterators.
 
 Vero separates the two storage promises. The [fixed-page parser](specimens/fixed-page/README.md)
 can return a view backed by caller storage. For a refillable source,
-`find` calls the consumer during the visit. `find_map` can return an
+`Pull.find` lends the match until the next refill. `find_map` can return an
 independent projection. Saving a short `Str` can keep an entire document
 borrowed; copying just the selected text can free the caller to replace it.
 Try retaining a line in the [streaming processor](specimens/streaming-processor/README.md).
@@ -672,8 +672,17 @@ nor the generic loop rejection is a proposed Vero requirement. The
 [search contract](design/iteration.md#search-twice-without-losing-the-next-record)
 distinguishes borrowing a cursor from exporting a visit's temporary.
 
+Vero replaced `EachStream` and `LineSource` with `Pull[Item, E = never]`.
+One `next` supports loops, borrowed search and resumption. `Each` keeps
+its visitor for items that cannot survive a step. Two soundness checks
+matter: `Pull.map` requires `from value item` because the item slot dies
+before `next` returns, and fallible defaults retain the producer error's
+dependency on `self` even when success is independent. Precision is still
+limited: adapter loans merge, so a match from `c.filter(pred).find(test)`
+can keep `pred`'s captures borrowed until the match's last use.
+
 Vero's [`std.query.find`](stdlib/io.md#stdquery) returns the selected loan
-directly from a generic `LineSource` loop. The [two-search
+directly from a generic `Pull[Str, IoError]` loop. The [two-search
 test](../tests/stdlib_modules.rs) checks adjacent matches, a refill
 between them, a malformed suffix and resumption. Removing the first
 copy fails at the second search. Saving the predicate argument or
@@ -1939,7 +1948,7 @@ persistence or real ticket issuance.
 ### What can the current warning command reuse?
 
 At `c72d49f` on macOS arm64, a native command passed a named stdin
-cursor to an imported `best(mut lines: some EachStream[Str, IoError],
+cursor to the then-current `best(mut lines: some EachStream[Str, IoError],
 prefix: Str = "WARN ") -> Text ! IoError`. It copied each strictly longer
 match with `Text.from`, then wrote the winner and LF and flushed only
 after a successful scan. The empty sentinel works because the prefix
@@ -1968,8 +1977,8 @@ now defaults its predicate to a capture-free closure.
 At `fb2a5ff` on macOS arm64 with LLVM 23, the
 [inline and imported commands](../tests/stdlib_modules.rs) agreed on
 empty input, first tie, final unterminated line, a 128 KiB refill and
-late invalid UTF-8. The imported helper takes `mut lines: some LineSource`
-and defaults its prefix to `"WARN "`. Saving the callback argument as a
+late invalid UTF-8. The imported helper then took `mut lines: some LineSource`
+and defaulted its prefix to `"WARN "`. Saving the callback argument as a
 `Str` instead of keeping an independent winner gave V1005 at the assignment.
 
 With file input repeating `WARN a`, `WARN long`, `INFO longest`, `WARN tied`

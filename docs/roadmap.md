@@ -41,6 +41,10 @@ the compiler is self-hosted to define those obligations.
 
 ### Language simplification · weeks
 
+Cursor consolidation landed. `Pull[Item, E = never]` replaces separate
+stream and line-source traits for loops, search and lazy adapters. Keep
+`Each`, `EachMut` and `EachTake` for stable reads, mutation and transfer.
+
 The [comparison](design/foundations.md#decision-trial-make-the-desk-a-service)
 found that storing work as data and storing a function can give the same
 answers but different transfer and effect guarantees. The [correctness
@@ -94,18 +98,11 @@ no custom cleanup.
 
 ### Active sprint · days
 
-**Can one traversal interface replace two?** Start with the
-[compressed scan](design/iteration.md#extract-the-compressed-scan)
-and [Logscope](../examples/logscope/README.md). Try removing the
-visitor interface where a pull cursor already does the work.
-
-1. Extract a search, stop at a match and resume. Check the next read,
-   a borrowed match, a mutable visit and an error after the match.
-2. Try the same change with a push-only producer. Reject an adapter
-   that needs hidden buffering, work after stop or a new worker.
-3. Compare the public signatures, diagnostics, allocations and dispatch.
-   Remove redundant APIs; keep a separate contract only where a caller
-   needs the difference.
+**Cursor consolidation landed.** The [streaming processor](specimens/streaming-processor/README.md)
+borrows a match and resumes through the same `Pull` interface. A break
+requests no further step. Push-only producers still honor `Control.Stop`.
+One precision limit remains: a borrowed match can keep a filter predicate's
+captures borrowed. See the [adapter contract](stdlib/collections.md#traversal-search).
 
 ### Review coverage
 
