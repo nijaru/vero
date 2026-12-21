@@ -575,14 +575,16 @@ impl Specializer<'_> {
                             && self.src.builtins.is_search_trait(*trait_id)
                             && let Type::Closure(shape) = &concrete_recv
                         {
-                            let visitor =
-                                &args.iter().find(|arg| arg.parameter == 1).unwrap().value;
-                            let visit = self.expression_type(visitor, src_subst);
                             let mut types = vec![shape.fields[0].1.clone()];
                             types.extend_from_slice(&shape.type_args);
-                            let shapes =
-                                [(LocalId(1), shape.fields[1].1.clone()), (LocalId(2), visit)]
-                                    .into();
+                            let mut shapes =
+                                BTreeMap::from([(LocalId(1), shape.fields[1].1.clone())]);
+                            if let Some(visitor) = args.iter().find(|arg| arg.parameter == 1) {
+                                shapes.insert(
+                                    LocalId(2),
+                                    self.expression_type(&visitor.value, src_subst),
+                                );
+                            }
                             let id = self.request_shaped_fn(
                                 shape.function,
                                 types,

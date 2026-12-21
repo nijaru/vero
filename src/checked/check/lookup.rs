@@ -24,7 +24,7 @@ fn collections(b: Builtins) -> impl Iterator<Item = Entry> {
         ("Box", Box),
         ("AllocationError", Enum(b.allocation_error_enum)),
         ("Each", Trait(b.each_trait)),
-        ("EachStream", Trait(b.each_stream_trait)),
+        ("Pull", Trait(b.pull_trait)),
         ("EachMut", Trait(b.each_mut_trait)),
         ("EachTake", Trait(b.each_take_trait)),
     ]

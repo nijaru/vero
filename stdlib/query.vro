@@ -1,4 +1,4 @@
-import std.io.{IoError, LineSource}
+import std.io.IoError
 import std.mem.AllocationError
 
 @derive(Debug)
@@ -7,16 +7,11 @@ pub enum QueryError {
     Save(AllocationError)
 }
 
-pub fn find[S: LineSource](mut input: S, matches: (Str) -> bool) -> Str? ! IoError from input {
-    for line? in mut input {
-        if matches(line) {
-            return Some(line)
-        }
-    }
-    None
+pub fn find[S: Pull[Str, IoError]](mut input: S, matches: (Str) -> bool) -> Str? ! IoError from input {
+    input.find(matches)?
 }
 
-pub fn max_by[S: LineSource](mut input: S, key: (Str) -> int, where: (Str) -> bool = |_| true) -> Text? ! QueryError {
+pub fn max_by[S: Pull[Str, IoError]](mut input: S, key: (Str) -> int, where: (Str) -> bool = |_| true) -> Text? ! QueryError {
     var best = TextBuilder.new()
     var score: int? = None
     while let Some(line) = input.next() catch e => fail .Read(take e) {

@@ -1,10 +1,10 @@
-import std.io.{IoError, LineSource}
+import std.io.IoError
 
 view struct Lines {
     rest: Str
 }
 
-impl LineSource for Lines {
+impl Pull[Str, IoError] for Lines {
     fn next(mut self) -> Str? ! IoError from self {
         self.rest.next_line(crlf: true)
     }

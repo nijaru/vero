@@ -79,7 +79,6 @@ impl Checker<'_> {
             io_error.clone(),
             "DirEntries",
             "entries",
-            "next_entry",
             HostedOp::OpenDirEntries,
             HostedOp::NextDirEntry,
             Type::Str,
@@ -89,7 +88,6 @@ impl Checker<'_> {
             io_error.clone(),
             "RawDirEntries",
             "entries_bytes",
-            "next_entry_bytes",
             HostedOp::OpenRawDirEntries,
             HostedOp::NextRawDirEntry,
             Type::Span(Box::new(Type::U8)),
@@ -314,7 +312,6 @@ impl Checker<'_> {
         error: Type,
         type_name: &'static str,
         open_name: &str,
-        next_name: &str,
         open_op: HostedOp,
         next_op: HostedOp,
         item: Type,
@@ -342,14 +339,13 @@ impl Checker<'_> {
             BuiltinOp::Hosted(next_op),
             Some(cursor.clone()),
             io_function(
-                next_name,
+                "next",
                 params(&receiver),
                 Type::Option(Box::new(item.clone())),
                 Some(error.clone()),
             ),
             Some(0),
         );
-        self.checked.functions[next.0].is_pub = false;
         let drop = self.primitive(
             BuiltinOp::Hosted(HostedOp::DropDirEntries),
             None,
@@ -358,27 +354,11 @@ impl Checker<'_> {
         );
         self.io_impl(cursor.clone(), trait_ref(b.drop_trait), vec![], drop);
 
-        let visit = self.checked.traits[b.each_stream_trait.0].methods[0].params[1]
-            .ty
-            .substitute(&[cursor.clone(), item.clone(), error.clone()]);
-        let mut each = io_function(
-            "each_stream",
-            params(&[("self", Mut, cursor.clone()), ("visit", Read, visit)]),
-            Type::Void,
-            Some(error.clone()),
-        );
-        self.check_io_body(
-            &mut each,
-            &format!(
-                "fn body() {{\n loop {{\n let Some(name) = self.{next_name}()? else {{ return }}\n match visit(name) {{\n .Stop => return,\n .More => (),\n }}\n }}\n}}"
-            ),
-        );
-        let each = self.push_io_function(each);
         let stream = TraitRef {
-            trait_id: b.each_stream_trait,
+            trait_id: b.pull_trait,
             args: vec![item, error],
         };
-        self.io_impl(cursor, stream, vec![], each);
+        self.io_impl(cursor, stream, vec![], next);
     }
 
     fn register_process_stream(&mut self, command: Type, channel: Type, error: Type) {

@@ -166,7 +166,7 @@ impl<'p> Function<'_, 'p> {
                         });
                     }
                 }
-                captures.push(visitor.expect("Each visitor"));
+                captures.extend(visitor);
                 let ret = callee.call_type();
                 let value = self.call(&format!("vero_fn_{}", id.0), &captures, &self.ty(&ret));
                 return self.adapt_call_result(value, ret, ty);

@@ -554,7 +554,7 @@ impl Body<'_, '_> {
             ParamIntent::Mut => {
                 // Fresh producers supply their own storage. An adapter can
                 // also embed an explicitly transferred source.
-                let fresh = trait_ref.trait_id == self.program().builtins.each_stream_trait
+                let fresh = trait_ref.trait_id == self.program().builtins.pull_trait
                     && !matches!(base.kind, C::Place(_) | C::Project(..));
                 let transferred = matches!(tm.default_body, Some(MethodDefault::EachAdapter))
                     && matches!(

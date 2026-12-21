@@ -65,7 +65,7 @@ impl Builtins {
     pub(crate) fn search_traits(self) -> [(TraitId, ParamIntent); 2] {
         [
             (self.each_trait, ParamIntent::Read),
-            (self.each_stream_trait, ParamIntent::Mut),
+            (self.pull_trait, ParamIntent::Mut),
         ]
     }
 
@@ -95,6 +95,7 @@ impl Checker<'_> {
             ty
         };
         for (trait_id, intent) in self.checked.builtins.search_traits() {
+            let pull = trait_id == self.checked.builtins.pull_trait;
             let predicate = ("pred", Read, callback(vec![item.clone()], Type::Bool));
             for (name, types, inputs, result) in [
                 ("any", vec![], vec![predicate.clone()], Type::Bool),
@@ -102,15 +103,23 @@ impl Checker<'_> {
                 (
                     "find",
                     vec![],
-                    vec![
-                        predicate,
-                        (
-                            "visit_match",
-                            Read,
-                            callback(vec![item.clone()], Type::Void),
-                        ),
-                    ],
-                    Type::Bool,
+                    if pull {
+                        vec![predicate]
+                    } else {
+                        vec![
+                            predicate,
+                            (
+                                "visit_match",
+                                Read,
+                                callback(vec![item.clone()], Type::Void),
+                            ),
+                        ]
+                    },
+                    if pull {
+                        Type::Option(Box::new(item.1.clone()))
+                    } else {
+                        Type::Bool
+                    },
                 ),
                 (
                     "find_map",
@@ -168,11 +177,24 @@ impl Checker<'_> {
                 generics
                     .params
                     .extend(method_generics.params.iter().cloned());
-                let from_sources = if matches!(name, "fold" | "try_fold") {
+                let mut from_sources = if matches!(name, "fold" | "try_fold") {
                     vec![DependencySource::inherited(1, vec![])]
+                } else if pull && name == "find" {
+                    vec![DependencySource::broad(0)]
                 } else {
                     vec![]
                 };
+                // next's whole-result loan also covers a borrowed producer error.
+                if pull && name != "find" {
+                    use LoanProjection::{Field, Variant};
+                    for source in &mut from_sources {
+                        source.component = vec![Variant(VariantId::Ok), Field(0)];
+                    }
+                    from_sources.push(DependencySource {
+                        component: vec![Variant(VariantId::Err), Field(0)],
+                        ..DependencySource::broad(0)
+                    });
+                }
                 let mut f =
                     io::io_function(name, params.clone(), result.clone(), Some(Type::Param(2)));
                 f.is_pub = false;
@@ -199,8 +221,7 @@ impl Checker<'_> {
         }
     }
 
-    // The first two parameters become the environment; the last is supplied
-    // by each traversal. Check the forwarding closure once, under S's bound.
+    // Both adapters capture source and transform. Only Each takes a visitor.
     fn register_adapter(&mut self, trait_id: TraitId, intent: ParamIntent, map: bool) {
         use ParamIntent::Read;
         let b = self.checked.builtins;
@@ -212,23 +233,56 @@ impl Checker<'_> {
             if map { out.clone() } else { Type::Bool },
         );
         if map && let Type::Callable(sig) = &mut transform {
-            // A projection may reborrow its input until the downstream visit ends.
-            sig.effects.from.push(DependencySource::broad(0));
+            // Pull drops the item before returning. Only its inherited backing
+            // survives; Each keeps the item alive through the downstream visit.
+            sig.effects.from.push(if trait_id == b.pull_trait {
+                DependencySource::inherited(0, vec![])
+            } else {
+                DependencySource::broad(0)
+            });
         }
-        let visit = callback(
-            vec![(Read, out.clone())],
-            Type::Enum(b.control_enum, vec![]),
-        );
-        let mut producer = io::io_function(
-            if map { "$map_each" } else { "$filter_each" },
-            io::params(&[
-                ("source", intent, Type::Param(0)),
-                (if map { "f" } else { "pred" }, Read, transform),
-                ("visit", Read, visit),
-            ]),
-            Type::Void,
-            Some(error.clone()),
-        );
+        let pull = trait_id == b.pull_trait;
+        let mut inputs = vec![
+            ("source", intent, Type::Param(0)),
+            (if map { "f" } else { "pred" }, Read, transform),
+        ];
+        let (name, result, body) = if pull {
+            let (name, body) = if map {
+                (
+                    "$map_pull",
+                    "fn body() { let Some(item) = source.next()? else { return None }; Some(f(item)) }",
+                )
+            } else {
+                (
+                    "$filter_pull",
+                    "fn body() { for item? in mut source { if pred(item) { return Some(take item) } }; None }",
+                )
+            };
+            (name, Type::Option(Box::new(out.clone())), body)
+        } else {
+            let visit = callback(
+                vec![(Read, out.clone())],
+                Type::Enum(b.control_enum, vec![]),
+            );
+            inputs.push(("visit", Read, visit));
+            if map {
+                (
+                    "$map_each",
+                    Type::Void,
+                    "fn body() { source.each(|item| visit(f(item)))? }",
+                )
+            } else {
+                (
+                    "$filter_each",
+                    Type::Void,
+                    "fn body() { source.each(|item| if pred(item) { visit(item) } else { .More })? }",
+                )
+            }
+        };
+        let mut producer = io::io_function(name, io::params(&inputs), result, Some(error.clone()));
+        if pull {
+            producer.from_sources.push(DependencySource::broad(0));
+        }
         producer.is_pub = false;
         producer.is_builtin = false;
         producer.generics.params = vec![
@@ -245,14 +299,7 @@ impl Checker<'_> {
         if map {
             producer.generics.params.push(generic("Out", vec![]));
         }
-        let method = &self.checked.traits[trait_id.0].methods[0].name;
-        let forward = if map {
-            "|item| visit(f(item))"
-        } else {
-            "|item| if pred(item) { visit(item) } else { .More }"
-        };
-        let body = format!("fn body() {{ source.{method}({forward})? }}");
-        self.check_io_body(&mut producer, &body);
+        self.check_io_body(&mut producer, body);
         let mut params = producer.params[..2].to_vec();
         params[0].name = "self".into();
         let generics = GenericParams {
@@ -268,7 +315,10 @@ impl Checker<'_> {
             } else {
                 CallableMode::Serial
             },
-            params: vec![(Read, producer.params[2].ty.clone())],
+            params: producer.params[2..]
+                .iter()
+                .map(|p| (p.intent, p.ty.clone()))
+                .collect(),
             result: producer.call_type(),
         };
         // The callback shape is a private final argument of the opaque result.
@@ -323,10 +373,11 @@ impl Checker<'_> {
         // Check these standard definitions through the ordinary traversal,
         // callback and ownership checkers, before native specialization.
         for (trait_id, intent) in self.checked.builtins.search_traits() {
-            let receiver = if intent == ParamIntent::Mut {
-                "mut self"
+            let pull = intent == ParamIntent::Mut;
+            let (iteration, propagate) = if pull {
+                ("item? in mut self", "")
             } else {
-                "self"
+                ("item in self", "?")
             };
             let methods = self.checked.traits[trait_id.0].methods[1..].to_vec();
             for method in methods {
@@ -339,38 +390,61 @@ impl Checker<'_> {
                         let empty = !decisive;
                         format!(
                             "fn body() {{
-                            for item in {receiver} {{
+                            for {iteration} {{
                                 if pred(item) == {decisive} {{ return {decisive} }}
-                            }}?
+                            }}{propagate}
                             {empty}
                         }}"
                         )
                     }
-                    "find" => format!(
-                        "fn body() {{
+                    "find" if pull => "fn body() {
+                        for item? in mut self {
+                            if pred(item) { return Some(take item) }
+                        }
+                        None
+                    }"
+                    .into(),
+                    "find" => "fn body() {
                         var found = false
-                        for item in {receiver} {{
-                            if pred(item) {{
+                        for item in self {
+                            if pred(item) {
                                 visit_match(item)
                                 found = true
                                 break
-                            }}
-                        }}?
+                            }
+                        }?
                         found
-                    }}"
-                    ),
+                    }"
+                    .into(),
                     "find_map" => format!(
                         "fn body() {{
                         var found: U? = .None
-                        for item in {receiver} {{
+                        for {iteration} {{
                             if let .Some(value) = project(item) {{
                                 found = .Some(take value)
                                 break
                             }}
-                        }}?
+                        }}{propagate}
                         found
                     }}"
                     ),
+                    "fold" if pull => "fn body() {
+                        var acc = take init
+                        for item? in mut self { acc = step(take acc, item) }
+                        take acc
+                    }"
+                    .into(),
+                    "try_fold" if pull => "fn body() {
+                        var acc = take init
+                        for item? in mut self {
+                            match step(take acc, item) {
+                                Ok(next) => { acc = take next },
+                                Err(err) => return Err(take err),
+                            }
+                        }
+                        Ok(take acc)
+                    }"
+                    .into(),
                     "fold" | "try_fold" => {
                         // Keep both outcomes in the same slot: either can carry
                         // backing inherited from the initial accumulator.
@@ -395,7 +469,7 @@ impl Checker<'_> {
                         format!(
                             "fn body() {{
                             var state: {ty}? = Some({init})
-                            for item in {receiver} {{
+                            for item in self {{
                                 let Some({pattern}) = replace(mut state, None) else {{ loop {{}} }}
                                 {step}
                             }}?

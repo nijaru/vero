@@ -1,7 +1,7 @@
 import ".." as interpreter
 import std.env.args
 import std.fs.File
-import std.io.{IoError, LineSource, stderr, stdin}
+import std.io.{IoError, stderr, stdin}
 
 @derive(Debug)
 enum CliError {
@@ -11,7 +11,7 @@ enum CliError {
     Line(int, interpreter.Error),
 }
 
-fn run[S: LineSource](mut input: S, interactive: bool) -> ! CliError {
+fn run[S: Pull[Str, IoError]](mut input: S, interactive: bool) -> ! CliError {
     var session = interpreter.Session.new()
     var err = stderr()
     var number = 0

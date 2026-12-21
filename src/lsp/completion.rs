@@ -715,7 +715,7 @@ fn members(
                     Name::Standard(parts) => tr.is_builtin && parts.last() == Some(&tr.name),
                     _ => false,
                 });
-            if implicit && id != b.each_trait && id != b.each_stream_trait {
+            if implicit && id != b.each_trait && id != b.pull_trait {
                 continue;
             }
             let implemented = if types::stable_traversal(program, ty, id).is_some() {

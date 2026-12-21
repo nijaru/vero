@@ -315,8 +315,22 @@ impl Checker<'_> {
             span,
         });
 
-        let mut traversal = |name: &str, method: &str, receiver, item| {
+        let mut traversal = |name: &str, method: &str, receiver, visit_item| {
             let id = TraitId(self.checked.traits.len());
+            let mut inputs = vec![("self", receiver, Type::Param(0))];
+            let (return_ty, from_sources) = if let Some(intent) = visit_item {
+                let visit = search::callback(
+                    vec![(intent, Type::Param(1))],
+                    Type::Enum(control_enum, vec![]),
+                );
+                inputs.push(("visit", Read, visit));
+                (Type::Void, vec![])
+            } else {
+                (
+                    Type::Option(Box::new(Type::Param(1))),
+                    vec![DependencySource::broad(0)],
+                )
+            };
             self.checked.traits.push(CheckedTrait {
                 name: name.into(),
                 is_pub: true,
@@ -341,36 +355,10 @@ impl Checker<'_> {
                     name: method.into(),
                     portable: false,
                     generics: GenericParams::default(),
-                    params: vec![
-                        CheckedParam {
-                            local: LocalId(0),
-                            name: "self".into(),
-                            intent: receiver,
-                            regions: Vec::new(),
-                            writeback_from: Vec::new(),
-                            ty: Type::Param(0),
-                            span,
-                        },
-                        CheckedParam {
-                            local: LocalId(1),
-                            name: "visit".into(),
-                            intent: ParamIntent::Read,
-                            regions: Vec::new(),
-                            writeback_from: Vec::new(),
-                            ty: Type::Callable(Box::new(CallableSignature {
-                                effects: CallableEffects::default(),
-                                abi: CallableAbi::Native,
-                                owned: false,
-                                mode: CallableMode::Serial,
-                                params: vec![(item, Type::Param(1))],
-                                result: Type::Enum(control_enum, Vec::new()),
-                            })),
-                            span,
-                        },
-                    ],
-                    return_ty: Type::Void,
+                    params: io::params(&inputs),
+                    return_ty,
                     result_header_err: Some(Type::Param(2)),
-                    from_sources: Vec::new(),
+                    from_sources,
                     default_body: None,
                     span,
                 }],
@@ -379,10 +367,10 @@ impl Checker<'_> {
             id
         };
         use ParamIntent::{Mut, Read, Take};
-        let each_trait = traversal("Each", "each", Read, Read);
-        let each_stream_trait = traversal("EachStream", "each_stream", Mut, Read);
-        let each_mut_trait = traversal("EachMut", "each_mut", Mut, Mut);
-        let each_take_trait = traversal("EachTake", "each_take", Take, Take);
+        let each_trait = traversal("Each", "each", Read, Some(Read));
+        let pull_trait = traversal("Pull", "next", Mut, None);
+        let each_mut_trait = traversal("EachMut", "each_mut", Mut, Some(Mut));
+        let each_take_trait = traversal("EachTake", "each_take", Take, Some(Take));
 
         let (hash_trait, hasher_trait, allocation_error_enum) = self.register_hash(equal_trait);
         let pool_error_enum = self.register_pool_error();
@@ -402,7 +390,7 @@ impl Checker<'_> {
             progress_write_trait,
             control_enum,
             each_trait,
-            each_stream_trait,
+            pull_trait,
             each_mut_trait,
             each_take_trait,
             ordering_enum,

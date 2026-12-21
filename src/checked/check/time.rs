@@ -165,7 +165,7 @@ impl Checker<'_> {
     }
 }
 
-// These bundled Vero methods share their position with EachStream, but
+// These bundled Vero methods share their position with Pull, but
 // their bodies only update ordinary fields. Resolve their standard API
 // identities once; neither a user type nor a method name implies a step.
 fn json_cursors(program: &CheckedProgram) -> BTreeSet<StructId> {
@@ -177,7 +177,7 @@ fn json_cursors(program: &CheckedProgram) -> BTreeSet<StructId> {
         .into_iter()
         .flat_map(|m| &m.exports)
         .filter_map(|(name, decl)| match (name.as_str(), decl) {
-            ("Items" | "Members", Declaration::Struct(id)) => Some(*id),
+            ("Items" | "Members" | "Fields", Declaration::Struct(id)) => Some(*id),
             _ => None,
         })
         .collect()
@@ -678,7 +678,7 @@ impl<'a> Calls<'a> {
                 self.optional(otherwise.as_deref());
             }
             Call(target, args) => {
-                let stream = self.program.builtins.each_stream_trait;
+                let stream = self.program.builtins.pull_trait;
                 if matches!(target, CallTarget::TraitMethod { trait_id, method_index: 0, .. }
                     | CallTarget::DynMethod { trait_id, method_index: 0, .. } if *trait_id == stream)
                     || matches!(

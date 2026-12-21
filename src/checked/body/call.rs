@@ -1549,7 +1549,7 @@ impl Body<'_, '_> {
                     b.each_trait,
                     b.each_mut_trait,
                     b.each_take_trait,
-                    b.each_stream_trait,
+                    b.pull_trait,
                 ]
                 .contains(&bound.trait_id)
                     || bound

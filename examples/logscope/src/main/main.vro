@@ -3,7 +3,7 @@ import logscope.{IndexError, LogRecord, ParseError, Summary}
 import std.buffer
 import std.env.{Args, args}
 import std.fs.File
-import std.io.{IoError, LineSource, Output}
+import std.io.{IoError, Output}
 import std.json
 
 enum CliError {
@@ -113,7 +113,7 @@ impl Batch {
     }
 }
 
-fn analyze[S: LineSource](path: Str, mut input: S, command: Query) -> Scan ! CliError {
+fn analyze[S: Pull[Str, IoError]](path: Str, mut input: S, command: Query) -> Scan ! CliError {
     var summary = Summary.new()
     var selected = TextBuilder.new()
     var number = 0

@@ -479,7 +479,21 @@ impl Body<'_, '_> {
             E::Loop { label, head, body } => {
                 let id = LoopId(self.next_loop);
                 self.next_loop += 1;
-                let range = if let LoopHead::For(pattern, source) = head.as_ref() {
+                let pull_head = match head.as_ref() {
+                    LoopHead::Pull(pattern, marker, source) => {
+                        Some((pattern, Some(*marker), source))
+                    }
+                    LoopHead::For(pattern, source)
+                        if argument_intent(source).1 == Some(ParamIntent::Mut)
+                            && !matches!(pattern.kind, P::Access(..)) =>
+                    {
+                        Some((pattern, None, source))
+                    }
+                    _ => None,
+                };
+                let range = if pull_head.is_none()
+                    && let LoopHead::For(pattern, source) = head.as_ref()
+                {
                     let (source, written) = argument_intent(source);
                     let (pattern, mutable) = match &pattern.kind {
                         P::Access(ast::Intent::Mut, inner) => (inner.as_ref(), true),
@@ -515,9 +529,8 @@ impl Body<'_, '_> {
                 self.scopes.push(BTreeMap::new());
                 // The cursor initializer runs outside the loop. In particular,
                 // a transfer in a call argument cannot target this loop.
-                let (pull, cursor) = if let LoopHead::Pull(pattern, marker, source) = head.as_ref()
-                {
-                    let (condition, binding) = self.pull_condition(pattern, *marker, source)?;
+                let (pull, cursor) = if let Some((pattern, marker, source)) = pull_head {
+                    let (condition, binding) = self.pull_condition(pattern, marker, source)?;
                     (Some(condition), binding)
                 } else {
                     (None, None)
@@ -536,6 +549,7 @@ impl Body<'_, '_> {
                 });
                 let head = match head.as_ref() {
                     LoopHead::Pull(..) => CheckedLoopHead::While(pull.unwrap()),
+                    LoopHead::For(..) if pull.is_some() => CheckedLoopHead::While(pull.unwrap()),
                     LoopHead::Loop => CheckedLoopHead::Loop,
                     LoopHead::While(condition) => {
                         CheckedLoopHead::While(self.condition(condition)?)

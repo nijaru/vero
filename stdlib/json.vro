@@ -620,23 +620,15 @@ impl Members {
     }
 }
 
-impl EachStream[Value] for Items {
-    fn each_stream(mut self, visit) {
-        while let Some(item) = self.next() {
-            if let .Stop = visit(item) {
-                return
-            }
-        }
+impl Pull[Value] for Items {
+    fn next(mut self) -> Value? {
+        self.next()
     }
 }
 
-impl EachStream[(Value, Value)] for Members {
-    fn each_stream(mut self, visit) {
-        while let Some(pair) = self.next() {
-            if let .Stop = visit(pair) {
-                return
-            }
-        }
+impl Pull[(Value, Value)] for Members {
+    fn next(mut self) -> (Value, Value)? {
+        self.next()
     }
 }
 
@@ -691,9 +683,15 @@ impl[K: Copy, const N: int] Schema[K, N] {
     }
 }
 
-impl[K: Copy, const N: int] EachStream[(K, Value), FieldsError] for Fields[K, N] {
-    fn each_stream(mut self, visit) {
-        while self.members.pos < self.members.nodes.len() {
+impl[K: Copy, const N: int] Pull[(K, Value), FieldsError] for Fields[K, N] {
+    fn next(mut self) -> (K, Value)? ! FieldsError {
+        self.next()?
+    }
+}
+
+impl[K: Copy, const N: int] Fields[K, N] {
+    pub fn next(mut self) -> (K, Value)? ! FieldsError from value self {
+        if self.members.pos < self.members.nodes.len() {
             let key = value_at(self.members.source, self.members.nodes, self.members.pos)
             let i = self.schema.field_index(key)?
             if self.seen[i] {
@@ -702,11 +700,9 @@ impl[K: Copy, const N: int] EachStream[(K, Value), FieldsError] for Fields[K, N]
             self.seen[i] = true
             let pos = self.members.advance()
             let tag = self.schema.entries[i].1
-            let pair = (tag, value_at(self.members.source, self.members.nodes, pos))
-            if let .Stop = visit(pair) {
-                return
-            }
+            return Some((tag, value_at(self.members.source, self.members.nodes, pos)))
         }
+        None
     }
 }
 

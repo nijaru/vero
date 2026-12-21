@@ -97,7 +97,7 @@ pub struct Builtins {
     pub progress_write_trait: TraitId,
     pub control_enum: EnumId,
     pub each_trait: TraitId,
-    pub each_stream_trait: TraitId,
+    pub pull_trait: TraitId,
     pub each_mut_trait: TraitId,
     pub each_take_trait: TraitId,
     pub ordering_enum: EnumId,

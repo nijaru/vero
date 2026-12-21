@@ -998,6 +998,22 @@ impl Builder<'_> {
         }
     }
 
+    // A fresh Pull adapter can forward views into a borrowed cursor, but
+    // not into a producer owned by the temporary. Its projection can only
+    // return backing inherited from the item, never storage in the closure.
+    fn borrows_cursor(expr: &CheckedExpr) -> bool {
+        let CheckedExprKind::Closure(captures) = &expr.kind else {
+            return false;
+        };
+        let Some(source) = captures.first() else {
+            return false;
+        };
+        source.formation == Acquisition::Mut
+            || (source.formation == Acquisition::Move
+                && matches!(source.value.ty, Type::Opaque(..))
+                && Self::borrows_cursor(&source.value))
+    }
+
     fn mode_for_source(source: &DependencySource) -> TransferMode {
         if !source.inherited {
             TransferMode::Whole
@@ -1159,12 +1175,44 @@ impl Builder<'_> {
                 trait_id,
                 method_index,
                 ..
-            } => self.program.traits[trait_id.0].methods[*method_index]
-                .from_sources
-                .iter()
-                .filter(|source| source.param == arg.parameter)
-                .map(declared)
-                .collect(),
+            } => {
+                let method = &self.program.traits[trait_id.0].methods[*method_index];
+                let pull = *trait_id == self.program.builtins.pull_trait;
+                let borrowed_adapter = pull
+                    && arg.parameter == 0
+                    && matches!(arg.value.ty, Type::Opaque(..))
+                    && Self::borrows_cursor(&arg.value);
+                // Component paths are declared against Result, but ! never
+                // exposes the success payload directly, including its loans.
+                let infallible = pull
+                    && (matches!(target, CallTarget::TraitMethod { trait_args, .. }
+                    if trait_args.last() == Some(&Type::Never))
+                        || matches!(
+                            target,
+                            CallTarget::DynMethod {
+                                strip_never_error: true,
+                                ..
+                            }
+                        ));
+                method
+                    .from_sources
+                    .iter()
+                    .filter(|s| s.param == arg.parameter)
+                    .filter_map(|source| {
+                        let mut transfer = declared(source);
+                        if borrowed_adapter {
+                            transfer.mode = TransferMode::WholeValue;
+                        }
+                        if infallible && !transfer.component.is_empty() {
+                            transfer.component = transfer
+                                .component
+                                .strip_prefix(payload_path(VariantId::Ok).as_slice())?
+                                .to_vec();
+                        }
+                        Some(transfer)
+                    })
+                    .collect()
+            }
             CallTarget::Builtin(BuiltinOp::Span | BuiltinOp::SpanMut)
                 if arg.parameter == 0 && matches!(arg.value.ty, Type::Array { .. }) =>
             {
