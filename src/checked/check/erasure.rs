@@ -136,14 +136,29 @@ impl Checker<'_> {
         } = &elem.kind
         {
             self.dyn_type(bounds, env, elem.span)?
-        } else if matches!(
-            elem.kind,
+        } else if let Some((inner, markers)) = match &elem.kind {
             TypeKind::Callable {
-                mode: Some("own" | "own mut" | "own once"),
+                mode: Some("own" | "own mut" | "own once" | "pure own"),
                 ..
+            } => Some((elem, &[][..])),
+            TypeKind::CallableResult(inner, markers)
+                if matches!(
+                    inner.kind,
+                    TypeKind::Callable {
+                        mode: Some("own" | "own mut" | "own once" | "pure own"),
+                        ..
+                    }
+                ) =>
+            {
+                Some((inner.as_ref(), markers.as_slice()))
             }
-        ) {
-            Type::Callable(Box::new(self.callable_signature(elem, env)?))
+            _ => None,
+        } {
+            let mut sig = self.callable_signature(inner, env)?;
+            let (_, send, share) = self.callable_markers(markers, sig.mode, env)?;
+            sig.send = send;
+            sig.share = share;
+            Type::Callable(Box::new(sig))
         } else {
             let ty = self.ty_in(elem, env)?;
             self.require_storage("Box", &ty, env, elem.span)?;
@@ -418,9 +433,10 @@ impl Body<'_, '_> {
         if let Some(expected) = expected
             && self.normalize(expected).is_erased_box()
         {
+            let normalized = self.normalize(expected);
             let hint = match expr.kind {
                 E::Call(..) | E::Propagate(_) | E::Catch { .. }
-                    if expected.boxed_callable().is_some() =>
+                    if normalized.boxed_callable().is_some() =>
                 {
                     return self.expr_inner(expr, Some(expected), exclusive);
                 }
@@ -660,6 +676,28 @@ impl Body<'_, '_> {
                         expected.display_in(self.program(), &self.env.generics)
                     ),
                 ));
+            }
+            let program = self.program();
+            for (required, trait_id) in [
+                (target.send, program.builtins.send_trait),
+                (target.share, program.builtins.share_trait),
+            ] {
+                if required {
+                    let bound = TraitRef {
+                        trait_id,
+                        args: vec![],
+                    };
+                    if !elem.implements_trait(program, &self.env.generics, &bound) {
+                        return Err(invalid(
+                            value.span,
+                            format!(
+                                "{} does not implement {}",
+                                elem.display_in(program, &self.env.generics),
+                                bound.display_in(program, &self.env.generics),
+                            ),
+                        ));
+                    }
+                }
             }
             Erasure::Callable(Box::new(target.clone()))
         } else {

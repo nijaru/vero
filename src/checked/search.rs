@@ -55,6 +55,8 @@ pub(super) fn callback(params: Vec<(ParamIntent, Type)>, result: Type) -> Type {
         effects: CallableEffects::default(),
         abi: CallableAbi::Native,
         owned: false,
+        send: false,
+        share: false,
         mode: CallableMode::Serial,
         params,
         result,
@@ -310,6 +312,8 @@ impl Checker<'_> {
             effects: CallableEffects::default(),
             abi: CallableAbi::Native,
             owned: false,
+            send: false,
+            share: false,
             mode: if intent == ParamIntent::Mut {
                 CallableMode::Mut
             } else {

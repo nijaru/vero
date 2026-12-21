@@ -339,6 +339,8 @@ impl Body<'_, '_> {
             effects: invocation,
             abi: CallableAbi::Native,
             owned,
+            send: false,
+            share: false,
             mode,
             params: explicit.iter().map(|p| (p.intent, p.ty.clone())).collect(),
             result,

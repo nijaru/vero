@@ -114,6 +114,8 @@ pub struct CallableSignature {
     pub effects: CallableEffects,
     pub abi: CallableAbi,
     pub owned: bool,
+    pub send: bool,
+    pub share: bool,
     pub mode: CallableMode,
     pub params: Vec<(ParamIntent, Type)>,
     pub result: Type,
@@ -385,6 +387,8 @@ impl CallableSignature {
             effects: self.effects.clone(),
             abi: self.abi,
             owned: self.owned,
+            send: self.send,
+            share: self.share,
             mode: self.mode,
             params: self
                 .params
@@ -1205,11 +1209,17 @@ impl Type {
                 }
             }
             Self::Callable(sig) | Self::FnPointer(sig) => {
-                let mode = if matches!(self, Self::FnPointer(_)) {
+                let is_ptr = matches!(self, Self::FnPointer(_));
+                let pure = if !is_ptr && sig.effects.pure {
+                    "pure "
+                } else {
+                    ""
+                };
+                let owned = if sig.owned { "own " } else { "" };
+                let mode = if is_ptr {
                     sig.abi.prefix()
                 } else {
                     match sig.mode {
-                        CallableMode::Serial if sig.effects.pure => "pure ",
                         CallableMode::Serial => "",
                         CallableMode::Mut => "mut ",
                         CallableMode::Once => "once ",
@@ -1256,9 +1266,8 @@ impl Type {
                     })
                     .collect::<Vec<_>>()
                     .join(", ");
-                format!(
-                    "{}{mode}({params}) -> {}",
-                    if sig.owned { "own " } else { "" },
+                let base = format!(
+                    "{pure}{owned}{mode}({params}) -> {}",
                     ResultDisplay {
                         program,
                         generics,
@@ -1269,7 +1278,19 @@ impl Type {
                         label: &label,
                     }
                     .display(&sig.result, None)
-                )
+                );
+                let mut markers = Vec::new();
+                if sig.send {
+                    markers.push("Send");
+                }
+                if sig.share {
+                    markers.push("Share");
+                }
+                if markers.is_empty() {
+                    base
+                } else {
+                    format!("({base}) + {}", markers.join(" + "))
+                }
             }
             Self::Closure(shape) => format!(
                 "closure {}",
@@ -1941,6 +1962,13 @@ fn concurrency_marker(
                 interface.share
             }
         }
+        Type::Callable(sig) => {
+            if marker == b.send_trait {
+                sig.send
+            } else {
+                sig.share
+            }
+        }
         Type::Scope => marker == b.share_trait,
         Type::Array { elem, .. }
         | Type::Option(elem)
@@ -2164,6 +2192,8 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
             a.abi == b.abi
                 && a.mode == b.mode
                 && a.owned == b.owned
+                && a.send == b.send
+                && a.share == b.share
                 && a.effects == b.effects
                 && a.params.len() == b.params.len()
                 && a.params
@@ -2422,6 +2452,8 @@ fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
             a.abi == b.abi
                 && a.mode == b.mode
                 && a.owned == b.owned
+                && a.send == b.send
+                && a.share == b.share
                 && a.params.len() == b.params.len()
                 && a.params
                     .iter()

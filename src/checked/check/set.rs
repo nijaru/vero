@@ -370,6 +370,8 @@ impl Checker<'_> {
             effects: CallableEffects::default(),
             abi: CallableAbi::Native,
             owned: false,
+            send: false,
+            share: false,
             mode: CallableMode::Mut,
             params: vec![(Read, key), (Mut, value)],
             result: Type::Enum(b.control_enum, vec![]),

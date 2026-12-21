@@ -2858,6 +2858,10 @@
                       {
                         "type": "SYMBOL",
                         "name": "_type"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "marked_callable_type"
                       }
                     ]
                   }
@@ -5395,6 +5399,10 @@
           "name": "sourced_type"
         },
         {
+          "type": "SYMBOL",
+          "name": "marked_callable_type"
+        },
+        {
           "type": "PREC_DYNAMIC",
           "value": 1,
           "content": {
@@ -5973,6 +5981,35 @@
         }
       ]
     },
+    "marked_callable_type": {
+      "type": "PREC_RIGHT",
+      "value": 0,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "SYMBOL",
+            "name": "parenthesized_type"
+          },
+          {
+            "type": "REPEAT1",
+            "content": {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": "+"
+                },
+                {
+                  "type": "SYMBOL",
+                  "name": "named_type"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
     "callable_result": {
       "type": "SEQ",
       "members": [
@@ -5981,12 +6018,20 @@
           "name": "parenthesized_type"
         },
         {
-          "type": "STRING",
-          "value": "+"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "named_type"
+          "type": "REPEAT1",
+          "content": {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "STRING",
+                "value": "+"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "named_type"
+              }
+            ]
+          }
         },
         {
           "type": "CHOICE",
@@ -6017,6 +6062,19 @@
         {
           "type": "SYMBOL",
           "name": "_closure_mode"
+        },
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "pure"
+            },
+            {
+              "type": "STRING",
+              "value": "own"
+            }
+          ]
         },
         {
           "type": "STRING",

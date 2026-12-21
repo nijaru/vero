@@ -2202,6 +2202,8 @@ pub(super) fn partial_subst(ty: &Type, solved: &[Option<Type>]) -> Option<Type> 
                 effects: sig.effects.clone(),
                 abi: sig.abi,
                 owned: sig.owned,
+                send: sig.send,
+                share: sig.share,
                 mode: sig.mode,
                 params: sig
                     .params

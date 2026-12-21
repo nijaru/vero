@@ -1114,7 +1114,15 @@ impl<'a> Parser<'a> {
                     || self
                         .tokens
                         .get(self.pos + 1)
-                        .is_some_and(|t| Self::word(t) == Some("(")) =>
+                        .is_some_and(|t| Self::word(t) == Some("("))
+                    || (self
+                        .tokens
+                        .get(self.pos + 1)
+                        .is_some_and(|t| Self::word(t) == Some("own"))
+                        && self
+                            .tokens
+                            .get(self.pos + 2)
+                            .is_some_and(|t| Self::word(t) == Some("("))) =>
             {
                 let mode = self.callable_mode()?;
                 self.expect("(")?;
@@ -1205,8 +1213,11 @@ impl<'a> Parser<'a> {
                         1 if !trailing_comma => {
                             let inner = fields.into_iter().next().unwrap();
                             if matches!(inner.kind, TypeKind::Callable { .. }) && self.eat("+") {
-                                let marker = self.nested(Self::type_atom)?;
-                                TypeKind::CallableResult(Box::new(inner), Box::new(marker))
+                                let mut markers = vec![self.nested(Self::type_atom)?];
+                                while self.eat("+") {
+                                    markers.push(self.nested(Self::type_atom)?);
+                                }
+                                TypeKind::CallableResult(Box::new(inner), markers)
                             } else {
                                 return Ok(Type {
                                     span: self.span(start),
@@ -1268,7 +1279,7 @@ impl<'a> Parser<'a> {
             }
             Some("pure") => {
                 self.bump();
-                Some("pure")
+                Some(if self.eat("own") { "pure own" } else { "pure" })
             }
             Some("mut" | "once" | "fn") => Some(static_word(self.bump())),
             Some("unsafe") => {

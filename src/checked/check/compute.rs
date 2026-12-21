@@ -23,6 +23,8 @@ fn callback(params: Vec<Type>, result: Type) -> Type {
         effects: CallableEffects::default(),
         abi: CallableAbi::Native,
         owned: false,
+        send: false,
+        share: false,
         mode: CallableMode::Serial,
         params: params
             .into_iter()

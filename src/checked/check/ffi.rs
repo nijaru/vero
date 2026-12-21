@@ -118,6 +118,8 @@ pub(super) fn function_signature(f: &CheckedFunction) -> CallableSignature {
         effects: CallableEffects::new(&f.params, f.from_sources.clone()),
         abi: f.boundary.abi(),
         owned: false,
+        send: false,
+        share: false,
         mode: CallableMode::Serial,
         params: f.params.iter().map(|p| (p.intent, p.ty.clone())).collect(),
         result: f.call_type(),

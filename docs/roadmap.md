@@ -94,7 +94,10 @@ use `if let`.
 [Callback types](comparisons.md#which-call-can-fail) use `Result` for
 invocation failure. A declaration's `!` marks its own success wrapping.
 Pure code can now return records and enums with checked components and
-no custom cleanup.
+no custom cleanup, and borrow `Box[pure own ...]` callbacks without
+taking ownership. `pure own` and `+ Send` / `+ Share` markers work
+uniformly across direct callable returns, owned parameters, and
+aliased `Box[...]` callables.
 
 [Stdlib surface area](design/semantic-audit.md#4-standard-library-surface-area)
 now uses named defaults instead of duplicate method spellings where the
@@ -106,16 +109,16 @@ return type and contract match: `Str.find` and `split_once` take
 
 ### Active sprint · days
 
-**Stdlib surface-area consolidation and [semantic audit](design/semantic-audit.md) landed**
-(following [Inventory](../tests/fixtures/inventory/README.md) data/failure
-decoupling). Duplicate `std.text` and `std.fs` spellings were collapsed into
-named defaults, `Duration.as_*` return types were unified to `u64`, and
-cross-language comparisons against Blood (Anomaly), Bend 2, Rattle, Goose,
-and established peers are tracked by axis in the [friction ledger](design/semantic-audit.md#active-friction-ledger).
+**Closure & boxed callable ergonomics landed** (`pure own`, `+ Send` /
+`+ Share` on `Box[...]` and owned callable parameters, aliased boxed
+callables, and lending `Box[pure own ...]` to `pure fn`), following
+stdlib surface-area consolidation and [semantic audit](design/semantic-audit.md).
 
-**Next: closure ergonomics, then systems/concurrency gates.** Revisit fallible
-closure ergonomics, `Box`/aliased callables, and `pure` + `own` after `9cb47f8`,
-then move synchronous work to queued work across the [four gates](#language-design-review).
+**Next: systems/concurrency four gates, then compiler architecture.**
+Move synchronous work to queued work across the [four gates](#language-design-review)
+(cancellation, foreign lifetime, numeric order, device visibility), and
+evaluate whether fine-grained capabilities (`Fs`/`Net`/`Clock`, Friction
+Ledger #3) earn changes over binary `pure`.
 
 ### Review coverage
 

@@ -2573,6 +2573,25 @@
     }
   },
   {
+    "type": "marked_callable_type",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "named_type",
+          "named": true
+        },
+        {
+          "type": "parenthesized_type",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "match_arm",
     "named": true,
     "fields": {
@@ -2752,6 +2771,10 @@
           },
           {
             "type": "_type",
+            "named": true
+          },
+          {
+            "type": "marked_callable_type",
             "named": true
           },
           {
@@ -3123,6 +3146,10 @@
           },
           {
             "type": "intent_type",
+            "named": true
+          },
+          {
+            "type": "marked_callable_type",
             "named": true
           }
         ]
@@ -4282,6 +4309,10 @@
         },
         {
           "type": "_type",
+          "named": true
+        },
+        {
+          "type": "marked_callable_type",
           "named": true
         },
         {

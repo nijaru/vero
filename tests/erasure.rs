@@ -626,3 +626,125 @@ fn main() {
     .unwrap();
     success(cli(root, &["run", "main.vro"]));
 }
+
+#[test]
+fn boxed_pure_send_share_and_aliased_callables() {
+    let dir = fixture();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'rules'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src/policy")).unwrap();
+    fs::write(
+        root.join("src/policy/lib.vro"),
+        r#"pub enum Lookup { Negative }
+pub type Scorer = Box[(pure own (int) -> Result[int, Lookup]) + Send]
+pub type SharedScorer = Box[(pure own (int) -> int) + Send + Share]
+
+pub fn make_scorer(limit: int) -> Scorer ! AllocationError {
+    if limit == 0 {
+        Box.new(own |x| {
+            if x < 0 { fail .Negative }
+            Ok(x)
+        })?
+    } else {
+        Box.new(own |x| {
+            if x < 0 { fail .Negative }
+            Ok(if x > limit { limit } else { x })
+        })?
+    }
+}
+
+pub fn make_shared(bias: int) -> SharedScorer ! AllocationError {
+    Box.new(own |x| x + bias)?
+}
+
+pub pure fn total(rule: Scorer) -> int ! Lookup {
+    rule(3)? + rule(10)?
+}
+
+pub fn run_on_worker(f: (pure own (int) -> int) + Send, x: int) -> int ! SpawnError {
+    scope s {
+        let h = s.spawn_with(take f, |cb| cb(x)) catch (e, _) => fail e
+        (take h).join()
+    }
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"import .policy.{Lookup, Scorer, make_scorer, make_shared, total, run_on_worker}
+
+fn main() {
+    let rule: Scorer = make_scorer(6) catch _ => trap()
+    let Ok(9) = total(rule) else { trap() }
+    let Err(.Negative) = rule(-1) else { trap() }
+    scope s {
+        let h = s.spawn_with(take rule, |r| total(r)) catch _ => trap()
+        let Ok(9) = (take h).join() else { trap() }
+    }
+
+    let shared = make_shared(4) catch _ => trap()
+    scope s {
+        let a = s.spawn(|| shared(1)) catch _ => trap()
+        let b = s.spawn(|| shared(2)) catch _ => trap()
+        assert((take a).join() + (take b).join() == 11)
+    }
+
+    let bias = 5
+    let out = run_on_worker(own |n| n + bias, 7) catch _ => trap()
+    assert(out == 12)
+}
+"#,
+    )
+    .unwrap();
+    success(cli(root, &["fmt"]));
+    success(cli(root, &["fmt", "--check"]));
+    let api = success(cli(root, &["inspect", "--api", "src/policy"]));
+    assert!(
+        api.contains("Box[(pure own (int) -> Result[int, Lookup]) + Send]"),
+        "{api}"
+    );
+    assert!(
+        api.contains("Box[(pure own (int) -> int) + Send + Share]"),
+        "{api}"
+    );
+    assert!(api.contains("f: (pure own (int) -> int) + Send"), "{api}");
+    success(cli(root, &["run"]));
+
+    let reject_dir = fixture();
+    for (line, diagnostic) in [
+        (
+            "fn bad() -> Box[(own (int) -> int) + Send] ! AllocationError { let s = Shared.new(1)?; Box.new(own |x| { var out = x; with v = s.inspect() { out += v }; out })? }",
+            "does not implement Send",
+        ),
+        (
+            "fn bad() -> Box[pure own (int) -> int] ! AllocationError { Box.new(own |x| { print(x) catch _ => trap(); x })? }",
+            "pure contract",
+        ),
+        (
+            "fn bad(f: Box[(own mut (int) -> int) + Share]) {}",
+            "Share on a callable requires shared serial invocation",
+        ),
+        (
+            "pure fn bad(f: Box[own (int) -> int]) -> int { f(1) }",
+            "pure contract",
+        ),
+        (
+            "pure fn bad(take f: Box[pure own (int) -> int]) -> int { f(1) }",
+            "pure storage and cleanup contract",
+        ),
+        (
+            "fn bad() -> ! AllocationError { let s = Shared.new(1)?; let _ = takes_send(own |x| { var out = x; with v = s.inspect() { out += v }; out }) }",
+            "does not implement Send",
+        ),
+    ] {
+        let source = format!(
+            "fn takes_send(f: (own (int) -> int) + Send) -> int {{ f(1) }}\n{line}\nfn main() {{}}\n"
+        );
+        reject(reject_dir.path(), &source, diagnostic, line);
+    }
+}

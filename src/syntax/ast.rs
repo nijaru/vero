@@ -262,8 +262,8 @@ pub enum TypeKind {
         mode: &'static str,
         bounds: Vec<Type>,
     },
-    /// A grouped invocation signature and a guarantee about its environment.
-    CallableResult(Box<Type>, Box<Type>),
+    /// A grouped invocation signature and guarantees about its environment.
+    CallableResult(Box<Type>, Vec<Type>),
     Callable {
         mode: Option<&'static str>,
         parameters: Vec<Parameter>,

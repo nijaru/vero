@@ -451,6 +451,8 @@ impl Checker<'_> {
             effects: CallableEffects::default(),
             abi: CallableAbi::Native,
             owned: false,
+            send: false,
+            share: false,
             mode: CallableMode::Serial,
             params: vec![(Read, channel), (Read, chunk)],
             result: Type::result(control, error.clone()),

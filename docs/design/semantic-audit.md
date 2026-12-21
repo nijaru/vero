@@ -142,7 +142,7 @@ Actionable deltas driving upcoming work. Close and archive rows once landed.
 | # | Friction / rule challenged | Surfaced by | Corpus / files | Verdict | Status |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Rust-cloned method proliferation (`rfind`, `rsplit_once`, `trim_*`, `*_atomic`, `create_dir_all`, `Duration.as_*` type mismatch) | Go, Python, stdlib audit | `std.text`, `std.fs`, `std.time`, [views.vro](../../examples/views.vro) | `adopt` | landed |
-| 2 | Fallible closure ergonomics after reserving `!` for declaration headers (`9cb47f8`) | Blood (`fails`), Koka | [readings](next.md#retain-the-scoring-rule), `tests/closures.rs` | `experiment` | open |
+| 2 | Fallible closure ergonomics, `pure own`, and `Box[(...) + Send + Share]` after `9cb47f8` | Blood (`fails`), Koka, Readings | [readings](next.md#retain-the-scoring-rule), `tests/closures.rs`, `tests/erasure.rs` | `adopt` | landed |
 | 3 | Coarse binary `pure` vs. explicit fine-grained capabilities (`Fs`/`Net`/`Clock`) | Blood (`needs`), Roc | [logscope](../../examples/logscope/README.md), [readings](next.md#retain-the-scoring-rule) | `experiment` | open |
 | 4 | `slice`/`try_slice` & `read_*`/`try_read_*` duplication vs. static bounds | Blood refinements, Rattle `requires`, Vero `Index[N]` | [inventory wire](../../tests/fixtures/inventory/src/wire/lib.vro) | `defer` | open |
 | 5 | Protocol invariants & verified lowering beyond ownership/match | Rattle (AnTT/MIR refinement), Bend 2 (`law`/`--verdict`) | [spooler](spool.md), [correctness.md](correctness.md#what-rattle-changes-about-the-comparison) | `keep-external` | settled |

@@ -622,6 +622,8 @@ impl Checker<'_> {
                 },
                 abi: CallableAbi::Native,
                 owned: false,
+                send: false,
+                share: false,
                 mode: CallableMode::Serial,
                 params: vec![(Take, input)],
                 result: output,

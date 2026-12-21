@@ -129,8 +129,12 @@ may extend the lifetime of an invocation-local value.
 | `once (T) -> R` | At most one call. Invocation consumes the callable and permits moving captured owners out. |
 | `own (T) -> R` | An owned environment that supports repeated calls through shared access. |
 
-`own` also combines with the explicit modes as `own mut (T) -> R` and
-`own once (T) -> R`. An owned closure that updates its environment
+`own` combines with the explicit modes as `own mut (T) -> R`,
+`own once (T) -> R`, and `pure own (T) -> R`. Group an owned callable
+parameter before `+ Send` and/or `+ Share`, as in
+`f: (pure own (int) -> int) + Send`, to require transfer or concurrent
+sharing of its environment; `+ Share` requires shared serial invocation.
+An owned closure that updates its environment
 requires the mutable mode unless it consumes the environment. A
 read-callable value can adapt to a serial mutable call. Both repeated
 call modes can adapt to a single call. Adaptation preserves escape
@@ -274,7 +278,14 @@ The result type supplies the closure parameter types through `?`.
 reuses that allocation and requires `take` for a named owner. Calls
 dispatch indirectly. The interface retains parameter intents and backing
 requirements. `Box[own mut (T) -> R]` requires exclusive access to call;
-`Box[own once (T) -> R]` consumes the box on invocation.
+`Box[own once (T) -> R]` consumes the box on invocation. Use `pure own`
+to require pure invocation, and group the signature before `+ Send`
+and/or `+ Share` — as in `Box[(pure own (int) -> int) + Send]` — to
+publish transfer or concurrent sharing guarantees on the erased box.
+Because a boxed callable is a concrete type, it can be named by a type
+alias and lent by shared access to a `pure fn` when its signature is
+`pure`. Taking ownership of the box inside `pure fn` still rejects,
+because releasing its hidden captures may run arbitrary cleanup.
 
 A closure that moves a capture out during invocation is `once`-callable.
 If it is dropped without being called, it destroys the initialized
@@ -308,10 +319,12 @@ fn main() {
 ```
 
 Here `pure` restricts invocation, not the factory. Group the signature
-before `+ Send` to promise that the environment can cross a worker boundary.
-The provider must prove this even without a worker caller. Without the
-marker, callers cannot rely on the hidden environment being transferable.
-It does not grant overlapping calls.
+before `+ Send` and/or `+ Share` to promise that the environment can cross
+a worker boundary or be invoked concurrently through shared access.
+The provider must prove these markers even without a worker caller. Without
+them, callers cannot rely on the hidden environment being transferable or
+shareable. `+ Send` alone does not grant overlapping calls, and `+ Share`
+requires shared serial invocation.
 
 When both operations can fail, read the two calls separately:
 

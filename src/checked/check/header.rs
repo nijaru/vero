@@ -838,20 +838,38 @@ impl Checker<'_> {
                         ));
                     }
                     Type::Param(slot)
-                } else if matches!(
-                    ty.kind,
+                } else if let Some((inner, markers)) = match &ty.kind {
                     TypeKind::Callable {
-                        mode: None | Some("pure" | "mut" | "once" | "own" | "own mut" | "own once"),
+                        mode:
+                            None
+                            | Some(
+                                "pure" | "pure own" | "mut" | "once" | "own" | "own mut"
+                                | "own once",
+                            ),
                         ..
+                    } => Some((ty, &[][..])),
+                    TypeKind::CallableResult(inner, markers)
+                        if matches!(
+                            inner.kind,
+                            TypeKind::Callable {
+                                mode: Some("own" | "own mut" | "own once" | "pure own"),
+                                ..
+                            }
+                        ) =>
+                    {
+                        Some((inner.as_ref(), markers.as_slice()))
                     }
-                ) {
+                    _ => None,
+                } {
                     if !p.accesses.is_empty() {
                         return Err(invalid(
                             p.span,
                             "declare callback invocation mode on its type, not the parameter binding",
                         ));
                     }
-                    let signature = self.callable_signature(ty, env)?;
+                    let mut signature = self.callable_signature(inner, env)?;
+                    let (bounds, send, share) =
+                        self.callable_markers(markers, signature.mode, env)?;
                     if signature.owned && allow_opaque_result && expected_trait.is_none() {
                         // Give each environment its own abstract identity. This lets
                         // ordinary moves, local storage and opaque results preserve
@@ -859,14 +877,14 @@ impl Checker<'_> {
                         let slot = env.generics.params.len();
                         env.generics.params.push(GenericParam {
                             name: format!("own {}", p.name),
-                            bounds: vec![],
+                            bounds: bounds.clone(),
                             implicit: true,
                             const_ty: None,
                             default: None,
                         });
                         let opaque = OpaqueId(self.checked.opaques.len());
                         self.checked.opaques.push(CheckedOpaque {
-                            bounds: vec![],
+                            bounds,
                             callable: Some(signature.clone()),
                             dependent: false,
                             hidden: Some(Type::Param(slot)),
@@ -877,6 +895,8 @@ impl Checker<'_> {
                             ParameterBinder::Owned { slot, opaque },
                         );
                     }
+                    signature.send = send;
+                    signature.share = share;
                     if signature.owned || signature.mode == CallableMode::Once {
                         intent = ParamIntent::Take;
                     }

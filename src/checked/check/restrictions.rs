@@ -182,6 +182,7 @@ impl Ceiling<'_> {
         match ty {
             Type::Param(_) => true,
             Type::Struct(id, _) => !self.program.structs[id.0].is_view,
+            Type::Box(elem) => matches!(elem.as_ref(), Type::Callable(_)),
             _ => false,
         }
     }

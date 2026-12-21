@@ -611,6 +611,8 @@ impl Checker<'_> {
             effects: CallableEffects::default(),
             abi: CallableAbi::Native,
             owned: false,
+            send: false,
+            share: false,
             mode: CallableMode::Serial,
             params: vec![(Mut, Type::TextBuilder)],
             result: Type::result(Type::Void, error.clone()),

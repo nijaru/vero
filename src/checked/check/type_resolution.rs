@@ -226,15 +226,15 @@ impl Checker<'_> {
         else {
             unreachable!()
         };
-        let pure = *mode == Some("pure");
-        let owned = matches!(mode, Some("own" | "own mut" | "own once"));
+        let pure = matches!(mode, Some("pure" | "pure own"));
+        let owned = matches!(mode, Some("own" | "own mut" | "own once" | "pure own"));
         let abi = match *mode {
             Some("unsafe fn") => CallableAbi::Unsafe,
             Some("extern C fn") => CallableAbi::C,
             _ => CallableAbi::Native,
         };
         let mode = match *mode {
-            None | Some("pure" | "fn" | "unsafe fn" | "extern C fn" | "own") => {
+            None | Some("pure" | "pure own" | "fn" | "unsafe fn" | "extern C fn" | "own") => {
                 CallableMode::Serial
             }
             Some("mut" | "own mut") => CallableMode::Mut,
@@ -284,6 +284,8 @@ impl Checker<'_> {
                 },
                 abi,
                 owned,
+                send: false,
+                share: false,
                 mode,
                 params: params.into_iter().map(|p| (p.intent, p.ty)).collect(),
                 result,
@@ -441,7 +443,7 @@ impl Checker<'_> {
             TypeKind::CallableResult(..) => {
                 return Err(invalid(
                     span,
-                    "a callable with + Send must be a direct function result; put any factory error after + Send",
+                    "a callable with + Send or + Share must be a direct function result, an owned parameter, or inside Box; put any factory error after the markers",
                 ));
             }
             TypeKind::Callable { .. } => {
@@ -1107,15 +1109,50 @@ impl Checker<'_> {
         }
     }
 
+    pub(super) fn callable_markers(
+        &mut self,
+        markers: &[ast::Type],
+        mode: CallableMode,
+        env: &mut TypeEnv,
+    ) -> Result<(Vec<TraitRef>, bool, bool)> {
+        let mut bounds = Vec::new();
+        let mut send = false;
+        let mut share = false;
+        for marker in markers {
+            let bound = self.resolve_trait_ref(marker, env)?;
+            if bound.trait_id == self.checked.builtins.send_trait {
+                if send {
+                    return Err(invalid(marker.span, "duplicate Send marker on callable"));
+                }
+                send = true;
+            } else if bound.trait_id == self.checked.builtins.share_trait {
+                if share {
+                    return Err(invalid(marker.span, "duplicate Share marker on callable"));
+                }
+                if mode != CallableMode::Serial {
+                    return Err(invalid(
+                        marker.span,
+                        "Share on a callable requires shared serial invocation, not mut or once",
+                    ));
+                }
+                share = true;
+            } else {
+                return Err(invalid(marker.span, "expected Send or Share on a callable"));
+            }
+            bounds.push(bound);
+        }
+        Ok((bounds, send, share))
+    }
+
     pub(super) fn opaque_result(
         &mut self,
         ty: &ast::Type,
         env: &mut TypeEnv,
         dependent: bool,
     ) -> Result<Type> {
-        let (interface, marker) = match &ty.kind {
-            TypeKind::CallableResult(inner, marker) => (inner.as_ref(), Some(marker.as_ref())),
-            _ => (ty, None),
+        let (interface, markers) = match &ty.kind {
+            TypeKind::CallableResult(inner, markers) => (inner.as_ref(), markers.as_slice()),
+            _ => (ty, &[][..]),
         };
         let (callable, bounds) = match &interface.kind {
             TypeKind::Callable {
@@ -1126,14 +1163,7 @@ impl Checker<'_> {
                 // Result position supplies the hidden environment. Its backing
                 // is checked separately against the factory's from clause.
                 sig.owned = true;
-                let mut bounds = Vec::new();
-                if let Some(marker) = marker {
-                    let bound = self.resolve_trait_ref(marker, env)?;
-                    if bound.trait_id != self.checked.builtins.send_trait {
-                        return Err(invalid(marker.span, "expected Send on a callable result"));
-                    }
-                    bounds.push(bound);
-                }
+                let (bounds, _, _) = self.callable_markers(markers, sig.mode, env)?;
                 (Some(sig), bounds)
             }
             TypeKind::Bound {
@@ -1152,7 +1182,7 @@ impl Checker<'_> {
                 }
                 (None, resolved)
             }
-            _ if marker.is_some() => {
+            _ if !markers.is_empty() => {
                 return Err(invalid(ty.span, "expected a direct callable result"));
             }
             _ => return self.ty_in(ty, env),

@@ -68,6 +68,8 @@ impl Body<'_, '_> {
                     effects: CallableEffects::default(),
                     abi: CallableAbi::Native,
                     owned: false,
+                    send: false,
+                    share: false,
                     mode: CallableMode::Serial,
                     params: vec![(ParamIntent::Read, elem.clone()); 2],
                     result: Type::Enum(self.program().builtins.ordering_enum, vec![]),

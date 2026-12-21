@@ -425,6 +425,27 @@ impl Body<'_, '_> {
                 .map_types(|t| self.normalize(t))
                 .accepts(&got.map_types(|t| self.normalize(t)))
         {
+            for (required, trait_id) in [
+                (want.send, self.program().builtins.send_trait),
+                (want.share, self.program().builtins.share_trait),
+            ] {
+                if required {
+                    let bound = TraitRef {
+                        trait_id,
+                        args: vec![],
+                    };
+                    if !actual.implements_trait(self.program(), &self.env.generics, &bound) {
+                        return Err(invalid(
+                            span,
+                            format!(
+                                "{} does not implement {}",
+                                actual.display_in(self.program(), &self.env.generics),
+                                bound.display_in(self.program(), &self.env.generics),
+                            ),
+                        ));
+                    }
+                }
+            }
             return Ok(());
         }
         if self.widen_index_at == Some(span)
