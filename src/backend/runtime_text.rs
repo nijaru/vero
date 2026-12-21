@@ -567,6 +567,58 @@ pub(super) fn find_byte(text: &[u8], byte: u8) -> Option<usize> {
     n.checked_sub(1).filter(|&i| text[i] == byte)
 }
 
+fn find_byte_rev(text: &[u8], byte: u8) -> Option<usize> {
+    #[cfg(target_arch = "aarch64")]
+    {
+        use std::arch::aarch64::*;
+        let mut pos = text.len();
+        if pos >= 16 {
+            unsafe {
+                let needle = vdupq_n_u8(byte);
+                while pos >= 16 {
+                    pos -= 16;
+                    let chunk = vld1q_u8(text.as_ptr().add(pos));
+                    let eq = vceqq_u8(chunk, needle);
+                    if vmaxvq_u8(eq) != 0 {
+                        let nibbles = vget_lane_u64(
+                            vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(eq), 4)),
+                            0,
+                        );
+                        let mask = nibbles & 0x1111_1111_1111_1111;
+                        let lane = 15 - (mask.leading_zeros() >> 2) as usize;
+                        return Some(pos + lane);
+                    }
+                }
+            }
+        }
+        return text[..pos].iter().rposition(|&b| b == byte);
+    }
+    #[cfg(target_arch = "x86_64")]
+    {
+        use std::arch::x86_64::*;
+        let mut pos = text.len();
+        if pos >= 16 {
+            unsafe {
+                let needle = _mm_set1_epi8(byte as i8);
+                while pos >= 16 {
+                    pos -= 16;
+                    let chunk = _mm_loadu_si128(text.as_ptr().add(pos).cast());
+                    let mask = _mm_movemask_epi8(_mm_cmpeq_epi8(chunk, needle)) as u32;
+                    if mask != 0 {
+                        let lane = 31 - mask.leading_zeros() as usize;
+                        return Some(pos + lane);
+                    }
+                }
+            }
+        }
+        return text[..pos].iter().rposition(|&b| b == byte);
+    }
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+    {
+        text.iter().rposition(|&b| b == byte)
+    }
+}
+
 fn find_subslice(text: &[u8], needle: &[u8]) -> Option<usize> {
     search_subslice(text, needle, false)
 }
@@ -574,22 +626,38 @@ fn find_subslice(text: &[u8], needle: &[u8]) -> Option<usize> {
 fn search_subslice(text: &[u8], needle: &[u8], last: bool) -> Option<usize> {
     match needle {
         [] => return Some(if last { text.len() } else { 0 }),
-        [byte] if last => return text.iter().rposition(|b| b == byte),
+        [byte] if last => return find_byte_rev(text, *byte),
         [byte] => return find_byte(text, *byte),
         _ if needle.len() > text.len() => return None,
         _ => {}
     }
-    // A run of candidate bytes at the start defeats the cheap filter.
-    if last || (text[0] == needle[0] && text[1] == needle[0]) {
-        return two_way(text, needle, last);
+    if last {
+        return two_way(text, needle, true);
     }
-    // Most short fields have no candidate. Avoid factoring the needle for
-    // each one. Bound full comparisons so repetitive inputs stay linear.
-    let starts = &text[..=text.len() - needle.len()];
+    let max_start = text.len() - needle.len();
+    // Pick two anchor positions, preferring a second byte distinct from the first.
+    let first = needle[0];
+    let mut offset = needle.len() - 1;
+    while offset > 1 && needle[offset] == first {
+        offset -= 1;
+    }
+    let other = needle[offset];
+
+    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+    if max_start >= 15 {
+        return search_packed_pair(text, needle, max_start, first, offset, other);
+    }
+
+    // Short haystacks (or non-SIMD targets): cheap bounded single-byte filter
+    // before falling back to linear-time Two-Way.
+    if text[0] == first && text[1] == first {
+        return two_way(text, needle, false);
+    }
+    let starts = &text[..=max_start];
     let mut from = 0;
     for _ in 0..2 {
-        let at = from + find_byte(&starts[from..], needle[0])?;
-        if text[at..].starts_with(needle) {
+        let at = from + find_byte(&starts[from..], first)?;
+        if text[at + offset] == other && text[at..].starts_with(needle) {
             return Some(at);
         }
         from = at + 1;
@@ -598,6 +666,146 @@ fn search_subslice(text: &[u8], needle: &[u8], last: bool) -> Option<usize> {
         return None;
     }
     two_way(&text[from..], needle, false).map(|at| from + at)
+}
+
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+fn search_packed_pair(
+    text: &[u8],
+    needle: &[u8],
+    max_start: usize,
+    first: u8,
+    offset: usize,
+    other: u8,
+) -> Option<usize> {
+    let n = needle.len();
+    let ptr = text.as_ptr();
+    let mut i = 0usize;
+    let mut verifications = 0usize;
+    let mut checked_bytes = 0usize;
+
+    // Verify a candidate bitmask (for 16 or 32 lanes). Returns Some(result)
+    // when either a match is found or the linear-time budget switches to Two-Way.
+    let mut check_candidates = |base: usize, mut mask: u32| -> Option<Option<usize>> {
+        while mask != 0 {
+            let lane = mask.trailing_zeros() as usize;
+            let at = base + lane;
+            if n == 2 || text[at..].starts_with(needle) {
+                return Some(Some(at));
+            }
+            verifications += 1;
+            checked_bytes += n;
+            // Keep worst-case work O(text.len() + needle.len()) on repetitive inputs.
+            if verifications >= 8 && checked_bytes > (base + 32) / 2 {
+                let next = at + 1;
+                return Some(if next <= max_start {
+                    two_way(&text[next..], needle, false).map(|p| next + p)
+                } else {
+                    None
+                });
+            }
+            mask &= mask - 1;
+        }
+        None
+    };
+
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        use std::arch::aarch64::*;
+        let vfirst = vdupq_n_u8(first);
+        let vother = vdupq_n_u8(other);
+        let to_u16_mask = |eq: uint8x16_t| -> u32 {
+            let mut nibbles = vget_lane_u64(
+                vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(eq), 4)),
+                0,
+            ) & 0x1111_1111_1111_1111;
+            let mut out = 0u32;
+            while nibbles != 0 {
+                let lane = (nibbles.trailing_zeros() >> 2) as usize;
+                out |= 1u32 << lane;
+                nibbles &= nibbles - 1;
+            }
+            out
+        };
+        // Every load below satisfies base + 16 + offset <= max_start + 1 + offset <= text.len().
+        while i + 31 <= max_start {
+            let a0 = vld1q_u8(ptr.add(i));
+            let b0 = vld1q_u8(ptr.add(i + offset));
+            let m0 = vandq_u8(vceqq_u8(a0, vfirst), vceqq_u8(b0, vother));
+            let a1 = vld1q_u8(ptr.add(i + 16));
+            let b1 = vld1q_u8(ptr.add(i + 16 + offset));
+            let m1 = vandq_u8(vceqq_u8(a1, vfirst), vceqq_u8(b1, vother));
+            if vmaxvq_u8(vorrq_u8(m0, m1)) != 0 {
+                let bits = to_u16_mask(m0) | (to_u16_mask(m1) << 16);
+                if let Some(done) = check_candidates(i, bits) {
+                    return done;
+                }
+            }
+            i += 32;
+        }
+        if i + 15 <= max_start {
+            let a0 = vld1q_u8(ptr.add(i));
+            let b0 = vld1q_u8(ptr.add(i + offset));
+            let m0 = vandq_u8(vceqq_u8(a0, vfirst), vceqq_u8(b0, vother));
+            if vmaxvq_u8(m0) != 0 {
+                if let Some(done) = check_candidates(i, to_u16_mask(m0)) {
+                    return done;
+                }
+            }
+            i += 16;
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    unsafe {
+        use std::arch::x86_64::*;
+        let vfirst = _mm_set1_epi8(first as i8);
+        let vother = _mm_set1_epi8(other as i8);
+        while i + 31 <= max_start {
+            let a0 = _mm_loadu_si128(ptr.add(i).cast());
+            let b0 = _mm_loadu_si128(ptr.add(i + offset).cast());
+            let m0 = _mm_movemask_epi8(_mm_and_si128(
+                _mm_cmpeq_epi8(a0, vfirst),
+                _mm_cmpeq_epi8(b0, vother),
+            )) as u32;
+            let a1 = _mm_loadu_si128(ptr.add(i + 16).cast());
+            let b1 = _mm_loadu_si128(ptr.add(i + 16 + offset).cast());
+            let m1 = _mm_movemask_epi8(_mm_and_si128(
+                _mm_cmpeq_epi8(a1, vfirst),
+                _mm_cmpeq_epi8(b1, vother),
+            )) as u32;
+            let bits = m0 | (m1 << 16);
+            if bits != 0 {
+                if let Some(done) = check_candidates(i, bits) {
+                    return done;
+                }
+            }
+            i += 32;
+        }
+        if i + 15 <= max_start {
+            let a0 = _mm_loadu_si128(ptr.add(i).cast());
+            let b0 = _mm_loadu_si128(ptr.add(i + offset).cast());
+            let bits = _mm_movemask_epi8(_mm_and_si128(
+                _mm_cmpeq_epi8(a0, vfirst),
+                _mm_cmpeq_epi8(b0, vother),
+            )) as u32;
+            if bits != 0 {
+                if let Some(done) = check_candidates(i, bits) {
+                    return done;
+                }
+            }
+            i += 16;
+        }
+    }
+
+    // Fewer than 16 candidate start positions remain.
+    while i <= max_start {
+        if text[i] == first && text[i + offset] == other && (n == 2 || text[i..].starts_with(needle))
+        {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 // Crochemore–Perrin Two-Way search for needles of at least two bytes.
@@ -750,14 +958,64 @@ fn repeated_prefix_search_has_linear_comparison_cost() {
 #[cfg(test)]
 #[test]
 fn delimiter_scan_distinguishes_a_final_match_from_exhaustion() {
-    for len in [0, 1, 31, 32, 33, 4096] {
+    for len in [0, 1, 15, 16, 17, 31, 32, 33, 64, 4096] {
         let mut data = vec![0xff; len];
         assert_eq!(find_byte(&data, 0), None);
+        assert_eq!(find_byte_rev(&data, 0), None);
         for i in (0..len).rev() {
             data[i] = 0;
             assert_eq!(find_byte(&data, 0), Some(i));
+            assert_eq!(find_byte_rev(&data, 0), Some(len - 1));
+        }
+        let mut rev = vec![0xff; len];
+        for i in 0..len {
+            rev[i] = 0;
+            assert_eq!(find_byte_rev(&rev, 0), Some(i));
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn packed_pair_covers_every_lane_and_adversarial_candidates() {
+    // Exercise 32-byte loop, 16-byte step, and scalar tail across every lane.
+    for needle in [b"ab".as_slice(), b"fn ".as_slice(), b"aaa".as_slice(), b"abcde".as_slice()] {
+        for len in [needle.len(), 16, 31, 32, 47, 48, 64, 95] {
+            if len < needle.len() {
+                continue;
+            }
+            let base = vec![b'x'; len];
+            assert_eq!(find_subslice(&base, needle), None);
+            for at in 0..=len - needle.len() {
+                let mut text = base.clone();
+                // Sprinkle false first-byte and false second-byte decoys before `at`.
+                if at >= 2 {
+                    text[0] = needle[0];
+                }
+                if at >= needle.len() + 2 {
+                    text[at - 1] = needle[needle.len() - 1];
+                }
+                text[at..at + needle.len()].copy_from_slice(needle);
+                let expected = (0..=len - needle.len()).find(|&j| text[j..].starts_with(needle));
+                assert_eq!(find_subslice(&text, needle), expected, "len={len} at={at}");
+            }
+        }
+    }
+    // Adversarial repetitive input matching both anchor bytes everywhere before the end:
+    // triggers the linear-time Two-Way fallback and must still find the exact match.
+    let mut text = vec![b'a'; 8192];
+    for j in (1..text.len()).step_by(2) {
+        text[j] = b'b';
+    }
+    let mut needle = vec![b'a'; 256];
+    for j in (1..needle.len()).step_by(2) {
+        needle[j] = b'b';
+    }
+    needle[128] = b'z';
+    assert_eq!(find_subslice(&text, &needle), None);
+    let pos = text.len() - needle.len();
+    text[pos + 128] = b'z';
+    assert_eq!(find_subslice(&text, &needle), Some(pos));
 }
 
 #[cfg(test)]
