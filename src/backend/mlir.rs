@@ -115,6 +115,7 @@ pub(super) fn lower_cgus_with_ffi(
     entry: Entry<'_>,
     triple: &str,
     data_layout: &str,
+    inline_leaves: bool,
 ) -> Result<(Vec<(String, String)>, String)> {
     use crate::checked::FunctionBoundary;
     let program = &native.checked;
@@ -167,14 +168,17 @@ pub(super) fn lower_cgus_with_ffi(
             module.emit_function(index, &sym);
         }
         // Keep one linkable definition. Imported bodies participate in this
-        // unit's content key, so a callback edit invalidates its consumers.
+        // unit's content key, so editing an imported leaf invalidates its
+        // optimized callers. At -O0 only expose primitive mask operators and
+        // static callbacks so ordinary edits keep maximum object reuse.
         let imports: Vec<_> = module
             .referenced_fns
             .difference(&defined)
             .copied()
             .filter(|id| {
                 let f = &program.functions[id.0];
-                mask_operator(f) || (module.direct_callbacks.contains(id) && scalar_leaf(f))
+                mask_operator(f)
+                    || ((inline_leaves || module.direct_callbacks.contains(id)) && scalar_leaf(f))
             })
             .collect();
         for id in imports {

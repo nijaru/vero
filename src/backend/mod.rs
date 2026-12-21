@@ -1103,9 +1103,66 @@ fn codegen_units(source: &str) -> Vec<(String, String)> {
     let checked = crate::checked::check_package(&hir, &graph).unwrap();
     let native = crate::lower::specialize(&checked).unwrap();
     let entry = mlir::Entry::Executable(native.checked.entry.unwrap());
-    mlir::lower_cgus_with_ffi(&native, &sources, entry, "", "")
+    mlir::lower_cgus_with_ffi(&native, &sources, entry, "", "", false)
         .unwrap()
         .0
+}
+
+#[test]
+fn direct_scalar_leaf_is_exposed_across_units_when_optimizing() {
+    let dir = crate::util::TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'leaf'\nroot = '.'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src/helper")).unwrap();
+    fs::write(
+        root.join("src/helper/lib.vro"),
+        "pub fn widen(b: u8) -> u64 { u64.from(b) }\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        "import .helper.widen\nfn sum(xs: Span[u8]) -> u64 { var s = 0u64; for b in xs { s = s.wrapping_add(widen(b)) }; s }\nfn main() { assert(sum(\"abc\".bytes()) == 294) }\n",
+    )
+    .unwrap();
+    let graph = crate::pkg::load(
+        root,
+        None,
+        None,
+        crate::pkg::Target::host(),
+        crate::pkg::Mode::Compile,
+    )
+    .unwrap();
+    let mut sources = SourceMap::default();
+    let hir = crate::hir::build(&graph, &mut sources).unwrap();
+    let checked = crate::checked::check_package(&hir, &graph).unwrap();
+    let native = crate::lower::specialize(&checked).unwrap();
+    let entry_id = native.checked.entry.unwrap();
+    let has_import = |inline_leaves| {
+        mlir::lower_cgus_with_ffi(
+            &native,
+            &sources,
+            mlir::Entry::Executable(entry_id),
+            "",
+            "",
+            inline_leaves,
+        )
+        .unwrap()
+        .0
+        .iter()
+        .any(|(_, ir)| {
+            ir.lines().any(|line| {
+                line.contains("llvm.func available_externally")
+                    && line.contains(": i8)")
+                    && line.contains("-> i64")
+            })
+        })
+    };
+    assert!(!has_import(false));
+    assert!(has_import(true));
 }
 
 #[test]
@@ -1442,6 +1499,7 @@ fn native(
             mono_entry,
             runtime.triple(),
             runtime.data_layout(),
+            compiler.program_opt > 0,
         )
     })?;
     let units_with_hashes: Vec<(String, String, String)> = units
