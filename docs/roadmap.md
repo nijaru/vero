@@ -134,13 +134,14 @@ return type and contract match: `Str.find` and `split_once` take
       `56 ms` compile + `52–55 ms` direct `ld` link, bypassing the `clang`
       driver via a cached `clang -###` linker template).
 
-**Next: intra-package incremental check & real-program stress testing.**
-The core language design is settled enough that larger real-world programs
-(and the updated external `vero-examples` corpus) are the highest-signal
-way to surface remaining ergonomic or checker edge cases. On the compiler
-architecture front, the main remaining edit-loop cost on
-[Inventory](../tests/fixtures/inventory/README.md) is rechecking unchanged
-root modules and reachable stdlib bodies (~23.6 ms).
+**Next: native perf/ergonomics stress test & `v0.0.1` qualification.**
+The core language design and edit-check-build loop (~16–25 ms cold check,
+~190–200 ms single-module `-O2` rebuild on 5–7 module apps) are settled
+enough to prioritize (1) a real systems benchmark (`vgrep` literal/SIMD/parallel
+walk vs `rg` and `bgrep` in `vero-examples`) and smoothing `?` inside
+`Result`-returning closures, followed by (2) [`v0.0.1` qualification](#what-would-make-v001-ready)
+on macOS arm64 and Linux x86-64. Intra-package incremental check is deferred
+until a larger package makes ~24 ms cold checks noticeable.
 
 ### Review coverage
 
