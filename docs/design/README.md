@@ -19,6 +19,7 @@ requirements. Check [what was actually run](../comparisons.md#find-a-decision).
 
 | Question | Studies |
 | --- | --- |
+| What should change next vs. peer languages? | [Semantic audit and friction ledger](semantic-audit.md) |
 | Can a caller predict what a private edit changes? | [Foundations](foundations.md), [callback edits](callback-edits.md), [correctness experiments](correctness.md) |
 | What stays alive after a call? | [Removing returned views](without-views.md), [retention](retention.md), [storage](storage.md) |
 | What happens on the next read or insertion? | [Iteration](iteration.md), [reader recovery](reader.md), [collections](collections.md), [API audit](api-audit.md) |
