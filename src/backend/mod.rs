@@ -1086,6 +1086,41 @@ fn validate_native_target(triple: &str, os: &str, arch: &str) -> Result<(), Stri
 }
 
 #[test]
+fn mask_operator_body_is_visible_to_the_calling_unit() {
+    let dir = crate::util::TempDir::new(&std::env::temp_dir()).unwrap();
+    let input = dir.path().join("main.vro");
+    fs::write(
+        &input,
+        r#"
+import std.simd.Mask
+fn combine(a: Mask[32], b: Mask[32]) -> u64 { (a & b).to_bits() }
+fn main() { assert(combine(Mask.from([true; 32]), Mask.from([false; 32])) == 0) }
+"#,
+    )
+    .unwrap();
+    let graph = crate::pkg::load(
+        dir.path(),
+        Some(&input),
+        None,
+        crate::pkg::Target::host(),
+        crate::pkg::Mode::Compile,
+    )
+    .unwrap();
+    let mut sources = SourceMap::default();
+    let hir = crate::hir::build(&graph, &mut sources).unwrap();
+    let checked = crate::checked::check_package(&hir, &graph).unwrap();
+    let native = crate::lower::specialize(&checked).unwrap();
+    let entry = mlir::Entry::Executable(native.checked.entry.unwrap());
+    let (units, _) = mlir::lower_cgus_with_ffi(&native, &sources, entry, "", "").unwrap();
+    // A declaration alone forces all lanes through the aggregate ABI.
+    assert!(units.iter().any(|(_, ir)| ir.lines().any(|line| {
+        line.contains("llvm.func available_externally")
+            && line.contains("alwaysinline")
+            && line.contains("!llvm.array<32 x i1>")
+    })));
+}
+
+#[test]
 fn runtime_target_must_match_the_checked_host() {
     for (triple, os, arch) in [
         ("arm64-apple-macosx15.0.0", "macos", "aarch64"),

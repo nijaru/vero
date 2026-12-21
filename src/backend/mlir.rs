@@ -166,6 +166,19 @@ pub(super) fn lower_cgus_with_ffi(
             let sym = format!("@{}", fn_symbols[index]);
             module.emit_function(index, &sym);
         }
+        // A call across units forces even primitive mask operators through
+        // the aggregate ABI. Expose the checked wrappers for LLVM to inline,
+        // keeping a single linkable definition in the owning unit.
+        let imports: Vec<_> = module
+            .referenced_fns
+            .difference(&defined)
+            .copied()
+            .filter(|id| mask_operator(&program.functions[id.0]))
+            .collect();
+        for id in imports {
+            defined.insert(id);
+            module.emit_function(id.0, &format!("available_externally @{}", fn_symbols[id.0]));
+        }
         all_drop_types.extend(module.drop_worklist.iter().cloned());
         let (text, _) = module.finish_module(
             triple,
@@ -204,6 +217,16 @@ pub(super) fn lower_cgus_with_ffi(
     )?;
     units.push(("cgu_glue".into(), glue_text));
     Ok((units, c_source))
+}
+
+// Only the compiler-provided operator witnesses, never user trait bodies.
+fn mask_operator(f: &crate::checked::CheckedFunction) -> bool {
+    f.is_builtin
+        && matches!(f.return_ty, Type::Mask(_))
+        && matches!(
+            f.body.tail.as_deref().map(|e| &e.kind),
+            Some(Expr::Binary(..) | Expr::Unary(..))
+        )
 }
 
 fn stable_fn_symbols(program: &CheckedProgram, sources: &SourceMap) -> Vec<String> {
@@ -294,7 +317,11 @@ impl<'p> Module<'p> {
         let function = &self.program.functions[index];
         let ret = function.call_type();
         let mut emitter = Function::new(self, ret);
-        emitter.noinline = emitter.module.cyclic.contains(&index);
+        if emitter.module.cyclic.contains(&index) {
+            emitter.inline_attr = " attributes {passthrough = [\"noinline\"]}";
+        } else if mask_operator(function) {
+            emitter.inline_attr = " attributes {passthrough = [\"alwaysinline\"]}";
+        }
         emitter.uses_unsafe = function.boundary != crate::checked::FunctionBoundary::Safe;
         emitter.locals(
             DropBody::Function(FnId(index)),
@@ -550,7 +577,7 @@ struct Function<'m, 'p> {
     prologue: String,
     code: String,
     frame: Frame<'p>,
-    noinline: bool,
+    inline_attr: &'static str,
     uses_unsafe: bool,
 }
 
@@ -919,7 +946,7 @@ impl<'m, 'p> Function<'m, 'p> {
             prologue: String::new(),
             code: String::new(),
             frame: Frame::default(),
-            noinline: false,
+            inline_attr: "",
             uses_unsafe: false,
         }
     }
@@ -1334,11 +1361,7 @@ impl<'m, 'p> Function<'m, 'p> {
         assert!(!self.live, "checked function must terminate");
         let result = self.ty(&self.ret);
         let result = abi_type(&result).map_or(String::new(), |ty| format!(" -> {ty}"));
-        let attrs = if self.noinline {
-            " attributes {passthrough = [\"noinline\"]}"
-        } else {
-            ""
-        };
+        let attrs = self.inline_attr;
         writeln!(
             self.module.functions,
             "  llvm.func {symbol}({args}){result}{attrs} {{\n{}{}  }}",
