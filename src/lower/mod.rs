@@ -835,6 +835,15 @@ impl Specializer<'_> {
                 }
             }
         }
+        debug_assert!(
+            f.boundary == FunctionBoundary::CImport
+                || f.is_builtin
+                || f.params.is_empty()
+                || !f.locals.is_empty(),
+            "unchecked function reached lowering: {} ({:?})",
+            f.name,
+            f.span
+        );
         let src_subst = &type_args;
         let body = self.lower_block(&f.body, src_subst);
         if let Some(error) = self.comptime_error.take() {

@@ -202,21 +202,27 @@ impl Commands {
         if compile.options.no_cache {
             cache::disable_for_process();
         }
-        let mut graph = pkg::load_with_sources(
-            &cwd,
-            compile.target.as_deref(),
-            compile.options.manifest.as_deref(),
-            target,
-            mode,
-            sources,
-        )?;
+        let mut graph = vero::util::time_phase("pkg::load", || {
+            pkg::load_with_sources(
+                &cwd,
+                compile.target.as_deref(),
+                compile.options.manifest.as_deref(),
+                target,
+                mode,
+                sources,
+            )
+        })?;
         if matches!(self, Self::Check(check) if check.all) {
             graph.selected = graph.root_package().modules.keys().cloned().collect();
         }
         let package = graph.root_package();
         let selected = &graph.selected;
-        let cache = cache::Cache::open(&graph, target);
-        if matches!(self, Self::Check(_)) && cache.as_ref().is_some_and(cache::Cache::checked) {
+        let cache = vero::util::time_phase("cache::open", || cache::Cache::open(&graph, target));
+        if matches!(self, Self::Check(_))
+            && vero::util::time_phase("cache::checked", || {
+                cache.as_ref().is_some_and(cache::Cache::checked)
+            })
+        {
             return Ok(0);
         }
         if let Some((selection, format)) = inspection
@@ -230,9 +236,11 @@ impl Commands {
         let lookup = cache
             .as_ref()
             .filter(|_| matches!(self, Self::Build(_) | Self::Run(_)));
-        let mut load = || match &cache {
-            Some(cache) => hir::build_with_overlay(&graph, sources, cache.overlay()),
-            None => hir::build(&graph, sources),
+        let mut load = || {
+            vero::util::time_phase("hir::build", || match &cache {
+                Some(cache) => hir::build_with_overlay(&graph, sources, cache.overlay()),
+                None => hir::build(&graph, sources),
+            })
         };
         let (probe, program) = if lookup.is_some() {
             let (probe, program) = backend::Rustc::probe_while(load);
@@ -304,7 +312,8 @@ impl Commands {
         } else {
             BTreeSet::new()
         };
-        let checked = checked::check_package(&program, &graph)?;
+        let checked =
+            vero::util::time_phase("check_package", || checked::check_package(&program, &graph))?;
         if configured_entry
             && checked.entry.is_none()
             && matches!(self, Self::Build(_) | Self::Run(_))
@@ -329,7 +338,9 @@ impl Commands {
         if let Some(cache) = &cache
             && mode == Mode::Compile
         {
-            cache.store_check(&program, &checked, sources, None);
+            vero::util::time_phase("cache::store_check", || {
+                cache.store_check(&program, &checked, sources, None);
+            });
         }
         let libraries = std::iter::once(package)
             .chain(graph.packages.values().filter(|dependency| {

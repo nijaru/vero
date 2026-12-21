@@ -2,7 +2,28 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
+
+pub fn timings_enabled() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("VERO_TIMINGS").as_deref() == Some("1".as_ref()))
+}
+
+pub fn time_phase<T>(name: &str, f: impl FnOnce() -> T) -> T {
+    if !timings_enabled() {
+        return f();
+    }
+    let start = Instant::now();
+    let result = f();
+    eprintln!(
+        "[vero-timing] {:<28} {:7.2} ms",
+        name,
+        start.elapsed().as_secs_f64() * 1000.0
+    );
+    result
+}
 
 pub fn sha256_hex16(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes)[..8])

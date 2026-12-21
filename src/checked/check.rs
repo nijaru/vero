@@ -266,6 +266,8 @@ impl BuiltinContext {
             references: Default::default(),
             import_site: &self.site,
             standard: BTreeMap::new(),
+            pending_io_body: None,
+            deferred_builtin_bodies: BTreeMap::new(),
         };
         checker.register_builtins();
         checker.register_io();
@@ -276,6 +278,10 @@ impl BuiltinContext {
         checker.register_hosted();
         checker.register_set_and_map_traversals();
         checker.register_namespaces();
+        assert!(
+            checker.pending_io_body.is_none(),
+            "dangling check_io_body without push_io_function"
+        );
         checker
     }
 
@@ -303,10 +309,13 @@ impl CheckSession<'_> {
 
 pub fn check_package(hir: &Program, graph: &PackageGraph) -> Result<CheckedProgram> {
     // A one-shot check can consume its initial state without cloning it.
-    check_with(BuiltinContext::default().prepare(), hir, graph)
+    let context = BuiltinContext::default();
+    let seed = crate::util::time_phase("check::builtins", || context.prepare());
+    check_with(seed, hir, graph)
 }
 
 fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<CheckedProgram> {
+    let t_headers = std::time::Instant::now();
     let import_site = std::cell::Cell::new(None);
     let mut checker = Checker {
         hir,
@@ -1234,6 +1243,22 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     }
 
     // Pass 6: Check every function, impl method, default trait method, and test body ONCE!
+    if crate::util::timings_enabled() {
+        eprintln!(
+            "[vero-timing] {:<28} {:7.2} ms",
+            "check::passes_1_5",
+            t_headers.elapsed().as_secs_f64() * 1000.0
+        );
+    }
+    let t_pass6 = std::time::Instant::now();
+    let mut stdlib_body_ns: u128 = 0;
+    let mut user_body_ns: u128 = 0;
+    let mut stdlib_fns = 0usize;
+    let mut user_fns = 0usize;
+    let stdlib_id = crate::pkg::standard_library().id.clone();
+    let defer_stdlib = graph.root != stdlib_id;
+    let mut deferred_stdlib: BTreeMap<FnId, PendingFn<'_>> = BTreeMap::new();
+    let mut checked_eager_fns: Vec<FnId> = Vec::new();
     ffi::validate_symbols(&checker.checked)?;
     // A default's body can call functions declared later in the module.
     // Check even defaults that no call site uses.
@@ -1244,67 +1269,49 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     for pending in functions {
         if checker.const_sources.contains_key(&pending.id) {
             checker.prepare_const_fn(pending.id)?;
+            checked_eager_fns.push(pending.id);
             continue;
         }
         let DeclKind::Function(f) = &pending.decl.kind else {
             unreachable!()
         };
-        let Some(source) = &f.body else { continue };
+        if f.body.is_none() {
+            continue;
+        }
+        let is_std = hir
+            .files
+            .get(&pending.decl.span.file)
+            .and_then(|file| hir.modules.get(&file.module))
+            .is_some_and(|m| m.package == stdlib_id);
         let signature = &checker.checked.functions[pending.id.0];
-        let generics = signature.generics.clone();
-        let mut params = signature.params.clone();
-        for param in &mut params {
-            if let Some(ParameterBinder::Owned { opaque, .. }) =
-                checker.checked.parameter_binder(param.span)
-            {
-                param.ty = Type::Opaque(opaque, generics.arguments());
+        let must_check_eager = !defer_stdlib
+            || !is_std
+            || matches!(signature.return_ty, Type::Opaque(..))
+            || signature.accessor.is_some()
+            || signature.boundary != FunctionBoundary::Safe;
+        if !must_check_eager {
+            deferred_stdlib.insert(pending.id, pending);
+            continue;
+        }
+        let t_fn = if crate::util::timings_enabled() {
+            Some(std::time::Instant::now())
+        } else {
+            None
+        };
+        let id = pending.id;
+        checker.check_pending_fn(pending)?;
+        checked_eager_fns.push(id);
+        if let Some(t_fn) = t_fn {
+            let ns = t_fn.elapsed().as_nanos();
+            if is_std {
+                stdlib_body_ns += ns;
+                stdlib_fns += 1;
+            } else {
+                user_body_ns += ns;
+                user_fns += 1;
             }
         }
-        let from = signature.from_sources.clone();
-        let ret = signature.return_ty.clone();
-        let err = signature.result_header_err.clone();
-        let accessor = signature.accessor.clone().map(|a| (pending.id, a));
-        let impl_trait_info = pending.impl_trait.map(|(impl_id, trait_id, _)| {
-            (
-                trait_id,
-                checker.checked.impls[impl_id.0].assoc_bindings.clone(),
-            )
-        });
-        let (locals, body) = body::check(
-            &mut checker,
-            generics,
-            pending.self_ty,
-            impl_trait_info,
-            &params,
-            &from,
-            ret,
-            err,
-            accessor,
-            Some(pending.id),
-            source,
-        )?;
-        let checked = &checker.checked.functions[pending.id.0];
-        if let Type::Opaque(id, _) = &checked.return_ty
-            && let Some((index, _)) = checker.checked.pack(&params)
-            && let Some(ParameterBinder::Pack { witness_end, .. }) =
-                checker.checked.parameter_binder(params[index].span)
-            && let Some(hidden) = &checker.checked.opaques[id.0].hidden
-            && (checked.generics.params.len()..witness_end).any(|slot| hidden.contains_param(slot))
-        {
-            return Err(invalid(
-                checked.span,
-                "an opaque result cannot depend on a pack visit's element type",
-            ));
-        }
-        if checked.boundary == FunctionBoundary::Safe {
-            checker.checked.source_index.runtime_bodies.push(body.span);
-        }
-        checker.checked.functions[pending.id.0].locals = locals;
-        checker.checked.functions[pending.id.0].body = body;
     }
-
-    check_accessor_cycles(&checker.accessor_calls)?;
-    checker.check_opaque_cycles()?;
 
     for default in trait_defaults {
         let DeclKind::Function(f) = &default.decl.kind else {
@@ -1331,6 +1338,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
         )?;
         checker.checked.functions[default.id.0].locals = locals;
         checker.checked.functions[default.id.0].body = body;
+        checked_eager_fns.push(default.id);
         let _ = (default.trait_id, default.method_index);
     }
 
@@ -1367,6 +1375,27 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             span: decl.span,
         });
     }
+
+    let library_roots = native_library_roots(&checker.checked, &selected);
+    let (deferred_checked_std, deferred_checked_builtins, deferred_ns) = checker
+        .check_reachable_deferred(&checked_eager_fns, &library_roots, &mut deferred_stdlib)?;
+    stdlib_body_ns += deferred_ns;
+    stdlib_fns += deferred_checked_std + deferred_checked_builtins;
+
+    check_accessor_cycles(&checker.accessor_calls)?;
+    checker.check_opaque_cycles()?;
+    if crate::util::timings_enabled() {
+        eprintln!(
+            "[vero-timing] {:<28} {:7.2} ms (stdlib: {:.2} ms / {} fns, user: {:.2} ms / {} fns)",
+            "check::pass6_bodies",
+            t_pass6.elapsed().as_secs_f64() * 1000.0,
+            stdlib_body_ns as f64 / 1e6,
+            stdlib_fns,
+            user_body_ns as f64 / 1e6,
+            user_fns
+        );
+    }
+    let t_post = std::time::Instant::now();
     gpu_graph::check(&mut checker.checked)?;
     gpu_proof::check(&mut checker.checked)?;
     restrictions::check_portable(&checker.checked, &checker.compute_callbacks)?;
@@ -1383,7 +1412,14 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
     }
     checker.checked.source_index.declarations = checker.declarations.values().copied().collect();
     checker.checked.source_index.references = checker.references.into_inner();
-    checker.checked.library_roots = native_library_roots(&checker.checked, &selected);
+    checker.checked.library_roots = library_roots;
+    if crate::util::timings_enabled() {
+        eprintln!(
+            "[vero-timing] {:<28} {:7.2} ms",
+            "check::post_passes",
+            t_post.elapsed().as_secs_f64() * 1000.0
+        );
+    }
     Ok(checker.checked)
 }
 
@@ -1638,6 +1674,8 @@ pub(super) struct Checker<'a> {
     // Receiver lookup takes a file ID; the body scope stack supplies the
     // innermost active import, even while branch inference suspends a scope.
     import_site: &'a std::cell::Cell<Option<Span>>,
+    pending_io_body: Option<std::rc::Rc<str>>,
+    deferred_builtin_bodies: BTreeMap<FnId, std::rc::Rc<str>>,
 }
 pub(super) fn payload_types(payload: &VariantPayload) -> Vec<&Type> {
     match payload {
@@ -1687,4 +1725,641 @@ pub(super) fn expect_in(
         }
     }
     Ok(())
+}
+
+impl<'a> Checker<'a> {
+    fn check_pending_fn(&mut self, pending: PendingFn<'a>) -> Result<()> {
+        let DeclKind::Function(f) = &pending.decl.kind else {
+            unreachable!()
+        };
+        let Some(source) = &f.body else {
+            return Ok(());
+        };
+        let signature = &self.checked.functions[pending.id.0];
+        let generics = signature.generics.clone();
+        let mut params = signature.params.clone();
+        for param in &mut params {
+            if let Some(ParameterBinder::Owned { opaque, .. }) =
+                self.checked.parameter_binder(param.span)
+            {
+                param.ty = Type::Opaque(opaque, generics.arguments());
+            }
+        }
+        let from = signature.from_sources.clone();
+        let ret = signature.return_ty.clone();
+        let err = signature.result_header_err.clone();
+        let accessor = signature.accessor.clone().map(|a| (pending.id, a));
+        let impl_trait_info = pending.impl_trait.map(|(impl_id, trait_id, _)| {
+            (
+                trait_id,
+                self.checked.impls[impl_id.0].assoc_bindings.clone(),
+            )
+        });
+        let (locals, body) = body::check(
+            self,
+            generics,
+            pending.self_ty,
+            impl_trait_info,
+            &params,
+            &from,
+            ret,
+            err,
+            accessor,
+            Some(pending.id),
+            source,
+        )?;
+        let checked = &self.checked.functions[pending.id.0];
+        if let Type::Opaque(id, _) = &checked.return_ty
+            && let Some((index, _)) = self.checked.pack(&params)
+            && let Some(ParameterBinder::Pack { witness_end, .. }) =
+                self.checked.parameter_binder(params[index].span)
+            && let Some(hidden) = &self.checked.opaques[id.0].hidden
+            && (checked.generics.params.len()..witness_end).any(|slot| hidden.contains_param(slot))
+        {
+            return Err(invalid(
+                checked.span,
+                "an opaque result cannot depend on a pack visit's element type",
+            ));
+        }
+        if checked.boundary == FunctionBoundary::Safe {
+            self.checked.source_index.runtime_bodies.push(body.span);
+        }
+        self.checked.functions[pending.id.0].locals = locals;
+        self.checked.functions[pending.id.0].body = body;
+        Ok(())
+    }
+
+    fn check_reachable_deferred(
+        &mut self,
+        eager_fns: &[FnId],
+        library_roots: &BTreeSet<FnId>,
+        deferred_stdlib: &mut BTreeMap<FnId, PendingFn<'a>>,
+    ) -> Result<(usize, usize, u128)> {
+        let mut queue: std::collections::VecDeque<FnId> = std::collections::VecDeque::new();
+        let mut seen_fns: BTreeSet<FnId> = BTreeSet::new();
+        let mut seen_traits: BTreeSet<TraitId> = BTreeSet::new();
+        let mut scanned_fn_end = self.checked.functions.len();
+
+        let mut enqueue_fn = |id: FnId, queue: &mut std::collections::VecDeque<FnId>| {
+            if seen_fns.insert(id) {
+                queue.push_back(id);
+            }
+        };
+
+        // Seed with all eagerly checked functions, library roots, and callback defaults.
+        for &id in eager_fns {
+            enqueue_fn(id, &mut queue);
+        }
+        for &id in library_roots {
+            enqueue_fn(id, &mut queue);
+        }
+        for defaults in self.checked.parameter_defaults.values() {
+            for default in defaults.iter().flatten() {
+                if let ParameterDefault::Callback(shape) = default {
+                    enqueue_fn(shape.function, &mut queue);
+                }
+            }
+        }
+        // Any already-checked closure functions created during eager Pass 6.
+        for (idx, f) in self.checked.functions.iter().enumerate() {
+            let id = FnId(idx);
+            if !self.deferred_builtin_bodies.contains_key(&id)
+                && !deferred_stdlib.contains_key(&id)
+                && (!f.body.statements.is_empty() || f.body.tail.is_some())
+            {
+                enqueue_fn(id, &mut queue);
+            }
+        }
+
+        // Seed traits whose impls may be invoked implicitly during lowering
+        // (Drop always; Debug/Display/Write if there are tests).
+        // Derived Equal/Order/Clone/Hash/Debug impls are only instantiated
+        // when a call site reaches their TraitMethod or BuiltinOp.
+        let b = self.checked.builtins;
+        let mut seed_traits = vec![b.drop_trait];
+        if !self.checked.tests.is_empty() {
+            seed_traits.push(b.debug_trait);
+            seed_traits.push(b.display_trait);
+            seed_traits.push(b.text_sink_trait);
+            seed_traits.push(b.write_trait);
+        }
+
+        let mut pending_traits: Vec<TraitId> = seed_traits;
+        let mut collected_fns = Vec::new();
+        let mut collected_traits = Vec::new();
+
+        // Scan all test bodies once.
+        for test in &self.checked.tests {
+            collect_block_refs(
+                &test.body,
+                &self.checked,
+                &mut collected_fns,
+                &mut collected_traits,
+            );
+        }
+        for id in collected_fns.drain(..) {
+            enqueue_fn(id, &mut queue);
+        }
+        pending_traits.append(&mut collected_traits);
+
+        let mut std_count = 0usize;
+        let mut builtin_count = 0usize;
+        let mut total_ns: u128 = 0;
+
+        loop {
+            while let Some(trait_id) = pending_traits.pop() {
+                if !seen_traits.insert(trait_id) {
+                    continue;
+                }
+                if trait_id == b.try_clone_trait() {
+                    pending_traits.push(b.infallible_try_clone());
+                    pending_traits.push(b.clone_trait);
+                } else if trait_id == b.order_trait {
+                    pending_traits.push(b.partial_order_trait);
+                    pending_traits.push(b.equal_trait);
+                } else if trait_id == b.debug_trait {
+                    pending_traits.push(b.structural_debug());
+                    pending_traits.push(b.display_trait);
+                } else if trait_id == b.hash_trait {
+                    pending_traits.push(b.hasher_trait);
+                    pending_traits.push(b.equal_trait);
+                }
+                for super_ref in &self.checked.traits[trait_id.0].supertraits {
+                    pending_traits.push(super_ref.trait_id);
+                }
+                for imp in &self.checked.impls {
+                    if imp.trait_ref.trait_id == trait_id {
+                        for &(_, fn_id) in &imp.methods {
+                            enqueue_fn(fn_id, &mut queue);
+                        }
+                    }
+                }
+                for method in &self.checked.traits[trait_id.0].methods {
+                    if let Some(MethodDefault::Function(fn_id)) = method.default_body {
+                        enqueue_fn(fn_id, &mut queue);
+                    }
+                }
+            }
+
+            // Also scan any newly created closure functions appended to `functions`.
+            while scanned_fn_end < self.checked.functions.len() {
+                let id = FnId(scanned_fn_end);
+                scanned_fn_end += 1;
+                enqueue_fn(id, &mut queue);
+            }
+
+            let Some(id) = queue.pop_front() else {
+                break;
+            };
+
+            if let Some(source) = self.deferred_builtin_bodies.remove(&id) {
+                let t = if crate::util::timings_enabled() {
+                    Some(std::time::Instant::now())
+                } else {
+                    None
+                };
+                self.check_deferred_builtin_body(id, &source);
+                if let Some(t) = t {
+                    total_ns += t.elapsed().as_nanos();
+                }
+                builtin_count += 1;
+            } else if let Some(pending) = deferred_stdlib.remove(&id) {
+                let t = if crate::util::timings_enabled() {
+                    Some(std::time::Instant::now())
+                } else {
+                    None
+                };
+                self.check_pending_fn(pending)?;
+                if let Some(t) = t {
+                    total_ns += t.elapsed().as_nanos();
+                }
+                std_count += 1;
+            }
+
+            collect_block_refs(
+                &self.checked.functions[id.0].body,
+                &self.checked,
+                &mut collected_fns,
+                &mut collected_traits,
+            );
+            for fn_id in collected_fns.drain(..) {
+                enqueue_fn(fn_id, &mut queue);
+            }
+            pending_traits.append(&mut collected_traits);
+        }
+
+        Ok((std_count, builtin_count, total_ns))
+    }
+}
+
+fn collect_block_refs(
+    block: &CheckedBlock,
+    program: &CheckedProgram,
+    fns: &mut Vec<FnId>,
+    traits: &mut Vec<TraitId>,
+) {
+    for stmt in &block.statements {
+        match stmt {
+            CheckedStmt::Bind {
+                value, otherwise, ..
+            } => {
+                collect_expr_refs(value, program, fns, traits);
+                if let Some(otherwise) = otherwise {
+                    collect_block_refs(otherwise, program, fns, traits);
+                }
+            }
+            CheckedStmt::Assign { place, value, .. } => {
+                collect_place_refs(place, program, fns, traits);
+                collect_expr_refs(value, program, fns, traits);
+            }
+            CheckedStmt::Defer(_, expr)
+            | CheckedStmt::Yield(expr)
+            | CheckedStmt::YieldIfPresent(expr)
+            | CheckedStmt::Expression(expr) => collect_expr_refs(expr, program, fns, traits),
+        }
+    }
+    if let Some(tail) = &block.tail {
+        collect_expr_refs(tail, program, fns, traits);
+    }
+}
+
+fn collect_place_refs(
+    place: &CheckedPlace,
+    program: &CheckedProgram,
+    fns: &mut Vec<FnId>,
+    traits: &mut Vec<TraitId>,
+) {
+    for proj in &place.projections {
+        if let Projection::Index(idx) = proj {
+            collect_expr_refs(idx, program, fns, traits);
+        }
+    }
+}
+
+fn collect_cond_refs(
+    cond: &CheckedCondition,
+    program: &CheckedProgram,
+    fns: &mut Vec<FnId>,
+    traits: &mut Vec<TraitId>,
+) {
+    match cond {
+        CheckedCondition::Value(e) | CheckedCondition::Let(_, e) => {
+            collect_expr_refs(e, program, fns, traits)
+        }
+        CheckedCondition::Comptime(ComptimePredicate::Scalar(e)) => {
+            collect_expr_refs(e, program, fns, traits)
+        }
+        CheckedCondition::Comptime(ComptimePredicate::Capability(_, tr)) => {
+            traits.push(tr.trait_id);
+        }
+        CheckedCondition::Comptime(ComptimePredicate::Target(_)) => {}
+    }
+}
+
+fn collect_type_fns(ty: &Type, program: &CheckedProgram, fns: &mut Vec<FnId>, depth: usize) {
+    if depth > 16 {
+        return;
+    }
+    match ty {
+        Type::Closure(shape) => {
+            fns.push(shape.function);
+            for arg in &shape.type_args {
+                collect_type_fns(arg, program, fns, depth + 1);
+            }
+            for (_, field_ty) in &shape.fields {
+                collect_type_fns(field_ty, program, fns, depth + 1);
+            }
+            for (_, param_ty) in &shape.signature.params {
+                collect_type_fns(param_ty, program, fns, depth + 1);
+            }
+            collect_type_fns(&shape.signature.result, program, fns, depth + 1);
+        }
+        Type::Opaque(id, args) => {
+            if let Some(hidden) = &program.opaques[id.0].hidden {
+                collect_type_fns(hidden, program, fns, depth + 1);
+            }
+            for arg in args {
+                collect_type_fns(arg, program, fns, depth + 1);
+            }
+        }
+        Type::Struct(_, args) | Type::Enum(_, args) => {
+            for arg in args {
+                collect_type_fns(arg, program, fns, depth + 1);
+            }
+        }
+        Type::Tuple(items) => {
+            for item in items {
+                collect_type_fns(item, program, fns, depth + 1);
+            }
+        }
+        Type::Option(inner)
+        | Type::List(inner)
+        | Type::Deque(inner)
+        | Type::Span(inner)
+        | Type::MutSpan(inner)
+        | Type::Box(inner)
+        | Type::Pool(_, inner)
+        | Type::Table(_, inner)
+        | Type::Array { elem: inner, .. } => collect_type_fns(inner, program, fns, depth + 1),
+        Type::Result { ok, err }
+        | Type::Map {
+            key: ok,
+            value: err,
+            ..
+        } => {
+            collect_type_fns(ok, program, fns, depth + 1);
+            collect_type_fns(err, program, fns, depth + 1);
+        }
+        Type::Callable(sig) => {
+            for (_, param_ty) in &sig.params {
+                collect_type_fns(param_ty, program, fns, depth + 1);
+            }
+            collect_type_fns(&sig.result, program, fns, depth + 1);
+        }
+        Type::AssocProj {
+            base, trait_ref, ..
+        } => {
+            collect_type_fns(base, program, fns, depth + 1);
+            for arg in &trait_ref.args {
+                collect_type_fns(arg, program, fns, depth + 1);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_expr_refs(
+    expr: &CheckedExpr,
+    program: &CheckedProgram,
+    fns: &mut Vec<FnId>,
+    traits: &mut Vec<TraitId>,
+) {
+    let b = &program.builtins;
+    collect_type_fns(&expr.ty, program, fns, 0);
+    match &expr.kind {
+        CheckedExprKind::Literal(_)
+        | CheckedExprKind::Const(_)
+        | CheckedExprKind::ConstParam(_)
+        | CheckedExprKind::ConstValue(_) => {}
+        CheckedExprKind::Place(place) => collect_place_refs(place, program, fns, traits),
+        CheckedExprKind::Block(block) | CheckedExprKind::Traversal(block) => {
+            collect_block_refs(block, program, fns, traits)
+        }
+        CheckedExprKind::Scope { deadline, body, .. } => {
+            if let Some(d) = deadline {
+                collect_expr_refs(d, program, fns, traits);
+            }
+            collect_block_refs(body, program, fns, traits);
+        }
+        CheckedExprKind::Spawn {
+            registrar,
+            task,
+            direct,
+        } => {
+            fns.push(*direct);
+            collect_expr_refs(registrar, program, fns, traits);
+            collect_expr_refs(task, program, fns, traits);
+        }
+        CheckedExprKind::Tuple(items) | CheckedExprKind::Array(items) => {
+            for item in items {
+                collect_expr_refs(item, program, fns, traits);
+            }
+        }
+        CheckedExprKind::Repeat(val, _) => collect_expr_refs(val, program, fns, traits),
+        CheckedExprKind::Record(_, fields) | CheckedExprKind::Variant(_, fields) => {
+            for (_, val) in fields {
+                collect_expr_refs(val, program, fns, traits);
+            }
+        }
+        CheckedExprKind::Project(base, proj) => {
+            collect_expr_refs(base, program, fns, traits);
+            if let Projection::Index(idx) = proj {
+                collect_expr_refs(idx, program, fns, traits);
+            }
+        }
+        CheckedExprKind::Call(target, args) => {
+            match target {
+                CallTarget::Callable { callee, direct, .. } => {
+                    collect_expr_refs(callee, program, fns, traits);
+                    if let Some(id) = direct {
+                        fns.push(*id);
+                    }
+                }
+                CallTarget::Function(id, _) => fns.push(*id),
+                CallTarget::TraitMethod { trait_id, .. }
+                | CallTarget::DynMethod { trait_id, .. } => {
+                    traits.push(*trait_id);
+                }
+                CallTarget::Erase(Erasure::Concrete(dyn_trait)) => {
+                    traits.push(dyn_trait.primary.trait_id);
+                }
+                CallTarget::Erase(_) => {}
+                CallTarget::Builtin(op) => collect_builtin_refs(op, b, fns, traits),
+            }
+            for arg in args {
+                collect_expr_refs(&arg.value, program, fns, traits);
+            }
+        }
+        CheckedExprKind::Closure(captures) => {
+            for cap in captures {
+                collect_expr_refs(&cap.value, program, fns, traits);
+            }
+        }
+        CheckedExprKind::FunctionAddress(id, _) => fns.push(*id),
+        CheckedExprKind::Unary(_, e) | CheckedExprKind::Propagate { value: e, .. } => {
+            collect_expr_refs(e, program, fns, traits)
+        }
+        CheckedExprKind::Binary(op, lhs, rhs) => {
+            match op {
+                BinaryOp::Eq | BinaryOp::Ne => traits.push(b.equal_trait),
+                BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
+                    traits.push(b.order_trait);
+                    traits.push(b.partial_order_trait);
+                }
+                _ => {}
+            }
+            collect_expr_refs(lhs, program, fns, traits);
+            collect_expr_refs(rhs, program, fns, traits);
+        }
+        CheckedExprKind::Coalesce(lhs, rhs) => {
+            collect_expr_refs(lhs, program, fns, traits);
+            collect_expr_refs(rhs, program, fns, traits);
+        }
+        CheckedExprKind::ReportOrReturn(lhs, rhs) => {
+            traits.push(b.debug_trait);
+            traits.push(b.display_trait);
+            traits.push(b.text_sink_trait);
+            traits.push(b.write_trait);
+            collect_expr_refs(lhs, program, fns, traits);
+            collect_expr_refs(rhs, program, fns, traits);
+        }
+        CheckedExprKind::Range { start, end, .. } => {
+            if let Some(s) = start {
+                collect_expr_refs(s, program, fns, traits);
+            }
+            if let Some(e) = end {
+                collect_expr_refs(e, program, fns, traits);
+            }
+        }
+        CheckedExprKind::Catch(val, arm) => {
+            collect_expr_refs(val, program, fns, traits);
+            if let Some(g) = &arm.guard {
+                collect_expr_refs(g, program, fns, traits);
+            }
+            collect_expr_refs(&arm.body, program, fns, traits);
+        }
+        CheckedExprKind::If(cond, then_block, else_expr, _) => {
+            collect_cond_refs(cond, program, fns, traits);
+            collect_block_refs(then_block, program, fns, traits);
+            if let Some(e) = else_expr {
+                collect_expr_refs(e, program, fns, traits);
+            }
+        }
+        CheckedExprKind::WithProjection {
+            accessor,
+            args,
+            body,
+            otherwise,
+            ..
+        } => {
+            fns.push(*accessor);
+            for arg in args {
+                collect_expr_refs(&arg.value, program, fns, traits);
+            }
+            collect_block_refs(body, program, fns, traits);
+            if let Some(e) = otherwise {
+                collect_expr_refs(e, program, fns, traits);
+            }
+        }
+        CheckedExprKind::Match(scrutinee, arms) => {
+            collect_expr_refs(scrutinee, program, fns, traits);
+            for arm in arms {
+                if let Some(g) = &arm.guard {
+                    collect_expr_refs(g, program, fns, traits);
+                }
+                collect_expr_refs(&arm.body, program, fns, traits);
+            }
+        }
+        CheckedExprKind::Loop(_, head, body, _) => {
+            match head.as_ref() {
+                CheckedLoopHead::Loop => {}
+                CheckedLoopHead::While(cond) => collect_cond_refs(cond, program, fns, traits),
+                CheckedLoopHead::For(_, iter) => {
+                    traits.push(b.pull_trait);
+                    traits.push(b.each_trait);
+                    traits.push(b.each_mut_trait);
+                    traits.push(b.each_take_trait);
+                    collect_expr_refs(iter, program, fns, traits);
+                }
+                CheckedLoopHead::ComptimeFor(_, iter) => {
+                    collect_expr_refs(iter, program, fns, traits);
+                }
+                CheckedLoopHead::Expanded(blocks) => {
+                    for blk in blocks {
+                        collect_block_refs(blk, program, fns, traits);
+                    }
+                }
+            }
+            collect_block_refs(body, program, fns, traits);
+        }
+        CheckedExprKind::Transfer { value, .. } => {
+            if let Some(v) = value {
+                collect_expr_refs(v, program, fns, traits);
+            }
+        }
+    }
+}
+
+fn collect_builtin_refs(
+    op: &BuiltinOp,
+    b: &Builtins,
+    fns: &mut Vec<FnId>,
+    traits: &mut Vec<TraitId>,
+) {
+    match op {
+        BuiltinOp::GpuSubmit(id, _) | BuiltinOp::TraverseAdapter(id) => fns.push(*id),
+        BuiltinOp::Print { write, renders, .. } => {
+            if let Some(id) = write {
+                fns.push(*id);
+            }
+            fns.extend(renders.iter().copied());
+            traits.push(b.display_trait);
+            traits.push(b.debug_trait);
+            traits.push(b.text_sink_trait);
+            traits.push(b.write_trait);
+        }
+        BuiltinOp::DisplayScalar(id) => {
+            if let Some(id) = id {
+                fns.push(*id);
+            }
+            traits.push(b.display_trait);
+        }
+        BuiltinOp::WriteSink(id) => {
+            if let Some(id) = id {
+                fns.push(*id);
+            }
+            traits.push(b.write_trait);
+            traits.push(b.text_sink_trait);
+        }
+        BuiltinOp::HashTableEqual(pair) => {
+            if let Some((f1, f2)) = pair {
+                fns.push(*f1);
+                if let Some(f2) = f2 {
+                    fns.push(*f2);
+                }
+            }
+            traits.push(b.equal_trait);
+        }
+        BuiltinOp::HashTraverse { visit, .. } | BuiltinOp::Traverse { visit, .. } => {
+            if let Some(id) = visit {
+                fns.push(*id);
+            }
+        }
+        BuiltinOp::SequenceReorder(ReorderOp::Sort(_, id) | ReorderOp::SortBy(_, id)) => {
+            if let Some(id) = id {
+                fns.push(*id);
+            }
+            traits.push(b.order_trait);
+        }
+        BuiltinOp::Set(_, dispatch) | BuiltinOp::Map(_, dispatch) => {
+            if let Some(d) = dispatch {
+                fns.push(d.hash);
+                fns.push(d.equal);
+            }
+            traits.push(b.hash_trait);
+            traits.push(b.equal_trait);
+        }
+        BuiltinOp::Hash(plan) => match plan {
+            HashPlan::Box(id) | HashPlan::Leaf(id) | HashPlan::Array(id) => fns.push(*id),
+            HashPlan::Fields(ids) => fns.extend(ids.iter().copied()),
+            HashPlan::Sum {
+                tag_writer,
+                variants,
+            } => {
+                fns.push(*tag_writer);
+                for v in variants {
+                    fns.extend(v.iter().copied());
+                }
+            }
+        },
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod deferred_tests {
+    use super::*;
+
+    #[test]
+    fn all_builtin_bodies_check() {
+        let context = BuiltinContext::default();
+        let mut checker = context.prepare();
+        let all: Vec<_> = std::mem::take(&mut checker.deferred_builtin_bodies)
+            .into_iter()
+            .collect();
+        assert!(!all.is_empty());
+        for (id, source) in all {
+            checker.check_deferred_builtin_body(id, &source);
+        }
+    }
 }

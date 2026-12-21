@@ -462,31 +462,58 @@ impl Checker<'_> {
         );
     }
 
-    pub(super) fn check_io_body(&mut self, f: &mut CheckedFunction, source: &str) {
+    pub(super) fn check_io_body(&mut self, _f: &mut CheckedFunction, source: &str) {
+        assert!(
+            self.pending_io_body.is_none(),
+            "check_io_body must be followed immediately by push_io_function"
+        );
+        self.pending_io_body = Some(std::rc::Rc::from(source));
+    }
+
+    pub(super) fn check_deferred_builtin_body(&mut self, id: FnId, source: &str) {
         let parsed =
             crate::syntax::parse(source, builtin_span().file).expect("parse builtin IO body");
         let DeclKind::Function(decl) = &parsed.declarations[0].kind else {
             unreachable!()
         };
-        (f.locals, f.body) = body::check(
+        let (name, generics, params, from_sources, return_ty, result_header_err) = {
+            let f = &self.checked.functions[id.0];
+            (
+                f.name.clone(),
+                f.generics.clone(),
+                f.params.clone(),
+                f.from_sources.clone(),
+                f.return_ty.clone(),
+                f.result_header_err.clone(),
+            )
+        };
+        let prev_validate_bounds = std::mem::replace(&mut self.validate_bounds, false);
+        let (locals, body) = body::check(
             self,
-            f.generics.clone(),
+            generics,
             None,
             None,
-            &f.params,
-            &f.from_sources,
-            f.return_ty.clone(),
-            f.result_header_err.clone(),
+            &params,
+            &from_sources,
+            return_ty,
+            result_header_err,
             None,
             None,
             decl.body.as_ref().unwrap(),
         )
-        .unwrap_or_else(|err| panic!("invalid builtin {}: {err:?}", f.name));
+        .unwrap_or_else(|err| panic!("invalid builtin {name}: {err:?}"));
+        self.validate_bounds = prev_validate_bounds;
+        let f = &mut self.checked.functions[id.0];
+        f.locals = locals;
+        f.body = body;
     }
 
     pub(super) fn push_io_function(&mut self, f: CheckedFunction) -> FnId {
         let id = FnId(self.checked.functions.len());
         self.checked.functions.push(f);
+        if let Some(source) = self.pending_io_body.take() {
+            self.deferred_builtin_bodies.insert(id, source);
+        }
         id
     }
 

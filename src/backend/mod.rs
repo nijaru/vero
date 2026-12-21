@@ -506,15 +506,17 @@ fn compile_with_ffi(
     let translated = directory.join("program.ll");
     let executable = directory.join("program");
     write(&source, mlir)?;
-    execute(
-        tools
-            .command("mlir-translate")
-            .arg("--mlir-to-llvmir")
-            .arg(&source)
-            .arg("-o")
-            .arg(&translated),
-        "MLIR LLVM translator",
-    )?;
+    crate::util::time_phase("backend::mlir_translate", || {
+        execute(
+            tools
+                .command("mlir-translate")
+                .arg("--mlir-to-llvmir")
+                .arg(&source)
+                .arg("-o")
+                .arg(&translated),
+            "MLIR LLVM translator",
+        )
+    })?;
     let mut native = clang();
     let translated = if program_opt == 0 {
         if address {
@@ -544,16 +546,18 @@ fn compile_with_ffi(
         }
         let linked = directory.join("program.bc");
         // Keep public program/FFI symbols, never re-export archive definitions.
-        execute(
-            tools
-                .command("llvm-link")
-                .args(["--internalize", "--only-needed"])
-                .arg(&translated)
-                .arg(runtime.directory.path().join(HOT_BC))
-                .arg("-o")
-                .arg(&linked),
-            "hot runtime linker",
-        )?;
+        crate::util::time_phase("backend::llvm_link", || {
+            execute(
+                tools
+                    .command("llvm-link")
+                    .args(["--internalize", "--only-needed"])
+                    .arg(&translated)
+                    .arg(runtime.directory.path().join(HOT_BC))
+                    .arg("-o")
+                    .arg(&linked),
+                "hot runtime linker",
+            )
+        })?;
         linked
     };
     let adapters = if foreign_adapters.is_empty() {
@@ -595,20 +599,22 @@ fn compile_with_ffi(
     }
     // Clang optimizes the program and imported primitives together. The rest
     // of the runtime stays in the archive until the final native link.
-    execute(
-        native
-            .arg(&translated)
-            .args(adapters)
-            .arg(&runtime_archive)
-            .args(runtime.native_libraries.split_ascii_whitespace())
-            .args(libraries.iter().map(|name| format!("-l{name}")))
-            // Discard unreferenced runtime sections so compute/FFI-only
-            // programs do not pull in hosted runtime objects they never use.
-            .args(link_gc_args(&runtime.triple))
-            .arg("-o")
-            .arg(&executable),
-        "native linker",
-    )?;
+    crate::util::time_phase("backend::clang_link", || {
+        execute(
+            native
+                .arg(&translated)
+                .args(adapters)
+                .arg(&runtime_archive)
+                .args(runtime.native_libraries.split_ascii_whitespace())
+                .args(libraries.iter().map(|name| format!("-l{name}")))
+                // Discard unreferenced runtime sections so compute/FFI-only
+                // programs do not pull in hosted runtime objects they never use.
+                .args(link_gc_args(&runtime.triple))
+                .arg("-o")
+                .arg(&executable),
+            "native linker",
+        )
+    })?;
     Ok(executable)
 }
 
@@ -905,10 +911,14 @@ fn native(
     cache: Option<&crate::cache::Native<'_>>,
 ) -> DiagnosticResult<PathBuf> {
     let library = matches!(entry, mlir::Entry::Library);
-    let mono = crate::lower::specialize_for_artifact(program, library)?;
+    let mono = crate::util::time_phase("lower::specialize", || {
+        crate::lower::specialize_for_artifact(program, library)
+    })?;
     let gpu = mono.checked.gpu.compute_runtime || !mono.checked.gpu.types.is_empty();
-    let runtime = prepare_runtime_for_target(include_str!("runtime.rs"), gpu, library, compiler)
-        .map_err(native_error)?;
+    let runtime = crate::util::time_phase("backend::prepare_runtime", || {
+        prepare_runtime_for_target(include_str!("runtime.rs"), gpu, library, compiler)
+            .map_err(native_error)
+    })?;
     let mono_entry = match entry {
         mlir::Entry::Executable(_) => {
             mlir::Entry::Executable(mono.checked.entry.expect("monomorphized entry point"))
@@ -916,13 +926,15 @@ fn native(
         mlir::Entry::Library => mlir::Entry::Library,
         mlir::Entry::Tests(tests) => mlir::Entry::Tests(tests),
     };
-    let (text, foreign_adapters) = mlir::lower_with_ffi(
-        &mono,
-        sources,
-        mono_entry,
-        runtime.triple(),
-        runtime.data_layout(),
-    )?;
+    let (text, foreign_adapters) = crate::util::time_phase("backend::mlir_emit", || {
+        mlir::lower_with_ffi(
+            &mono,
+            sources,
+            mono_entry,
+            runtime.triple(),
+            runtime.data_layout(),
+        )
+    })?;
     let compile = || {
         compile_with_ffi(
             &runtime,
