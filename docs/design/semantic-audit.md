@@ -65,23 +65,37 @@ semantics, refinement types), Hylo (projections/subscripts), Mojo
   eventually replace `try_*` indexing pairs without imposing theorem-proving
   friction on ordinary code.
 
-### 3. Invariants and proof-carrying contracts
+### 3. Invariants, proof-carrying contracts, and verified lowering
 
-**Peers:** Bend 2 (`law` / `proof` / `--verdict` with Lean-checked BendTT
-kernel), Austral (linear resources).
+**Peers:** **Rattle** (`anthropics/rattle` — Rust-like syntax with
+`requires`/`ensures` contracts, dependent bounds, Polonius-style borrow
+checking, and AnTT backend refinement down to an x86-64/Linux model; see
+[correctness.md](correctness.md#what-rattle-changes-about-the-comparison)
+and [foundations.md](foundations.md)), **Bend 2** (`law` / `proof` /
+`--verdict` with Lean-checked BendTT kernel), Austral (linear resources).
 
 - **Where Vero holds up:** Exhaustive matching, single ownership, and
   explicit `with`/defer cleanup cover memory safety and resource release
   without dependent-type proof obligations in everyday code.
-- **Where Bend 2 challenges Vero:** As the [spooler model](../comparisons.md#which-mistakes-did-bend-2-catch)
-  showed, ownership and exhaustive `match` cannot prevent logical protocol
-  bugs (such as replaying a job after an ambiguous acknowledgement). Bend 2
-  separates human-written `law` specs from checked proofs (`--verdict`),
-  directly targeting agent-introduced logic mistakes.
+- **Where Rattle and Bend 2 challenge Vero:**
+  - **Bend 2** showed on the [spooler model](../comparisons.md#which-mistakes-did-bend-2-catch)
+    that ownership and exhaustive `match` cannot prevent logical protocol
+    bugs (such as replaying a job after an ambiguous acknowledgement).
+  - **Rattle** pushes further: `requires`/`ensures` + AnTT eliminates
+    runtime bounds checks (`Vec::at`), puts the borrow checker and proof
+    generator *outside* the trusted base, and proves MIR-to-x86-64
+    refinement. Its real lesson for Vero (detailed in
+    [correctness.md](correctness.md#where-a-vero-guarantee-could-be-lost))
+    is **where meaning lives**: source-to-MIR elaboration and contract
+    interpretation still matter, and an unproved build provides no safety
+    guarantee.
 - **Verdict:** Keep dependent types and proof terms out of core Vero syntax
-  (too heavy for the constitution's proportional-complexity rule). Instead,
-  ensure Vero's `pure` protocol cores remain cleanly extractable and
-  testable/model-checkable independently of I/O.
+  (too heavy for proportional complexity in ordinary code). Instead:
+  1. Keep [one authoritative checked program](../spec/09-representation-and-tooling.md#one-authoritative-checked-program)
+     so future translation validation or proof certificates can target a
+     single resolved semantics rather than a second checker.
+  2. Keep `pure` protocol cores cleanly extractable so logical invariants
+     can be checked externally.
 
 ### 4. Standard library surface area
 
@@ -130,5 +144,5 @@ Actionable deltas driving upcoming work. Close and archive rows once landed.
 | 1 | Rust-cloned method proliferation (`rfind`, `rsplit_once`, `trim_*`, `*_atomic`, `create_dir_all`, `Duration.as_*` type mismatch) | Go, Python, stdlib audit | `std.text`, `std.fs`, `std.time`, [views.vro](../../examples/views.vro) | `adopt` | open |
 | 2 | Fallible closure ergonomics after reserving `!` for declaration headers (`9cb47f8`) | Blood (`fails`), Koka | [readings](next.md#retain-the-scoring-rule), `tests/closures.rs` | `experiment` | open |
 | 3 | Coarse binary `pure` vs. explicit fine-grained capabilities (`Fs`/`Net`/`Clock`) | Blood (`needs`), Roc | [logscope](../../examples/logscope/README.md), [readings](next.md#retain-the-scoring-rule) | `experiment` | open |
-| 4 | `slice`/`try_slice` & `read_*`/`try_read_*` duplication vs. static bounds | Blood refinements, Vero `Index[N]` | [inventory wire](../../tests/fixtures/inventory/src/wire/lib.vro) | `defer` | open |
-| 5 | Protocol invariants beyond ownership & exhaustive `match` | Bend 2 (`law`/`--verdict`) | [spooler](spool.md) | `keep-external` | settled |
+| 4 | `slice`/`try_slice` & `read_*`/`try_read_*` duplication vs. static bounds | Blood refinements, Rattle `requires`, Vero `Index[N]` | [inventory wire](../../tests/fixtures/inventory/src/wire/lib.vro) | `defer` | open |
+| 5 | Protocol invariants & verified lowering beyond ownership/match | Rattle (AnTT/MIR refinement), Bend 2 (`law`/`--verdict`) | [spooler](spool.md), [correctness.md](correctness.md#what-rattle-changes-about-the-comparison) | `keep-external` | settled |
