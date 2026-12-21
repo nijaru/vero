@@ -247,16 +247,24 @@ the sender is `Send + Share` and the receiver is `Send`.
 
 ```vero
 enum SendError[T] { Closed(T), Cancelled(T) }
+enum TrySendError[T] { Closed(T), Full(T) }
 enum RecvError { Cancelled }
+enum TryRecvError { Closed, Empty }
 
 fn Sender.send(self, take item: T) -> void ! SendError[T]
+fn Sender.try_send(self, take item: T) -> void ! TrySendError[T]
 fn Sender.clone(self) -> Sender[T]
 fn Sender.close(take self) -> void
 fn Receiver.recv(mut self) -> T? ! RecvError
+fn Receiver.try_recv(mut self) -> T ! TryRecvError
 fn Receiver.close(self) -> void
 ```
 
-A full queue parks senders. An empty, open queue parks its receiver.
+A full queue parks `send`. An empty, open queue parks `recv`.
+`try_send` and `try_recv` are non-suspending: `try_send` immediately
+commits to a free slot or returns `.Full(item)` or `.Closed(item)` with
+the original owner; `try_recv` immediately returns an item or fails with
+`.Empty` (open and empty) or `.Closed` (closed and drained).
 Cancellation interrupts waits, not immediately ready operations. Even in a
 cancelled scope, a send can fill a free slot and a receive can take a
 queued item. A closed sender path returns the item, and a closed,

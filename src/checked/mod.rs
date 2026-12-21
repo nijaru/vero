@@ -125,6 +125,8 @@ pub struct Builtins {
     pub channel_error: EnumId,
     pub send_error: EnumId,
     pub recv_error: EnumId,
+    pub try_send_error: EnumId,
+    pub try_recv_error: EnumId,
     pub cancelled_enum: EnumId,
     pub spawn_error: EnumId,
     pub duration_struct: StructId,
@@ -1254,9 +1256,11 @@ pub enum HostedSyncOp {
     Unlock,
     Bounded,
     Send,
+    TrySend,
     CloneSender,
     CloseSender,
     Recv,
+    TryRecv,
     CloseReceiver,
 }
 

@@ -185,6 +185,8 @@ impl Checker<'_> {
             ("ChannelError", Enum(b.channel_error)),
             ("SendError", Enum(b.send_error)),
             ("RecvError", Enum(b.recv_error)),
+            ("TrySendError", Enum(b.try_send_error)),
+            ("TryRecvError", Enum(b.try_recv_error)),
         ]
     }
 

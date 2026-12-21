@@ -109,16 +109,19 @@ return type and contract match: `Str.find` and `split_once` take
 
 ### Active sprint · days
 
-**Closure & boxed callable ergonomics landed** (`pure own`, `+ Send` /
-`+ Share` on `Box[...]` and owned callable parameters, aliased boxed
-callables, and lending `Box[pure own ...]` to `pure fn`), following
-stdlib surface-area consolidation and [semantic audit](design/semantic-audit.md).
+**Closure & boxed callable ergonomics and non-blocking channel handoff landed:**
+`pure own`, `+ Send` / `+ Share` on `Box[...]` and owned callable parameters,
+aliased boxed callables, and lending `Box[pure own ...]` to `pure fn`; plus
+non-suspending `Sender.try_send` / `Receiver.try_recv` with owner recovery
+and an executable multi-module [spooler](design/spool.md) control in
+[tests/mutex_channel.rs](../tests/mutex_channel.rs).
 
-**Next: systems/concurrency four gates, then compiler architecture.**
-Move synchronous work to queued work across the [four gates](#language-design-review)
-(cancellation, foreign lifetime, numeric order, device visibility), and
-evaluate whether fine-grained capabilities (`Fs`/`Net`/`Clock`, Friction
-Ledger #3) earn changes over binary `pure`.
+**Next: remaining systems/concurrency gates, capability evaluation, and compiler architecture.**
+Check foreign lifetime, numeric order, and device visibility across the
+[four gates](#language-design-review); evaluate whether fine-grained
+capabilities (`Fs`/`Net`/`Clock`, Friction Ledger #3) earn changes over
+binary `pure`; then separate cold build, changed-body rebuild, and relink
+costs before choosing compilation units.
 
 ### Review coverage
 

@@ -8,8 +8,8 @@ pub(super) const RUNTIME: &str = r#"  llvm.func @__vero_mutex_new(i64, i64, !llv
   llvm.func @__vero_mutex_unlock(!llvm.ptr)
   llvm.func @__vero_mutex_drop(!llvm.ptr)
   llvm.func @__vero_channel_bounded(i64, i64, i64, !llvm.ptr, !llvm.ptr) -> i8
-  llvm.func @__vero_channel_send(!llvm.ptr, !llvm.ptr) -> i8
-  llvm.func @__vero_channel_recv(!llvm.ptr, !llvm.ptr) -> i8
+  llvm.func @__vero_channel_send(!llvm.ptr, !llvm.ptr, i1) -> i8
+  llvm.func @__vero_channel_recv(!llvm.ptr, !llvm.ptr, i1) -> i8
   llvm.func @__vero_sender_clone(!llvm.ptr)
   llvm.func @__vero_sender_close(!llvm.ptr)
   llvm.func @__vero_receiver_close(!llvm.ptr)
@@ -118,15 +118,16 @@ impl<'p> Function<'_, 'p> {
                     },
                 )
             }
-            Send => {
+            Send | TrySend => {
                 let Type::Result { err, .. } = ty else {
                     unreachable!()
                 };
                 // The argument is taken once. On refusal the untouched value
-                // goes into SendError; on success the ring owns its bytes.
+                // goes into SendError / TrySendError; on success the ring owns its bytes.
                 let item = self.expr(&args[1].value)?;
                 let ptr = self.spill(&item);
-                let status = self.call("__vero_channel_send", &[first, ptr], "i8");
+                let try_only = self.boolean(op == TrySend);
+                let status = self.call("__vero_channel_send", &[first, ptr, try_only], "i8");
                 let accepted = self.sync_status(&status, 0);
                 self.choose(
                     &accepted,
@@ -160,7 +161,9 @@ impl<'p> Function<'_, 'p> {
                 };
                 let ir = self.ty(elem);
                 let out = self.slot(&ir);
-                let status = self.call("__vero_channel_recv", &[first, out.clone()], "i8");
+                let try_only = self.boolean(false);
+                let status =
+                    self.call("__vero_channel_recv", &[first, out.clone(), try_only], "i8");
                 let cancelled = self.sync_status(&status, 2);
                 self.choose(
                     &cancelled,
@@ -184,6 +187,38 @@ impl<'p> Function<'_, 'p> {
                             |this| Some(this.sum(ok, VariantId::None, &[])),
                         )?;
                         Some(this.sum(ty, VariantId::Ok, &[(0, item)]))
+                    },
+                )
+            }
+            TryRecv => {
+                let Type::Result { ok, err } = ty else {
+                    unreachable!()
+                };
+                let ir = self.ty(ok);
+                let out = self.slot(&ir);
+                let try_only = self.boolean(true);
+                let status =
+                    self.call("__vero_channel_recv", &[first, out.clone(), try_only], "i8");
+                let received = self.sync_status(&status, 0);
+                self.choose(
+                    &received,
+                    &self.ty(ty),
+                    |this| {
+                        let item = this.load(&out, &ir);
+                        Some(this.sum(ty, VariantId::Ok, &[(0, item)]))
+                    },
+                    |this| {
+                        let closed = this.sync_status(&status, 1);
+                        let Type::Enum(id, _) = **err else {
+                            unreachable!()
+                        };
+                        let error = this.choose(
+                            &closed,
+                            &this.ty(err),
+                            |this| Some(this.sum(err, VariantId::Enum(id, 0), &[])),
+                            |this| Some(this.sum(err, VariantId::Enum(id, 1), &[])),
+                        )?;
+                        Some(this.sum(ty, VariantId::Err, &[(0, error)]))
                     },
                 )
             }

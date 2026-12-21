@@ -283,7 +283,7 @@ unsafe extern "C" fn __vero_channel_bounded(
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_channel_send(base: *mut Channel, item: *mut u8) -> u8 {
+unsafe extern "C" fn __vero_channel_send(base: *mut Channel, item: *mut u8, try_only: bool) -> u8 {
     let channel = unsafe { &*base };
     let mut queue = channel.state.lock().unwrap();
     if queue.closed() {
@@ -295,6 +295,9 @@ unsafe extern "C" fn __vero_channel_send(base: *mut Channel, item: *mut u8) -> u
             receiver.complete(OK, |out| unsafe { channel.pop(base, &mut queue, out) });
         }
         return OK;
+    }
+    if try_only {
+        return CANCELLED;
     }
     let pending = Pending::new(item);
     let ready = pending.ready.clone();
@@ -316,7 +319,7 @@ unsafe extern "C" fn __vero_channel_send(base: *mut Channel, item: *mut u8) -> u
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn __vero_channel_recv(base: *mut Channel, out: *mut u8) -> u8 {
+unsafe extern "C" fn __vero_channel_recv(base: *mut Channel, out: *mut u8, try_only: bool) -> u8 {
     let channel = unsafe { &*base };
     let mut queue = channel.state.lock().unwrap();
     if queue.len != 0 {
@@ -330,6 +333,9 @@ unsafe extern "C" fn __vero_channel_recv(base: *mut Channel, out: *mut u8) -> u8
     }
     if queue.closed() {
         return CLOSED;
+    }
+    if try_only {
+        return CANCELLED;
     }
     let pending = Pending::new(out);
     let ready = pending.ready.clone();
@@ -428,9 +434,13 @@ mod tests {
                 context: Some(cancelled.clone()),
             });
             cancelled.cancel();
-            assert_eq!(__vero_channel_send(channel, &mut item), OK);
+            assert_eq!(__vero_channel_send(channel, &mut item, false), OK);
             assert_eq!(ready.wait(), CANCELLED);
             assert_eq!(out, 0);
+
+            // Non-blocking send reports full without parking.
+            let mut extra = 7_u8;
+            assert_eq!(__vero_channel_send(channel, &mut extra, true), CANCELLED);
 
             // Commit a parked sender when recv frees a slot, then cancel
             // before its notification is consumed. The committed byte stays.
@@ -450,15 +460,16 @@ mod tests {
                     ready: ready.clone(),
                     context: Some(late.clone()),
                 });
-            assert_eq!(__vero_channel_recv(channel, &mut out), OK);
+            assert_eq!(__vero_channel_recv(channel, &mut out, false), OK);
             assert_eq!(out, 42);
             late.cancel();
             assert_eq!(ready.wait(), OK);
             unregister_cancel_waiter(cancel);
-            __vero_sender_close(channel);
-            assert_eq!(__vero_channel_recv(channel, &mut out), OK);
+            assert_eq!(__vero_channel_recv(channel, &mut out, true), OK);
             assert_eq!(out, 99);
-            assert_eq!(__vero_channel_recv(channel, &mut out), CLOSED);
+            assert_eq!(__vero_channel_recv(channel, &mut out, true), CANCELLED);
+            __vero_sender_close(channel);
+            assert_eq!(__vero_channel_recv(channel, &mut out, false), CLOSED);
             __vero_receiver_drop(channel);
         }
     }
@@ -478,15 +489,15 @@ mod tests {
                 OK
             );
             for _ in 0..3 {
-                assert_eq!(__vero_channel_send(channel, zst), OK);
+                assert_eq!(__vero_channel_send(channel, zst, false), OK);
             }
-            assert_eq!(__vero_channel_recv(channel, zst), OK);
+            assert_eq!(__vero_channel_recv(channel, zst, false), OK);
             assert_eq!(DROPS.load(Ordering::Relaxed), 0);
             destroy(zst);
-            assert_eq!(__vero_channel_send(channel, zst), OK); // Wrap the ring.
+            assert_eq!(__vero_channel_send(channel, zst, false), OK); // Wrap the ring.
             __vero_receiver_drop(channel);
             assert_eq!(DROPS.load(Ordering::Relaxed), 4);
-            assert_eq!(__vero_channel_send(channel, zst), CLOSED);
+            assert_eq!(__vero_channel_send(channel, zst, false), CLOSED);
             destroy(zst); // Still owned by the rejected sender.
             __vero_sender_close(channel);
             assert_eq!(DROPS.load(Ordering::Relaxed), 5);

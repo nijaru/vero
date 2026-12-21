@@ -348,8 +348,10 @@ fn main() {{}}
 pub fn blocking_lock(m: Mutex[int]) {{ let g = m.lock() }}
 pub fn blocking_send(tx: Sender[int]) {{ tx.send(1) catch _ => {{}} }}
 pub fn blocking_recv(mut rx: Receiver[int]) {{ let _ = rx.recv() }}
-pub fn nonblocking(m: Mutex[int], take tx: Sender[int], rx: Receiver[int]) {{
+pub fn nonblocking(m: Mutex[int], take tx: Sender[int], mut rx: Receiver[int]) {{
     if let Some(g) = m.try_lock() {{ (take g).unlock() }}
+    tx.try_send(1) catch _ => {{}}
+    let _ = rx.try_recv()
     tx.clone().close()
     rx.close()
 }}
@@ -374,4 +376,226 @@ fn main() {{}}
         assert_eq!(effect(&json, name), Some(true), "{report}");
     }
     assert_eq!(effect(&json, "nonblocking"), Some(false), "{report}");
+}
+
+#[test]
+fn spooler_nonblocking_handoff_cancellation_and_recovery() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = 'spooler'\nentry = 'src'\n",
+    )
+    .unwrap();
+    fs::create_dir_all(root.join("src/spool")).unwrap();
+    fs::write(
+        root.join("src/spool/lib.vro"),
+        r#"import std.sync.{Arc, Atomic, Channel, Receiver, Sender, TryRecvError, TrySendError}
+
+pub struct Batch {
+    pub id: int,
+    drops: Arc[Atomic[int]],
+}
+
+impl Drop for Batch {
+    fn drop(mut self) {
+        with count = self.drops.inspect() {
+            count.fetch_add(1);
+        }
+    }
+}
+
+pub fn make_batch(id: int, drops: Arc[Atomic[int]]) -> Batch {
+    Batch { id: id, drops: drops.share() }
+}
+
+pub struct Job {
+    pub batch: Batch,
+    pub ack: Sender[bool],
+}
+
+pub enum Outcome {
+    Accepted,
+    Full(Batch),
+    Stopped(Batch),
+    Unconfirmed,
+}
+
+pub fn submit(tx: Sender[Job], take batch: Batch, s: Scope) -> Outcome {
+    if s.is_cancelled() {
+        return .Stopped(take batch)
+    }
+    var (ack_tx, ack_rx) = Channel[bool].bounded(1) catch _ => return .Full(take batch)
+    let job = Job { batch: take batch, ack: take ack_tx }
+    tx.try_send(take job) catch e => {
+        match take e {
+            .Full(back) => return .Full(take back.batch),
+            .Closed(back) => return .Full(take back.batch),
+        }
+    }
+    match ack_rx.recv() {
+        Ok(Some(true)) => .Accepted,
+        Ok(Some(false)) => .Unconfirmed,
+        Ok(None) => .Unconfirmed,
+        Err(.Cancelled) => .Unconfirmed,
+    }
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/main.vro"),
+        r#"import .spool.{Batch, Job, Outcome, make_batch, submit}
+import std.sync.{Arc, Atomic, Channel, TryRecvError}
+
+fn expect_drops(drops: Arc[Atomic[int]], expected: int) {
+    with count = drops.inspect() {
+        assert(count.load() == expected)
+    }
+}
+
+fn main() {
+    let drops = Arc.new(Atomic.new(0)) catch _ => trap()
+
+    # 1. try_recv reports Empty on open empty queue, Ok on item, Closed when drained.
+    var (tx0, rx0) = Channel[int].bounded(1) catch _ => trap()
+    let Err(.Empty) = rx0.try_recv() else { trap() }
+    tx0.try_send(7) catch _ => trap()
+    let Err(.Full(8)) = tx0.try_send(8) else { trap() }
+    let Ok(7) = rx0.try_recv() else { trap() }
+    (take tx0).close()
+    let Err(.Closed) = rx0.try_recv() else { trap() }
+
+    # 2. Full queue returns the exact Batch owner for local fallback; pre-handoff
+    #    cancellation returns Stopped even when full without touching fallback.
+    var (tx1, rx1) = Channel[Job].bounded(1) catch _ => trap()
+    let (ack_tx, _) = Channel[bool].bounded(1) catch _ => trap()
+    tx1.try_send(Job { batch: make_batch(1, drops), ack: take ack_tx }) catch _ => trap()
+    var fallback = 0
+    scope s {
+        let outcome = submit(tx1, make_batch(2, drops), s)
+        match take outcome {
+            .Full(back) => {
+                assert(back.id == 2)
+                fallback += 1
+            },
+            _ => trap(),
+        }
+        assert(fallback == 1)
+        expect_drops(drops, 1)
+
+        s.cancel()
+        let cancelled = submit(tx1, make_batch(3, drops), s)
+        match take cancelled {
+            .Stopped(back) => assert(back.id == 3),
+            _ => trap(),
+        }
+        assert(fallback == 1)
+        expect_drops(drops, 2)
+    }
+    let Ok(first) = rx1.try_recv() else { trap() }
+    assert(first.batch.id == 1)
+    drop(take first)
+    expect_drops(drops, 3)
+
+    # 3. Accepted submission and lost acknowledgement across a worker boundary.
+    var (tx2, rx2) = Channel[Job].bounded(2) catch _ => trap()
+    let accepted = Arc.new(Atomic.new(0)) catch _ => trap()
+    scope s {
+        let worker = s.spawn_with(take rx2, |rx| {
+            var rx = take rx
+            let Ok(Some(j1)) = rx.recv() else { trap() }
+            assert(j1.batch.id == 10)
+            with c = accepted.inspect() { c.fetch_add(1); }
+            j1.ack.try_send(true) catch _ => trap()
+            drop(take j1)
+
+            # Receive second job and drop ack without confirming (lost ack).
+            let Ok(Some(j2)) = rx.recv() else { trap() }
+            assert(j2.batch.id == 11)
+            with c = accepted.inspect() { c.fetch_add(1); }
+            drop(take j2)
+        }) catch _ => trap()
+
+        let .Accepted = submit(tx2, make_batch(10, drops), s) else { trap() }
+        let .Unconfirmed = submit(tx2, make_batch(11, drops), s) else { trap() }
+        (take tx2).close()
+        (take worker).join()
+    }
+    with c = accepted.inspect() { assert(c.load() == 2) }
+    expect_drops(drops, 5)
+
+    # 4. Post-handoff cancellation returns Unconfirmed, never Stopped or Full.
+    var (tx3, rx3) = Channel[Job].bounded(1) catch _ => trap()
+    scope s {
+        let worker = s.spawn_with(take rx3, |rx| {
+            var rx = take rx
+            let Ok(Some(j)) = rx.recv() else { trap() }
+            assert(j.batch.id == 20)
+            s.cancel()
+            # Keep ack alive until caller observes cancellation.
+            let _ = rx.recv()
+            drop(take j)
+        }) catch _ => trap()
+
+        let .Unconfirmed = submit(tx3, make_batch(20, drops), s) else { trap() }
+        (take tx3).close()
+        (take worker).join()
+    }
+    expect_drops(drops, 6)
+}
+"#,
+    )
+    .unwrap();
+    for workers in ["1", "4"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(root)
+            .env("VERO_WORKERS", workers)
+            .args(["run"])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "workers={workers}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    // Reusing the moved batch after submit and missing a new Outcome variant must reject.
+    let reject_dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    reject(
+        reject_dir.path(),
+        r#"struct Batch { id: int }
+enum Outcome { Accepted, Full(Batch), Unconfirmed }
+fn submit(take b: Batch) -> Outcome { .Full(take b) }
+fn save(take b: Batch) {}
+fn bad(take batch: Batch) {
+    match submit(take batch) {
+        .Accepted => {},
+        .Full(_) => save(take batch),
+        .Unconfirmed => {},
+    }
+}
+fn main() {}
+"#,
+        "save(take batch)",
+        "moved",
+    );
+    reject(
+        reject_dir.path(),
+        r#"struct Batch { id: int }
+enum Outcome { Accepted, Full(Batch), TooLarge(Batch), Unconfirmed }
+fn submit(take b: Batch) -> Outcome { .TooLarge(take b) }
+fn bad(take batch: Batch) {
+    match submit(take batch) {
+        .Accepted => {},
+        .Full(_) => {},
+        .Unconfirmed => {},
+    }
+}
+fn main() {}
+"#,
+        "match submit",
+        "non-exhaustive",
+    );
 }

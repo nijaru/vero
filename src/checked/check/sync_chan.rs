@@ -9,21 +9,27 @@ impl Checker<'_> {
             self.register_sync_enum("ChannelError", &["InvalidCapacity", "Allocation"]);
         let recv_error = self.register_sync_enum("RecvError", &["Cancelled"]);
         let send_error = self.register_sync_enum("SendError", &["Closed", "Cancelled"]);
+        let try_recv_error = self.register_sync_enum("TryRecvError", &["Closed", "Empty"]);
+        let try_send_error = self.register_sync_enum("TrySendError", &["Closed", "Full"]);
         let elem = Type::Param(0);
-        let send = &mut self.checked.enums[send_error.0];
-        send.generics.params.push(GenericParam {
-            name: "T".into(),
-            bounds: vec![],
-            implicit: false,
-            const_ty: None,
-            default: None,
-        });
-        for variant in &mut send.variants {
-            variant.payload = VariantPayload::Tuple(vec![elem.clone()]);
+        for error_id in [send_error, try_send_error] {
+            let err = &mut self.checked.enums[error_id.0];
+            err.generics.params.push(GenericParam {
+                name: "T".into(),
+                bounds: vec![],
+                implicit: false,
+                const_ty: None,
+                default: None,
+            });
+            for variant in &mut err.variants {
+                variant.payload = VariantPayload::Tuple(vec![elem.clone()]);
+            }
         }
         self.checked.builtins.channel_error = channel_error;
         self.checked.builtins.send_error = send_error;
         self.checked.builtins.recv_error = recv_error;
+        self.checked.builtins.try_send_error = try_send_error;
+        self.checked.builtins.try_recv_error = try_recv_error;
 
         let handle = |kind| Type::Sync(kind, Box::new(elem.clone()));
         let mutex = handle(SyncKind::Mutex);
@@ -95,6 +101,15 @@ impl Checker<'_> {
             Send,
         );
         method(
+            "try_send",
+            sender.clone(),
+            vec![("self", Read, sender.clone()), ("item", Take, elem.clone())],
+            Type::Void,
+            Some(Type::Enum(try_send_error, vec![elem.clone()])),
+            vec![],
+            TrySend,
+        );
+        method(
             "clone",
             sender.clone(),
             vec![("self", Read, sender.clone())],
@@ -120,6 +135,15 @@ impl Checker<'_> {
             Some(Type::Enum(recv_error, vec![])),
             vec![],
             Recv,
+        );
+        method(
+            "try_recv",
+            receiver.clone(),
+            vec![("self", Mut, receiver.clone())],
+            elem.clone(),
+            Some(Type::Enum(try_recv_error, vec![])),
+            vec![],
+            TryRecv,
         );
         method(
             "close",
