@@ -48,6 +48,45 @@ test "closures retain only lexical values after the defining call" -> ! Error {
     assert(s.evaluate("f(1)")? == .Number(15))
 }
 
+test "multiple arguments preserve slot order and escape only through captures" -> ! Error {
+    var s = Session.new()
+    let _ = s.evaluate("make = fn(a, b) fn(x) b - a * x")?
+    let _ = s.evaluate("f = make(2, 9)")?
+    let _ = s.evaluate("make = 0")?
+    assert(s.evaluate("f(3)")? == .Number(3))
+    assert(s.evaluate("(fn(x,y,z) x(y) - z)(f, 1, 4)")? == .Number(3))
+    assert(s.evaluate("(fn(x,y) fn(y) x - y)(8,1)(2)")? == .Number(6))
+    assert(s.evaluate("1 + (fn(x,y) x - y)(f(1), f(3))")? == .Number(5))
+}
+
+test "argument and parameter errors retain their source and leave bindings intact" -> ! Error {
+    var s = Session.new()
+    let _ = s.evaluate("f = fn(a, b) a - b")?
+    let Err(.WrongArity(at, 2, 1)) = s.evaluate("f = f(3)", 7) else {
+        trap()
+    }
+    assert(at.line == 7 and at.byte == 5)
+    let Err(.WrongArity(_, 2, 3)) = s.evaluate("f = f(1,2,3)") else {
+        trap()
+    }
+    let Err(.UnknownName(2)) = s.evaluate("f(missing, other)") else {
+        trap()
+    }
+    let Err(.Syntax(.ExpectedExpression(10))) = s.evaluate("f(missing,)") else {
+        trap()
+    }
+    let Err(.Syntax(.DuplicateParameter(6))) = s.evaluate("fn(x, x) x") else {
+        trap()
+    }
+    let Err(.Syntax(.ExpectedParameter(5))) = s.evaluate("fn(x,) x") else {
+        trap()
+    }
+    let Err(.Syntax(.ExpectedClose(2))) = s.evaluate("(1,2)") else {
+        trap()
+    }
+    assert(s.evaluate("f(9, 2)")? == .Number(7))
+}
+
 test "bad calls and runaway evaluation do not overwrite bindings" -> ! Error {
     var s = Session.new()
     let _ = s.evaluate("a = 5")?

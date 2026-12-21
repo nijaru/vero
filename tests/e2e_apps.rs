@@ -141,7 +141,7 @@ fn interpreter_files_stop_but_interactive_errors_preserve_bindings() {
     let root = temp.path();
     copy_example(root, "interpreter", &[]);
     let source = format!(
-        "twice = fn(x) x * 2\r\n\r\ntwice = twice({})\ntwice(21)\n",
+        "twice = fn(x) x * 2\r\n\r\ntwice = twice({})\ntwice = twice(1, 2)\ntwice(21)\n",
         isize::MAX
     );
     let path = write(root, "input.expr", &source);
@@ -164,7 +164,9 @@ fn interpreter_files_stop_but_interactive_errors_preserve_bindings() {
     assert_eq!(interactive.stdout, b"<function>\n42\n");
     let feedback = String::from_utf8(interactive.stderr).unwrap();
     assert!(
-        feedback.starts_with("> ") && feedback.contains("Overflow("),
+        feedback.starts_with("> ")
+            && feedback.contains("Overflow(")
+            && feedback.contains("WrongArity(Site { line: 4, byte: 13 }, 1, 2)"),
         "{feedback}"
     );
 }

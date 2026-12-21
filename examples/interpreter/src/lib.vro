@@ -8,6 +8,7 @@ pub enum Error {
     Overflow(Site),
     NotNumber(Site),
     NotFunction(Site),
+    WrongArity(Site, int, int),
     Limit,
     InvalidProgram,
 }
@@ -25,6 +26,7 @@ enum Value {
 
 struct Closure {
     body: Shared[List[Op]],
+    arity: int,
     captures: List[Value],
     depth: int,
 }
@@ -53,7 +55,7 @@ impl Value {
 # A closure never needs the line from which it was parsed.
 view enum Frame {
     Top(Str),
-    Call(Value, Span[Value]),
+    Call(Span[Value], Span[Value]),
 }
 
 pub struct Session {
@@ -87,13 +89,13 @@ impl Session {
         }
         fail .UnknownName(start)
     }
-    fn call(self, take target: Value, take arg: Value, at: Site, depth: int, mut budget: int) -> Value ! Error {
-        let .Function(f) = take target else {
-            fail .NotFunction(at)
-        }
+    fn call(self, f: Shared[Closure], args: Span[Value], at: Site, depth: int, mut budget: int) -> Value ! Error {
         with closure = f.inspect() {
+            if args.len() != closure.arity {
+                fail .WrongArity(at, closure.arity, args.len())
+            }
             with body = closure.body.inspect() {
-                return self.run(.Call(take arg, closure.captures.span()), body, depth + 1, mut budget)?
+                return self.run(.Call(args, closure.captures.span()), body, depth + 1, mut budget)?
             }
         }
     }
@@ -115,11 +117,11 @@ impl Session {
                     }
                     self.lookup(input, start, end)?
                 },
-                .Argument => {
-                    let .Call(arg, _) = frame else {
+                .Argument(i) => {
+                    let .Call(args, _) = frame else {
                         fail .InvalidProgram
                     }
-                    arg.retain()
+                    args[i].retain()
                 },
                 .Capture(i) => {
                     let .Call(_, captures) = frame else {
@@ -127,7 +129,7 @@ impl Session {
                     }
                     captures[i].retain()
                 },
-                .Function(body, count) => {
+                .Function(body, arity, count) => {
                     var saved = List[Value].with_capacity(count)?
                     var height = 1
                     for _ in 0..count {
@@ -143,14 +145,22 @@ impl Session {
                     if height > 64 {
                         fail .Limit
                     }
-                    let closure = Closure { body: body.share(), captures: take saved, depth: height }
+                    let closure = Closure { body: body.share(), arity, captures: take saved, depth: height }
                     let handle = Shared.new(take closure)?
                     .Function(take handle)
                 },
-                .Call(at) => {
-                    let arg = stack.pop() ?? fail .InvalidProgram
-                    let target = stack.pop() ?? fail .InvalidProgram
-                    self.call(take target, take arg, at, depth, mut budget)?
+                .Call(at, count) => {
+                    if stack.len() <= count {
+                        fail .InvalidProgram
+                    }
+                    let base = stack.len() - count - 1
+                    let args = stack.span().slice(base + 1..)
+                    let .Function(f) = stack[base] else {
+                        fail .NotFunction(at)
+                    }
+                    let result = self.call(f, args, at, depth, mut budget)?
+                    stack.truncate(base)
+                    take result
                 },
                 .Binary(kind, at) => {
                     let right = stack.pop() ?? fail .InvalidProgram

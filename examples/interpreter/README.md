@@ -40,11 +40,20 @@ continues until EOF. All modes print results to stdout and skip blank
 lines. Input and output failures stop the session.
 
 Each nonblank line contains an expression or `name = expression`.
-Names use ASCII letters, underscores and non-leading digits. The keyword
-`fn` takes one parameter in parentheses; its body extends to the end
-of the enclosing expression. Calls bind tighter than multiplication,
-then come left-associative addition and subtraction. Decimal literals
-are nonnegative; subtraction can produce negative values.
+Names use ASCII letters, underscores and non-leading digits. A function
+takes one or more distinct parameters. Its body ends at the enclosing
+comma, closing parenthesis or end of line. Calls bind tighter than
+multiplication, then come left-associative addition and subtraction.
+Decimal literals are nonnegative; subtraction can produce negative values.
+
+## Calling with several arguments
+
+`distance = fn(x, y) x - y` defines a function you call as
+`distance(9, 2)`. Arguments run left to right. The interpreter checks
+the argument count at the opening parenthesis after evaluating them.
+`distance(9)` reports `WrongArity` with the site, expected count and
+actual count. To keep a partial application, return a function explicitly:
+`from = fn(x) fn(y) x - y` then `from(9)(2)`.
 
 ## Following a captured value
 
@@ -54,7 +63,8 @@ are nonnegative; subtraction can produce negative values.
    the function, not on each call.
 2. The [evaluator](src/lib.vro) stores shared function bodies and the
    captured values, not the input line or a copy of the entire session.
-   A call borrows the captures and supplies a fresh argument. A top-level
+   A call borrows the captures and the argument slots already on the
+   caller's stack. A returned function retains its own captures. A top-level
    expression instead borrows the current line for global lookups.
 3. The [driver](src/main/main.vro) counts lines from one. Byte offsets
    start at zero. If a stored function overflows, the file error identifies
