@@ -68,7 +68,7 @@ impl<'p> Function<'_, 'p> {
                                 let rhs = this.map_slot_field(&probe.hit, &slots, VALUE);
                                 let lhs = this.read_argument_at(eq, 0, &lhs);
                                 let rhs = this.read_argument_at(eq, 1, &rhs);
-                                Some(this.call(&format!("vero_fn_{}", eq.0), &[lhs, rhs], "i1"))
+                                Some(this.call_fn(eq, &[lhs, rhs], "i1"))
                             },
                             |this| Some(this.int("i1", 0)),
                         )
@@ -179,7 +179,7 @@ impl<'p> Function<'_, 'p> {
                 this.map_retire(&ptr, &table, &slots, &slot);
             }
             let result = if let Some(id) = visit {
-                this.call(&format!("vero_fn_{}", id.0), &operands, &ret_ir)
+                this.call_fn(id, &operands, &ret_ir)
             } else {
                 this.indirect_callback(&callback, &visitor.ty, &operands, &ret_ir)
             };

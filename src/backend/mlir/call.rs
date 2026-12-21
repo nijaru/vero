@@ -82,7 +82,7 @@ impl<'p> Function<'_, 'p> {
             self.relinquish(owner);
         }
         let ret = callee.call_type();
-        let value = self.call(&format!("vero_fn_{}", id.0), &args, &self.ty(&ret));
+        let value = self.call_fn(id, &args, &self.ty(&ret));
         let value = self.call_result(value, &ret)?;
         self.adapt_call_result(value, ret, expected)
     }
@@ -148,7 +148,7 @@ impl<'p> Function<'_, 'p> {
                 self.relinquish(owner);
             }
             self.relinquish(owner);
-            let result = self.call(&format!("vero_fn_{}", id.0), &operands, &self.ty(ret));
+            let result = self.call_fn(*id, &operands, &self.ty(ret));
             if consuming && *ret != Type::Never {
                 // A reusable environment can be passed to a once interface.
                 // Its body still borrows the captures; this caller destroys them.

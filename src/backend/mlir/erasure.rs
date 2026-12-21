@@ -32,7 +32,12 @@ impl Module<'_> {
             thunk.finish_abi(&format!("internal @{drop}"), "%data: !llvm.ptr");
 
             let ir = format!("!llvm.array<{} x ptr>", table.methods.len() + 1);
-            writeln!(globals, "  llvm.mlir.global internal constant @vero_vtable_{index}() : {ir} {{\n    %empty = llvm.mlir.undef : {ir}").unwrap();
+            let linkage = if self.external_symbols {
+                ""
+            } else {
+                "internal "
+            };
+            writeln!(globals, "  llvm.mlir.global {linkage}constant @vero_vtable_{index}() : {ir} {{\n    %empty = llvm.mlir.undef : {ir}").unwrap();
             let mut symbols = vec![drop];
             for (slot, entry) in table.methods.iter().enumerate() {
                 let symbol = format!("vero_vtable_{index}_method_{slot}");
@@ -84,7 +89,7 @@ impl Module<'_> {
         }
         let ret = thunk.ty(&signature.result);
         let result = if let Some(id) = direct {
-            thunk.call(&format!("vero_fn_{}", id.0), &operands, &ret)
+            thunk.call_fn(id, &operands, &ret)
         } else {
             let pointer = thunk.load(data, &thunk.ty(payload));
             thunk.indirect_callback(&pointer, payload, &operands, &ret)
@@ -138,7 +143,7 @@ impl Module<'_> {
             args.push(format!("{name}: {ir}"));
             operands.push(Value { name, ir });
         }
-        let result = thunk.call(&format!("vero_fn_{}", id.0), &operands, &thunk.ty(&ret));
+        let result = thunk.call_fn(id, &operands, &thunk.ty(&ret));
         if let Some(result) = thunk.call_result(result, &ret) {
             let result = if ret != *abi_result {
                 debug_assert!(
@@ -258,6 +263,7 @@ impl<'p> Function<'_, 'p> {
         } else {
             self.address(&arg.value)?
         };
+        self.module.referenced_vtables.insert(index);
         let table = self.value(
             PTR,
             format!("llvm.mlir.addressof @vero_vtable_{index} : {PTR}"),

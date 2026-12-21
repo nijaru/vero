@@ -210,11 +210,7 @@ impl<'p> Module<'p> {
                 emit.load(&ptr, &emit.ty(&param.ty))
             });
         }
-        let result = emit.call(
-            &format!("vero_fn_{}", id.0),
-            &operands,
-            &emit.ty(&f.return_ty),
-        );
+        let result = emit.call_fn(id, &operands, &emit.ty(&f.return_ty));
         if outputs != 0 {
             emit.store(
                 &Value {
@@ -297,7 +293,7 @@ impl<'p> Function<'_, 'p> {
                 self.c_declare(f);
                 f.name.clone()
             } else {
-                format!("vero_fn_{}", id.0)
+                self.fn_symbol(id)
             };
             return self.value(
                 "!llvm.ptr",

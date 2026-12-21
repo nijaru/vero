@@ -75,38 +75,7 @@ pub(super) fn lower_with_ffi(
     data_layout: &str,
 ) -> Result<(String, String)> {
     let program = &native.checked;
-    let mut module = Module {
-        program,
-        drop_paths: &native.drop_paths,
-        drop_hooks: &native.drop_hooks,
-        debug_hooks: &native.debug_hooks,
-        drop_ids: BTreeMap::new(),
-        drop_worklist: Vec::new(),
-        lowering_error: None,
-        sources,
-        globals: BTreeMap::new(),
-        functions: String::new(),
-        oversized: Cell::new(false),
-        alloc: false,
-        alloc_zeroed: false,
-        box_zst: BTreeSet::new(),
-        table_zst: false,
-        arena_runtime: false,
-        sync_runtime: false,
-        hosted_sync_runtime: false,
-        scope_runtime: false,
-        affinity_runtime: false,
-        task_entries: BTreeMap::new(),
-        time_runtime: false,
-        uses_pool_identity: false,
-        io_runtime: false,
-        net_runtime: false,
-        host_runtime: false,
-        gpu_runtime: false,
-        cyclic: cyclic_functions(program),
-        gpu_dialect: super::shader::Dialect::for_target(triple),
-        ffi: ffi::Foreign::default(),
-    };
+    let mut module = Module::new(native, sources, triple, false, None);
     for (index, function) in program.functions.iter().enumerate() {
         if program.gpu.device_functions.contains(&FnId(index)) {
             continue;
@@ -120,24 +89,13 @@ pub(super) fn lower_with_ffi(
         if function.accessor.is_some() {
             continue; // Activated inline at a checked projection site, never called by ABI.
         }
-        let ret = function.call_type();
-        let mut emitter = Function::new(&mut module, ret);
-        emitter.noinline = emitter.module.cyclic.contains(&index);
-        emitter.uses_unsafe = function.boundary != FunctionBoundary::Safe;
-        emitter.locals(
-            DropBody::Function(FnId(index)),
-            &function.locals,
-            &function.params,
-            &function.once_captures,
-        );
-        emitter.block(&function.body);
         let linkage =
             if matches!(entry, Entry::Library) && native.library_exports.contains(&FnId(index)) {
                 ""
             } else {
                 "internal "
             };
-        emitter.finish(&format!("{linkage}@vero_fn_{index}"), &function.params);
+        module.emit_function(index, &format!("{linkage}@vero_fn_{index}"));
     }
     match entry {
         Entry::Executable(id) => module.main(id),
@@ -147,21 +105,257 @@ pub(super) fn lower_with_ffi(
     let mut erasure_globals = String::new();
     module.emit_vtables(&native.vtables, &mut erasure_globals);
     module.emit_drop_glue();
-    if let Some(diagnostic) = module.lowering_error {
-        return Err(diagnostic);
+    module.finish_module(triple, data_layout, &erasure_globals, &native.vtables, None)
+}
+
+pub(super) fn lower_cgus_with_ffi(
+    native: &NativeProgram,
+    sources: &SourceMap,
+    entry: Entry<'_>,
+    triple: &str,
+    data_layout: &str,
+) -> Result<(Vec<(String, String)>, String)> {
+    use crate::checked::FunctionBoundary;
+    let program = &native.checked;
+    let has_c_ffi = program.functions.iter().any(|f| {
+        matches!(
+            f.boundary,
+            FunctionBoundary::CImport | FunctionBoundary::CExport
+        )
+    });
+    if matches!(entry, Entry::Library) || has_c_ffi {
+        let (text, c_source) = lower_with_ffi(native, sources, entry, triple, data_layout)?;
+        return Ok((vec![("program".into(), text)], c_source));
     }
-    if module.oversized.get() {
-        return Err(Diagnostic::new(
-            "V0607",
-            DiagClass::ImplementationLimit,
-            "native layout exceeds the addressable object size",
-        ));
+
+    // Partition eligible functions by owning source file so edits in one module
+    // leave other modules' MLIR (and cached `.o` files) unchanged.
+    let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (index, function) in program.functions.iter().enumerate() {
+        if program.gpu.device_functions.contains(&FnId(index))
+            || function.boundary == FunctionBoundary::CImport
+            || function.accessor.is_some()
+        {
+            continue;
+        }
+        let key = if function.span.file.0 == u32::MAX {
+            "builtin".to_owned()
+        } else {
+            sources.get(function.span.file).path.display().to_string()
+        };
+        groups.entry(key).or_default().push(index);
     }
-    let mut text = format!(
-        "module attributes {{llvm.target_triple = {triple:?}, llvm.data_layout = {data_layout:?}}} {{\n"
-    );
-    text.push_str(
-        r#"  llvm.func @__vero_trap(!llvm.ptr, i64, !llvm.ptr, i64, i64, i64) attributes {passthrough = ["cold", "noreturn", "nounwind"]}
+    if groups.len() <= 1 {
+        let (text, c_source) = lower_with_ffi(native, sources, entry, triple, data_layout)?;
+        return Ok((vec![("program".into(), text)], c_source));
+    }
+
+    let fn_symbols = stable_fn_symbols(program, sources);
+    let mut units = Vec::with_capacity(groups.len() + 1);
+    let mut all_drop_types = Vec::new();
+    for (cgu_index, (group_name, fn_ids)) in groups.into_iter().enumerate() {
+        let mut module = Module::new(native, sources, triple, true, Some(&fn_symbols));
+        let mut defined = BTreeSet::new();
+        for index in fn_ids {
+            defined.insert(FnId(index));
+            let sym = format!("@{}", fn_symbols[index]);
+            module.emit_function(index, &sym);
+        }
+        all_drop_types.extend(module.drop_worklist.iter().cloned());
+        let (text, _) = module.finish_module(
+            triple,
+            data_layout,
+            "",
+            &native.vtables,
+            Some((&defined, false)),
+        )?;
+        let stem = format!(
+            "cgu_{cgu_index}_{}",
+            crate::util::sha256_hex16(group_name.as_bytes())
+        );
+        units.push((stem, text));
+    }
+
+    // Emit the glue CGU: entry point, vtables, and all drop glue definitions.
+    let mut glue = Module::new(native, sources, triple, true, Some(&fn_symbols));
+    for ty in &all_drop_types {
+        let _ = glue.drop_id(ty);
+    }
+    match entry {
+        Entry::Executable(id) => glue.main(id),
+        Entry::Library => {}
+        Entry::Tests(tests) => glue.test_harness(tests),
+    }
+    let mut erasure_globals = String::new();
+    glue.emit_vtables(&native.vtables, &mut erasure_globals);
+    glue.emit_drop_glue();
+    let empty_defined = BTreeSet::new();
+    let (glue_text, c_source) = glue.finish_module(
+        triple,
+        data_layout,
+        &erasure_globals,
+        &native.vtables,
+        Some((&empty_defined, true)),
+    )?;
+    units.push(("cgu_glue".into(), glue_text));
+    Ok((units, c_source))
+}
+
+fn stable_fn_symbols(program: &CheckedProgram, sources: &SourceMap) -> Vec<String> {
+    let mut symbols = vec![String::new(); program.functions.len()];
+    let mut groups: BTreeMap<String, Vec<(u32, u32, usize)>> = BTreeMap::new();
+    for (index, function) in program.functions.iter().enumerate() {
+        let file = if function.span.file.0 == u32::MAX {
+            "builtin".to_owned()
+        } else {
+            sources.get(function.span.file).path.display().to_string()
+        };
+        let params: Vec<String> = function
+            .params
+            .iter()
+            .map(|p| parameter_abi(program, p))
+            .collect();
+        let ret = layout::of(program, &function.call_type()).ir;
+        let base_key = format!("{file}::{}({})::{ret}", function.name, params.join(","));
+        let hash = crate::util::sha256_hex16(base_key.as_bytes());
+        groups
+            .entry(hash)
+            .or_default()
+            .push((function.span.start, function.span.end, index));
+    }
+    for (hash, mut entries) in groups {
+        entries.sort_unstable();
+        if entries.len() == 1 {
+            symbols[entries[0].2] = format!("vero_f_{hash}");
+        } else {
+            for (ordinal, (_, _, index)) in entries.into_iter().enumerate() {
+                symbols[index] = format!("vero_f_{hash}_{ordinal}");
+            }
+        }
+    }
+    symbols
+}
+
+impl<'p> Module<'p> {
+    fn new(
+        native: &'p NativeProgram,
+        sources: &'p SourceMap,
+        triple: &str,
+        external_symbols: bool,
+        fn_symbols: Option<&'p [String]>,
+    ) -> Self {
+        let program = &native.checked;
+        Self {
+            program,
+            drop_paths: &native.drop_paths,
+            drop_hooks: &native.drop_hooks,
+            debug_hooks: &native.debug_hooks,
+            drop_ids: BTreeMap::new(),
+            drop_worklist: Vec::new(),
+            lowering_error: None,
+            sources,
+            globals: BTreeMap::new(),
+            functions: String::new(),
+            oversized: Cell::new(false),
+            alloc: false,
+            alloc_zeroed: false,
+            box_zst: BTreeSet::new(),
+            table_zst: false,
+            arena_runtime: false,
+            sync_runtime: false,
+            hosted_sync_runtime: false,
+            scope_runtime: false,
+            affinity_runtime: false,
+            task_entries: BTreeMap::new(),
+            time_runtime: false,
+            uses_pool_identity: false,
+            io_runtime: false,
+            net_runtime: false,
+            host_runtime: false,
+            gpu_runtime: false,
+            cyclic: cyclic_functions(program),
+            gpu_dialect: super::shader::Dialect::for_target(triple),
+            ffi: ffi::Foreign::default(),
+            external_symbols,
+            fn_symbols,
+            referenced_fns: BTreeSet::new(),
+            referenced_drops: BTreeSet::new(),
+            referenced_vtables: BTreeSet::new(),
+        }
+    }
+
+    fn emit_function(&mut self, index: usize, symbol: &str) {
+        let function = &self.program.functions[index];
+        let ret = function.call_type();
+        let mut emitter = Function::new(self, ret);
+        emitter.noinline = emitter.module.cyclic.contains(&index);
+        emitter.uses_unsafe = function.boundary != crate::checked::FunctionBoundary::Safe;
+        emitter.locals(
+            DropBody::Function(FnId(index)),
+            &function.locals,
+            &function.params,
+            &function.once_captures,
+        );
+        emitter.block(&function.body);
+        emitter.finish(symbol, &function.params);
+    }
+
+    pub(super) fn fn_symbol(&mut self, id: FnId) -> String {
+        if let Some(symbols) = self.fn_symbols {
+            self.referenced_fns.insert(id);
+            symbols[id.0].clone()
+        } else {
+            format!("vero_fn_{}", id.0)
+        }
+    }
+
+    pub(super) fn drop_symbol(&mut self, id: usize) -> String {
+        if self.external_symbols {
+            let sym = self.stable_drop_name(id);
+            self.referenced_drops.insert(sym.clone());
+            sym
+        } else {
+            format!("vero_drop_{id}")
+        }
+    }
+
+    pub(super) fn drop_def_symbol(&self, id: usize) -> String {
+        if self.external_symbols {
+            format!("@{}", self.stable_drop_name(id))
+        } else {
+            format!("internal @vero_drop_{id}")
+        }
+    }
+
+    fn stable_drop_name(&self, id: usize) -> String {
+        let ty = &self.drop_worklist[id];
+        let hash = crate::util::sha256_hex16(format!("{ty:?}").as_bytes());
+        format!("vero_d_{hash}")
+    }
+
+    fn finish_module(
+        self,
+        triple: &str,
+        data_layout: &str,
+        erasure_globals: &str,
+        vtables: &[crate::lower::Vtable],
+        cgu: Option<(&BTreeSet<FnId>, bool)>,
+    ) -> Result<(String, String)> {
+        if let Some(diagnostic) = self.lowering_error {
+            return Err(diagnostic);
+        }
+        if self.oversized.get() {
+            return Err(Diagnostic::new(
+                "V0607",
+                DiagClass::ImplementationLimit,
+                "native layout exceeds the addressable object size",
+            ));
+        }
+        let mut text = format!(
+            "module attributes {{llvm.target_triple = {triple:?}, llvm.data_layout = {data_layout:?}}} {{\n"
+        );
+        text.push_str(
+            r#"  llvm.func @__vero_trap(!llvm.ptr, i64, !llvm.ptr, i64, i64, i64) attributes {passthrough = ["cold", "noreturn", "nounwind"]}
   llvm.func @__vero_test_confirm(i32, !llvm.ptr, i64)
   llvm.func @__vero_test_index() -> i64
   llvm.func @__vero_compare_bytes(!llvm.ptr, i64, !llvm.ptr, i64) -> i32
@@ -178,80 +372,115 @@ pub(super) fn lower_with_ffi(
   llvm.func @__vero_debug_f64(!llvm.ptr, f64, i32)
   llvm.func @__vero_debug_finish(!llvm.ptr, i32)
 "#,
-    );
-    text.push_str(text::DECLARATIONS);
-    if module.arena_runtime {
-        text.push_str(
-            r#"  llvm.func @__vero_arena_new(i64) -> !llvm.ptr
+        );
+        text.push_str(text::DECLARATIONS);
+        if self.arena_runtime {
+            text.push_str(
+                r#"  llvm.func @__vero_arena_new(i64) -> !llvm.ptr
   llvm.func @__vero_arena_alloc(!llvm.ptr, i64, i64) -> !llvm.ptr
   llvm.func @__vero_arena_reset(!llvm.ptr)
   llvm.func @__vero_arena_free(!llvm.ptr)
 "#,
-        );
-    }
-    if module.alloc {
-        text.push_str("  llvm.func @__vero_alloc(i64, i64) -> !llvm.ptr\n");
-    }
-    if module.alloc_zeroed {
-        text.push_str("  llvm.func @__vero_alloc_zeroed(i64, i64) -> !llvm.ptr\n");
-    }
-    if module.io_runtime {
-        text.push_str(io::DECLARATIONS);
-    }
-    if module.net_runtime {
-        text.push_str(net::DECLARATIONS);
-    }
-    if module.host_runtime {
-        text.push_str(hosted::DECLARATIONS);
-    }
-    if module.gpu_runtime {
-        text.push_str(gpu::RUNTIME);
-    }
-    if module.sync_runtime {
-        text.push_str(sync::RUNTIME);
-    }
-    if module.hosted_sync_runtime {
-        text.push_str(sync_chan::RUNTIME);
-    }
-    if module.scope_runtime {
-        text.push_str(scope::RUNTIME);
-    }
-    if module.affinity_runtime {
-        text.push_str(scope::AFFINITY_RUNTIME);
-    }
-    if module.time_runtime {
-        text.push_str(time::RUNTIME);
-    }
-    if module.uses_pool_identity {
-        text.push_str("  llvm.func @__vero_pool_next_id() -> i32\n");
-        text.push_str("  llvm.func @__vero_pool_release_id(i32)\n");
-    }
-    if module.table_zst {
-        text.push_str(
-            "  llvm.mlir.global private @table_zst(0 : i64) {alignment = 8 : i64} : i64\n",
-        );
-    }
-    text.push_str(&erasure_globals);
-    module.emit_box_zst(&mut text);
-    let mut globals = module.globals.into_iter().collect::<Vec<_>>();
-    globals.sort_unstable_by_key(|(_, index)| *index);
-    for (bytes, index) in globals {
-        write!(
-            text,
-            "  llvm.mlir.global private constant @bytes_{index}(\""
-        )
-        .unwrap();
-        for byte in &bytes {
-            write!(text, "\\{byte:02X}").unwrap();
+            );
         }
-        writeln!(text, "\") : !llvm.array<{} x i8>", bytes.len()).unwrap();
+        if self.alloc {
+            text.push_str("  llvm.func @__vero_alloc(i64, i64) -> !llvm.ptr\n");
+        }
+        if self.alloc_zeroed {
+            text.push_str("  llvm.func @__vero_alloc_zeroed(i64, i64) -> !llvm.ptr\n");
+        }
+        if self.io_runtime {
+            text.push_str(io::DECLARATIONS);
+        }
+        if self.net_runtime {
+            text.push_str(net::DECLARATIONS);
+        }
+        if self.host_runtime {
+            text.push_str(hosted::DECLARATIONS);
+        }
+        if self.gpu_runtime {
+            text.push_str(gpu::RUNTIME);
+        }
+        if self.sync_runtime {
+            text.push_str(sync::RUNTIME);
+        }
+        if self.hosted_sync_runtime {
+            text.push_str(sync_chan::RUNTIME);
+        }
+        if self.scope_runtime {
+            text.push_str(scope::RUNTIME);
+        }
+        if self.affinity_runtime {
+            text.push_str(scope::AFFINITY_RUNTIME);
+        }
+        if self.time_runtime {
+            text.push_str(time::RUNTIME);
+        }
+        if self.uses_pool_identity {
+            text.push_str("  llvm.func @__vero_pool_next_id() -> i32\n");
+            text.push_str("  llvm.func @__vero_pool_release_id(i32)\n");
+        }
+        if self.table_zst {
+            text.push_str(
+                "  llvm.mlir.global private @table_zst(0 : i64) {alignment = 8 : i64} : i64\n",
+            );
+        }
+        if let Some((defined, is_glue)) = cgu {
+            let symbols = self.fn_symbols.expect("CGU mode has fn_symbols");
+            for &id in &self.referenced_fns {
+                if defined.contains(&id) {
+                    continue;
+                }
+                let f = &self.program.functions[id.0];
+                let params = f
+                    .params
+                    .iter()
+                    .map(|p| parameter_abi(self.program, p))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let ret_ir = layout::of(self.program, &f.call_type()).ir;
+                let ret = abi_type(&ret_ir).map_or(String::new(), |ty| format!(" -> {ty}"));
+                writeln!(text, "  llvm.func @{}({params}){ret}", symbols[id.0]).unwrap();
+            }
+            if !is_glue {
+                for drop_sym in &self.referenced_drops {
+                    writeln!(text, "  llvm.func @{drop_sym}(!llvm.ptr)").unwrap();
+                }
+                for &vtable_idx in &self.referenced_vtables {
+                    let ir = format!(
+                        "!llvm.array<{} x ptr>",
+                        vtables[vtable_idx].methods.len() + 1
+                    );
+                    writeln!(
+                        text,
+                        "  llvm.mlir.global external constant @vero_vtable_{vtable_idx}() : {ir}"
+                    )
+                    .unwrap();
+                }
+            }
+        }
+        text.push_str(erasure_globals);
+        self.emit_box_zst(&mut text);
+        let mut globals = self.globals.into_iter().collect::<Vec<_>>();
+        globals.sort_unstable_by_key(|(_, index)| *index);
+        for (bytes, index) in globals {
+            write!(
+                text,
+                "  llvm.mlir.global private constant @bytes_{index}(\""
+            )
+            .unwrap();
+            for byte in &bytes {
+                write!(text, "\\{byte:02X}").unwrap();
+            }
+            writeln!(text, "\") : !llvm.array<{} x i8>", bytes.len()).unwrap();
+        }
+        for declaration in self.ffi.declarations.values() {
+            text.push_str(declaration);
+        }
+        text.push_str(&self.functions);
+        text.push_str("}\n");
+        Ok((text, self.ffi.c_source()))
     }
-    for declaration in module.ffi.declarations.values() {
-        text.push_str(declaration);
-    }
-    text.push_str(&module.functions);
-    text.push_str("}\n");
-    Ok((text, module.ffi.c_source()))
 }
 
 struct Module<'p> {
@@ -285,6 +514,11 @@ struct Module<'p> {
     cyclic: BTreeSet<usize>,
     gpu_dialect: Option<super::shader::Dialect>,
     ffi: ffi::Foreign,
+    external_symbols: bool,
+    fn_symbols: Option<&'p [String]>,
+    referenced_fns: BTreeSet<FnId>,
+    referenced_drops: BTreeSet<String>,
+    referenced_vtables: BTreeSet<usize>,
 }
 
 #[derive(Clone)]
@@ -755,6 +989,15 @@ impl<'m, 'p> Function<'m, 'p> {
 
     fn ty(&self, ty: &Type) -> String {
         self.checked_layout(ty).ir
+    }
+
+    pub(super) fn fn_symbol(&mut self, id: FnId) -> String {
+        self.module.fn_symbol(id)
+    }
+
+    pub(super) fn call_fn(&mut self, id: FnId, args: &[Value], ret_ir: &str) -> Value {
+        let sym = self.module.fn_symbol(id);
+        self.call(&sym, args, ret_ir)
     }
 
     fn name(&mut self) -> String {

@@ -123,12 +123,8 @@ impl Module<'_> {
                 name: "%arg0".into(),
                 ir: "!llvm.ptr".into(),
             };
-            if let Some(hook) = emit.module.drop_hooks.get(&ty) {
-                emit.call(
-                    &format!("vero_fn_{}", hook.0),
-                    std::slice::from_ref(&arg),
-                    UNIT,
-                );
+            if let Some(&hook) = emit.module.drop_hooks.get(&ty) {
+                emit.call_fn(hook, std::slice::from_ref(&arg), UNIT);
             }
             // The hook can replace its receiver, including changing an enum's tag.
             match &ty {
@@ -206,7 +202,8 @@ impl Module<'_> {
             }
             let unit = emit.unit();
             emit.ret(&unit);
-            emit.finish_abi(&format!("internal @vero_drop_{id}"), "%arg0: !llvm.ptr");
+            let sym = emit.module.drop_def_symbol(id);
+            emit.finish_abi(&sym, "%arg0: !llvm.ptr");
             id += 1;
         }
     }
@@ -395,11 +392,8 @@ impl Function<'_, '_> {
     }
 
     fn call_glue(&mut self, ptr: &Value, glue: usize) {
-        self.call(
-            &format!("vero_drop_{glue}"),
-            std::slice::from_ref(ptr),
-            UNIT,
-        );
+        let sym = self.module.drop_symbol(glue);
+        self.call(&sym, std::slice::from_ref(ptr), UNIT);
     }
 
     pub(super) fn drop_field(&mut self, ptr: &Value, ty: &Type, index: usize) {

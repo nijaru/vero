@@ -117,19 +117,27 @@ return type and contract match: `Str.find` and `split_once` take
   `scope_gate3`, `mutex_channel`) pass on HEAD; Friction Ledger #3
   (fine-grained capabilities vs. `pure` + `via`) settled as `keep-binary-pure`
   in [semantic-audit.md](design/semantic-audit.md#1-effects-capabilities-and-error-boundaries).
-- **Compiler architecture baseline measured** on [Inventory](../tests/fixtures/inventory/README.md)
-  (7 modules, macOS arm64, release `vero`, LLVM 23): warm check `3.1 ms`,
-  cold check `49.2 ms`, single-module body-edit check `50.8 ms`; warm build
-  hit `28 ms`, comment-edit build `95–102 ms` (recheck + MLIR hash hit),
-  real body-edit build `291 ms` (`-O0`) / `489 ms` (`-O2`/`-O3`, matching
-  cold build `284 ms` / `462–476 ms`).
+- **Compiler architecture (Phase 1 & 2 landed):**
+  - Deferred unreachable builtin and stdlib body checking in `check_package`
+    (`eb66e17`), preserving one authoritative `CheckedProgram` while cutting
+    `Inventory` cold/body-edit check time from `49.2–50.8 ms` to `27.1 ms`
+    (`check::builtins` `18.9 ms → 0.5–2.7 ms`).
+  - Per-module MLIR compilation units (CGUs) with stable cross-CGU symbols,
+    parallel `mlir-translate`/`clang -c`, and a content-addressed `.o` cache
+    (`.vero-cache/v1/cgu/`). On [Inventory](../tests/fixtures/inventory/README.md)
+    (7 modules, macOS arm64, release `vero`, LLVM 23):
+    - Cold build: `284 ms → ~260 ms` (`-O0`), `462 ms → ~320 ms` (`-O2`, `-31%`).
+    - Real single-module body edit (`src/report`): `11/12` CGU `.o` hits,
+      `291 ms → ~200 ms` (`-O0`), `489 ms → ~220 ms` (`-O2`, `-55%`;
+      `56 ms` compile + `77 ms` link).
 
-**Next: compiler architecture (incremental check & compilation units).**
-The baseline shows two clear bottlenecks on real body edits: (1) intra-package
-body edits recheck the whole package + stdlib (~51 ms vs. 3.1 ms warm), and
-(2) any MLIR change recompiles and relinks the whole program (~291 ms `-O0`,
-~489 ms `-O2`). Separate stdlib/module check caching and per-module object
-compilation before changing compilation units.
+**Next: compiler architecture (intra-package incremental check & link floor).**
+Remaining edit-loop costs on [Inventory](../tests/fixtures/inventory/README.md)
+are (1) rechecking unchanged root modules + reachable stdlib bodies (~27 ms,
+dominated by `ownership::check` and linear method/impl scans) and (2) the
+macOS `clang`+`ld64` link floor (~75–78 ms against `libvero_runtime.a`).
+Next: index method/impl lookups and profile `ownership::check` / intra-package
+body-edit caching.
 
 ### Review coverage
 

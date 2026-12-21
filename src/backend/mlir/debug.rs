@@ -27,7 +27,7 @@ impl Module<'_> {
         let ty = function.call_type();
         let mut emit = Function::new(self, Type::I32);
         emit.env_init();
-        let result = emit.call(&format!("vero_fn_{}", id.0), &[], &emit.ty(&ty));
+        let result = emit.call_fn(id, &[], &emit.ty(&ty));
         let exit_code = if function.result_header_err.is_some() {
             emit.entry_result(&result, &ty, false)
         } else {
@@ -161,7 +161,7 @@ impl<'p> Function<'_, 'p> {
                 done,
             } => {
                 let view = self.view(&data, &len);
-                let outcome = self.call(&format!("vero_fn_{}", write.0), &[ptr.clone(), view], ir);
+                let outcome = self.call_fn(*write, &[ptr.clone(), view], ir);
                 self.sink_result(result, &outcome, *done);
             }
         }
@@ -324,11 +324,7 @@ impl<'p> Function<'_, 'p> {
             }
         };
         let ir = self.ty(&function.call_type());
-        let outcome = self.call(
-            &format!("vero_fn_{}", hook.0),
-            &[receiver, sink.clone()],
-            &ir,
-        );
+        let outcome = self.call_fn(hook, &[receiver, sink.clone()], &ir);
         match out {
             Output::Report { .. } => unreachable!(),
             Output::Sink { result, done, .. } => self.sink_result(result, &outcome, *done),

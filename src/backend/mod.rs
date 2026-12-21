@@ -618,6 +618,211 @@ fn compile_with_ffi(
     Ok(executable)
 }
 
+fn compile_cgu_object(
+    runtime: &Runtime,
+    stem: &str,
+    mlir: &str,
+    directory: &Path,
+    program_opt: u8,
+) -> Result<PathBuf, String> {
+    let opt = format!("-O{program_opt}");
+    let tools = &runtime.tools;
+    let sanitize = &runtime.sanitize;
+    let address = sanitize.split(',').any(|name| name == "address");
+    let source = directory.join(format!("{stem}.mlir"));
+    let translated = directory.join(format!("{stem}.ll"));
+    let object = directory.join(format!("{stem}.o"));
+    write(&source, mlir)?;
+    execute(
+        tools
+            .command("mlir-translate")
+            .arg("--mlir-to-llvmir")
+            .arg(&source)
+            .arg("-o")
+            .arg(&translated),
+        "MLIR LLVM translator",
+    )?;
+    let mut native = tools.command("clang");
+    native.arg(&opt).arg("-target").arg(&runtime.triple);
+    if !sanitize.is_empty() {
+        native
+            .arg(format!("-fsanitize={sanitize}"))
+            .arg("-fno-omit-frame-pointer");
+    }
+    let translated = if program_opt == 0 {
+        if address {
+            let ir =
+                fs::read_to_string(&translated).map_err(|e| format!("cannot read LLVM IR: {e}"))?;
+            let mut marked = String::new();
+            for line in ir.lines() {
+                if line.starts_with("define ") {
+                    marked.push_str(
+                        line.strip_suffix(" {")
+                            .ok_or("unexpected LLVM definition")?,
+                    );
+                    marked.push_str(" sanitize_address {");
+                } else {
+                    marked.push_str(line);
+                }
+                marked.push('\n');
+            }
+            write(&translated, &marked)?;
+        }
+        translated
+    } else {
+        if address {
+            native.args(["-mllvm", "-force-attribute=sanitize_address"]);
+        }
+        let linked = directory.join(format!("{stem}.bc"));
+        execute(
+            tools
+                .command("llvm-link")
+                .args(["--internalize", "--only-needed"])
+                .arg(&translated)
+                .arg(runtime.directory.path().join(HOT_BC))
+                .arg("-o")
+                .arg(&linked),
+            "hot runtime linker",
+        )?;
+        linked
+    };
+    execute(
+        native.arg("-c").arg(&translated).arg("-o").arg(&object),
+        "native object compiler",
+    )?;
+    Ok(object)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_cgus_with_ffi(
+    runtime: &Runtime,
+    units: &[(String, String, String)],
+    foreign_adapters: &str,
+    libraries: &[String],
+    directory: &Path,
+    program_opt: u8,
+    cache: Option<&crate::cache::Native<'_>>,
+) -> Result<PathBuf, String> {
+    let tools = &runtime.tools;
+    let sanitize = &runtime.sanitize;
+    let runtime_archive = runtime.directory.path().join(ARCHIVE);
+    let executable = directory.join("program");
+
+    let mut objects = vec![PathBuf::new(); units.len()];
+    let mut misses: Vec<(usize, &str, &str, Option<String>)> = Vec::new();
+    let mut hits = 0usize;
+    for (i, (stem, mlir, mlir_hash)) in units.iter().enumerate() {
+        let dest = directory.join(format!("{stem}.o"));
+        if let Some(cache) = cache {
+            let key = cache.cgu_key(mlir_hash);
+            if cache.cgu_lookup(&key, &dest) {
+                objects[i] = dest;
+                hits += 1;
+                continue;
+            }
+            misses.push((i, stem.as_str(), mlir.as_str(), Some(key)));
+        } else {
+            misses.push((i, stem.as_str(), mlir.as_str(), None));
+        }
+    }
+
+    if crate::util::timings_enabled() {
+        eprintln!(
+            "[vero-timing] {:<28} {} hits, {} misses (total {} CGUs)",
+            "backend::cgu_cache",
+            hits,
+            misses.len(),
+            units.len()
+        );
+    }
+
+    let compiled: Vec<(usize, Result<PathBuf, String>, Option<String>)> =
+        crate::util::time_phase("backend::cgu_compile", || {
+            if misses.len() <= 1 {
+                misses
+                    .into_iter()
+                    .map(|(i, stem, mlir, key)| {
+                        let res = compile_cgu_object(runtime, stem, mlir, directory, program_opt);
+                        (i, res, key)
+                    })
+                    .collect()
+            } else {
+                std::thread::scope(|scope| {
+                    let handles: Vec<_> = misses
+                        .into_iter()
+                        .map(|(i, stem, mlir, key)| {
+                            scope.spawn(move || {
+                                let res =
+                                    compile_cgu_object(runtime, stem, mlir, directory, program_opt);
+                                (i, res, key)
+                            })
+                        })
+                        .collect();
+                    handles
+                        .into_iter()
+                        .map(|h| h.join().expect("CGU compiler thread panicked"))
+                        .collect()
+                })
+            }
+        });
+
+    for (i, res, key) in compiled {
+        let obj = res?;
+        if let (Some(cache), Some(key)) = (cache, key) {
+            cache.cgu_store(&key, &obj);
+        }
+        objects[i] = obj;
+    }
+
+    let adapters = if foreign_adapters.is_empty() {
+        None
+    } else {
+        let source = directory.join("ffi.c");
+        let object = directory.join("ffi.o");
+        write(&source, foreign_adapters)?;
+        let mut clang = tools.command("clang");
+        clang
+            .arg(format!("-O{program_opt}"))
+            .arg("-target")
+            .arg(&runtime.triple);
+        if !sanitize.is_empty() {
+            clang
+                .arg(format!("-fsanitize={sanitize}"))
+                .arg("-fno-omit-frame-pointer");
+        }
+        execute(
+            clang
+                .args(["-std=c11", "-fno-builtin", "-fvisibility=hidden", "-c"])
+                .arg(&source)
+                .arg("-o")
+                .arg(&object),
+            "C ABI adapter compiler",
+        )?;
+        Some(object)
+    };
+
+    let mut link = tools.command("clang");
+    link.arg("-target").arg(&runtime.triple);
+    if !sanitize.is_empty() {
+        link.arg(format!("-fsanitize={sanitize}"))
+            .arg("-fno-omit-frame-pointer");
+    }
+    crate::util::time_phase("backend::clang_link", || {
+        execute(
+            link.args(&objects)
+                .args(adapters)
+                .arg(&runtime_archive)
+                .args(runtime.native_libraries.split_ascii_whitespace())
+                .args(libraries.iter().map(|name| format!("-l{name}")))
+                .args(link_gc_args(&runtime.triple))
+                .arg("-o")
+                .arg(&executable),
+            "native linker",
+        )
+    })?;
+    Ok(executable)
+}
+
 fn link_gc_args(triple: &str) -> Vec<&'static str> {
     if triple.contains("apple") {
         vec!["-Wl,-dead_strip"]
@@ -926,8 +1131,8 @@ fn native(
         mlir::Entry::Library => mlir::Entry::Library,
         mlir::Entry::Tests(tests) => mlir::Entry::Tests(tests),
     };
-    let (text, foreign_adapters) = crate::util::time_phase("backend::mlir_emit", || {
-        mlir::lower_with_ffi(
+    let (units, foreign_adapters) = crate::util::time_phase("backend::mlir_emit", || {
+        mlir::lower_cgus_with_ffi(
             &mono,
             sources,
             mono_entry,
@@ -935,26 +1140,50 @@ fn native(
             runtime.data_layout(),
         )
     })?;
+    let units_with_hashes: Vec<(String, String, String)> = units
+        .into_iter()
+        .map(|(stem, text)| {
+            let hash = sha256_hex(text.as_bytes());
+            (stem, text, hash)
+        })
+        .collect();
     let compile = || {
-        compile_with_ffi(
-            &runtime,
-            &text,
-            &foreign_adapters,
-            libraries,
-            directory,
-            library,
-            compiler.program_opt,
-        )
-        .map_err(native_error)
+        if units_with_hashes.len() == 1 {
+            compile_with_ffi(
+                &runtime,
+                &units_with_hashes[0].1,
+                &foreign_adapters,
+                libraries,
+                directory,
+                library,
+                compiler.program_opt,
+            )
+            .map_err(native_error)
+        } else {
+            compile_cgus_with_ffi(
+                &runtime,
+                &units_with_hashes,
+                &foreign_adapters,
+                libraries,
+                directory,
+                compiler.program_opt,
+                cache,
+            )
+            .map_err(native_error)
+        }
     };
     let Some(cache) = cache else { return compile() };
     // Compare the actual optimizer and linker inputs, not the checked API.
     // MLIR includes the target layout and any observable source locations.
+    let unit_hashes: Vec<(&str, &str)> = units_with_hashes
+        .iter()
+        .map(|(stem, _, hash)| (stem.as_str(), hash.as_str()))
+        .collect();
     let inputs = (
         gpu,
         &runtime.native_libraries,
         libraries,
-        sha256_hex(text.as_bytes()),
+        unit_hashes,
         sha256_hex(foreign_adapters.as_bytes()),
     );
     let staged = directory.join(if library { "library.a" } else { "program" });

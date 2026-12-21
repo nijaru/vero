@@ -473,8 +473,9 @@ impl<'p> Function<'_, 'p> {
             } else {
                 vec![]
             };
+            let symbol = format!("@{}", self.fn_symbol(id));
             Callback {
-                symbol: format!("@vero_fn_{}", id.0),
+                symbol,
                 pointer_abi: "",
                 captures,
             }

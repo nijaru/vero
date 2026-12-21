@@ -168,7 +168,7 @@ impl<'p> Function<'_, 'p> {
                 }
                 captures.extend(visitor);
                 let ret = callee.call_type();
-                let value = self.call(&format!("vero_fn_{}", id.0), &captures, &self.ty(&ret));
+                let value = self.call_fn(*id, &captures, &self.ty(&ret));
                 return self.adapt_call_result(value, ret, ty);
             }
             ScopeCancel => return self.scope_query(receiver, false),
@@ -499,7 +499,7 @@ impl<'p> Function<'_, 'p> {
             let result = if let Some(id) = visit {
                 let mut operands = this.closure_operands(&callback, &visitor.ty, id);
                 operands.push(value);
-                this.call(&format!("vero_fn_{}", id.0), &operands, &control_ir)
+                this.call_fn(id, &operands, &control_ir)
             } else {
                 this.indirect_callback(&callback, &visitor.ty, &[value], &control_ir)
             };

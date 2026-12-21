@@ -484,7 +484,7 @@ impl<'p> Function<'_, 'p> {
                 } else {
                     let a = this.read_argument_at(equal, 0, &stored_key);
                     let b = this.read_argument_at(equal, 1, key);
-                    this.call(&format!("vero_fn_{}", equal.0), &[a, b], "i1")
+                    this.call_fn(equal, &[a, b], "i1")
                 };
                 let found = this.label();
                 this.conditional(&same_key, found, next);

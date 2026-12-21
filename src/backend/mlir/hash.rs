@@ -14,11 +14,7 @@ impl<'p> Function<'_, 'p> {
 
     pub(super) fn hash_at(&mut self, function: FnId, ptr: &Value, hasher: &Value) {
         let value = self.read_argument_at(function, 0, ptr);
-        self.call(
-            &format!("vero_fn_{}", function.0),
-            &[value, hasher.clone()],
-            UNIT,
-        );
+        self.call_fn(function, &[value, hasher.clone()], UNIT);
     }
 
     pub(super) fn hash(&mut self, plan: &HashPlan, args: &'p [CheckedArgument]) -> Option<Value> {
@@ -70,7 +66,7 @@ impl<'p> Function<'_, 'p> {
                         self.view(&ptr, &len)
                     }
                 };
-                self.call(&format!("vero_fn_{}", write.0), &[hasher, bytes], UNIT);
+                self.call_fn(*write, &[hasher, bytes], UNIT);
             }
             HashPlan::Fields(fields) => {
                 for (i, &child) in fields.iter().enumerate() {
@@ -96,11 +92,7 @@ impl<'p> Function<'_, 'p> {
                 let tag = self.load(&tag_ptr, "i32");
                 let len = self.int("i64", 4);
                 let bytes = self.view(&tag_ptr, &len);
-                self.call(
-                    &format!("vero_fn_{}", tag_writer.0),
-                    &[hasher.clone(), bytes],
-                    UNIT,
-                );
+                self.call_fn(*tag_writer, &[hasher.clone(), bytes], UNIT);
                 let end = self.label();
                 for (variant, children) in layout::variants(self.module.program, ty)
                     .into_iter()

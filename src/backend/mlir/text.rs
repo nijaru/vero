@@ -86,8 +86,8 @@ impl<'p> Function<'_, 'p> {
         let ir = self.ty(&self.module.program.functions[write.0].call_type());
         let result = self.slot(&ir);
         let done = self.label();
-        let render = |this: &mut Self, method, operands: &[Value]| {
-            let outcome = this.call(&format!("vero_fn_{method}"), operands, &ir);
+        let render = |this: &mut Self, method: FnId, operands: &[Value]| {
+            let outcome = this.call_fn(method, operands, &ir);
             this.store(&result, &outcome);
             let next = this.label();
             let accepted = this.tag_is(&outcome, VariantId::Ok);
@@ -96,11 +96,11 @@ impl<'p> Function<'_, 'p> {
         };
         for (i, (starts_value, method, value)) in values.into_iter().enumerate() {
             if i != 0 && starts_value {
-                render(self, write.0, &[sink.clone(), sep.clone()]);
+                render(self, *write, &[sink.clone(), sep.clone()]);
             }
-            render(self, method.0, &[value, sink.clone()]);
+            render(self, method, &[value, sink.clone()]);
         }
-        let end = self.call(&format!("vero_fn_{}", write.0), &[sink, end], &ir);
+        let end = self.call_fn(*write, &[sink, end], &ir);
         self.store(&result, &end);
         self.jump(done);
         self.begin(done);
@@ -133,7 +133,7 @@ impl<'p> Function<'_, 'p> {
             Type::Text => self.text_view(&value),
             _ => self.format_number(&receiver.ty, &value),
         };
-        Some(self.call(&format!("vero_fn_{}", write.0), &[sink, view], &self.ty(ty)))
+        Some(self.call_fn(write, &[sink, view], &self.ty(ty)))
     }
 
     pub(super) fn write_sink(
@@ -145,11 +145,7 @@ impl<'p> Function<'_, 'p> {
         let adapter = self.expr(&args[0].value)?;
         let writer = self.extract(&adapter, 0, PTR);
         let text = self.expr(&args[1].value)?;
-        Some(self.call(
-            &format!("vero_fn_{}", write.0),
-            &[writer, text],
-            &self.ty(ty),
-        ))
+        Some(self.call_fn(write, &[writer, text], &self.ty(ty)))
     }
 
     fn format_number(&mut self, ty: &Type, value: &Value) -> Value {

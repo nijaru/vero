@@ -317,19 +317,13 @@ impl<'p> Function<'_, 'p> {
         let (ordering, ty) = match comparator {
             Comparator::Order(id) => {
                 let ty = &self.module.program.functions[id.0].return_ty;
-                (
-                    self.call(&format!("vero_fn_{}", id.0), &args, &self.ty(ty)),
-                    ty,
-                )
+                (self.call_fn(*id, &args, &self.ty(ty)), ty)
             }
             Comparator::Closure(id, callback, env_ty) => {
                 let ty = &self.module.program.functions[id.0].return_ty;
                 let mut operands = self.closure_operands(callback, env_ty, *id);
                 operands.extend(args);
-                (
-                    self.call(&format!("vero_fn_{}", id.0), &operands, &self.ty(ty)),
-                    ty,
-                )
+                (self.call_fn(*id, &operands, &self.ty(ty)), ty)
             }
             Comparator::Pointer(pointer, ty) => {
                 let result = &ty.indirect_signature().result;

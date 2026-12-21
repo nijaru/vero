@@ -17,6 +17,7 @@ use std::time::SystemTime;
 // Bump when checked facts, cache keys, or native output semantics change.
 const COMPILER_SCHEMA_VERSION: u32 = 4;
 const NATIVE_ARTIFACT_LIMIT: usize = 8;
+const CGU_OBJECT_LIMIT: usize = 256;
 static DISABLED: AtomicBool = AtomicBool::new(false);
 
 type Hashes = BTreeMap<PathBuf, String>;
@@ -597,6 +598,80 @@ impl Native<'_> {
         let output = compile()?;
         let _ = self.publish(executable, &output, key);
         Ok(output)
+    }
+
+    fn cgu_dir(&self) -> PathBuf {
+        self.directory
+            .parent()
+            .unwrap_or(self.directory)
+            .join("cgu")
+    }
+
+    pub(crate) fn cgu_key(&self, mlir_hash: &str) -> String {
+        digest(&("cgu", &self.context, mlir_hash))
+    }
+
+    pub(crate) fn cgu_lookup(&self, key: &str, dest: &Path) -> bool {
+        let path = self.cgu_dir().join(format!("{key}.o"));
+        let Ok(meta) = fs::metadata(&path) else {
+            return false;
+        };
+        if !meta.is_file() || meta.len() == 0 {
+            return false;
+        }
+        let linked = fs::hard_link(&path, dest)
+            .or_else(|_| fs::copy(&path, dest).map(|_| ()))
+            .is_ok();
+        if linked {
+            let _ = fs::File::open(&path).and_then(|f| f.set_modified(SystemTime::now()));
+        }
+        linked
+    }
+
+    pub(crate) fn cgu_store(&self, key: &str, object: &Path) {
+        let dir = self.cgu_dir();
+        if fs::create_dir_all(&dir).is_err() {
+            return;
+        }
+        let dest = dir.join(format!("{key}.o"));
+        let tmp = dir.join(format!(
+            ".tmp-{}-{}.o",
+            std::process::id(),
+            crate::util::sha256_hex16(key.as_bytes())
+        ));
+        if fs::copy(object, &tmp).is_err() {
+            let _ = fs::remove_file(&tmp);
+            return;
+        }
+        if fs::rename(&tmp, &dest).is_err() {
+            let _ = fs::remove_file(&tmp);
+            return;
+        }
+        let _ = fs::File::open(&dest).and_then(|f| f.set_modified(SystemTime::now()));
+        let Ok(entries) = fs::read_dir(&dir) else {
+            return;
+        };
+        let mut candidates = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("o")
+                || path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with('.'))
+            {
+                continue;
+            }
+            if let Ok(modified) = entry.metadata().and_then(|m| m.modified()) {
+                candidates.push((path == dest, modified, path));
+            }
+        }
+        if candidates.len() > CGU_OBJECT_LIMIT {
+            candidates.sort_unstable_by(|a, b| b.cmp(a));
+            for (_, _, path) in candidates.into_iter().skip(CGU_OBJECT_LIMIT) {
+                let _ = fs::remove_file(path);
+            }
+        }
     }
 
     fn entries(&self) -> impl Iterator<Item = fs::DirEntry> {

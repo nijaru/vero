@@ -1113,3 +1113,51 @@ fn main() {
         "SIMD stack alloca should align to 16 bytes"
     );
 }
+
+#[test]
+fn cgu_cache_reuses_unchanged_module_objects_across_body_edits() {
+    let directory = temp();
+    let root = directory.path();
+    write(root, "vero.toml", "[package]\nname='cgu'\nentry='src'\n");
+    write(root, "src/alpha/lib.vro", "pub fn left() -> int { 10 }\n");
+    write(root, "src/beta/lib.vro", "pub fn right() -> int { 20 }\n");
+    write(
+        root,
+        "src/main.vro",
+        "import .alpha.left\nimport .beta.right\nfn main() {\n    print(left() + right())?\n}\n",
+    );
+    let mut cmd = vero(root, &["build", "--opt", "0"]);
+    cmd.env("VERO_TIMINGS", "1");
+    let first = output(&mut cmd);
+    assert!(first.status.success(), "{first:?}");
+    let run1 = output(&mut Command::new(root.join("build/bin/cgu")));
+    assert!(run1.status.success(), "{run1:?}");
+    assert_eq!(run1.stdout, b"30\n");
+
+    let cgu_dir = root.join(".vero-cache/v1/cgu");
+    let initial_objs: Vec<_> = fs::read_dir(&cgu_dir)
+        .expect("cgu object cache directory created")
+        .flatten()
+        .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("o"))
+        .collect();
+    assert!(
+        initial_objs.len() >= 4,
+        "expected per-module + glue CGU objects, found {}",
+        initial_objs.len()
+    );
+
+    // Edit only src/beta/lib.vro; alpha, main, and glue CGUs must hit the `.o` cache.
+    write(root, "src/beta/lib.vro", "pub fn right() -> int { 25 }\n");
+    let mut cmd2 = vero(root, &["build", "--opt", "0"]);
+    cmd2.env("VERO_TIMINGS", "1");
+    let second = output(&mut cmd2);
+    assert!(second.status.success(), "{second:?}");
+    let stderr = String::from_utf8_lossy(&second.stderr);
+    assert!(
+        stderr.contains("1 misses"),
+        "expected exactly 1 CGU cache miss on single-module body edit, got:\n{stderr}"
+    );
+    let run2 = output(&mut Command::new(root.join("build/bin/cgu")));
+    assert!(run2.status.success(), "{run2:?}");
+    assert_eq!(run2.stdout, b"35\n");
+}

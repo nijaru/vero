@@ -40,11 +40,7 @@ impl Module<'_> {
             ir: PTR.into(),
         };
         let args = thunk.closure_operands(&env, env_ty, direct);
-        let result = thunk.call(
-            &format!("vero_fn_{}", direct.0),
-            &args,
-            &thunk.ty(result_ty),
-        );
+        let result = thunk.call_fn(direct, &args, &thunk.ty(result_ty));
         if let Some(result) = thunk.call_result(result, result_ty) {
             thunk.drop_remaining_captures(&env, env_ty, direct);
             if result_size != 0 {
@@ -211,7 +207,8 @@ impl<'p> Function<'_, 'p> {
 
     pub(super) fn drop_address(&mut self, ty: &Type) -> Value {
         if let Some(id) = self.module.drop_id(ty) {
-            self.callback_address(&format!("vero_drop_{id}"))
+            let sym = self.module.drop_symbol(id);
+            self.callback_address(&sym)
         } else {
             self.zero(PTR)
         }
