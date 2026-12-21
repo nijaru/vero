@@ -155,7 +155,7 @@ While a `for` source expression is being evaluated, a `break` or
 no enclosing loop or if its label names the not-yet-entered `for`.
 
 When the selected traversal's `E` is known to be `never`, the loop is
-infallible. Otherwise the `for` expression has type `void ! E`.
+infallible. Otherwise the `for` expression has type `Result[void, E]`.
 Exhaustion or a local `break` yields `Ok(())`. A producer failure yields
 `Err(e)` after iteration cleanup. Use postfix `?` to propagate the error
 or `catch` to recover or map it.
@@ -182,7 +182,7 @@ program retains, or the implementation of a user-defined traversal.
 
 ## Result-first error handling
 
-`T?` is `Option[T]`, and `T ! E` is `Result[T, E]`. A result can
+`T?` is `Option[T]`. A `Result[T, E]` can
 be stored when its payloads permit storage, passed to a function,
 matched, propagated with `?`, or recovered with `catch`.
 
@@ -244,7 +244,7 @@ On `Some`, `?` yields the acquired payload. On `None`, it returns `None`
 directly from the enclosing function or closure, whose return type must
 resolve to `Option[U]` (`U?`).
 Propagation uses the outermost wrapper and bypasses success wrapping.
-For `T ! never`, `?` extracts `T` in any function, closure, or test
+For `Result[T, never]`, `?` extracts `T` in any function, closure, or test
 because an error payload cannot exist.
 
 An enum can opt into wrapping a different error type with `@from`:

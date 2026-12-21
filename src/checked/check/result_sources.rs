@@ -99,7 +99,7 @@ impl Checker<'_> {
                 }
             }
             TypeKind::Option(item) => child(item, Some(VariantId::Some), 0)?,
-            TypeKind::Result(ok, err) => {
+            TypeKind::Fallible(ok, err) => {
                 child(ok, Some(VariantId::Ok), 0)?;
                 child(err, Some(VariantId::Err), 0)?;
             }

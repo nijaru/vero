@@ -256,7 +256,8 @@ pub enum TypeKind {
         name: String,
     },
     Option(Box<Type>),
-    Result(Box<Type>, Box<Type>),
+    /// Written only in a result header; ordinary Result types are paths.
+    Fallible(Box<Type>, Box<Type>),
     Bound {
         mode: &'static str,
         bounds: Vec<Type>,

@@ -456,9 +456,16 @@ impl Drop for Table {
         with n = self.drops.inspect() { n.fetch_add(1); }
     }
 }
-fn lookup(table: Table, i: int) -> int { table.scores[i] }
-pub fn scale(drops: Arc[Atomic[int]]) -> (pure (int) -> int) + Send {
-    let table = Table { scores: [3, 7, 9], drops: drops.share() }
+pub enum Setup { Unsorted }
+pub struct Position { pub index: int }
+pub enum Lookup { Outside(Position) }
+fn lookup(table: Table, i: int) -> int ! Lookup {
+    if i < 0 or i >= 3 { fail .Outside(Position { index: i }) }
+    table.scores[i]
+}
+pub fn scale(drops: Arc[Atomic[int]], middle: int) -> (pure (int) -> Result[int, Lookup]) + Send ! Setup {
+    let table = Table { scores: [3, middle, 9], drops: drops.share() }
+    if middle < 3 or middle > 9 { fail .Unsorted }
     own |i| lookup(table, i)
 }
 "#;
@@ -467,37 +474,49 @@ pub fn scale(drops: Arc[Atomic[int]]) -> (pure (int) -> int) + Send {
         root,
         "src/main.vro",
         r#"
-import .policy.scale
+import .policy.{scale, Lookup}
 import std.sync.{Arc, Atomic}
 
-pure fn total(score: pure (int) -> int) -> int { score(0) + score(2) }
+pure fn total(score: pure (int) -> Result[int, Lookup]) -> int ! Lookup {
+    score(0)? + score(2)?
+}
 fn expect(drops: Arc[Atomic[int]], n: int) {
     with count = drops.inspect() { assert(count.load() == n) }
 }
 test "retry a refused scorer and abandon another" -> ! SpawnError {
     let drops = Arc.new(Atomic.new(0)) catch _ => trap()
-    let rule = scale(drops)
-    assert(total(rule) == 12)
-    expect(drops, 0)
+    let Ok(rule) = scale(drops, 7) else { trap() }
+    let Err(.Unsorted) = scale(drops, 10) else { trap() }
+    expect(drops, 1)
+    let Err(.Outside(pos)) = rule(3) else { trap() }
+    assert(pos.index == 3)
+    let Ok(12) = total(rule) else { trap() }
     scope s {
         let Err((.Refused, pending)) = s.spawn_with(take rule, |r| total(r)) else { assert(false); return }
-        expect(drops, 0)
+        expect(drops, 1)
         let h = s.spawn_with(take pending, |r| total(r)) catch (e, _) => fail e
-        assert((take h).join() == 12)
-        expect(drops, 1)
-    }
-    expect(drops, 1)
-    scope s {
-        let unused = scale(drops)
-        s.cancel()
-        let Err((.Refused, abandoned)) = s.spawn_with(take unused, |r| total(r)) else { assert(false); return }
-        expect(drops, 1)
+        let Ok(12) = (take h).join() else { trap() }
+        expect(drops, 2)
     }
     expect(drops, 2)
+    scope s {
+        let Ok(unused) = scale(drops, 7) else { trap() }
+        s.cancel()
+        let Err((.Refused, abandoned)) = s.spawn_with(take unused, |r| total(r)) else { assert(false); return }
+        expect(drops, 2)
+    }
+    expect(drops, 3)
 }
 "#,
     );
     success(vero(root, &["check"]));
+    let api = vero(root, &["inspect", "src/policy", "--api"]);
+    let text = String::from_utf8(api.stdout.clone()).unwrap();
+    success(api);
+    assert!(
+        text.contains("(pure (int) -> Result[int, Lookup]) + Send ! Setup"),
+        "{text}"
+    );
     for workers in ["1", "4"] {
         let out = cli(root)
             .arg("test")

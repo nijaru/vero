@@ -43,7 +43,7 @@ import std.fs.File
 import std.io.{IoError, Write}
 import std.process.{Command, OutputChannel}
 
-pub fn forward(cmd: Command, visit: (OutputChannel, Span[u8]) -> Control ! IoError) -> Option[i32] ! IoError {
+pub fn forward(cmd: Command, visit: (OutputChannel, Span[u8]) -> Result[Control, IoError]) -> Option[i32] ! IoError {
     cmd.stream(visit)?
 }
 

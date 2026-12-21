@@ -4414,7 +4414,7 @@ pub fn put_nested_fail(mut ws: MutSpan[Wrap] <= s, s: Str) -> ! int {
 }
 
 pub fn call_ptr(
-    f: fn(mut MutSpan[Wrap] <= s, s: Str) -> void ! int,
+    f: fn(mut MutSpan[Wrap] <= s, s: Str) -> Result[void, int],
     mut ws: MutSpan[Wrap] <= s,
     s: Str,
 ) -> ! int {

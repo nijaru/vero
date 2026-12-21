@@ -323,16 +323,9 @@ impl ResultDisplay<'_> {
         };
         let mut result = match ty {
             Type::Result { ok, err } if implicit || below => {
-                // Without grouping, the trailing error belongs to invocation.
-                let group = implicit
-                    && matches!(ok.as_ref(), Type::Opaque(id, _)
-                    if self.program.opaques[id.0].callable.is_some()
-                        && self.program.opaques[id.0].bounds.is_empty());
                 let ok = child(ok, &[Variant(VariantId::Ok), Field(0)]);
                 let err = child(err, &[Variant(VariantId::Err), Field(0)]);
-                if group {
-                    format!("({ok}) ! {err}")
-                } else if implicit {
+                if implicit {
                     format!("{ok} ! {err}")
                 } else {
                     format!("Result[{ok}, {err}]")

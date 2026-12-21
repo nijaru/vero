@@ -26,7 +26,7 @@ access. Obtaining another exclusive view of the same storage requires a
 checked disjoint split or release of the first view.
 
 `Option[T]` (also `T?`) has prelude constructors `Some(x)` and `None`.
-`Result[T, E]` (also `T ! E`) has prelude constructors `Ok(x)` and
+`Result[T, E]` has prelude constructors `Ok(x)` and
 `Err(e)` and is `@must_use`. Postfix `?` propagates absence or error
 to the corresponding outer wrapper. See
 [typed propagation](../spec/04-control-and-errors.md#result-first-error-handling).
@@ -186,7 +186,7 @@ use `clone()` for the infallible operation.
 `std.ops.CloneError[T.Error]`. `Storage` means the new container could
 not allocate. `Item` carries the payload error unchanged, even when it
 is itself an allocation error. Nested owners preserve each layer. A
-generic caller cloning any `T: TryClone` can just return `T ! T.Error`.
+generic caller cloning any `T: TryClone` can declare `-> T ! T.Error`.
 
 When the payload cannot fail, `Item(never)` is impossible. A caller that
 only exposes allocation errors can handle `Storage` alone:

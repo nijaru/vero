@@ -40,7 +40,7 @@ pub fn finish(n: int) -> once () -> int {
 }
 
 pub enum ScanError { End }
-pub fn checked_adder(base: int) -> ((int) -> int) ! ScanError {
+pub fn checked_adder(base: int) -> (int) -> int ! ScanError {
     if base < 0 { fail .End }
     own |n| base + n
 }
@@ -201,7 +201,7 @@ fn opaque_returns_and_search_use_native_direct_calls_and_cleanup() {
             "{output}"
         );
         assert!(
-            output.contains("checked_adder(base: int) -> ((int) -> int) ! ScanError"),
+            output.contains("checked_adder(base: int) -> (int) -> int ! ScanError"),
             "{output}"
         );
         assert!(

@@ -165,7 +165,7 @@ through ordinary field and index syntax. The checker tracks which storage
 backs each view and whether access is read-only or exclusive.
 
 A dependency travels with a view through assignments, copies, calls, and
-returns. It also travels through `Option`, `Result` (including `T ! E`),
+returns. It also travels through `Option`, `Result` (including fallible returns),
 tuples, arrays, and the active payload of a dependent enum. A generic instantiation inherits the
 restrictions of any view it carries. A wrapper provides no way to hide
 a dependency from the checker.
@@ -540,7 +540,7 @@ can yield at most once. The declaration determines how callers bind the place:
 - An `accessor always` can declare `-> mut V ! E` or `-> read V ! E`.
   Acquisition can fail **before** yielding. The accessor runs its cleanup,
   skips the caller body and returns the error. The whole `with` expression
-  has type `void ! E`, so apply `?` or `catch` after the closing brace.
+  has type `Result[void, E]`, so apply `?` or `catch` after the closing brace.
   These handle acquisition only. A transfer inside the caller body still
   targets the caller. An error cannot carry a view: the projection loan
   ends before the handler runs.

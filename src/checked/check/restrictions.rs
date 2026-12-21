@@ -234,12 +234,14 @@ impl Ceiling<'_> {
                 Ok(())
             }
             _ if self.limit != Limit::Portable && ty.integer_bounds().is_some() => Ok(()),
-            _ if self.limit != Limit::Portable => Err(invalid(
-                span,
-                "type has no checked pure storage and cleanup contract",
-            )),
-            Type::Closure(shape) => captures(self.program, self.env, shape),
-            _ if transfer::facts(self.program, self.env, &ty).transfer => Ok(()),
+            Type::Closure(shape) if self.limit == Limit::Portable => {
+                captures(self.program, self.env, shape)
+            }
+            _ if self.limit == Limit::Portable
+                && transfer::facts(self.program, self.env, &ty).transfer =>
+            {
+                Ok(())
+            }
             // Local value storage need not have a padding-free transfer
             // representation, but its fields and implicit cleanup still fit
             // the ceiling.
@@ -253,12 +255,20 @@ impl Ceiling<'_> {
                     .try_for_each(|f| self.storage(&f.ty.substitute(args), span))
             }
             Type::Enum(id, args)
-                if !ownership::may_have_custom_drop(self.program, self.env, &ty) =>
+                if (self.limit == Limit::Portable || !self.program.enums[id.0].is_view)
+                    && !ownership::may_have_custom_drop(self.program, self.env, &ty) =>
             {
                 enum_payload_types(&self.program.enums[id.0], args)
                     .iter()
                     .try_for_each(|ty| self.storage(ty, span))
             }
+            _ if self.limit != Limit::Portable => Err(invalid(
+                span,
+                format!(
+                    "{} has no checked pure storage and cleanup contract",
+                    ty.display_in(self.program, self.env)
+                ),
+            )),
             _ => Err(outside(
                 span,
                 "type has no supported portable storage or cleanup",

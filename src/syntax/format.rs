@@ -442,7 +442,7 @@ impl<'a> Layout<'a> {
             TypeKind::Projection {
                 receiver, trait_, ..
             }
-            | TypeKind::Result(receiver, trait_) => {
+            | TypeKind::Fallible(receiver, trait_) => {
                 self.ty(receiver);
                 self.ty(trait_);
             }

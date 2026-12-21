@@ -438,10 +438,16 @@ impl Checker<'_> {
                 mode: Some("fn" | "unsafe fn" | "extern C fn"),
                 ..
             } => Type::FnPointer(Box::new(self.callable_signature(ty, env)?)),
+            TypeKind::CallableResult(..) => {
+                return Err(invalid(
+                    span,
+                    "a callable with + Send must be a direct function result; put any factory error after + Send",
+                ));
+            }
             TypeKind::Callable { .. } => {
                 return Err(unsupported(
                     span,
-                    "callable types outside a scoped parameter or safe native function pointer",
+                    "write a callable as a parameter, a direct function result or an owned callback inside Box",
                 ));
             }
             TypeKind::Bound { mode: "dyn", .. } => {
@@ -469,7 +475,10 @@ impl Checker<'_> {
                 }
             }
             TypeKind::Option(elem) => Type::Option(Box::new(self.ty_in(elem, env)?)),
-            TypeKind::Result(ok, err) => Type::result(self.ty_in(ok, env)?, self.ty_in(err, env)?),
+            // Callback inference needs the whole call type of a written closure header.
+            TypeKind::Fallible(ok, err) => {
+                Type::result(self.ty_in(ok, env)?, self.ty_in(err, env)?)
+            }
             TypeKind::Bound {
                 mode: "some",
                 bounds,
@@ -1090,7 +1099,7 @@ impl Checker<'_> {
     ) -> Result<(Type, Option<Type>)> {
         match written {
             Some(ast::Type {
-                kind: TypeKind::Result(ok, err),
+                kind: TypeKind::Fallible(ok, err),
                 ..
             }) => Ok((self.ty_in(ok, env)?, Some(self.ty_in(err, env)?))),
             Some(ty) => Ok((self.ty_in(ty, env)?, None)),

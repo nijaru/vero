@@ -26,7 +26,7 @@ provides that context. In `read().map_err(Failure.Input)?`, `?` alone
 does not fix the operand's error type.
 
 A closure has its own [return boundary](04-control-and-errors.md#result-first-error-handling).
-If the caller expects `(int) -> bool ! Error`, the closure can use
+If the caller expects `(int) -> Result[bool, Error]`, the closure can use
 `|n| { if n < 0 { fail .Negative }; Ok(n == 2) }`. Both `fail` and
 a failed `?` exit the closure, not the caller. Only a written
 `-> bool ! Error` on the closure lets its body return a bare `bool`.
@@ -65,7 +65,10 @@ The promise says nothing about constructing or releasing the environment.
 
 **Current checked subset.** The checker accepts integer and boolean
 computation, string views, indices, arrays, shared spans, ranges, tuples,
-options and results with supported components. It admits scoped callbacks
+options and results with supported components. Non-view structs and enums
+also qualify when every field and variant payload qualifies and the type
+has no custom `Drop`. This does not authorize a user-defined comparison.
+The checker admits scoped callbacks
 and lending a bare generic or non-view struct input. For example, an
 owned closure can lend a captured table to a private lookup helper even
 if the table's destructor records its release. The helper cannot take
@@ -308,8 +311,34 @@ Here `pure` restricts invocation, not the factory. Group the signature
 before `+ Send` to promise that the environment can cross a worker boundary.
 The provider must prove this even without a worker caller. Without the
 marker, callers cannot rely on the hidden environment being transferable.
-It does not grant overlapping calls. In `((T) -> R ! E) + Send ! F`,
-`E` is an invocation error and `F` is a factory error.
+It does not grant overlapping calls.
+
+When both operations can fail, read the two calls separately:
+
+```vero
+enum Setup { NegativeLimit }
+enum Score { NegativeInput }
+
+fn prepare(limit: int) -> (pure (int) -> Result[int, Score]) + Send ! Setup {
+    if limit < 0 { fail .NegativeLimit }
+    own |x| {
+        if x < 0 { fail .NegativeInput }
+        Ok(if x > limit { limit } else { x })
+    }
+}
+
+fn main() {
+    let Ok(rule) = prepare(6) else { trap() }
+    let Err(.NegativeInput) = rule(-1) else { trap() }
+    let Ok(6) = rule(9) else { trap() }
+}
+```
+
+`prepare(6)` can fail with `Setup`. The callback returns the whole
+`Result[int, Score]`. Even without `+ Send`, a trailing `! Setup`
+belongs to the factory. An alias may name the invocation result. The
+hidden environment belongs to the factory, so write the callable
+directly in its return position, not in an alias or inside `Result`.
 
 <a id="dynamic-dispatch-dyn-trait-and-erased-callables"></a>
 

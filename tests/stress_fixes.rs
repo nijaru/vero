@@ -306,7 +306,7 @@ fn partial_map() -> void ! int {
     let entries = Map.of((Key { id: 40 }, item(40)), (Key { id: 50 }, stop()?)) catch _ => fail 98
 }
 fn main() {
-    let pending: List[u8] ! AllocationError = List.of(1, 2, 255)
+    let pending: Result[List[u8], AllocationError] = List.of(1, 2, 255)
     let nums = (take pending)?
     let exit = loop {
         let _ = List.of(1, if nums[0] == 1 { break 7 } else { 2 })?

@@ -1210,6 +1210,34 @@ Storing a captured limit in a boxed policy added allocation and release
 calls in main. All four stopped on line two, left the next line available,
 and distinguished malformed records from invalid UTF-8 across modules.
 
+### Which call can fail?
+
+The [scoring rule](design/next.md#retain-the-scoring-rule) can reject a
+table during preparation or a position during lookup. We tried three
+invocation results inside the factory signature: `int ! Lookup`,
+`Result[int, Lookup]` and an alias for the latter. Inspection expanded
+all three to the same type. Only the factory's `! Setup` changed how its
+body returns a success. We removed `!` as a type operator. This makes
+some callback types longer, but copying a type into a declaration can
+no longer silently turn on success wrapping.
+
+The [editor test](../tests/incremental_lsp/project.rs) changes one error
+at a time. The diagnostic moves between `prepare(limit)?` and `rule(3)?`.
+The [worker test](../tests/scope_gate3.rs) counts table releases: a bad
+replacement releases its own table, a refused transfer returns the live
+rule, and retry or abandonment releases it once. Calling the rule is
+pure even though dropping it increments a counter.
+
+In a two-module [readings](../examples/readings.vro) trial we capped
+each field at 15, rejected negative readings and kept parse failures.
+All versions printed 37 for `10,12,20` and rejected both a malformed
+field and a negative one. On macOS arm64 the three closure spellings,
+a struct with a method and a code pointer produced identical opt-3
+executables. The pointer needed the limit passed separately. The boxed
+closure added allocation and release calls in main, though the optimizer
+removed indirect dispatch in this single-target case. It could not
+replace the worker rule: the erased signature did not promise `Send`.
+
 ### Does a second argument need another owner?
 
 The [interpreter](../examples/interpreter/README.md#calling-with-several-arguments)

@@ -198,7 +198,7 @@ test "open slice out of bounds" { let a = [4, 5]; let b = a.slice(3..) }
 test "narrowing" { let byte = u8.from(256) }
 test "shift count" { let x: u8 = 5; let y = x >> 8 }
 test "left shift overflow" { let x: i8 = 64; let y = x << 1 }
-test "explicit trap" { let absent: int ! int = Err(1); let _ = absent catch _ => trap() }
+test "explicit trap" { let absent: Result[int, int] = Err(1); let _ = absent catch _ => trap() }
 "#,
     )
     .canonicalize()

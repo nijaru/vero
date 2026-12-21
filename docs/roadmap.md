@@ -87,20 +87,25 @@ keep an explicit release point. Use `with` for guaranteed access,
 including shared owners and mutex guards. Only conditional accessors
 use `if let`.
 
+[Callback types](comparisons.md#which-call-can-fail) use `Result` for
+invocation failure. A declaration's `!` marks its own success wrapping.
+Pure code can now return records and enums with checked components and
+no custom cleanup.
+
 ### Active sprint · days
 
-**Separate the cost of storing a callback from the cost of calling it.**
-Start with the [stored scoring rule](design/next.md#retain-the-scoring-rule).
-Make preparation and invocation independently fallible, then run the
-prepared policy on another worker.
+**Can one traversal interface replace two?** Start with the
+[compressed scan](design/iteration.md#extract-the-compressed-scan)
+and [Logscope](../examples/logscope/README.md). Try removing the
+visitor interface where a pull cursor already does the work.
 
-1. Compare a named policy, a returned closure and a boxed callback. Which
-   declarations tell the caller what can escape, move, fail or allocate?
-2. Change just one error type. Compare nested `!`, explicit `Result` and
-   a named type at the definition, in inspection and at the diagnostic.
-3. Keep code pointers distinct from captured environments. Check the
-   simplest surviving interface against a second caller, including cleanup
-   on preparation failure and refusal to transfer.
+1. Extract a search, stop at a match and resume. Check the next read,
+   a borrowed match, a mutable visit and an error after the match.
+2. Try the same change with a push-only producer. Reject an adapter
+   that needs hidden buffering, work after stop or a new worker.
+3. Compare the public signatures, diagnostics, allocations and dispatch.
+   Remove redundant APIs; keep a separate contract only where a caller
+   needs the difference.
 
 ### Review coverage
 

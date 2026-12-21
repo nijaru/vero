@@ -149,7 +149,7 @@ pub(super) fn validate_header(f: &ast::Function, method: bool, span: Span) -> Re
         || f.requires.is_some()
         || matches!(
             f.result.as_ref().map(|t| &t.kind),
-            Some(TypeKind::Result(..))
+            Some(TypeKind::Fallible(..))
         )
     {
         return Err(invalid(

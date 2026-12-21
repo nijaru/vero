@@ -321,7 +321,7 @@ fn callback_signatures_supply_context_across_arguments() {
 pub fn apply[T, R: Storable](project: (T) -> R, x: T) -> R { project(x) }
 pub fn combine[T](f: (int, T) -> int, x: T) -> int { f(10, x) }
 pub fn merge[T: Storable](f: (T, T) -> T, a: T, b: T) -> T { f(a, b) }
-pub fn relay[T: Storable, E: Storable](project: (int) -> T? ! E, consume: (T) -> void) -> ! E {
+pub fn relay[T: Storable, E: Storable](project: (int) -> Result[T?, E], consume: (T) -> void) -> ! E {
     if let Some(item) = project(7)? { consume(item) }
 }
 "#,
@@ -335,7 +335,7 @@ fn narrow(n: int) -> u8? ! int { Some(u8.from(n)) }
 fn callbacks() -> ! int {
     var sum = 0
     let stored = |n: int| narrow(n)
-    let pointer: fn(int) -> u8? ! int = narrow
+    let pointer: fn(int) -> Result[u8?, int] = narrow
     relay(consume: |x| { sum += widen(x) }, project: narrow)?
     relay(consume: |x| { sum += widen(x) }, project: stored)?
     relay(consume: |x| { sum += widen(x) }, project: pointer)?
@@ -476,6 +476,29 @@ fn action_restrictions_follow_the_declared_operation() {
         ("fn bad(n: int) via n {}", "scoped serial callback"),
         ("fn bad() via missing {}", "unknown via parameter"),
         ("pure fn bad[T](take item: T) {}", "cleanup contract"),
+        (
+            r#"struct Tag { n: int }
+impl Drop for Tag { fn drop(mut self) { print(self.n) catch _ => trap() } }
+enum Problem { Bad(Tag) }
+pure fn discard(take e: Problem) {}"#,
+            "Tag has no checked pure storage",
+        ),
+        (
+            r#"struct Tag { n: int }
+impl Equal for Tag { fn eq(self, other: Self) -> bool { print(self.n) catch _ => trap(); true } }
+pure fn same(a: Tag, b: Tag) -> bool { a == b }"#,
+            "pure contract",
+        ),
+        (
+            r#"type Rule = (pure (int) -> int) + Send"#,
+            "must be a direct function result",
+        ),
+        (
+            r#"enum Error { Fault }
+impl Drop for Error { fn drop(mut self) { print(1) catch _ => trap() } }
+pure fn bad() -> int ! Error { fail .Fault }"#,
+            "Error has no checked pure storage",
+        ),
     ] {
         reject(&format!("{source}\nfn main() {{}}"), "V1010", message);
     }
@@ -488,7 +511,7 @@ fn pure_invocation_is_checked_at_formation_and_survives_storage() {
 pure fn increment(x: int) -> int { x + 1 }
 fn named() -> (pure (int) -> int) + Send { increment }
 pure fn apply[T](x: T, f: pure (T) -> int) -> int { f(x) }
-fn reader(limit: int) -> (pure (int) -> int ! int) + Send ! int {
+fn reader(limit: int) -> (pure (int) -> Result[int, int]) + Send ! int {
     if limit < 0 { fail 1 }
     print("prepared") catch _ => assert(false)
     own |x| if x > limit { Err(2) } else { Ok(x) }
@@ -783,8 +806,7 @@ fn main() {
 
 #[test]
 fn fail_targets_the_outer_result_but_only_a_fallible_header_wraps_success() {
-    let invoke =
-        "fn invoke(f: () -> Result[int, int] ! int) -> Result[Result[int, int], int] { f() }";
+    let invoke = "fn invoke(f: () -> Result[Result[int, int], int]) -> Result[Result[int, int], int] { f() }";
     let dir = temp();
     let cases = r#"
 fn main() {

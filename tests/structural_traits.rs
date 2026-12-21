@@ -53,8 +53,8 @@ fn main() {
     ordered((1, 2), (1, 3))
     let empty: int? = None
     ordered(empty, Some(9))
-    let ok: int ! int = Ok(3)
-    let err: int ! int = Err(1)
+    let ok: Result[int, int] = Ok(3)
+    let err: Result[int, int] = Err(1)
     ordered(ok, err)
     ordered(Box.new(1)?, Box.new(2)?)
     var rows = List.of([2, 1], [1, 3], [1, 2])?

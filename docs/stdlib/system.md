@@ -175,7 +175,7 @@ fn cwd(mut self, dir: Str) -> void ! IoError
 fn stdin_bytes(mut self, input: Span[u8]) -> void ! IoError
 fn status(self, timeout_ms: int = 30000) -> i32 ! IoError
 fn output(self, max_bytes: int = 67108864, timeout_ms: int = 30000) -> ProcessOutput ! IoError
-fn stream(self, visit: (OutputChannel, Span[u8]) -> Control ! IoError, timeout_ms: int = 30000) -> Option[i32] ! IoError
+fn stream(self, visit: (OutputChannel, Span[u8]) -> Result[Control, IoError], timeout_ms: int = 30000) -> Option[i32] ! IoError
 
 pub enum OutputChannel { Stdout, Stderr }
 pub struct ProcessOutput { pub status: i32, pub stdout: Bytes, pub stderr: Bytes }

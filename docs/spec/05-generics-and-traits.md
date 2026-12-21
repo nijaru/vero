@@ -329,7 +329,7 @@ it may resume traversal after the call.
 ### Fallible loops
 
 The selected traversal requirement determines the loop's result type.
-With `E` known to be `never`, the loop yields `()`. Otherwise it yields `void ! E`,
+With `E` known to be `never`, the loop yields `()`. Otherwise it yields `Result[void, E]`,
 preserving the producer's result after cleanup. Apply `?` or `catch` to
 the completed loop expression to propagate or handle its error. A `?`
 on the source expression extracts the source before traversal begins.
@@ -371,7 +371,7 @@ fn print_lines(mut file: File) -> ! IoError {
   and a successor together.
 - `fold` passes the owned accumulator and a borrowed item to each step.
   `try_fold` also permits typed step failure. If both the producer and the
-  step can fail, `Result[Acc, F] ! E` distinguishes a producer error `E`
+  step can fail, `Result[Result[Acc, F], E]` distinguishes a producer error `E`
   from a step error `F`. The first failure stops traversal and preserves
   completed effects. See the [collection APIs](../stdlib/collections.md#stdcollections).
 

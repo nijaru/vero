@@ -308,7 +308,7 @@ pending bytes through the inner writer and retains only an unaccepted
 suffix on failure.
 
 For command output, `buffer.stdout(capacity: int = 8192)` returns
-`Writer[Stdout] ! AllocationError`. It obtains the process handle itself,
+`Result[Writer[Stdout], AllocationError]`. It obtains the process handle itself,
 so there is no caller-owned writer to return on refusal. Each call creates
 a separate buffer. Flush it before switching to direct output.
 

@@ -25,8 +25,8 @@ a caller what must stay alive; the caller needn't inspect a private body.
 4. **Closures have two storage modes.** Scoped closures can borrow from
    their enclosing code and remain within those dependencies. Owned
    closures carry owned captures and can escape.
-5. **Errors are values.** `T ! E` is `Result[T, E]`. The written return
-   signature controls success wrapping. `fail` exits a known result.
+5. **Errors are values.** `-> T ! E` returns `Result[T, E]` and
+   wraps successful returns. `fail` exits a known result.
    `?` forwards the error unchanged or wraps it in a matching `@from` variant.
 6. **Cleanup is lexical.** Ordinary exits protect outgoing values and
    run `Drop` and late-use `defer` in reverse registration order. Destruction

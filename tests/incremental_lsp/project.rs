@@ -133,6 +133,46 @@ fn main() {
 }
 
 #[test]
+fn changing_a_policy_error_invalidates_only_its_propagation_site() {
+    let temp = project();
+    let root = temp.path();
+    let policy = r#"pub enum Setup { Negative }
+pub enum Score { Invalid }
+pub enum Revised { Negative, Invalid }
+pub fn prepare(limit: int) -> (pure (int) -> Result[int, Score]) + Send ! Setup {
+    if limit < 0 { fail .Negative }
+    own |x| if x < 0 { Err(.Invalid) } else { Ok(x + limit) }
+}
+"#;
+    let source = r#"import .record.{prepare, Setup, Score}
+enum Failure { @from Build(Setup), @from Call(Score) }
+fn apply(limit: int) -> int ! Failure {
+    let rule = prepare(limit)?
+    rule(3)?
+}
+fn main() {}
+"#;
+    let provider = uri(&write(root, "src/record/lib.vro", policy));
+    let file = uri(&write(root, "src/main.vro", source));
+    let mut client = Client::launch(root);
+    client.open(&file, source);
+    client.open(&provider, policy);
+    assert_eq!(reports(&mut client, &file)[&file], json!([]));
+    for (version, old, new, line) in [
+        (2, "! Setup", "! Revised", 3),
+        (3, "int, Score]", "int, Revised]", 4),
+    ] {
+        client.change(&provider, version, &policy.replace(old, new));
+        let report = reports(&mut client, &provider);
+        let errors = report[&file].as_array().unwrap();
+        assert_eq!(errors.len(), 1, "{report:?}");
+        assert_eq!(errors[0]["range"]["start"]["line"], line);
+        assert_eq!(errors[0]["message"], "cannot propagate Revised as Failure");
+    }
+    client.finish();
+}
+
+#[test]
 fn scoring_policy_keeps_its_contract_across_private_edits() {
     let temp = project();
     let root = temp.path();

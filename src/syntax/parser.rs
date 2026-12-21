@@ -492,9 +492,12 @@ impl<'a> Parser<'a> {
                     return Err(self.error("tests must be private module declarations"));
                 }
                 let name = self.text()?;
-                let result = self.eat_after_lines("->").then(|| self.ty()).transpose()?;
+                let result = self
+                    .eat_after_lines("->")
+                    .then(|| self.result_header())
+                    .transpose()?;
                 if let Some(ty) = &result
-                    && !matches!(&ty.kind, TypeKind::Result(ok, _) if matches!(ok.kind, TypeKind::Void))
+                    && !matches!(&ty.kind, TypeKind::Fallible(ok, _) if matches!(ok.kind, TypeKind::Void))
                 {
                     return Err(Diagnostic::invalid(
                         "V0301",
@@ -869,7 +872,7 @@ impl<'a> Parser<'a> {
             if matches!(flavor, FunctionFlavor::Accessor { .. }) {
                 result_intent = self.intent();
             }
-            Some(self.ty()?)
+            Some(self.result_header()?)
         } else {
             None
         };
@@ -1018,14 +1021,10 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn ty(&mut self) -> Result<Type> {
-        self.nested(Self::type_inner)
-    }
-
-    fn type_inner(&mut self) -> Result<Type> {
+    fn result_header(&mut self) -> Result<Type> {
         self.newline();
         let start = self.token().span;
-        let mut ty = if self.at("!") {
+        let ok = if self.at("!") {
             Type {
                 span: Span {
                     end: start.start,
@@ -1034,23 +1033,39 @@ impl<'a> Parser<'a> {
                 kind: TypeKind::Void,
             }
         } else {
-            self.type_atom()?
+            self.nested(Self::type_inner)?
         };
+        if !self.eat("!") {
+            return Ok(ok);
+        }
+        let error = self.ty()?;
+        Ok(Type {
+            span: self.span(start),
+            kind: TypeKind::Fallible(Box::new(ok), Box::new(error)),
+        })
+    }
+
+    fn ty(&mut self) -> Result<Type> {
+        let ty = self.nested(Self::type_inner)?;
+        if self.at("!") {
+            return Err(self
+                .error("`!` belongs on a fallible declaration; write `Result[T, E]` for a type"));
+        }
+        Ok(ty)
+    }
+
+    fn type_inner(&mut self) -> Result<Type> {
+        self.newline();
+        let start = self.token().span;
+        let ty = self.type_atom()?;
         if self.at("??") {
             return Err(self.error("`??` is not a type operator; use Option[T?]"));
         }
         if self.eat("?") {
-            ty = Type {
+            return Ok(Type {
                 span: self.span(start),
                 kind: TypeKind::Option(Box::new(ty)),
-            };
-        }
-        if self.eat("!") {
-            let error = self.ty()?;
-            ty = Type {
-                span: self.span(start),
-                kind: TypeKind::Result(Box::new(ty), Box::new(error)),
-            };
+            });
         }
         Ok(ty)
     }
@@ -1058,6 +1073,7 @@ impl<'a> Parser<'a> {
     fn type_atom(&mut self) -> Result<Type> {
         let start = self.token().span;
         let kind = match Self::word(self.token()) {
+            Some("!") => return Err(self.error("write `Result[void, E]` for a fallible void type")),
             Some("...") => {
                 self.bump();
                 TypeKind::Pack(Box::new(self.nested(Self::type_atom)?))
@@ -1152,7 +1168,8 @@ impl<'a> Parser<'a> {
                     .find(|token| token.kind != Kind::Newline)
                     .is_some_and(|token| Self::word(token) == Some(","));
                 if self.eat_after_lines("->") {
-                    let result = Box::new(self.ty()?);
+                    // A trailing `!` belongs to the enclosing declaration.
+                    let result = Box::new(self.nested(Self::type_inner)?);
                     let named = parameters.iter().any(|p| !p.name.is_empty());
                     for (i, param) in parameters.iter_mut().enumerate() {
                         if param.name.is_empty() {
@@ -1332,7 +1349,11 @@ impl<'a> Parser<'a> {
         self.newline();
         match ty {
             Ok(ty) if self.at(",") || self.at("]") => return Ok(TypeArgument::Type(ty)),
-            Err(error) if self.at("??") || error.class == DiagClass::ImplementationLimit => {
+            Err(error)
+                if self.at("??")
+                    || self.at("!")
+                    || error.class == DiagClass::ImplementationLimit =>
+            {
                 return Err(error);
             }
             _ => {}
@@ -2043,7 +2064,7 @@ impl<'a> Parser<'a> {
                 Ok(ClosureParam { name, intent, ty })
             })?
         };
-        let result = self.eat("->").then(|| self.ty()).transpose()?;
+        let result = self.eat("->").then(|| self.result_header()).transpose()?;
         let body = Box::new(self.expression(layout, 0)?);
         Ok(ExprKind::Closure {
             mode,

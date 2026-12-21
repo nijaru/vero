@@ -227,7 +227,7 @@ in bytes.
 | `read_u64_be`, `read_u64_le` | `try_read_u64_be`, `try_read_u64_le` | `u64` |
 
 As with `slice` and `try_slice`, the plain form returns the value and
-the `try_` form returns `ValueType ! SliceError`. A read of width `W`
+the `try_` form returns `Result[ValueType, SliceError]`. A read of width `W`
 bytes requires `0 <= offset <= self.len() - W`, checked before accessing
 any bytes. The methods decode big-endian (`be`) or little-endian (`le`)
 independently of host byte order. They support unaligned offsets, take
@@ -308,7 +308,7 @@ A fallible formatting operation can leave earlier fragments in place.
 `str` borrows the current contents. `finish` transfers the buffer in
 O(1) without allocating.
 
-`text.build(f: (mut TextBuilder) -> void ! AllocationError) -> Text ! AllocationError`
+`text.build(f: (mut TextBuilder) -> Result[void, AllocationError]) -> Text ! AllocationError`
 calls `f` once with exclusive access to an empty builder. It finishes the
 builder on success or discards it and propagates the error on failure.
 

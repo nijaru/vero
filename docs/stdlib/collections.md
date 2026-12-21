@@ -429,7 +429,7 @@ The same receiver rules apply to folds. For infallible traversals:
 
 ```vero
 fn fold[Acc](self, take init: Acc, step: (take acc: Acc, item: Item) -> Acc from value acc) -> Acc from value init
-fn try_fold[Acc, F](self, take init: Acc, step: (take acc: Acc, item: Item) -> Acc ! F from value acc) -> Acc ! F from value init
+fn try_fold[Acc, F](self, take init: Acc, step: (take acc: Acc, item: Item) -> Result[Acc, F] from value acc) -> Acc ! F from value init
 ```
 
 Each step takes the previous accumulator and borrows the next item. An
@@ -439,7 +439,7 @@ that backing on in its result (including a step error), but cannot borrow
 its own accumulator slot or the visited item.
 `try_fold` stops at the first step error.
 For fallible traversals, the traversal error `E` stays outermost: `fold`
-returns `Acc ! E` and `try_fold` returns `Result[Acc, F] ! E`. A step
+returns `Result[Acc, E]` and `try_fold` returns `Result[Result[Acc, F], E]`. A step
 failure is `Ok(Err(f))`, distinct from a traversal failure `Err(e)`.
 
 ### Map entries

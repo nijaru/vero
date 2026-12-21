@@ -516,13 +516,13 @@ b'\xFF' b"\x00\t\'\"\\" "Z\u{fc}rich" f"\u{7B}{{{Record { x: "}" }}}}" ?? ? .. .
 #[test]
 fn precedence_newlines_and_type_operators() {
     use ast::{DeclKind, ExprKind, StmtKind, TypeKind};
-    let text = "fn check(a: int? ! Error) {\n    let x = left ?? fail .Missing\n    let y = not a < b and ready\n    let z = (a\n + b) *\n 3\n    z\n}\nfn discard() { 1;\n}\n";
+    let text = "fn check(a: int) -> int? ! Error {\n    let x = left ?? fail .Missing\n    let y = not a < b and ready\n    let z = (a\n + b) *\n 3\n    z\n}\nfn discard() { 1;\n}\n";
     let file = diagnostic(syntax::parse(text, FileId(0)), text);
     let DeclKind::Function(f) = &file.declarations[0].kind else {
         panic!()
     };
     assert!(
-        matches!(&f.parameters[0].ty.as_ref().unwrap().kind, TypeKind::Result(ok, _) if matches!(ok.kind, TypeKind::Option(_)))
+        matches!(&f.result.as_ref().unwrap().kind, TypeKind::Fallible(ok, _) if matches!(ok.kind, TypeKind::Option(_)))
     );
     let body = f.body.as_ref().unwrap();
     assert!(
@@ -540,6 +540,12 @@ fn precedence_newlines_and_type_operators() {
     assert!(f.body.as_ref().unwrap().tail.is_none());
     for bad in [
         "fn f(x: T??) {}",
+        "fn f(x: int ! Error) {}",
+        "type Saved = int ! Error",
+        "fn f(step: (int) -> int ! Error) {}",
+        "fn f(step: () -> ! Error) {}",
+        "fn f() -> (pure (int) -> int ! Error) + Send ! Setup {}",
+        "fn f() -> int ! Error ! Setup {}",
         "fn f() { 1 < 2 < 3 }",
         "fn f() { 0..= }",
         "fn f() { 0..1..2 }",
@@ -622,7 +628,7 @@ impl Visit[int] for Location {
 
 fn choose[const N: int = 8](
     read left: Span[u8], take right: Array[u8, N], run: own once (int) -> bool,
-) -> (Span[u8] ! Error)? from left,
+) -> Result[Span[u8], Error]? from left,
     right
 {
     let a = [0; N]
@@ -684,7 +690,7 @@ test "fallible" -> void ! Error { check()? }
     );
     assert!(
         matches!(&choose.result.as_ref().unwrap().kind, TypeKind::Option(inner)
-        if matches!(inner.kind, TypeKind::Result(..)))
+        if matches!(&inner.kind, TypeKind::Path(path) if path[0].name == "Result"))
     );
     let block = choose.body.as_ref().unwrap();
     assert!(

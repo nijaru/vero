@@ -69,7 +69,7 @@ prepared capture loans are released. Moves already completed during
 preparation remain completed.
 
 `s.spawn_with(take input, |item| body)` acquires the input before the
-closure's captures. Its result is `TaskHandle[R] ! (SpawnError, T)`
+closure's captures. Its result is `Result[TaskHandle[R], (SpawnError, T)]`
 with the same handle dependency on `s`. The input must be
 `T: Send + Storable`: it can cross workers and survive independently of
 the registrar. Use ordinary captures for loans protected by the drain.

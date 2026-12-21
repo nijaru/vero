@@ -148,7 +148,7 @@ admission. On refusal the callable never runs, its prepared owned captures
 are destroyed, and prepared loans are released.
 
 Use `s.spawn_with(take input, |item| body)` to recover one input of
-type `T: Send + Storable`. The result is `TaskHandle[R] ! (SpawnError, T)`.
+type `T: Send + Storable`. The result is `Result[TaskHandle[R], (SpawnError, T)]`.
 On success the task owns the input. On refusal the error owns that same
 input; other captures follow the ordinary `spawn` rules. Pass a tuple if
 several owners must come back together. Neither operation retries.

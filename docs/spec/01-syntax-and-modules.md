@@ -146,9 +146,11 @@ uninhabited. `Self` names the implementing type in a trait or impl.
 Independent bounds use `+` within a bound and commas between `where`
 predicates.
 
-In a type, postfix `T?` is shorthand for `Option[T]` and `T ! E` denotes
-`Result[T, E]`. Postfix `?` binds more tightly than `!`, so `T? ! E` means
-`Result[Option[T], E]` and `(T ! E)?` means `Option[Result[T, E]]`.
+In a type, postfix `T?` is shorthand for `Option[T]`. Write
+`Result[T, E]` for a result value and `Result[T, E]?` for an optional one.
+The `!` in a [fallible header](04-control-and-errors.md#result-first-error-handling)
+belongs to the declaration, not the type. A function declared
+`-> T? ! E` returns `Result[Option[T], E]`.
 Adjacent `??` is always one token and is invalid in a type; write
 `Option[T?]` for a nested option.
 In an expression, postfix `?` is [propagation](04-control-and-errors.md#result-first-error-handling).

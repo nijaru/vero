@@ -982,7 +982,7 @@ impl Checker<'_> {
                 result_sources::Bound::Fields { .. } => false,
             });
             match &written.kind {
-                TypeKind::Result(ok, err) => (
+                TypeKind::Fallible(ok, err) => (
                     self.opaque_result(ok, env, dependent)?,
                     Some(self.ty_in(err, env)?),
                 ),
