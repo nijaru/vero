@@ -1,12 +1,12 @@
 @derive(Debug)
 pub enum ParseError {
     MissingField,
-    @from Timestamp(ParseIntError),
+    Timestamp(ParseIntError),
     NegativeTimestamp,
     InvalidLevel,
     InvalidService,
     InvalidStatus,
-    @from Latency(ParseFloatError),
+    Latency(ParseFloatError),
     NegativeLatency,
     InvalidMessage,
 }
@@ -41,7 +41,7 @@ impl LogRecord {
         let code = field(mut rest)?
         let latency = field(mut rest)?
         let message = rest
-        let timestamp_ms = int.parse(time)?
+        let timestamp_ms = int.parse(time).map_err(ParseError.Timestamp)?
         if timestamp_ms < 0 {
             fail .NegativeTimestamp
         }
@@ -55,7 +55,7 @@ impl LogRecord {
         if code.len() != 3 or status < 100 or status > 599 {
             fail .InvalidStatus
         }
-        let latency_ms = f64.parse(latency)?
+        let latency_ms = f64.parse(latency).map_err(ParseError.Latency)?
         if latency.starts_with("-") {
             fail .NegativeLatency
         }

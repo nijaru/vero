@@ -55,44 +55,29 @@ visible. Compare as if each alternative were equally well implemented.
 Use the [existing evidence](#current-compiler-evidence-to-retain) as
 controls, not a separate backlog.
 
+The [allocation policy](spec/03-data-and-containers.md#allocation-guarantees)
+now covers ordinary growth, recovery of rejected owners and
+[fallible map access](stdlib/collections.md#map-entries). Keep
+[Inventory](../tests/fixtures/inventory/README.md) and
+[Logscope](../examples/logscope/README.md) as controls for
+[error tags](comparisons.md#when-should-propagation-add-a-tag): distinguish
+the cause from the operation, path or byte offset.
+
 ### Active sprint · days
 
-**Make allocation failure predictable across APIs.** Compare the
-[implemented policy](spec/03-data-and-containers.md#allocation-guarantees)
-with the [collection study](design/collections.md#construction-access-and-failure).
+**Make changes in returned backing predictable across modules.** Compare
+[current elision](spec/02-ownership-and-borrowing.md#return-dependencies)
+with the [direct-loan target](design/next.md#rules-at-module-boundaries).
 
-- **Owners.** Ordinary insertion, `Box.new`, `Shared.new`, `Arc.new`,
-  `Mutex.new` and arena placement drop rejected inputs. `_recover` returns
-  them for retry. Pool insertion distinguishes ID exhaustion from allocation refusal.
-  Arena reservation and placement can fail independently. Lists and boxes
-  use [`CloneError`](stdlib/core.md#core-traits) to distinguish their own
-  storage refusal from a payload error. Infallible payloads use `never`,
-  so a `Storage` pattern alone covers every possible failure.
-- **Storage.** Capacity requests, bulk growth, buffered I/O construction,
-  environment queries, text transforms and stable sorting report refusal.
-  [Command configuration](stdlib/system.md#stdprocess) reports invalid
-  inputs and refusal at the call, preserving the last valid settings.
-  Only an unset variable yields `None` from `env.get_var`. Collection literals
-  stop before the next argument. Use `text(value)?` for an owned rendering.
-  The [wire encoder](../tests/fixtures/inventory/src/wire/lib.vro) and
-  [buffered writer](../stdlib/buffer.vro) use `extend_reserved` to rule out growth.
-  `compute.accelerator()` returns an optional target, not a list.
-- **Map entries.** [Single-probe insertion](stdlib/collections.md#map-entries)
-  returns a fallible `with` result. Refusal skips the body and lazy factory.
-  The [log aggregator](specimens/log-aggregator/README.md) separates refusal
-  from count overflow. [Frequency](../examples/frequency/src/lib.vro) probes
-  by borrowed word instead, building an owned key only on a miss.
-
-1. Follow one owner from construction through insertion and replacement.
-   Compare a consumed input, an owner returned for retry and a borrowed
-   input that remains usable. Check the argument before the outer call.
-2. Keep [declared error tags](comparisons.md#when-should-propagation-add-a-tag)
-   for unique causes. Check whether changing a provider error can silently
-   change a caller's stage or lose context. Use the inventory importer's
-   byte offset and Logscope's file and line errors as controls.
-3. Migrate each settled family with its callers. Keep invalid indices,
-   allocation refusal and application limits distinct. Verify diagnostics,
-   cleanup, publication order and native cost before closing the review.
+1. Change an owned diagnostic to borrow the offending text. Compare a
+   direct slice, a record containing it and a generic wrapper. Check which
+   public signatures change before any caller is rebuilt.
+2. Add a second input, then consume the first. Distinguish a view carried
+   by the input from a loan of its storage. Verify a caller that keeps the
+   result across a refill, and one that releases it before advancing.
+3. Choose the rule that exposes new dependencies without requiring callers
+   to restate the obvious. Check the same edit in CLI and editor diagnostics,
+   migrate callers and compare native output and rebuild cost.
 
 ### Review coverage
 

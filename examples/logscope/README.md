@@ -54,6 +54,9 @@ line without a terminator.
 
 - [main](src/main/main.vro) returns `CliError` on failure. Its `Debug`
   implementation formats the path, line number and cause for stderr.
+  The caller labels argument and output errors explicitly. A failed write
+  reports `output: Write` whether JSON filled the buffer or the final flush
+  failed.
   The command reads files in pairs. A scoped task scans the
   second file while the caller scans the first. Each scan uses
   `file.lines(crlf: true)` and reuses its input buffer. There is no preset

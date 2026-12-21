@@ -8,14 +8,21 @@ import std.json
 
 enum CliError {
     Usage,
-    @from Argument(Utf8Error),
+    Argument(Utf8Error),
     Input(Text, IoError),
     Line(Text, int, ParseError),
     @from Index(IndexError),
     @from Storage(AllocationError),
     @from Spawn(SpawnError),
-    @from Output(IoError),
-    @from Json(json.WriteError[IoError]),
+    Output(IoError),
+    Json(json.WriteError[IoError]),
+}
+
+fn document_error(take error: json.WriteError[IoError]) -> CliError {
+    match take error {
+        .Sink(e) => .Output(take e),
+        other => .Json(take other),
+    }
 }
 
 impl Debug for CliError {
@@ -37,6 +44,7 @@ impl Debug for CliError {
                 cause.debug(mut sink)?
             },
             .Argument(e) => {
+                sink.write_str("argument: ")?
                 e.debug(mut sink)?
             },
             .Storage(e) => {
@@ -49,9 +57,11 @@ impl Debug for CliError {
                 e.debug(mut sink)?
             },
             .Output(e) => {
+                sink.write_str("output: ")?
                 e.debug(mut sink)?
             },
             .Json(e) => {
+                sink.write_str("json: ")?
                 e.debug(mut sink)?
             },
         }
@@ -134,6 +144,10 @@ fn scan(path: Str, command: Query) -> Scan ! CliError {
     analyze(path, file.lines(crlf: true), command)?
 }
 
+fn argument(argv: Args, index: int) -> Str? ! CliError from argv {
+    argv.get(index).map_err(CliError.Argument)?
+}
+
 fn collect(argv: Args, command: Query) -> Batch ! CliError {
     var i = if let .Filter(_) = command {
         2
@@ -141,8 +155,8 @@ fn collect(argv: Args, command: Query) -> Batch ! CliError {
         1
     }
     var result = Batch { summary: Summary.new(), matches: List[Text].new() }
-    while let Some(first) = argv.get(i)? {
-        let Some(second) = argv.get(i + 1)? else {
+    while let Some(first) = argument(argv, i)? {
+        let Some(second) = argument(argv, i + 1)? else {
             return (take result).merge(scan(first, command)?)?
         }
         # Scan in pairs, but merge in argument order.
@@ -157,27 +171,27 @@ fn collect(argv: Args, command: Query) -> Batch ! CliError {
 
 fn main() -> ! CliError {
     let argv = args()
-    let verb = argv.get(0)? ?? fail .Usage
-    let next = argv.get(1)? ?? fail .Usage
+    let verb = argument(argv, 0)? ?? fail .Usage
+    let next = argument(argv, 1)? ?? fail .Usage
     let command = query(verb, next, argv.len())?
     let batch = collect(argv, command)?
     var out = buffer.stdout()?
     match command {
         .Table => {
-            logscope.write_table(mut out, (take batch.summary).report()?)?
+            logscope.write_table(mut out, (take batch.summary).report()?).map_err(CliError.Output)?
         },
         .Json => {
             let rows = (take batch.summary).report()?
             var document = json.Writer.new(take out)
-            logscope.write_json(mut document, rows)?
-            out = (take document).finish()?
-            out.write_str("\n")?
+            logscope.write_json(mut document, rows).map_err(document_error)?
+            out = (take document).finish().map_err(document_error)?
+            out.write_str("\n").map_err(CliError.Output)?
         },
         .Filter(_) => {
             for text in batch.matches {
-                out.write_str(text)?
+                out.write_str(text).map_err(CliError.Output)?
             }
         },
     }
-    out.flush()?
+    out.flush().map_err(CliError.Output)?
 }

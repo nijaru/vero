@@ -63,6 +63,12 @@ invalid number
 `fail` constructs a failure explicitly. Try `-1` in place of `broken`:
 the cleanup trace stays the same, but the last line changes.
 
+Use `@from` for a cause that means the same thing everywhere. When
+reading and writing can both fail with `IoError`, name the stage at the
+call: `out.flush().map_err(CliError.Output)?`. The [constructor](../spec/06-callables-and-erasure.md#callables-and-function-values)
+wraps only the error. Use `catch` when the diagnostic also needs the file
+name, line number or other local context.
+
 ## Read the trace backward from the exit
 
 The cleanup messages are best effort: `let _ =` explicitly discards a

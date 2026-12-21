@@ -11,6 +11,18 @@ inside an `unsafe` block. A function's ABI and safety also govern which
 `|x| expr`, `|x: int| { ... }`, or `|| { ... }` with no parameters. Parameter
 types can come from the expected signature.
 
+A positional enum variant without its argument list is a capture-free
+callable. `Failure.Input` takes each payload field by `take`, in declaration
+order, and returns `Failure`. The ordinary callable rules check argument
+intent and result backing. A unit variant remains a value; a named payload
+requires a record construction. Parentheses always invoke the constructor.
+
+When the expected callable's result fixes the enum, `.Input` suffices.
+Otherwise qualify the variant and supply any unresolved type arguments.
+For example, `let saved: Result[int, Failure] = read().map_err(.Input)`
+provides that context. In `read().map_err(Failure.Input)?`, `?` alone
+does not fix the operand's error type.
+
 Postfix `?` uses the ordinary [propagation rules](04-control-and-errors.md#result-first-error-handling),
 including in a contextually typed closure or one with an explicit
 `Result[T, E]` return type. On `T ! never`, it extracts `T`

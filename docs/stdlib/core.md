@@ -62,8 +62,9 @@ fn and_then[U](take self, f: (take T) -> Result[U, E]) -> Result[U, E]
 The predicates borrow the receiver. `map` and `and_then` consume it and
 pass the `Some` or `Ok` payload to `f`, leaving `None` or `Err` unchanged.
 `map` wraps the new value; `and_then` returns the callback's result directly.
-`map_err` transforms only `Err`. `ok_or` turns `Some(x)` into `Ok(x)` and
-`None` into `Err(err)`. It takes `err` even on success.
+`map_err` transforms only `Err`. A [positional constructor](../spec/06-callables-and-erasure.md#callables-and-function-values)
+such as `Failure.Input` can supply the callback. `ok_or` turns `Some(x)` into
+`Ok(x)` and `None` into `Err(err)`. It takes `err` even on success.
 
 ### Integer methods
 

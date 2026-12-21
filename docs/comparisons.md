@@ -341,8 +341,8 @@ claim for arbitrary inline values.
 
 ### When should propagation add a tag?
 
-[Logscope](../examples/logscope/src/main/main.vro) declares six `@from`
-variants on `CliError`. Removing them required 22 explicit mappings in the
+An earlier [Logscope](../examples/logscope/src/main/main.vro) declared six
+`@from` variants on `CliError`. Removing them required 22 explicit mappings in the
 command module. With `catch c => fail .Storage(c)` and similar handlers,
 including `take` for owned errors, the file grew by 601 characters.
 Two argument reads needed parentheses before `??`. Both native builds
@@ -365,9 +365,12 @@ sent invalid UTF-8 to `Output`, the declared `IoError` tag. Mapping the
 lookup with `catch e => fail .Config(take e)` identified the variable
 instead. Only an unset variable selected the default.
 
-Use declared wrapping for a cause with one meaning. Map stages explicitly:
-a new call or a changed provider error can select an existing tag without
-a diagnostic.
+Logscope now uses `out.flush().map_err(CliError.Output)?` without a
+default `IoError` tag. Repeating the override edit rejects the untagged
+lookup at the call. In a native run with read-only stdout, the buffered
+flush reported `output: Write`. Use declared wrapping for a cause with
+one meaning and [constructor values](spec/06-callables-and-erasure.md#callables-and-function-values)
+for stages. Keep explicit handlers for extra context.
 
 ### What can inferred errors preserve?
 
@@ -2184,10 +2187,11 @@ for a member on the converter function type `(IO) -> Failure`, not on
 the rest of the chain, the closure lost the destination enum. Qualifying
 `Failure.route` restored the stored version.
 
-[Vero's proposal](design/candidate.md#name-the-stage-not-the-enum-twice)
-differs on the first point: a constructor reference may use the expected
-callable's result enum. That saves a qualifier but adds a contextual lookup
-rule. The second failure is intentional in Vero too. These are control-flow
+[Vero](spec/06-callables-and-erasure.md#callables-and-function-values)
+allows `.map_err(.Route)` when the expected result already fixes the enum.
+Unlike the [proposal](design/candidate.md#name-the-stage-not-the-enum-twice),
+`?` does not fix it: a declared wrapper could accept a different error
+type. Write `.map_err(Failure.Route)?` or supply a result annotation. These are control-flow
 checks with injected errors, not socket tests or evidence about inference
 cost.
 

@@ -259,6 +259,42 @@ fn invalidated_owners_and_mask_coordinates_are_rejected() {
 }
 
 #[test]
+fn constructor_values_preserve_payload_intent_and_result_context() {
+    run(r#"
+enum Failure { Input(Text), Output(Text) }
+enum Row[T] { Pair(T, int) }
+fn denied() -> int ! Text { fail text("closed") catch _ => trap() }
+fn read() -> int ! Failure { denied().map_err(Failure.Input)? }
+fn main() {
+    let Err(.Input(reason)) = read() else { trap() }
+    assert(reason.str() == "closed")
+    let saved: Result[int, Failure] = denied().map_err(.Output)
+    let Err(.Output(message)) = take saved else { trap() }
+    let pack = Row[Text].Pair
+    let .Pair(label, 3) = pack(take message, 3) else { trap() }
+    assert(label.str() == "closed")
+    let wrap: fn(take Text) -> Failure = .Input
+    let .Input(s) = wrap(take label) else { trap() }
+    assert(s.str() == "closed")
+}
+"#);
+    for (body, message) in [
+        ("let f: fn(Text) -> Failure = .Input", "found fn(take Text)"),
+        (
+            "let f = Failure.Input; let s = text(\"x\")?; let _ = f(s)",
+            "requires take",
+        ),
+        ("let _ = Failure.Input()", "incorrect variant arity"),
+        ("let _ = .Input", "contextual enum"),
+    ] {
+        let source = format!("enum Failure {{ Input(Text) }}\nfn main() {{ {body} }}");
+        let out = vero("check", &source);
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && error.contains(message), "{error}");
+    }
+}
+
+#[test]
 fn inherited_view_dependencies_survive_consuming_methods() {
     run(r#"
 fn trim(input: Str?) -> Str? from value input { input.map(|s| s.trim()) }
@@ -271,6 +307,8 @@ fn main() {
 }
 "#);
     for source in [
+        r#"view enum Label { Name(Str) }
+fn escape() -> Label? { let t = text("local") catch _ => trap(); Some(t.str()).map(Label.Name) }"#,
         r#"fn escape() -> Str? { let t = text("local") catch _ => trap(); Some(t.str()).map(|s| s.trim()) }"#,
         r#"fn escape() -> Result[int, Str] { let t = text("local") catch _ => trap(); let x: int? = None; x.ok_or(t.str()) }"#,
         r#"fn escape() -> Result[Str, int] { let t = text("local") catch _ => trap(); let r: Result[Str, int] = Ok(t.str()); r.map_err(|e| e + 1) }"#,

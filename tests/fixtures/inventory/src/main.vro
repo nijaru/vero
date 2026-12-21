@@ -13,7 +13,7 @@ fn arg(argv: Args, index: int) -> Str ! Failure from argv {
 
 fn write_json(output: Text) -> ! Failure {
     # The caller finishes validation and encoding before writing to stdout.
-    print(output) catch err => fail .Output(err)
+    print(output).map_err(Failure.Output)?
 }
 
 fn main() -> ! Failure {
@@ -33,8 +33,8 @@ fn main() -> ! Failure {
     if command == "report" and argv.len() == 2 {
         let rows = scan(arg(argv, 1)?)?
         var out = buffer.stdout()?
-        write_report(mut out, rows) catch err => fail .Output(err)
-        out.flush() catch err => fail .Output(err)
+        write_report(mut out, rows).map_err(Failure.Output)?
+        out.flush().map_err(Failure.Output)?
         return
     }
     fail .Usage

@@ -143,7 +143,7 @@ impl Body<'_, '_> {
                     return self.named(expr, expected);
                 }
                 if self.enum_head_expr(base)?.is_some() {
-                    return self.construct_variant(expr, Vec::new(), expected);
+                    return self.variant_value(expr, expected);
                 }
                 let base = self.expr_with_access(base, None, exclusive)?;
                 let base = self.box_payload(base)?;
@@ -890,7 +890,7 @@ impl Body<'_, '_> {
             _ => {}
         }
         if matches!(&expr.kind, E::Case(_) | E::Name(_)) {
-            return self.construct_variant(expr, Vec::new(), expected);
+            return self.variant_value(expr, expected);
         }
         Err(invalid(expr.span, "expected a value"))
     }

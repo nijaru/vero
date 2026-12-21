@@ -620,6 +620,68 @@ impl Body<'_, '_> {
         self.own(value)
     }
 
+    /// A bare tuple variant is a capture-free callable, not a call with
+    /// zero arguments. Resolve its enum before checking the callable body.
+    pub(super) fn variant_value(
+        &mut self,
+        constructor: &ast::Expr,
+        expected: Option<&Type>,
+    ) -> Result<CheckedExpr> {
+        let span = constructor.span;
+        let hint = expected.and_then(callable_signature);
+        let result = hint.map(|s| &s.result).or(expected);
+        let (ty, id, payload, _) = self.variant_expr(constructor, result)?;
+        let types = match payload {
+            VariantPayload::Unit => {
+                return self.finish_expr(span, ty, C::Variant(id, vec![]), expected);
+            }
+            VariantPayload::Record(_) => {
+                return Err(invalid(span, "variant requires named fields"));
+            }
+            VariantPayload::Tuple(types) => types,
+        };
+        let mut child = expression_body(self.checker, self.env.clone());
+        child.outer_count = Some(0);
+        child.scopes.push(BTreeMap::new());
+        let mut params = Vec::new();
+        let mut fields = Vec::new();
+        for (i, field) in types.into_iter().enumerate() {
+            let name = format!("$field{i}");
+            let local = child.local(&name, field.clone(), true, span);
+            params.push(CheckedParam {
+                local,
+                name,
+                intent: ParamIntent::Take,
+                regions: vec![],
+                writeback_from: vec![],
+                ty: field,
+                span,
+            });
+            let value = child.slot_expr(local, span);
+            fields.push((i, child.own(value)?));
+        }
+        let mut body = empty_block(span);
+        body.ty = ty.clone();
+        body.tail = Some(Box::new(child.node(
+            span,
+            ty.clone(),
+            C::Variant(id, fields),
+        )));
+        child.finish_closure(
+            span,
+            span,
+            expected,
+            hint.map(|s| &s.effects),
+            params,
+            body,
+            ty,
+            None,
+            CallableMode::Serial,
+            hint.is_some_and(|s| s.owned),
+            None,
+        )
+    }
+
     pub(super) fn construct_variant(
         &mut self,
         constructor: &ast::Expr,

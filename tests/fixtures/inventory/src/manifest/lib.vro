@@ -60,8 +60,8 @@ fn decode(input: Str) -> List[Entry] ! Failure {
 pub fn load(path: Str) -> List[Entry] ! Failure {
     # Like scan, this assumes trusted, quiescent paths. Refuse nonregular
     # manifests before reading (in particular, don't open a named pipe).
-    let _ = fs.file_size(path) catch err => fail .ManifestFile(err)
-    let input = fs.read(path, max_bytes: MAX_BYTES) catch err => fail .ManifestFile(err)
+    let _ = fs.file_size(path).map_err(Failure.ManifestFile)?
+    let input = fs.read(path, max_bytes: MAX_BYTES).map_err(Failure.ManifestFile)?
     decode(input)?
 }
 

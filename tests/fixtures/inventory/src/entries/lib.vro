@@ -29,7 +29,7 @@ pub fn normalize(mut rows: List[Entry]) -> ! Failure {
 # Every other entry must size successfully as a regular file: unavailable
 # metadata and special files are refusals, not silently omitted entries.
 pub fn scan(dir: Str) -> List[Entry] ! Failure {
-    var names = fs.read_dir(dir, max_entries: MAX_ROWS) catch err => fail .Directory(err)
+    var names = fs.read_dir(dir, max_entries: MAX_ROWS).map_err(Failure.Directory)?
     var rows = List[Entry].new()
     while let Some(name) = names.pop() {
         check_name(name)?

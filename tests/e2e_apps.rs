@@ -357,6 +357,30 @@ fn logscope_checks_tests_and_reports_in_argument_order() {
         "web             2    0        9.25       11.00  1700000000030\n",
     );
     let args = ["summary", "east.log", "west.log"];
+    // A read-only stdout forces failure at the buffered output boundary.
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let bin = root.join("build/bin/logscope");
+        let large = (0..128)
+            .map(|i| format!("1 INFO service{i} 200 1 ok\n"))
+            .collect::<String>();
+        write(root, "large.log", &large);
+        // Exercise both the final flush and an earlier write inside the JSON encoder.
+        for input in [args, ["json", "large.log", "east.log"]] {
+            let out = Command::new(&bin)
+                .current_dir(root)
+                .args(input)
+                .stdout(fs::File::open(root.join("east.log")).unwrap())
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(1), "{out:?}");
+            assert_eq!(out.stderr, b"output: Write\n");
+        }
+        let out = execute(Command::new(bin).arg(std::ffi::OsStr::from_bytes(b"\xff")));
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        assert_eq!(out.stderr, b"argument: InvalidUtf8\n");
+    }
     assert_eq!(success(run(&args)), summary);
     assert_eq!(
         success(execute(
