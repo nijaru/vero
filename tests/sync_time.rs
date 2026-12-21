@@ -159,6 +159,7 @@ struct Job {}
 impl Work for Job { fn work(self) { wait() } }
 struct Ready {}
 impl Work for Ready { fn work(self) {} }
+pub fn generic[T: Work](x: T) { x.work() }
 "#;
     source(
         root,
@@ -183,7 +184,11 @@ pub fn selecting_wait(flag: bool) {{
     let f: fn() -> void = if flag {{ wait(); noop }} else {{ sync_direct }}
     f()
 }}
-pub fn generic[T: Work](x: T) {{ x.work() }}
+pub fn generic_ready() {{ generic(Ready {{}}) }}
+pub fn generic_wait() {{ generic(Job {{}}) }}
+pub fn sync_snapshot(s: Str) -> Text ! AllocationError {{ text(s)? }}
+pub fn always_wait[T: Work](x: T) {{ x.work(); wait() }}
+pub fn unconditional() {{ always_wait(Ready {{}}) }}
 pub fn trait_wait() {{ Job {{}}.work() }}
 pub fn sync_trait() {{ Ready {{}}.work() }}
 pub fn sync_direct() {{ noop() }}
@@ -215,12 +220,16 @@ fn main() {{}}
         "mixed_choice",
         "selecting_wait",
         "generic",
+        "generic_wait",
+        "unconditional",
         "trait_wait",
     ] {
         assert_eq!(effect(&json, name), Some(true), "{name}: {report}");
     }
     for name in [
         "sync_trait",
+        "generic_ready",
+        "sync_snapshot",
         "sync_direct",
         "sync_pointer",
         "sync_choice",
@@ -234,6 +243,7 @@ fn main() {{}}
         "wait()",
         "defer wait()",
         "Job {}.work()",
+        "generic(Job {})",
         "(self.f)()",
         "let f: fn() -> void = if self.flag { noop } else { wait }; f()",
     ] {

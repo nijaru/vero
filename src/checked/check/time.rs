@@ -202,7 +202,12 @@ pub(super) fn check_effects(
     let mut callers = vec![vec![]; program.functions.len()];
     let mut pending = Vec::new();
     let mut causes = vec![None; program.functions.len()];
-    for (i, f) in program.functions.iter().enumerate() {
+    // Keep direct dispatch on a type parameter separate from unconditional
+    // effects. A concrete caller supplies its witness; an indirect caller
+    // and the generic interface must still account for any implementation.
+    let mut scans = Vec::new();
+    let mut dispatch = Vec::new();
+    for f in &program.functions {
         let mut scan = Calls {
             program,
             env: &f.generics,
@@ -212,15 +217,42 @@ pub(super) fn check_effects(
             deferred: vec![],
             forwarded: vec![],
             edges: vec![],
+            direct: vec![],
+            dispatch: vec![],
             advances: Vec::new(),
             suspends: (f.boundary.abi() == CallableAbi::C).then_some(f.span),
         };
         scan.block(&f.body);
+        dispatch.push(std::mem::take(&mut scan.dispatch));
+        scans.push(scan);
+    }
+    for (i, mut scan) in scans.into_iter().enumerate() {
+        let f = &program.functions[i];
+        for &(_, _, _, site) in &dispatch[i] {
+            stream_calls.insert(site.id, true);
+        }
+        // Resolve only the immediate edge. Further generic forwarding and
+        // calls without type arguments stay conservative, including cycles.
+        for (callee, site, types) in std::mem::take(&mut scan.direct) {
+            callers[callee.0].push((i, site));
+            stream_calls.entry(site.id).or_insert(false);
+            for &(param, tr, method, _) in &dispatch[callee.0] {
+                if let Some(ty) = types.get(param) {
+                    scan.trait_call(tr, method, ty, &[], site);
+                } else {
+                    scan.unknown_dispatch(site);
+                }
+            }
+        }
         deferred.extend(scan.deferred.into_iter().map(|site| (FnId(i), site)));
         for accessor in scan.forwarded {
             forwarders.entry(accessor).or_default().push(FnId(i));
         }
         for (callee, site) in scan.edges {
+            if !dispatch[callee.0].is_empty() {
+                scan.advances.push(site.id);
+                scan.suspends = Some(site.span);
+            }
             stream_calls.entry(site.id).or_insert(false);
             callers[callee.0].push((i, site));
         }
@@ -253,6 +285,11 @@ pub(super) fn check_effects(
                 causes[caller] = Some(site.span);
                 pending.push(caller);
             }
+        }
+    }
+    for (i, requirements) in dispatch.iter().enumerate() {
+        if let Some((_, _, _, site)) = requirements.first() {
+            causes[i].get_or_insert(site.span);
         }
     }
     for (function, cause) in program.functions.iter_mut().zip(causes) {
@@ -303,11 +340,13 @@ struct Calls<'a> {
     deferred: Vec<ExprId>,
     forwarded: Vec<FnId>,
     edges: Vec<(FnId, Site)>,
+    direct: Vec<(FnId, Site, &'a [Type])>,
+    dispatch: Vec<(usize, TraitId, usize, Site)>,
     advances: Vec<ExprId>,
     suspends: Option<Span>,
 }
 
-impl Calls<'_> {
+impl<'a> Calls<'a> {
     // Unknown code can resume a stream synchronously. Propagate that
     // possibility through callers just like a known read, independently
     // of the suspension check. Only stop-sensitive paths consult it.
@@ -330,7 +369,7 @@ impl Calls<'_> {
         self.trait_call(b.equal_trait, 0, key, &[], site);
     }
 
-    fn function(&mut self, id: FnId, type_args: &[Type], site: Site) {
+    fn function(&mut self, id: FnId, type_args: &'a [Type], site: Site) {
         let f = &self.program.functions[id.0];
         if f.is_builtin {
             // Resolve key effects at the concrete call rather than inheriting
@@ -369,7 +408,11 @@ impl Calls<'_> {
                 }
             }
         }
-        self.edges.push((id, site));
+        if type_args.is_empty() {
+            self.edges.push((id, site));
+        } else {
+            self.direct.push((id, site, type_args));
+        }
     }
 
     fn trait_call(&mut self, id: TraitId, method: usize, recv: &Type, args: &[Type], site: Site) {
@@ -477,7 +520,7 @@ impl Calls<'_> {
         }
     }
 
-    fn block(&mut self, block: &CheckedBlock) {
+    fn block(&mut self, block: &'a CheckedBlock) {
         for statement in &block.statements {
             match statement {
                 CheckedStmt::Bind {
@@ -521,37 +564,37 @@ impl Calls<'_> {
         self.optional(block.tail.as_deref());
     }
 
-    fn optional(&mut self, e: Option<&CheckedExpr>) {
+    fn optional(&mut self, e: Option<&'a CheckedExpr>) {
         if let Some(e) = e {
             self.expr(e);
         }
     }
 
-    fn place(&mut self, p: &CheckedPlace) {
+    fn place(&mut self, p: &'a CheckedPlace) {
         for projection in &p.projections {
             self.projection(projection);
         }
     }
 
-    fn projection(&mut self, p: &Projection) {
+    fn projection(&mut self, p: &'a Projection) {
         if let Projection::Index(e) = p {
             self.expr(e);
         }
     }
 
-    fn condition(&mut self, c: &CheckedCondition) {
+    fn condition(&mut self, c: &'a CheckedCondition) {
         match c {
             CheckedCondition::Value(e) | CheckedCondition::Let(_, e) => self.expr(e),
             CheckedCondition::Comptime(_) => (),
         }
     }
 
-    fn arm(&mut self, a: &CheckedArm) {
+    fn arm(&mut self, a: &'a CheckedArm) {
         self.optional(a.guard.as_ref());
         self.expr(&a.body);
     }
 
-    fn expr(&mut self, e: &CheckedExpr) {
+    fn expr(&mut self, e: &'a CheckedExpr) {
         use CheckedExprKind::*;
         let site = Site {
             id: e.id,
@@ -668,6 +711,12 @@ impl Calls<'_> {
                         {
                             let visitor = args.iter().find(|a| a.parameter == 1).unwrap();
                             self.callable(&visitor.value, None, site);
+                        } else if let Type::Param(param) = receiver_ty
+                            && trait_args.is_empty()
+                            && *trait_id != self.program.builtins.drop_trait
+                            && !self.program.traits[trait_id.0].methods[*method_index].portable
+                        {
+                            self.dispatch.push((*param, *trait_id, *method_index, site));
                         } else {
                             self.trait_call(
                                 *trait_id,

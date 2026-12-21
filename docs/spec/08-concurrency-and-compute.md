@@ -200,9 +200,12 @@ distinguishes load targets from tested behavior.
 
 Module interfaces export a checked `may_suspend` fact. This effect
 covers transitive calls, scope drains, implicit destruction, and
-deferred cleanup. Indirect, generic, erased, and foreign calls are
-conservatively suspending unless their checked or trusted interface
-guarantees that all possible targets are non-suspending. A `Drop`
+deferred cleanup. A direct generic call can resolve a trait method on a
+type parameter using the caller's concrete type. For example, `text(s)`
+for `s: Str` does not suspend, even though an arbitrary `Display` can.
+The generic interface still covers every implementation. Unresolved
+dispatch and foreign calls are conservatively suspending unless a
+checked or trusted interface guarantees otherwise. A `Drop`
 implementation must have a non-suspending call graph.
 
 A fiber that holds worker-confined state stays on its current worker
