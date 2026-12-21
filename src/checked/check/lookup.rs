@@ -36,18 +36,18 @@ fn collections(b: Builtins) -> impl Iterator<Item = Entry> {
     .chain(pool::declarations(b))
 }
 
-fn ops(b: Builtins) -> impl IntoIterator<Item = Entry> {
+pub(super) const OPS: &[Intrinsic] = {
     use Declaration::*;
-    [
-        ("Ordering", Enum(b.ordering_enum)),
-        ("Equal", Trait(b.equal_trait)),
-        ("Hash", Trait(b.hash_trait)),
-        ("PartialOrder", Trait(b.partial_order_trait)),
-        ("TryClone", Trait(b.try_clone_trait())),
-        ("Order", Trait(b.order_trait)),
-        ("Clone", Trait(b.clone_trait)),
+    &[
+        ("Ordering", |b| Enum(b.ordering_enum)),
+        ("Equal", |b| Trait(b.equal_trait)),
+        ("Hash", |b| Trait(b.hash_trait)),
+        ("PartialOrder", |b| Trait(b.partial_order_trait)),
+        ("TryClone", |b| Trait(b.try_clone_trait())),
+        ("Order", |b| Trait(b.order_trait)),
+        ("Clone", |b| Trait(b.clone_trait)),
     ]
-}
+};
 
 // Also used while bootstrapping the checked bodies, before all IDs are final.
 fn prelude(b: Builtins) -> impl Iterator<Item = Entry> {
@@ -65,7 +65,7 @@ fn prelude(b: Builtins) -> impl Iterator<Item = Entry> {
         ("Zeroable", Trait(b.zeroable_trait)),
     ]
     .into_iter()
-    .chain(ops(b))
+    .chain(OPS.iter().map(move |&(name, resolve)| (name, resolve(b))))
     .chain(collections(b))
     .chain(
         text::declarations(b)
@@ -179,12 +179,10 @@ impl Checker<'_> {
         );
         self.namespace(
             "ops",
-            ops(b).into_iter().chain(
-                operators::OPERATORS
-                    .into_iter()
-                    .zip(b.operator_traits)
-                    .map(|((name, _, _), id)| (name, Trait(id))),
-            ),
+            operators::OPERATORS
+                .into_iter()
+                .zip(b.operator_traits)
+                .map(|((name, _, _), id)| (name, Trait(id))),
         );
         self.namespace("ffi", ffi::declarations());
         self.namespace(

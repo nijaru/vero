@@ -174,6 +174,9 @@ impl<'p> Function<'_, 'p> {
     ) -> Option<Value> {
         let arg = &args[0].value;
         let item = self.expr(arg)?;
+        if op == BoxOp::Inspect {
+            return Some(item);
+        }
         if op == BoxOp::IntoInner {
             let value = if layout::of(self.module.program, ty).size == 0 {
                 self.zero(&self.ty(ty))

@@ -106,8 +106,19 @@ impl DynTrait {
 impl Checker<'_> {
     pub(in crate::checked::check) fn register_box(&mut self) {
         let elem = Type::Param(0);
-        let owner = Type::Box(Box::new(elem));
-        self.register_owner_constructor("Box", owner, BuiltinOp::Box(BoxOp::NewRecover));
+        let owner = Type::Box(Box::new(elem.clone()));
+        self.register_owner_constructor("Box", owner.clone(), BuiltinOp::Box(BoxOp::NewRecover));
+        let inspect = self.register_container_intrinsic(
+            "inspect",
+            owner.clone(),
+            Some("T"),
+            vec![("self", ParamIntent::Read, owner)],
+            Type::CaptureAddress,
+            None,
+            vec![],
+            BuiltinOp::Box(BoxOp::Inspect),
+        );
+        self.checked.functions[inspect.0].project_item(elem, true);
     }
 
     pub(in crate::checked::check) fn box_type(

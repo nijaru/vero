@@ -12,7 +12,7 @@ ownership, error propagation and evaluation order.
 | [`std.map`](stdlib/map.md#stdmap) | Fallible updates from integer or borrowed text keys | Re-exports `Map` from `std.collections`. |
 | [`std.mem`](stdlib/memory.md#stdmem) | Allocation errors, boxes, arenas, pools, and raw span construction | Re-exports the raw pointer types from `std.ffi`. |
 | [`std.ffi`](stdlib/memory.md#stdffi) | Raw pointer types and C ABI types | Raw pointer operations are also described under `std.mem`. |
-| [`std.ops`](stdlib/core.md#core-traits) | Core comparison, hashing, and cloning traits and comparison `Ordering` | `Hasher` is in `std.collections`. |
+| [`std.ops`](stdlib/core.md#core-traits) | Comparison, hashing and cloning traits, `Ordering` and `CloneError` | `Hasher` is in `std.collections`. |
 | [`std.text`](stdlib/text.md#stdtext) | UTF-8 and byte text types, text sinks, parsing, presentation, and formatting | `Bytes` is `List[u8]`; `print` accepts a `TextSink` or `std.io.Write`. |
 | [`std.fmt`](stdlib/text.md#stdfmt) | Streaming alignment, radix and fixed-point adapters | Implements `std.text.Display` for use with any `TextSink`. |
 | [`std.json`](stdlib/json.md#stdjson) | Bounded validation, indexed views, and streaming JSON output | Borrows UTF-8 `Str`; file I/O and typed interpretation are separate. |

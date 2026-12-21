@@ -432,6 +432,18 @@ fn rejects_invalid_interfaces_and_access() {
     let root = dir.path();
     for (line, diagnostic) in [
         (
+            "fn bad(take x: Box[Text]) { with v = x.inspect() { drop(take x); assert(v.is_empty()) } }",
+            "conflicts with a live loan",
+        ),
+        (
+            "fn bad(x: Box[own (int) -> int]) { with f = x.inspect() { f(3); } }",
+            "unknown method inspect",
+        ),
+        (
+            "fn bad(x: Box[Text]) -> Text { with v = x.inspect() { return take v } }",
+            "cannot move out of a borrowed pattern binding",
+        ),
+        (
             "@derive(Clone) struct Snapshot { item: Box[int] }",
             "deriving Clone requires Clone components",
         ),

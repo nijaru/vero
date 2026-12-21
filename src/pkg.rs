@@ -20,6 +20,7 @@ const STD_SOURCES: &[(&str, &str)] = &[
     ("io", include_str!("../stdlib/io.vro")),
     ("json", include_str!("../stdlib/json.vro")),
     ("map", include_str!("../stdlib/map.vro")),
+    ("ops", include_str!("../stdlib/ops.vro")),
     ("path", include_str!("../stdlib/path.vro")),
     ("query", include_str!("../stdlib/query.vro")),
 ];

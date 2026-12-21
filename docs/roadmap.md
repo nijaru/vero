@@ -65,7 +65,8 @@ with the [collection study](design/collections.md#construction-access-and-failur
   `Mutex.new` and arena placement drop rejected inputs. `_recover` returns
   them for retry. Pool insertion distinguishes ID exhaustion from allocation refusal.
   Arena reservation and placement can fail independently. Lists and boxes
-  use `TryClone`; `Copy` and `Clone` supply fallbacks.
+  use [`CloneError`](stdlib/core.md#core-traits) to distinguish their own
+  storage refusal from a payload error.
 - **Storage.** Capacity requests, bulk growth, buffered I/O construction,
   environment queries, text transforms and stable sorting report refusal.
   Only an unset variable yields `None` from `env.get_var`. Collection literals

@@ -26,6 +26,7 @@ when the [interface permits it](../spec/06-callables-and-erasure.md).
 ```vero
 fn Box.new(take v: T) -> Box[T] ! AllocationError
 fn Box.new_recover(take v: T) -> Box[T] ! (AllocationError, T)
+accessor always inspect(self) -> read T
 ```
 
 `Box.new` drops the input before returning refusal. Use `new_recover`
@@ -33,7 +34,9 @@ to get that exact value back for retry. Zero-sized values need no
 allocation but still run their destructor. Erasing a box does not copy
 or reallocate the payload.
 
-For `b: Box[Text]`, `b.try_clone()?` produces another `Box[Text]`.
+For a concrete box, `with value = b.inspect()` borrows the payload as
+`T`. Use this when the box and payload provide the same method. For
+`b: Box[Text]`, [`b.try_clone()?`](core.md#core-traits) produces another `Box[Text]`.
 `b.clone()` calls the payload method and returns `Text`, retaining its
 immutable storage without allocating a box.
 

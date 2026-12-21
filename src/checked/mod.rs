@@ -1054,6 +1054,7 @@ pub enum Erasure {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BoxOp {
     NewRecover,
+    Inspect,
     IntoInner,
 }
 

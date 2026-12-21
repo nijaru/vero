@@ -27,13 +27,19 @@ mod io;
 
 // Mixed modules expose native names to the loader without allocating checker IDs.
 type Intrinsic = (&'static str, fn(Builtins) -> Declaration);
-const MIXED_MODULES: &[(&str, &[Intrinsic])] = &[("io", io::MEMBERS)];
+const MIXED_MODULES: &[(&str, &[Intrinsic])] = &[("io", io::MEMBERS), ("ops", lookup::OPS)];
 
 pub(crate) fn intrinsic_names(module: &str) -> impl Iterator<Item = &'static str> {
     MIXED_MODULES
         .iter()
         .filter(move |(name, _)| *name == module)
         .flat_map(|(_, members)| members.iter().map(|(name, _)| *name))
+        .chain(
+            operators::OPERATORS
+                .into_iter()
+                .filter(move |_| module == "ops")
+                .map(|(name, _, _)| name),
+        )
 }
 mod list;
 mod literal;
@@ -112,17 +118,25 @@ pub fn standard_library() -> &'static StandardLibrary {
 }
 
 impl Checker<'_> {
+    fn owns_core_type(&self, ty: &Type, span: Span) -> bool {
+        matches!(
+            ty,
+            Type::U8
+                | Type::Span(_)
+                | Type::MutSpan(_)
+                | Type::Array { .. }
+                | Type::List(_)
+                | Type::Box(_)
+        ) && self.module(span.file) == crate::pkg::core_module()
+    }
+
     fn require_method_owner(&self, ty: &Type, span: Span) -> Result<()> {
         let owner = match ty {
             Type::Struct(id, _) => self.checked.structs[id.0].span,
             Type::Enum(id, _) if !self.checked.enums[id.0].is_builtin => {
                 self.checked.enums[id.0].span
             }
-            Type::U8 | Type::Span(_) | Type::MutSpan(_) | Type::Array { .. } | Type::List(_)
-                if self.module(span.file) == crate::pkg::core_module() =>
-            {
-                return Ok(());
-            }
+            _ if self.owns_core_type(ty, span) => return Ok(()),
             Type::Map { .. }
                 if crate::pkg::standard_module("map").as_deref()
                     == Some(self.module(span.file)) =>
@@ -826,7 +840,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
             Type::Enum(id, _) if !checker.checked.enums[id.0].is_builtin => {
                 checker.module(checker.checked.enums[id.0].span.file) == checker.module(span.file)
             }
-            _ => false,
+            _ => checker.owns_core_type(&target_ty, span),
         };
         if !trait_is_local && !target_is_local {
             return Err(invalid(

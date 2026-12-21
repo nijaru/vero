@@ -455,7 +455,6 @@ impl Checker<'_> {
                 .or_default()
                 .insert(name.into(), Declaration::Function(id));
         }
-        let try_clone = b.try_clone_trait();
         // Explicit TryClone wins. Of the two infallible fallbacks, prefer a copy.
         self.collection_method(
             t.clone(),
@@ -468,31 +467,6 @@ impl Checker<'_> {
             bounded(&[b.clone_trait]),
             b.infallible_try_clone(),
             "fn body() { self.clone() }",
-        );
-        let bounds = bounded(&[try_clone, b.storable_trait]);
-        self.collection_method(
-            Type::List(Box::new(t.clone())),
-            bounds.clone(),
-            try_clone,
-            r#"fn body() {
-            var out = List[T].with_capacity(self.len())?
-            for i in 0..self.len() {
-                let item = self[i].try_clone() catch _ => fail .Refused
-                out.push(take item)?
-            }
-            take out
-        }"#,
-        );
-        // Box forwards the payload method; the outer allocation can refuse
-        // independently and drops the new owner on refusal.
-        self.collection_method(
-            Type::Box(Box::new(t)),
-            bounds,
-            try_clone,
-            r#"fn body() {
-            let item = self.try_clone() catch _ => fail .Refused
-            Box[T].new(take item)?
-        }"#,
         );
     }
 
@@ -517,13 +491,12 @@ impl Checker<'_> {
             param.ty = param.ty.substitute(&subst);
         }
         let b = self.checked.builtins;
-        let (error, bindings) =
-            if [b.try_clone_trait(), b.infallible_try_clone()].contains(&trait_id) {
-                let error = Type::Enum(b.allocation_error_enum, vec![]);
-                (Some(error.clone()), vec![("Error".into(), error)])
-            } else {
-                (None, vec![])
-            };
+        let (error, bindings) = if trait_id == b.infallible_try_clone() {
+            let error = Type::Enum(b.allocation_error_enum, vec![]);
+            (Some(error.clone()), vec![("Error".into(), error)])
+        } else {
+            (None, vec![])
+        };
         let mut f = io_function(
             &method.name,
             inputs,

@@ -133,8 +133,13 @@ pub trait Clone {
 }
 
 pub trait TryClone {
-    type Error
+    type Error: Storable
     fn try_clone(self) -> Self ! Self.Error
+}
+
+pub enum CloneError[E] {
+    @from Storage(AllocationError),
+    Item(E),
 }
 
 pub trait Equal {
@@ -174,8 +179,11 @@ leave the source valid on failure. Otherwise `try_clone()` copies a
 `Copy` value or calls `clone()` on a `Clone` value. Both fallbacks
 always succeed and use `AllocationError` as their declared error type.
 
-`List[T]` and `Box[T]` require `T: TryClone` for `try_clone()?`. They
-report both storage and payload refusal as `AllocationError.Refused`.
+`List[T]` and `Box[T]` require `T: TryClone`. Their error is
+`std.ops.CloneError[T.Error]`. `Storage` means the new container could
+not allocate. `Item` carries the payload error unchanged, even when it
+is itself an allocation error. Nested owners preserve each layer. A
+generic caller cloning any `T: TryClone` can just return `T ! T.Error`.
 
 `Equal` is an equivalence relation, and `Order` is a total order
 whose equal comparison agrees with `Equal`. Every `Order` type

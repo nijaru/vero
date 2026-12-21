@@ -280,8 +280,10 @@ constructors remain design targets.
 
 Use `try_clone()?` to duplicate a list or a concrete box. Neither owner
 implements infallible `Clone`. If allocation or an element clone fails,
-the operation destroys any partial copy, leaves the source valid and
-returns `AllocationError.Refused`. See [core traits](../stdlib/core.md#core-traits).
+the operation destroys any partial copy and leaves the source valid.
+[`CloneError`](../stdlib/core.md#core-traits) distinguishes storage refusal
+from the element’s own error. A list reserves before cloning in index
+order; a box clones the payload before allocating its new storage.
 
 ### Allocation guarantees
 

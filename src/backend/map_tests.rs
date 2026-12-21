@@ -89,12 +89,13 @@ fn main() {
     let input = [31, 32]
     let Err(.Refused) = List.from(input) else { trap() }
     let copy = List.from(input)?
+    let Err(.Storage(.Refused)) = copy.try_clone() else { trap() }
     assert(copy[0] == 31 and copy[1] == 32)
 }
 "#;
     // Refuse list growth after four items, then each initial allocation.
     assert_eq!(
-        allocation_ledger(source, &[2, 3, 4, 5]),
+        allocation_ledger(source, &[2, 3, 4, 5, 7]),
         [15, 14, 13, 12, 11, 1, 20, 21, 6]
     );
 }

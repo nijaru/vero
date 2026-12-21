@@ -85,7 +85,7 @@ fn main() {
     let Err(.Refused) = Box.new(Tracked { id: 2 }) else { trap() }
     record(11)
     let thin = Box.new(take owner)?
-    let Err(.Refused) = thin.try_clone() else { trap() }
+    let Err(.Storage(.Refused)) = thin.try_clone() else { trap() }
     record(12)
     assert(thin.id == 1)
     drop(take thin)

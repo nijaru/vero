@@ -1,4 +1,26 @@
-import std.ops.Equal
+import std.ops.{CloneError, Equal}
+
+impl[T: TryClone + Storable] TryClone for List[T] {
+    type Error = CloneError[T.Error]
+    fn try_clone(self) -> Self ! Self.Error {
+        var out = List[T].with_capacity(self.len())?
+        for i in 0..self.len() {
+            let item = self[i].try_clone() catch e => fail .Item(take e)
+            out.push(take item)?
+        }
+        take out
+    }
+}
+
+impl[T: TryClone + Storable] TryClone for Box[T] {
+    type Error = CloneError[T.Error]
+    fn try_clone(self) -> Self ! Self.Error {
+        with value = self.inspect() {
+            let item = value.try_clone() catch e => fail .Item(take e)
+            return Box[T].new(take item)?
+        }
+    }
+}
 
 impl u8 {
     pub fn is_ascii_digit(self) -> bool {

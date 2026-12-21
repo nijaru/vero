@@ -93,9 +93,10 @@ fn main() {
 fn clone_and_try_clone() {
     exercise(
         r#"import std.ops.TryClone as Fallible
+import std.ops.CloneError
 import std.text
 fn copy[T: Fallible](source: T) -> T ! T.Error from source { source.try_clone()? }
-fn copy_items[T: Copy](source: List[T]) -> List[T] ! AllocationError { source.try_clone()? }
+fn copy_items[T: Copy](source: List[T]) -> List[T] ! CloneError[T.Error] { source.try_clone()? }
 @derive(Copy)
 struct Token { value: int }
 @derive(Clone)
@@ -106,7 +107,7 @@ impl TryClone for Explicit {
     type Error = int
     fn try_clone(self) -> Self ! int { fail self.code }
 }
-fn snapshot[T: Clone](rows: List[T]) -> List[T] ! AllocationError { rows.try_clone()? }
+fn snapshot[T: Clone](rows: List[T]) -> List[T] ! CloneError[T.Error] { rows.try_clone()? }
 struct Refusing { id: int, drops: Arc[Atomic[int]] }
 impl Drop for Refusing {
     fn drop(mut self) { with n = self.drops.inspect() { n.fetch_add(1); } }
@@ -118,7 +119,7 @@ impl TryClone for Refusing {
         Refusing { id: self.id, drops: self.drops.share() }
     }
 }
-fn main() -> ! AllocationError {
+fn main() {
     let tokens = List.of(Token { value: 99 })?
     let duplicate = copy_items(tokens)?
     assert(duplicate[0].value == 99)
@@ -126,7 +127,7 @@ fn main() -> ! AllocationError {
     assert(x == 42)
     let drops = Arc.new(Atomic.new(0))?
     let items = List.of(Refusing { id: 1, drops: drops.share() }, Refusing { id: 2, drops: drops.share() })?
-    let Err(.Refused) = items.try_clone() else { assert(false); return }
+    let Err(.Item(.Refused)) = items.try_clone() else { assert(false); return }
     assert(items.len() == 2 and items[0].id == 1)
     with n = drops.inspect() { assert(n.load() == 1) }
     drop(take items)
@@ -138,6 +139,11 @@ fn main() -> ! AllocationError {
     let words = List.of(text("yes")?, text("no")?)?
     let explicit = Explicit { code: 81 }
     let Err(81) = copy(explicit) else { trap() }
+    let rejected = List.of(take explicit)?
+    let Err(.Item(81)) = snapshot(rejected) else { trap() }
+    let nested = Box.new(take rejected)?
+    let Err(.Item(.Item(81))) = copy(nested) else { trap() }
+    with rows = nested.inspect() { assert(rows[0].code == 81) }
     let rows = List.of(Row { label: text("row")? })?
     let duplicate_rows = snapshot(rows)?
     assert(duplicate_rows[0].label.str() == "row")

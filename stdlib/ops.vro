@@ -1,0 +1,5 @@
+@derive(Debug)
+pub enum CloneError[E] {
+    @from Storage(AllocationError),
+    Item(E),
+}

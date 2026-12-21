@@ -449,7 +449,12 @@ impl Checker<'_> {
                     Some(self.build_compound_update(id));
             }
         }
-        for id in [write_trait, progress_write_trait] {
+        for id in [
+            write_trait,
+            progress_write_trait,
+            b.try_clone_trait(),
+            b.infallible_try_clone(),
+        ] {
             self.checked.traits[id.0].assoc_types[0]
                 .bounds
                 .push(TraitRef {

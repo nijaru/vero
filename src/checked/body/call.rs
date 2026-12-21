@@ -535,15 +535,19 @@ impl Body<'_, '_> {
                                 self.note_callee(inner_callee, &kind);
                                 return self.finish_expr(span, ty, kind, expected);
                             }
+                            let mut missing_bound = None;
+                            let mut inherent =
+                                self.inherent(&recv_ty, name, span, &mut missing_bound)?;
                             let (base, recv_ty) = if let Type::Box(elem) = &recv_ty
                                 && !recv_ty.is_erased_box()
+                                && inherent.is_none()
                                 && !self.has_box_trait_method(&base.ty, name, span)
                             {
+                                inherent = self.inherent(elem, name, span, &mut missing_bound)?;
                                 (self.box_payload(base)?, (**elem).clone())
                             } else {
                                 (base, recv_ty)
                             };
-                            let mut missing_bound = None;
                             if matches!(recv_ty, Type::Scope | Type::TaskHandle(_)) {
                                 self.scope_method(
                                     base,
@@ -557,9 +561,7 @@ impl Body<'_, '_> {
                                 self.gpu_method(&base, name, written, args, span)?
                             {
                                 res
-                            } else if let Some((id, impl_subst)) =
-                                self.inherent(&recv_ty, name, span, &mut missing_bound)?
-                            {
+                            } else if let Some((id, impl_subst)) = inherent {
                                 let field = matches!(
                                     self.field(&recv_ty, name, span),
                                     Ok((_, Type::FnPointer(_)))
