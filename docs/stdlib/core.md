@@ -168,8 +168,15 @@ pub trait Display {
 }
 ```
 
-`Clone` and `TryClone` produce another owner by the type's explicit
-cloning contract. A refusal from `TryClone` leaves the source valid.
+Use `Clone` when duplication cannot fail and `TryClone` when it can.
+An explicit `TryClone` implementation determines the error type and must
+leave the source valid on failure. Otherwise `try_clone()` copies a
+`Copy` value or calls `clone()` on a `Clone` value. Both fallbacks
+always succeed and use `AllocationError` as their declared error type.
+
+`List[T]` and `Box[T]` require `T: TryClone` for `try_clone()?`. They
+report both storage and payload refusal as `AllocationError.Refused`.
+
 `Equal` is an equivalence relation, and `Order` is a total order
 whose equal comparison agrees with `Equal`. Every `Order` type
 implements `PartialOrder` by returning `Some(self.cmp(other))`.

@@ -99,7 +99,7 @@ impl<'p> Function<'_, 'p> {
                 return None;
             }
             Arena(op) => return self.arena_operation(*op, args, ty, span),
-            Box(op) => return self.box_operation(*op, args, ty, span),
+            Box(op) => return self.box_operation(*op, args, ty),
             List(op @ (ListOp::WithCapacity | ListOp::Reserve)) => {
                 return self.capacity_operation(*op, args, ty, span);
             }

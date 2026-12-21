@@ -120,7 +120,6 @@ impl Specializer<'_> {
         });
 
         let body_expr = match src_ty {
-            Type::Box(elem) => self.synth_box_clone(elem, &mono_ty),
             Type::Struct(id, args) => {
                 let Type::Struct(mono_sid, _) = mono_ty else {
                     unreachable!()

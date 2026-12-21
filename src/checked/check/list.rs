@@ -423,20 +423,6 @@ impl Checker<'_> {
                 }"#,
                 );
             }
-            if owner == list {
-                let bounds = generics(b.clone_trait);
-                self.collection_method(
-                    list.clone(),
-                    bounds,
-                    b.clone_trait,
-                    r#"fn body() {
-                    var out = List[T].new()
-                    out.reserve(self.len()) catch _ => assert(false)
-                    for i in 0..self.len() { out.push(self[i].clone()) catch _ => assert(false) }
-                    take out
-                }"#,
-                );
-            }
         }
     }
 

@@ -33,6 +33,10 @@ to get that exact value back for retry. Zero-sized values need no
 allocation but still run their destructor. Erasing a box does not copy
 or reallocate the payload.
 
+For `b: Box[Text]`, `b.try_clone()?` produces another `Box[Text]`.
+`b.clone()` calls the payload method and returns `Text`, retaining its
+immutable storage without allocating a box.
+
 ### Raw pointer operations
 
 ```vero

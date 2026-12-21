@@ -132,7 +132,7 @@ impl Checker<'_> {
         for (id, name) in [
             (debug_trait, "$StructuralDebug"),
             (clone_trait, "TryClone"),
-            (clone_trait, "$CopyTryClone"),
+            (clone_trait, "$InfallibleTryClone"),
         ] {
             let mut tr = self.checked.traits[id.0].clone();
             tr.name = name.into();
@@ -417,7 +417,7 @@ impl Checker<'_> {
         );
         for (id, name) in [
             (b.try_clone_trait(), "TryClone"),
-            (b.copy_try_clone(), "$CopyTryClone"),
+            (b.infallible_try_clone(), "$InfallibleTryClone"),
         ] {
             let tr = &mut self.checked.traits[id.0];
             assert_eq!(tr.name, name);

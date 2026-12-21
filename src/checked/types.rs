@@ -1499,7 +1499,7 @@ impl super::Builtins {
     pub(crate) fn try_clone_trait(self) -> TraitId {
         TraitId(self.debug_trait.0 + 2)
     }
-    pub(crate) fn copy_try_clone(self) -> TraitId {
+    pub(crate) fn infallible_try_clone(self) -> TraitId {
         TraitId(self.debug_trait.0 + 3)
     }
 }
@@ -1555,7 +1555,7 @@ pub fn collect_bound_traits(
             continue;
         }
         all.push(tr.clone());
-        if tr.trait_id == program.builtins.copy_trait {
+        if [program.builtins.copy_trait, program.builtins.clone_trait].contains(&tr.trait_id) {
             queue.push(TraitRef {
                 trait_id: program.builtins.try_clone_trait(),
                 args: vec![],
@@ -1633,16 +1633,20 @@ fn implements_trait_depth(
     }
     if target.args.is_empty()
         && target.trait_id == program.builtins.try_clone_trait()
-        && implements_trait_depth(
-            program,
-            env,
-            &ty,
-            &TraitRef {
-                trait_id: program.builtins.copy_trait,
-                args: vec![],
-            },
-            depth + 1,
-        )
+        && [program.builtins.copy_trait, program.builtins.clone_trait]
+            .into_iter()
+            .any(|trait_id| {
+                implements_trait_depth(
+                    program,
+                    env,
+                    &ty,
+                    &TraitRef {
+                        trait_id,
+                        args: vec![],
+                    },
+                    depth + 1,
+                )
+            })
     {
         return true;
     }
@@ -1821,7 +1825,7 @@ fn implements_trait_depth(
         let hash = id == b.hash_trait;
         let debug = id == b.debug_trait;
         // Only shapes with native structural lowering belong here. Sequence
-        // ordering, dynamic sequence hashing, List cloning and Map equality
+        // ordering, dynamic sequence hashing and Map equality
         // instead use the ordinary checked implementations below.
         let structural = match &ty {
             Type::Bool | Type::Str | Type::Index(_) => true,
@@ -1851,7 +1855,7 @@ fn implements_trait_depth(
                     || (debug && e.is_debug);
                 derived && enum_payload_types(e, args).iter().all(supports)
             }
-            Type::Box(elem) => !copy && supports(elem),
+            Type::Box(elem) => !copy && !clone && supports(elem),
             Type::Array { elem, .. } => !order && supports(elem),
             Type::Span(_) if copy || clone => true,
             Type::Span(elem) | Type::MutSpan(elem) | Type::List(elem) => {
@@ -2066,7 +2070,7 @@ fn find_matching_impl_depth(
             return Some((ImplId(idx), subst));
         }
     }
-    // A concrete Copy value has an infallible copying implementation, unless
+    // A concrete Copy or Clone value has an infallible fallback, unless
     // its owner supplied a more specific TryClone witness. Leave an abstract
     // receiver's associated Error open until specialization.
     if trait_id == program.builtins.try_clone_trait()
@@ -2076,7 +2080,7 @@ fn find_matching_impl_depth(
         return find_matching_impl_depth(
             program,
             env,
-            program.builtins.copy_try_clone(),
+            program.builtins.infallible_try_clone(),
             receiver_ty,
             trait_args,
             depth + 1,

@@ -277,8 +277,10 @@ Use caller-provided arrays and spans for fixed storage. A scoped
 made by its payloads. Caller-selected allocators and freestanding
 constructors remain design targets.
 
-A clone that needs storage can still trap on refusal. Use `try_clone()`
-when the type supports recoverable cloning.
+Use `try_clone()?` to duplicate a list or a concrete box. Neither owner
+implements infallible `Clone`. If allocation or an element clone fails,
+the operation destroys any partial copy, leaves the source valid and
+returns `AllocationError.Refused`. See [core traits](../stdlib/core.md#core-traits).
 
 ### Allocation guarantees
 

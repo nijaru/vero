@@ -98,6 +98,15 @@ fn copy[T: Fallible](source: T) -> T ! T.Error from source { source.try_clone()?
 fn copy_items[T: Copy](source: List[T]) -> List[T] ! AllocationError { source.try_clone()? }
 @derive(Copy)
 struct Token { value: int }
+@derive(Clone)
+struct Row { label: Text }
+@derive(Clone)
+struct Explicit { code: int }
+impl TryClone for Explicit {
+    type Error = int
+    fn try_clone(self) -> Self ! int { fail self.code }
+}
+fn snapshot[T: Clone](rows: List[T]) -> List[T] ! AllocationError { rows.try_clone()? }
 struct Refusing { id: int, drops: Arc[Atomic[int]] }
 impl Drop for Refusing {
     fn drop(mut self) { with n = self.drops.inspect() { n.fetch_add(1); } }
@@ -127,7 +136,12 @@ fn main() -> ! AllocationError {
     other.push(3)?
     assert(bytes.len() == 2 and other.len() == 3)
     let words = List.of(text("yes")?, text("no")?)?
-    var owners = words.clone()
+    let explicit = Explicit { code: 81 }
+    let Err(81) = copy(explicit) else { trap() }
+    let rows = List.of(Row { label: text("row")? })?
+    let duplicate_rows = snapshot(rows)?
+    assert(duplicate_rows[0].label.str() == "row")
+    var owners = words.try_clone()?
     owners.clear()
     assert(words[0].str() == "yes")
     let boxed = Box.new(take words)?

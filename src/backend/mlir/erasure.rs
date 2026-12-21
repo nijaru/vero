@@ -1,8 +1,8 @@
 //! Thin owned boxes and LLVM fat-pointer dispatch.
 
 use super::{
-    CheckedParam, Function, Module, ParamIntent, Span, Type, UNIT, Value, VariantId, indirect,
-    layout, parameter_abi,
+    CheckedParam, Function, Module, ParamIntent, Type, UNIT, Value, VariantId, indirect, layout,
+    parameter_abi,
 };
 use crate::checked::{Acquisition, BoxOp, CheckedArgument, Erasure, FnId};
 use crate::lower::{Vtable, VtableEntry};
@@ -171,7 +171,6 @@ impl<'p> Function<'_, 'p> {
         op: BoxOp,
         args: &'p [CheckedArgument],
         ty: &Type,
-        span: Span,
     ) -> Option<Value> {
         let arg = &args[0].value;
         let item = self.expr(arg)?;
@@ -191,11 +190,7 @@ impl<'p> Function<'_, 'p> {
                 PTR,
                 format!("llvm.mlir.addressof @box_zst_{} : {PTR}", storage.align),
             );
-            return Some(if op == BoxOp::NewRecover {
-                self.sum(ty, VariantId::Ok, &[(0, data)])
-            } else {
-                data
-            });
+            return Some(self.sum(ty, VariantId::Ok, &[(0, data)]));
         }
         self.module.alloc_zeroed = true;
         let size = self.int("i64", storage.size);
@@ -203,11 +198,6 @@ impl<'p> Function<'_, 'p> {
         let data = self.call("__vero_alloc_zeroed", &[size, align], PTR);
         let null = self.zero(PTR);
         let accepted = self.icmp("ne", &data, &null);
-        if op == BoxOp::ClonePayload {
-            self.require(&accepted, span, "Box allocation refused");
-            self.store(&data, &item);
-            return Some(data);
-        }
         self.choose(
             &accepted,
             &self.ty(ty),

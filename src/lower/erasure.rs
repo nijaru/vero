@@ -1,7 +1,7 @@
 //! Resolve monomorphic vtables and Box helpers from checked types and impls.
 
 use super::*;
-use crate::checked::{BoxOp, BuiltinOp, DynTrait, Erasure};
+use crate::checked::{DynTrait, Erasure};
 
 pub struct Vtable {
     pub payload: Type,
@@ -158,22 +158,5 @@ impl Specializer<'_> {
         } else {
             self.emit_eq_expr(elem, lhs, rhs)
         }
-    }
-
-    pub(super) fn synth_box_clone(&mut self, elem: &Type, ty: &Type) -> CheckedExpr {
-        let mono_elem = self.mono_type(elem);
-        let place = self.synth_box_payload(LocalId(0), &mono_elem);
-        let value = self.emit_clone_expr(elem, place);
-        self.synth_node(
-            ty.clone(),
-            CheckedExprKind::Call(
-                CallTarget::Builtin(BuiltinOp::Box(BoxOp::ClonePayload)),
-                vec![CheckedArgument {
-                    parameter: 0,
-                    acquisition: Acquisition::Move,
-                    value,
-                }],
-            ),
-        )
     }
 }

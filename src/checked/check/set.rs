@@ -456,16 +456,17 @@ impl Checker<'_> {
                 .insert(name.into(), Declaration::Function(id));
         }
         let try_clone = b.try_clone_trait();
+        // Explicit TryClone wins. Of the two infallible fallbacks, prefer a copy.
         self.collection_method(
             t.clone(),
             bounded(&[b.copy_trait]),
-            b.copy_try_clone(),
+            b.infallible_try_clone(),
             "fn body() { self }",
         );
         self.collection_method(
-            Type::Text,
-            GenericParams::default(),
-            try_clone,
+            t.clone(),
+            bounded(&[b.clone_trait]),
+            b.infallible_try_clone(),
             "fn body() { self.clone() }",
         );
         let bounds = bounded(&[try_clone, b.storable_trait]);
@@ -516,12 +517,13 @@ impl Checker<'_> {
             param.ty = param.ty.substitute(&subst);
         }
         let b = self.checked.builtins;
-        let (error, bindings) = if [b.try_clone_trait(), b.copy_try_clone()].contains(&trait_id) {
-            let error = Type::Enum(b.allocation_error_enum, vec![]);
-            (Some(error.clone()), vec![("Error".into(), error)])
-        } else {
-            (None, vec![])
-        };
+        let (error, bindings) =
+            if [b.try_clone_trait(), b.infallible_try_clone()].contains(&trait_id) {
+                let error = Type::Enum(b.allocation_error_enum, vec![]);
+                (Some(error.clone()), vec![("Error".into(), error)])
+            } else {
+                (None, vec![])
+            };
         let mut f = io_function(
             &method.name,
             inputs,

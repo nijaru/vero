@@ -402,8 +402,9 @@ fields where needed.
 Standard aggregates can supply structural implementations without a
 derive. For example, arrays and lists compare lexicographically when
 their elements implement `Order`. Maps and sets compare by contents,
-not iteration order. `TryClone` is a separate fallible interface with
-an associated `Error`, not a derive. See [core traits](../stdlib/core.md#core-traits).
+not iteration order. `TryClone` is a fallible interface with an associated
+`Error`, not a derive. Either `Copy` or `Clone` satisfies a `TryClone`
+bound without fixing its associated error. See [core traits](../stdlib/core.md#core-traits).
 
 ## Fixed operator traits and scalar const fn
 

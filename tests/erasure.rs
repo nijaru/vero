@@ -398,7 +398,9 @@ fn main() {
     let from_mem = MemBox[int].new(8)?
     assert(from_collections < from_mem)
     drop(take byte)
-    let b = a.clone()
+    let payload: int = a.clone()
+    let b: Box[int] = a.try_clone()?
+    assert(payload == 11)
     assert(a == b and a < Box.new(12)?)
     let Ok(c) = Box.new_recover(13) else { assert(false); return }
     assert(c > a)
@@ -429,6 +431,14 @@ fn rejects_invalid_interfaces_and_access() {
     let dir = fixture();
     let root = dir.path();
     for (line, diagnostic) in [
+        (
+            "@derive(Clone) struct Snapshot { item: Box[int] }",
+            "deriving Clone requires Clone components",
+        ),
+        (
+            "@derive(Clone) struct Snapshot { items: List[int] }",
+            "deriving Clone requires Clone components",
+        ),
         (
             "fn bad(x: dyn Store) {}",
             "missing associated type binding Error",

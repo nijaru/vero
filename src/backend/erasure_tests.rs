@@ -52,7 +52,7 @@ fn direct_scorer_and_zst_skip_allocation_and_box_refusal_preserves_its_owner() {
     assert!(out.status.success(), "{out:?}");
     assert_eq!(
         String::from_utf8(out.stdout).unwrap(),
-        "refused\nevent 10\nrefused\nevent 2\nevent 11\nalloc\nevent 1\nfree\nalloc\nevent 3\nfree\nevent 4\nevent 4\n"
+        "refused\nevent 10\nrefused\nevent 2\nevent 11\nalloc\nrefused\nevent 5\nevent 12\nevent 1\nfree\nalloc\nevent 3\nfree\nevent 4\nevent 4\n"
     );
 }
 
@@ -61,6 +61,10 @@ trait Tag { fn tag(self) -> int }
 struct Tracked { id: int }
 struct Empty {}
 fn record(id: int) { assert(id > 0) }
+impl TryClone for Tracked {
+    type Error = AllocationError
+    fn try_clone(self) -> Self ! AllocationError { Tracked { id: self.id + 4 } }
+}
 impl Drop for Tracked { fn drop(mut self) { record(self.id) } }
 impl Drop for Empty { fn drop(mut self) { record(4) } }
 impl Tag for Tracked { fn tag(self) { self.id } }
@@ -81,6 +85,8 @@ fn main() {
     let Err(.Refused) = Box.new(Tracked { id: 2 }) else { trap() }
     record(11)
     let thin = Box.new(take owner)?
+    let Err(.Refused) = thin.try_clone() else { trap() }
+    record(12)
     assert(thin.id == 1)
     drop(take thin)
     let fat: Box[dyn Tag] = Box.new(Tracked { id: 3 })?
@@ -103,8 +109,7 @@ extern "C" fn __probe_record(id: i64) { println!("event {id}"); }
 #[unsafe(no_mangle)]
 extern "C" fn __probe_alloc(size: usize, align: usize) -> *mut u8 {
     assert_ne!(size, 0);
-    if ATTEMPTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 2
-    {
+    if matches!(ATTEMPTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed), 0 | 1 | 3) {
         println!("refused");
         return std::ptr::null_mut();
     }
