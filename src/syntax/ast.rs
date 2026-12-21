@@ -427,7 +427,7 @@ pub enum LoopHead {
     Loop,
     While(Condition),
     For(Pattern, Expr),
-    Pull(Pattern, Expr),
+    Pull(Pattern, Span, Expr),
 }
 
 #[derive(Clone, Debug)]

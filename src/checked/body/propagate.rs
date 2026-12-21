@@ -86,7 +86,7 @@ impl Body<'_, '_> {
         self.ensure_transfer(span)?;
         let value = self.result_operand(inner, context)?;
         let value = self.acquire_sum_value(value)?;
-        self.propagate_value(value, context.exact(), span, false)
+        self.propagate_value(value, context.exact(), span)
     }
 
     pub(super) fn catch(
@@ -136,7 +136,6 @@ impl Body<'_, '_> {
         value: CheckedExpr,
         expected: Option<&Type>,
         span: Span,
-        exact: bool,
     ) -> Result<CheckedExpr> {
         let ret = self.normalize(&self.ret);
         let enclosing_error = self
@@ -181,27 +180,19 @@ impl Body<'_, '_> {
                             error_name()
                         ),
                     )
-                    .hint(if exact {
-                        "Declare a fallible return type or read the cursor explicitly to handle errors."
-                    } else {
-                        "Handle the error with `catch` or declare a fallible return type."
-                    })
+                    .hint("Handle the error with `catch` or declare a fallible return type.")
                 })?;
                 if *err != target {
-                    let variant = if exact {
-                        None
-                    } else {
-                        self.error_variant(&target, &err)
-                    };
-                    let Some((id, index)) = variant else {
+                    let Some((id, index)) = self.error_variant(&target, &err) else {
                         let source = error_name();
                         let target = target.display_in(self.program(), &self.env.generics);
-                        return Err(invalid(span, format!("cannot propagate {source} as {target}"))
-                            .hint(if exact {
-                                "A fallible loop requires the same error type. Read the cursor explicitly to convert it."
-                            } else {
-                                "Use `catch` to handle the error or map it to the declared error type."
-                            }));
+                        return Err(invalid(
+                            span,
+                            format!("cannot propagate {source} as {target}"),
+                        )
+                        .hint(
+                            "Use `catch` to handle the error or map it to the declared error type.",
+                        ));
                     };
                     // The parser ends the propagation span at the ASCII `?`.
                     self.checker.note_from_variant(

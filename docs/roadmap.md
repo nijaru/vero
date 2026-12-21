@@ -68,19 +68,25 @@ now distinguish direct loans and same-type forwarding from a new loan
 inside a different record. The [diagnostic edit](comparisons.md#can-an-importer-predict-when-a-diagnostic-releases-the-reader)
 checks the provider, facade and reader separately.
 
+The [loop extraction trial](comparisons.md#does-extracting-the-loop-force-an-indirect-call)
+kept stop decisions with the caller. A [fallible binding](spec/04-control-and-errors.md#loops-and-scoped-iteration)
+and an explicit step now propagate the same causes. Keep explicit reads
+when adding a path or recovering after a bad line.
+
 ### Active sprint · days
 
-**Extract a fallible loop body without changing what exits or gets cleaned up.**
-Start with [Logscope's reader](../examples/logscope/src/main/main.vro).
-Compare a direct loop, a named helper and a callback against the
-[iteration alternatives](design/iteration.md).
+**Make callback extraction predictable.** A named fallible helper can
+return a bare success and use `fail`. In a contextually typed closure,
+the same body needs a written fallible header or explicit `Ok` and
+`Err`. Decide whether that distinction earns its cost.
 
-1. Skip a record, stop early and fail after partial progress. Track the
-   next unread line, error context and cleanup order across extraction.
-2. Repeat with an owning collection instead of a refillable source.
-   Which control decisions belong to the traversal and which to its caller?
-3. Check diagnostics for an invalid extraction and compare optimized
-   output, allocation and throughput before changing the language or API.
+1. Move a stopping condition between a named helper, an inline closure
+   and a stored policy. Preserve early exits, captures and error context.
+2. Compare written and inferred result boundaries for a generic caller,
+   including a result that is itself a payload. Check whether changing
+   a provider can silently redirect an exit or add a wrapper.
+3. Compare diagnostics and optimized calls across modules. Keep one
+   rule that explains both the common case and the nested result.
 
 ### Review coverage
 

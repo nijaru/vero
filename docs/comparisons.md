@@ -1174,6 +1174,25 @@ build, not speed measurements, a code size survey or Vero lowering.
 The [proposal](design/first-success.md) keeps the callable's type out of
 the caller's way without requiring type erasure at runtime.
 
+In Vero, a Logscope trial counted API requests until the first 503.
+Four scans used an explicit `next()?`, a `for line?` binding, a named
+helper and a scoped callback returning `bool ! StopError`. All skipped
+nonmatching services, stopped **after** counting the 503 and left the
+malformed next line unread. A malformed second line instead reported
+`Invalid(2, MissingField)`; invalid UTF-8 produced `Read(InvalidUtf8)`.
+A callback can't `break` its caller's loop;
+it returns the stop decision. A consuming list trial dropped the skipped
+and stopping items, then the unvisited suffix in reverse order, on both
+stop and failure. Unlike the cursor, there was nothing to resume.
+
+At opt 3 on macOS arm64 the two inline scans produced byte-identical
+executables. Neither extracted scan added an indirect call or an
+allocator call in the generated main routine. This doesn't count
+allocations inside the reader. With 320,000 alternating web/API records
+on stdin, each reported 160,000. Median process times were 26, 28, 25
+and 25 ms respectively (12 rotated runs per version after four warmups;
+22–70 ms overall). The spread doesn't support ranking them.
+
 ### When does the writer see the first failure?
 
 With an eight-byte buffer and a single append, a scripted sink accepted

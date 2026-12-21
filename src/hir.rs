@@ -562,7 +562,7 @@ impl BodySites<'_> {
                 match &**head {
                     ast::LoopHead::Loop => {}
                     ast::LoopHead::While(c) => self.condition(c),
-                    ast::LoopHead::For(_, e) | ast::LoopHead::Pull(_, e) => self.expr(e),
+                    ast::LoopHead::For(_, e) | ast::LoopHead::Pull(_, _, e) => self.expr(e),
                 }
                 self.block(body);
             }

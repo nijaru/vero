@@ -34,16 +34,15 @@ doesn't unwrap optional items. For a named cursor, `for line? in mut input`
 calls `input.next()?` at each step, including the final EOF check.
 Resolve that method on the cursor or its declared bound. It must return
 `Result[T?, E]`. Bind the payload of `Some` as `T`, stop on `None` and
-propagate exactly `E` on failure. A fresh cursor lives through the loop;
-a named one stays with its caller. Neither form extends a line's lifetime.
+propagate a failure just like `next()?`, including an exact `@from` tag.
+A fresh cursor lives through the loop; a named one stays with its caller.
+Neither form extends a line's lifetime.
 
-Reject a missing `?` for this fallible cursor, a missing `mut` on a named
-cursor, or a saved line still read after refill. A body error exits
-without reading again. Only a step that actually runs can fail. The
-marker doesn't check opening the stream, convert errors, or promise
-a fallible close. Use the explicit loop below when a library needs to
-map a read error to `.Input`. A type that only offers a visitor doesn't
-gain a pull operation by supporting callbacks.
+Reject a missing `mut` on a named cursor or a saved line still needed
+after refill. A body failure exits without another read. The marker
+doesn't check opening the stream or promise a fallible close. Use an
+explicit step when the error needs context beyond its cause. A visitor
+alone doesn't supply a pull operation.
 
 For gzip, keep `std.io.stdin`, import `gzip.{lines, next}` instead of
 `std.io.next` and change just the initializer to
@@ -69,9 +68,9 @@ import tally.{Counts, record, Problem}
 pub enum Failure { Input(ReadError), Format(ParseError), Count(Problem) }
 
 pub fn accumulate(mut input: Lines, mut counts: Counts) -> Result[Unit, Failure] {
-    while let Some(line) = next(mut input).map_error(.Input)? {
-        if let Some(name) = service_name(line).map_error(.Format)? {
-            record(mut counts, name).map_error(.Count)?
+    while let Some(line) = next(mut input).map_err(Failure.Input)? {
+        if let Some(name) = service_name(line).map_err(Failure.Format)? {
+            record(mut counts, name).map_err(Failure.Count)?
         }
     }
     Ok(())
@@ -116,9 +115,9 @@ pub enum Failure { Input(ReadError), Format(ParseError), Count(Problem) }
 
 pub fn accumulate[S](mut input: S, next: fn(mut source: S) -> Result[Str?, ReadError] from(source), mut counts: Counts)
     -> Result[Unit, Failure] {
-    while let Some(line) = next(mut input).map_error(.Input)? {
-        if let Some(name) = service_name(line).map_error(.Format)? {
-            record(mut counts, name).map_error(.Count)?
+    while let Some(line) = next(mut input).map_err(Failure.Input)? {
+        if let Some(name) = service_name(line).map_err(Failure.Format)? {
+            record(mut counts, name).map_err(Failure.Count)?
         }
     }
     Ok(())
@@ -293,121 +292,21 @@ the following result-valued loop remains an alternative.
 
 ## Alternative: make the loop return a result
 
-The [loop overlay](iteration.lark) is separate from the working grammar.
-The following sketches test whether removing the named cursor and
-`Some` pattern earns a second loop contract. Here `decoder` is a
-hypothetical suspendable producer, **not** the pull adapter above.
+The [loop overlay](iteration.lark) tried `for line in decoder { ... }?`
+for both pull cursors and suspendable producers. The trailing `?` checked
+producer failures, including a bad trailer at EOF. A local `break` gave
+`Ok(())`; a body failure or return exited the enclosing function instead.
+This separation matters: tagging the loop result as `.Input` must never
+relabel a malformed record or failed count update.
 
-### Write the command first
-
-```text
-import std.io.stdin
-import warnings.service_name
-import tally.{Counts, record, print_rows}
-
-fn main() {
-    var counts = Counts()
-    for line in stdin().lines() {
-        if let Some(name) = service_name(line)? {
-            record(mut counts, name)?
-        }
-    }?
-    print_rows(counts)?
-}
-```
-
-The last `?` on the loop checks the **read**, including the read that
-would have supplied the next line. A `?` inside checks that operation
-as usual. No input buffer, visitor, step type or combined error enum in
-the command. Replacing `stdin().lines()` with `decoder(stdin())` changes
-only the producer, provided it supports [controlled delivery](#who-controls-the-next-read).
-The decoder must deliver the same validated lines for
-equivalent input. It need not store one after the body finishes.
-
-For `WARN API first`, `INFO ignored`, `WARN db slow`, `WARN API retry`,
-print `API 2` then `db 1`. A malformed warning stops before the next
-logical read. A later invalid UTF-8 sequence stops a previously successful
-scan before `print_rows`. Neither failure undoes updates already made.
-The command owns the partial table and drops it. A printing failure can
-still leave partial output.
-
-## Extract the operation without losing the failure stage
-
-A library caller wants to keep the partial counts and distinguish a bad
-record from a decoder failure. Move the same body into `report`. `Decoder`
-can expose a line only during a visit, provided the loop controls whether
-it resumes. The client needs neither a returned view nor a per-line copy.
-
-```text
-// report
-import std.io.{Decoder, ReadError}
-import warnings.{service_name, ParseError}
-import tally.{Counts, record, Problem}
-
-pub enum Failure { Input(ReadError), Format(ParseError), Count(Problem) }
-
-pub fn accumulate(take input: Decoder, mut counts: Counts)
-    -> Result[Unit, Failure] {
-    let scan = for line in take input {
-        if let Some(name) = service_name(line).map_error(.Format)? {
-            record(mut counts, name).map_error(.Count)?
-        }
-    }
-    map_error(take scan, .Input)
-}
-```
-
-```text
-import std.io.{stdin, decoder}
-import report.accumulate
-import tally.{Counts, print_rows}
-
-fn main() {
-    var counts = Counts()
-    accumulate(decoder(stdin()), mut counts)?
-    print_rows(counts)?
-}
-```
-
-`scan` is `Result[Unit, ReadError]`. Only completion or a source error
-reaches that binding. A body `return` or `?` exits `accumulate` instead;
-it cannot be mislabeled `.Input`. The loop is **not** a closure boundary.
-There is no `Result[Result[...]]` to unpack. `take input` consumes the
-named decoder, not the strings it lends. Returning a parse error containing
-a view of the current line is invalid here. Keep an offset, copy the needed
-detail or report it while the line lives. A type tag cannot extend a loan.
-
-## What the source must provide
-
-| Source | Access during the body | Result of the loop |
-| --- | --- | --- |
-| `for trip in trips` | Read a live entry | `Unit` |
-| `for trip in mut trips` | Edit a live entry exclusively | `Unit` |
-| `for line in stdin().lines()` | Read the cursor's current bytes | `Result[Unit, ReadError]` |
-| `for line in decoder(stdin())` | Read bytes local to this visit | `Result[Unit, ReadError]` |
-
-The source contract fixes fallibility, not the body. An array loop with a
-fallible write inside still needs only the `?` on the write. A fallible
-source still needs handling even if the body is empty. Removing the loop's
-`?` in the first command must diagnose the `for` header: **Reading can
-fail. Propagate the loop result with `}?` or handle it explicitly.**
-Changing a library source from plain to fallible must not silently change
-its callers' failure behavior.
-
-A visit-capable source promises sequential, synchronous delivery. It may
-not retain, replay or overlap the body. One visit must finish before the
-next starts. An early function exit must end the visit, release source
-resources once and leave without another logical read. This doesn't undo
-buffered read-ahead. A producer needing a fallible finish on early exit
-needs an explicit [completion contract](owners.md#what-if-the-last-write-fails);
-it can't silently turn a body error into success or another read error.
-
-One possible implementation uses an internal continue-or-exit result to
-carry the body's control flow through a producer call. Keep that result
-separate from the producer's own failure. Simply passing an ordinary
-callback is insufficient: it could swallow the exit and visit again. For example, a decoder could observe a body failure, read another line
-and report that later read error instead. A matching function type alone
-must not qualify a provider for `for`.
+For a cursor, the [binding](#from-a-file-filter-to-a-compressed-stream)
+puts the check next to the item and needs no new result convention.
+For a producer that can lend an item only during a visit, the harder
+question is whether the caller can prevent another read. The existing
+[scoped iteration protocols](../spec/05-generics-and-traits.md#scoped-iteration)
+check exit handling. An ordinary callback signature alone promises no
+such thing: a producer might swallow a stop and replace a body failure
+with a later read error.
 
 ### Who controls the next read?
 

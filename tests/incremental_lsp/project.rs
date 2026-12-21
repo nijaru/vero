@@ -35,6 +35,49 @@ fn symbols(client: &mut Client, file: &str) -> Value {
 }
 
 #[test]
+fn pull_marker_tracks_the_same_error_tag_as_an_explicit_step() {
+    let temp = project();
+    let root = temp.path();
+    let lib = "pub enum Problem { @from Input(int) }\n";
+    let source = r#"import .feed.Problem
+struct Cursor {}
+impl Cursor { fn next(mut self) -> int? ! int { fail 1 } }
+fn scan(mut cursor: Cursor) -> ! Problem {
+    for n ? in mut cursor { break }
+    let _ = cursor.next()?
+}
+fn main() {}
+"#;
+    let provider = uri(&write(root, "src/feed/lib.vro", lib));
+    let file = uri(&write(root, "src/main.vro", source));
+    let mut client = Client::launch(root);
+    client.open(&file, source);
+    client.open(&provider, lib);
+    for line in [4, 5] {
+        let col = source.lines().nth(line).unwrap().find('?').unwrap();
+        let hover = client.request("textDocument/hover", at(&file, line, col));
+        assert!(
+            hover["contents"]["value"]
+                .as_str()
+                .unwrap()
+                .contains("@from Problem.Input(int)"),
+            "{hover}"
+        );
+    }
+    client.change(&provider, 2, &lib.replace("@from ", ""));
+    let report = reports(&mut client, &provider);
+    let error = &report[&file][0];
+    assert_eq!(error["range"], range(4, 10, 11), "{error}");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("cannot propagate int as Problem")
+    );
+    client.finish();
+}
+
+#[test]
 fn borrowing_a_diagnostic_requires_a_provider_edit_before_the_reader_is_frozen() {
     let temp = project();
     let root = temp.path();

@@ -132,6 +132,7 @@ impl Body<'_, '_> {
     pub(super) fn pull_condition(
         &mut self,
         pattern: &ast::Pattern,
+        marker: Span,
         source: &ast::Expr,
     ) -> Result<(CheckedCondition, Option<CheckedStmt>)> {
         self.ensure_transfer(pattern.span)?;
@@ -183,7 +184,7 @@ impl Body<'_, '_> {
                 "fallible loop requires next(mut self) returning an optional item or an error",
             ));
         }
-        let value = self.propagate_value(step, None, span, true)?;
+        let value = self.propagate_value(step, None, marker)?;
         let value = self.acquire_pattern_value(value, true)?;
         let Type::Option(item) = &value.ty else {
             unreachable!()

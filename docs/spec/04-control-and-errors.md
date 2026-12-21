@@ -112,11 +112,12 @@ on mismatch.
 
 `for line? in mut cursor { ... }` is a pull loop. It checks the same
 step as `while let Some(line) = cursor.next()? { ... }`. The method
-must take just a mutable receiver and return `T? ! E`. The loop propagates
-the same error type without conversion, or reports it directly in an
-[untyped entry point](#errors-in-an-untyped-entry-point). Use an explicit
-read to recover or map errors. Only the outer option signals EOF: an optional item is
-still an item. The binding is a single name or `_`.
+must take just a mutable receiver and return `T? ! E`. The binding's
+`?` follows [ordinary propagation](#result-first-error-handling), including
+a unique `@from` wrapper in a typed function. It applies only to
+`next()`, never to the body. Use an explicit read for recovery or to
+add context such as a file path. Only the outer option signals EOF:
+an optional item is still an item. Bind one name or `_`.
 
 A named cursor requires `mut`. A fresh call such as `stdin().lines()`
 is evaluated once and its cursor is dropped on loop exit. A break,

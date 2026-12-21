@@ -655,7 +655,7 @@ impl<'a> Layout<'a> {
                 match head.as_ref() {
                     LoopHead::Loop => {}
                     LoopHead::While(cond) => self.condition(cond),
-                    LoopHead::For(pat, value) | LoopHead::Pull(pat, value) => {
+                    LoopHead::For(pat, value) | LoopHead::Pull(pat, _, value) => {
                         self.pattern(pat);
                         self.expr(value);
                     }

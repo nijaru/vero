@@ -47,6 +47,16 @@ pub fn open() -> Feed { Feed { pos: 0 } }
         root.join("src/main.vro"),
         r#"
 import .feed.open
+enum Problem { @from Input(int), Body(int) }
+fn extracted(n: int) -> ! Problem {
+    if n == 2 { fail .Body(20) }
+}
+fn tagged(stop: bool) -> ! Problem {
+    for n? in open() {
+        if n == 1 { continue }
+        if stop { extracted(n)? }
+    }
+}
 fn scan(stop: int) -> ! int {
     for n? in open() {
         if stop == 1 { break }
@@ -60,6 +70,8 @@ fn main() -> ! int {
     scan(1)?
     let Err(20) = scan(2) else { assert(false); return }
     scan(3)?
+    let Err(.Body(20)) = tagged(true) else { trap() }
+    let Err(.Input(30)) = tagged(false) else { trap() }
     let Err(30) = scan(4) else { assert(false); return }
     var cursor = open()
     assert((cursor.next()? ?? 0) == 1)
@@ -69,7 +81,7 @@ fn main() -> ! int {
     )
     .unwrap();
     let out = vero(root, &["run"]);
-    assert_eq!(out.stdout, b"1\n0\n1\n1\n3\n2\n", "{out:?}");
+    assert_eq!(out.stdout, b"1\n0\n1\n1\n2\n3\n3\n2\n", "{out:?}");
     success(out);
     fs::write(
         &provider,

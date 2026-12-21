@@ -1997,11 +1997,11 @@ impl<'a> Parser<'a> {
         } else {
             self.expect("for")?;
             let pattern = self.pattern()?;
-            let pull = self.eat("?");
+            let pull = self.at("?").then(|| self.bump().span);
             self.expect("in")?;
             let source = self.expression(Layout::ControlHead, 0)?;
-            if pull {
-                LoopHead::Pull(pattern, source)
+            if let Some(marker) = pull {
+                LoopHead::Pull(pattern, marker, source)
             } else {
                 LoopHead::For(pattern, source)
             }

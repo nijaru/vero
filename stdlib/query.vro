@@ -8,7 +8,7 @@ pub enum QueryError {
 }
 
 pub fn find[S: LineSource](mut input: S, matches: (Str) -> bool) -> Str? ! IoError from input {
-    while let Some(line) = input.next()? {
+    for line? in mut input {
         if matches(line) {
             return Some(line)
         }

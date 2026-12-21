@@ -515,8 +515,9 @@ impl Body<'_, '_> {
                 self.scopes.push(BTreeMap::new());
                 // The cursor initializer runs outside the loop. In particular,
                 // a transfer in a call argument cannot target this loop.
-                let (pull, cursor) = if let LoopHead::Pull(pattern, source) = head.as_ref() {
-                    let (condition, binding) = self.pull_condition(pattern, source)?;
+                let (pull, cursor) = if let LoopHead::Pull(pattern, marker, source) = head.as_ref()
+                {
+                    let (condition, binding) = self.pull_condition(pattern, *marker, source)?;
                     (Some(condition), binding)
                 } else {
                     (None, None)
