@@ -35,9 +35,9 @@ const STORAGE: [&str; 6] = [
         total += removed.x - i
         if let Some(_) = pool.get(id) { return -1 }
     }"#,
-    r#"var arena = Arena.new(64)
+    r#"var arena = Arena.new(64) catch _ => trap()
     for i in 0..n {
-        let row = arena.alloc(Row { x: value(i), offset: i })
+        let row = arena.alloc(Row { x: value(i), offset: i }) catch _ => trap()
         total += row.x
         arena.reset()
     }"#,

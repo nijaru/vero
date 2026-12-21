@@ -149,12 +149,13 @@ whole-arena loan. Each successful allocation produces fresh storage
 and leaves earlier allocations valid, so multiple `ArenaVal[T]` owners
 from the same arena can be live together.
 
-- `arena.alloc(take v)` returns `ArenaVal[T] from self` and traps on
-  allocation refusal.
-- `arena.try_alloc(take v)` returns `ArenaVal[T] ! (AllocationError, T) from self`.
-  The arena dependency applies to the successful owner. On refusal it
-  returns the allocation error and the actual unaccepted `v`, without
-  exposing any new storage.
+- `Arena.new(capacity)?` reserves a fixed byte budget. Negative capacity
+  traps; failure to reserve the region returns `AllocationError.Refused`.
+- `arena.alloc(take v)` returns `ArenaVal[T] ! AllocationError from self`.
+  If the aligned payload does not fit, it drops the input and reports
+  refusal without advancing the cursor.
+- `arena.alloc_recover(take v)` returns the original input with the
+  error instead. Only the successful owner depends on the arena.
 
 `ArenaVal[T]` is an affine owner with a dependency on the arena.
 The payload must be `Storable`; the wrapper itself is not. A view into

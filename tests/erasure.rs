@@ -293,13 +293,13 @@ fn read_owner(owner: Box[dyn Store[int, Error = StoreError] + Send + Share]) -> 
     owner.len()
 }
 fn flow() -> void ! StoreError {
-    let temporary_drops = Arc.new(Atomic.new(0))
+    let temporary_drops = Arc.new(Atomic.new(0))?
     assert(alternate(temporary_drops)?.get(0)? == 0)
     assert(forward[int](alternate(temporary_drops)?, 0)? == 0)
     assert(read_owner(alternate(temporary_drops)?) == 2)
     assert(read_owner(Memory.boxed(7, temporary_drops)?) == 1)
     if let count = temporary_drops.inspect() { assert(count.load() == 4) }
-    let drops = Arc.new(Atomic.new(0))
+    let drops = Arc.new(Atomic.new(0))?
     {
         var thin = Memory.boxed(2, drops)?
         thin.inc()
@@ -503,7 +503,7 @@ fn rejects_invalid_interfaces_and_access() {
             "associated type Error does not match",
         ),
         (
-            "fn bad() { let x: Box[dyn Plain + Send] = Box.new(Arena.new(4)) catch _ => trap() }",
+            "fn bad() { let x: Box[dyn Plain + Send] = Box.new(Arena.new(4) catch _ => trap()) catch _ => trap() }",
             "does not implement Send",
         ),
         ("fn bad(x: dyn Extra) {}", "no fixed erased signature"),

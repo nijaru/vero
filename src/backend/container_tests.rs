@@ -34,6 +34,10 @@ fn native_arena_and_list_cleanup_ledger() {
         "mod runtime_text;",
         &format!("mod runtime_text {{ {text} }}"),
     );
+    let source = source.replace(
+        "__vero_alloc(layout.size(), layout.align()).cast::<ArenaHeader>()",
+        "if REFUSE_REGION.swap(false, Relaxed) { std::ptr::null_mut() } else { __vero_alloc(layout.size(), layout.align()).cast::<ArenaHeader>() }",
+    );
     let runtime = prepare_runtime(&format!("{source}\n{PROBE}")).unwrap();
     let mlir = mlir::lower(
         &mono,
@@ -66,10 +70,14 @@ fn native_arena_and_list_cleanup_ledger() {
         trace.lines().collect::<Vec<_>>(),
         [
             "reading: retry 猫",
+            "drop 4",
+            "handled",
             "drop 3",
             "drop 2",
             "drop 1",
             "arena free",
+            "drop 4",
+            "handled",
             "drop 3",
             "drop 2",
             "drop 1",
@@ -131,12 +139,14 @@ impl Write for Tracked {
     fn write_all(mut self, input: Span[u8]) -> ! int { assert(false) }
 }
 
-fn exercise_arena(explicit: bool) {
-    var arena = Arena.new(16)
-    let a = arena.alloc(Tracked { id: 1 })
+fn exercise_arena(explicit: bool) -> ! AllocationError {
+    var arena = Arena.new(16)?
+    let a = arena.alloc(Tracked { id: 1 })?
     let a_moved = take a
-    let b = arena.alloc(Tracked { id: 2 })
-    match arena.try_alloc(Tracked { id: 3 }) {
+    let b = arena.alloc(Tracked { id: 2 })?
+    let Err(.Refused) = arena.alloc(Tracked { id: 4 }) else { trap() }
+    print("handled") catch _ => trap()
+    match arena.alloc_recover(Tracked { id: 3 }) {
         Ok(_) => assert(false),
         Err((.Refused, c)) => { assert(c.id == 3); drop(take c) },
     }
@@ -182,8 +192,9 @@ fn main() {
     let Err(.Refused) = text(f"reading: {input}") else { assert(false); return }
     let Ok(saved) = text(input) else { assert(false); return }
     assert(saved.str() == input)
-    exercise_arena(false)
-    exercise_arena(true)
+    let Err(.Refused) = Arena.new(16) else { trap() }
+    exercise_arena(false)?
+    exercise_arena(true)?
     buffer()
     {
         var xs = List[Tracked].new()
@@ -241,6 +252,7 @@ fn main() {
 "#;
 
 const PROBE: &str = r#"
+static REFUSE_REGION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static REFUSE_TEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static ATTEMPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static LIVE: std::sync::Mutex<Vec<(usize, u64, usize, usize)>> = std::sync::Mutex::new(Vec::new());

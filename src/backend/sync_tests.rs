@@ -74,7 +74,7 @@ fn native_refcount_cleanup_and_allocation_refusal() {
     );
     assert_eq!(
         String::from_utf8(result.stdout).unwrap(),
-        "drop 1\nfree 1\nrefused 2\ndrop 2\ndrop 3\nfree 3\nrefused 4\ndrop 4\n"
+        "drop 1\nfree 1\nrefused 2\ndrop 2\ndrop 3\nfree 3\nrefused 4\ndrop 4\nfree 5\nrefused 6\ndrop 6\nrefused 7\ndrop 7\n"
     );
 }
 
@@ -86,24 +86,26 @@ fn observe(id: int) { assert(id > 0) }
 fn race() { assert(false) }
 impl Drop for Probe { fn drop(mut self) { observe(self.id) } }
 fn main() {
-    let a = Shared.new(Probe { id: 1 })
+    let a = Shared.new(Probe { id: 1 })?
     let w = a.downgrade()
     drop(take a)
     if let Some(_) = w.upgrade() { assert(false) }
     drop(take w)
-    match Shared.try_new(Probe { id: 2 }) {
+    match Shared.new_recover(Probe { id: 2 }) {
         Ok(_) => assert(false),
         Err((.Refused, owner)) => { assert(owner.id == 2); drop(take owner) },
     }
-    let a = Arc.new(Probe { id: 3 })
+    let a = Arc.new(Probe { id: 3 })?
     let w = a.downgrade()
     drop(take a)
     if let Some(_) = w.upgrade() { assert(false) }
     drop(take w)
-    match Arc.try_new(Probe { id: 4 }) {
+    match Arc.new_recover(Probe { id: 4 }) {
         Ok(_) => assert(false),
-        Err((.Refused, owner)) => { assert(owner.id == 4); drop(take owner) },
+        Err((.Refused, owner)) => { assert(owner.id == 4); let retry = Arc.new(take owner)?; drop(take retry) },
     }
+    let Err(.Refused) = Shared.new(Probe { id: 6 }) else { trap() }
+    let Err(.Refused) = Arc.new(Probe { id: 7 }) else { trap() }
     race()
     let Err(.Cancelled) = sleep(Duration.ns(0)) else { assert(false); return }
     let Err(.Cancelled) = sleep_until(Instant.now()) else { assert(false); return }
@@ -116,7 +118,7 @@ static LIVE: std::sync::Mutex<Vec<(usize, usize, usize, usize)>> = std::sync::Mu
 
 fn __test_alloc(size: usize, align: usize) -> *mut u8 {
     let id = ATTEMPTS.fetch_add(1, Relaxed) + 1;
-    if id == 2 || id == 4 {
+    if matches!(id, 2 | 4 | 6 | 7) {
         println!("refused {id}");
         return std::ptr::null_mut();
     }

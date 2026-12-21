@@ -86,14 +86,15 @@ guarantees initialized, immutable storage for the entire program under the
 ### Arena
 
 ```vero
-fn new(capacity: int) -> Arena
-fn alloc[T](self, take v: T) -> ArenaVal[T] from self
-fn try_alloc[T](self, take v: T) -> ArenaVal[T] ! (AllocationError, T) from self
+fn new(capacity: int) -> Arena ! AllocationError
+fn alloc[T](self, take v: T) -> ArenaVal[T] ! AllocationError from self
+fn alloc_recover[T](self, take v: T) -> ArenaVal[T] ! (AllocationError, T) from self
 fn reset(mut self) -> void
 ```
 
 `Arena.new` reserves a scoped bump region of the given capacity in
-bytes. A negative capacity traps. Allocation through the shared
+bytes. A negative capacity traps. If the region cannot be reserved,
+`new` returns `AllocationError.Refused`. Allocation through the shared
 receiver claims fresh aligned storage without invalidating previous
 allocations. `ArenaVal[T]` is an affine owner with direct field access
 to its payload and a dependency on the arena. A move transfers the
@@ -103,8 +104,9 @@ without an explicit drop once derived views and outstanding operations
 also finish. If the payload needs destruction, the loan lasts through
 lexical cleanup or explicit `drop(take x)`, which destroys it exactly
 once. Reset and arena destruction reclaim the region in constant time
-after all dependent loans and admitted operations end. `try_alloc`
-returns the original unaccepted owner on refusal. `alloc` traps on refusal.
+after all dependent loans and admitted operations end. If an item does
+not fit, the cursor stays put. `alloc` drops the input and reports
+`AllocationError.Refused`; `alloc_recover` returns the input with the error.
 
 ### Pool
 

@@ -22,6 +22,36 @@ impl CheckedFunction {
 }
 
 impl Checker<'_> {
+    pub(super) fn register_owner_constructor(&mut self, name: &str, owner: Type, op: BuiltinOp) {
+        let elem = Type::Param(0);
+        let inputs = [("v", ParamIntent::Take, elem.clone())];
+        self.register_container_intrinsic(
+            "new_recover",
+            owner.clone(),
+            Some("T"),
+            inputs.to_vec(),
+            owner.clone(),
+            Some(self.allocation_refusal(elem)),
+            vec![],
+            op,
+        );
+        let b = self.checked.builtins;
+        let mut f = io::io_function(
+            "new",
+            io::params(&inputs),
+            owner.clone(),
+            Some(Type::Enum(b.allocation_error_enum, vec![])),
+        );
+        f.inherent_on = Some(owner);
+        f.impl_generic_count = 1;
+        f.generics = io::binder("T", vec![io::trait_ref(b.storable_trait)]);
+        self.check_io_body(
+            &mut f,
+            &format!("fn body() {{ {name}[T].new_recover(take v) catch (err, _) => fail err }}"),
+        );
+        self.push_io_function(f);
+    }
+
     pub(super) fn allocation_refusal(&self, item: Type) -> Type {
         Type::Tuple(vec![
             Type::Enum(self.checked.builtins.allocation_error_enum, vec![]),

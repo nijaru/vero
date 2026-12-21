@@ -404,7 +404,7 @@ fn request_arena_specimen_qualifies_and_rejects_early_reset() {
 
     // README rejection control: inserting `arena.reset()` before reading the
     // three allocated requests must fail with a live loan conflict.
-    let anchor = "    let serve = arena.try_alloc(Request { work: 5, children: [0, 0] }) catch _ => fail .ArenaFull\n";
+    let anchor = "    let serve = arena.alloc(Request { work: 5, children: [0, 0] }) catch _ => fail .ArenaFull\n";
     assert!(source.contains(anchor));
     let rejected = source.replacen(anchor, &format!("{anchor}    arena.reset()\n"), 1);
     fs::write(root.join("bad_reset.vro"), &rejected).unwrap();

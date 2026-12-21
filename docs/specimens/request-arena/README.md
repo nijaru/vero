@@ -20,10 +20,11 @@ Removing D makes its ID fail lookup even after another insertion.
 
 ## Allocation, refusal, and cleanup
 
-`arena.try_alloc` borrows the arena for reading. On success it transfers
+`arena.alloc` borrows the arena for reading. On success it transfers
 the request into fresh storage and returns an `ArenaVal[Request]` backed
-by the arena. On refusal it returns the allocation error and the original
-request. `request_work` discards that pair and reports `.ArenaFull`.
+by the arena. If the request does not fit, `alloc` drops it and
+`request_work` reports `.ArenaFull`. Failure to reserve the region itself
+propagates as `.Storage`. Use `alloc_recover` to retry with the same input.
 `arena.reset()` requires `mut self`, so all dependent loans and
 outstanding operations must end first. `ArenaVal[Request]` has trivial
 drop, so its loan can end at last use while the binding is still in scope.
@@ -44,11 +45,11 @@ impl Drop for CountedHandle {
     }
 }
 
-test "only the current owner drops the handle" {
-    let drops = Arc.new(Atomic.new(0))
-    var arena = Arena.new(256)
+test "only the current owner drops the handle" -> ! AllocationError {
+    let drops = Arc.new(Atomic.new(0))?
+    var arena = Arena.new(256)?
     {
-        let handle = arena.alloc(CountedHandle { drops: drops.share() })
+        let handle = arena.alloc(CountedHandle { drops: drops.share() })?
         with count = drops.inspect() {
             assert(count.load() == 0)
         }
@@ -57,8 +58,8 @@ test "only the current owner drops the handle" {
     with count = drops.inspect() {
         assert(count.load() == 1)
     }
-    let full = Arena.new(0)
-    let Err((_, refused)) = full.try_alloc(CountedHandle { drops: drops.share() }) else {
+    let full = Arena.new(0)?
+    let Err((_, refused)) = full.alloc_recover(CountedHandle { drops: drops.share() }) else {
         assert(false)
         return
     }

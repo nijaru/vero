@@ -144,7 +144,7 @@ impl Session {
                         fail .Limit
                     }
                     let closure = Closure { body: body.share(), captures: take saved, depth: height }
-                    let handle = Shared.try_new(take closure) catch (e, _) => fail .Storage(e)
+                    let handle = Shared.new(take closure)?
                     .Function(take handle)
                 },
                 .Call(at) => {

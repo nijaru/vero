@@ -110,7 +110,7 @@ enum Command {
 }
 
 fn deadline_cancels_blocked_send() {
-    let drops = Arc.new(Atomic.new(0))
+    let drops = Arc.new(Atomic.new(0)) catch _ => trap()
     var (tx, rx) = Channel[Command].bounded(1) catch _ => {
         assert(false);
         return
@@ -179,7 +179,7 @@ fn deadline_cancels_blocked_receive() {
 }
 
 fn already_cancelled_only_refuses_waits() {
-    let drops = Arc.new(Atomic.new(0))
+    let drops = Arc.new(Atomic.new(0)) catch _ => trap()
     var (tx, rx) = Channel[Item].bounded(1) catch _ => {
         assert(false);
         return
@@ -272,7 +272,7 @@ fn fiber_waits() {
 }
 
 fn receiver_close_drains() {
-    let drops = Arc.new(Atomic.new(0))
+    let drops = Arc.new(Atomic.new(0)) catch _ => trap()
     var (tx, rx) = Channel[Item].bounded(1) catch _ => {
         assert(false);
         return
@@ -320,7 +320,7 @@ fn receiver_close_drains() {
 }
 
 fn receiver_drop_destroys_buffer_and_wakes_sender() {
-    let drops = Arc.new(Atomic.new(0))
+    let drops = Arc.new(Atomic.new(0)) catch _ => trap()
     let m = Mutex.new(item(drops, 1000))
     let (tx, rx) = Channel[Item].bounded(2) catch _ => {
         assert(false);
@@ -475,7 +475,7 @@ fn stress() {
         assert(false);
         return
     }
-    let m = Arc.new(Mutex.new(0))
+    let m = Arc.new(Mutex.new(0)) catch _ => trap()
     var sum = 0
     var seen = [false; 521]
     scope s {
@@ -533,7 +533,7 @@ fn prefetch() {
         assert(false);
         return
     }
-    let applied = Arc.new(Atomic.new(0))
+    let applied = Arc.new(Atomic.new(0)) catch _ => trap()
     let worker = applied.share()
     scope s {
         s.spawn(own || {
@@ -582,8 +582,8 @@ fn natural_eof() {
         return
     }
     let other = tx.clone()
-    let first = Arc.new(Atomic.new(0))
-    let second = Arc.new(Atomic.new(0))
+    let first = Arc.new(Atomic.new(0)) catch _ => trap()
+    let second = Arc.new(Atomic.new(0)) catch _ => trap()
     let a = first.share()
     let b = second.share()
     scope s {
@@ -630,7 +630,7 @@ fn eof_before_completion(local: bool) {
         assert(false);
         return
     }
-    let done = Arc.new(Atomic.new(0))
+    let done = Arc.new(Atomic.new(0)) catch _ => trap()
     let worker = done.share()
     scope s {
         let producer = s.spawn(own || {

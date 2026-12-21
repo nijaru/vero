@@ -18,14 +18,14 @@ impl<'p> Function<'_, 'p> {
     ) -> Option<Value> {
         use ListOp::*;
         if matches!(op, From | WithCapacity | Filled) {
-            let Type::Result { ok, err } = ty else {
+            let Type::Result { ok, .. } = ty else {
                 unreachable!()
             };
             let elem = ok.element().unwrap();
             if op == From {
                 let view = self.sequence(&args[0].value)?;
                 let (base, len) = self.view_parts(&view);
-                return self.new_list(&len, elem, ty, err, Some(ListInit::Copy(base)));
+                return self.new_list(&len, elem, ty, Some(ListInit::Copy(base)));
             }
             let n = self.expr(&args[0].value)?;
             let init = if op == Filled {
@@ -34,7 +34,7 @@ impl<'p> Function<'_, 'p> {
                 None
             };
             self.check_list_size(&n, span);
-            return self.new_list(&n, elem, ty, err, init);
+            return self.new_list(&n, elem, ty, init);
         }
         let receiver = self.address(&args[0].value)?;
         let owner = &args[0].value.ty;
@@ -209,7 +209,6 @@ impl<'p> Function<'_, 'p> {
         n: &Value,
         elem: &Type,
         ty: &Type,
-        err: &Type,
         init: Option<ListInit>,
     ) -> Option<Value> {
         let data = self.allocate_list_data(n, elem);
@@ -234,19 +233,7 @@ impl<'p> Function<'_, 'p> {
             }
             this.insert(&list, 2, n)
         };
-        self.choose(
-            &accepted,
-            &self.ty(ty),
-            |this| {
-                let list = build(this);
-                Some(this.sum(ty, VariantId::Ok, &[(0, list)]))
-            },
-            |this| {
-                let refused = layout::variants(this.module.program, err)[0];
-                let error = this.sum(err, refused, &[]);
-                Some(this.sum(ty, VariantId::Err, &[(0, error)]))
-            },
-        )
+        self.allocated_owner(&accepted, ty, build)
     }
 
     fn prepare_list(

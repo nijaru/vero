@@ -737,8 +737,8 @@ fn parked_channel() {
 fn mixed() -> ! RunError {
     let listener = TcpListener.bind(loopback())?
     let addr = listener.local_addr()?
-    let clients_started = Arc.new(Atomic.new(0))
-    let echoed = Arc.new(Atomic.new(0))
+    let clients_started = Arc.new(Atomic.new(0))?
+    let echoed = Arc.new(Atomic.new(0))?
     let parked_done = Atomic.new(0)
     var (tx, rx) = Channel[int].bounded(4) catch _ => { assert(false); return }
     let sender = tx.clone()

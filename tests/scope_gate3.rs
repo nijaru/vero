@@ -365,8 +365,8 @@ fn refused_preparation_drops_owners_once_without_running_or_retaining_loans() {
     refuse_first_spawn(
         r#"
 test "refused preparation" -> ! SpawnError {
-    let first = Arc.new(Atomic.new(0))
-    let second = Arc.new(Atomic.new(0))
+    let first = Arc.new(Atomic.new(0)) catch _ => trap()
+    let second = Arc.new(Atomic.new(0)) catch _ => trap()
     var n = 0
     var refused = false
     scope s {
@@ -402,8 +402,8 @@ fn refused_spawn_with_recovers_only_the_input_and_allows_retry() {
     refuse_first_spawn(
         r#"
 test "recover the designated input, not the closure" -> ! SpawnError {
-    let input = Arc.new(Atomic.new(0))
-    let extra = Arc.new(Atomic.new(0))
+    let input = Arc.new(Atomic.new(0)) catch _ => trap()
+    let extra = Arc.new(Atomic.new(0)) catch _ => trap()
     var attempts = 0
     scope s {
         let item = Token { drops: input.share() }
@@ -475,7 +475,7 @@ fn expect(drops: Arc[Atomic[int]], n: int) {
     if let count = drops.inspect() { assert(count.load() == n) } else { assert(false) }
 }
 test "retry a refused scorer and abandon another" -> ! SpawnError {
-    let drops = Arc.new(Atomic.new(0))
+    let drops = Arc.new(Atomic.new(0)) catch _ => trap()
     let rule = scale(drops)
     assert(total(rule) == 12)
     expect(drops, 0)
@@ -1118,17 +1118,17 @@ fn shared_and_arena_cannot_cross_workers_in_a_task_capture() {
     let dir = temp();
     for (setup, body, marker) in [
         (
-            "let local = Shared.new(1)",
+            "let local = Shared.new(1) catch _ => trap()",
             "once || { drop(take local) }",
             "Send",
         ),
         (
-            "let local = Shared.new(1)",
+            "let local = Shared.new(1) catch _ => trap()",
             "|| { let clone = local.share(); drop(take clone) }",
             "Share",
         ),
         (
-            "let local = Arena.new(16)",
+            "let local = Arena.new(16) catch _ => trap()",
             "once || { drop(take local) }",
             "Send",
         ),
@@ -1149,7 +1149,7 @@ fn shared_and_arena_cannot_cross_workers_in_a_task_capture() {
 import std.sync.Shared
 fn bad() -> void ! SpawnError {
     scope s {
-        let handle = s.spawn(|| Shared.new(1))?
+        let handle = s.spawn(|| Shared.new(1) catch _ => trap())?
         drop((take handle).join())
     }
 }
@@ -1166,11 +1166,11 @@ fn abandoned_worker_local_results_drop_once_before_drain_returns() {
         "import std.sync.Shared\n{DROP_COUNTER}\n{}",
         r#"
 fn main() -> void ! SpawnError {
-    let count = Arc.new(Atomic.new(0))
+    let count = Arc.new(Atomic.new(0)) catch _ => trap()
     scope s {
         for i in 0..32 {
             let token = Token { drops: count.share() }
-            let handle = s.spawn(once || Shared.new(take token))?
+            let handle = s.spawn(once || Shared.new(take token) catch _ => trap())?
             drop(take handle)
         }
     }

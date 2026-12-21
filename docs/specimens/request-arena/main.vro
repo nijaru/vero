@@ -16,10 +16,10 @@ enum RequestError {
 }
 
 fn request_work() -> int ! RequestError {
-    var arena = Arena.new(1024)
-    let root = arena.try_alloc(Request { work: 2, children: [1, 2] }) catch _ => fail .ArenaFull
-    let parse = arena.try_alloc(Request { work: 3, children: [0, 0] }) catch _ => fail .ArenaFull
-    let serve = arena.try_alloc(Request { work: 5, children: [0, 0] }) catch _ => fail .ArenaFull
+    var arena = Arena.new(1024)?
+    let root = arena.alloc(Request { work: 2, children: [1, 2] }) catch _ => fail .ArenaFull
+    let parse = arena.alloc(Request { work: 3, children: [0, 0] }) catch _ => fail .ArenaFull
+    let serve = arena.alloc(Request { work: 5, children: [0, 0] }) catch _ => fail .ArenaFull
 
     # Zero in a child slot means no child. The root names both leaves.
     let leaf_work: Array[int, 3] = [0, parse.work, serve.work]

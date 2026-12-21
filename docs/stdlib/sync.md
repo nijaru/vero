@@ -10,8 +10,8 @@
 `Weak[T]` are affine and neither `Send` nor `Share`.
 
 ```vero
-fn Shared.new(take v: T) -> Shared[T]
-fn Shared.try_new(take v: T) -> Shared[T] ! (AllocationError, T)
+fn Shared.new(take v: T) -> Shared[T] ! AllocationError
+fn Shared.new_recover(take v: T) -> Shared[T] ! (AllocationError, T)
 fn share(self) -> Shared[T]
 fn downgrade(self) -> Weak[T]
 accessor inspect(self) -> read T
@@ -28,8 +28,8 @@ fn upgrade(self) -> Shared[T]?
 affine and implement both `Send` and `Share` when `T: Send + Share`.
 
 ```vero
-fn Arc.new(take v: T) -> Arc[T]
-fn Arc.try_new(take v: T) -> Arc[T] ! (AllocationError, T)
+fn Arc.new(take v: T) -> Arc[T] ! AllocationError
+fn Arc.new_recover(take v: T) -> Arc[T] ! (AllocationError, T)
 fn share(self) -> Arc[T]
 fn downgrade(self) -> ArcWeak[T]
 accessor inspect(self) -> read T
@@ -42,8 +42,8 @@ fn share(self) -> ArcWeak[T]
 fn upgrade(self) -> Arc[T]?
 ```
 
-For both families, `new` traps on allocation refusal and `try_new`
-returns the unaccepted owner with the error. `share` retains a handle
+For both families, `new` drops the input on refusal and returns
+`AllocationError`. `new_recover` returns the input with the error. `share` retains a handle
 of the same kind and `downgrade` creates a weak handle while retaining
 the receiver's strong ownership. The last strong drop destroys the
 payload. `upgrade` returns a new strong handle if the payload is still

@@ -30,15 +30,14 @@ impl<'p> Function<'_, 'p> {
                 }
             }
             Atomic(op) => self.atomic_operation(op, args, ty),
-            New | TryNew => {
+            NewRecover => {
                 self.module.sync_runtime = true;
                 let item = self.expr(value)?;
                 let elem = layout::of(self.module.program, &value.ty);
-                let result = match ty {
-                    Type::Result { ok, .. } => ok.as_ref(),
-                    other => other,
+                let Type::Result { ok, .. } = ty else {
+                    unreachable!()
                 };
-                let Type::Sync(kind, _) = result else {
+                let Type::Sync(kind, _) = ok.as_ref() else {
                     unreachable!("checked reference-counted constructor")
                 };
                 let size = self.int("i64", elem.size);
@@ -46,26 +45,17 @@ impl<'p> Function<'_, 'p> {
                 let header = self.call("__vero_rc_new", &[size, align], PTR);
                 let null = self.zero(PTR);
                 let accepted = self.icmp("ne", &header, &null);
-                let initialize = |this: &mut Self| {
-                    this.pin_rc(*kind);
-                    let payload = this.rc_payload(&header, elem.align);
-                    this.store(&payload, &item);
-                };
-                if op == New {
-                    self.require(&accepted, span, "shared allocation refused");
-                    initialize(self);
-                    Some(header)
-                } else {
-                    self.choose(
-                        &accepted,
-                        &self.ty(ty),
-                        |this| {
-                            initialize(this);
-                            Some(this.sum(ty, VariantId::Ok, &[(0, header.clone())]))
-                        },
-                        |this| Some(this.unaccepted_item(ty, &item)),
-                    )
-                }
+                self.choose(
+                    &accepted,
+                    &self.ty(ty),
+                    |this| {
+                        this.pin_rc(*kind);
+                        let payload = this.rc_payload(&header, elem.align);
+                        this.store(&payload, &item);
+                        Some(this.sum(ty, VariantId::Ok, &[(0, header)]))
+                    },
+                    |this| Some(this.unaccepted_item(ty, &item)),
+                )
             }
             Inspect | Share | Downgrade | Upgrade => {
                 self.module.sync_runtime = true;

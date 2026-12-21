@@ -1234,8 +1234,7 @@ impl SyncKind {
 pub enum SyncOp {
     AtomicNew,
     Atomic(AtomicOp),
-    New,
-    TryNew,
+    NewRecover,
     Share,
     Downgrade,
     Inspect,
@@ -1536,8 +1535,7 @@ pub enum SimdOp {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ArenaOp {
     New,
-    Alloc,
-    TryAlloc,
+    AllocRecover,
     Reset,
 }
 

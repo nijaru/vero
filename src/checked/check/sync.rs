@@ -37,7 +37,7 @@ impl Checker<'_> {
     }
 
     pub(super) fn register_sync(&mut self) {
-        use ParamIntent::{Read, Take};
+        use ParamIntent::Read;
         let mut marker = |name: &str| {
             let id = TraitId(self.checked.traits.len());
             self.checked.traits.push(CheckedTrait {
@@ -128,47 +128,28 @@ impl Checker<'_> {
             (SyncKind::Shared, SyncKind::Weak),
             (SyncKind::Arc, SyncKind::ArcWeak),
         ] {
+            self.register_owner_constructor(
+                strong.name(),
+                handle(strong),
+                BuiltinOp::Sync(SyncOp::NewRecover),
+            );
             let (strong, weak) = (handle(strong), handle(weak));
             use SyncOp::*;
-            for (name, owner, op, ret, err) in [
-                ("new", strong.clone(), New, strong.clone(), None),
-                (
-                    "try_new",
-                    strong.clone(),
-                    TryNew,
-                    strong.clone(),
-                    Some(self.allocation_refusal(elem.clone())),
-                ),
-                ("share", strong.clone(), Share, strong.clone(), None),
-                ("downgrade", strong.clone(), Downgrade, weak.clone(), None),
-                (
-                    "inspect",
-                    strong.clone(),
-                    Inspect,
-                    Type::CaptureAddress,
-                    None,
-                ),
-                ("share", weak.clone(), Share, weak.clone(), None),
-                (
-                    "upgrade",
-                    weak,
-                    Upgrade,
-                    Type::Option(Box::new(strong)),
-                    None,
-                ),
+            for (name, owner, op, ret) in [
+                ("share", strong.clone(), Share, strong.clone()),
+                ("downgrade", strong.clone(), Downgrade, weak.clone()),
+                ("inspect", strong.clone(), Inspect, Type::CaptureAddress),
+                ("share", weak.clone(), Share, weak.clone()),
+                ("upgrade", weak, Upgrade, Type::Option(Box::new(strong))),
             ] {
-                let params = if matches!(op, New | TryNew) {
-                    vec![("v", Take, elem.clone())]
-                } else {
-                    vec![("self", Read, owner.clone())]
-                };
+                let params = vec![("self", Read, owner.clone())];
                 let id = self.register_container_intrinsic(
                     name,
                     owner,
                     Some("T"),
                     params,
                     ret,
-                    err,
+                    None,
                     vec![],
                     BuiltinOp::Sync(op),
                 );

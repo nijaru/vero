@@ -552,8 +552,8 @@ fn work() -> void ! WorkError {
 ## Arena reclamation and pool identity
 
 ```vero
-fn use_then_reset(mut arena: Arena) -> int {
-    let point = arena.alloc(Point { x: 7 })
+fn use_then_reset(mut arena: Arena) -> int ! AllocationError {
+    let point = arena.alloc(Point { x: 7 })?
     let x = point.x
     arena.reset()
     x
@@ -567,7 +567,7 @@ fn use_then_reset(mut arena: Arena) -> int {
   before the last use of any view into `point`.
 - **Accept** lexical destruction of payloads that need cleanup before
   bulk reclamation. Reclamation takes O(1) for the backing region
-  regardless of how many values were allocated. Refused `try_alloc`
+  regardless of how many values were allocated. Refused `alloc_recover`
   returns the actual unaccepted owner.
 - **Reject** reset with a live dependent owner or an admitted task still
   using the arena. Reject returning an arena-backed owner from that scope
@@ -586,7 +586,8 @@ C with insufficient capacity.
 - **Accept** refusal returning the original C for immediate destruction.
   Ordinary exit then destroys B before the moved A because A's final
   binding was registered before B's. Reclamation follows the last live
-  owner. Assert the ledger is exactly C, B, A.
+  owner. Assert the ledger is exactly C, B, A. With ordinary `alloc`,
+  C must already be destroyed when the caller handles refusal.
 - **Reject** copying an `ArenaVal` or resetting before B or the new
   binding for A ends. The moved-from binding registers no second drop.
 - **Accept** explicitly dropping B and the moved A in that order before

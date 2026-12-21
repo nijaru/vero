@@ -186,7 +186,7 @@ fn main() {}
         ),
         (
             r#"fn main() {
-    let m = Mutex.new(Shared.new(1))
+    let m = Mutex.new(Shared.new(1) catch _ => trap())
     scope s { s.spawn(|| { let g = m.lock() }) catch _ => return; }
 }
 "#,
@@ -232,7 +232,7 @@ fn main() {}
             &format!(
                 r#"fn assert_send[T: Send](x: T) {{}}
 fn main() {{
-    let m = Mutex.new(Shared.new(1))
+    let m = Mutex.new(Shared.new(1) catch _ => trap())
     let g = m.lock()
     assert_send({transfer})
 }}

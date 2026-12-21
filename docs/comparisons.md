@@ -2055,7 +2055,7 @@ Its `extend_reserved` checks that decision without a growth path or a
 new error for every writer. A recoverable “no room” result would mean
 checking the same condition twice in this caller.
 
-Vero's `push_recover` and `Arena.try_alloc` return the unaccepted owner on
+Vero's `push_recover` and `Arena.alloc_recover` return the unaccepted owner on
 allocation refusal. A pool checks identity separately: reusing a slot must
 never revive a stale ID. See the [request arena](specimens/request-arena/README.md).
 A `send` refusal also returns the item. A `spawn` refusal destroys the

@@ -115,7 +115,7 @@ fn main() -> ! AllocationError {
     assert(duplicate[0].value == 99)
     let x = 42.try_clone()?
     assert(x == 42)
-    let drops = Arc.new(Atomic.new(0))
+    let drops = Arc.new(Atomic.new(0))?
     let items = List.of(Refusing { id: 1, drops: drops.share() }, Refusing { id: 2, drops: drops.share() })?
     let Err(.Refused) = items.try_clone() else { assert(false); return }
     assert(items.len() == 2 and items[0].id == 1)
@@ -150,9 +150,9 @@ fn check[T: TryClone + PartialOrder](a: T, b: T) { assert(a.partial_cmp(b) == So
 fn main() {
     check(1, 2)
     accepts(None, Ok(42), [1, 2], 0..2, None, None)
-    let local = Shared.new(7)
+    let local = Shared.new(7)?
     let weak: Weak[int] = local.downgrade()
-    let value = Arc.new(Atomic.new(5))
+    let value = Arc.new(Atomic.new(5))?
     with cell = value.inspect() { assert(cell.load() == 5) }
     let mutex = Mutex.new(1)
     var s = "left"

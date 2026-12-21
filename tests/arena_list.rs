@@ -29,36 +29,44 @@ fn arena_point_and_request_work() {
 {request}
 @derive(Debug){work}
 struct Point {{ x: int }}
-fn use_then_reset(mut arena: Arena) -> int {{
-    let point = arena.alloc(Point {{ x: 7 }})
+fn use_then_reset(mut arena: Arena) -> int ! AllocationError {{
+    let point = arena.alloc(Point {{ x: 7 }})?
     let x = point.x
     arena.reset()
     x
 }}
-fn make(arena: Region) -> Allocated[Point] from arena {{
-    arena.alloc[Point](Point {{ x: 2 }})
+fn make(arena: Region) -> Allocated[Point] ! AllocationError from arena {{
+    arena.alloc[Point](Point {{ x: 2 }})?
 }}
 fn read_with(f: () -> int) -> int {{ f() }}
 fn main() -> ! RequestError {{
     assert(request_work()? == 10)
-    var arena = Region.new(16)
-    assert(use_then_reset(mut arena) == 7)
-    var a = make(arena)
-    let b = make(arena)
+    var arena = Region.new(16)?
+    assert(use_then_reset(mut arena)? == 7)
+    var a = make(arena)?
+    let b = make(arena)?
     a.x = 9
     assert(read_with(|| a.x + b.x) == 11)
     arena.reset()
-    assert(make(arena).x == 2)
+    assert(make(arena)?.x == 2)
     arena.reset()
-    let byte = arena.alloc(1u8)
-    let aligned = make(arena)
+    let byte = arena.alloc(1u8)?
+    let aligned = make(arena)?
     assert(aligned.x == 2)
     drop(take byte)
     arena.reset()
-    var empty = Arena.new(0)
-    match empty.try_alloc(Point {{ x: 4 }}) {{
+    let Err(.Refused) = Arena.new(int.max) else {{ trap() }}
+    let tight = Arena.new(2)?
+    let first = tight.alloc(1u8)?
+    let Err(.Refused) = tight.alloc(10) else {{ trap() }}
+    let last = tight.alloc(2u8)?
+    drop(take last)
+    drop(take first)
+    var empty = Arena.new(0)?
+    let Err(.Refused) = empty.alloc(1) else {{ trap() }}
+    match empty.alloc_recover(Point {{ x: 4 }}) {{
         Ok(_) => assert(false),
-        Err((.Refused, point)) => {{ empty.reset(); assert(point.x == 4) }},
+        Err((.Refused, point)) => {{ empty.reset(); let retry = arena.alloc(take point)?; assert(retry.x == 4) }},
     }}
 }}
 "#
@@ -140,8 +148,8 @@ fn container_interfaces_across_modules() {
         root.join("src/helper/storage.vro"),
         r#"
 pub struct Record { pub items: Array[int, 1], secret: int }
-pub fn put(arena: Arena) -> ArenaVal[Record] from arena {
-    arena.alloc(Record { items: [9], secret: 10 })
+pub fn put(arena: Arena) -> ArenaVal[Record] ! AllocationError from arena {
+    arena.alloc(Record { items: [9], secret: 10 })?
 }
 pub fn split(mut items: List[int], mid: int) -> (MutSpan[int], MutSpan[int]) from items {
     items.split_at(mid)
@@ -151,8 +159,8 @@ pub fn split(mut items: List[int], mid: int) -> (MutSpan[int], MutSpan[int]) fro
     .unwrap();
     let main = r#"import .helper.{put, split}
 fn main() {
-    var arena = Arena.new(16)
-    let record = put(arena)
+    var arena = Arena.new(16)?
+    let record = put(arena)?
     let span = record.items.span()
     var items = List[int].new()
     items.push(span[0])?
@@ -219,39 +227,39 @@ fn main() {}
 "#;
     for (body, code) in [
         (
-            "fn bad(mut arena: Arena) { let p = arena.alloc(Point { x: 7, items: [0] }); arena.reset(); assert(p.x == 7) }",
+            "fn bad(mut arena: Arena) { let p = arena.alloc(Point { x: 7, items: [0] }) catch _ => trap(); arena.reset(); assert(p.x == 7) }",
             "V1004",
         ),
         (
-            "fn bad(mut arena: Arena) { let p = arena.alloc(Point { x: 7, items: [0] }); let v = p.items.span(); arena.reset(); assert(v[0] == 0) }",
+            "fn bad(mut arena: Arena) { let p = arena.alloc(Point { x: 7, items: [0] }) catch _ => trap(); let v = p.items.span(); arena.reset(); assert(v[0] == 0) }",
             "V1004",
         ),
         (
-            "fn bad(mut arena: Arena) { let p = arena.alloc(Point { x: 7, items: [0] }); defer assert(p.x == 7); arena.reset() }",
+            "fn bad(mut arena: Arena) { let p = arena.alloc(Point { x: 7, items: [0] }) catch _ => trap(); defer assert(p.x == 7); arena.reset() }",
             "V1004",
         ),
         (
-            "fn bad(mut arena: Arena) { var p = arena.alloc(Point { x: 7, items: [0] }); arena.reset(); p.x = 8 }",
+            "fn bad(mut arena: Arena) { var p = arena.alloc(Point { x: 7, items: [0] }) catch _ => trap(); arena.reset(); p.x = 8 }",
             "V1004",
         ),
         (
-            "fn bad(arena: Arena) { var p = arena.alloc(Point { x: 7, items: [0] }); let moved = take p; p.x = 8 }",
+            "fn bad(arena: Arena) { var p = arena.alloc(Point { x: 7, items: [0] }) catch _ => trap(); let moved = take p; p.x = 8 }",
             "V1001",
         ),
         (
-            "fn bad(arena: Arena) { let span = arena.alloc(Point { x: 7, items: [0] }).items.span(); assert(span[0] == 0) }",
+            "fn bad(arena: Arena) { let span = (arena.alloc(Point { x: 7, items: [0] }) catch _ => trap()).items.span(); assert(span[0] == 0) }",
             "V1005",
         ),
         (
-            "fn bad(mut arena: Arena) { let a = arena.alloc(Tracked { id: 1 }); let moved = take a; assert(moved.id == 1); arena.reset() }",
+            "fn bad(mut arena: Arena) { let a = arena.alloc(Tracked { id: 1 }) catch _ => trap(); let moved = take a; assert(moved.id == 1); arena.reset() }",
             "V1004",
         ),
         (
-            "fn bad(arena: Arena) { let a = arena.alloc(1); let b = a; drop(take a); drop(take b) }",
+            "fn bad(arena: Arena) { let a = arena.alloc(1) catch _ => trap(); let b = a; drop(take a); drop(take b) }",
             "V1001",
         ),
         (
-            "fn bad() -> ArenaVal[int] { let arena = Arena.new(8); arena.alloc(1) }",
+            "fn bad() -> ArenaVal[int] { let arena = Arena.new(8) catch _ => trap(); arena.alloc(1) catch _ => trap() }",
             "V1005",
         ),
         (
@@ -266,7 +274,11 @@ fn main() {}
         ("fn bad() { let xs = List[Option[Window]].new() }", "V1006"),
         ("fn bad[T]() { let xs = List[T].new() }", "V1006"),
         (
-            "fn bad(arena: Arena, slice: Span[int]) { let x = arena.alloc(slice) }",
+            "fn bad(arena: Arena, slice: Span[int]) { let x = arena.alloc(slice) catch _ => trap() }",
+            "Span[int] does not implement Storable",
+        ),
+        (
+            "fn bad(arena: Arena, slice: Span[int]) { let x = arena.alloc_recover(slice) }",
             "V1006",
         ),
     ] {
@@ -287,15 +299,7 @@ fn main() {}
 fn arena_capacity_and_list_bounds_trap() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     for (body, message) in [
-        ("let arena = Arena.new(-1)", "negative arena capacity"),
-        (
-            "let arena = Arena.new(9223372036854775807)",
-            "Arena allocation refused",
-        ),
-        (
-            "let arena = Arena.new(0); let item = arena.alloc(1)",
-            "Arena allocation refused",
-        ),
+        ("let arena = Arena.new(-1)?", "negative arena capacity"),
         (
             "let xs = List[int].new(); assert(xs[0] == 0)",
             "index out of bounds",

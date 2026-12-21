@@ -19,8 +19,12 @@ impl<'p> Function<'_, 'p> {
             let valid = self.icmp("sge", &cap, &zero);
             self.require(&valid, span, "negative arena capacity");
             let header = self.call("__vero_arena_new", &[cap], PTR);
-            let arena = self.zero(layout::ARENA);
-            return Some(self.insert(&arena, 0, &header));
+            let null = self.zero(PTR);
+            let accepted = self.icmp("ne", &header, &null);
+            return self.allocated_owner(&accepted, ty, |this| {
+                let arena = this.zero(layout::ARENA);
+                this.insert(&arena, 0, &header)
+            });
         }
         let arena = self.expr(&args[0].value)?;
         let header = self.extract(&arena, 0, PTR);
@@ -34,11 +38,6 @@ impl<'p> Function<'_, 'p> {
         let ptr = self.call("__vero_arena_alloc", &[header, size, align], PTR);
         let null = self.zero(PTR);
         let accepted = self.icmp("ne", &ptr, &null);
-        if op == Alloc {
-            self.require(&accepted, span, "Arena allocation refused");
-            self.store(&ptr, &item);
-            return Some(ptr);
-        }
         self.choose(
             &accepted,
             &self.ty(ty),
@@ -60,6 +59,30 @@ impl<'p> Function<'_, 'p> {
     pub(super) fn drop_arena_value(&mut self, ptr: &Value, elem: &Type) {
         let payload = self.load(ptr, PTR);
         self.drop_ptr(&payload, elem);
+    }
+
+    pub(super) fn allocated_owner(
+        &mut self,
+        accepted: &Value,
+        ty: &Type,
+        build: impl FnOnce(&mut Self) -> Value,
+    ) -> Option<Value> {
+        let Type::Result { err, .. } = ty else {
+            unreachable!()
+        };
+        self.choose(
+            accepted,
+            &self.ty(ty),
+            |this| {
+                let owner = build(this);
+                Some(this.sum(ty, VariantId::Ok, &[(0, owner)]))
+            },
+            |this| {
+                let refused = layout::variants(this.module.program, err)[0];
+                let error = this.sum(err, refused, &[]);
+                Some(this.sum(ty, VariantId::Err, &[(0, error)]))
+            },
+        )
     }
 
     /// Commit only after capacity or scratch has been secured. The checked

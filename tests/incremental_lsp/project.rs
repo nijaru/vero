@@ -115,7 +115,7 @@ fn main() {
         "import std.sync.Shared\n{}",
         policy.replace(
             "own |x| if x > limit { limit } else { x }",
-            "let local = Shared.new(limit)\n    own |x| { let _ = local.share(); x }"
+            "let local = Shared.new(limit) catch _ => trap()\n    own |x| { let _ = local.share(); x }"
         )
     );
     for (version, edit, expected) in [

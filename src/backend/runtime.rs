@@ -273,31 +273,17 @@ fn arena_layout(capacity: usize) -> Option<(Layout, usize)> {
     Layout::new::<ArenaHeader>().extend(region).ok()
 }
 
-fn arena_trap(message: &str) -> ! {
-    let file = b"<arena>";
-    unsafe {
-        __vero_trap(
-            message.as_ptr(),
-            message.len(),
-            file.as_ptr(),
-            file.len(),
-            0,
-            0,
-        )
-    }
-}
-
 #[unsafe(no_mangle)]
 extern "C" fn __vero_arena_new(capacity: i64) -> *mut ArenaHeader {
     let Ok(capacity) = usize::try_from(capacity) else {
-        arena_trap("negative arena capacity");
+        return std::ptr::null_mut();
     };
     let Some((layout, _)) = arena_layout(capacity) else {
-        arena_trap("Arena allocation refused");
+        return std::ptr::null_mut();
     };
-    let header = unsafe { alloc(layout).cast::<ArenaHeader>() };
+    let header = __vero_alloc(layout.size(), layout.align()).cast::<ArenaHeader>();
     if header.is_null() {
-        arena_trap("Arena allocation refused");
+        return std::ptr::null_mut();
     }
     unsafe { header.write(ArenaHeader { capacity, pos: 0 }) };
     header

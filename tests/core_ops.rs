@@ -294,7 +294,7 @@ impl Drop for Token {
 }
 fn token(id: int, drops: Arc[Atomic[int]]) -> Token { Token { id: id, drops: drops.share() } }
 fn main() {
-    let drops = Arc.new(Atomic.new(0))
+    let drops = Arc.new(Atomic.new(0))?
     var calls = 0
     let item = Some(token(1, drops))
     assert(item.is_some())

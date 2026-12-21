@@ -129,7 +129,7 @@ fn main() {{
 
     for (body, marker) in [
         (
-            "let a = Shared.new(1); let c = own || a.share(); pass(c)",
+            "let a = Shared.new(1) catch _ => trap(); let c = own || a.share(); pass(c)",
             "Send",
         ),
         (
@@ -472,8 +472,8 @@ fn assert_count(drops: Arc[Atomic[int]], expected: int) {
             &format!(
                 r#"{prelude}
 fn main() {{
-    let drops = Arc.new(Atomic.new(0))
-    let first = {family}.new(Payload {{ drops: drops.share(), value: 1 }})
+    let drops = Arc.new(Atomic.new(0))?
+    let first = {family}.new(Payload {{ drops: drops.share(), value: 1 }})?
     let retained = first.share()
     let weak = first.downgrade()
     let other_weak = weak.share()
@@ -488,7 +488,7 @@ fn main() {{
     if let Some(_) = weak.upgrade() {{ assert(false) }}
     drop(take weak)
     drop(take other_weak)
-    let accepted = {family}.try_new(Payload {{ drops: drops.share(), value: 2 }}) catch _ => {{ assert(false); loop {{}} }}
+    let accepted = {family}.new_recover(Payload {{ drops: drops.share(), value: 2 }}) catch _ => trap()
     drop(take accepted)
     assert_count(drops, 3)
 }}
@@ -501,7 +501,7 @@ fn main() {{
         source(
             root,
             &format!(
-                "{prelude}\nfn main() {{ var x = {family}.new(1); if let mut value = x.inspect() {{ value = 2 }} }}"
+                "{prelude}\nfn main() {{ var x = {family}.new(1)?; if let mut value = x.inspect() {{ value = 2 }} }}"
             ),
         );
         failure(
@@ -511,7 +511,7 @@ fn main() {{
         source(
             root,
             &format!(
-                "{prelude}\nfn main() {{ let x = {family}.new(1); if let value = x.inspect() {{ drop(take x); assert(value == 1) }} }}"
+                "{prelude}\nfn main() {{ let x = {family}.new(1)?; if let value = x.inspect() {{ drop(take x); assert(value == 1) }} }}"
             ),
         );
         failure(vero(root, &["check", "main.vro"]), "loan");
@@ -521,7 +521,7 @@ fn main() {{
         );
         failure(
             vero(root, &["check", "main.vro"]),
-            "cannot store a dependent view",
+            "Str does not implement Storable",
         );
     }
 }

@@ -124,7 +124,7 @@ impl Parser {
             self.load(input, child.free[child.free.len() - 1 - i])?
         }
         let n = child.free.len()
-        let body = Shared.try_new(take child.code) catch (e, _) => fail .Storage(e)
+        let body = Shared.new(take child.code)?
         self.emit(.Function(take body, n))?
     }
     fn atom(mut self, input: Str, depth: int) -> ! ParseError {

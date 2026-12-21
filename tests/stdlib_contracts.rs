@@ -293,7 +293,7 @@ fn affine_list_edits_destroy_only_the_rejected_owners() {
 struct Item { id: int, drops: Arc[Atomic[int]] }
 impl Drop for Item { fn drop(mut self) { with d = self.drops.inspect() { d.fetch_add(1); } } }
 fn main() {
-    let drops = Arc.new(Atomic.new(0))
+    let drops = Arc.new(Atomic.new(0))?
     var xs = List[Item].with_capacity(8)?
     for i in 0..8 { xs.insert(i, Item { id: i, drops: drops.share() })? }
     let cap = xs.capacity()
@@ -334,7 +334,7 @@ impl Hash for Key {
     }
 }
 fn main() {
-    let calls = Arc.new(Atomic.new(0))
+    let calls = Arc.new(Atomic.new(0))?
     var m = Map[Key, int].with_capacity(4)?
     with mut v = m.entry_or_insert(Key { calls: calls.share() }, 1) { v += 1 }
     with mut v = m.entry_or_insert_with(Key { calls: calls.share() }, || 0) { v += 1 }
@@ -358,8 +358,8 @@ impl Hash for Key { fn hash[H: Hasher](self, mut h: H) { h.write(b"collision") }
 impl Drop for Key { fn drop(mut self) { with d = self.drops.inspect() { d.fetch_add(1); } } }
 fn make(id: int, drops: Arc[Atomic[int]]) -> Key { Key { id: id, drops: drops.share() } }
 fn main() {
-    let keys = Arc.new(Atomic.new(0))
-    let vals = Arc.new(Atomic.new(0))
+    let keys = Arc.new(Atomic.new(0))?
+    let vals = Arc.new(Atomic.new(0))?
     var m = Map[Key, Key].with_capacity(16)?
     let cap = m.capacity()
     var calls = 0
@@ -408,7 +408,7 @@ struct Token { drops: Arc[Atomic[int]] }
 impl Drop for Token { fn drop(mut self) { with d = self.drops.inspect() { d.fetch_add(1); } } }
 struct Row { a: Token, b: Token }
 fn main() {
-    let d = Arc.new(Atomic.new(0))
+    let d = Arc.new(Atomic.new(0))?
     var t = Table[Row].new()
     var p = Pool[Token].new()
     assert(t.is_empty() and p.is_empty())

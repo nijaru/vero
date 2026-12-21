@@ -106,33 +106,8 @@ impl DynTrait {
 impl Checker<'_> {
     pub(in crate::checked::check) fn register_box(&mut self) {
         let elem = Type::Param(0);
-        let owner = Type::Box(Box::new(elem.clone()));
-        let inputs = [("v", ParamIntent::Take, elem.clone())];
-        self.register_container_intrinsic(
-            "new_recover",
-            owner.clone(),
-            Some("T"),
-            inputs.to_vec(),
-            owner.clone(),
-            Some(self.allocation_refusal(elem)),
-            vec![],
-            BuiltinOp::Box(BoxOp::NewRecover),
-        );
-        let b = self.checked.builtins;
-        let mut f = io::io_function(
-            "new",
-            io::params(&inputs),
-            owner.clone(),
-            Some(Type::Enum(b.allocation_error_enum, vec![])),
-        );
-        f.inherent_on = Some(owner);
-        f.impl_generic_count = 1;
-        f.generics = io::binder("T", vec![io::trait_ref(b.storable_trait)]);
-        self.check_io_body(
-            &mut f,
-            "fn body() { Box[T].new_recover(take v) catch (err, _) => fail err }",
-        );
-        self.push_io_function(f);
+        let owner = Type::Box(Box::new(elem));
+        self.register_owner_constructor("Box", owner, BuiltinOp::Box(BoxOp::NewRecover));
     }
 
     pub(in crate::checked::check) fn box_type(
