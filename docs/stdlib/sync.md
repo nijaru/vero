@@ -137,6 +137,10 @@ invalid orderings. An invalid runtime ordering traps before the operation.
 
 ## Task admission
 
+`std.sync.available_parallelism() -> int` returns an estimate of the host's
+available hardware parallelism (always at least `1`) without allocating or
+suspending.
+
 `s.spawn(self, task) -> TaskHandle[R] ! SpawnError from s` is intrinsic to
 `Scope`. It takes a shared registrar receiver and a single-use zero-argument
 callable returning `R`, bound to registrar `s`. Preparation acquires its

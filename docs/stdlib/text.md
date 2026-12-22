@@ -87,12 +87,19 @@ the number of input bytes. Both `lines` and `split` follow the [scoped iteration
 `Span[u8]` provides matching byte-oriented views without UTF-8 validation:
 
 ```vero
+fn find_bytes(self, needle: Span[u8], reverse: bool = false) -> int?
+fn starts_with(self, prefix: Span[u8]) -> bool
+fn ends_with(self, suffix: Span[u8]) -> bool
+fn strip_prefix(self, prefix: Span[u8]) -> Option[Span[u8]] from self
+fn strip_suffix(self, suffix: Span[u8]) -> Option[Span[u8]] from self
 fn lines(self, crlf: bool = false) -> opaque Each[Span[u8]] from self
 fn split(self, sep: u8) -> opaque Each[Span[u8]] from self
 fn split_once(self, sep: u8, reverse: bool = false) -> (Span[u8], Span[u8])? from self
 ```
 
-`Span[u8].lines` applies the same `b'\n'` / `b'\r'` rules as `Str.lines`.
+`Span[u8].find_bytes`, `starts_with`, `ends_with`, `strip_prefix`, and
+`strip_suffix` mirror the `Str` operations on raw byte spans in linear time
+without UTF-8 validation. `Span[u8].lines` applies the same `b'\n'` / `b'\r'` rules as `Str.lines`.
 `Span[u8].split` visits `k + 1` byte spans around `sep`, and
 `Span[u8].split_once` returns `(before, after)` around the first `sep`
 (or last with `reverse: true`) with `from self`. Because `Bytes` is `List[u8]`, callers can invoke these

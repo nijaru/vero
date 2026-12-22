@@ -17,9 +17,12 @@ impl<'p> Function<'_, 'p> {
         ty: &Type,
     ) -> Option<Value> {
         use SyncOp::*;
+        if let Hosted(op) = op {
+            return self.hosted_sync_operation(op, args, ty);
+        }
         let value = &args[0].value;
         match op {
-            Hosted(op) => self.hosted_sync_operation(op, args, ty),
+            Hosted(_) => unreachable!(),
             AtomicNew => {
                 let item = self.expr(value)?;
                 if value.ty == Type::Bool {

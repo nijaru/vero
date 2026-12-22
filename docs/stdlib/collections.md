@@ -439,8 +439,8 @@ item and unread buffered input intact for a subsequent search.
 Traversal failure propagates unchanged. For a fallible projection,
 `Some(Err(e))` is a match: the search stops, and the caller handles
 `e` separately from a read error. Neither the success nor the error
-can borrow the visited line. `Pull.find` and [`std.query.find`](io.md#stdquery)
-lend the match until the next exclusive access.
+can borrow the visited line. `Pull.find`
+lends the match until the next exclusive access.
 
 For fallible `Pull`, the producer error of `any`, `all`, `find_map`, `fold`
 and `try_fold` retains its dependency on `self`. The success of `fold` and

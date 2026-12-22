@@ -603,7 +603,9 @@ impl<'p> Function<'_, 'p> {
                 let view = self.expr(arg(0))?;
                 let sep = self.expr(arg(1))?;
                 let (ptr, len) = self.view_parts(&view);
-                let (needle, n) = if arg(1).ty == Type::Str {
+                let (needle, n) = if arg(1).ty == Type::Str
+                    || matches!(&arg(1).ty, Type::Span(inner) if **inner == Type::U8)
+                {
                     self.view_parts(&sep)
                 } else {
                     (self.spill(&sep), self.int("i64", 1))

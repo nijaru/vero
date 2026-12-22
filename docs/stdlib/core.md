@@ -90,12 +90,12 @@ For `T` in `int`, `uint`, `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`
 fn widen[D](self) -> D
 fn exact[D](self) -> D ! NumericError
 fn round_to[D](self) -> D
-fn try_add(self, rhs: T) -> T ! NumericError
-fn try_sub(self, rhs: T) -> T ! NumericError
-fn try_mul(self, rhs: T) -> T ! NumericError
-fn saturating_add(self, rhs: T) -> T
-fn saturating_sub(self, rhs: T) -> T
-fn saturating_mul(self, rhs: T) -> T
+fn try_add(self, other: T) -> T ! NumericError
+fn try_sub(self, other: T) -> T ! NumericError
+fn try_mul(self, other: T) -> T ! NumericError
+fn saturating_add(self, other: T) -> T
+fn saturating_sub(self, other: T) -> T
+fn saturating_mul(self, other: T) -> T
 ```
 
 Use `x.widen[i32]()` to require a [statically lossless widening](../spec/07-numerics-and-text.md#defined-numerics).

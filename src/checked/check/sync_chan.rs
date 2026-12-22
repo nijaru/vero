@@ -168,5 +168,16 @@ impl Checker<'_> {
             );
             self.checked.functions[id.0].project_item(elem.clone(), true);
         }
+
+        let parallelism = self.primitive(
+            BuiltinOp::Sync(SyncOp::Hosted(AvailableParallelism)),
+            None,
+            io::io_function("available_parallelism", vec![], Type::Int, None),
+            None,
+        );
+        self.standard.entry("sync").or_default().insert(
+            "available_parallelism".into(),
+            Declaration::Function(parallelism),
+        );
     }
 }

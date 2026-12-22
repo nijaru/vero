@@ -182,39 +182,8 @@ buffer; it does not imply delivery or durability. Use [`std.buffer.Writer`](#std
 
 ## `std.query`
 
-Both queries accept a [line source](#line-sources). Use `find` to stop
-at the first match and `max_by` to rank the whole remaining input.
-
-```vero
-fn find[S: Pull[Str, IoError]](mut input: S, matches: (Str) -> bool) -> Str? ! IoError from input
-```
-
-`find` tests each line once in input order. It returns `None` at EOF and
-forwards the first read error. A match borrows the cursor; the next
-read starts immediately after it, including any buffered lines. Save
-only what you need across that read. Here the first line needs a copy,
-but the second does not:
-
-```vero
-import std.io.stdin
-import std.query.find
-
-fn warning(line: Str) -> bool { line.starts_with("WARN ") }
-
-fn main() {
-    var input = stdin().lines()
-    let Some(line) = find(mut input, warning)? else { return }
-    let first = text(line)?
-    let Some(second) = find(mut input, warning)? else { return }
-    print(first.str())?
-    print(second)?
-}
-```
-
-Save `line.len()` instead if you
-only need the size. Bind the cursor before keeping a match: a temporary
-like `stdin().lines()` lasts only through the full expression. Like
-`input.find(pred)`, this query borrows the match from the cursor. The predicate cannot save its argument.
+Use `max_by` to rank the remaining lines from a [line source](#line-sources)
+(use [`Pull.find`](collections.md#traversal-search) directly to stop at the first match).
 
 ```vero
 enum QueryError { Read(IoError), Save(AllocationError) }

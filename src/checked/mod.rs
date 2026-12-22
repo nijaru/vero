@@ -1305,6 +1305,7 @@ pub enum HostedSyncOp {
     Recv,
     TryRecv,
     CloseReceiver,
+    AvailableParallelism,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

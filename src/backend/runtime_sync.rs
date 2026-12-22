@@ -58,6 +58,14 @@ pub(super) struct VeroMutex {
 }
 
 #[unsafe(no_mangle)]
+pub(super) extern "C" fn __vero_available_parallelism() -> i64 {
+    std::thread::available_parallelism()
+        .map(|n| n.get() as i64)
+        .unwrap_or(1)
+        .max(1)
+}
+
+#[unsafe(no_mangle)]
 pub(super) unsafe extern "C" fn __vero_mutex_new(
     size: usize,
     align: usize,

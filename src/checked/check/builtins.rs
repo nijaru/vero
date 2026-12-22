@@ -489,7 +489,7 @@ impl Checker<'_> {
             let name = ty.display_name(&self.checked);
             let (signed, bits) = ty.integer_layout().unwrap();
             self.register_integer_bits(&ty, bits);
-            let ps = io::params(&[("self", Read, ty.clone()), ("rhs", Read, ty.clone())]);
+            let ps = io::params(&[("self", Read, ty.clone()), ("other", Read, ty.clone())]);
             for (suffix, op) in [
                 ("add", WrappingAdd),
                 ("sub", WrappingSub),
@@ -514,7 +514,7 @@ impl Checker<'_> {
                     }
                 } else {
                     let negative = if op == WrappingMul {
-                        "(self < 0) != (rhs < 0)"
+                        "(self < 0) != (other < 0)"
                     } else {
                         "self < 0"
                     };
@@ -529,7 +529,7 @@ impl Checker<'_> {
                 sat.inherent_on = Some(ty.clone());
                 let body = format!(
                     "fn body() {{
-                    match self.try_{suffix}(rhs) {{
+                    match self.try_{suffix}(other) {{
                         Ok(x) => x,
                         Err(_) => {limit},
                     }}

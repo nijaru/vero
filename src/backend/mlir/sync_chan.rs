@@ -14,6 +14,7 @@ pub(super) const RUNTIME: &str = r#"  llvm.func @__vero_mutex_new(i64, i64, !llv
   llvm.func @__vero_sender_close(!llvm.ptr)
   llvm.func @__vero_receiver_close(!llvm.ptr)
   llvm.func @__vero_receiver_drop(!llvm.ptr)
+  llvm.func @__vero_available_parallelism() -> i64
 "#;
 
 impl<'p> Function<'_, 'p> {
@@ -25,6 +26,9 @@ impl<'p> Function<'_, 'p> {
     ) -> Option<Value> {
         use HostedSyncOp::*;
         self.module.hosted_sync_runtime = true;
+        if op == AvailableParallelism {
+            return Some(self.call("__vero_available_parallelism", &[], "i64"));
+        }
         let receiver = &args[0].value;
         let first = self.expr(receiver)?;
         match op {
@@ -222,6 +226,7 @@ impl<'p> Function<'_, 'p> {
                     },
                 )
             }
+            AvailableParallelism => unreachable!(),
         }
     }
 

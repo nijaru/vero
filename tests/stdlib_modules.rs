@@ -477,7 +477,6 @@ pub fn warnings(mut lines: some Pull[Str, IoError]) -> opaque Pull[Str, IoError]
     )
     .unwrap();
     let source = r#"import std.io.stdin
-import std.query.find
 import .policy.warnings
 
 fn project(line: Str) -> Option[Result[Text, int]] {
@@ -492,7 +491,7 @@ fn main() {
     let Some(Ok(saved)) = selected.find_map(project)? else { assert(false); return }
     let Err(.InvalidUtf8) = selected.find_map(project) else { assert(false); return }
     drop(take selected)
-    assert(find(mut input, |_| true)? == Some("last"))
+    assert(input.find(|_| true)? == Some("last"))
     assert(input.find_map(project)?.is_none())
     drop(take input)
     assert(saved.str() == "keep")
@@ -535,14 +534,12 @@ fn line_search_lends_the_match_until_the_next_pull() {
     let dir = warning_package();
     let root = dir.path();
     let policy = r#"import std.io.IoError
-import std.query.find
 
 pub fn warning(mut lines: some Pull[Str, IoError], prefix: Str) -> Str? ! IoError from lines {
-    find(mut lines, |line| line.starts_with(prefix))?
+    lines.find(|line| line.starts_with(prefix))?
 }
 "#;
     let main = r#"import std.io.stdin
-import std.query.find
 import .policy.warning
 
 fn main() {
@@ -552,9 +549,9 @@ fn main() {
     let Some(second) = warning(mut lines, "WARN ")? else { return }
     print(first.str())?
     print(second)?
-    let Err(.InvalidUtf8) = find(mut lines, |_| true) else { assert(false); return }
+    let Err(.InvalidUtf8) = lines.find(|_| true) else { assert(false); return }
     assert(lines.next()? == Some("tail"))
-    assert(find(mut lines, |_| true)? == None)
+    assert(lines.find(|_| true)? == None)
 }
 "#;
     fs::write(root.join("src/policy/lib.vro"), policy).unwrap();
@@ -569,23 +566,22 @@ fn main() {
 
     // A temporary cursor lives through the comparison, not the next statement.
     let immediate = r#"import std.io.stdin
-import std.query.find
 fn main() {
-    assert(find(stdin().lines(), |_| true)? == Some("abc"))
+    assert(stdin().lines().find(|_| true)? == Some("abc"))
 }
 "#;
     fs::write(root.join("src/main.vro"), immediate).unwrap();
     success(build_warning_command(root)(b"abc\n"));
 
     let temporary = immediate.replace(
-        "assert(find(stdin().lines(), |_| true)? == Some(\"abc\"))",
-        "let result = find(stdin().lines(), |_| true)?; assert(result == Some(\"abc\"))",
+        "assert(stdin().lines().find(|_| true)? == Some(\"abc\"))",
+        "let result = stdin().lines().find(|_| true)?; assert(result == Some(\"abc\"))",
     );
     let retained = main
         .replace("text(line)?", "line")
         .replace("first.str()", "first");
-    let escaped = policy.replace("    find(mut lines, |line| line.starts_with(prefix))?",
-        "    var saved = \"\"\n    find(mut lines, |line| { saved = line; line.starts_with(prefix) })?;\n    Some(saved)");
+    let escaped = policy.replace("    lines.find(|line| line.starts_with(prefix))?",
+        "    var saved = \"\"\n    lines.find(|line| { saved = line; line.starts_with(prefix) })?;\n    Some(saved)");
     for (caller, provider, code, offset) in [
         (
             retained.as_str(),
@@ -1814,4 +1810,49 @@ mod math {
         }
         assert_eq!(count, 8);
     }
+}
+
+#[test]
+fn span_u8_byte_search_and_available_parallelism() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let source = dir.path().join("main.vro");
+    fs::write(
+        &source,
+        r#"import std.sync.available_parallelism
+
+fn drop_header(data: Span[u8]) -> Span[u8]? from data {
+    data.strip_prefix(b"\xff\xfe:")
+}
+
+fn main() {
+    let raw: Array[u8, 12] = [255, 254, b':', b'a', b'b', 0, b'a', b'b', b'c', b'\n', 255, 0]
+    let bytes = raw.span()
+    assert(bytes.starts_with(b"\xff\xfe:"))
+    assert(not bytes.starts_with(b"abc"))
+    assert(bytes.ends_with(b"\n\xff\0"))
+    assert(not bytes.ends_with(b"abc"))
+    assert(bytes.find_bytes(b"ab") == Some(3))
+    assert(bytes.find_bytes(b"ab", reverse: true) == Some(6))
+    assert(bytes.find_bytes(b"\0") == Some(5))
+    assert(bytes.find_bytes(b"\0", reverse: true) == Some(11))
+    assert(bytes.find_bytes(b"") == Some(0))
+    assert(bytes.find_bytes(b"", reverse: true) == Some(12))
+    assert(bytes.find_bytes(b"xyz") == None)
+    let Some(body) = drop_header(bytes) else { assert(false); return }
+    assert(body.len() == 9)
+    assert(body.starts_with(b"ab\0"))
+    let Some(trimmed) = body.strip_suffix(b"\xff\0") else { assert(false); return }
+    assert(trimmed.ends_with(b"abc\n"))
+    assert(available_parallelism() >= 1)
+}
+"#,
+    )
+    .unwrap();
+    let out = cli(dir.path()).args(["run", "main.vro"]).output().unwrap();
+    assert!(
+        out.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
 }

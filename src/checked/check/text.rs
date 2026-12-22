@@ -509,6 +509,26 @@ impl Checker<'_> {
                 None,
                 from,
             );
+            if op != Contains {
+                let (byte_ret, byte_from) = match op {
+                    StripPrefix | StripSuffix => {
+                        (Type::Option(Box::new(span_bytes.clone())), Some(0))
+                    }
+                    _ => (Type::Bool, None),
+                };
+                make(
+                    name,
+                    op,
+                    Some(span_bytes.clone()),
+                    &[
+                        ("self", Read, span_bytes.clone()),
+                        (param, Read, span_bytes.clone()),
+                    ],
+                    byte_ret,
+                    None,
+                    byte_from,
+                );
+            }
         }
         make(
             "replace",
@@ -855,25 +875,27 @@ impl Checker<'_> {
                 bool_default(false),
             ],
         );
-        let find = self.primitive(
-            BuiltinOp::Text(TextOp::SplitOnce),
-            Some(Type::Str),
-            io_function(
-                "find",
-                params(&[
-                    ("self", Read, Type::Str),
-                    ("needle", Read, Type::Str),
-                    ("reverse", Read, Type::Bool),
-                ]),
-                Type::Option(Box::new(Type::Int)),
-                None,
-            ),
-            None,
-        );
-        self.checked
-            .parameter_defaults
-            .insert(find, vec![None, None, bool_default(false)]);
         let span_bytes = Type::Span(Box::new(Type::U8));
+        for (owner, name) in [(Type::Str, "find"), (span_bytes.clone(), "find_bytes")] {
+            let find = self.primitive(
+                BuiltinOp::Text(TextOp::SplitOnce),
+                Some(owner.clone()),
+                io_function(
+                    name,
+                    params(&[
+                        ("self", Read, owner.clone()),
+                        ("needle", Read, owner),
+                        ("reverse", Read, Type::Bool),
+                    ]),
+                    Type::Option(Box::new(Type::Int)),
+                    None,
+                ),
+                None,
+            );
+            self.checked
+                .parameter_defaults
+                .insert(find, vec![None, None, bool_default(false)]);
+        }
         for (owner, sep_ty) in [(Type::Str, Type::Str), (span_bytes, Type::U8)] {
             let split_once = self.primitive(
                 BuiltinOp::Text(TextOp::SplitOnce),

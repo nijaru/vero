@@ -7,10 +7,6 @@ pub enum QueryError {
     Save(AllocationError)
 }
 
-pub fn find[S: Pull[Str, IoError]](mut input: S, matches: (Str) -> bool) -> Str? ! IoError from input {
-    input.find(matches)?
-}
-
 pub fn max_by[S: Pull[Str, IoError]](mut input: S, key: (Str) -> int, where: (Str) -> bool = |_| true) -> Text? ! QueryError {
     var best = TextBuilder.new()
     var score: int? = None

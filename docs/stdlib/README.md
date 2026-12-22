@@ -17,7 +17,7 @@ ownership, error propagation and evaluation order.
 | [`std.fmt`](text.md#stdfmt) | Streaming alignment, radix and fixed-point adapters | Implements `std.text.Display` for use with any `TextSink`. |
 | [`std.json`](json.md#stdjson) | Bounded validation, indexed views, and streaming JSON output | Borrows UTF-8 `Str`; file I/O and typed interpretation are separate. |
 | [`std.io`](io.md#stdio) | `IoError`, reader and writer traits, progress helpers, and process standard streams | Files in `std.fs` implement the stream traits. |
-| [`std.query`](io.md#stdquery) | Streaming line selection | `find` lends the first match; `max_by` returns independent text. |
+| [`std.query`](io.md#stdquery) | Streaming line selection | `max_by` ranks lines and returns independent text. |
 | [`std.buffer`](io.md#stdbuffer) | Bounded input and output buffering | `Reader[R]` implements `Read`; `Writer[W]` implements `Write` and `TextSink`, plus `ProgressWrite` when `W` does. |
 | [`std.fs`](files.md#stdfs) | Files, directory operations, and filesystem metadata | Uses `std.io.IoError`, `Write`, and `Output`. |
 | [`std.path`](files.md#stdpath) | Lexical path operations | Does not access the filesystem. |
