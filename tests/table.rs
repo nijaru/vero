@@ -48,7 +48,7 @@ fn physics() -> ! AllocationError {
 
     var rows = particles.span_mut()
     blend(mut rows.x, rows.vx)
-    var (left, right) = rows.split_at(mid: 1)
+    var (left, right) = particles.span_mut().split_at(mid: 1)
     together(mut left, mut right)
     var x: MutSpan[f32] = right.x
     let vx = right.vx

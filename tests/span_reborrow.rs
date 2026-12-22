@@ -49,13 +49,17 @@ fn main() {
     var calls = 0
     let f: fn(Span[u8]) -> int = length
     assert(f(counted(mut bytes, mut calls)) == 8 and calls == 1)
-    var (lo, hi) = bytes.split_at(4)
+    var (lo, hi) = counted(mut bytes, mut calls).slice(0..).split_at(4)
+    assert(calls == 2)
     let kept = selected(true, lo, lo)
     hi[0] = 88
     assert(kept[3] == b'C' and hi[0] == 88)
     bytes[2] = 6
     let Err(.ShortPayload) = payload_mut(mut bytes) else { assert(false); return }
     assert(page[3] == b'C')
+    var tail = page.span_mut().try_slice(4..).or_trap()
+    tail[0] = b'D'
+    assert(page[4] == b'D')
 }
 "#;
 
@@ -229,6 +233,34 @@ fn page_projections_share_validation_not_write_access() {
         "V1003",
         "chosen[0] = 0",
     );
+    for (statement, code, at) in [
+        (
+            "var s = a.span_mut().slice(1..)\n    a[1] = 0\n    s[0] = 2",
+            "V1004",
+            "a[1] = 0",
+        ),
+        (
+            "var s = a.span_mut().slice(a[0]..)\n    s[0] = 2",
+            "V1004",
+            "slice(a[0]",
+        ),
+        (
+            "let s = a.span_mut()\n    var t = s.slice(1..)",
+            "V1003",
+            "s.slice",
+        ),
+        (
+            "var s = [1, 2].span_mut().slice(1..)",
+            "V1003",
+            "[1, 2].span_mut",
+        ),
+    ] {
+        reject(
+            format!("fn main() {{\n    var a = [1, 2]\n    {statement}\n}}"),
+            code,
+            at,
+        );
+    }
     // Inferring T from a sibling argument does not turn a bare T into
     // a request to borrow an array, in either argument order.
     for call in ["both([1, 2], borrowed)", "both(borrowed, bytes)"] {

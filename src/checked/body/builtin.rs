@@ -305,7 +305,7 @@ impl Body<'_, '_> {
             _ => return Ok(None),
         };
         if matches!(access, Acquisition::Mut | Acquisition::MutSpan) {
-            self.writable_expr(base)?;
+            self.reborrow_receiver(base)?;
         }
         let mut values = vec![CheckedArgument {
             parameter: 0,

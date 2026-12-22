@@ -51,7 +51,7 @@ impl Body<'_, '_> {
             ));
         }
         if access == Acquisition::Mut {
-            self.writable_expr(base)?;
+            self.reborrow_receiver(base)?;
         }
         let mut values = vec![CheckedArgument {
             parameter: 0,
@@ -91,11 +91,10 @@ impl Body<'_, '_> {
         let (field, ty) = self.field(row, name, span)?;
         let expected = expected.map(|ty| self.normalize(ty));
         let wants_mut = exclusive || matches!(expected, Some(Type::MutSpan(_)));
-        let writable = self.writable_expr(&base);
+        let writable = self.reborrow_receiver(&base);
         let is_exclusive_view = *kind == TableKind::Exclusive;
-        // A fresh exclusive descriptor already grants access to its backing.
         // A named immutable descriptor can still lend a shared column.
-        let can_mutate = writable.is_ok() || (is_exclusive_view && base.place().is_none());
+        let can_mutate = writable.is_ok();
         let ty = if *kind != TableKind::Shared
             && (wants_mut
                 || (is_exclusive_view && can_mutate && !matches!(expected, Some(Type::Span(_)))))

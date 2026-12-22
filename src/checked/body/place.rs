@@ -99,6 +99,21 @@ impl Body<'_, '_> {
         Ok(())
     }
 
+    // A fresh exclusive descriptor can lend its backing without a writable
+    // binding. This does not let a call replace an arbitrary receiver or
+    // borrow an owner temporary. Projections still need ordinary place checks.
+    pub(super) fn reborrow_receiver(&self, expr: &CheckedExpr) -> Result<()> {
+        if matches!(
+            expr.ty,
+            Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _)
+        ) && !matches!(expr.kind, C::Place(_) | C::Project(..))
+        {
+            expr.require_storage()
+        } else {
+            self.writable_expr(expr)
+        }
+    }
+
     pub(super) fn writable_expr(&self, expr: &CheckedExpr) -> Result<()> {
         expr.require_storage()?;
         super::super::pool::reject_pool_view_write(expr)?;

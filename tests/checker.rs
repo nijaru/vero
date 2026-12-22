@@ -1523,6 +1523,18 @@ fn sound_targets_and_modular_dependency_effects() {
         line(offset, "let short"),
         Some(line(offset, "tail[0] = short.span()")),
     );
+    let chained = offset.replace(
+        "var all = slots.span_mut()\n        var tail = all.slice",
+        "var tail = slots.span_mut().slice",
+    );
+    reject(
+        "offset slice through a fresh descriptor",
+        &chained,
+        "V1004",
+        "live loan",
+        line(&chained, "let short"),
+        Some(line(&chained, "tail[0] = short.span()")),
+    );
     let offset_wrong_cell = offset.replace(
         "        tail[0] = short.span()\n",
         "        tail[0] = short.span()\n        slots[0] = b\"\"\n",
