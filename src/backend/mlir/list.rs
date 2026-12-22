@@ -219,23 +219,36 @@ impl<'p> Function<'_, 'p> {
         let null = self.zero(PTR);
         let allocated = self.icmp("ne", &data, &null);
         let accepted = self.op("or", &empty, &allocated);
-        let build = |this: &mut Self| {
-            let mut list = this.zero(layout::LIST);
-            list = this.insert(&list, 0, &data);
-            if let Some(init) = init {
-                let storage = layout::of(this.module.program, elem);
-                match init {
-                    ListInit::Copy(base) => this.copy_elements(&data, &base, n, storage.size),
-                    ListInit::Fill(value) => this.counted(n, |this, i| {
-                        let dest = this.element_ptr(&data, &storage.ir, &i);
-                        this.store(&dest, &value);
-                    }),
-                }
-                list = this.insert(&list, 1, n);
+        // Guard only the writes. Selecting the result with the same predicate
+        // keeps the successful length visible to LLVM after error handling,
+        // rather than merging it with the unused bytes of the error payload.
+        let mut list = self.zero(layout::LIST);
+        list = self.insert(&list, 0, &data);
+        list = self.insert(&list, 2, n);
+        if let Some(init) = init {
+            let populate = self.label();
+            let done = self.label();
+            self.conditional(&accepted, populate, done);
+            self.begin(populate);
+            let storage = layout::of(self.module.program, elem);
+            match init {
+                ListInit::Copy(base) => self.copy_elements(&data, &base, n, storage.size),
+                ListInit::Fill(value) => self.counted(n, |this, i| {
+                    let dest = this.element_ptr(&data, &storage.ir, &i);
+                    this.store(&dest, &value);
+                }),
             }
-            this.insert(&list, 2, n)
+            self.jump(done);
+            self.begin(done);
+            list = self.insert(&list, 1, n);
+        }
+        let Type::Result { err, .. } = ty else {
+            unreachable!()
         };
-        self.on_allocation(&accepted, ty, |this| Some(build(this)))
+        let success = self.sum(ty, VariantId::Ok, &[(0, list)]);
+        let error = self.allocation_refused(err);
+        let failure = self.sum(ty, VariantId::Err, &[(0, error)]);
+        Some(self.select(&accepted, &success, &failure))
     }
 
     fn prepare_list(
