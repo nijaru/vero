@@ -1,19 +1,21 @@
 # Vero
 
-A compiled, memory-safe systems language built for proportional complexity.
+A compiled, correct language built for fast, scalable software.
 
 [Learn Vero](docs/guide/README.md) · [Specification](docs/spec/README.md) · [Standard Library](docs/stdlib/README.md) · [Examples](examples/README.md) · [Contributing](CONTRIBUTING.md)
 
-Vero is a general-purpose native programming language for CLI tools, libraries,
-concurrent services, and data-parallel CPU/GPU compute. This repository contains
-the compiler, standard library, language server (`vero lsp`), and documentation.
+Vero is a general-purpose native language for CLI tools, libraries, concurrent
+services, and CPU/GPU compute. Correctness is built into the defaults—memory
+safety, data-race freedom, checked integer arithmetic, explicit failure, and
+public signatures that expose mutation, ownership, and cost without inspecting
+private bodies. This repository contains the compiler, standard library,
+language server (`vero lsp`), and documentation.
 
 **The complexity a programmer encounters should be proportional to the problem
 they are solving.** Simple tools should read like straightforward code, without
 choosing a scheduler or writing lifetime annotations. Demanding code should
 scale to zero-copy views, explicit allocation, concurrency, and wide SIMD or GPU
-kernels in the same language—with mutation, ownership, failure, and cost visible
-from public signatures alone.
+kernels in the same language.
 
 > *Vero `0.0.1` is experimental and under active development. Syntax, standard
 > library APIs, and tooling change freely before `1.0`.*
