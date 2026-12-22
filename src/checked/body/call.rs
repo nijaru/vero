@@ -1059,6 +1059,13 @@ impl Body<'_, '_> {
                     .collect(),
             ));
         }
+        // A subscript accepts either an integer or a range. Preserve the
+        // integer default only when arguments left the result unconstrained.
+        if self.widen_index_at == Some(span)
+            && let Type::Param(i) = call_ret_template
+        {
+            solved[i].get_or_insert(Type::Int);
+        }
         let mut type_args = Vec::with_capacity(total_generics);
         for (gp, inferred) in f.generics.params.iter().zip(solved) {
             let raw = inferred
@@ -2099,7 +2106,9 @@ impl Body<'_, '_> {
                 // signature constrains the enclosing call.
                 self.partial_closure(source, sig, &mut outer.to_vec())
             }
-            _ if intent == ParamIntent::Mut => self.expr_with_access(source, hint, true),
+            _ if intent == ParamIntent::Mut => {
+                self.expr_with_access(source, hint, written.is_some())
+            }
             _ => self.value_argument(source, intent, hint, written),
         }
         .map_err(|err| {
@@ -2198,7 +2207,7 @@ impl Body<'_, '_> {
         let acquisition = match intent {
             ParamIntent::Read => coercion.unwrap_or(Acquisition::Read),
             ParamIntent::Mut => {
-                if written.is_some() {
+                if written.is_some() && !Self::exclusive_range(source, &value) {
                     let place = value.place().ok_or_else(|| {
                         attach_param(
                             invalid(value.span, "mut argument requires a writable place"),

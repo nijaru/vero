@@ -3,6 +3,82 @@ use super::*;
 use crate::syntax::lexer::Literal;
 
 impl Body<'_, '_> {
+    fn range_projection(
+        &mut self,
+        base: CheckedExpr,
+        elem: Type,
+        range: CheckedExpr,
+        exclusive: bool,
+        span: Span,
+        expected: Option<&Type>,
+    ) -> Result<CheckedExpr> {
+        let (ty, acquisition) = if exclusive {
+            if matches!(base.ty, Type::Span(_)) {
+                return Err(Diagnostic::invalid(
+                    "V1003",
+                    "cannot borrow a shared span exclusively",
+                )
+                .at(base.span));
+            }
+            self.reborrow_receiver(&base)?;
+            (Type::MutSpan(Box::new(elem)), Acquisition::MutSpan)
+        } else {
+            (Type::Span(Box::new(elem)), Acquisition::Span)
+        };
+        let args = vec![
+            CheckedArgument {
+                parameter: 0,
+                acquisition,
+                value: base,
+            },
+            CheckedArgument {
+                parameter: 1,
+                acquisition: Acquisition::Read,
+                value: range,
+            },
+        ];
+        self.finish_expr(
+            span,
+            ty,
+            C::Call(
+                CallTarget::Builtin(BuiltinOp::Slice { fallible: false }),
+                args,
+            ),
+            expected,
+        )
+    }
+
+    fn exclusive_projection(
+        &mut self,
+        source: &ast::Expr,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<CheckedExpr> {
+        let mut expr = self.expr_with_access(source, expected, true)?;
+        if !Self::exclusive_range(source, &expr)
+            && Self::column_acquisition(&expr) != Some(Acquisition::MutSpan)
+        {
+            return Err(invalid(
+                span,
+                "mut expression requires a writable table column or sequence range",
+            ));
+        }
+        expr.span = span;
+        Ok(expr)
+    }
+
+    pub(super) fn exclusive_range(mut source: &ast::Expr, value: &CheckedExpr) -> bool {
+        while let E::Group(inner) = &source.kind {
+            source = inner;
+        }
+        matches!(source.kind, E::Index(..))
+            && matches!(value.ty, Type::MutSpan(_))
+            && matches!(
+                value.kind,
+                C::Call(CallTarget::Builtin(BuiltinOp::Slice { fallible: false }), _)
+            )
+    }
+
     pub(super) fn finish_expr(
         &mut self,
         span: Span,
@@ -201,7 +277,14 @@ impl Body<'_, '_> {
                     .element()
                     .cloned()
                     .ok_or_else(|| invalid(span, "type does not support indexing"))?;
-                let index = self.integer_operand(arg)?;
+                // Infer the operand before choosing element or range access.
+                // An int hint here would force e.g. identity(range) to return int.
+                let index = self.index_operand(arg, None)?;
+                if matches!(self.normalize(&index.ty), Type::Range(elem) if *elem == Type::Int) {
+                    return self.range_projection(base, ty, index, exclusive, span, expected);
+                }
+                let index = self.widen_index(index);
+                self.expect(index.span, &index.ty, Some(&Type::Int))?;
                 if self.prove_array_index(&base.ty, &index) {
                     self.checker.checked.proven_indexes.insert(index.id);
                 }
@@ -274,7 +357,7 @@ impl Body<'_, '_> {
                 let (ty, constant) = literal(lit, expected, true, span)?;
                 (ty, C::Literal(constant))
             }
-            E::Unary("mut", inner) => return self.exclusive_column(inner, expected, span),
+            E::Unary("mut", inner) => return self.exclusive_projection(inner, expected, span),
             E::Unary("take", inner) => {
                 let hint = expected.filter(|ty| self.normalize(ty) != Type::Str);
                 let e = self.expr(inner, hint)?;

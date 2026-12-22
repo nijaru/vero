@@ -133,23 +133,6 @@ impl Body<'_, '_> {
         }
     }
 
-    pub(super) fn exclusive_column(
-        &mut self,
-        source: &ast::Expr,
-        expected: Option<&Type>,
-        span: Span,
-    ) -> Result<CheckedExpr> {
-        let mut expr = self.expr_with_access(source, expected, true)?;
-        if Self::column_acquisition(&expr) != Some(Acquisition::MutSpan) {
-            return Err(invalid(
-                span,
-                "mut expression requires a writable table column",
-            ));
-        }
-        expr.span = span;
-        Ok(expr)
-    }
-
     pub(super) fn column_acquisition(expr: &CheckedExpr) -> Option<Acquisition> {
         let projection = match &expr.kind {
             C::Place(place) => place.projections.last()?,

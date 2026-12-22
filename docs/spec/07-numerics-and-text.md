@@ -178,6 +178,15 @@ time. Counting scalars requires a scan.
 
 ### Slicing
 
+On an array, list, or span, `xs[i]` selects an element for an integer
+index. A `Range[int]` selects a view: `xs[a..b]` lends a shared `Span[T]`,
+even if `xs` is a `MutSpan[T]`. `mut xs[a..b]` lends a `MutSpan[T]`
+from a writable array, list or exclusive span. A shared span cannot grant
+exclusive access. Neither `var` nor a parameter type makes a shared range
+exclusive. The receiver is acquired once before evaluating the bounds
+from left to right. Omitted starts mean zero; `xs[..]` spans all elements.
+A named range works the same way as a range literal.
+
 `Str.slice(range) -> Str from self` and
 `Str.try_slice(range) -> Str ! SliceError from self` use byte offsets.
 `Span[T]` and `MutSpan[T]` use element offsets. All three take `Range[int]`.
@@ -187,7 +196,7 @@ inclusive range, first require `0 <= a <= b < len`, then use `b + 1` as
 the exclusive end. This rejects reversed inclusive bounds without overflow.
 Empty half-open ranges are valid. For `Str`, both normalized endpoints
 must be UTF-8 scalar boundaries, including for an empty slice. Offset
-`len` is a boundary. Invalid ranges trap in `slice` and return `SliceError`
+`len` is a boundary. Invalid ranges trap in brackets or `slice` and return `SliceError`
 in `try_slice`. A successful slice keeps its source dependency and takes
 constant time without allocating or copying.
 

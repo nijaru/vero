@@ -82,7 +82,7 @@ The highest precedence is first.
 
 | Level | Operators and forms |
 | --- | --- |
-| Postfix | Call `f(...)`, field `.name`, tuple element `.0`, index `[i]`, propagation `?` |
+| Postfix | Call `f(...)`, field `.name`, tuple element `.0`, index `[i]`, [range projection](07-numerics-and-text.md#slicing) `[a..b]`, propagation `?` |
 | Prefix | `-`, `~`, `mut`, `take` |
 | Multiplicative | `*`, `/`, `%` |
 | Additive | `+`, `-` |

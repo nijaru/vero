@@ -784,7 +784,7 @@ impl Checker<'_> {
                 let left = self.items.len() - i
                 if self.sliding and left < self.size { return }
                 let end = i + min(left, self.size)
-                if visit(self.items.slice(i..end)) == .Stop { return }
+                if visit(self.items[i..end]) == .Stop { return }
                 i = if self.sliding { i + 1 } else { end }
             }
         }"#,

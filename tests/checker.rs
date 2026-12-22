@@ -1570,9 +1570,8 @@ fn sound_targets_and_modular_dependency_effects() {
     var slots: Array[Span[u8], 3] = [b"", b"", b""]
     {
         let short: Array[u8, 1] = [7]
-        var all = slots.span_mut()
-        var mid = all.slice(1..3)
-        var tail = mid.slice(1..2)
+        var mid = mut slots[1..3]
+        var tail = mut mid[1..2]
         tail[0] = short.span()
         slots[1] = b""
     }

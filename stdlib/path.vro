@@ -128,7 +128,7 @@ pub fn parent(p: Str) -> Str? from p {
     if start == 0 {
         return None
     }
-    let parent_end = max(1, component_end(bytes.slice(0..start)))
+    let parent_end = max(1, component_end(bytes[..start]))
     Some(p.slice(0..parent_end))
 }
 

@@ -23,8 +23,22 @@ fn span(self) -> Span[T] from self
 fn span_mut(mut self) -> MutSpan[T] from self
 ```
 
-Use `buf.span().slice(start..)` to read a suffix and
-`buf.span_mut().slice(start..)` to write it in place. Neither copies elements.
+Use `buf[start..]` to read a suffix and `mut buf[start..]` to write it in
+place. This works on arrays, lists and spans without copying elements.
+Use [`try_slice`](../spec/07-numerics-and-text.md#slicing) when invalid bounds
+should return an error instead of trapping.
+
+```vero
+fn main() {
+    var buf = [10, 20, 30, 40]
+    let header = buf[..2]
+    assert(header[1] == 20)
+    var tail = mut buf[2..]
+    tail[0] = 99
+    assert(buf[2] == 99)
+}
+```
+
 For a whole buffer, calls at independently known span parameters can
 [form these views automatically](../spec/02-ownership-and-borrowing.md#call-site-span-views),
 with `mut` for exclusive access. Both forms preserve the backing
@@ -79,8 +93,10 @@ fn split_at(mut self, mid: int) -> (MutSpan[T], MutSpan[T]) from self
 
 Both forms return disjoint views of `0..mid` and `mid..len()` in constant
 time and trap unless `0 <= mid <= len()`. Either half can be empty. To
-split a list for reading, use `list.span().split_at(mid)`. Both views keep
-the source dependency. The disjointness proof survives wrappers that
+split a list for reading, use `list[..].split_at(mid)`. To write both
+halves of an array, use `(mut array[..]).split_at(mid)`. Prefer `split_at`
+when both halves must stay live: two separate range expressions do not
+establish that their loans are disjoint. Both views keep the source dependency. The disjointness proof survives wrappers that
 expose the same checked split.
 
 ### Span groups

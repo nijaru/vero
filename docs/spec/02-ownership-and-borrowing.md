@@ -74,11 +74,16 @@ initialized on every ordinary exit, including failure. Replacing a value
 leaves its new value in the original place.
 
 A fresh `MutSpan` or `MutTableSpan` can lend its backing storage directly
-without a named intermediate view. For example, `buf.span_mut().slice(n..)`
+without a named intermediate view. For example, `mut buf[n..]`
 keeps the exclusive loan of `buf`, and `rows.span_mut().split_at(i)` splits
 that loan between the results. The receiver is evaluated once, before the
 range or index. A named view still needs a writable binding for an exclusive
 reborrow. This rule does not make a temporary owner writable.
+
+In `reader.read(mut buf[n..])`, the range forms a fresh view. Writing
+through it changes the elements of `buf`; reassigning the parameter changes
+only the temporary descriptor. In contrast, passing `mut tail` for a
+named `MutSpan` lets the callee replace that descriptor too.
 
 Dot calls borrow as declared. `cursor.next()?` needs a writable cursor
 when the method declares `mut self`. The same exclusivity and lifetime

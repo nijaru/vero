@@ -192,9 +192,9 @@ test "signed division overflow" { let x: i64 = -9223372036854775808; let y = x /
 test "zero divisor" { let x: i64 = 7; let y = x % 0 }
 test "negative array index" { let a = [4, 5]; let b = a[-1] }
 test "span index at length" { let a = [4, 5]; let b = a.span()[2] }
-test "reversed inclusive slice" { let a = [4, 5]; let b = a.slice(1..=0) }
-test "inclusive slice too long" { let a = [4, 5]; let b = a.slice(0..=2) }
-test "open slice out of bounds" { let a = [4, 5]; let b = a.slice(3..) }
+test "reversed inclusive slice" { let a = [4, 5]; let b = a[1..=0] }
+test "inclusive slice too long" { var a = [4, 5]; let b = mut a[..=2] }
+test "open slice out of bounds" { let a = [4, 5]; let b = a[3..] }
 test "narrowing" { let byte = 256.exact[u8]().or_trap() }
 test "shift count" { let x: u8 = 5; let y = x >> 8 }
 test "left shift overflow" { let x: i8 = 64; let y = x << 1 }
@@ -354,7 +354,7 @@ fn main() {
     assert(data.read_le[u64](0).or_trap() == 0x0807060504030201)
     assert((data.read_be[u64](1) catch _ => 9) == 9)
     assert((data.read_le[u16](0) catch _ => 0) == 513)
-    assert(data.slice(1..=2).len() == 2)
+    assert(data[1..=2].len() == 2)
     assert(data.slice(8..).is_empty())
     assert(data.slice(3..).len() == 5)
     assert((data.try_slice(-1..) catch _ => data.slice(0..0)).len() == 0)

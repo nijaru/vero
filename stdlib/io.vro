@@ -7,8 +7,7 @@ pub enum ReadExactError[E] {
 pub fn read_exact[R: Read](mut reader: R, mut buf: MutSpan[u8]) -> ! ReadExactError[R.Error] {
     var pos = 0
     while pos < buf.len() {
-        var rest = buf.slice(pos..)
-        let n = reader.read(mut rest) catch e => fail .Read(take e)
+        let n = reader.read(mut buf[pos..]) catch e => fail .Read(take e)
         if n == 0 {
             fail .UnexpectedEof
         }
@@ -26,7 +25,7 @@ pub enum ProgressError[E] {
 pub fn write_all_progress[W: ProgressWrite](mut w: W, bytes: Span[u8]) -> int ! (ProgressError[W.Error], int) {
     var accepted = 0
     while accepted < bytes.len() {
-        let remaining = bytes.slice(accepted..)
+        let remaining = bytes[accepted..]
         let (count, outcome) = w.write_some(remaining)
         assert(count >= 0 and count <= remaining.len())
         accepted += count

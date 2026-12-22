@@ -30,12 +30,20 @@ impl Body<'_, '_> {
     /// Check an integer operand with the ordinary contextual int hint, while
     /// recording the lossless widening of any bounded index as a checked op.
     pub(super) fn integer_operand(&mut self, source: &ast::Expr) -> Result<CheckedExpr> {
+        self.index_operand(source, Some(&Type::Int))
+    }
+
+    pub(super) fn index_operand(
+        &mut self,
+        source: &ast::Expr,
+        hint: Option<&Type>,
+    ) -> Result<CheckedExpr> {
         let mut operand = source;
         while let E::Group(inner) = &operand.kind {
             operand = inner;
         }
         let previous = self.widen_index_at.replace(operand.span);
-        let result = self.expr(source, Some(&Type::Int));
+        let result = self.expr(source, hint);
         self.widen_index_at = previous;
         result
     }

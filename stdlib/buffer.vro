@@ -29,8 +29,8 @@ impl[R: Read] Reader[R] {
         }
     }
     fn copy_prefix(mut self, mut buf: MutSpan[u8], n: int) {
-        var dst = buf.slice(0..n)
-        dst.copy_from(self.bytes.span().slice(self.start..self.start + n))
+        var dst = mut buf[..n]
+        dst.copy_from(self.bytes[self.start..self.start + n])
         self.start += n
     }
     fn check_pending(mut self) -> ! R.Error {
@@ -67,8 +67,7 @@ impl[R: Read] Reader[R] {
         self.check_pending()?
         var used = 0
         while used < buf.len() {
-            var rest = buf.slice(used..)
-            let n = self.fragment(mut rest) catch error => {
+            let n = self.fragment(mut buf[used..]) catch error => {
                 if used == 0 {
                     fail take error
                 }

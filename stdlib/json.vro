@@ -593,7 +593,7 @@ impl Document {
 }
 
 fn value_at(source: Str, nodes: Span[Node], index: int) -> Value from (source, nodes) {
-    Value { source: source, nodes: nodes.slice(index..index + nodes[index].width) }
+    Value { source: source, nodes: nodes[index..index + nodes[index].width] }
 }
 
 impl Items {
@@ -780,9 +780,8 @@ impl Value {
                 if bytes[pos] == b'\\' {
                     let run = pos - start
                     if run > 0 {
-                        var buf = scratch.span_mut()
-                        var dst = buf.slice(used..used + run)
-                        dst.copy_from(bytes.slice(start..pos))
+                        var dst = mut scratch[used..used + run]
+                        dst.copy_from(bytes[start..pos])
                         used += run
                     }
                     pos += 1
@@ -790,9 +789,8 @@ impl Value {
                         assert(false)
                         0
                     }
-                    var buf = scratch.span_mut()
-                    var rem = buf.slice(used..)
-                    used += write_scalar(mut rem, code)
+                    let written = write_scalar(mut scratch[used..], code)
+                    used += written
                     start = pos
                 } else {
                     pos += 1
@@ -800,12 +798,11 @@ impl Value {
             }
             let tail = end - start
             if tail > 0 {
-                var buf = scratch.span_mut()
-                var dst = buf.slice(used..used + tail)
-                dst.copy_from(bytes.slice(start..end))
+                var dst = mut scratch[used..used + tail]
+                dst.copy_from(bytes[start..end])
                 used += tail
             }
-            let decoded = Str.try_from_bytes(scratch.span().slice(0..used)).or_trap()
+            let decoded = Str.try_from_bytes(scratch[..used]).or_trap()
             return text(decoded)?
         }
         var output = TextBuilder.with_capacity(min(end - start, 4096))?
@@ -853,7 +850,7 @@ fn write_scalar(mut dst: MutSpan[u8], c: int) -> int {
 fn append_scalar(mut output: TextBuilder, c: int) -> ! AllocationError {
     var bytes: Array[u8, 4] = [0; 4]
     let n = write_scalar(mut bytes, c)
-    let Ok(text) = Str.try_from_bytes(bytes.span().slice(0..n)) else {
+    let Ok(text) = Str.try_from_bytes(bytes[..n]) else {
         assert(false);
         return
     }

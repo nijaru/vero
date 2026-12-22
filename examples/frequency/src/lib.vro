@@ -60,17 +60,17 @@ fn consume(mut counts: Map[Text, int], mut pending: Bytes, bytes: Span[u8]) -> i
                 break
             }
             next = i + width
-            separator = Str.try_from_bytes(bytes.slice(i..next))?.trim().is_empty()
+            separator = Str.try_from_bytes(bytes[i..next])?.trim().is_empty()
         }
         if separator {
             if start < i or not pending.is_empty() {
-                finish(mut counts, mut pending, bytes.slice(start..i))?
+                finish(mut counts, mut pending, bytes[start..i])?
             }
             start = next
         }
         i = next
     }
-    pending.extend(bytes.slice(start..i))?
+    pending.extend(bytes[start..i])?
     i
 }
 
@@ -79,10 +79,8 @@ pub fn count[R: Read](mut counts: Map[Text, int], mut input: R) -> ! ScanError[R
     var pending = Bytes.new()
     var kept = 0
     loop {
-        var storage = buf.span_mut()
-        var rest = storage.slice(kept..)
-        let n = input.read(mut rest) catch e => fail .Read(take e)
-        let bytes = buf.span().slice(0..kept + n)
+        let n = input.read(mut buf[kept..]) catch e => fail .Read(take e)
+        let bytes = buf[..kept + n]
         if n == 0 {
             finish(mut counts, mut pending, bytes)?
             return

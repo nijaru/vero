@@ -255,7 +255,7 @@ impl Checker<'_> {
             fn body() {
                 var buf: Array[u8, 64] = [0; 64]
                 let n = self.format_into(mut buf)
-                let text = Str.try_from_bytes(buf.span().slice(..n)) catch _ => { assert(false); return }
+                let text = Str.try_from_bytes(buf[..n]) catch _ => { assert(false); return }
                 sink.write_str(text)?
             }
         "#,

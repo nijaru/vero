@@ -51,8 +51,8 @@ impl Read for Input {
         } else {
             buf.len()
         }
-        var out = buf.slice(0..n)
-        out.copy_from(self.data.span().slice(self.at..self.at + n))
+        var out = mut buf[..n]
+        out.copy_from(self.data[self.at..self.at + n])
         self.at += n
         n
     }

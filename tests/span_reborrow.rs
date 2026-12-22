@@ -17,12 +17,12 @@ fn payload_end(page: Span[u8]) -> int ! PageError {
 
 pub fn payload(page: Span[u8]) -> Span[u8] ! PageError from page {
     let end = payload_end(page)?
-    page.slice(3..end)
+    page[3..end]
 }
 
 pub fn payload_mut(mut page: MutSpan[u8]) -> MutSpan[u8] ! PageError from page {
     let end = payload_end(page)?
-    page.slice(3..end)
+    mut page[3..end]
 }
 
 pub fn selected[T](first: bool, a: Span[T], b: Span[T]) -> Span[T] from (a, b) {
@@ -33,13 +33,25 @@ pub fn selected[T](first: bool, a: Span[T], b: Span[T]) -> Span[T] from (a, b) {
 
 const MAIN: &str = r#"import .page.{payload, payload_mut, selected}
 fn length(bytes: Span[u8]) -> int { bytes.len() }
+fn identity[T: Copy](x: T) -> T { x }
+fn inferred[T]() -> T { trap() }
+fn index_hint(a: Span[u8]) -> u8 { a[inferred()] }
+fn advance(mut bytes: MutSpan[u8]) {
+    bytes = mut bytes[1..]
+    bytes[0] = b'G'
+}
+fn bound(mut calls: int, n: int) -> int {
+    assert(calls == n)
+    calls += 1
+    n
+}
 fn counted(mut bytes: MutSpan[u8], mut calls: int) -> MutSpan[u8] from bytes {
     calls += 1
     bytes.slice(0..)
 }
 fn main() {
     var page: Array[u8, 8] = [b'P', 0, 2, b'A', b'B', 0, 0, 0]
-    var bytes = page.span_mut()
+    var bytes = mut page[..]
     let body = payload(bytes) catch _ => { assert(false); return }
     assert(body.len() == 2 and body[1] == b'B')
     var edit = payload_mut(mut bytes) catch _ => { assert(false); return }
@@ -60,6 +72,25 @@ fn main() {
     var tail = page.span_mut().try_slice(4..).or_trap()
     tail[0] = b'D'
     assert(page[4] == b'D')
+    let r = 1..=3
+    assert(page[(1..=3)].len() == 3)
+    assert(page[identity(r)].len() == 3)
+    assert(page[if true { 1..2 } else { 2..4 }].len() == 1)
+    assert(page[r].len() == 3 and page[..2].len() == 2)
+    assert(page[8..].is_empty() and page[2..2].is_empty())
+    var suffix = mut page[2..]
+    assert(suffix[..][1] == b'C')
+    var nested = mut suffix[1..=2]
+    nested[0] = b'E'
+    assert(page[3] == b'E')
+    var direct = counted(mut page[2..], mut calls)
+    direct[1] = b'F'
+    assert(page[3] == b'F' and calls == 3)
+    var whole = mut page[..]
+    advance(mut whole[2..])
+    assert(whole.len() == 8 and whole[3] == b'G')
+    let part = counted(mut whole, mut calls)[bound(mut calls, 4)..bound(mut calls, 5)]
+    assert(part.len() == 1 and calls == 6)
 }
 "#;
 
@@ -233,7 +264,35 @@ fn page_projections_share_validation_not_write_access() {
         "V1003",
         "chosen[0] = 0",
     );
+    reject(
+        "fn write(mut dst: MutSpan[int]) {}\nfn main() { var a = [0]; write(a[..]) }".into(),
+        "V1010",
+        "write(a[..])",
+    );
     for (statement, code, at) in [
+        (
+            "var s = mut a[1..]\n    a[1] = 0\n    s[0] = 2",
+            "V1004",
+            "a[1] = 0",
+        ),
+        ("var s = mut a[a[0]..]", "V1004", "mut a[a[0]"),
+        (
+            "var s = mut a[..]\n    var t = s[..]\n    t[0] = 1",
+            "V1003",
+            "t[0]",
+        ),
+        ("let s = a[..]\n    var t = mut s[..]", "V1003", "mut s[..]"),
+        ("var t = mut [1, 2][..]", "V1003", "mut [1"),
+        (
+            "let t = [1, 2][..]\n    assert(t.len() == 2)",
+            "V1005",
+            "let t",
+        ),
+        (
+            "var s = mut a[1..]\n    var t = mut a[1..]\n    s[0] = t[0]",
+            "V1004",
+            "var t",
+        ),
         (
             "var s = a.span_mut().slice(1..)\n    a[1] = 0\n    s[0] = 2",
             "V1004",
