@@ -622,8 +622,24 @@ fn floating(ty: &Type) -> bool {
 fn total_builtin(op: &BuiltinOp, args: &[CheckedArgument]) -> bool {
     use BuiltinOp::*;
     match op {
-        IndexNew | IndexWiden | Min | Max | Integer(_) | ToBits | FromBits | MulAdd | Len
-        | IsEmpty | Span | SpanMut | MutView | MutTarget | Drop | Get | SpanInspect => true,
+        IndexNew
+        | IndexWiden
+        | Min
+        | Max
+        | Integer(_)
+        | ToBits
+        | FromBits
+        | MulAdd
+        | Len
+        | IsEmpty
+        | Span
+        | SpanMut
+        | MutView
+        | MutTarget
+        | Drop
+        | Get
+        | SpanInspect
+        | SimdPreferredWidth(_) => true,
         Simd(SimdOp::ReduceSum) => floating(&args[0].value.ty),
         Simd(
             SimdOp::Load

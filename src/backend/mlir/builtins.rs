@@ -91,6 +91,17 @@ impl<'p> Function<'_, 'p> {
                 intent,
                 visit,
             } => return self.hash_traverse(args, *item, *intent, *visit),
+            SimdPreferredWidth(width) => {
+                return Some(self.int("i64", width.expect("specialized preferred_width")));
+            }
+            SimdChunks { width, .. } => return self.simd_chunks(args, ty, *width),
+            SimdChunksVisit {
+                mutable,
+                width,
+                visit,
+            } => {
+                return self.simd_chunks_visit(args, *mutable, *width, *visit);
+            }
             ParseInt => return self.parse_number(args, ty, span),
             Trap => {
                 self.trap(span, "explicit trap");
@@ -128,6 +139,9 @@ impl<'p> Function<'_, 'p> {
             | HashTableEqual(..)
             | MapView
             | HashTraverse { .. }
+            | SimdPreferredWidth(_)
+            | SimdChunks { .. }
+            | SimdChunksVisit { .. }
             | ParseInt
             | Trap
             | DisplayScalar(_)

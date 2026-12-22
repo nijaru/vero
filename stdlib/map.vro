@@ -14,12 +14,9 @@ impl[K: Hash + Copy + Storable] Probe[K] for K {
 
 impl Probe[Text] for Str {
     fn put[V: Copy](self, mut map: Map[Text, V] <= value item, item: V) -> ! AllocationError {
-        if let mut value = map.entry(self) {
+        with mut value = map.entry_or_insert(self, item) {
             value = item
-        } else {
-            let key = text(self)?
-            map.insert(take key, item)?
-        }
+        }?
     }
 }
 

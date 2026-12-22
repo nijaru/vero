@@ -80,6 +80,7 @@ pub struct Builtins {
     pub simd_lane_trait: TraitId,
     /// Internal obligation over a const argument, not a source trait.
     pub simd_width_trait: TraitId,
+    pub simd_preferred_width: FnId,
     pub clone_trait: TraitId,
     pub equal_trait: TraitId,
     pub hash_trait: TraitId,
@@ -1440,6 +1441,16 @@ pub enum BuiltinOp {
     HashTraverse {
         item: EntryVisit,
         intent: ParamIntent,
+        visit: Option<FnId>,
+    },
+    SimdPreferredWidth(Option<u64>),
+    SimdChunks {
+        mutable: bool,
+        width: u64,
+    },
+    SimdChunksVisit {
+        mutable: bool,
+        width: u64,
         visit: Option<FnId>,
     },
     /// Direct invocation of a specialized Each environment with its visitor.

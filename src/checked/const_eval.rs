@@ -273,6 +273,15 @@ impl Eval<'_> {
             return Err(limit(span, "constant evaluation call depth exceeds 64").into());
         }
         let f = &self.program.functions[id.0];
+        if id == self.program.builtins.simd_preferred_width {
+            let elem = args
+                .first()
+                .ok_or_else(|| failure(span, "preferred_width requires a lane type"))?;
+            let (_, bytes) = representation::scalar(elem).ok_or_else(|| {
+                failure(span, "preferred_width requires a concrete SimdLane type")
+            })?;
+            return Ok(Some(Constant::Integer((16 / bytes.size) as i128)));
+        }
         let mut frame = Frame {
             args,
             locals: vec![None; f.locals.len()],
@@ -540,6 +549,24 @@ impl Eval<'_> {
                         let select = binary(cmp, a.clone(), b.clone(), &expr.ty, span)?;
                         Some(if select == Constant::Bool(true) { a } else { b })
                     }
+                    BuiltinOp::SimdPreferredWidth(width) => {
+                        let w = match width {
+                            Some(w) => *w,
+                            None => {
+                                let elem = frame.args.first().ok_or_else(|| {
+                                    failure(span, "preferred_width requires a lane type")
+                                })?;
+                                let (_, bytes) = representation::scalar(elem).ok_or_else(|| {
+                                    failure(
+                                        span,
+                                        "preferred_width requires a concrete SimdLane type",
+                                    )
+                                })?;
+                                16 / bytes.size
+                            }
+                        };
+                        Some(Constant::Integer(w as i128))
+                    }
                     BuiltinOp::Assert => {
                         if values.next() != Some(Constant::Bool(true)) {
                             return Err(failure(span, "constant assertion failed").into());
@@ -788,6 +815,7 @@ pub(super) fn validate_scalar_expression(program: &CheckedProgram, e: &CheckedEx
                 CallTarget::Function(id, _) if program.const_functions.contains(id) => (),
                 CallTarget::Builtin(
                     BuiltinOp::Simd(SimdOp::Widen | SimdOp::RoundTo)
+                    | BuiltinOp::SimdPreferredWidth(_)
                     | BuiltinOp::IndexWiden
                     | BuiltinOp::Min
                     | BuiltinOp::Max

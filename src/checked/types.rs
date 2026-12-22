@@ -1736,7 +1736,17 @@ fn implements_trait_depth(
     if target.args.is_empty() && target.trait_id == program.builtins.simd_width_trait {
         return match ty.as_const_integer() {
             Some(n) => (1..=64).contains(&n),
-            None => collect_bound_traits(program, env, &ty).contains(&target),
+            None => {
+                matches!(
+                    &ty,
+                    Type::Const(expr)
+                        if matches!(
+                            &expr.kind,
+                            super::ConstExprKind::Call(id, _, _)
+                                if *id == program.builtins.simd_preferred_width
+                        )
+                ) || collect_bound_traits(program, env, &ty).contains(&target)
+            }
         };
     }
     if target.args.is_empty() && target.trait_id == program.builtins.simd_lane_trait {

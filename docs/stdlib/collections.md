@@ -87,6 +87,10 @@ expose the same checked split.
 # Span[T]
 fn chunks(self, size: int) -> opaque Each[Span[T]] from self
 fn windows(self, size: int) -> opaque Each[Span[T]] from self
+fn simd_chunks[const N: int](self) -> (opaque Each[Simd[T, N]], Span[T]) from self
+
+# MutSpan[T]
+fn simd_chunks[const N: int](mut self) -> (opaque EachMut[Simd[T, N]], MutSpan[T]) from self
 ```
 
 `chunks` visits consecutive nonoverlapping groups, including a shorter
@@ -96,6 +100,8 @@ windows. Empty input gives no visits. Both trap at construction for
 `size <= 0`. Construction and each step take constant time and space:
 no allocation, element copy or `Copy` bound. The traversal keeps the
 source loan and each visit lends a shared span for the visit only.
+For fixed-width `Simd[T, N]` iteration without per-load bounds checks, see
+[`simd_chunks`](compute.md#stdsimd).
 
 ### Collection capacity
 
@@ -496,10 +502,13 @@ fn each_entry_mut(mut self, visit: (K, mut V) -> Control) -> void
 ```
 
 `Map[Text, V]` also accepts borrowed `Str` keys for `get`, `contains`,
-`inspect`, `entry`, and `remove` without copying the key. `retain` keeps
-only entries for which `keep` returns `true`. With the [`std.map.Key`](map.md#stdmap)
-bound, all five operations accept `K.Query` so a generic helper can use
-the same borrowed query for reading, updating and removing an entry.
+`inspect`, `entry`, `entry_or_insert`, `entry_or_insert_with`, and `remove`
+without copying the key on a hit. On a miss, `entry_or_insert` and
+`entry_or_insert_with` hash and probe once, then materialize an owned `Text`
+key only for the new entry. `retain` keeps only entries for which `keep`
+returns `true`. With the [`std.map.Key`](map.md#stdmap) bound, all seven
+operations accept `K.Query` so a generic helper can use the same borrowed
+query for reading, updating, inserting, and removing an entry.
 
 `len` counts entries. `get` returns a copy of the value or `None`.
 It never clones the value or borrows the map slot. For a non-`Copy`

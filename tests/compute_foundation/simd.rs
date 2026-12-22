@@ -1172,3 +1172,174 @@ fn main() {
         "{stderr}"
     );
 }
+
+#[test]
+fn simd_preferred_width_and_proven_length_chunks() {
+    let source = r#"
+import std.simd
+import std.simd.{Simd, SimdLane}
+
+const W_U8 = simd.preferred_width[u8]()
+const W_I16 = simd.preferred_width[i16]()
+const W_F32 = simd.preferred_width[f32]()
+const W_F64 = simd.preferred_width[f64]()
+const W_INT = simd.preferred_width[int]()
+
+fn damp_gain[const N: int](x: Simd[f32, N], factor: f32) -> Simd[f32, N] {
+    let adjusted = (x < 0.0).select(x * 0.5, x)
+    adjusted * factor
+}
+
+fn sum_generic[T: SimdLane](xs: Span[T], zero: T) -> T {
+    let (chunks, tail) = xs.simd_chunks[simd.preferred_width[T]()]()
+    var acc = Simd[T, simd.preferred_width[T]()].splat(zero)
+    for v in chunks {
+        acc += v
+    }
+    var total = acc.reduce_sum()
+    for x in tail {
+        total += x
+    }
+    total
+}
+
+fn scale_in_place(mut speeds: MutSpan[f32], factor: f32) {
+    let (chunks, tail) = speeds.simd_chunks[W_F32]()
+    var chunks = take chunks
+    var tail = take tail
+    for mut chunk in chunks {
+        chunk = damp_gain(chunk, factor)
+    }
+    for mut x in tail {
+        x = damp_gain(x, factor)
+    }
+}
+
+fn find_first_negative(xs: Span[i32]) -> int? {
+    let (chunks, tail) = xs.simd_chunks[4]()
+    var base = 0
+    for v in chunks {
+        if let Some(lane) = (v < 0).first() {
+            return Some(base + lane)
+        }
+        base += 4
+    }
+    for x in tail {
+        if x < 0 {
+            return Some(base)
+        }
+        base += 1
+    }
+    None
+}
+
+fn main() {
+    assert(W_U8 == 16 and W_I16 == 8 and W_F32 == 4 and W_F64 == 2 and W_INT == 2)
+    assert(simd.preferred_width[u8]() == 16 and simd.preferred_width[f32]() == 4)
+
+    # Read-only chunks across empty, short, exact, and non-multiple lengths.
+    let empty: Array[i32, 0] = []
+    assert(sum_generic(empty, 0i32) == 0)
+    let short: Array[i32, 3] = [2, 4, 6]
+    assert(sum_generic(short, 0i32) == 12)
+    let exact: Array[i32, 8] = [1, 2, 3, 4, 5, 6, 7, 8]
+    assert(sum_generic(exact, 0i32) == 36)
+    let odd: Array[u8, 19] = [1; 19]
+    assert(sum_generic(odd, 0u8) == 19)
+
+    # Early exit via return inside simd_chunks.
+    let vals: Array[i32, 10] = [1, 2, 3, 4, 5, -9, 7, 8, 9, 10]
+    assert(find_first_negative(vals) == Some(5))
+    let tail_neg: Array[i32, 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, -2]
+    assert(find_first_negative(tail_neg) == Some(9))
+    let all_pos: Array[i32, 6] = [1, 2, 3, 4, 5, 6]
+    assert(find_first_negative(all_pos) == None)
+
+    # Scalar width N == 1 unifies with T.
+    let (single_chunks, single_tail) = short.span().simd_chunks[1]()
+    assert(single_tail.is_empty())
+    var s = 0i32
+    for x in single_chunks {
+        s += x
+    }
+    assert(s == 12)
+
+    # Mutable chunks + disjoint tail using one width-generic formula.
+    var speeds: Array[f32, 11] = [-4.0, 2.0, 0.0, 4.0, -2.0, 6.0, -6.0, 8.0, -4.0, 2.0, 10.0]
+    scale_in_place(mut speeds, 1.5)
+    let expected: Array[f32, 11] = [-3.0, 3.0, 0.0, 6.0, -1.5, 9.0, -4.5, 12.0, -3.0, 3.0, 15.0]
+    for i in 0..11 {
+        assert(speeds[i] == expected[i])
+    }
+}
+"#;
+    simd_run(source);
+
+    // Confirm the chunk loop contains zero bounds checks in MLIR.
+    let chunk_only = r#"
+import std.simd.Simd
+fn scale_chunks(mut xs: MutSpan[f32], factor: f32) {
+    let (chunks, _tail) = xs.simd_chunks[4]()
+    var chunks = take chunks
+    for mut v in chunks {
+        v = v * factor
+    }
+}
+fn main() {
+    var xs: Array[f32, 8] = [1.0; 8]
+    scale_chunks(mut xs, 2.0)
+}
+"#;
+    let mlir = simd_mlir(chunk_only);
+    assert!(
+        !mlir.contains("call @__vero_trap"),
+        "simd_chunks float loop should emit zero traps/bounds checks:\n{mlir}"
+    );
+
+    // Exclusive borrow discipline: overlapping access to the parent MutSpan
+    // while chunks or tail is live must be rejected statically.
+    simd_reject(
+        r#"
+fn bad(mut xs: MutSpan[f32]) {
+    let (chunks, _tail) = xs.simd_chunks[4]()
+    var chunks = take chunks
+    for mut chunk in chunks {
+        xs[0] = 1.0
+        chunk = chunk
+    }
+}
+"#,
+        "conflicts with a live loan",
+    );
+    simd_reject(
+        r#"
+fn bad(mut xs: MutSpan[f32]) {
+    let (chunks, _tail) = xs.simd_chunks[4]()
+    var chunks = take chunks
+    for mut chunk in chunks {
+        let _ = xs[0]
+        chunk = chunk
+    }
+}
+"#,
+        "conflicts with a live loan",
+    );
+
+    // Invalid lane type and widths are rejected.
+    simd_reject(
+        "import std.simd\nconst W = simd.preferred_width[Str]()\n",
+        "SimdLane",
+    );
+    simd_reject(
+        "fn bad(xs: Span[Str]) { let _ = xs.simd_chunks[4]() }",
+        "SimdLane",
+    );
+    simd_reject(
+        "fn bad(xs: Span[f32]) { let _ = xs.simd_chunks[0]() }",
+        "1..=64",
+    );
+    simd_reject(
+        "fn bad(xs: Span[f32]) { let _ = xs.simd_chunks[65]() }",
+        "1..=64",
+    );
+}

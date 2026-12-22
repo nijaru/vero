@@ -666,3 +666,66 @@ fn rejects_conflicting_loans_and_missing_bounds_at_the_operation() {
         );
     }
 }
+
+#[test]
+fn borrowed_text_entry_or_insert_hashes_once_and_allocates_only_on_miss() {
+    let source = r#"
+fn bump(mut counts: Map[Text, int], word: Str) -> ! AllocationError {
+    with mut count = counts.entry_or_insert(word, 0) {
+        count += 1
+    }?
+}
+
+fn main() {
+    var counts = Map[Text, int].new()
+    bump(mut counts, "alpha")?
+    bump(mut counts, "alpha")?
+    var calls = 0
+    with mut count = counts.entry_or_insert_with("alpha", || { calls += 1; 99 }) {
+        count += 10
+    }?
+    assert(calls == 0 and counts.get("alpha") == Some(12))
+    with mut count = counts.entry_or_insert_with("beta", || { calls += 1; 7 }) {
+        count += 1
+    }?
+    assert(calls == 1 and counts.get("beta") == Some(8))
+    # Empty borrowed key uses the null Text representation with no allocation.
+    bump(mut counts, "")?
+    bump(mut counts, "")?
+    assert(counts.get("") == Some(2))
+}
+"#;
+    let dir = project(source);
+    let out = vero(&dir, &["run"]);
+    assert!(
+        out.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let graph = vero::pkg::load(
+        dir.path(),
+        Some(&dir.path().join("main.vro")),
+        None,
+        vero::pkg::Target::host(),
+        vero::pkg::Mode::Compile,
+    )
+    .unwrap();
+    let mut sources = vero::diag::SourceMap::default();
+    let hir = vero::hir::build(&graph, &mut sources).unwrap();
+    let checked = vero::checked::check_package(&hir, &graph).unwrap();
+    let mlir = vero::backend::emit_mlir(&checked, &sources).unwrap();
+    // Verify bump itself hashes once (no double probe).
+    let bump_fn = mlir
+        .split("llvm.func ")
+        .find(|block| {
+            block.contains("%arg0: !llvm.ptr {llvm.noalias}, %arg1: !llvm.struct<(ptr, i64)>")
+                && block.contains("__vero_hash_write")
+        })
+        .expect("bump MLIR function");
+    assert_eq!(
+        bump_fn.matches("llvm.call @__vero_hash_write").count(),
+        1,
+        "borrowed entry_or_insert must hash only once:\n{bump_fn}"
+    );
+}

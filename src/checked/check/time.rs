@@ -753,9 +753,9 @@ impl<'a> Calls<'a> {
                     CallTarget::Builtin(BuiltinOp::Map(..) | BuiltinOp::Set(..)) => {
                         self.map_dispatch(args[0].value.ty.hash_table_key(), site);
                     }
-                    CallTarget::Builtin(BuiltinOp::HashTraverse { .. }) => {
-                        self.callable(&args[1].value, None, site)
-                    }
+                    CallTarget::Builtin(
+                        BuiltinOp::HashTraverse { .. } | BuiltinOp::SimdChunksVisit { .. },
+                    ) => self.callable(&args[1].value, None, site),
                     CallTarget::Builtin(BuiltinOp::SequenceReorder(ReorderOp::Sort(..))) => self
                         .trait_call(
                             self.program.builtins.order_trait,

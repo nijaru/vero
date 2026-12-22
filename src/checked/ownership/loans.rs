@@ -348,12 +348,16 @@ pub(super) fn result_carriers(
     generics: &GenericParams,
     ty: &Type,
 ) -> Vec<(Path, bool)> {
-    map_carriers(program, generics, ty, |ty| {
-        matches!(
-            ty,
-            Type::Mut(_) | Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _)
-        )
-    })
+    let each_mut = program.builtins.each_mut_trait;
+    let is_exclusive = |ty: &Type| match ty {
+        Type::Mut(_) | Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _) => true,
+        Type::Opaque(id, _) => program.opaques[id.0]
+            .bounds
+            .iter()
+            .any(|bound| bound.trait_id == each_mut),
+        _ => false,
+    };
+    map_carriers_with(program, generics, ty, &is_exclusive)
 }
 
 pub(super) fn mutable_elements(
@@ -375,8 +379,17 @@ fn map_carriers<T>(
     ty: &Type,
     leaf: fn(&Type) -> T,
 ) -> Vec<(Path, T)> {
+    map_carriers_with(program, generics, ty, &leaf)
+}
+
+fn map_carriers_with<T>(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+    leaf: &impl Fn(&Type) -> T,
+) -> Vec<(Path, T)> {
     let nested = |ty: &Type, prefix: Path| {
-        map_carriers(program, generics, ty, leaf)
+        map_carriers_with(program, generics, ty, leaf)
             .into_iter()
             .map(move |(path, value)| {
                 let mut extended = prefix.clone();

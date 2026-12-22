@@ -958,6 +958,127 @@ impl<'p> Function<'_, 'p> {
         let a_nan = self.binary(BinaryOp::Ne, ty, a, a, span);
         self.select(&a_nan, a, &result)
     }
+
+    pub(super) fn simd_chunks(
+        &mut self,
+        args: &'p [CheckedArgument],
+        ty: &Type,
+        n: u64,
+    ) -> Option<Value> {
+        let view = self.sequence(&args[0].value)?;
+        let (ptr, len) = self.view_parts(&view);
+        let Type::Tuple(parts) = ty else {
+            unreachable!("checked simd_chunks tuple")
+        };
+        let elem = args[0].value.ty.element().expect("checked span element");
+        let width = self.int("i64", n);
+        let count = self.op("udiv", &len, &width);
+        let full = self.op("mul", &count, &width);
+        let rem = self.op("sub", &len, &full);
+        let prefix = self.view(&ptr, &full);
+        let wrapper = self.zero(&self.ty(&parts[0]));
+        let wrapper = self.insert(&wrapper, 0, &prefix);
+        let tail_ptr = self.element_ptr(&ptr, &self.ty(elem), &full);
+        let tail = self.view(&tail_ptr, &rem);
+        let tuple = self.zero(&self.ty(ty));
+        let tuple = self.insert(&tuple, 0, &wrapper);
+        Some(self.insert(&tuple, 1, &tail))
+    }
+
+    pub(super) fn simd_chunks_visit(
+        &mut self,
+        args: &'p [CheckedArgument],
+        mutable: bool,
+        n: u64,
+        visit: Option<crate::checked::FnId>,
+    ) -> Option<Value> {
+        let receiver = &args[0].value;
+        let visitor = &args[1].value;
+        let span_ty = super::layout::field(self.module.program, &receiver.ty, 0);
+        let elem = span_ty.element().expect("checked simd_chunks element");
+        let chunk_ty = if n == 1 {
+            elem.clone()
+        } else {
+            Type::Simd(
+                Box::new(elem.clone()),
+                Box::new(Type::const_integer(n as i128)),
+            )
+        };
+        let chunk_ir = self.ty(&chunk_ty);
+        let wrapper = self.expr(receiver)?;
+        let items = self.extract(&wrapper, 0, super::layout::VIEW);
+        let (ptr, len) = self.view_parts(&items);
+        let width = self.int("i64", n);
+        let count = self.op("udiv", &len, &width);
+        let callback = if visit.is_some() {
+            self.address(visitor)?
+        } else {
+            self.read_operand(visitor)?
+        };
+        let ret = if let Some(id) = visit {
+            &self.module.program.functions[id.0].return_ty
+        } else {
+            &visitor.ty.indirect_signature().result
+        };
+        let ret_ir = self.ty(ret);
+        let intent = if mutable {
+            crate::checked::ParamIntent::Mut
+        } else {
+            crate::checked::ParamIntent::Read
+        };
+        let param = crate::checked::CheckedParam {
+            local: crate::checked::LocalId(0),
+            name: String::new(),
+            intent,
+            regions: vec![],
+            writeback_from: Vec::new(),
+            ty: chunk_ty,
+            span: receiver.span,
+        };
+        let pass_indirect = super::indirect(&param);
+
+        let index_slot = self.slot("i64");
+        let zero = self.int("i64", 0);
+        let one = self.int("i64", 1);
+        self.store(&index_slot, &zero);
+        let head = self.label();
+        let body = self.label();
+        let step = self.label();
+        let end = self.label();
+        self.jump(head);
+        self.begin(head);
+        let i = self.load(&index_slot, "i64");
+        let more = self.icmp("slt", &i, &count);
+        self.conditional(&more, body, end);
+        self.begin(body);
+        let elem_ptr = self.element_ptr(&ptr, &chunk_ir, &i);
+        let mut operands = if let Some(id) = visit {
+            self.closure_operands(&callback, &visitor.ty, id)
+        } else {
+            vec![]
+        };
+        operands.push(if pass_indirect {
+            elem_ptr
+        } else {
+            self.load(&elem_ptr, &chunk_ir)
+        });
+        let result = if let Some(id) = visit {
+            self.call_fn(id, &operands, &ret_ir)
+        } else {
+            self.indirect_callback(&callback, &visitor.ty, &operands, &ret_ir)
+        };
+        let Type::Enum(control, _) = ret else {
+            unreachable!("checked SIMD chunks control result")
+        };
+        let stopped = self.tag_is(&result, crate::checked::VariantId::Enum(*control, 1));
+        self.conditional(&stopped, end, step);
+        self.begin(step);
+        let next = self.op("add", &i, &one);
+        self.store(&index_slot, &next);
+        self.jump(head);
+        self.begin(end);
+        Some(self.unit())
+    }
 }
 
 pub(super) fn shape(ty: &Type) -> (&Type, u64) {

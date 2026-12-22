@@ -67,6 +67,60 @@ fn load_partial(src: Span[T], base: int, fill: T) -> (Simd[T, N], Mask[N])
 fn masked_load(src: Span[T], base: int, mask: Mask[N],
     fallback: Simd[T, N]) -> Simd[T, N]
 fn masked_store(self, mut dst: MutSpan[T], base: int, mask: Mask[N]) -> void
+
+const fn preferred_width[T: SimdLane]() -> int
+```
+
+`simd.preferred_width[T]()` returns the target's preferred SIMD lane count for
+`T` as a compile-time constant in `1..=64` (for example, `16` for `u8`, `4`
+for `f32`, and `2` for `f64` on 128-bit baseline vector targets). It works
+in `const` declarations, in generic type arguments (`Simd[T, simd.preferred_width[T]()]`),
+and at runtime.
+
+`Span[T]` and `MutSpan[T]` also provide proven-length SIMD chunk iteration when
+`T: SimdLane` and `1 <= N <= 64`:
+
+```vero
+# Span[T]
+fn simd_chunks[const N: int](self) -> (opaque Each[Simd[T, N]], Span[T]) from self
+
+# MutSpan[T]
+fn simd_chunks[const N: int](mut self) -> (opaque EachMut[Simd[T, N]], MutSpan[T]) from self
+```
+
+`simd_chunks[N]()` splits the span into full `N`-lane chunks and the remaining
+tail (`len() % N` elements) with zero per-iteration bounds checks and zero
+allocation. On `MutSpan[T]`, the chunk traversal and tail span are disjoint
+exclusive borrows of `self`, so callers can process both with one width-generic
+function (`Simd[T, 1] == T`) while keeping `return`, `break`, and `?`:
+
+```vero
+import std.simd
+import std.simd.Simd
+
+const W = simd.preferred_width[f32]()
+
+fn scale[const N: int](x: Simd[f32, N], factor: f32) -> Simd[f32, N] {
+    (x < 0.0).select(x * 0.5, x) * factor
+}
+
+fn apply(mut xs: MutSpan[f32], factor: f32) {
+    let (chunks, tail) = xs.simd_chunks[W]()
+    var chunks = take chunks
+    var tail = take tail
+    for mut v in chunks {
+        v = scale(v, factor)
+    }
+    for mut x in tail {
+        x = scale(x, factor)
+    }
+}
+
+fn main() {
+    var xs: Array[f32, 5] = [-4.0, 2.0, 0.0, 4.0, -2.0]
+    apply(mut xs, 2.0)
+    assert(xs[0] == -4.0 and xs[1] == 4.0 and xs[4] == -2.0)
+}
 ```
 
 Use `Simd.splat(value)` or `Simd[T, N].load(src, base)` when the expected

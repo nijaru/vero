@@ -61,10 +61,9 @@ impl<'p> Function<'_, 'p> {
         let table = self.map_table(&map);
         let dispatch = dispatch.expect("specialized Map key operations");
         let inserting = matches!(op, Insert | InsertRecover | EntryOrInsert);
+        let borrowed_query = op == EntryOrInsert && args[1].value.ty != **key;
         let (lookup, incoming) = if inserting {
-            // The ABI owns these arguments. Move out of the intrinsic's local
-            // flags before storing, returning or dropping them.
-            let k = self.expr(&args[1].value)?;
+            // The ABI owns these arguments unless probing with a borrowed query.
             let v = if set {
                 Some(self.unit())
             } else if op == EntryOrInsert
@@ -77,7 +76,13 @@ impl<'p> Function<'_, 'p> {
             } else {
                 Some(self.expr(&args[2].value)?)
             };
-            (self.spill(&k), Some((k, v)))
+            if borrowed_query {
+                let addr = self.address(&args[1].value)?;
+                (addr, Some((None, v)))
+            } else {
+                let k = self.expr(&args[1].value)?;
+                (self.spill(&k), Some((Some(k), v)))
+            }
         } else {
             (self.address(&args[1].value)?, None)
         };
@@ -147,7 +152,9 @@ impl<'p> Function<'_, 'p> {
                     if let Some(v) = &v {
                         this.drop_value(v, value);
                     }
-                    this.drop_ptr(&lookup, key);
+                    if !borrowed_query {
+                        this.drop_ptr(&lookup, key);
+                    }
                 };
                 self.choose(
                     &hit,
@@ -157,33 +164,68 @@ impl<'p> Function<'_, 'p> {
                         Some(this.map_slot_field(&probe.hit, &slots, VALUE))
                     },
                     |this| {
-                        let slot =
-                            this.map_vacant(&map, &table, &slots, &hash, &len, &probe.vacant);
-                        let allocated = this.icmp("ne", &slot, &null);
-                        this.choose(
-                            &allocated,
-                            PTR,
-                            |this| {
-                                let v = match &v {
-                                    Some(v) => v.clone(),
-                                    None => this.expr(&args[2].value)?,
-                                };
-                                let field = this.map_write_entry(&slot, &slots, &hash, &k, &v);
-                                let one = this.int("i64", 1);
-                                let new_len = this.op("add", &len, &one);
-                                this.store(&len_ptr, &new_len);
-                                Some(field)
-                            },
-                            |this| {
-                                discard(this);
-                                Some(null)
-                            },
-                        )
+                        let insert_into_vacant = |this: &mut Self, owned_k: &Value| {
+                            let slot =
+                                this.map_vacant(&map, &table, &slots, &hash, &len, &probe.vacant);
+                            let allocated = this.icmp("ne", &slot, &null);
+                            this.choose(
+                                &allocated,
+                                PTR,
+                                |this| {
+                                    let v = match &v {
+                                        Some(v) => v.clone(),
+                                        None => this.expr(&args[2].value)?,
+                                    };
+                                    let field =
+                                        this.map_write_entry(&slot, &slots, &hash, owned_k, &v);
+                                    let one = this.int("i64", 1);
+                                    let new_len = this.op("add", &len, &one);
+                                    this.store(&len_ptr, &new_len);
+                                    Some(field)
+                                },
+                                |this| {
+                                    if borrowed_query {
+                                        this.drop_value(owned_k, key);
+                                    }
+                                    discard(this);
+                                    Some(null.clone())
+                                },
+                            )
+                        };
+                        if borrowed_query {
+                            // Materialize owned Text from the borrowed Str only on a miss.
+                            let view = text.as_ref().expect("borrowed Text query");
+                            let text_slot = this.slot(PTR);
+                            this.store(&text_slot, &null);
+                            let (data, str_len) = this.view_parts(view);
+                            let status = this.call(
+                                "__vero_builder_push",
+                                &[text_slot.clone(), data, str_len],
+                                "i32",
+                            );
+                            let zero = this.int("i32", 0);
+                            let ok = this.icmp("eq", &status, &zero);
+                            this.choose(
+                                &ok,
+                                PTR,
+                                |this| {
+                                    let owned_k = this.load(&text_slot, PTR);
+                                    insert_into_vacant(this, &owned_k)
+                                },
+                                |this| {
+                                    discard(this);
+                                    Some(null.clone())
+                                },
+                            )
+                        } else {
+                            insert_into_vacant(this, k.as_ref().unwrap())
+                        }
                     },
                 )
             }
             Insert | InsertRecover => {
                 let (k, v) = incoming.unwrap();
+                let k = k.unwrap();
                 let v = v.unwrap();
                 let slot = self.choose(
                     &hit,

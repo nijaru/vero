@@ -57,7 +57,7 @@ fn main() {
 }
 ```
 
-The [word counter](../../examples/frequency/src/lib.vro) borrows an existing
-count with [`entry(word)`](collections.md#map-entries) and checks for overflow before
-assigning. On a miss it calls `insert(text(word)?, 1)?`.
-`set` would check for an existing key again before copying the word.
+The [word counter](../../examples/frequency/src/lib.vro) uses
+[`counts.entry_or_insert(word, 0)`](collections.md#map-entries) directly with
+a borrowed `Str` word: it hashes and probes once, allocates a `Text` key only
+on a miss, and checks for overflow before assigning.

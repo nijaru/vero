@@ -747,6 +747,32 @@ impl Specializer<'_> {
                                 visit,
                             }
                         }
+                        crate::checked::BuiltinOp::SimdPreferredWidth(_) => {
+                            let elem = self.concrete(&Type::Param(0), src_subst);
+                            let (_, bytes) = crate::checked::representation::scalar(&elem)
+                                .expect("specialized SimdLane");
+                            crate::checked::BuiltinOp::SimdPreferredWidth(Some(16 / bytes.size))
+                        }
+                        crate::checked::BuiltinOp::SimdChunks { mutable, .. } => {
+                            let width = self.concrete(&src_subst[1], &[]).array_length();
+                            crate::checked::BuiltinOp::SimdChunks {
+                                mutable: *mutable,
+                                width,
+                            }
+                        }
+                        crate::checked::BuiltinOp::SimdChunksVisit { mutable, .. } => {
+                            let width = self.concrete(&src_subst[1], &[]).array_length();
+                            let visit = match self.expression_type(&args[1].value, src_subst) {
+                                Type::Closure(shape) => Some(self.request_closure(*shape)),
+                                Type::FnPointer(_) | Type::Box(_) => None,
+                                _ => unreachable!("checked SIMD chunks callback"),
+                            };
+                            crate::checked::BuiltinOp::SimdChunksVisit {
+                                mutable: *mutable,
+                                width,
+                                visit,
+                            }
+                        }
                         crate::checked::BuiltinOp::HashTableEqual(None) => {
                             let owner = self.concrete(&args[0].value.ty, src_subst);
                             let mut equal = |ty: &Type| {

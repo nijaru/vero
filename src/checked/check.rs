@@ -277,6 +277,7 @@ impl BuiltinContext {
         checker.register_net();
         checker.register_hosted();
         checker.register_set_and_map_traversals();
+        checker.register_simd_helpers();
         checker.register_namespaces();
         checker.checked.rebuild_inherent_index();
         assert!(
@@ -2313,7 +2314,9 @@ fn collect_builtin_refs(
             }
             traits.push(b.equal_trait);
         }
-        BuiltinOp::HashTraverse { visit, .. } | BuiltinOp::Traverse { visit, .. } => {
+        BuiltinOp::HashTraverse { visit, .. }
+        | BuiltinOp::SimdChunksVisit { visit, .. }
+        | BuiltinOp::Traverse { visit, .. } => {
             if let Some(id) = visit {
                 fns.push(*id);
             }

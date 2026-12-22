@@ -30,6 +30,135 @@ impl Checker<'_> {
         self.register_mask_operators();
     }
 
+    pub(super) fn register_simd_helpers(&mut self) {
+        use ParamIntent::{Mut, Read};
+        let b = self.checked.builtins;
+        let span = builtin_span();
+
+        // std.simd.preferred_width[T: SimdLane]() -> int
+        let lane_param = GenericParam {
+            name: "T".into(),
+            bounds: vec![io::trait_ref(b.simd_lane_trait)],
+            implicit: false,
+            const_ty: None,
+            default: None,
+        };
+        let mut pw = io::io_function("preferred_width", vec![], Type::Int, None);
+        pw.generics.params.push(lane_param.clone());
+        let pw_id = self.primitive(BuiltinOp::SimdPreferredWidth(None), None, pw, None);
+        self.checked.builtins.simd_preferred_width = pw_id;
+        self.checked.const_functions.insert(pw_id);
+        self.checked.portable_functions.insert(pw_id);
+
+        // Span[T].simd_chunks[const N: int](self) -> (opaque Each[Simd[T, N]], Span[T]) from self
+        // MutSpan[T].simd_chunks[const N: int](mut self) -> (opaque EachMut[Simd[T, N]], MutSpan[T]) from self
+        let width_param = GenericParam {
+            name: "N".into(),
+            bounds: vec![],
+            implicit: false,
+            const_ty: Some(Type::Int),
+            default: None,
+        };
+        let width = width_param.argument(1);
+        let generics = GenericParams {
+            params: vec![lane_param, width_param],
+            predicates: vec![(width.clone(), vec![io::trait_ref(b.simd_width_trait)])],
+        };
+        let args = vec![Type::Param(0), width.clone()];
+        let simd_item = Type::Simd(Box::new(Type::Param(0)), Box::new(width));
+
+        for (mutable, struct_name, trait_id, receiver_intent) in [
+            (false, "$simd_chunks", b.each_trait, Read),
+            (true, "$simd_chunks_mut", b.each_mut_trait, Mut),
+        ] {
+            let span_ty = if mutable {
+                Type::MutSpan(Box::new(Type::Param(0)))
+            } else {
+                Type::Span(Box::new(Type::Param(0)))
+            };
+            let wrapper = StructId(self.checked.structs.len());
+            self.checked.structs.push(CheckedStruct {
+                name: struct_name.into(),
+                is_pub: false,
+                is_view: true,
+                repr_c: false,
+                is_hash: false,
+                is_copy: false,
+                is_clone: false,
+                is_equal: false,
+                is_order: false,
+                is_debug: false,
+                generics: generics.clone(),
+                regions: vec![],
+                span,
+                fields: vec![CheckedField {
+                    name: "items".into(),
+                    ty: span_ty.clone(),
+                    is_pub: false,
+                    span,
+                }],
+            });
+            let hidden = Type::Struct(wrapper, args.clone());
+            let witness = TraitRef {
+                trait_id,
+                args: vec![simd_item.clone(), Type::Never],
+            };
+            let opaque = OpaqueId(self.checked.opaques.len());
+            self.checked.opaques.push(CheckedOpaque {
+                bounds: vec![witness.clone()],
+                callable: None,
+                dependent: true,
+                hidden: Some(hidden.clone()),
+                span,
+            });
+            let ret = Type::Tuple(vec![Type::Opaque(opaque, args.clone()), span_ty.clone()]);
+            let mut method = io::io_function(
+                "simd_chunks",
+                io::params(&[("self", receiver_intent, span_ty.clone())]),
+                ret,
+                None,
+            );
+            method.generics = generics.clone();
+            method.impl_generic_count = 1;
+            self.primitive(
+                BuiltinOp::SimdChunks { mutable, width: 0 },
+                Some(span_ty),
+                method,
+                Some(0),
+            );
+
+            let trait_method = &self.checked.traits[trait_id.0].methods[0];
+            let callback = trait_method.params[1].ty.substitute(&[
+                hidden.clone(),
+                simd_item.clone(),
+                Type::Never,
+            ]);
+            let mut each_fn = io::io_function(
+                &trait_method.name,
+                io::params(&[
+                    ("self", receiver_intent, hidden.clone()),
+                    ("visit", Read, callback),
+                ]),
+                Type::Void,
+                None,
+            );
+            each_fn.generics = generics.clone();
+            each_fn.impl_generic_count = 2;
+            let each_id = self.primitive(
+                BuiltinOp::SimdChunksVisit {
+                    mutable,
+                    width: 0,
+                    visit: None,
+                },
+                None,
+                each_fn,
+                None,
+            );
+            self.io_impl(hidden, witness, vec![], each_id);
+            self.checked.impls.last_mut().unwrap().generics = generics.clone();
+        }
+    }
+
     // Mask syntax uses the fixed operator traits. Supply actual portable
     // witnesses so a concrete call has a checked nontrapping implementation.
     fn register_mask_operators(&mut self) {

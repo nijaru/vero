@@ -162,31 +162,6 @@ impl Checker<'_> {
                 f.from_sources.push(DependencySource::inherited(2, vec![]));
             }
         }
-        for (name, default) in [
-            ("entry_or_insert", ("default", Take, value.clone())),
-            (
-                "entry_or_insert_with",
-                ("make", Read, search::callback(vec![], value.clone())),
-            ),
-        ] {
-            let id = self.register_intrinsic(
-                name,
-                Some(map.clone()),
-                2,
-                generics.clone(),
-                vec![write.clone(), take_key.clone(), default],
-                Type::CaptureAddress,
-                None,
-                vec![],
-                BuiltinOp::Map(EntryOrInsert, None),
-            );
-            if name == "entry_or_insert" {
-                self.checked.functions[id.0].params[0]
-                    .writeback_from
-                    .push(DependencySource::inherited(2, vec![]));
-            }
-            self.map_accessor(id);
-        }
         let keep = search::callback(vec![(Read, key), (Read, value)], Type::Bool);
         self.register_intrinsic(
             "retain",
@@ -213,7 +188,7 @@ impl Checker<'_> {
         let value = Type::Param(1);
         let map = Type::map(key.clone(), value.clone());
         use MapOp::*;
-        use ParamIntent::{Mut, Read};
+        use ParamIntent::{Mut, Read, Take};
         let exact = self.hash_generics(true);
         let mut borrowed = exact.clone();
         borrowed.params[0].bounds.push(bound(key_trait));
@@ -223,7 +198,7 @@ impl Checker<'_> {
             assoc: "Query".into(),
         };
         let option = Type::Option(Box::new(value.clone()));
-        for (generics, probe) in [(borrowed, query), (exact, key)] {
+        for (is_borrowed, generics, probe) in [(true, borrowed, query), (false, exact, key)] {
             for (name, op, intent, result) in [
                 ("contains", Contains, Read, Type::Bool),
                 ("inspect", Project, Read, Type::CaptureAddress),
@@ -255,6 +230,36 @@ impl Checker<'_> {
                         .from_sources
                         .push(DependencySource::inherited(0, vec![]));
                 }
+            }
+            let key_intent = if is_borrowed { Read } else { Take };
+            for (name, default) in [
+                ("entry_or_insert", ("default", Take, value.clone())),
+                (
+                    "entry_or_insert_with",
+                    ("make", Read, search::callback(vec![], value.clone())),
+                ),
+            ] {
+                let id = self.register_intrinsic(
+                    name,
+                    Some(map.clone()),
+                    2,
+                    generics.clone(),
+                    vec![
+                        ("self", Mut, map.clone()),
+                        ("key", key_intent, probe.clone()),
+                        default,
+                    ],
+                    Type::CaptureAddress,
+                    None,
+                    vec![],
+                    BuiltinOp::Map(EntryOrInsert, None),
+                );
+                if name == "entry_or_insert" {
+                    self.checked.functions[id.0].params[0]
+                        .writeback_from
+                        .push(DependencySource::inherited(2, vec![]));
+                }
+                self.map_accessor(id);
             }
         }
     }

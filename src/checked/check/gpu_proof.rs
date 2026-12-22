@@ -954,6 +954,7 @@ impl Proof<'_> {
             {
                 Ok(Value::Unknown(values[0].varies()))
             }
+            CallTarget::Builtin(BuiltinOp::SimdPreferredWidth(_)) => Ok(Value::Unknown(false)),
             CallTarget::Builtin(BuiltinOp::Gpu(op)) => match (op, values.as_slice()) {
                 (GpuOp::Groups, [Value::Grid]) => Ok(pair(Var::Nx, Var::Ny)),
                 (GpuOp::Block, [Value::Grid]) => Ok(Value::Block),

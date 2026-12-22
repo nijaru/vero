@@ -2002,6 +2002,11 @@ impl Body<'_, '_> {
                 };
                 self.integer(*op, &e.ty, a, b)?
             }
+            CallTarget::Builtin(BuiltinOp::SimdPreferredWidth(width)) => self.m.literal(
+                &Type::Int,
+                &Constant::Integer(width.expect("specialized preferred_width") as i128),
+                e.span,
+            )?,
             CallTarget::Builtin(BuiltinOp::Simd(op)) => self.simd(*op, &values, &types, e)?,
             CallTarget::Builtin(BuiltinOp::Gpu(op)) => return self.gpu(*op, &values, args, e, f),
             _ => return Err(unsupported(e.span)),

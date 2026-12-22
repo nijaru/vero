@@ -169,6 +169,7 @@ impl Checker<'_> {
                 ("Simd", Simd),
                 ("Mask", Mask),
                 ("SimdLane", Trait(b.simd_lane_trait)),
+                ("preferred_width", Function(b.simd_preferred_width)),
             ],
         );
         self.namespace(

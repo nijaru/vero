@@ -944,6 +944,9 @@ impl Emit<'_, '_> {
                     values.get(1).map(String::as_str),
                 )
             }
+            CallTarget::Builtin(BuiltinOp::SimdPreferredWidth(width)) => {
+                format!("long({})", width.expect("specialized preferred_width"))
+            }
             CallTarget::Builtin(BuiltinOp::Simd(op)) => {
                 return self.simd(*op, args, &values, e);
             }
