@@ -40,26 +40,24 @@ fn main() {
     var set = Set[int].with_capacity(4096)?
     let initial = map.capacity()
     assert(initial >= 4096 and initial == set.capacity())
-    var rebuilds = 0
     for i in 0..200000 {
-        let before = map.capacity()
         map.insert(i, i + 1)?
         assert(set.insert(i)?)
-        if map.capacity() > before + 1 {
-            # A single reused slot can recover at most one unit. A jump
-            # without growth witnesses a rebuild, not just successful hits.
-            assert(map.capacity() == initial)
-            rebuilds += 1
-        }
         if i >= 512 {
             assert(map.remove(i - 512) == Some(i - 511))
             assert(set.remove(i - 512) == Some(i - 512))
         }
-        assert(map.capacity() == set.capacity() and map.capacity() <= initial)
+        assert(map.capacity() == initial and set.capacity() == initial)
         assert(map.len() == set.len() and map.len() <= 512)
         assert(not map.contains(i + 1) and not set.contains(i + 1))
     }
-    assert(rebuilds > 10 and map.len() == 512)
+    assert(map.len() == 512)
+    var expected = 199488
+    for (k, v) in map {
+        assert(k == expected and v == expected + 1)
+        expected += 1
+    }
+    assert(expected == 200000)
     for i in 0..200000 {
         if i < 199488 {
             assert(map.get(i) == None and not set.contains(i))
@@ -67,6 +65,29 @@ fn main() {
             assert(map.get(i) == Some(i + 1) and set.contains(i))
         }
     }
+    # Retain still retires via tombstones; verify same-size compaction and
+    # subsequent backward-shift removes across tombstones preserve capacity and entries.
+    var retained = Map[int, int].with_capacity(64)?
+    let retained_initial = retained.capacity()
+    var compactions = 0
+    for round in 0..40 {
+        let base = round * 32
+        for j in 0..32 {
+            let before = retained.capacity()
+            retained.insert(base + j, base + j + 1)?
+            if retained.capacity() > before + 1 {
+                assert(retained.capacity() == retained_initial)
+                compactions += 1
+            }
+        }
+        retained.retain(|k, _| k >= base + 24)
+        assert(retained.remove(base + 24) == Some(base + 25))
+        assert(retained.capacity() <= retained_initial and retained.len() == 7)
+        for j in 25..32 {
+            assert(retained.get(base + j) == Some(base + j + 1))
+        }
+    }
+    assert(compactions > 0)
     map.reserve(10000)?
     set.reserve(10000)?
     assert(map.capacity() >= 10512 and set.capacity() >= 10512)
@@ -254,7 +275,7 @@ fn update_index(mut index: Index, key: int) -> void ! CountError {
 
 fn tombstones() -> ! AllocationError {
     var table = Map[u8, int].new()
-    # Cycle through distinct home slots, leaving tombstones between rebuilds.
+    # Reuse distinct home slots, then clear a mix of live and deleted entries.
     for i in 0..8 {
         let key = i.exact[u8]().or_trap()
         table.insert(key, i)?
@@ -267,14 +288,15 @@ fn tombstones() -> ! AllocationError {
     table.insert(8u8, 42)?
     assert(table.len() == 1 and table.get(8u8) == Some(42))
     table.insert(9u8, 17)?
-    assert(table.remove(8u8) == Some(42))
+    table.retain(|k, _| k == 9u8)
+    assert(table.get(8u8) == None)
     # Reset both live and deleted slots before reusing the allocation.
     table.clear()
     assert(not table.contains(9u8))
     table.insert(8u8, 10)?
     table.insert(9u8, 11)?
     assert(table.len() == 2 and table.remove(9u8) == Some(11))
-    assert(table.remove(8u8) == Some(10))
+    table.retain(|k, v| false)
     table.clear()
     assert(table.is_empty() and not table.contains(8u8))
 }

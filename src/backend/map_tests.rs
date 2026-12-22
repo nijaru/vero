@@ -561,7 +561,7 @@ fn main() {
     for i in 1..500 {
         if m.capacity() == 1 { break }
         m.insert(i, text("churn")?)?
-        let _ = m.remove(i)
+        m.retain(|k, _| k == 0)
     }
     assert(m.capacity() == 1)
     let Err(.Refused) = m.reserve(1) else { assert(false); return }  # 2

@@ -56,7 +56,8 @@ impl<'p> Function<'_, 'p> {
                     let key = this.map_slot_field(&slot, &slots, KEY);
                     let hash = this.map_slot_field(&slot, &slots, HASH);
                     let hash = this.load(&hash, "i64");
-                    let probe = this.map_probe(&b, &slots, &hash, Some((&key, key_eq)));
+                    let probe =
+                        this.map_probe(&b, &slots, &hash, (&key, key_eq), None, MapOp::Contains);
                     let null = this.zero("!llvm.ptr");
                     let found = this.icmp("ne", &probe.hit, &null);
                     let found = if let Some(eq) = value_eq {

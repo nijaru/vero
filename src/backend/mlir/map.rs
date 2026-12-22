@@ -20,6 +20,7 @@ pub(super) struct Table {
 
 pub(super) struct Probe {
     pub hit: Value,
+    hit_index: Value,
     vacant: Value,
 }
 
@@ -104,12 +105,13 @@ impl<'p> Function<'_, 'p> {
             None
         };
         let hash = self.load(&accumulator, "i64");
-        let probe = self.probe_with_view(
+        let probe = self.map_probe(
             &table,
             &slots,
             &hash,
-            Some((&lookup, dispatch.equal)),
+            (&lookup, dispatch.equal),
             text.as_ref(),
+            op,
         );
         let null = self.zero(PTR);
         let hit = self.icmp("ne", &probe.hit, &null);
@@ -128,11 +130,12 @@ impl<'p> Function<'_, 'p> {
                     if op == Remove {
                         // Retire the owner before calling its destructor. The value
                         // has moved to the outgoing Some; only the key is destroyed.
-                        this.map_retire(&map, &table, &slots, &probe.hit);
+                        this.map_unlink(&map, &probe.hit);
                         if !set {
                             let old_key = this.map_slot_field(&probe.hit, &slots, KEY);
                             this.drop_ptr(&old_key, key);
                         }
+                        this.map_shift_back(&table, &slots, &probe.hit, &probe.hit_index);
                     }
                     Some(this.sum(ty, VariantId::Some, &[(0, result)]))
                 },
@@ -380,7 +383,7 @@ impl<'p> Function<'_, 'p> {
                     PTR,
                     |this| {
                         let new = this.map_table(map);
-                        let slot = this.map_probe(&new, slots, hash, None).vacant;
+                        let slot = this.map_probe_empty(&new, slots, hash);
                         this.map_append(&new, slots, &slot);
                         Some(slot)
                     },
@@ -466,82 +469,121 @@ impl<'p> Function<'_, 'p> {
         self.icmp("ne", &prev, &null)
     }
 
+    // The load limit leaves a true empty bucket even after retain, so
+    // probing a nonempty allocation always terminates without a step bound.
     pub(super) fn map_probe(
         &mut self,
         table: &Table,
         slots: &layout::Layout,
         hash: &Value,
-        lookup: Option<(&Value, FnId)>,
-    ) -> Probe {
-        self.probe_with_view(table, slots, hash, lookup, None)
-    }
-
-    fn probe_with_view(
-        &mut self,
-        table: &Table,
-        slots: &layout::Layout,
-        hash: &Value,
-        lookup: Option<(&Value, FnId)>,
+        (key, equal): (&Value, FnId),
         text: Option<&Value>,
+        op: MapOp,
     ) -> Probe {
+        let need_index = op == MapOp::Remove;
+        let need_vacant = matches!(
+            op,
+            MapOp::Insert | MapOp::InsertRecover | MapOp::EntryOrInsert
+        );
         let null = self.zero(PTR);
+        let zero = self.int("i64", 0);
         let hit = self.spill(&null);
-        let vacant = self.spill(&null);
+        let hit_index = need_index.then(|| self.spill(&zero));
+        let vacant = need_vacant.then(|| self.spill(&null));
+        let start_loop = self.label();
+        let done = self.label();
+        let empty_table = self.icmp("eq", &table.cap, &zero);
+        self.conditional(&empty_table, done, start_loop);
+        self.begin(start_loop);
         let one = self.int("i64", 1);
         let mask = self.op("sub", &table.cap, &one);
-        self.counted_until(&table.cap, |this, step, done| {
-            let index = this.op("add", hash, &step);
-            let index = this.op("and", &index, &mask);
-            let slot = this.element_ptr(&table.data, &slots.ir, &index);
-            let link = this.load(&slot, PTR);
-            let live = this.icmp("ne", &link, &null);
-            let compare = this.label();
-            let available = this.label();
-            let next = this.label();
-            this.conditional(&live, compare, available);
-            this.begin(compare);
-            if let Some((key, equal)) = lookup {
-                let hash_ptr = this.map_slot_field(&slot, slots, HASH);
-                let stored = this.load(&hash_ptr, "i64");
-                let same_hash = this.icmp("eq", &stored, hash);
-                let check = this.label();
-                this.conditional(&same_hash, check, next);
-                this.begin(check);
-                let stored_key = this.map_slot_field(&slot, slots, KEY);
-                let same_key = if let Some(view) = text {
-                    let owner = this.load(&stored_key, PTR);
-                    let stored = this.text_view(&owner);
-                    let (a, n) = this.view_parts(&stored);
-                    let (b, m) = this.view_parts(view);
-                    let cmp = this.call("__vero_compare_bytes", &[a, n, b, m], "i32");
-                    let zero = this.int("i32", 0);
-                    this.icmp("eq", &cmp, &zero)
-                } else {
-                    let a = this.read_argument_at(equal, 0, &stored_key);
-                    let b = this.read_argument_at(equal, 1, key);
-                    this.call_fn(equal, &[a, b], "i1")
-                };
-                let found = this.label();
-                this.conditional(&same_key, found, next);
-                this.begin(found);
-                this.store(&hit, &slot);
-                this.jump(done);
-            } else {
-                this.jump(next);
-            }
-            this.begin(available);
-            let earlier = this.load(&vacant, PTR);
-            let first = this.icmp("eq", &earlier, &null);
-            let candidate = this.select(&first, &slot, &earlier);
-            this.store(&vacant, &candidate);
-            let deleted = this.map_tombstone(&slot);
-            this.conditional(&deleted, next, done);
-            this.begin(next);
-        });
+        let first = self.op("and", hash, &mask);
+        let cursor = self.spill(&first);
+        let head = self.label();
+        self.jump(head);
+        self.begin(head);
+        let index = self.load(&cursor, "i64");
+        let slot = self.element_ptr(&table.data, &slots.ir, &index);
+        let link = self.load(&slot, PTR);
+        let live = self.icmp("ne", &link, &null);
+        let compare = self.label();
+        let available = self.label();
+        let next = self.label();
+        self.conditional(&live, compare, available);
+        self.begin(compare);
+        let hash_ptr = self.map_slot_field(&slot, slots, HASH);
+        let stored = self.load(&hash_ptr, "i64");
+        let same_hash = self.icmp("eq", &stored, hash);
+        let check = self.label();
+        self.conditional(&same_hash, check, next);
+        self.begin(check);
+        let stored_key = self.map_slot_field(&slot, slots, KEY);
+        let same_key = if let Some(view) = text {
+            let owner = self.load(&stored_key, PTR);
+            let stored = self.text_view(&owner);
+            let (a, n) = self.view_parts(&stored);
+            let (b, m) = self.view_parts(view);
+            let cmp = self.call("__vero_compare_bytes", &[a, n, b, m], "i32");
+            let zero = self.int("i32", 0);
+            self.icmp("eq", &cmp, &zero)
+        } else {
+            let a = self.read_argument_at(equal, 0, &stored_key);
+            let b = self.read_argument_at(equal, 1, key);
+            self.call_fn(equal, &[a, b], "i1")
+        };
+        let found = self.label();
+        self.conditional(&same_key, found, next);
+        self.begin(found);
+        self.store(&hit, &slot);
+        if let Some(hit_index) = &hit_index {
+            self.store(hit_index, &index);
+        }
+        self.jump(done);
+        self.begin(available);
+        if let Some(vacant) = &vacant {
+            let earlier = self.load(vacant, PTR);
+            let first = self.icmp("eq", &earlier, &null);
+            let candidate = self.select(&first, &slot, &earlier);
+            self.store(vacant, &candidate);
+        }
+        let deleted = self.map_tombstone(&slot);
+        self.conditional(&deleted, next, done);
+        self.begin(next);
+        let stepped = self.op("add", &index, &one);
+        let wrapped = self.op("and", &stepped, &mask);
+        self.store(&cursor, &wrapped);
+        self.jump(head);
+        self.begin(done);
         Probe {
             hit: self.load(&hit, PTR),
-            vacant: self.load(&vacant, PTR),
+            hit_index: hit_index.map(|p| self.load(&p, "i64")).unwrap_or(zero),
+            vacant: vacant.map(|p| self.load(&p, PTR)).unwrap_or(null),
         }
+    }
+
+    fn map_probe_empty(&mut self, table: &Table, slots: &layout::Layout, hash: &Value) -> Value {
+        let null = self.zero(PTR);
+        let one = self.int("i64", 1);
+        let mask = self.op("sub", &table.cap, &one);
+        let start = self.op("and", hash, &mask);
+        let index = self.spill(&start);
+        let head = self.label();
+        let next = self.label();
+        let done = self.label();
+        self.jump(head);
+        self.begin(head);
+        let current = self.load(&index, "i64");
+        let slot = self.element_ptr(&table.data, &slots.ir, &current);
+        let link = self.load(&slot, PTR);
+        let occupied = self.icmp("ne", &link, &null);
+        self.conditional(&occupied, next, done);
+        self.begin(next);
+        let stepped = self.op("add", &current, &one);
+        let wrapped = self.op("and", &stepped, &mask);
+        self.store(&index, &wrapped);
+        self.jump(head);
+        self.begin(done);
+        slot
     }
 
     fn map_bytes(&mut self, cap: &Value, slots: &layout::Layout) -> Value {
@@ -584,7 +626,7 @@ impl<'p> Function<'_, 'p> {
                         this.map_each_occupied(old, slots, |this, slot| {
                             let address = this.map_slot_field(&slot, slots, HASH);
                             let hash = this.load(&address, "i64");
-                            let target = this.map_probe(&new, slots, &hash, None).vacant;
+                            let target = this.map_probe_empty(&new, slots, &hash);
                             let entry = this.load(&slot, &slots.ir);
                             this.store(&target, &entry);
                             this.map_append(&new, slots, &target);
@@ -652,13 +694,7 @@ impl<'p> Function<'_, 'p> {
         self.call("__vero_dealloc", &[table.data.clone(), size, align], UNIT);
     }
 
-    pub(super) fn map_retire(
-        &mut self,
-        map: &Value,
-        table: &Table,
-        slots: &layout::Layout,
-        slot: &Value,
-    ) {
+    fn map_unlink(&mut self, map: &Value, slot: &Value) {
         let back = self.gep(slot, PTR, "1", "");
         let prev = self.load(&back, PTR);
         let next = self.load(slot, PTR);
@@ -670,6 +706,87 @@ impl<'p> Function<'_, 'p> {
         let len = self.load(&len_ptr, "i64");
         let remaining = self.op("sub", &len, &one);
         self.store(&len_ptr, &remaining);
+    }
+
+    // Only direct removal can relocate slots. Retain and consuming traversal
+    // save a cursor into the table and must leave tombstones instead.
+    // Scan through those tombstones until a true empty slot. Move a live
+    // entry only if its circular probe path crosses the hole. Its old slot
+    // becomes the next hole; both order neighbors must follow the move.
+    fn map_shift_back(
+        &mut self,
+        table: &Table,
+        slots: &layout::Layout,
+        hole_slot: &Value,
+        hole_idx: &Value,
+    ) {
+        let null = self.zero(PTR);
+        let one = self.int("i64", 1);
+        let mask = self.op("sub", &table.cap, &one);
+        let hole_p = self.spill(hole_slot);
+        let hole_i = self.spill(hole_idx);
+        let first = self.op("add", hole_idx, &one);
+        let first = self.op("and", &first, &mask);
+        let scan_i = self.spill(&first);
+        let head = self.label();
+        let check_live = self.label();
+        let check_tomb = self.label();
+        let shift = self.label();
+        let next = self.label();
+        let done = self.label();
+        self.jump(head);
+        self.begin(head);
+        let cur_i = self.load(&scan_i, "i64");
+        let cur_p = self.element_ptr(&table.data, &slots.ir, &cur_i);
+        let cur_next = self.load(&cur_p, PTR);
+        let live = self.icmp("ne", &cur_next, &null);
+        self.conditional(&live, check_live, check_tomb);
+        self.begin(check_tomb);
+        let deleted = self.map_tombstone(&cur_p);
+        self.conditional(&deleted, next, done);
+        self.begin(check_live);
+        let hash_ptr = self.map_slot_field(&cur_p, slots, HASH);
+        let hash = self.load(&hash_ptr, "i64");
+        let cur_hole_i = self.load(&hole_i, "i64");
+        let dist_hole = self.op("sub", &cur_hole_i, &hash);
+        let dist_hole = self.op("and", &dist_hole, &mask);
+        let dist_scan = self.op("sub", &cur_i, &hash);
+        let dist_scan = self.op("and", &dist_scan, &mask);
+        let should_move = self.icmp("ult", &dist_hole, &dist_scan);
+        self.conditional(&should_move, shift, next);
+        self.begin(shift);
+        let cur_hole_p = self.load(&hole_p, PTR);
+        let cur_back = self.gep(&cur_p, PTR, "1", "");
+        let prev = self.load(&cur_back, PTR);
+        let entry = self.load(&cur_p, &slots.ir);
+        self.store(&cur_hole_p, &entry);
+        self.store(&prev, &cur_hole_p);
+        let next_back = self.gep(&cur_next, PTR, "1", "");
+        self.store(&next_back, &cur_hole_p);
+        self.store(&cur_p, &null);
+        self.store(&hole_p, &cur_p);
+        self.store(&hole_i, &cur_i);
+        self.jump(next);
+        self.begin(next);
+        let adv = self.op("add", &cur_i, &one);
+        let adv = self.op("and", &adv, &mask);
+        self.store(&scan_i, &adv);
+        self.jump(head);
+        self.begin(done);
+        let final_hole_p = self.load(&hole_p, PTR);
+        let final_back = self.gep(&final_hole_p, PTR, "1", "");
+        self.store(&final_back, &null);
+    }
+
+    pub(super) fn map_retire(
+        &mut self,
+        map: &Value,
+        table: &Table,
+        slots: &layout::Layout,
+        slot: &Value,
+    ) {
+        self.map_unlink(map, slot);
+        let one = self.int("i64", 1);
         let deleted = self.map_deleted(table, slots);
         let count = self.load(&deleted, "i64");
         let count = self.op("add", &count, &one);
