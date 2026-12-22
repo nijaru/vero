@@ -44,6 +44,7 @@ const HOT_PASSES: &[&str] = &[
     "-force-attribute=__vero_parse_int:alwaysinline",
     "-force-attribute=__vero_split_next:alwaysinline",
     "-force-attribute=__vero_format_integer:alwaysinline",
+    "-force-attribute=__vero_text_find:alwaysinline",
 ];
 
 enum RuntimeDir {
@@ -1493,14 +1494,25 @@ fn native(
         mlir::Entry::Tests(tests) => mlir::Entry::Tests(tests),
     };
     let (units, foreign_adapters) = crate::util::time_phase("backend::mlir_emit", || {
-        mlir::lower_cgus_with_ffi(
-            &mono,
-            sources,
-            mono_entry,
-            runtime.triple(),
-            runtime.data_layout(),
-            compiler.program_opt > 0,
-        )
+        if compiler.program_opt >= 2 {
+            let (text, c_source) = mlir::lower_with_ffi(
+                &mono,
+                sources,
+                mono_entry,
+                runtime.triple(),
+                runtime.data_layout(),
+            )?;
+            Ok((vec![("program".into(), text)], c_source))
+        } else {
+            mlir::lower_cgus_with_ffi(
+                &mono,
+                sources,
+                mono_entry,
+                runtime.triple(),
+                runtime.data_layout(),
+                compiler.program_opt > 0,
+            )
+        }
     })?;
     let units_with_hashes: Vec<(String, String, String)> = units
         .into_iter()

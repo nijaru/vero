@@ -160,20 +160,28 @@ impl[W: Write] Writer[W] {
     }
 }
 
+impl[W: Write] Writer[W] {
+    fn write_all_slow(mut self, input: Span[u8]) -> ! W.Error {
+        self.drain()?
+        if input.len() >= self.capacity {
+            self.inner.write_all(input)?
+        } else {
+            self.bytes.extend_reserved(input)
+        }
+    }
+}
+
 impl[W: Write] Write for Writer[W] {
     type Error = W.Error
     fn write_all(mut self, input: Span[u8]) -> ! W.Error {
         if input.is_empty() {
             return
         }
-        if input.len() > self.capacity - self.bytes.len() {
-            self.drain()?
-        }
-        if input.len() >= self.capacity {
-            self.inner.write_all(input)?
-        } else {
+        if input.len() <= self.capacity - self.bytes.len() {
             self.bytes.extend_reserved(input)
+            return
         }
+        self.write_all_slow(input)?
     }
 }
 

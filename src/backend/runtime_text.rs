@@ -554,17 +554,128 @@ unsafe extern "C" fn __vero_text_find(
     }
 }
 
-// Use the standard library's bulk delimiter scan without copying into a
-// scratch buffer. A slice read cannot fail; skip_until counts the delimiter
-// when present and otherwise consumes the entire slice.
 pub(super) fn find_byte(text: &[u8], byte: u8) -> Option<usize> {
-    // Short fields cost less to scan directly than to set up a bulk search.
-    if text.len() < 32 {
-        return text.iter().position(|&b| b == byte);
+    let len = text.len();
+    #[cfg(target_arch = "aarch64")]
+    {
+        use std::arch::aarch64::*;
+        let ptr = text.as_ptr();
+        let mut i = 0usize;
+        if len >= 16 {
+            unsafe {
+                let needle = vdupq_n_u8(byte);
+                let first_lane = |eq: uint8x16_t| -> usize {
+                    let nibbles = vget_lane_u64(
+                        vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(eq), 4)),
+                        0,
+                    );
+                    ((nibbles & 0x1111_1111_1111_1111).trailing_zeros() >> 2) as usize
+                };
+                // Check the first 16 bytes immediately so dense/short hits avoid loop setup.
+                let head = vceqq_u8(vld1q_u8(ptr), needle);
+                if vmaxvq_u8(head) != 0 {
+                    return Some(first_lane(head));
+                }
+                i = 16;
+                while i + 64 <= len {
+                    let eq0 = vceqq_u8(vld1q_u8(ptr.add(i)), needle);
+                    let eq1 = vceqq_u8(vld1q_u8(ptr.add(i + 16)), needle);
+                    let eq2 = vceqq_u8(vld1q_u8(ptr.add(i + 32)), needle);
+                    let eq3 = vceqq_u8(vld1q_u8(ptr.add(i + 48)), needle);
+                    let any = vorrq_u8(vorrq_u8(eq0, eq1), vorrq_u8(eq2, eq3));
+                    if vmaxvq_u8(any) != 0 {
+                        if vmaxvq_u8(eq0) != 0 {
+                            return Some(i + first_lane(eq0));
+                        }
+                        if vmaxvq_u8(eq1) != 0 {
+                            return Some(i + 16 + first_lane(eq1));
+                        }
+                        if vmaxvq_u8(eq2) != 0 {
+                            return Some(i + 32 + first_lane(eq2));
+                        }
+                        return Some(i + 48 + first_lane(eq3));
+                    }
+                    i += 64;
+                }
+                while i + 16 <= len {
+                    let eq = vceqq_u8(vld1q_u8(ptr.add(i)), needle);
+                    if vmaxvq_u8(eq) != 0 {
+                        return Some(i + first_lane(eq));
+                    }
+                    i += 16;
+                }
+            }
+        }
+        return text[i..].iter().position(|&b| b == byte).map(|j| i + j);
     }
-    let mut rest = text;
-    let n = std::io::BufRead::skip_until(&mut rest, byte).unwrap();
-    n.checked_sub(1).filter(|&i| text[i] == byte)
+    #[cfg(target_arch = "x86_64")]
+    {
+        use std::arch::x86_64::*;
+        let ptr = text.as_ptr();
+        let mut i = 0usize;
+        if len >= 16 {
+            unsafe {
+                let needle = _mm_set1_epi8(byte as i8);
+                let head = _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_loadu_si128(ptr.cast()), needle))
+                    as u32;
+                if head != 0 {
+                    return Some(head.trailing_zeros() as usize);
+                }
+                i = 16;
+                while i + 64 <= len {
+                    let m0 = _mm_movemask_epi8(_mm_cmpeq_epi8(
+                        _mm_loadu_si128(ptr.add(i).cast()),
+                        needle,
+                    )) as u32;
+                    let m1 = _mm_movemask_epi8(_mm_cmpeq_epi8(
+                        _mm_loadu_si128(ptr.add(i + 16).cast()),
+                        needle,
+                    )) as u32;
+                    let m2 = _mm_movemask_epi8(_mm_cmpeq_epi8(
+                        _mm_loadu_si128(ptr.add(i + 32).cast()),
+                        needle,
+                    )) as u32;
+                    let m3 = _mm_movemask_epi8(_mm_cmpeq_epi8(
+                        _mm_loadu_si128(ptr.add(i + 48).cast()),
+                        needle,
+                    )) as u32;
+                    if (m0 | m1 | m2 | m3) != 0 {
+                        if m0 != 0 {
+                            return Some(i + m0.trailing_zeros() as usize);
+                        }
+                        if m1 != 0 {
+                            return Some(i + 16 + m1.trailing_zeros() as usize);
+                        }
+                        if m2 != 0 {
+                            return Some(i + 32 + m2.trailing_zeros() as usize);
+                        }
+                        return Some(i + 48 + m3.trailing_zeros() as usize);
+                    }
+                    i += 64;
+                }
+                while i + 16 <= len {
+                    let mask = _mm_movemask_epi8(_mm_cmpeq_epi8(
+                        _mm_loadu_si128(ptr.add(i).cast()),
+                        needle,
+                    )) as u32;
+                    if mask != 0 {
+                        return Some(i + mask.trailing_zeros() as usize);
+                    }
+                    i += 16;
+                }
+            }
+        }
+        return text[i..].iter().position(|&b| b == byte).map(|j| i + j);
+    }
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+    {
+        if len < 32 {
+            return text.iter().position(|&b| b == byte);
+        }
+        let mut rest = text;
+        let n = std::io::BufRead::skip_until(&mut rest, byte).unwrap();
+        n.checked_sub(1).filter(|&i| text[i] == byte)
+    }
 }
 
 fn find_byte_rev(text: &[u8], byte: u8) -> Option<usize> {
