@@ -39,6 +39,7 @@ pub enum Type {
     Const(Box<super::ConstExpr>),
     Span(Box<Type>),
     MutSpan(Box<Type>),
+    Mut(Box<Type>),
     Table(TableKind, Box<Type>),
     /// Growable ring-buffer ownership queue from `std.collections`.
     Deque(Box<Type>),
@@ -154,6 +155,7 @@ fn count_nodes<'a>(roots: impl IntoIterator<Item = &'a Type>, args: &'a [Type]) 
             | Type::Array { elem, .. }
             | Type::Span(elem)
             | Type::MutSpan(elem)
+            | Type::Mut(elem)
             | Type::Table(_, elem)
             | Type::ArenaVal(elem)
             | Type::List(elem)
@@ -616,6 +618,7 @@ impl Type {
             Self::Span(elem) => Self::Span(Box::new(map(elem))),
             Self::RawPtr(m, elem) => Self::RawPtr(*m, Box::new(map(elem))),
             Self::MutSpan(elem) => Self::MutSpan(Box::new(map(elem))),
+            Self::Mut(elem) => Self::Mut(Box::new(map(elem))),
             Self::Table(kind, row) => Self::Table(*kind, Box::new(map(row))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(map(elem))),
             Self::List(elem) => Self::List(Box::new(map(elem))),
@@ -671,6 +674,7 @@ impl Type {
             Self::Span(elem) => Self::Span(Box::new(elem.substitute(args))),
             Self::RawPtr(m, elem) => Self::RawPtr(*m, Box::new(elem.substitute(args))),
             Self::MutSpan(elem) => Self::MutSpan(Box::new(elem.substitute(args))),
+            Self::Mut(elem) => Self::Mut(Box::new(elem.substitute(args))),
             Self::Table(kind, row) => Self::Table(*kind, Box::new(row.substitute(args))),
             Self::Deque(elem) => Self::Deque(Box::new(elem.substitute(args))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(elem.substitute(args))),
@@ -736,6 +740,7 @@ impl Type {
             Self::Span(elem) => Self::Span(Box::new(elem.shift_params(offset))),
             Self::RawPtr(m, elem) => Self::RawPtr(*m, Box::new(elem.shift_params(offset))),
             Self::MutSpan(elem) => Self::MutSpan(Box::new(elem.shift_params(offset))),
+            Self::Mut(elem) => Self::Mut(Box::new(elem.shift_params(offset))),
             Self::Table(kind, row) => Self::Table(*kind, Box::new(row.shift_params(offset))),
             Self::ArenaVal(elem) => Self::ArenaVal(Box::new(elem.shift_params(offset))),
             Self::List(elem) => Self::List(Box::new(elem.shift_params(offset))),
@@ -836,6 +841,7 @@ impl Type {
             Self::Dyn(interface) => interface.types().any(|ty| ty.contains_param(idx)),
             Self::Span(elem)
             | Self::MutSpan(elem)
+            | Self::Mut(elem)
             | Self::ArenaVal(elem)
             | Self::List(elem)
             | Self::Deque(elem)
@@ -877,6 +883,7 @@ impl Type {
             Self::Dyn(interface) => interface.types().any(Self::has_generic),
             Self::Span(elem)
             | Self::MutSpan(elem)
+            | Self::Mut(elem)
             | Self::ArenaVal(elem)
             | Self::List(elem)
             | Self::Deque(elem)
@@ -936,6 +943,7 @@ impl Type {
             Self::MutSpan(elem) => {
                 Self::MutSpan(Box::new(elem.normalize_depth(program, env, depth + 1)))
             }
+            Self::Mut(elem) => Self::Mut(Box::new(elem.normalize_depth(program, env, depth + 1))),
             Self::Range(elem) => {
                 Self::Range(Box::new(elem.normalize_depth(program, env, depth + 1)))
             }
@@ -1105,6 +1113,7 @@ impl Type {
             | Self::Dyn(_)
             | Self::Span(_)
             | Self::MutSpan(_)
+            | Self::Mut(_)
             | Self::ArenaVal(_)
             | Self::FileLines
             | Self::Scope
@@ -1320,6 +1329,7 @@ impl Type {
             Self::CVoid => "CVoid".into(),
             Self::Span(elem) => format!("Span[{}]", name(elem)),
             Self::MutSpan(elem) => format!("MutSpan[{}]", name(elem)),
+            Self::Mut(elem) => format!("Mut[{}]", name(elem)),
             Self::Table(kind, row) => format!("{}[{}]", kind.name(), name(row)),
             Self::Arena => "Arena".into(),
             Self::File => "File".into(),
@@ -1449,14 +1459,18 @@ impl Type {
                 .any(|bound| bound.trait_id == program.builtins.simd_lane_trait))
     }
 
-    fn is_simd_lane(&self) -> bool {
+    pub(crate) fn is_simd_lane(&self) -> bool {
         self.integer_layout().is_some() || matches!(self, Self::F32 | Self::F64)
     }
 
     pub(crate) fn integer_layout(&self) -> Option<(bool, u32)> {
+        self.integer_layout_for_native_bits(usize::BITS)
+    }
+
+    fn integer_layout_for_native_bits(&self, native_bits: u32) -> Option<(bool, u32)> {
         Some(match self {
-            Self::Int => (true, usize::BITS),
-            Self::UInt => (false, usize::BITS),
+            Self::Int => (true, native_bits),
+            Self::UInt => (false, native_bits),
             Self::I8 => (true, 8),
             Self::I16 => (true, 16),
             Self::I32 => (true, 32),
@@ -1469,10 +1483,42 @@ impl Type {
         })
     }
 
-    pub(crate) fn integer_bounds(&self) -> Option<(i128, i128)> {
-        let (signed, bits) = self.integer_layout()?;
+    fn integer_bounds_for_native_bits(&self, native_bits: u32) -> Option<(i128, i128)> {
+        let (signed, bits) = self.integer_layout_for_native_bits(native_bits)?;
         let high = 1_i128 << (bits - u32::from(signed));
         Some((if signed { -high } else { 0 }, high - 1))
+    }
+
+    pub(crate) fn integer_bounds(&self) -> Option<(i128, i128)> {
+        self.integer_bounds_for_native_bits(usize::BITS)
+    }
+
+    /// Statically lossless widening between distinct numeric types, guaranteed
+    /// across both 32-bit and 64-bit native `int`/`uint` targets.
+    pub(crate) fn can_widen_to(&self, dest: &Type) -> bool {
+        if self == dest {
+            return false;
+        }
+        if matches!(self, Self::Index(_)) {
+            return matches!(dest, Self::Int | Self::UInt | Self::I64 | Self::U64);
+        }
+        if let (Some((lo32, hi32)), Some((dlo32, dhi32))) = (
+            self.integer_bounds_for_native_bits(32),
+            dest.integer_bounds_for_native_bits(32),
+        ) && let (Some((lo64, hi64)), Some((dlo64, dhi64))) = (
+            self.integer_bounds_for_native_bits(64),
+            dest.integer_bounds_for_native_bits(64),
+        ) {
+            return dlo32 <= lo32 && hi32 <= dhi32 && dlo64 <= lo64 && hi64 <= dhi64;
+        }
+        matches!(
+            (self, dest),
+            (
+                Self::I8 | Self::U8 | Self::I16 | Self::U16,
+                Self::F32 | Self::F64
+            ) | (Self::I32 | Self::U32, Self::F64)
+                | (Self::F32, Self::F64)
+        )
     }
 
     /// Hash and equality dispatch use the resident key, not the probe type.
@@ -1992,6 +2038,7 @@ fn concurrency_marker(
         | Type::Deque(elem)
         | Type::Range(elem)
         | Type::MutSpan(elem)
+        | Type::Mut(elem)
         | Type::Table(TableKind::Owned | TableKind::Exclusive, elem)
         | Type::Pool(PoolKind::Pool, elem) => need(elem, marker),
         Type::Span(elem)
@@ -2194,6 +2241,7 @@ pub fn unify_pattern(
         | (Type::Mask(a), Type::Mask(b))
         | (Type::Span(a), Type::Span(b))
         | (Type::MutSpan(a), Type::MutSpan(b))
+        | (Type::Mut(a), Type::Mut(b))
         | (Type::ArenaVal(a), Type::ArenaVal(b))
         | (Type::List(a), Type::List(b))
         | (Type::Deque(a), Type::Deque(b))
@@ -2425,6 +2473,7 @@ fn occurs(var: usize, ty: &Type, env: &[Option<Type>]) -> bool {
         Type::Dyn(interface) => interface.types().any(|t| occurs(var, t, env)),
         Type::Span(elem)
         | Type::MutSpan(elem)
+        | Type::Mut(elem)
         | Type::ArenaVal(elem)
         | Type::List(elem)
         | Type::Deque(elem)
@@ -2507,6 +2556,7 @@ fn unify_two(a: &Type, b: &Type, env: &mut [Option<Type>]) -> bool {
         | (Type::Mask(a), Type::Mask(b))
         | (Type::Span(a), Type::Span(b))
         | (Type::MutSpan(a), Type::MutSpan(b))
+        | (Type::Mut(a), Type::Mut(b))
         | (Type::ArenaVal(a), Type::ArenaVal(b))
         | (Type::List(a), Type::List(b))
         | (Type::Deque(a), Type::Deque(b))

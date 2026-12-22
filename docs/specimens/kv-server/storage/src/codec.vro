@@ -19,8 +19,8 @@ fn encode_record(key: Str, val: Str) -> Bytes ! StoreError {
     check_record(key, val)?
     var frame = List[u8].with_capacity(header_size + key.len() + val.len())?
     frame.extend_reserved([record_tag])
-    frame.extend_reserved(u16.from(key.len()).to_be_bytes())
-    frame.extend_reserved(u16.from(val.len()).to_be_bytes())
+    frame.extend_reserved(key.len().exact[u16]().or_trap().to_be_bytes())
+    frame.extend_reserved(val.len().exact[u16]().or_trap().to_be_bytes())
     frame.extend_reserved(key.bytes())
     frame.extend_reserved(val.bytes())
     frame
@@ -33,8 +33,8 @@ fn decode_record(frame: Span[u8]) -> (Str, Str) ! StoreError from frame {
     }
 
     # A complete value length also proves the earlier key length is present.
-    let val_size = int.from(frame.try_read_u16_be(3) catch _ => fail .InvalidFrame)
-    let key_size = int.from(frame.read_u16_be(1))
+    let val_size = (frame.read_be[u16](3) catch _ => fail .InvalidFrame).widen[int]()
+    let key_size = frame.read_be[u16](1).or_trap().widen[int]()
     let key_end = header_size + key_size
     if key_size == 0 or frame.len() != key_end + val_size {
         fail .InvalidFrame

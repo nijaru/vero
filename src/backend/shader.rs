@@ -908,9 +908,6 @@ impl Emit<'_, '_> {
                 )
             }
             CallTarget::Builtin(BuiltinOp::IndexWiden) => values.remove(0),
-            CallTarget::Builtin(BuiltinOp::RoundFrom { .. }) => {
-                format!("{}({})", self.metal.ty(&e.ty, e.span)?, values[0])
-            }
             CallTarget::Builtin(BuiltinOp::MulAdd) => {
                 let fma = match (self.metal.dialect, &e.ty) {
                     (Dialect::Cuda, Type::F32) => "fmaf",
@@ -1048,7 +1045,7 @@ impl Emit<'_, '_> {
                     format!("{}.data[0]", v[0])
                 });
             }
-            SimdOp::Widen => {
+            SimdOp::Widen | SimdOp::RoundTo => {
                 return if let Type::Simd(dest, n) = &e.ty {
                     let lane = self.metal.ty(dest, e.span)?;
                     self.map_lanes(&e.ty, n.array_length(), e.span, |i| {

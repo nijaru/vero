@@ -92,10 +92,10 @@ fn main() {
     fs.push(choose(7)?)?
     assert(apply(fs[0]) == 4 and (fs[1])(3) == 10)
     let doubled = apply(Box.new(own |x| x * 2) catch _ => trap())
-    let negated = finish(4u8, Box.new(own once |n| -int.from(n))?)
+    let negated = finish(4u8, Box.new(own once |n| -n.widen[int]())?)
     assert(forward(3, true)?)
     let ok = apply(Box.new(positive)?)
-    let job = Box.new(own once |x: u8| int.from(x))?
+    let job = Box.new(own once |x: u8| x.widen[int]())?
     let widened = finish(7, take job)
     assert(doubled == 6 and ok and widened == 7 and negated == -4)
     var add = counter(4)?

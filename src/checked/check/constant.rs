@@ -301,15 +301,15 @@ pub(in crate::checked) fn expression_term(
         C::ConstValue(e) => return Ok((**e).clone()),
         C::Unary(op, e) => T::Unary(*op, child(e)?),
         C::Binary(op, a, b) => T::Binary(*op, child(a)?, child(b)?),
+        C::Catch(..) if super::super::const_eval::exact_trap_operand(expr).is_some() => T::Convert(
+            child(super::super::const_eval::exact_trap_operand(expr).unwrap())?,
+        ),
         C::Call(
             CallTarget::Builtin(
-                BuiltinOp::Convert {
-                    fallible: false, ..
-                }
-                | BuiltinOp::IndexWiden,
+                BuiltinOp::Simd(SimdOp::Widen | SimdOp::RoundTo) | BuiltinOp::IndexWiden,
             ),
             args,
-        ) => T::Convert(child(&args[0].value)?),
+        ) if !matches!(expr.ty, Type::Simd(..)) => T::Convert(child(&args[0].value)?),
         C::Call(CallTarget::Function(id, ty), args) => T::Call(
             *id,
             ty.clone(),

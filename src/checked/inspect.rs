@@ -562,6 +562,7 @@ fn declaration(
         }
         Declaration::RawPtr(_)
         | Declaration::RawSpan(_)
+        | Declaration::Mut
         | Declaration::CVoid
         | Declaration::CInteger(_) => {
             json!({"kind": "type", "name": name, "public": true, "signature": format!("pub type {name}")})

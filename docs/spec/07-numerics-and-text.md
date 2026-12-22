@@ -21,45 +21,50 @@ For integer addition, subtraction and multiplication, `try_add`, `try_sub`
 and `try_mul` return `T ! NumericError` instead of trapping on overflow.
 The `wrapping_` variants reduce the result modulo `2^width`, where `width`
 is the type width in bits. The `saturating_` variants clamp to the nearest
-endpoint. See [integer methods](../stdlib/core.md#integer-methods) for wrapping
-shift counts and population counts.
+endpoint. shift counts and population counts. See [numeric methods](../stdlib/core.md#numeric-methods).
 
-Both `Index[N].from(i: int)` and `Index[N].try_from(i: int)` require
-`0 <= i < N` for success. A nonpositive bound admits no values.
-On failure, `from` traps and `try_from` returns a `NumericError`.
-The expected type can supply the bound, as in `v.extract(Index.from(i))`.
-An `Index[N]` widens losslessly to `int` where an integer expression
-uses an `int` operand, as in `by * side + r` with `r: Index[N]`.
+`Index[N].new(i: int) -> Index[N] ! NumericError` requires `0 <= i < N`
+for success and returns `NumericError` otherwise. A nonpositive bound admits
+no values. The expected type can supply the bound, including through `?` or
+`.or_trap()`, as in `v.extract(Index.new(i).or_trap())`.
+An `Index[N]` widens losslessly to `int` in integer arithmetic and ranges
+(as in `by * side + r`), or explicitly via `r.widen[int]()` / `r.widen[i64]()`.
 Two `Index` operands in ordinary integer arithmetic compute an `int`
 result. Arithmetic still uses the usual checked `int` rules.
 `Tile` indexing uses the original `Index[R]` and `Index[C]` types.
 
-Other numeric conversions are explicit. `x.widen[D]()` evaluates `x` once
-and preserves its value without a range check. For integers, `D` must have
-more bits and include the entire source range. Thus `u8` can widen to
-`i16`, but `i8` cannot widen to `u16`, even for a positive constant.
-The only floating widening is `f32` to `f64`, preserving signed zero,
-infinities and NaNs under the floating rules below. Widening does not
-cross between integers and floats. The destination lane must be explicit.
-For `Simd[T, N]` the same rule applies independently to every lane and
-returns `Simd[D, N]`. A generic definition must establish the rule without
-specialization; `T: SimdLane` alone is insufficient.
+All other numeric value conversions use three shape-preserving methods
+uniform across scalars (`Simd[T, 1] == T`) and `Simd[T, N]`, each taking an
+explicit destination lane type `[D]`:
 
-For integer inputs, `T.from(x)`
-traps if `x` is outside the destination integer range. `T.try_from(x)`
-returns a `NumericError` instead. Wrapping and saturating arithmetic do
-not change conversion rules.
+- `x.widen[D]() -> Simd[D, N]` evaluates `x` once and preserves its value
+  without a runtime check or rounding. `D` must be distinct from the source
+  type and contain the entire source range on every supported target (both
+  32-bit and 64-bit native `int`/`uint`):
+  - integers: `{i8} -> {i16, i32, i64, int}`, `{i16} -> {i32, i64, int}`,
+    `{i32} -> {i64, int}`, `{int} -> {i64}`, `{u8} -> {u16, u32, u64, uint, i16, i32, i64, int}`,
+    `{u16} -> {u32, u64, uint, i32, i64, int}`, `{u32} -> {u64, uint, i64}`,
+    `{uint} -> {u64}`;
+  - integer to float: `{i8, u8, i16, u16} -> {f32, f64}`, `{i32, u32} -> f64`;
+  - float to float: `f32 -> f64`.
+  A generic definition must establish the rule without specialization;
+  `T: SimdLane` alone is insufficient.
+- `x.exact[D]() -> Simd[D, N] ! NumericError` succeeds iff every lane converts
+  with exact mathematical value (in range, finite, non-NaN, no fractional part,
+  no rounding loss). Compose `trunc()`, `floor()`, `ceil()`, or `round()` before
+  `exact[D]()` for explicit float-to-integer rounding (e.g., `x.trunc().exact[i32]()?`),
+  and use `.or_trap()` when a failure violates an established invariant.
+- `x.round_to[D]() -> Simd[D, N]` converts any integer or float source to `f32`
+  or `f64` using IEEE 754 round-to-nearest, ties-to-even; precision loss and
+  overflow to infinity are permitted.
+
+Wrapping and saturating arithmetic do not change conversion rules.
+A literal takes its type from local constraints; unconstrained integer and
+float literals default to `int` and `f64`.
 
 Integer types provide `parse(s: Str, radix: int = 10) -> T ! ParseIntError`
 for strict ASCII text parsing in bases `2..=36` without implicit whitespace trimming
 or allocation (see [integer parsing](../stdlib/text.md#integer-parsing)).
-
-For floating-point inputs, an integer destination’s `try_from` requires
-an exact, in-range integer. `from_trunc` and `try_from_trunc` truncate
-toward zero before checking the range. All three reject infinities and
-NaNs. Floating destinations offer `round_from` for rounding and `try_from`
-for exact conversion. A literal takes its type from local constraints.
-Unconstrained integer and float literals default to `int` and `f64`.
 
 `f32.parse(s)` and `f64.parse(s)` accept a complete ASCII decimal and
 round directly to the destination precision. They return `ParseFloatError.Empty`

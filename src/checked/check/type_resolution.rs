@@ -607,6 +607,12 @@ impl Checker<'_> {
                             .simd_head(decl, args, env, span)?
                             .normalize(&self.checked, &env.generics),
                         Declaration::Table(kind) => self.table_type(kind, args, env, span)?,
+                        Declaration::Mut => {
+                            let [TypeArgument::Type(arg)] = args.as_slice() else {
+                                return Err(invalid(span, "Mut expects one type argument"));
+                            };
+                            Type::Mut(Box::new(self.ty_in(arg, env)?))
+                        }
                         Declaration::Arena => {
                             if !args.is_empty() {
                                 return Err(invalid(span, "Arena does not take type arguments"));
@@ -745,6 +751,9 @@ impl Checker<'_> {
                             }
                             ("MutSpan", [TypeArgument::Type(arg)]) => {
                                 Type::MutSpan(Box::new(self.ty_in(arg, env)?))
+                            }
+                            ("Mut", [TypeArgument::Type(arg)]) => {
+                                Type::Mut(Box::new(self.ty_in(arg, env)?))
                             }
                             ("Option", [TypeArgument::Type(arg)]) => {
                                 Type::Option(Box::new(self.ty_in(arg, env)?))
@@ -1008,7 +1017,8 @@ impl Checker<'_> {
                 Type::Array { elem, .. }
                 | Type::Option(elem)
                 | Type::Span(elem)
-                | Type::MutSpan(elem) => (vec![*elem], None),
+                | Type::MutSpan(elem)
+                | Type::Mut(elem) => (vec![*elem], None),
                 Type::Result { ok, err } => (vec![*ok, *err], None),
                 Type::Tuple(items) => (items, None),
                 _ => continue,

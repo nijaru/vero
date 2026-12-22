@@ -166,7 +166,8 @@ pub(super) fn elide_component(
     };
     match ty {
         _ if ty == input => {}
-        Type::Str | Type::Span(_) | Type::MutSpan(_) | Type::Dyn(_) if !source.inherited => {}
+        Type::Str | Type::Span(_) | Type::MutSpan(_) | Type::Mut(_) | Type::Dyn(_)
+            if !source.inherited => {}
         Type::Tuple(parts) => {
             for (i, t) in parts.iter().enumerate() {
                 child(t, &[Field(i)]);

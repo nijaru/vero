@@ -35,7 +35,7 @@ the number of true lanes; `first` returns the lowest true lane index or
 `None`. `extract` reads one lane. `to_bits` sets bit `i` for each true lane
 `i`, with lane zero in the least significant bit.
 
-Integer vectors provide [wrapping arithmetic and `count_ones`](core.md#integer-methods)
+Integer vectors provide [wrapping arithmetic and `count_ones`](core.md#numeric-methods)
 lane by lane. Binary operators (`+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `<<`,
 `>>`, `==`, `!=`, `<`, `<=`, `>`, `>=`), compound assignments, and `wrapping_*`
 methods also accept a scalar of the exact lane type `T` on either side,
@@ -47,6 +47,12 @@ fn splat(value: T) -> Simd[T, N]
 fn from(lanes: Array[T, N]) -> Simd[T, N]
 fn to_array(self) -> Array[T, N]
 fn widen[D](self) -> Simd[D, N]
+fn exact[D](self) -> Simd[D, N] ! NumericError
+fn round_to[D](self) -> Simd[D, N]
+fn floor(self) -> Simd[T, N]        # f32 / f64 lanes
+fn ceil(self) -> Simd[T, N]         # f32 / f64 lanes
+fn round(self) -> Simd[T, N]        # f32 / f64 lanes
+fn trunc(self) -> Simd[T, N]        # f32 / f64 lanes
 fn extract(self, lane: Index[N]) -> T
 fn replace(self, lane: Index[N], value: T) -> Simd[T, N]
 fn reduce_sum(self) -> T
@@ -105,12 +111,13 @@ General tensor slicing and tiling are design targets. A GPU block's
 scratch, not a slice of a `Tensor`.
 
 `Index[N]` is a checked integer in `0..N`.
-`Index[N].from(i: int) -> Index[N]` traps unless `0 <= i < N`.
-For example, `v.extract(Index.from(i))` checks `i` against the lane count.
-`Index[N].try_from(i: int) -> Index[N] ! NumericError` succeeds exactly
-when `0 <= i < N`. It fails when `N <= 0`, `i < 0`, or `i >= N`.
-Both conversions take constant time and allocate no storage.
-An index widens losslessly to `int` in integer arithmetic. An `R`-by-`C`
+`Index[N].new(i: int) -> Index[N] ! NumericError` succeeds exactly
+when `0 <= i < N` and fails when `N <= 0`, `i < 0`, or `i >= N`.
+Expected types infer `N` through `?` or `.or_trap()`, as in
+`v.extract(Index.new(i).or_trap())`.
+Construction takes constant time and allocates no storage.
+An index widens losslessly to `int` in integer arithmetic and ranges, or
+explicitly via `i.widen[int]()` / `i.widen[i64]()`. An `R`-by-`C`
 tile uses `Index[R]` for its row and `Index[C]` for its column.
 
 `std.compute` exports `DeviceSpan[T]` and `DeviceMutSpan[T]` for

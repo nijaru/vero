@@ -291,7 +291,7 @@ fn main() {
     append(mut rows, get(take entry)) catch _ => { assert(false); return }
     assert(rows[0].str() == "hi")
     let .Ok(n) = val() else { assert(false); return }
-    assert(n == Count.from(42))
+    assert(n == 42u8.widen[Count]())
     let p: Page[3] = [1, 2, 3]
     assert(whole(p)[2] == 3)
 }
@@ -1722,10 +1722,10 @@ fn relay[P: Relay](p: P) -> ! AllocationError {
     let empty: Option[u8] = Relay.pass(p, None)
     let xs: List[u8] = P.send(List.of()?)
     let mapped: u8 = Relay.map(p, |x| x + 1, 9)
-    assert(int.from(mapped) == 10)
+    assert(mapped.widen[int]() == 10)
     let None = empty else { assert(false); return }
     assert(xs.len() == 0)
-    assert(int.from(dot) + int.from(qualified) + int.from(bound) == 24)
+    assert(dot.widen[int]() + qualified.widen[int]() + bound.widen[int]() == 24)
 }
 fn main() { relay(Pipe {})? }
 "#,

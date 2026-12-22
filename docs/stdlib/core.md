@@ -47,6 +47,7 @@ types to implement `Debug`.
 # Option[T]
 fn is_some(self) -> bool
 fn is_none(self) -> bool
+fn or_trap(self) -> T
 fn map[U](take self, f: (take T) -> U) -> Option[U]
 fn and_then[U](take self, f: (take T) -> Option[U]) -> Option[U]
 fn ok_or[E](take self, take err: E) -> Result[T, E]
@@ -54,24 +55,41 @@ fn ok_or[E](take self, take err: E) -> Result[T, E]
 # Result[T, E]
 fn is_ok(self) -> bool
 fn is_err(self) -> bool
+fn or_trap(self) -> T
 fn map[U](take self, f: (take T) -> U) -> Result[U, E]
 fn map_err[F](take self, f: (take E) -> F) -> Result[T, F]
 fn and_then[U](take self, f: (take T) -> Result[U, E]) -> Result[U, E]
 ```
 
-The predicates borrow the receiver. `map` and `and_then` consume it and
+The predicates borrow the receiver. `or_trap` is a compiler-lowered assertion
+that extracts the `Some` or `Ok` payload (preserving move and view-dependency
+rules) or traps at the call site on `None` or `Err`. `map` and `and_then` consume it and
 pass the `Some` or `Ok` payload to `f`, leaving `None` or `Err` unchanged.
 `map` wraps the new value; `and_then` returns the callback's result directly.
 `map_err` transforms only `Err`. A [positional constructor](../spec/06-callables-and-erasure.md#callables-and-function-values)
 such as `Failure.Input` can supply the callback. `ok_or` turns `Some(x)` into
 `Ok(x)` and `None` into `Err(err)`. It takes `err` even on success.
 
-### Integer methods
+### Mutable single-place view `Mut[T]`
 
-For `T` in `int`, `uint`, `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`:
+`Mut[T]` is an affine, non-`Storable` exclusive view of one writable value,
+the single-element counterpart to `MutSpan[T]`:
+
+```vero
+fn Mut.from(mut value: T) -> Mut[T] from value
+accessor always access(mut self) -> mut T
+accessor always inspect(self) -> read T
+```
+
+### Numeric methods
+
+For `T` in `int`, `uint`, `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`
+(and `widen`/`exact`/`round_to` also on `f32`, `f64`, and `Simd[T, N]`):
 
 ```vero
 fn widen[D](self) -> D
+fn exact[D](self) -> D ! NumericError
+fn round_to[D](self) -> D
 fn try_add(self, rhs: T) -> T ! NumericError
 fn try_sub(self, rhs: T) -> T ! NumericError
 fn try_mul(self, rhs: T) -> T ! NumericError
@@ -82,13 +100,15 @@ fn saturating_mul(self, rhs: T) -> T
 
 Use `x.widen[i32]()` to require a [statically lossless widening](../spec/07-numerics-and-text.md#defined-numerics).
 If an upstream change makes the source range too large, the call fails to
-check. Use `i32.try_from(x)` to handle an out-of-range integer at runtime.
+check. Use `x.exact[i32]()` to handle an out-of-range or inexact conversion at
+runtime (with `?`, `catch`, or `.or_trap()`), and `x.round_to[f64]()` when IEEE
+rounding is intended.
 
 When the mathematical result falls outside the range of `T`, `try_`
 returns a `NumericError` and `saturating_` clamps to the nearest endpoint.
 For example, `0u8.saturating_sub(1)` returns `0u8`.
 
-The same types provide wrapping arithmetic and bit operations:
+The same integer types provide wrapping arithmetic and bit operations:
 
 ```vero
 fn wrapping_add(self, other: T) -> T
@@ -97,7 +117,6 @@ fn wrapping_mul(self, other: T) -> T
 fn wrapping_shl(self, count: T) -> T
 fn wrapping_shr(self, count: T) -> T
 fn count_ones(self) -> T
-fn popcount(self) -> T
 fn leading_zeros(self) -> T
 fn trailing_zeros(self) -> T
 fn rotate_left(self, count: T) -> T
@@ -114,7 +133,7 @@ is `-1`. The ordinary [checked operators](../spec/07-numerics-and-text.md#define
 still trap on invalid counts.
 
 `count_ones` counts set bits in the `W`-bit representation, including the
-sign bit: `(-1i16).count_ones()` is `16i16`. `popcount` is equivalent.
+sign bit: `(-1i16).count_ones()` is `16i16`.
 `leading_zeros` and `trailing_zeros` count consecutive zero bits from the
 most and least significant end, respectively. Both return `W` for zero.
 Rotations wrap bits around the opposite end, masking the count like the

@@ -6,7 +6,7 @@ const cells: int = width * height
 fn check(host: Span[f32]) {
     for row in 0..height {
         for col in 0..width {
-            let original = f32.round_from(row * width + col + 1)
+            let original = (row * width + col + 1).round_to[f32]()
             assert(host[col * height + row] == original * original)
         }
     }

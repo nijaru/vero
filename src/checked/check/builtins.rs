@@ -467,6 +467,7 @@ impl Checker<'_> {
         self.register_box();
         self.register_search_defaults();
         self.register_sum_methods();
+        self.register_mut_methods();
         self.register_integer_arithmetic();
     }
 
@@ -555,7 +556,6 @@ impl Checker<'_> {
             let id = self.push_io_function(f);
             self.checked.portable_functions.insert(id);
         };
-        method("popcount", false, "self.count_ones()");
         method(
             "trailing_zeros",
             false,
@@ -600,6 +600,24 @@ impl Checker<'_> {
             true,
             &format!("let zero: {scalar} = 0; self.rotate_left(zero.wrapping_sub(count))"),
         );
+    }
+
+    fn register_mut_methods(&mut self) {
+        let elem = Type::Param(0);
+        let mut_view = Type::Mut(Box::new(elem.clone()));
+        for (name, intent) in [("access", ParamIntent::Mut), ("inspect", ParamIntent::Read)] {
+            let id = self.register_container_intrinsic(
+                name,
+                mut_view.clone(),
+                Some("T"),
+                vec![("self", intent, mut_view.clone())],
+                Type::CaptureAddress,
+                None,
+                vec![],
+                BuiltinOp::MutTarget,
+            );
+            self.checked.functions[id.0].project_item(elem.clone(), true);
+        }
     }
 
     // Check the generic bodies once. Ordinary match, call and cleanup lowering

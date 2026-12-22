@@ -169,8 +169,8 @@ error, never a partial result.
 ```vero
 pub enum WriteError[E] { State, Depth, NonFinite, Sink(E) }
 
-# json.Writer[S] for S: TextSink + Storable
-fn new(take sink: S) -> Self
+# view struct json.Writer[S] for S: TextSink
+fn new(mut sink: S) -> Self from sink
 fn null(mut self) -> ! WriteError[S.Error]
 fn boolean(mut self, v: bool) -> ! WriteError[S.Error]
 fn integer(mut self, v: int) -> ! WriteError[S.Error]
@@ -181,31 +181,33 @@ fn end_array(mut self) -> ! WriteError[S.Error]
 fn begin_object(mut self) -> ! WriteError[S.Error]
 fn key(mut self, name: Str) -> ! WriteError[S.Error]
 fn end_object(mut self) -> ! WriteError[S.Error]
-fn finish(take self) -> S ! WriteError[S.Error]
-fn into_inner(take self) -> S
+fn finish(take self) -> ! WriteError[S.Error]
 ```
 
 ```vero
-var out = json.Writer.new(TextBuilder.new())
+var buf = TextBuilder.new()
+var out = json.Writer.new(mut buf)
 out.begin_object()?
 out.key("name")?
 out.str(name)?
 out.end_object()?
-let text = (take out).finish()?.finish()
+(take out).finish()?
+let text = (take buf).finish()
 ```
 
-The writer owns the sink and emits one compact JSON text. It inserts
-commas and colons, escapes keys and strings as `write_string` does, and
-streams numbers through `Display`. Use `boolean` and `integer` because
-`bool` and `int` are reserved type names. The writer keeps an inline stack
-of up to 64 containers. It neither builds a tree nor allocates a growing
-buffer. The sink may allocate or buffer output.
+The writer borrows the sink exclusively via `Mut[S]` and emits one compact
+JSON text. It inserts commas and colons, escapes keys and strings as
+`write_string` does, and streams numbers through `Display`. Use `boolean` and
+`integer` because `bool` and `int` are reserved type names. The writer keeps
+an inline stack of up to 64 containers. It neither builds a tree nor allocates
+a growing buffer. The sink may allocate or buffer output.
 
 Supply a key before each object value. A misplaced token, mismatched close
 or second root returns `State`; excess nesting returns `Depth` and a NaN
 or infinity returns `NonFinite`. These mistakes emit nothing for that call
 and can be corrected. A sink failure returns `Sink(e)` and may leave a
-partial token. No further output is accepted. `finish` returns the sink
-only for a complete document; otherwise it drops the sink and returns
-`State`. Use `into_inner` instead to recover the sink without checking
-completion, including after failure. Neither operation flushes the sink.
+partial token. No further output is accepted. `finish` validates that a
+complete root value was written and releases the writer. Because the writer
+borrows `sink` instead of owning it, early exits (`?`) and completion both
+leave `sink` with the caller—no `into_inner` recovery is needed. Neither
+dropping nor finishing flushes the sink.

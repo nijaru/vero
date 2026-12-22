@@ -14,6 +14,32 @@ impl<'p> Function<'_, 'p> {
         let ty = &args[0].value.ty;
         let operands = self.intrinsic_operands(args)?;
         let a = &operands[0];
+        if let Type::Simd(elem, n) = ty {
+            let lanes = n.array_length();
+            let lane_ir = self.ty(elem);
+            if matches!(op, Round) {
+                return Some(self.simd_map(&a.ir, lanes, |this, i| {
+                    let lane = this.extract(a, i, &lane_ir);
+                    this.round_ties_even(&lane, elem)
+                }));
+            }
+            let intrinsic = match op {
+                Floor => "floor",
+                Ceil => "ceil",
+                Trunc => "trunc",
+                _ => unreachable!("checked SIMD math op"),
+            };
+            let packed = self.pack_vector(a, &lane_ir, lanes);
+            let vec_ir = format!("vector<{lanes}x{lane_ir}>");
+            let rounded = self.value(
+                &vec_ir,
+                format_args!(
+                    "\"llvm.intr.{intrinsic}\"({}) : ({vec_ir}) -> {vec_ir}",
+                    packed.name
+                ),
+            );
+            return Some(self.unpack_vector(&rounded, &a.ir, &lane_ir, lanes));
+        }
         if matches!(op, Clamp) {
             let lo = &operands[1];
             let hi = &operands[2];

@@ -1,9 +1,9 @@
 # Vero language specification
 
 This is the language the current compiler targets. See the
-[guide](../guide/README.md) for runnable introductions and the
-[qualification record](../qualification.md) for tested support.
-[Design 11](../design/next.md) describes changes under development.
+[guide](../guide/README.md) for runnable introductions, the
+[qualification record](../qualification.md) for tested support, and
+[active design studies](../design/README.md) for open proposals.
 
 Vero uses mutable value semantics and dependent views. A program can
 change an owner in place or lend access to part of it without cloning,

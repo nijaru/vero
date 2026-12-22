@@ -1,6 +1,4 @@
-use super::{
-    BinaryOp, Function, Span, Type, Value, VariantId, deque::Ring, indirect, layout, numeric,
-};
+use super::{BinaryOp, Function, Span, Type, Value, VariantId, deque::Ring, indirect, layout};
 use crate::checked::{
     Acquisition, BuiltinOp, CheckedArgument, CheckedExpr, CheckedParam, FnId, ListOp, LocalId,
     ParamIntent,
@@ -52,7 +50,7 @@ impl<'p> Function<'_, 'p> {
             }
             Compute(op) => return self.compute_operation(*op, args, ty, span),
             Gpu(op) => return self.gpu_operation(*op, args, ty),
-            IndexFrom | IndexTryFrom => return self.index_from(args, ty, span),
+            IndexNew => return self.index_from(args, ty, span),
             IndexWiden => return self.expr(&args[0].value),
             Simd(op) => return self.simd_operation(*op, args, ty, span),
             Math(op) => return self.math_operation(*op, args, span),
@@ -118,8 +116,7 @@ impl<'p> Function<'_, 'p> {
             Compute(_)
             | Gpu(_)
             | GpuSubmit(..)
-            | IndexFrom
-            | IndexTryFrom
+            | IndexNew
             | IndexWiden
             | Simd(_)
             | Math(_)
@@ -280,25 +277,8 @@ impl<'p> Function<'_, 'p> {
                 }
             }
             Span | SpanMut | BytesView => self.sequence(receiver)?,
-            Convert { target, fallible } => {
-                let value = self.expr(receiver)?;
-                let wide = self.extend(&value, "i128", numeric::signed(&receiver.ty));
-                let (min, max) = target.integer_bounds().unwrap();
-                let min = self.int("i128", min);
-                let max = self.int("i128", max);
-                let above = self.icmp("sge", &wide, &min);
-                let below = self.icmp("sle", &wide, &max);
-                let valid = self.op("and", &above, &below);
-                let converted = self.cast("trunc", &wide, &self.ty(target));
-                return self.checked_builtin(
-                    &valid,
-                    *fallible,
-                    ty,
-                    span,
-                    "integer conversion out of range",
-                    |_, _| converted,
-                );
-            }
+            MutView => self.address(receiver)?,
+            MutTarget => self.expr(receiver)?,
             ToBits if receiver.ty == Type::Bool => {
                 let mask = self.expr(receiver)?;
                 self.cast("zext", &mask, "i64")
@@ -307,13 +287,7 @@ impl<'p> Function<'_, 'p> {
                 let mask = self.expr(receiver)?;
                 self.mask_bits(&mask, n.array_length())
             }
-            RoundFrom { .. }
-            | FloatTryFrom { .. }
-            | FloatToIntExact { .. }
-            | TruncFromFloat { .. }
-            | ToBits
-            | FromBits
-            | MulAdd => {
+            ToBits | FromBits | MulAdd => {
                 return self.float_builtin(operation, args, ty, span);
             }
             Get => {
@@ -390,11 +364,7 @@ impl<'p> Function<'_, 'p> {
                 }
                 bytes
             }
-            ReadEndian {
-                width,
-                little,
-                fallible,
-            } => {
+            ReadEndian { width, little } => {
                 let view = self.sequence(receiver)?;
                 let offset = self.expr(argument())?;
                 let (ptr, len) = self.view_parts(&view);
@@ -410,11 +380,18 @@ impl<'p> Function<'_, 'p> {
                 let valid = self.op("and", &nonnegative, &bounds);
                 return self.checked_builtin(
                     &valid,
-                    *fallible,
+                    true,
                     ty,
                     span,
                     "endian read out of bounds",
-                    |this, _| this.read_bytes(&ptr, &offset, *width, *little),
+                    |this, ok| {
+                        let bits = this.read_bytes(&ptr, &offset, *width, *little);
+                        if matches!(ok, Type::F32 | Type::F64) {
+                            this.cast("bitcast", &bits, &this.ty(ok))
+                        } else {
+                            bits
+                        }
+                    },
                 );
             }
         };

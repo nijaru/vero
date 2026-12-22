@@ -31,7 +31,7 @@ fn recoverable_and_saturating_integer_endpoints() {
         writeln!(
             program,
             r#"
-    let x = {ty}.from(7)
+    let x: {ty} = 7
     let total: Result[{ty}, NumericError] = x.try_add(5)
     let Ok(12) = total else {{ assert(false); return }}
     let Ok(2) = x.try_sub(5) else {{ assert(false); return }}
@@ -189,8 +189,8 @@ fn mask_algebra_and_lane_order() {
     assert(a.any() and (a | b).all())
     assert(not (a & b).any() and not b.all())
     assert(a.to_bits() == {even} and (a ^ b).to_bits() == {bits})
-    assert(a.extract(Index.from(0)) and not b.extract(Index.from(0)))
-    for i in 0..{n} {{ assert(a.extract(Index.from(i)) == (i % 2 == 0)) }}"#
+    assert(a.extract(Index.new(0).or_trap()) and not b.extract(Index.new(0).or_trap()))
+    for i in 0..{n} {{ assert(a.extract(Index.new(i).or_trap()) == (i % 2 == 0)) }}"#
         )
         .unwrap();
     }
@@ -246,7 +246,7 @@ fn invalidated_owners_and_mask_coordinates_are_rejected() {
             "live loan",
         ),
         (
-            "import std.simd.Mask\nfn bad(x: Mask[2]) { let _ = x.extract(Index[3].from(1)) }",
+            "import std.simd.Mask\nfn bad(x: Mask[2]) { let _ = x.extract(Index[3].new(1).or_trap()) }",
             "Index[2]",
         ),
         (

@@ -1,5 +1,6 @@
 use super::{
     BinaryOp, CallTarget, CheckedExpr, CheckedPlace, Expr, Function, Projection, Span, Type, Value,
+    numeric,
 };
 use crate::checked::{BuiltinOp, CheckedArgument, Constant, IntegerOp, SimdOp};
 
@@ -114,7 +115,7 @@ impl<'p> Function<'_, 'p> {
 
     // LLVM vectors can have stronger alignment and a padded allocation
     // size. Use them only in SSA; memory and call boundaries stay arrays.
-    fn pack_vector(&mut self, array: &Value, lane: &str, n: u64) -> Value {
+    pub(super) fn pack_vector(&mut self, array: &Value, lane: &str, n: u64) -> Value {
         let ir = format!("vector<{n}x{lane}>");
         let mut vector = self.zero(&ir);
         for i in 0..n as usize {
@@ -311,7 +312,13 @@ impl<'p> Function<'_, 'p> {
         self.unpack_vector(&result, &a.ir, &lane, n)
     }
 
-    fn unpack_vector(&mut self, result: &Value, array: &str, lane: &str, n: u64) -> Value {
+    pub(super) fn unpack_vector(
+        &mut self,
+        result: &Value,
+        array: &str,
+        lane: &str,
+        n: u64,
+    ) -> Value {
         self.simd_map(array, n, |this, i| {
             let index = this.int("i32", i);
             this.value(
@@ -392,23 +399,78 @@ impl<'p> Function<'_, 'p> {
                 }
             }
             Widen => {
+                if matches!(arg_ty(0), Type::Index(_)) {
+                    let dst_ir = self.ty(ty);
+                    if a.ir == dst_ir {
+                        a.clone()
+                    } else {
+                        self.cast("zext", a, &dst_ir)
+                    }
+                } else {
+                    let (src, n) = match arg_ty(0) {
+                        t @ Type::Simd(..) => shape(t),
+                        t => (t, 1),
+                    };
+                    let (dest, _) = match ty {
+                        t @ Type::Simd(..) => shape(t),
+                        t => (t, 1),
+                    };
+                    let src_ir = self.ty(src);
+                    let dst_ir = self.ty(dest);
+                    let dest_float = matches!(dest, Type::F32 | Type::F64);
+                    if src_ir == dst_ir {
+                        a.clone()
+                    } else {
+                        let op = match (src.integer_layout(), dest_float) {
+                            (Some((true, _)), true) => "sitofp",
+                            (Some((false, _)), true) => "uitofp",
+                            (Some((true, _)), false) => "sext",
+                            (Some((false, _)), false) => "zext",
+                            (None, true) => "fpext",
+                            (None, false) => unreachable!("checked widen"),
+                        };
+                        if matches!(ty, Type::Simd(..)) {
+                            let input = self.pack_vector(a, &src_ir, n);
+                            let result = self.cast(op, &input, &format!("vector<{n}x{dst_ir}>"));
+                            self.unpack_vector(&result, &self.ty(ty), &dst_ir, n)
+                        } else {
+                            self.cast(op, a, &dst_ir)
+                        }
+                    }
+                }
+            }
+            RoundTo => {
                 let (src, n) = match arg_ty(0) {
                     t @ Type::Simd(..) => shape(t),
                     t => (t, 1),
                 };
-                let op = match src.integer_layout() {
-                    Some((true, _)) => "sext",
-                    Some((false, _)) => "zext",
-                    None => "fpext",
+                let (dest, _) = match ty {
+                    t @ Type::Simd(..) => shape(t),
+                    t => (t, 1),
                 };
-                if let Type::Simd(dest, _) = ty {
-                    let input = self.pack_vector(a, &self.ty(src), n);
-                    let lane = self.ty(dest);
-                    let result = self.cast(op, &input, &format!("vector<{n}x{lane}>"));
-                    self.unpack_vector(&result, &self.ty(ty), &lane, n)
+                if src == dest {
+                    a.clone()
                 } else {
-                    self.cast(op, a, &self.ty(ty))
+                    let src_ir = self.ty(src);
+                    let dst_ir = self.ty(dest);
+                    let op = match src {
+                        Type::F32 => "fpext",
+                        Type::F64 => "fptrunc",
+                        _ if numeric::signed(src) => "sitofp",
+                        _ => "uitofp",
+                    };
+                    if matches!(ty, Type::Simd(..)) {
+                        let input = self.pack_vector(a, &src_ir, n);
+                        let result = self.cast(op, &input, &format!("vector<{n}x{dst_ir}>"));
+                        self.unpack_vector(&result, &self.ty(ty), &dst_ir, n)
+                    } else {
+                        self.cast(op, a, &dst_ir)
+                    }
                 }
+            }
+            Exact => {
+                let receiver = args.iter().find(|arg| arg.parameter == 0).unwrap();
+                self.exact_conversion(&receiver.value, a, ty)
             }
             ToArray => {
                 if !matches!(arg_ty(0), Type::Simd(..)) {

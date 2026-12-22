@@ -206,31 +206,27 @@ a fixed-width type rather than the target-sized `int` or `uint`.
 
 ```vero
 var packet = Bytes.new()
-packet.extend(u16.from(258).to_be_bytes())?
+packet.extend(258u16.to_be_bytes())?
 assert(packet.span() == b"\x01\x02")
 ```
 
 ### Endian byte reads
 
-`Span[u8]` provides these read-only methods. Each takes `offset: int`
-in bytes.
+`Span[u8]` and `MutSpan[u8]` provide two generic fallible byte-order reads
+taking `offset: int` in bytes:
 
-| Traps on invalid bounds | Returns a typed bounds error | Value type |
-|---|---|---|
-| `read_u16_be`, `read_u16_le` | `try_read_u16_be`, `try_read_u16_le` | `u16` |
-| `read_u32_be`, `read_u32_le` | `try_read_u32_be`, `try_read_u32_le` | `u32` |
-| `read_u64_be`, `read_u64_le` | `try_read_u64_be`, `try_read_u64_le` | `u64` |
+```vero
+fn read_le[T](self, offset: int) -> T ! SliceError
+fn read_be[T](self, offset: int) -> T ! SliceError
+```
 
-As with `slice` and `try_slice`, the plain form returns the value and
-the `try_` form returns `Result[ValueType, SliceError]`. A read of width `W`
-bytes requires `0 <= offset <= self.len() - W`, checked before accessing
-any bytes. The methods decode big-endian (`be`) or little-endian (`le`)
-independently of host byte order. They support unaligned offsets, take
+`T` may be any fixed-width multi-byte numeric type: `i16`, `i32`, `i64`,
+`u16`, `u32`, `u64`, `f32`, or `f64`. A read of width `W` bytes requires
+`0 <= offset <= self.len() - W`, checked before accessing any bytes, and
+returns `SliceError` when out of bounds. Compose `.or_trap()` when the bounds
+were already verified. The methods decode little-endian (`le`) or big-endian
+(`be`) independently of host byte order, support unaligned offsets, take
 constant time, allocate nothing, and return an independent scalar.
-These reads are compiler intrinsics on the builtin `Span[u8]` type, not
-library functions: the constant-time/no-allocation guarantee and the
-trap-before-access bounds rule are part of their lowering, so they stay
-intrinsic rather than moving to pure Vero.
 
 The prelude function `text[T: Display](value: T) -> Text ! AllocationError`
 renders once into an independent owner, with no separator or newline.

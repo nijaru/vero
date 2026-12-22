@@ -59,7 +59,7 @@ fn main() {
     assert(order == 492)
     assert(2.0.mul_add(b: 1.0, a: 3.0) == 7.0)
     var v = Simd[i32, 4].splat(value: 1)
-    let i = Index[4].from(i: 2)
+    let i = Index[4].new(i: 2).or_trap()
     v = v.replace(value: 7, lane: i)
     assert(v.extract(lane: i) == 7)
     var xs = List.from(items: [2, 1])?

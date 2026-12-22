@@ -130,26 +130,17 @@ impl Body<'_, '_> {
         let hint = written_type.as_ref().or(contextual.as_ref());
         let read = ParamIntent::Read;
         let (raw_ty, op, values) = match (declaration, name, args) {
-            (Declaration::Index, "from", [source]) => {
-                let Some(output @ Type::Index(_)) = hint else {
-                    return Err(invalid(span, "Index.from needs an Index bound"));
-                };
-                return Ok(intrinsic(
-                    output.clone(),
-                    BuiltinOp::IndexFrom,
-                    vec![self.argument(source, 0, read, Some(&Type::Int))?],
-                ));
-            }
-            (Declaration::Index, "try_from", [source]) => {
+            (Declaration::Index, "new", [source]) => {
                 let output = written_type
                     .or(match contextual {
+                        Some(output @ Type::Index(_)) => Some(output),
                         Some(Type::Result { ok, .. }) if matches!(*ok, Type::Index(_)) => Some(*ok),
                         _ => None,
                     })
-                    .ok_or_else(|| invalid(span, "Index.try_from needs an Index bound"))?;
+                    .ok_or_else(|| invalid(span, "Index.new needs an Index bound"))?;
                 return Ok(intrinsic(
                     Type::result(output, Type::NumericError),
-                    BuiltinOp::IndexTryFrom,
+                    BuiltinOp::IndexNew,
                     vec![self.argument(source, 0, read, Some(&Type::Int))?],
                 ));
             }
@@ -289,7 +280,7 @@ impl Body<'_, '_> {
         expected: Option<&Type>,
         span: Span,
     ) -> Result<(Type, C)> {
-        if name != "widen" && written.is_some() {
+        if !matches!(name, "widen" | "exact" | "round_to") && written.is_some() {
             return Err(invalid(
                 span,
                 "a SIMD method takes no explicit type arguments",
@@ -297,6 +288,26 @@ impl Body<'_, '_> {
         }
         let ty = &self.normalize(&receiver.ty);
         let mut values = vec![read_receiver(receiver)];
+        if matches!(ty, Type::Index(_)) && name == "widen" && args.is_empty() {
+            let Some([ast::TypeArgument::Type(dest)]) = written else {
+                return Err(invalid(
+                    span,
+                    "widen requires one destination type, e.g. widen[int]()",
+                ));
+            };
+            let dest = self.ty(dest)?;
+            if !ty.can_widen_to(&dest) {
+                return Err(invalid(
+                    span,
+                    format!(
+                        "cannot widen {} to {}: expected int, uint, i64, or u64",
+                        ty.display_in(self.program(), &self.env.generics),
+                        dest.display_in(self.program(), &self.env.generics),
+                    ),
+                ));
+            }
+            return Ok(intrinsic(dest, BuiltinOp::Simd(SimdOp::Widen), values));
+        }
         if let Some(n) = ty.mask_width() {
             let (result, op) = match (name, args) {
                 ("select", [if_true, if_false]) => {
@@ -410,15 +421,11 @@ impl Body<'_, '_> {
                     ));
                 };
                 let dest = self.ty(dest)?;
-                let lossless = match (elem.integer_bounds(), dest.integer_bounds()) {
-                    (Some((lo, hi)), Some((min, max))) => min <= lo && hi < max,
-                    _ => elem == Type::F32 && dest == Type::F64,
-                };
-                if !lossless {
+                if !elem.can_widen_to(&dest) {
                     return Err(invalid(
                         span,
                         format!(
-                            "cannot widen {} to {}: expected a wider integer covering the entire source range, or f32 to f64",
+                            "cannot widen {} to {}: expected a distinct destination covering the entire source range without rounding",
                             elem.display_in(self.program(), &self.env.generics),
                             dest.display_in(self.program(), &self.env.generics),
                         ),
@@ -427,6 +434,54 @@ impl Body<'_, '_> {
                 (
                     self.normalize(&Type::Simd(Box::new(dest), Box::new(n))),
                     SimdOp::Widen,
+                )
+            }
+            ("exact", []) => {
+                let Some([ast::TypeArgument::Type(dest)]) = written else {
+                    return Err(invalid(
+                        span,
+                        "exact requires one destination lane type, e.g. exact[u16]()",
+                    ));
+                };
+                let dest = self.ty(dest)?;
+                if !dest.is_simd_lane() {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "cannot convert {} with exact to {}: expected a numeric lane type",
+                            elem.display_in(self.program(), &self.env.generics),
+                            dest.display_in(self.program(), &self.env.generics),
+                        ),
+                    ));
+                }
+                (
+                    Type::result(
+                        self.normalize(&Type::Simd(Box::new(dest), Box::new(n))),
+                        Type::NumericError,
+                    ),
+                    SimdOp::Exact,
+                )
+            }
+            ("round_to", []) => {
+                let Some([ast::TypeArgument::Type(dest)]) = written else {
+                    return Err(invalid(
+                        span,
+                        "round_to requires one floating destination lane type, e.g. round_to[f64]()",
+                    ));
+                };
+                let dest = self.ty(dest)?;
+                if !matches!(dest, Type::F32 | Type::F64) {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "round_to requires a floating-point destination (f32 or f64), found {}",
+                            dest.display_in(self.program(), &self.env.generics),
+                        ),
+                    ));
+                }
+                (
+                    self.normalize(&Type::Simd(Box::new(dest), Box::new(n))),
+                    SimdOp::RoundTo,
                 )
             }
             ("reduce_sum", []) => (elem, SimdOp::ReduceSum),
@@ -473,6 +528,9 @@ impl Body<'_, '_> {
         Ok(intrinsic(result, BuiltinOp::Simd(op), values))
     }
     pub(super) fn has_simd_method(&self, ty: &Type, name: &str) -> bool {
+        if matches!(ty, Type::Index(_)) {
+            return name == "widen";
+        }
         if matches!(ty, Type::Mask(_) | Type::Bool) {
             return matches!(
                 name,
@@ -486,6 +544,8 @@ impl Body<'_, '_> {
                     | "replace"
                     | "to_array"
                     | "widen"
+                    | "exact"
+                    | "round_to"
                     | "reduce_sum"
                     | "reduce_wrapping_sum"
                     | "reduce_min"

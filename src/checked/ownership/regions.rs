@@ -175,12 +175,16 @@ impl Builder<'_> {
                 place: Some(place),
                 argument: Slot::Expr(value.id),
                 rebind: rebind.then_some(value.id),
-                descriptor: matches!(ty, Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _))
-                    || loans::mutable_elements(self.program, self.generics, ty).any(|(path, _)| {
+                descriptor: matches!(
+                    ty,
+                    Type::Mut(_) | Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _)
+                ) || loans::mutable_elements(self.program, self.generics, ty).any(
+                    |(path, _)| {
                         carriers
                             .iter()
                             .any(|c| paths_overlap(self.program, c, &path))
-                    }),
+                    },
+                ),
                 deref_projections: self
                     .deref_projections(value.place().expect("checked writeback place")),
                 carriers,

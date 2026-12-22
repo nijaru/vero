@@ -349,7 +349,10 @@ pub(super) fn result_carriers(
     ty: &Type,
 ) -> Vec<(Path, bool)> {
     map_carriers(program, generics, ty, |ty| {
-        matches!(ty, Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _))
+        matches!(
+            ty,
+            Type::Mut(_) | Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _)
+        )
     })
 }
 
@@ -359,7 +362,7 @@ pub(super) fn mutable_elements(
     ty: &Type,
 ) -> impl Iterator<Item = (Path, Box<Type>)> {
     map_carriers(program, generics, ty, |ty| match ty {
-        Type::MutSpan(elem) => Some(elem.clone()),
+        Type::Mut(elem) | Type::MutSpan(elem) => Some(elem.clone()),
         _ => None,
     })
     .into_iter()
@@ -427,7 +430,9 @@ fn map_carriers<T>(
             let index = (len.as_const_integer() == Some(1)).then_some(0);
             nested(elem, vec![Part::Index(index)]).collect()
         }
-        Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _) => vec![(vec![], leaf(ty))],
+        Type::Mut(_) | Type::MutSpan(_) | Type::Table(TableKind::Exclusive, _) => {
+            vec![(vec![], leaf(ty))]
+        }
         ty if ty.may_carry_view(program, generics) => vec![(vec![], leaf(ty))],
         _ => vec![],
     }

@@ -729,36 +729,41 @@ fn integer_bytes_and_unaligned_reads_are_host_independent() {
         r#"
 fn exercise() -> ! SliceError {
     let bytes = "_abcdefgh".bytes()
-    let pair: Array[u8, 2] = u16.from(0x6162).to_be_bytes()
+    let pair: Array[u8, 2] = 0x6162u16.to_be_bytes()
     assert(pair.span() == b"ab")
-    let word = i32.from(-2).to_le_bytes()
+    let word = (-2i32).to_le_bytes()
     assert(word.span() == b"\xfe\xff\xff\xff")
     let signed = i16.min.to_be_bytes()
     assert(signed.span() == b"\x80\x00")
-    let single = i8.from(-1).to_le_bytes()
+    let single = (-1i8).to_le_bytes()
     assert(single[0] == 255)
-    let wide = bytes.read_u64_be(1).to_le_bytes()
+    let wide = bytes.read_be[u64](1)?.to_le_bytes()
     assert(wide.span() == b"hgfedcba")
     let full = u64.max.to_be_bytes()
-    assert(full.span().read_u64_be(0) == u64.max)
+    assert(full.span().read_be[u64](0)? == u64.max)
     let native = int.min.to_le_bytes()
     assert(native.len() == 8 and native[7] == 128)
-    assert(bytes.read_u16_be(1) == 0x6162)
-    assert(bytes.read_u16_le(1) == 0x6261)
-    assert(bytes.read_u32_be(1) == 0x61626364)
-    assert(bytes.read_u32_le(1) == 0x64636261)
-    assert(bytes.read_u64_be(1) == 0x6162636465666768)
-    assert(bytes.read_u64_le(1) == 0x6867666564636261)
-    assert(bytes.try_read_u16_be(1)? == 0x6162 and bytes.try_read_u16_le(1)? == 0x6261)
-    assert(bytes.try_read_u32_be(1)? == 0x61626364 and bytes.try_read_u32_le(1)? == 0x64636261)
-    assert(bytes.try_read_u64_be(1)? == 0x6162636465666768 and bytes.try_read_u64_le(1)? == 0x6867666564636261)
-    assert(bytes.read_u16_be(7) == 0x6768 and bytes.read_u32_le(5) == 0x68676665)
-    let Err(_) = bytes.try_read_u16_be(-1) else { assert(false); return }
-    let Err(_) = bytes.try_read_u16_le(int.min) else { assert(false); return }
-    let Err(_) = bytes.try_read_u32_be(int.max) else { assert(false); return }
-    let Err(_) = bytes.try_read_u32_le(6) else { assert(false); return }
-    let Err(_) = bytes.try_read_u64_be(2) else { assert(false); return }
-    let Err(_) = "".bytes().try_read_u64_le(0) else { assert(false); return }
+    assert(bytes.read_be[u16](1)? == 0x6162)
+    assert(bytes.read_le[u16](1)? == 0x6261)
+    assert(bytes.read_be[u32](1)? == 0x61626364)
+    assert(bytes.read_le[u32](1)? == 0x64636261)
+    assert(bytes.read_be[u64](1)? == 0x6162636465666768)
+    assert(bytes.read_le[u64](1)? == 0x6867666564636261)
+    assert(bytes.read_be[u16](7)? == 0x6768 and bytes.read_le[u32](5)? == 0x68676665)
+    let neg_word = (-2i32).to_le_bytes()
+    assert(neg_word.span().read_le[i32](0)? == -2i32)
+    let neg_wide = (-42i64).to_be_bytes()
+    assert(neg_wide.span().read_be[i64](0)? == -42i64)
+    let f32_bytes = 1.5f32.to_bits().to_le_bytes()
+    assert(f32_bytes.span().read_le[f32](0)? == 1.5f32)
+    let f64_bytes = (-3.25f64).to_bits().to_be_bytes()
+    assert(f64_bytes.span().read_be[f64](0)? == -3.25f64)
+    let Err(_) = bytes.read_be[u16](-1) else { assert(false); return }
+    let Err(_) = bytes.read_le[u16](int.min) else { assert(false); return }
+    let Err(_) = bytes.read_be[u32](int.max) else { assert(false); return }
+    let Err(_) = bytes.read_le[u32](6) else { assert(false); return }
+    let Err(_) = bytes.read_be[u64](2) else { assert(false); return }
+    let Err(_) = "".bytes().read_le[u64](0) else { assert(false); return }
 }
 fn main() -> ! SliceError { exercise()? }
 test "all byte orders and widths" -> ! SliceError { exercise()? }
@@ -770,7 +775,7 @@ test "all byte orders and widths" -> ! SliceError { exercise()? }
     }
     fs::write(
         root.join("bounds.vro"),
-        "test \"bad endian offset\" { let _ = \"a\".bytes().read_u64_be(int.max) }\n",
+        "test \"bad endian offset\" { let _ = \"a\".bytes().read_be[u64](int.max).or_trap() }\n",
     )
     .unwrap();
     let out = cli(root).args(["test", "bounds.vro"]).output().unwrap();
@@ -780,7 +785,7 @@ test "all byte orders and widths" -> ! SliceError { exercise()? }
         String::from_utf8_lossy(&out.stderr)
     );
     assert_eq!(out.status.code(), Some(1), "{report}");
-    assert!(report.contains("endian read out of bounds"), "{report}");
+    assert!(report.contains("explicit trap"), "{report}");
 }
 
 #[test]
@@ -1590,8 +1595,8 @@ mod math {
         assert(next(mut step, 3, 1.5).clamp(next(mut step, 4, 1.0), next(mut step, 5, 2.0)) == 1.5)
         let n = args().len()
         assert(n == 1 and step == 6)
-        verify_f32(f32.round_from(n))
-        verify_f64(f64.round_from(n))
+        verify_f32(n.round_to[f32]())
+        verify_f64(n.round_to[f64]())
     }
     "#;
         let checks = r#"

@@ -116,7 +116,7 @@ impl Pull[Span[u8], ScanError] for Reader {
     fn next(mut self) -> Span[u8]? ! ScanError {
         if self.cursor == 2 {
             if self.fills == 2 { fail .Refused }
-            self.buffer = [u8.from(self.fills * 2 + 1), u8.from(self.fills * 2 + 2)]
+            self.buffer = [(self.fills * 2 + 1).exact[u8]().or_trap(), (self.fills * 2 + 2).exact[u8]().or_trap()]
             self.fills += 1
             self.cursor = 0
         }
@@ -225,7 +225,7 @@ fn count[S: Each[int]](source: S) -> int {
 
 struct Payload { value: int }
 enum BodyError { Body(Payload), Wrapped(ScanError) }
-fn refuse(n: u8) -> void ! BodyError { fail .Body(Payload { value: int.from(n) }) }
+fn refuse(n: u8) -> void ! BodyError { fail .Body(Payload { value: n.widen[int]() }) }
 
 fn drain_wrapped(mut reader: Reader) -> void ! BodyError {
     for mut item in reader {
@@ -243,14 +243,14 @@ fn pending(mut reader: Reader, mut trace: int) -> void ! BodyError {
         trace = trace * 10 + 9
     }
     for mut item in reader {
-        defer { trace = trace * 10 + int.from(item[0]) }
+        defer { trace = trace * 10 + item[0].widen[int]() }
         refuse(item[0])?
     } catch _ => { assert(false) }
 }
 
 fn add(take total: int, item: Span[u8]) -> int ! int {
     if item[0] == 3 { fail total }
-    total + int.from(item[0])
+    total + item[0].widen[int]()
 }
 
 # One cleanup per terminal operation, even when it takes several pulls.
@@ -266,7 +266,7 @@ fn folds() {
     # The step stopped at 3. Resume at 4, then surface the producer's error.
     var last = 0
     let Err(.Refused) = scan(mut reader, |mut r| r.fold(0, |take total, item| {
-        last = int.from(item[0])
+        last = item[0].widen[int]()
         total + last
     })) else { assert(false); return }
     assert(last == 4 and reader.cleanups() == 2)
@@ -283,7 +283,7 @@ fn exercise() {
     assert(stream.fills() == 1 and stream.cleanups() == 2)
     var trace_bytes = 0
     let Err(.Refused) = scan(mut stream, |mut r| r.any(|item| {
-        trace_bytes = trace_bytes * 10 + int.from(item[0])
+        trace_bytes = trace_bytes * 10 + item[0].widen[int]()
         false
     })) else { assert(false); return }
     assert(trace_bytes == 34 and stream.cleanups() == 3)
@@ -699,7 +699,7 @@ fn collect(mut reader: Reader, stop: u8) -> TextBuilder {
         state.count += 1
         state.text.append("x") catch _ => assert(false)
         if line[0] == stop {
-            defer { assert(state.count == int.from(stop)) }
+            defer { assert(state.count == stop.widen[int]()) }
             return take state.text
         }
     } catch _ => {}
@@ -1084,7 +1084,7 @@ fn main() {
     assert(via(Counter {}) == 5)
     let byte: u8 = 9
     let x = first([byte], 0)
-    assert(int.from(x) == 9)
+    assert(x.widen[int]() == 9)
 }"#,
     );
     success(vero(dir.path(), &["run", "--no-cache"]));
@@ -1443,11 +1443,11 @@ fn offer_named(visit: (int) -> Control) -> Control {
 fn main() {
     var reader = Reader.new()
     var total = 0
-    let .Ok(()) = even(mut reader, |n| { total += int.from(n); .Stop }) else {
+    let .Ok(()) = even(mut reader, |n| { total += n.widen[int](); .Stop }) else {
         assert(false); return
     }
     assert(total == 2 and reader.fills() == 1 and reader.cleanups() == 1)
-    let .Err(.Refused) = even(mut reader, |n| { total += int.from(n); .More }) else {
+    let .Err(.Refused) = even(mut reader, |n| { total += n.widen[int](); .More }) else {
         assert(false); return
     }
     assert(total == 6 and reader.fills() == 2 and reader.cleanups() == 2)
@@ -1808,7 +1808,7 @@ fn main() {
     let Err(2) = search(mut rows, |n| false, |n| { log = log * 10 + n }) else { assert(false); return }
     var seen = 0
     let Err(3) = search(mut rows, |n| {
-        seen = seen * 10 + int.from(n)
+        seen = seen * 10 + n.widen[int]()
         false
     }, |n| { log = log * 10 + n }) else { assert(false); return }
     assert(seen == 34)

@@ -807,13 +807,6 @@ impl Specializer<'_> {
                                 self.mono_type(&concrete),
                             ))
                         }
-                        crate::checked::BuiltinOp::Convert { target, fallible } => {
-                            let c = self.concrete(target, src_subst);
-                            crate::checked::BuiltinOp::Convert {
-                                target: self.mono_type(&c),
-                                fallible: *fallible,
-                            }
-                        }
                         other => other.clone(),
                     }),
                 };

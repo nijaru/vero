@@ -82,7 +82,7 @@ fn verify(target: compute.Target) -> ! compute.Error {
     fixed(target, [tiny, tiny, -tiny])?
     var floats = [0.0f32; 8195]
     for i in 0..floats.len() {
-        floats[i] = f32.round_from(i % 29 - 14) * 0.25
+        floats[i] = (i % 29 - 14).round_to[f32]() * 0.25
     }
     fixed(target, floats)?
     let t = compute.Tensor.from_span(floats)?

@@ -921,11 +921,7 @@ impl Proof<'_> {
             }
             CallTarget::Builtin(BuiltinOp::IndexWiden) => Ok(values.remove(0)),
             CallTarget::Builtin(
-                BuiltinOp::RoundFrom { .. }
-                | BuiltinOp::MulAdd
-                | BuiltinOp::Integer(_)
-                | BuiltinOp::ToBits
-                | BuiltinOp::FromBits,
+                BuiltinOp::MulAdd | BuiltinOp::Integer(_) | BuiltinOp::ToBits | BuiltinOp::FromBits,
             ) => Ok(Value::Unknown(values.iter().any(Value::varies))),
             CallTarget::Builtin(BuiltinOp::Simd(SimdOp::MaskFrom)) => match values.remove(0) {
                 Value::Tuple(mut items) if e.ty == Type::Bool && items.len() == 1 => {
@@ -943,6 +939,7 @@ impl Proof<'_> {
                 | SimdOp::FromArray
                 | SimdOp::ToArray
                 | SimdOp::Widen
+                | SimdOp::RoundTo
                 | SimdOp::Splat
                 | SimdOp::Compare(_)
                 | SimdOp::Select

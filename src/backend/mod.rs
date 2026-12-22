@@ -1120,7 +1120,7 @@ fn direct_scalar_leaf_is_exposed_across_units_when_optimizing() {
     fs::create_dir_all(root.join("src/helper")).unwrap();
     fs::write(
         root.join("src/helper/lib.vro"),
-        "pub fn widen(b: u8) -> u64 { u64.from(b) }\n",
+        "pub fn widen(b: u8) -> u64 { b.widen[u64]() }\n",
     )
     .unwrap();
     fs::write(
@@ -1169,7 +1169,7 @@ fn direct_scalar_leaf_is_exposed_across_units_when_optimizing() {
 fn traversal_unit_sees_both_scalar_callbacks() {
     let units = codegen_units(
         r#"
-fn widen(x: u8) -> u64 { u64.from(x) }
+fn widen(x: u8) -> u64 { x.widen[u64]() }
 fn sum(xs: Span[u8]) -> u64 {
     xs.map(widen).fold(0, |s, n| s.wrapping_add(n))
 }

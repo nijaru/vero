@@ -173,7 +173,7 @@ import lib.{label, lexical}
 fn main() -> i64 {
     assert(lexical.is_absolute("/file"))
     let name = label("some/file.txt") ?? ""
-    i64.from(name.len())
+    name.len().widen[i64]()
 }
 "#,
     );

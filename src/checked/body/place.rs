@@ -253,7 +253,10 @@ impl Body<'_, '_> {
                     && receiver.ty.is_view_in(self.program(), &self.env.generics)
                     && !matches!(
                         receiver.ty,
-                        Type::Sync(SyncKind::MutexGuard, _) | Type::Span(_) | Type::MutSpan(_)
+                        Type::Sync(SyncKind::MutexGuard, _)
+                            | Type::Span(_)
+                            | Type::MutSpan(_)
+                            | Type::Mut(_)
                     )))
         {
             return Err(unsupported(

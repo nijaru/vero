@@ -106,7 +106,7 @@ fn request(addr: SocketAddr) -> ! IoError {
     var peer = TcpStream.connect(addr)?
     var reply: Array[u8, 1] = [0]
     for i in 0..(operations / clients) {
-        let byte = [u8.from(i % 251)]
+        let byte = [(i % 251).exact[u8]().or_trap()]
         peer.write_all(byte.span())?
         assert(peer.read(mut reply)? == 1 and reply[0] == byte[0])
     }

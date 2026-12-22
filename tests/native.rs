@@ -195,7 +195,7 @@ test "span index at length" { let a = [4, 5]; let b = a.span()[2] }
 test "reversed inclusive slice" { let a = [4, 5]; let b = a.slice(1..=0) }
 test "inclusive slice too long" { let a = [4, 5]; let b = a.slice(0..=2) }
 test "open slice out of bounds" { let a = [4, 5]; let b = a.slice(3..) }
-test "narrowing" { let byte = u8.from(256) }
+test "narrowing" { let byte = 256.exact[u8]().or_trap() }
 test "shift count" { let x: u8 = 5; let y = x >> 8 }
 test "left shift overflow" { let x: i8 = 64; let y = x << 1 }
 test "explicit trap" { let absent: Result[int, int] = Err(1); let _ = absent catch _ => trap() }
@@ -220,7 +220,7 @@ test "explicit trap" { let absent: Result[int, int] = Err(1); let _ = absent cat
         "slice bounds out of range",
         "slice bounds out of range",
         "slice bounds out of range",
-        "integer conversion out of range",
+        "explicit trap",
         "shift count out of bounds",
         "left shift overflow",
         "explicit trap",
@@ -346,22 +346,22 @@ fn main() {
     let record = Record { id: 8, bytes: [1, 2, 3, 4, 5, 6, 7, 8] }
     let choice: Choice = .Data(take record)
     let data = borrow(choice)
-    assert(data.read_u16_be(1) == 0x0203)
-    assert(data.read_u16_le(1) == 0x0302)
-    assert(data.read_u32_be(0) == 0x01020304)
-    assert(data.read_u32_le(0) == 0x04030201)
-    assert(data.read_u64_be(0) == 0x0102030405060708)
-    assert(data.read_u64_le(0) == 0x0807060504030201)
-    assert((data.try_read_u64_be(1) catch _ => 9) == 9)
-    assert((data.try_read_u16_le(0) catch _ => 0) == 513)
+    assert(data.read_be[u16](1).or_trap() == 0x0203)
+    assert(data.read_le[u16](1).or_trap() == 0x0302)
+    assert(data.read_be[u32](0).or_trap() == 0x01020304)
+    assert(data.read_le[u32](0).or_trap() == 0x04030201)
+    assert(data.read_be[u64](0).or_trap() == 0x0102030405060708)
+    assert(data.read_le[u64](0).or_trap() == 0x0807060504030201)
+    assert((data.read_be[u64](1) catch _ => 9) == 9)
+    assert((data.read_le[u16](0) catch _ => 0) == 513)
     assert(data.slice(1..=2).len() == 2)
     assert(data.slice(8..).is_empty())
     assert(data.slice(3..).len() == 5)
     assert((data.try_slice(-1..) catch _ => data.slice(0..0)).len() == 0)
     assert((data.get(7) ?? 0) == 8)
     assert((missing(data) ?? 6) == 6)
-    assert((u8.try_from(256) catch _ => 5) == 5)
-    assert((u8.try_from(255) catch _ => 0) == 255)
+    assert((256.exact[u8]() catch _ => 5) == 5)
+    assert((255.exact[u8]() catch _ => 0) == 255)
     let label = "éclair"
     assert(label.len() == 7 and not label.is_empty())
     assert(label.slice(0..2) == "é")
@@ -378,7 +378,7 @@ fn main() {
     while sum < 8 { sum += 1 }
     var i = 0
     while let Some(byte) = values.get(i) {
-        sum += int.from(byte)
+        sum += byte.widen[int]()
         i += 1
     }
     assert(sum == 30)

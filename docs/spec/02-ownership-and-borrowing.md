@@ -490,8 +490,13 @@ aggregate alone does not establish uniqueness of a projected element.
 ### Disjoint views
 
 Read-only views such as `Str` and `Span[T]` are `Copy`. Mutable views
-such as `MutSpan[T]` and `MutTableSpan[T]` are affine. Reborrow a mutable
-view to narrow access. A checked `split_at` on a list or mutable span yields two
+such as `Mut[T]`, `MutSpan[T]` and `MutTableSpan[T]` are affine and
+non-`Storable`. `Mut[T]` borrows one writable place (`Mut.from(mut x)`)
+without a length field and exposes its target through `access(mut self)`
+(`with mut v = m.access() { ... }`) and `inspect(self)` (`with v = m.inspect() { ... }`).
+Because `Mut[T]` carries an exclusive loan tracked by `from`, streaming
+adapters such as `json.Writer[S]` can borrow a caller's sink instead of
+taking ownership of it. Reborrow a mutable view to narrow access. A checked `split_at` on a list or mutable span yields two
 disjoint child views on success. The checker preserves their established
 disjointness while restricting the parent. A failed split yields no
 child loans. Two arbitrary runtime indices give no disjointness proof. A span's

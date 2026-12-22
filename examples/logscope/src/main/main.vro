@@ -182,9 +182,9 @@ fn main() -> ! CliError {
         },
         .Json => {
             let rows = (take batch.summary).report()?
-            var document = json.Writer.new(take out)
+            var document = json.Writer.new(mut out)
             logscope.write_json(mut document, rows).map_err(document_error)?
-            out = (take document).finish().map_err(document_error)?
+            (take document).finish().map_err(document_error)?
             out.write_str("\n").map_err(CliError.Output)?
         },
         .Filter(_) => {

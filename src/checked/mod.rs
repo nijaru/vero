@@ -319,6 +319,7 @@ pub enum Declaration {
     Text(TextType),
     RawPtr(bool),
     RawSpan(bool),
+    Mut,
     CVoid,
     CInteger(CInteger),
     Arena,
@@ -1416,8 +1417,7 @@ pub enum BuiltinOp {
     Gpu(gpu::GpuOp),
     /// A checked launch interface and its inferred or explicit generic arguments.
     GpuSubmit(FnId, Vec<Type>),
-    IndexFrom,
-    IndexTryFrom,
+    IndexNew,
     IndexWiden,
     Simd(SimdOp),
     Math(MathOp),
@@ -1473,6 +1473,8 @@ pub enum BuiltinOp {
     IsEmpty,
     Span,
     SpanMut,
+    MutView,
+    MutTarget,
     Get,
     SpanInspect,
     Slice {
@@ -1487,28 +1489,6 @@ pub enum BuiltinOp {
     ReadEndian {
         width: u8,
         little: bool,
-        fallible: bool,
-    },
-    Convert {
-        target: Type,
-        fallible: bool,
-    },
-    /// Round an int or float source into a float destination (nearest ties-to-even).
-    RoundFrom {
-        target: Type,
-    },
-    /// Exact conversion into a float destination; refuses NaN and inexact results.
-    FloatTryFrom {
-        target: Type,
-    },
-    /// Exact conversion of a float source into an integer destination.
-    FloatToIntExact {
-        target: Type,
-    },
-    /// Truncate a float source into an integer destination after finite/range checks.
-    TruncFromFloat {
-        target: Type,
-        fallible: bool,
     },
     /// Reinterpret float bits as u32/u64.
     ToBits,
@@ -1573,6 +1553,8 @@ pub enum SimdOp {
     FromArray,
     ToArray,
     Widen,
+    Exact,
+    RoundTo,
     Splat,
     Compare(BinaryOp),
     Select,

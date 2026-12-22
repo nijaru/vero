@@ -100,16 +100,16 @@ including any expressions in range bounds.
 
 ```vero
 fn apply[T, R: Storable](project: (T) -> R, x: T) -> R { project(x) }
-fn widen(x: u8) -> int { int.from(x) }
+fn widen(x: u8) -> int { x.widen[int]() }
 
 fn main() {
     let first = apply(widen, 7)
-    let second = apply(|x: u8| int.from(x), 8)
+    let second = apply(|x: u8| x.widen[int](), 8)
     let byte: u8 = 9
-    let third = apply(|x| int.from(x), byte)
+    let third = apply(|x| x.widen[int](), byte)
     assert(first + second + third == 24)
-    assert(apply(|x| int.from(x), 9u8) == third)
-    assert(apply(|xs| int.from(xs[1]), [0, byte, 2]) == third)
+    assert(apply(|x| x.widen[int](), 9u8) == third)
+    assert(apply(|xs| xs[1].widen[int](), [0, byte, 2]) == third)
 }
 ```
 

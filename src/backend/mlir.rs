@@ -244,8 +244,7 @@ fn scalar_leaf(f: &crate::checked::CheckedFunction) -> bool {
             Expr::Call(
                 CallTarget::Builtin(
                     Op::Integer(_)
-                    | Op::Convert { .. }
-                    | Op::RoundFrom { .. }
+                    | Op::Simd(crate::checked::SimdOp::Widen | crate::checked::SimdOp::RoundTo)
                     | Op::Min
                     | Op::Max
                     | Op::MulAdd,
@@ -1454,6 +1453,7 @@ fn any_type(
             | Type::Mask(elem) => pending.push(*elem),
             Type::Span(elem)
             | Type::MutSpan(elem)
+            | Type::Mut(elem)
             | Type::List(elem)
             | Type::Deque(elem)
             | Type::Box(elem)

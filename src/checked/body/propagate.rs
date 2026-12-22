@@ -60,7 +60,11 @@ impl Body<'_, '_> {
 
     // Pass the success context through extraction, without inventing an
     // expected error type or coercing the wrapper itself.
-    fn result_operand(&mut self, inner: &ast::Expr, context: CallHint<'_>) -> Result<CheckedExpr> {
+    pub(super) fn result_operand(
+        &mut self,
+        inner: &ast::Expr,
+        context: CallHint<'_>,
+    ) -> Result<CheckedExpr> {
         let hint = match context {
             CallHint::Exact(Some(ty)) => CallHint::Success(ty),
             CallHint::Boxed(..) => context,
@@ -129,6 +133,65 @@ impl Body<'_, '_> {
             C::Catch(Box::new(value), Box::new(handler)),
             context.exact(),
         )
+    }
+
+    /// Lower `expr.or_trap()` directly to `Catch`/`Coalesce` with a call-site
+    /// `Trap`, preserving acquisition, view dependencies, and caller span.
+    pub(super) fn or_trap_value(
+        &mut self,
+        value: CheckedExpr,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<CheckedExpr> {
+        let value = self.acquire_pattern_value(value, true)?;
+        let trap = self.node(
+            span,
+            Type::Never,
+            C::Call(CallTarget::Builtin(BuiltinOp::Trap), vec![]),
+        );
+        match self.normalize(&value.ty) {
+            Type::Result { ok, err } => {
+                if value.acquisition == Some(Acquisition::MatchRead) && !self.is_copy(&ok) {
+                    return Err(Diagnostic::invalid(
+                        "V1002",
+                        "extracting an affine success payload from a named Result requires take",
+                    )
+                    .at(value.span));
+                }
+                let handler = CheckedArm {
+                    pattern: CheckedPattern {
+                        span,
+                        ty: *err,
+                        kind: CheckedPatternKind::Wildcard,
+                    },
+                    guard: None,
+                    body: trap,
+                    cleanup: Vec::new(),
+                };
+                self.finish_expr(
+                    span,
+                    *ok,
+                    C::Catch(Box::new(value), Box::new(handler)),
+                    expected,
+                )
+            }
+            Type::Option(elem) => {
+                if value.acquisition == Some(Acquisition::MatchRead) && !self.is_copy(&elem) {
+                    return Err(Diagnostic::invalid(
+                        "V1002",
+                        "extracting an affine payload from a named Option requires take",
+                    )
+                    .at(value.span));
+                }
+                self.finish_expr(
+                    span,
+                    *elem,
+                    C::Coalesce(Box::new(value), Box::new(trap)),
+                    expected,
+                )
+            }
+            _ => Err(invalid(value.span, "or_trap requires Result or Option")),
+        }
     }
 
     // A written ! header changes what a normal return supplies, not

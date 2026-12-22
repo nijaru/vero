@@ -405,8 +405,8 @@ fn streaming_json_is_valid_on_both_sinks_and_rejects_bad_state() {
 import std.json
 import std.buffer
 import std.fs.File
-fn emit[S: TextSink + Storable](take sink: S) -> S ! json.WriteError[S.Error] {
-    var w = json.Writer.new(take sink)
+fn emit[S: TextSink](mut sink: S) -> ! json.WriteError[S.Error] {
+    var w = json.Writer.new(mut sink)
     w.begin_object()?
     let Err(.State) = w.null() else { assert(false); fail .State }
     w.key("a\"\n")?
@@ -437,7 +437,8 @@ impl TextSink for Limited {
     }
 }
 fn main() {
-    let Ok(builder) = emit(TextBuilder.new()) else { assert(false); return }
+    var builder = TextBuilder.new()
+    let Ok(()) = emit(mut builder) else { assert(false); return }
     let text = (take builder).finish()
     # Rendering borrows the temporary; parsing still needs the original owner.
     print(f"{text}") catch _ => assert(false)
@@ -448,13 +449,17 @@ fn main() {
     let Ok(Some(name)) = key.decode_string() else { assert(false); return }
     assert(name.str() == "a\"\n" and array.kind() == .Array)
     let Ok(file) = File.create("out.json") else { assert(false); return }
-    let Ok(out) = emit(buffer.Writer.new(take file, 3)?) else { assert(false); return }
+    var out = buffer.Writer.new(take file, 3)?
+    let Ok(()) = emit(mut out) else { assert(false); return }
     assert((take out).into_inner().is_ok())
-    var w = json.Writer.new(Limited { n: 0 })
+    var limited = Limited { n: 0 }
+    var w = json.Writer.new(mut limited)
     let Err(.Sink(1)) = w.str("hello") else { assert(false); return }
     let Err(.State) = w.null() else { assert(false); return }
-    assert((take w).into_inner().n == 1)
-    var deep = json.Writer.new(TextBuilder.new())
+    drop(take w)
+    assert(limited.n == 1)
+    var deep_buf = TextBuilder.new()
+    var deep = json.Writer.new(mut deep_buf)
     for _ in 0..64 { assert(deep.begin_array().is_ok()) }
     let Err(.Depth) = deep.begin_array() else { assert(false); return }
     let Err(.State) = (take deep).finish() else { assert(false); return }
@@ -483,9 +488,9 @@ fn integer_bit_methods_cover_native_and_fixed_widths() {
         writeln!(
             src,
             r#"
-    let x = {ty}.from(5)
-    let zero = {ty}.from(0)
-    assert(x.count_ones() == 2 and x.popcount() == 2)
+    let x: {ty} = 5
+    let zero: {ty} = 0
+    assert(x.count_ones() == 2)
     assert(x.leading_zeros() == {bits} - 3 and x.trailing_zeros() == 0)
     assert(zero.leading_zeros() == {bits} and zero.trailing_zeros() == {bits})
     assert(x.rotate_left({bits}) == x and x.rotate_right(0) == x)

@@ -94,6 +94,7 @@ pub(super) fn of(program: &CheckedProgram, ty: &Type) -> Layout {
         Type::Simd(elem, n) => array_layout(of(program, elem), n.array_length()),
         Type::Mask(n) => array_layout(of(program, &Type::Bool), n.array_length()),
         Type::Str | Type::Span(_) | Type::MutSpan(_) => Layout::new(VIEW, 16, 8),
+        Type::Mut(_) => Layout::new("!llvm.ptr", 8, 8),
         Type::Map { .. } => Layout::new(MAP, 24, 8),
         Type::Table(kind, row) => table(*kind, row_fields(program, row).len()),
         Type::Arena => Layout::new(ARENA, 8, 8),

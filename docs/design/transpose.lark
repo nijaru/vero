@@ -1,3 +1,0 @@
-// Experimental workgroup participation contract, not a host callback mode.
-%extend function_head: "collective" "fn"
-%extend callable_head: "collective" "fn"

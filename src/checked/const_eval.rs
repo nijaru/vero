@@ -162,10 +162,84 @@ fn shorten(op: BinaryOp, a: &Constant) -> bool {
 }
 
 fn convert(value: Constant, ty: &Type, span: Span) -> Result<Constant> {
-    if matches!(value, Constant::Integer(_)) {
-        checked_value(value, ty, span)
+    match (value, ty) {
+        (Constant::Integer(n), Type::F32) => Ok(Constant::Float((n as f32) as f64)),
+        (Constant::Integer(n), Type::F64) => Ok(Constant::Float(n as f64)),
+        (Constant::Float(f), Type::F32) => Ok(Constant::Float((f as f32) as f64)),
+        (Constant::Float(f), Type::F64) => Ok(Constant::Float(f)),
+        (Constant::Integer(n), _) => checked_value(Constant::Integer(n), ty, span),
+        _ => Err(failure(span, "constant conversion requires numeric types")),
+    }
+}
+
+fn convert_exact(value: Constant, ty: &Type, span: Span) -> Result<Constant> {
+    match (value, ty) {
+        (Constant::Integer(n), Type::F32) => {
+            let f = n as f32;
+            if (f as i128) == n {
+                Ok(Constant::Float(f as f64))
+            } else {
+                Err(failure(span, "constant conversion is not exact"))
+            }
+        }
+        (Constant::Integer(n), Type::F64) => {
+            let f = n as f64;
+            if (f as i128) == n {
+                Ok(Constant::Float(f))
+            } else {
+                Err(failure(span, "constant conversion is not exact"))
+            }
+        }
+        (Constant::Float(f), Type::F32) => {
+            let narrowed = f as f32;
+            if !f.is_nan() && (narrowed as f64) == f {
+                Ok(Constant::Float(narrowed as f64))
+            } else {
+                Err(failure(span, "constant conversion is not exact"))
+            }
+        }
+        (Constant::Float(f), Type::F64) => {
+            if !f.is_nan() {
+                Ok(Constant::Float(f))
+            } else {
+                Err(failure(span, "constant conversion is not exact"))
+            }
+        }
+        (Constant::Float(f), _) if ty.integer_bounds().is_some() => {
+            let (min, max) = ty.integer_bounds().unwrap();
+            if f.is_finite() && f.trunc() == f && f >= (min as f64) && f < ((max + 1) as f64) {
+                checked_value(Constant::Integer(f as i128), ty, span)
+            } else {
+                Err(failure(span, "constant conversion is not exact"))
+            }
+        }
+        (Constant::Integer(n), _) => checked_value(Constant::Integer(n), ty, span),
+        _ => Err(failure(span, "constant conversion requires numeric types")),
+    }
+}
+
+pub(super) fn exact_trap_operand(e: &CheckedExpr) -> Option<&CheckedExpr> {
+    let CheckedExprKind::Catch(value, handler) = &e.kind else {
+        return None;
+    };
+    if !matches!(handler.pattern.kind, CheckedPatternKind::Wildcard)
+        || handler.guard.is_some()
+        || !matches!(
+            handler.body.kind,
+            CheckedExprKind::Call(CallTarget::Builtin(BuiltinOp::Trap), _)
+        )
+    {
+        return None;
+    }
+    let CheckedExprKind::Call(CallTarget::Builtin(BuiltinOp::Simd(SimdOp::Exact)), args) =
+        &value.kind
+    else {
+        return None;
+    };
+    if args.len() == 1 && !matches!(e.ty, Type::Simd(..)) {
+        Some(&args[0].value)
     } else {
-        Err(failure(span, "constant conversion requires integer types"))
+        None
     }
 }
 
@@ -447,10 +521,11 @@ impl Eval<'_> {
                     .collect::<std::result::Result<Vec<_>, _>>()?
                     .into_iter();
                 match op {
-                    BuiltinOp::Convert {
-                        target,
-                        fallible: false,
-                    } => Some(convert(values.next().unwrap(), target, span)?),
+                    BuiltinOp::Simd(SimdOp::Widen | SimdOp::RoundTo)
+                        if !matches!(expr.ty, Type::Simd(..)) =>
+                    {
+                        Some(convert(values.next().unwrap(), &expr.ty, span)?)
+                    }
                     BuiltinOp::IndexWiden => {
                         Some(convert(values.next().unwrap(), &Type::Int, span)?)
                     }
@@ -479,6 +554,11 @@ impl Eval<'_> {
                         .into());
                     }
                 }
+            }
+            C::Catch(..) if exact_trap_operand(expr).is_some() => {
+                let operand = exact_trap_operand(expr).unwrap();
+                let value = scalar(self.expr(operand, frame)?, operand.span)?;
+                Some(convert_exact(value, &expr.ty, span)?)
             }
             _ => {
                 return Err(failure(
@@ -700,18 +780,19 @@ pub(super) fn validate_scalar_expression(program: &CheckedProgram, e: &CheckedEx
                 expr(value)?;
             }
         }
+        C::Catch(..) if exact_trap_operand(e).is_some() => {
+            expr(exact_trap_operand(e).unwrap())?;
+        }
         C::Call(target, arguments) => {
             match target {
                 CallTarget::Function(id, _) if program.const_functions.contains(id) => (),
                 CallTarget::Builtin(
-                    BuiltinOp::Convert {
-                        fallible: false, ..
-                    }
+                    BuiltinOp::Simd(SimdOp::Widen | SimdOp::RoundTo)
                     | BuiltinOp::IndexWiden
                     | BuiltinOp::Min
                     | BuiltinOp::Max
                     | BuiltinOp::Assert,
-                ) => (),
+                ) if !matches!(e.ty, Type::Simd(..)) => (),
                 _ => {
                     return Err(failure(
                         e.span,

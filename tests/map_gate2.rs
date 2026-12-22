@@ -257,7 +257,7 @@ fn tombstones() -> ! AllocationError {
     # FNV has an odd multiplier, so these keys visit every home slot in
     # the initial eight-slot allocation. Leave no empty terminator.
     for i in 0..8 {
-        let key = u8.from(i)
+        let key = i.exact[u8]().or_trap()
         table.insert(key, i)?
         assert(table.remove(key) == Some(i))
     }
@@ -377,7 +377,7 @@ impl Hasher for Bytes {
     fn write(mut self, bytes: Span[u8]) {
         for i in 0..bytes.len() {
             self.count += 1
-            self.digest = self.digest * 7 + int.from(bytes[i])
+            self.digest = self.digest * 7 + bytes[i].widen[int]()
         }
     }
 }

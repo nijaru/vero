@@ -1105,6 +1105,7 @@ impl Builder<'_> {
                         op,
                         BuiltinOp::Span
                             | BuiltinOp::SpanMut
+                            | BuiltinOp::MutView
                             | BuiltinOp::Slice { .. }
                             | BuiltinOp::SplitAt
                             | BuiltinOp::BytesView
@@ -1249,6 +1250,7 @@ impl Builder<'_> {
                         op,
                         BuiltinOp::Span
                             | BuiltinOp::SpanMut
+                            | BuiltinOp::MutView
                             | BuiltinOp::Slice { .. }
                             | BuiltinOp::SplitAt
                             | BuiltinOp::BytesView

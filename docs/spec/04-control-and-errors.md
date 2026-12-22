@@ -291,6 +291,14 @@ the same rules as match. The handler has the enclosing control scope.
 `break` and `continue` can target the enclosing loop. A `?` inside the
 operand propagates before recovery can inspect an outcome.
 
+`expr.or_trap()` is a compiler-lowered assertion on `Result[T, E]` and
+`Option[T]`. On `Ok(v)` or `Some(v)` it yields `v` under the same
+acquisition, move, and backing-dependency rules as `catch` and `??`,
+forwarding the expected success type into `expr`. On `Err` or `None` it
+traps immediately at the `.or_trap()` call site without running cleanup.
+Use `.or_trap()` when a failure violates an already-established invariant,
+not to handle untrusted input.
+
 Assignments and external effects completed before a failure remain
 in effect. Operation-specific refusal guarantees apply to the state
 named by that operation.

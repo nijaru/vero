@@ -196,15 +196,15 @@ fn branch_context_flows_back_without_reordering_effects() {
     assert(count == 1 and taken == None)
     let byte: u8 = 7
     let chosen = if let Some(byte) = Some(true) { assert(byte); 1 } else { byte }
-    assert(chosen == u8.from(1))
+    assert(chosen == 1u8)
     let numeric = match Some(byte) { None => 0, Some(byte) => byte }
     assert(numeric == byte)
     let nested = if true { Some(Some(1)) } else { Some(Some(byte)) }
-    assert(nested == Some(Some(u8.from(1))))
+    assert(nested == Some(Some(1u8)))
     let absent = if true { Some(None) } else { Some(Some(byte)) }
     assert(absent == Some(None))
     let inferred = match 1 { 0 => None, 1 => Some(3), _ => Some(byte) }
-    assert(inferred == Some(u8.from(3)))
+    assert(inferred == Some(3u8))
     let defaults = match 1 { 0 => None, 1 => Some(7), _ => None }
     assert(defaults == skipped)
     let reversed = if true { Some(7) } else { None }
@@ -252,14 +252,14 @@ fn main() {
         { trace = trace * 10 + 4; None },
     ]
     assert(trace == 1234)
-    assert(row[0] == None and row[1] == Some(u8.from(0)))
+    assert(row[0] == None and row[1] == Some(0u8))
     assert(row[2] == Some(byte) and row[3] == None)
     let deep = [Some(None), Some(Some(byte))]
     assert(deep[1] == Some(Some(byte)))
     let grid = [[None, None], [Some(0), None], [None, Some(byte)]]
     let reversed = [[None, Some(byte)], [Some(0), None], [None, None]]
     assert(grid[0][0] == reversed[2][0] and grid[2][1] == Some(byte))
-    assert(grid[1][0] == Some(u8.from(0)))
+    assert(grid[1][0] == Some(0u8))
     let cube = [[[None]], [[Some(7)]]]
     assert(cube[1][0][0] == Some(7))
     let typed: Array[int?, 2] = [None, None]
@@ -359,14 +359,14 @@ fn main() {
     var total = 0
     for sample in samples {
         match sample {
-            Ok(n) => { total += int.from(n) },
+            Ok(n) => { total += n.widen[int]() },
             Err(code) => { total -= code },
         }
     }
     assert(total == 5)
     let first = if true { Err(2) } else { Ok(7u8) }
     let second = match first {
-        Ok(n) => Err(int.from(n)),
+        Ok(n) => Err(n.widen[int]()),
         Err(code) => { let n = code; Ok(n) },
     }
     assert(second == Ok(2))

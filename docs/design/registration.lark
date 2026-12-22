@@ -1,2 +1,0 @@
-// A loan published to a specific enclosing group, not a returned view.
-%extend param: mode? NAME ":" type "until" "(" NAME ")"

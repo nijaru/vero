@@ -480,8 +480,8 @@ fn id[T](take x: T) -> T {
 
 ```vero
 fn payload(packet: Span[u8]) -> Span[u8]? from packet {
-    let size = packet.try_read_u16_be(0) catch _ => return None
-    let count = int.try_from(size) catch _ => return None
+    let size = packet.read_be[u16](0) catch _ => return None
+    let count = size.widen[int]()
     if count > packet.len() - 2 {
         return None
     }

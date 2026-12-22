@@ -342,17 +342,19 @@ impl Body<'_, '_> {
                 self.require_comptime_scalar(yes)?;
                 self.require_comptime_scalar(no)
             }
+            C::Catch(..) if super::super::const_eval::exact_trap_operand(expr).is_some() => self
+                .require_comptime_scalar(
+                    super::super::const_eval::exact_trap_operand(expr).unwrap(),
+                ),
             C::Call(
                 CallTarget::Builtin(
                     BuiltinOp::IndexWiden
                     | BuiltinOp::Min
                     | BuiltinOp::Max
-                    | BuiltinOp::Convert {
-                        fallible: false, ..
-                    },
+                    | BuiltinOp::Simd(SimdOp::Widen | SimdOp::RoundTo),
                 ),
                 args,
-            ) => args
+            ) if !matches!(expr.ty, Type::Simd(..)) => args
                 .iter()
                 .try_for_each(|arg| self.require_comptime_scalar(&arg.value)),
             C::Call(CallTarget::Function(id, _), args)

@@ -187,6 +187,7 @@ impl Body<'_, '_> {
                     | Declaration::Sync(_)
                     | Declaration::RawPtr(_)
                     | Declaration::RawSpan(_)
+                    | Declaration::Mut
                     | Declaration::CInteger(_)
                     | Declaration::Index
                     | Declaration::Simd

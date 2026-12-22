@@ -95,6 +95,8 @@ impl MathOp {
     pub(crate) fn supports(self, ty: &Type) -> bool {
         matches!(ty, Type::F32 | Type::F64)
             || (self.accepts_integer() && ty.integer_bounds().is_some())
+            || (matches!(self, Self::Floor | Self::Ceil | Self::Round | Self::Trunc)
+                && matches!(ty, Type::Simd(elem, _) if matches!(elem.as_ref(), Type::F32 | Type::F64)))
     }
 
     pub(crate) fn is_predicate(self) -> bool {

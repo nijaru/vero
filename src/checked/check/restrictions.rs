@@ -622,26 +622,8 @@ fn floating(ty: &Type) -> bool {
 fn total_builtin(op: &BuiltinOp, args: &[CheckedArgument]) -> bool {
     use BuiltinOp::*;
     match op {
-        IndexTryFrom
-        | IndexWiden
-        | Min
-        | Max
-        | Integer(_)
-        | RoundFrom { .. }
-        | FloatTryFrom { .. }
-        | FloatToIntExact { .. }
-        | ToBits
-        | FromBits
-        | MulAdd
-        | TruncFromFloat { fallible: true, .. }
-        | Convert { fallible: true, .. }
-        | Len
-        | IsEmpty
-        | Span
-        | SpanMut
-        | Drop
-        | Get
-        | SpanInspect => true,
+        IndexNew | IndexWiden | Min | Max | Integer(_) | ToBits | FromBits | MulAdd | Len
+        | IsEmpty | Span | SpanMut | MutView | MutTarget | Drop | Get | SpanInspect => true,
         Simd(SimdOp::ReduceSum) => floating(&args[0].value.ty),
         Simd(
             SimdOp::Load

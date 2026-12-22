@@ -423,6 +423,7 @@ impl Specializer<'_> {
             },
             Type::Span(elem) => Type::Span(Box::new(self.mono_type(elem))),
             Type::MutSpan(elem) => Type::MutSpan(Box::new(self.mono_type(elem))),
+            Type::Mut(elem) => Type::Mut(Box::new(self.mono_type(elem))),
             Type::Table(kind, row) => Type::Table(*kind, Box::new(self.mono_type(row))),
             Type::ArenaVal(elem) => Type::ArenaVal(Box::new(self.mono_type(elem))),
             Type::List(elem) => Type::List(Box::new(self.mono_type(elem))),

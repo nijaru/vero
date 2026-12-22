@@ -304,16 +304,55 @@ impl Body<'_, '_> {
                                         (_, "masked_load") => &["src", "base", "mask", "fallback"],
                                         _ => &[],
                                     };
+                                    let hint = match (decl, name.as_str(), context) {
+                                        (Declaration::Index, "new", CallHint::Success(ty)) => {
+                                            Some(ty)
+                                        }
+                                        _ => expected,
+                                    };
                                     intrinsic_call(args, labels, 0, |ordered| {
                                         self.simd_associated(
                                             decl,
                                             head_type_args,
                                             name,
                                             ordered,
-                                            expected,
+                                            hint,
                                             span,
                                         )
                                     })?
+                                }
+                                Declaration::Mut => {
+                                    if written.is_some() {
+                                        return Err(invalid(
+                                            span,
+                                            "type arguments belong on Mut[T]",
+                                        ));
+                                    }
+                                    if name != "from" {
+                                        return Err(invalid(
+                                            span,
+                                            "Mut has no such associated function",
+                                        ));
+                                    }
+                                    let target = head_type_args
+                                        .as_deref()
+                                        .and_then(|ts| ts.first())
+                                        .cloned()
+                                        .or_else(|| match expected.map(|t| self.normalize(t)) {
+                                            Some(Type::Mut(elem)) => Some(*elem),
+                                            _ => None,
+                                        });
+                                    let args = intrinsic_args(args, &["value"])?;
+                                    let [arg] = args.as_slice() else {
+                                        return Err(invalid(span, "Mut.from requires one operand"));
+                                    };
+                                    let arg =
+                                        self.argument(arg, 0, ParamIntent::Mut, target.as_ref())?;
+                                    let elem = self.normalize(&arg.value.ty);
+                                    (
+                                        Type::Mut(Box::new(elem)),
+                                        C::Call(CallTarget::Builtin(BuiltinOp::MutView), vec![arg]),
+                                    )
                                 }
                                 Declaration::Trait(trait_id) => {
                                     // Qualified trait method call: `Trait.method(x, ...)`
@@ -440,69 +479,19 @@ impl Body<'_, '_> {
                                 ));
                             }
                             self.parse_number(target, args, span)?
-                        } else if matches!(
-                            name.as_str(),
-                            "from"
-                                | "try_from"
-                                | "round_from"
-                                | "from_trunc"
-                                | "try_from_trunc"
-                                | "from_bits"
-                        ) && let Some(target) = self.scalar_head(base)?
+                        } else if name == "from_bits"
+                            && let Some(target) = self.scalar_head(base)?
                             && (target.integer_bounds().is_some()
                                 || matches!(target, Type::F32 | Type::F64))
                         {
-                            let args = intrinsic_args(
-                                args,
-                                if name == "from_bits" {
-                                    &["bits"]
-                                } else {
-                                    &["value"]
-                                },
-                            )?;
-                            let float = matches!(target, Type::F32 | Type::F64);
-                            match name.as_str() {
-                                "round_from" => {
-                                    if !float {
-                                        return Err(invalid(
-                                            span,
-                                            "integer destinations do not offer round_from",
-                                        ));
-                                    }
-                                    self.float_round_from(target, &args, span)?
-                                }
-                                "try_from" if float => self.float_try_from(target, &args, span)?,
-                                "from_bits" => {
-                                    if !float {
-                                        return Err(invalid(span, "from_bits targets f32 and f64"));
-                                    }
-                                    self.float_from_bits(target, &args, span)?
-                                }
-                                "from_trunc" | "try_from_trunc" => {
-                                    if float {
-                                        return Err(invalid(
-                                            span,
-                                            "from_trunc and try_from_trunc target integer types",
-                                        ));
-                                    }
-                                    self.trunc_from_float(
-                                        target,
-                                        name == "try_from_trunc",
-                                        &args,
-                                        span,
-                                    )?
-                                }
-                                "from" | "try_from" if float => {
-                                    return Err(invalid(
-                                        span,
-                                        "float destinations offer round_from and try_from",
-                                    ));
-                                }
-                                "from" | "try_from" => {
-                                    self.convert(target, name == "try_from", &args, span)?
-                                }
-                                _ => unreachable!("guarded scalar conversion names"),
+                            if written.is_some() {
+                                return Err(invalid(span, "from_bits takes no type arguments"));
                             }
+                            if !matches!(target, Type::F32 | Type::F64) {
+                                return Err(invalid(span, "from_bits targets f32 and f64"));
+                            }
+                            let args = intrinsic_args(args, &["bits"])?;
+                            self.float_from_bits(target, &args, span)?
                         } else if let E::Name(target) = &base.kind
                             && self.lookup(base)?.is_none()
                             && self.find_local(target).is_none()
@@ -529,9 +518,24 @@ impl Body<'_, '_> {
                         ) {
                             return Err(invalid(callee.span, "unresolved callable"));
                         } else {
-                            let base = self.expr(base, None)?;
+                            let base = if name == "or_trap" {
+                                self.result_operand(base, context)?
+                            } else {
+                                self.expr(base, None)?
+                            };
                             let base = self.forward_text_method(base, name);
                             let recv_ty = self.normalize(&base.ty);
+                            if name == "or_trap"
+                                && matches!(recv_ty, Type::Result { .. } | Type::Option(_))
+                            {
+                                if written.is_some() {
+                                    return Err(invalid(span, "or_trap takes no type arguments"));
+                                }
+                                if !args.is_empty() {
+                                    return Err(invalid(span, "or_trap takes no arguments"));
+                                }
+                                return self.or_trap_value(base, expected, span);
+                            }
                             if matches!(recv_ty, Type::Dyn(_)) || erased_box(&recv_ty).is_some() {
                                 let (ty, kind) =
                                     self.dyn_method(base, name, explicit_presence, args, span)?;
@@ -661,7 +665,7 @@ impl Body<'_, '_> {
                                     span,
                                 )?
                             } else if let Some(res) =
-                                self.try_builtin_method(&base, name, args, span)?
+                                self.try_builtin_method(&base, name, written, args, span)?
                             {
                                 res
                             } else {

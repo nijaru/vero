@@ -80,13 +80,6 @@ impl Body<'_, '_> {
         let explicit = explicit.unwrap_or_default();
         let head = head.as_deref().unwrap_or_default();
         match decl {
-            Declaration::CInteger(alias)
-                if matches!(name, "from" | "try_from")
-                    && head.is_empty()
-                    && explicit.is_empty() =>
-            {
-                self.convert(alias.ty(), name == "try_from", &positional(args)?, span)
-            }
             Declaration::RawPtr(mutable)
                 if name == "null" && args.is_empty() && explicit.is_empty() =>
             {

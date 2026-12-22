@@ -330,8 +330,8 @@ pub fn relay[T: Storable, E: Storable](project: (int) -> Result[T?, E], consume:
     fs::write(
         root.join("app/main.vro"),
         r#"import .helpers.{apply, combine, merge, relay}
-fn widen(x: u8) -> int { int.from(x) }
-fn narrow(n: int) -> u8? ! int { Some(u8.from(n)) }
+fn widen(x: u8) -> int { x.widen[int]() }
+fn narrow(n: int) -> u8? ! int { Some(n.exact[u8]().or_trap()) }
 fn callbacks() -> ! int {
     var sum = 0
     let stored = |n: int| narrow(n)
@@ -353,37 +353,37 @@ impl Apply for Runner {
 }
 fn via[A: Apply](runner: A, byte: u8) -> int {
     assert(runner.both(|x| widen(x), |y: u8| widen(y), 7) == 14)
-    runner.apply(|n| int.from(n), byte)
+    runner.apply(|n| n.widen[int](), byte)
 }
 fn main() {
     let Ok(()) = callbacks() else { assert(false); return }
     let byte: u8 = 9
     assert(via(Runner {}, byte) == 9)
-    let first = apply(|x| int.from(x), byte)
-    let last = apply(x: byte, project: |x| int.from(x))
+    let first = apply(|x| x.widen[int](), byte)
+    let last = apply(x: byte, project: |x| x.widen[int]())
     assert(first == 9 and last == first)
-    assert(apply(|x| int.from(x), 7u8) == 7)
-    assert(apply(|x| int.from(x), -3i16) == -3)
-    assert(apply(|xs| int.from(xs[1]), [0, byte, 2]) == 9)
+    assert(apply(|x| x.widen[int](), 7u8) == 7)
+    assert(apply(|x| x.widen[int](), -3i16) == -3)
+    assert(apply(|xs| xs[1].widen[int](), [0, byte, 2]) == 9)
     let rows = [[0, 1], [2, byte]]
     let cell = apply(|xs| widen(xs[0][1]), rows)
     assert(apply(|xs| widen(xs[0][1]), [[0, 1], [2, byte]]) == cell)
     assert(apply(|xs| widen(xs[1][1]), [[2, byte], [0, 1]]) == cell)
-    assert(apply(|xs: Array[u8, 3]| int.from(xs[2]), [0, 1, 2]) == 2)
+    assert(apply(|xs: Array[u8, 3]| xs[2].widen[int](), [0, 1, 2]) == 2)
     let text = text("abc")?
     assert(apply(|xs: Array[Str, 1]| xs[0].len(), [text]) == 3)
     assert(apply(|x| x.len(), "example") == 7)
     assert(apply(|x| x.len(), b"abc") == 3)
-    assert(apply(|x| int.from(x), b'A') == 65)
+    assert(apply(|x| x.widen[int](), b'A') == 65)
     assert(apply(|x| if x { 1 } else { 0 }, true) == 1)
     let named = apply(widen, 7)
     let pointer: fn(u8) -> int = widen
     let stored = apply(pointer, 8)
-    let typed = apply(|n: u8| int.from(n) + 1, 9)
-    let mixed = combine(|base, n: u8| base + int.from(n), 11)
+    let typed = apply(|n: u8| n.widen[int]() + 1, 9)
+    let mixed = combine(|base, n: u8| base + n.widen[int](), 11)
     let merged = merge(|a, b: u8| if a < b { 1 } else { 2 }, 5, 6)
     let by_result = merge(|a, b| -> u8 { a + b }, 3, 4)
-    assert(merged == u8.from(1) and by_result == u8.from(7))
+    assert(merged == 1u8 and by_result == 7u8)
     assert(named == 7 and stored == 8 and typed == 10 and mixed == 21)
 }"#,
     )
@@ -402,7 +402,7 @@ fn inferred_callbacks_still_require_a_consistent_contract() {
     );
     reject(
         &format!(
-            "{send}\nfn main() {{ var sum = 0; send(|n| {{ sum += int.from(n) }}, || -> u8 {{ u8.from(sum) }}) }}"
+            "{send}\nfn main() {{ var sum = 0; send(|n| {{ sum += n.widen[int]() }}, || -> u8 {{ sum.exact[u8]().or_trap() }}) }}"
         ),
         "V1004",
         "conflicts with a live loan",

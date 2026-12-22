@@ -808,13 +808,13 @@ impl Checker<'_> {
             let bytes = self.bytes()
             if bytes.is_empty() { return None }
             let head = bytes[0]
-            var code = u32.from(head)
+            var code = head.widen[u32]()
             var n = 1
             if head >= 128 {
                 let mask: u8 = if head < 224 { 31 } else if head < 240 { 15 } else { 7 }
-                code = u32.from(head & mask)
+                code = (head & mask).widen[u32]()
                 while n < bytes.len() and (bytes[n] & 192) == 128 {
-                    code = (code << 6) | u32.from(bytes[n] & 63)
+                    code = (code << 6) | (bytes[n] & 63).widen[u32]()
                     n += 1
                 }
             }

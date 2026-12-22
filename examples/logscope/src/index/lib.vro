@@ -82,7 +82,7 @@ impl Summary {
                 service: take name,
                 requests: totals.requests,
                 errors: totals.errors,
-                mean_ms: totals.total_ms / f64.round_from(totals.requests),
+                mean_ms: totals.total_ms / totals.requests.round_to[f64](),
                 max_ms: totals.max_ms,
                 peak_at: totals.peak_at,
             })?

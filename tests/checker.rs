@@ -831,25 +831,25 @@ fn typed_builtins_and_control_paths_check_together() {
         tmp.path(),
         "control.vro",
         r#"
-const width: int = int.from(8u8)
+const width: int = 8u8.widen[int]()
 const label: Str = "é"
 const ready: bool = true
 @derive(Debug)
 enum Error { Lost }
 
 fn header(input: Span[u8]) -> (u16, u32, u64) ! SliceError {
-    let a = input.read_u16_le(0)
-    let _ = input.read_u16_be(0)
-    let b = input.read_u32_be(0)
-    let _ = input.read_u32_le(0)
-    let c = input.read_u64_le(0)
-    let _ = input.read_u64_be(0)
-    let _ = input.try_read_u16_le(0)?
-    let _ = input.try_read_u16_be(0)?
-    let _ = input.try_read_u32_le(0)?
-    let _ = input.try_read_u32_be(0)?
-    let _ = input.try_read_u64_le(0)?
-    let _ = input.try_read_u64_be(0)?
+    let a = input.read_le[u16](0).or_trap()
+    let _ = input.read_be[u16](0).or_trap()
+    let b = input.read_be[u32](0).or_trap()
+    let _ = input.read_le[u32](0).or_trap()
+    let c = input.read_le[u64](0).or_trap()
+    let _ = input.read_be[u64](0).or_trap()
+    let _ = input.read_le[u16](0)?
+    let _ = input.read_be[u16](0)?
+    let _ = input.read_le[u32](0)?
+    let _ = input.read_be[u32](0)?
+    let _ = input.read_le[u64](0)?
+    let _ = input.read_be[u64](0)?
     (a, b, c)
 }
 
@@ -886,8 +886,8 @@ fn main() {
     assert(text.bytes().len() == 2)
     let prefix = bytes.span().try_slice(0..=2) catch _ => return
     let byte = prefix.get(0) ?? return
-    let _ = int.from(byte)
-    let narrowed = u8.try_from(200) catch _ => return
+    let _ = byte.widen[int]()
+    let narrowed = 200.exact[u8]() catch _ => return
     let Some(value) = choose(Some(narrowed)) else { return }
     let _ = match ordinary(.Ok(value)) {
         Ok(v) => v,
@@ -2531,7 +2531,7 @@ fn main() {
     var xs = buf.span()
     var sum = 0
     while xs.len() > 0 {
-        sum += int.from(xs[0])
+        sum += xs[0].widen[int]()
         xs = xs.slice(1..)
     }
     assert(sum == 6)

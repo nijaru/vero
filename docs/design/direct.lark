@@ -1,8 +1,0 @@
-// Experimental overlay for direct.md only. Append to surface.lark.
-// Keep the command and callback call conventions out of the working grammar.
-%override signature: "fn" NAME ("[" names "]")? "(" [param ("," param)*] ")" (_nl? result)? ("throws" names?)?
-%override callable: "fn" "(" [slot ("," slot)*] ")" result ("throws" NAME)?
-%override expr: "match" value "{" _nl? arm (_nl arm)* _nl? "}"
-              | "|" names? "|" (value | block)
-              | "attempt" block
-              | comparison ("and" comparison)*

@@ -27,7 +27,7 @@ portable fn bits(input: (f64, f64, f64, u64)) -> (u64, u64, u64) {
     }
     var converted = 0.0f64
     for _ in 0..2 {
-        converted = f32.round_from(c).widen[f64]()
+        converted = c.round_to[f32]().widen[f64]()
     }
     (quotient.to_bits(), a.mul_add(b, c).to_bits(), converted.to_bits())
 }

@@ -260,7 +260,7 @@ import std.compute
 import std.compute.DeviceMutSpan
 import std.gpu
 portable fn plus(a: f32, b: f32) -> f32 { a + b }
-portable fn map[const N: int](a: f32) -> f32 { a * f32.round_from(N) }
+portable fn map[const N: int](a: f32) -> f32 { a * N.round_to[f32]() }
 pub kernel[gpu] fn fill[T: Transfer + Copy, const N: int](grid: gpu.Grid[N, N], mut xs: DeviceMutSpan[T], value: T)
     requires N > 0
 {

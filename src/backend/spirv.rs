@@ -1986,13 +1986,6 @@ impl Body<'_, '_> {
                 }
                 acc
             }
-            CallTarget::Builtin(BuiltinOp::RoundFrom { .. }) => {
-                if types[0] == &e.ty {
-                    data(0)?
-                } else {
-                    self.strict(FloatOp::Round, &e.ty, types[0], &[data(0)?])?
-                }
-            }
             CallTarget::Builtin(BuiltinOp::ToBits | BuiltinOp::FromBits) => {
                 let st = self.m.ty(&e.ty, e.span)?;
                 self.op(Op::Bitcast, st, &[data(0)?])
@@ -2174,19 +2167,25 @@ impl Body<'_, '_> {
                     self.extract(read(0)?, 0, &e.ty)
                 };
             }
-            SimdOp::Widen => {
+            SimdOp::Widen | SimdOp::RoundTo => {
                 let input = read(0)?;
                 let src = lanes(types[0]).map_or(types[0], |(t, _)| t);
                 let (dest, n) = lanes(&e.ty).unwrap_or((&e.ty, 1));
                 let st = self.m.ty(dest, e.span)?;
                 let convert = |s: &mut Self, x| {
-                    if *src == Type::F32 {
-                        return s.strict(FloatOp::Round, dest, src, &[x]);
+                    if matches!(dest, Type::F32 | Type::F64) {
+                        return if src == dest {
+                            Ok(x)
+                        } else {
+                            s.strict(FloatOp::Round, dest, src, &[x])
+                        };
                     }
+                    let src_is_wide = matches!(src, Type::Index(_)) || wide(src);
+                    let src_is_signed = matches!(src, Type::Index(_)) || signed(src);
                     // Subword integers are already sign/zero extended to 32 bits.
-                    Ok(if wide(dest) && signed(src) {
+                    Ok(if wide(dest) && !src_is_wide && src_is_signed {
                         s.op(Op::SConvert, st, &[x])
-                    } else if wide(dest) {
+                    } else if wide(dest) && !src_is_wide {
                         let u = s.m.int(true, false);
                         let value = s.op(Op::UConvert, u, &[x]);
                         if signed(dest) {
@@ -2194,7 +2193,7 @@ impl Body<'_, '_> {
                         } else {
                             value
                         }
-                    } else if signed(dest) != signed(src) {
+                    } else if signed(dest) != src_is_signed {
                         s.op(Op::Bitcast, st, &[x])
                     } else {
                         x

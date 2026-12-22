@@ -105,12 +105,13 @@ fn index_checks_bounds_and_widens_in_integer_expressions() {
     simd_run(
         r#"
 fn main() {
-    let .Ok(i) = Index[4].try_from(2) else { assert(false); return }
-    let .Ok(j) = Index[3].try_from(1) else { assert(false); return }
-    let .Err(_) = Index[-1].try_from(0) else { assert(false); return }
-    let .Err(_) = Index[0].try_from(0) else { assert(false); return }
-    let .Err(_) = Index[4].try_from(-1) else { assert(false); return }
-    let .Err(_) = Index[4].try_from(4) else { assert(false); return }
+    let .Ok(i) = Index[4].new(2) else { assert(false); return }
+    let .Ok(j) = Index[3].new(1) else { assert(false); return }
+    let .Err(_) = Index[-1].new(0) else { assert(false); return }
+    let .Err(_) = Index[0].new(0) else { assert(false); return }
+    let .Err(_) = Index[4].new(-1) else { assert(false); return }
+    let .Err(_) = Index[4].new(4) else { assert(false); return }
+    assert(i.widen[int]() == 2 and j.widen[i64]() == 1i64)
     let values = [10, 20, 30, 40]
     assert(values[i] == 30)
     assert(i + j == 3)
@@ -138,11 +139,11 @@ import std.simd.Simd
 
 fn carry[const N: int](hi: Simd[u64, N], lo: Simd[u64, N], i: int) -> u64 {
     let shifted = hi.wrapping_shl(Simd.splat(1)) | (lo >> Simd.splat(63))
-    shifted.extract(Index.from(i))
+    shifted.extract(Index.new(i).or_trap())
 }
 
 fn main() {
-    let last = Index[3].from(2)
+    let last = Index[3].new(2).or_trap()
     let hi = Simd[u64, 3].splat(0).replace(last, 0x8000_0000_0000_0001)
     assert(carry(hi, hi, 2) == 3)
     assert(carry(hi, hi, 0) == 0)
@@ -155,13 +156,13 @@ fn main() {
     for (bound, value) in [(3, -1), (3, 3), (0, 0), (-1, 0)] {
         let trap = simd_cli(
             "run",
-            &format!("fn main() {{ let _ = Index[{bound}].from({value}) }}"),
+            &format!("fn main() {{ let _ = Index[{bound}].new({value}).or_trap() }}"),
         );
         assert!(!trap.status.success());
         let stderr = String::from_utf8_lossy(&trap.stderr);
-        assert!(stderr.contains("Index out of bounds"), "{stderr}");
+        assert!(stderr.contains("explicit trap"), "{stderr}");
     }
-    simd_reject("fn bad() { let _ = Index.from(0) }", "needs an Index bound");
+    simd_reject("fn bad() { let _ = Index.new(0) }", "needs an Index bound");
     simd_reject(
         "import std.simd.Simd\nfn bad(v: Simd[u64, 3]) { let _ = v >> 1u8 }",
         "expected Simd[u64, 3], found u8",
@@ -209,9 +210,9 @@ fn simd_masked_access_ignores_inactive_addresses() {
 import std.simd.{Simd, Mask}
 
 fn main() {
-    let .Ok(first) = Index[3].try_from(0) else { assert(false); return }
-    let .Ok(second) = Index[3].try_from(1) else { assert(false); return }
-    let .Ok(third) = Index[3].try_from(2) else { assert(false); return }
+    let first = Index[3].new(0).or_trap()
+    let second = Index[3].new(1).or_trap()
+    let third = Index[3].new(2).or_trap()
     let fallback = Simd[i32, 3].splat(10)
     let mask = Mask.from([false, true, true])
     let never_load = Mask.from([false, false, false])
@@ -240,7 +241,7 @@ fn simd_arithmetic_comparisons_and_reductions_follow_scalar_rules() {
 import std.simd.{Simd, Mask}
 
 fn main() {
-    let .Ok(i) = Index[3].try_from(1) else { assert(false); return }
+    let i = Index[3].new(1).or_trap()
     let baseline: Simd[i8, 3] = Simd.splat(20)
     let changed = baseline.replace(i, 23)
     let doubled = changed + baseline
@@ -250,8 +251,8 @@ fn main() {
     assert(picked.reduce_max() == 43)
     let wrapped = Simd[i8, 3].splat(127).wrapping_add(Simd[i8, 3].splat(1))
     assert(wrapped.reduce_min() == -128)
-    let .Ok(k) = Index[3].try_from(0) else { assert(false); return }
-    let .Ok(j) = Index[3].try_from(2) else { assert(false); return }
+    let k = Index[3].new(0).or_trap()
+    let j = Index[3].new(2).or_trap()
     let fp = Simd[f32, 3].splat(1.0).replace(k, 16777216.0).replace(i, -16777216.0)
     assert(fp.reduce_sum() == 1.0)
     let zeros = Simd[f32, 3].splat(0.0).replace(j, -0.0)
@@ -278,7 +279,7 @@ fn update(mut rows: MutSpan[Simd[u64, 3]], base: int, offset: int, lane: Index[3
 }
 
 fn main() {
-    let .Ok(lane) = Index[3].try_from(1) else { assert(false); return }
+    let lane = Index[3].new(1).or_trap()
     var rows = [Simd[u64, 3].splat(2); 3]
     let src: Array[u64, 2] = [4, 9]
     update(mut rows, 1, 1, lane, src)
@@ -303,7 +304,7 @@ fn advance(mut index: int) -> u64 {
 }
 
 fn main() {
-    let .Ok(lane) = Index[3].try_from(2) else { assert(false); return }
+    let lane = Index[3].new(2).or_trap()
     var rows = [Simd[u64, 3].splat(2), Simd[u64, 3].splat(5)]
     var i = 0
     rows[i] = rows[i].replace(lane, advance(mut i))
@@ -331,8 +332,8 @@ fn mix(x: Simd[u64, 3], counts: Simd[u64, 3]) -> Simd[u64, 3] {
 }
 
 fn main() {
-    let .Ok(i) = Index[3].try_from(1) else { assert(false); return }
-    let .Ok(j) = Index[3].try_from(2) else { assert(false); return }
+    let i = Index[3].new(1).or_trap()
+    let j = Index[3].new(2).or_trap()
     let x = Simd[u64, 3].splat(0).replace(i, u64.max).replace(j, 8)
     let counts = Simd[u64, 3].splat(0).replace(i, 63).replace(j, 3)
     let values = [x, mix(x, counts)]
@@ -411,10 +412,10 @@ fn unsigned_extrema(a: Simd[u16, 4]) -> u16 {
 }
 
 fn main() {
-    let .Ok(i0) = Index[4].try_from(0) else { assert(false); return }
-    let .Ok(i1) = Index[4].try_from(1) else { assert(false); return }
-    let .Ok(i2) = Index[4].try_from(2) else { assert(false); return }
-    let .Ok(i3) = Index[4].try_from(3) else { assert(false); return }
+    let i0 = Index[4].new(0).or_trap()
+    let i1 = Index[4].new(1).or_trap()
+    let i2 = Index[4].new(2).or_trap()
+    let i3 = Index[4].new(3).or_trap()
     let a = Simd[f32, 4].splat(2.0).replace(i1, 6.0).replace(i3, 1.0)
     let b = Simd[f32, 4].splat(4.0).replace(i1, 2.0).replace(i2, 2.0)
     let out = float_ops(a, b)
@@ -423,8 +424,8 @@ fn main() {
     assert(out.extract(i2) == 0.0)
     assert(out.extract(i3) == -5.0)
 
-    let .Ok(k1) = Index[3].try_from(1) else { assert(false); return }
-    let .Ok(k2) = Index[3].try_from(2) else { assert(false); return }
+    let k1 = Index[3].new(1).or_trap()
+    let k2 = Index[3].new(2).or_trap()
     let iv = Simd[i32, 3].splat(2).replace(k1, -3).replace(k2, 5)
     let bv = Simd[i32, 3].splat(10).replace(k1, -20).replace(k2, 1)
     let sh = Simd[i32, 3].splat(1).replace(k2, 2)
@@ -518,7 +519,7 @@ fn main() {
     assert(128u8.wrapping_shr(255) == 1)
     assert(1u64.wrapping_shl(127) == 0x8000_0000_0000_0000)
 
-    let .Ok(i) = Index[3].try_from(1) else { assert(false); return }
+    let i = Index[3].new(1).or_trap()
     let x = Simd[u8, 3].splat(0).replace(i, 4)
     let mask = x.wrapping_sub(Simd[u8, 3].splat(1))
     let y = mask.wrapping_mul(Simd[u8, 3].splat(2))
@@ -555,7 +556,7 @@ import std.simd.Simd
 fn main() {
     let single = ~Simd[u8, 1].splat(127)
     assert((single >> Simd[u8, 1].splat(7)).reduce_sum() == 1)
-    let .Ok(last) = Index[64].try_from(63) else { assert(false); return }
+    let last = Index[64].new(63).or_trap()
     let counts = Simd[u16, 64].splat(0).replace(last, 15)
     let wide = Simd[u16, 64].splat(32768) >> counts
     assert(wide.reduce_min() == 1)
@@ -585,7 +586,7 @@ fn first[T, const N: int](x: Simd[T, N], i: Index[N]) -> T {
 }
 
 fn main() {
-    let .Ok(i) = Index[64].try_from(0) else { assert(false); return }
+    let i = Index[64].new(0).or_trap()
     let x = doubled(Simd[u32, 64].splat(22))
     assert(first(x, i) == 44)
 }
@@ -612,7 +613,7 @@ fn main() {
     for expression in [
         "Simd.from([0i32, i32.min, 0, 0]) + (-1i32)",
         "Simd.from([0i32, 0, 0, i32.max]) + 1",
-        "Simd[u8, 32].splat(0).replace(Index.from(31), 255) + 1",
+        "Simd[u8, 32].splat(0).replace(Index.new(31).or_trap(), 255) + 1",
     ] {
         let source = format!("import std.simd.Simd\nfn main() {{ let _ = {expression} }}");
         super::expect_failure(simd_cli("run", &source), "integer overflow");
@@ -665,7 +666,7 @@ fn main() {
 import std.simd.Simd
 
 fn main() {
-    let .Ok(last) = Index[3].try_from(2) else { assert(false); return }
+    let last = Index[3].new(2).or_trap()
     let counts = Simd[i8, 3].splat(1).replace(last, COUNT)
     let shifted = Simd[i8, 3].splat(4) >> counts
     assert(shifted.reduce_min() == 2)
@@ -875,6 +876,9 @@ fn main() {
     assert(u32.max.widen[i64]() == 4294967295i64)
     let f = Simd.from([-0.0f32, 0.25]).widen[f64]().to_array()
     assert(f[0].to_bits() == 9223372036854775808u64 and f[1] == 0.25)
+    let int_to_f64 = Simd.from([-100i32, 0, i32.max]).widen[f64]().to_array()
+    assert(int_to_f64[0] == -100.0 and int_to_f64[2] == 2147483647.0)
+    assert(1000i16.widen[f32]() == 1000.0f32 and 7.widen[i64]() == 7i64)
 }
 "#;
     simd_run(source);
@@ -886,7 +890,9 @@ fn main() {
         ("i32", "i32"),
         ("u32", "u8"),
         ("f64", "f32"),
-        ("i32", "f64"),
+        ("i64", "f64"),
+        ("i32", "f32"),
+        ("u32", "int"),
     ] {
         simd_reject(
             &format!("fn bad(x: {src}) {{ let _ = x.widen[{dst}]() }}"),
@@ -900,6 +906,76 @@ fn main() {
     simd_reject(
         "import std.simd.Simd\nfn bad[T](x: Simd[T, 3]) { let _ = x.widen[i32]() }",
         "cannot widen T",
+    );
+}
+
+#[test]
+fn simd_exact_and_round_to_preserve_shape_and_check_all_lanes() {
+    simd_run(
+        r#"
+import std.simd.Simd
+
+fn main() {
+    let ints = Simd.from([0i32, 127, 255])
+    let bytes = ints.exact[u8]().or_trap().to_array()
+    assert(bytes[0] == 0u8 and bytes[1] == 127u8 and bytes[2] == 255u8)
+    let failing_last = Simd.from([0i32, 127, 256]).exact[u8]()
+    assert(failing_last.is_err())
+    let failing_neg = Simd.from([0i32, -1, 10]).exact[u8]()
+    assert(failing_neg.is_err())
+
+    let floats = Simd.from([1.9f64, -2.7, -0.5])
+    let trunc_i32 = floats.trunc().exact[i32]().or_trap().to_array()
+    assert(trunc_i32[0] == 1 and trunc_i32[1] == -2 and trunc_i32[2] == 0)
+    let floor_i32 = floats.floor().exact[i32]().or_trap().to_array()
+    assert(floor_i32[0] == 1 and floor_i32[1] == -3 and floor_i32[2] == -1)
+    let ceil_i32 = floats.ceil().exact[i32]().or_trap().to_array()
+    assert(ceil_i32[0] == 2 and ceil_i32[1] == -2 and ceil_i32[2] == 0)
+    let round_i32 = Simd.from([2.5f64, 3.5, -2.5]).round().exact[i32]().or_trap().to_array()
+    assert(round_i32[0] == 2 and round_i32[1] == 4 and round_i32[2] == -2)
+    assert(floats.exact[i32]().is_err())
+
+    let nan = f64.from_bits(0x7ff8000000000000u64)
+    let last_nan = Simd.from([1.0f64, 2.0, nan])
+    assert(last_nan.trunc().exact[i32]().is_err())
+
+    let rounded = Simd.from([9007199254740993i64, -4, 7]).round_to[f64]().to_array()
+    assert(rounded[0] == 9007199254740992.0 and rounded[1] == -4.0 and rounded[2] == 7.0)
+}
+"#,
+    );
+
+    // Cross-module metric producer edit: i32 -> i64 must break widen[f64]().
+    let dir = vero::util::TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    std::fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = \"metrics\"\nroot = \".\"\nentry = \".\"\n",
+    )
+    .unwrap();
+    let producer = "pub fn requests() -> i32 { 10 }\n";
+    let metrics = root.join("metrics/lib.vro");
+    std::fs::create_dir_all(metrics.parent().unwrap()).unwrap();
+    std::fs::write(&metrics, producer).unwrap();
+    std::fs::write(
+        root.join("main.vro"),
+        "import .metrics.requests\nfn main() { assert(100.0 / requests().widen[f64]() == 10.0) }\n",
+    )
+    .unwrap();
+    let cli = |action: &str| {
+        Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(root)
+            .arg(action)
+            .output()
+            .unwrap()
+    };
+    assert!(cli("run").status.success());
+    std::fs::write(&metrics, producer.replace("i32", "i64")).unwrap();
+    let out = cli("check");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && stderr.contains("cannot widen i64 to f64"),
+        "{stderr}"
     );
 }
 

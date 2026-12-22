@@ -53,59 +53,6 @@ impl Body<'_, '_> {
         Ok((ty, C::Call(CallTarget::Builtin(op), values)))
     }
 
-    pub(super) fn convert(
-        &mut self,
-        target: Type,
-        fallible: bool,
-        args: &[&ast::Expr],
-        span: Span,
-    ) -> Result<(Type, C)> {
-        let [arg] = args else {
-            return Err(invalid(span, "conversion requires one operand"));
-        };
-        let argument = self.argument(arg, 0, ParamIntent::Read, None)?;
-        if target.integer_bounds().is_none() {
-            return Err(invalid(
-                span,
-                "expected integer types for scalar conversion",
-            ));
-        }
-        if argument.value.ty.integer_bounds().is_none() {
-            if matches!(argument.value.ty, Type::F32 | Type::F64) {
-                if fallible {
-                    let ty = Type::result(target.clone(), Type::NumericError);
-                    return Ok((
-                        ty,
-                        C::Call(
-                            CallTarget::Builtin(BuiltinOp::FloatToIntExact { target }),
-                            vec![argument],
-                        ),
-                    ));
-                }
-                return Err(invalid(
-                    span,
-                    "float sources convert to integers with from_trunc or try_from_trunc",
-                ));
-            }
-            return Err(invalid(
-                span,
-                "expected integer types for scalar conversion",
-            ));
-        }
-        let ty = if fallible {
-            Type::result(target.clone(), Type::NumericError)
-        } else {
-            target.clone()
-        };
-        Ok((
-            ty,
-            C::Call(
-                CallTarget::Builtin(BuiltinOp::Convert { target, fallible }),
-                vec![argument],
-            ),
-        ))
-    }
-
     pub(super) fn read_span_call(base: CheckedExpr, elem: Box<Type>) -> (Type, C) {
         (
             Type::Span(elem),
@@ -171,9 +118,13 @@ impl Body<'_, '_> {
         &mut self,
         base: &CheckedExpr,
         name: &str,
+        written: Option<&[ast::TypeArgument]>,
         args: &[ast::Argument],
         span: Span,
     ) -> Result<Option<(Type, C)>> {
+        if !matches!(name, "read_le" | "read_be") && written.is_some() {
+            return Ok(None);
+        }
         if name == "mul_add" && matches!(base.ty, Type::F32 | Type::F64) {
             let indices = super::call::intrinsic_indices(args, &["a", "b"])?;
             let [left, right] = args else {
@@ -314,28 +265,39 @@ impl Body<'_, '_> {
                     Some(&Type::Int),
                 )
             }
-            _ if elem == Some(&Type::U8) && matches!(base.ty, Type::Span(_) | Type::MutSpan(_)) => {
-                let (stripped, fallible) = name
-                    .strip_prefix("try_")
-                    .map_or((name, false), |name| (name, true));
-                let (width, scalar) = match stripped {
-                    "read_u16_be" | "read_u16_le" => (2, Type::U16),
-                    "read_u32_be" | "read_u32_le" => (4, Type::U32),
-                    "read_u64_be" | "read_u64_le" => (8, Type::U64),
-                    _ => return Ok(None),
+            "read_le" | "read_be"
+                if elem == Some(&Type::U8)
+                    && matches!(base.ty, Type::Span(_) | Type::MutSpan(_)) =>
+            {
+                let Some([ast::TypeArgument::Type(dest)]) = written else {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "{name} requires one fixed-width numeric type argument, e.g. {name}[u32](offset)"
+                        ),
+                    ));
                 };
-                let ty = if fallible {
-                    Type::result(scalar, Type::SliceError)
-                } else {
-                    scalar
+                let scalar = self.ty(dest)?;
+                let width = match scalar {
+                    Type::I16 | Type::U16 => 2,
+                    Type::I32 | Type::U32 | Type::F32 => 4,
+                    Type::I64 | Type::U64 | Type::F64 => 8,
+                    _ => {
+                        return Err(invalid(
+                            span,
+                            format!(
+                                "{name} supports fixed-width multi-byte numerics (i16, i32, i64, u16, u32, u64, f32, f64), found {}",
+                                scalar.display_in(self.program(), &self.env.generics),
+                            ),
+                        ));
+                    }
                 };
                 (
                     BuiltinOp::ReadEndian {
                         width,
-                        little: stripped.ends_with("_le"),
-                        fallible,
+                        little: name == "read_le",
                     },
-                    ty,
+                    Type::result(scalar, Type::SliceError),
                     Acquisition::Read,
                     Some(&Type::Int),
                 )

@@ -98,33 +98,33 @@ pub trait Integer {
 
 fn signed(n: i64) -> (bool, u64) {
     if n < 0 {
-        (true, u64.from(-(n + 1)) + 1)
+        (true, (-(n + 1)).exact[u64]().or_trap() + 1)
     } else {
-        (false, u64.from(n))
+        (false, n.exact[u64]().or_trap())
     }
 }
 
 impl Integer for int {
     fn sign_magnitude(self) -> (bool, u64) {
-        signed(i64.from(self))
+        signed(self.widen[i64]())
     }
 }
 
 impl Integer for i8 {
     fn sign_magnitude(self) -> (bool, u64) {
-        signed(i64.from(self))
+        signed(self.widen[i64]())
     }
 }
 
 impl Integer for i16 {
     fn sign_magnitude(self) -> (bool, u64) {
-        signed(i64.from(self))
+        signed(self.widen[i64]())
     }
 }
 
 impl Integer for i32 {
     fn sign_magnitude(self) -> (bool, u64) {
-        signed(i64.from(self))
+        signed(self.widen[i64]())
     }
 }
 
@@ -136,25 +136,25 @@ impl Integer for i64 {
 
 impl Integer for uint {
     fn sign_magnitude(self) -> (bool, u64) {
-        (false, u64.from(self))
+        (false, self.widen[u64]())
     }
 }
 
 impl Integer for u8 {
     fn sign_magnitude(self) -> (bool, u64) {
-        (false, u64.from(self))
+        (false, self.widen[u64]())
     }
 }
 
 impl Integer for u16 {
     fn sign_magnitude(self) -> (bool, u64) {
-        (false, u64.from(self))
+        (false, self.widen[u64]())
     }
 }
 
 impl Integer for u32 {
     fn sign_magnitude(self) -> (bool, u64) {
-        (false, u64.from(self))
+        (false, self.widen[u64]())
     }
 }
 
@@ -234,7 +234,7 @@ pub struct Radix {
 pub fn radix[T: Integer](value: T, base: int) -> Radix {
     assert(base >= 2 and base <= 36)
     let (negative, magnitude) = value.sign_magnitude()
-    Radix { negative: negative, magnitude: magnitude, base: u64.from(base) }
+    Radix { negative: negative, magnitude: magnitude, base: base.exact[u64]().or_trap() }
 }
 
 impl Width for Radix {
@@ -261,7 +261,7 @@ impl Display for Radix {
         var n = self.magnitude
         loop {
             start -= 1
-            digits[start] = alphabet[int.from(n % self.base)]
+            digits[start] = alphabet[(n % self.base).exact[int]().or_trap()]
             n /= self.base
             if n == 0 {
                 break
@@ -285,7 +285,7 @@ pub trait Float {
 
 impl Float for f32 {
     fn as_f64(self) -> f64 {
-        f64.round_from(self)
+        self.widen[f64]()
     }
 }
 
@@ -312,7 +312,7 @@ pub fn fixed[T: Float](value: T, decimals: int) -> Fixed {
 fn coefficient(bits: u64, mut digits: MutSpan[u8]) -> (int, int) {
     let hidden = 1u64 << 52
     var mantissa = bits % hidden
-    var exponent = int.from((bits / hidden) % 2048) - 1075
+    var exponent = ((bits / hidden) % 2048).exact[int]().or_trap() - 1075
     if exponent == -1075 {
         exponent += 1
     } else {
@@ -371,7 +371,7 @@ fn coefficient(bits: u64, mut digits: MutSpan[u8]) -> (int, int) {
         var limb = limbs[i]
         for _ in 0..9 {
             start -= 1
-            digits[start] = b'0' + u8.from(limb % 10)
+            digits[start] = b'0' + (limb % 10).exact[u8]().or_trap()
             limb /= 10
             if i == used - 1 and limb == 0 {
                 break

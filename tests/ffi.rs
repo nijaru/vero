@@ -626,9 +626,9 @@ test "roundtrip" {
     assert(f.x == 3.0 and f.y == 1.0 and f.z == 2.0)
     assert(unsafe { narrow(-5) } == -6)
     let i: CInt = -10
-    assert(CUInt.from(10) == 10)
-    assert(CLong.from(i) == -10 and CULong.from(20) == 20)
-    assert(CSize.from(2) == 2 and CChar.from(1) == 1)
+    assert(10.exact[CUInt]().or_trap() == 10)
+    assert(i.widen[CLong]() == -10 and 20.exact[CULong]().or_trap() == 20)
+    assert(2.exact[CSize]().or_trap() == 2 and 1.exact[CChar]().or_trap() == 1)
 }
 "#,
     );
