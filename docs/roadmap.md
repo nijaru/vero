@@ -186,11 +186,12 @@ adopted in [portable SIMD](spec/07-numerics-and-text.md#portable-simd) and
 `Mask[1] == bool` canonical unification, `int`/`uint` lanes, lane comparison
 operators (`==`, `!=`, `<`, `<=`, `>`, `>=`) returning `Mask[N]`, same-lane
 scalar broadcasting, `Mask.select`/`prefix`/`count`/`first`, `Simd.from`/
-`to_array`/`load`/`store`/`load_or`, `reduce_wrapping_sum`, and a full-mask
+`to_array`/`load`/`store`/`load_or`/`load_partial`, `reduce_wrapping_sum`, and a full-mask
 contiguous fast path on `masked_store`. Remaining SIMD items (proven-length
 `chunks`/`chunks_mut`, `preferred_width`, permutations/casts, and internal
 vector ABI) stay in [design/simd.md](design/simd.md) to be driven by the
-JSON-query application.
+JSON-query application. The [block iteration controls](design/simd.md#tail-and-iteration-controls)
+use ordinary `Each`; no new loop syntax or standard block adapter is adopted.
 
 The [directory cursors](stdlib/files.md) now lend a name with an optional
 no-follow kind hint. The search control streams unsorted traversal and

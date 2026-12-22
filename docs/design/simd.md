@@ -1,13 +1,15 @@
 # Redesigning SIMD and data-parallel execution
 
-This is an **unadopted design proposal**. Current specified and tested
-behavior lives in [portable SIMD](../spec/07-numerics-and-text.md#portable-simd)
-and [`std.simd`](../stdlib/compute.md#stdsimd). Code blocks below use `text`
-fences and state predicted behavior and costs rather than implemented support.
+This study records the original alternatives and the remaining proposals.
+[Portable SIMD](../spec/07-numerics-and-text.md#portable-simd) and
+[`std.simd`](../stdlib/compute.md#stdsimd) own the adopted contract, including
+scalar identity, operators, broadcasting and checked partial loads. See the
+[controls](#tail-and-iteration-controls) for the follow-up experiments.
+The original sketches below do not imply implementation support.
 
 ## Why redesign `std.simd` before `v0.0.1`
 
-Vero’s current SIMD contract already has strong foundations: safe inline
+The pre-redesign SIMD contract already had strong foundations: safe inline
 values `Simd[T, N]` (`1 <= N <= 64`) and `Mask[N]`, checked arithmetic by
 default, strict IEEE 754 floating-point rules, checked `Index[N]` lane access,
 and masked loads/stores where inactive lanes never compute addresses.
@@ -149,7 +151,7 @@ users:
    does not normalize to `f32`; only operations valid for all `N in 1..=64`
    are accepted (`+`, `*`, `<`, `mask.select`, `reduce_sum`), and `if x < 0.0`
    is rejected once at check time. At call sites, matching a scalar `f32` (or
-   passing `f` to `Span[f32].map`) against `Simd[f32, N]` uniquely unifies
+   calling `f` inside `Span[f32].map(|x| f(x))`) against `Simd[f32, N]` uniquely unifies
    `N = 1`. Because function arguments do not implicitly broadcast scalars to
    multi-lane vectors, passing an unsuffixed literal like `damp_gain(-4.0, 1.5)`
    also uniquely solves `N = 1`.
@@ -407,18 +409,72 @@ Any adopted redesign must preserve these rejections and runtime guarantees:
   overlapping read or write to the backing `MutSpan` while a chunk borrow is
   live.
 
-## Remaining evidence needed before promoting to `docs/spec/`
+## Tail and iteration controls
 
-Candidate A (`Simd[T, 1] == T`, `Mask[1] == bool`, `int`/`uint` in `SimdLane`)
-plus Axes 1, 3, and 4 form the target design. Before promoting it into
-[07-numerics-and-text.md](../spec/07-numerics-and-text.md) and
-[stdlib/compute.md](../stdlib/compute.md):
+Search for a byte using the needle itself as the fill. A missing mask then
+produces a false match on every short, otherwise unsuccessful final block.
+An indexed loop with `load_partial` needs no separate tail scan:
+
+```text
+var base = 0
+while base < src.len() {
+    let (v, live) = Simd[u8, 16].load_partial(src, base, needle)
+    if let Some(i) = ((v == needle) & live).first() { return base + i }
+    base += live.count()
+}
+```
+
+A borrowed `Blocks` view implementing `Each[(int, Simd[u8, N], Mask[N])]`
+can own this stepping rule. It visits only nonempty blocks, stopping on
+`.Stop`. The caller can still return directly from the loop:
+
+```text
+for (base, v, live) in blocks {
+    if let Some(i) = ((v == needle) & live).first() { return base + i }
+}
+```
+
+Manual stepping, `Each`, `Pull` and a callback all handled byte search and
+JSON punctuation scanning in user code with `load_or` plus `Mask.prefix`.
+The JSON control carried string and escape state across blocks, including
+backslash runs split at the boundary. It is not a JSON validator. Use `Pull`
+when the caller must resume. Keep explicit offsets for overlapping windows.
+
+With `load_partial`, both the manual loop and `Each` compiled to a 16-byte
+comparison without a callback call in the optimized search loop on macOS
+arm64 (LLVM 23, opt 2). Searching 4,000,003 ASCII bytes for an absent byte
+showed no consistent winner across two sets of 12 alternating warm runs
+including file read and process startup. This does not establish parity at
+other widths or across non-inlined module boundaries. Before standardizing
+an adapter, check those boundaries and how a generic caller proves `N` is a
+valid width when its signature doesn't otherwise mention `Simd` or `Mask`.
+
+## Arithmetic controls
+
+Keep checked arithmetic and ordered `reduce_sum` as defaults. Selection is
+an eager value operation, not a guard for a division. A separate predicated
+operation would need to specify exactly which lane preconditions it suppresses.
+
+On an M3 Max, opt 2, checked `i32` addition took 1.5–3.5 times as long as
+wrapping addition for widths 3, 4, 7 and 8. Checked code used scalar overflow
+branches; wrapping code used NEON additions. Investigate vector overflow
+detection before attributing that gap to the language rule. Ordered and
+explicitly pairwise `f32` sums were nearly tied at widths 4 and 7; pairwise
+was about 5% faster at width 8. Their results differed bitwise in 29–54%
+of the sampled groups. Neither order always minimizes rounding error.
+
+These were hot-buffer controls at `b70db8a`, not application benchmarks:
+13,440 elements, 30,000 calls per sample, 21 interleaved rounds, comparing
+medians. Integer inputs stayed within ±1,000,000. Each operation was checked
+against a C reference with the same arithmetic order.
+
+## Remaining proposals
 
 1. **Verify `Span.chunks[N]()` / `MutSpan.chunks_mut[N]()` codegen** under
    LLVM 23 on both arm64 and x86-64: confirm inner-loop bounds checks disappear
    and mutable borrows reject overlapping access to the parent span.
 2. **Check `swizzle` (dynamic 16-byte lookup) vs. compile-time `shuffle`**
-   against the JSON-query application once built, so we add the permutation
+   against the JSON-query application, so we add the permutation
    primitives real callers actually need rather than a speculative catalog.
 3. **Measure internal vector ABI + `MaskedStore` fast path** on both macOS
    arm64 and Linux x86-64, checking compile time and CGU cache reuse alongside
