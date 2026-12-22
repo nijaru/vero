@@ -1,13 +1,5 @@
 use super::*;
 
-pub(super) fn simd_shape(ty: &Type) -> Option<(Type, Type)> {
-    match ty {
-        Type::Simd(elem, n) => Some((*elem.clone(), *n.clone())),
-        ty if ty.is_simd_lane() => Some((ty.clone(), Type::const_integer(1))),
-        _ => None,
-    }
-}
-
 pub(super) fn is_untyped_simd_constructor(expr: &ast::Expr) -> bool {
     let mut e = expr;
     while let E::Group(inner) = &e.kind {
@@ -27,6 +19,14 @@ pub(super) fn is_untyped_simd_constructor(expr: &ast::Expr) -> bool {
 }
 
 impl Body<'_, '_> {
+    fn simd_shape(&self, ty: &Type) -> Option<(Type, Type)> {
+        match ty {
+            Type::Simd(elem, n) => Some((*elem.clone(), *n.clone())),
+            ty if self.is_simd_lane(ty) => Some((ty.clone(), Type::const_integer(1))),
+            _ => None,
+        }
+    }
+
     /// Check an integer operand with the ordinary contextual int hint, while
     /// recording the lossless widening of any bounded index as a checked op.
     pub(super) fn integer_operand(&mut self, source: &ast::Expr) -> Result<CheckedExpr> {
@@ -178,7 +178,7 @@ impl Body<'_, '_> {
                 (Type::Mask(Box::new(n)), SimdOp::MaskPrefix, vec![count])
             }
             (Declaration::Simd, "splat", [source]) => {
-                let Some((elem, n)) = hint.and_then(simd_shape) else {
+                let Some((elem, n)) = hint.and_then(|t| self.simd_shape(t)) else {
                     return Err(invalid(
                         span,
                         "Simd.splat needs a SIMD result type or explicit lane type and width",
@@ -192,10 +192,12 @@ impl Body<'_, '_> {
                 )
             }
             (Declaration::Simd, "from", [source]) => {
-                let array = hint.and_then(simd_shape).map(|(elem, n)| Type::Array {
-                    elem: Box::new(elem),
-                    len: Box::new(n),
-                });
+                let array = hint
+                    .and_then(|t| self.simd_shape(t))
+                    .map(|(elem, n)| Type::Array {
+                        elem: Box::new(elem),
+                        len: Box::new(n),
+                    });
                 let input = self.argument(source, 0, read, array.as_ref())?;
                 let Type::Array { elem, len } = self.normalize(&input.value.ty) else {
                     return Err(invalid(input.value.span, "Simd.from requires an array"));
@@ -203,7 +205,7 @@ impl Body<'_, '_> {
                 (Type::Simd(elem, len), SimdOp::FromArray, vec![input])
             }
             (Declaration::Simd, "load", [src, base]) => {
-                let Some((elem, n)) = hint.and_then(simd_shape) else {
+                let Some((elem, n)) = hint.and_then(|t| self.simd_shape(t)) else {
                     return Err(invalid(
                         span,
                         "Simd.load needs a SIMD result type or explicit lane type and width",
@@ -214,25 +216,36 @@ impl Body<'_, '_> {
                 let base = self.argument(base, 1, read, Some(&Type::Int))?;
                 (raw, SimdOp::Load, vec![src, base])
             }
-            (Declaration::Simd, "load_or", [src, base, fill]) => {
-                let Some((elem, n)) = hint.and_then(simd_shape) else {
+            (Declaration::Simd, "load_or" | "load_partial", [src, base, fill]) => {
+                let (op, hint) = if name == "load_partial" {
+                    let vector = match contextual.as_ref() {
+                        Some(Type::Tuple(items)) if items.len() == 2 => items.first(),
+                        _ => None,
+                    };
+                    (SimdOp::LoadPartial, written_type.as_ref().or(vector))
+                } else {
+                    (SimdOp::LoadOr, hint)
+                };
+                let Some((elem, n)) = hint.and_then(|t| self.simd_shape(t)) else {
                     return Err(invalid(
                         span,
-                        "Simd.load_or needs a SIMD result type or explicit lane type and width",
+                        format!(
+                            "Simd.{name} needs a SIMD result type or explicit lane type and width"
+                        ),
                     ));
                 };
                 let raw = Type::Simd(Box::new(elem.clone()), Box::new(n));
                 let src = self.argument(src, 0, read, Some(&Type::Span(Box::new(elem.clone()))))?;
                 let base = self.argument(base, 1, read, Some(&Type::Int))?;
                 let fill = self.argument(fill, 2, read, Some(&elem))?;
-                (raw, SimdOp::LoadOr, vec![src, base, fill])
+                (raw, op, vec![src, base, fill])
             }
             (Declaration::Simd, "masked_load", [src, base, mask, fallback]) => {
-                let simd_hint = hint.filter(|ty| simd_shape(ty).is_some());
+                let simd_hint = hint.filter(|ty| self.simd_shape(ty).is_some());
                 let norm_hint = simd_hint.map(|ty| self.normalize(ty));
                 let fallback = self.argument(fallback, 3, read, norm_hint.as_ref())?;
                 let fb_ty = self.normalize(&fallback.value.ty);
-                let Some((elem, n)) = simd_shape(&fb_ty) else {
+                let Some((elem, n)) = self.simd_shape(&fb_ty) else {
                     return Err(invalid(
                         fallback.value.span,
                         "masked_load fallback must be a SIMD value",
@@ -254,8 +267,17 @@ impl Body<'_, '_> {
         };
         self.checker
             .require_simd_type(&raw_ty, &mut self.env, span)?;
-        let ty = self.normalize(&raw_ty);
-        Ok(intrinsic(ty, BuiltinOp::Simd(op), values))
+        let result = if let (SimdOp::LoadPartial, Type::Simd(_, n)) = (op, &raw_ty) {
+            let mask = Type::Mask(n.clone());
+            Type::Tuple(vec![raw_ty, mask])
+        } else {
+            raw_ty
+        };
+        Ok(intrinsic(
+            self.normalize(&result),
+            BuiltinOp::Simd(op),
+            values,
+        ))
     }
 
     pub(super) fn simd_method(
@@ -288,15 +310,18 @@ impl Body<'_, '_> {
                     };
                     let expected = expected.map(|t| self.normalize(t));
                     let hint = if super::expr::untyped_number(first) {
-                        expected.as_ref().and_then(simd_shape).map(|(elem, _)| elem)
+                        expected
+                            .as_ref()
+                            .and_then(|t| self.simd_shape(t))
+                            .map(|(elem, _)| elem)
                     } else if is_untyped_simd_constructor(first) {
-                        expected.filter(|t| simd_shape(t).is_some())
+                        expected.filter(|t| self.simd_shape(t).is_some())
                     } else {
                         None
                     };
                     let first = self.numeric_operand(first, hint.as_ref())?;
                     let first_ty = self.normalize(&first.ty);
-                    let Some((elem, width)) = simd_shape(&first_ty) else {
+                    let Some((elem, width)) = self.simd_shape(&first_ty) else {
                         return Err(invalid(
                             first.span,
                             "Mask.select requires SIMD or scalar lane values",
@@ -347,7 +372,7 @@ impl Body<'_, '_> {
             };
             return Ok(intrinsic(result, op, values));
         }
-        let Some((elem, n)) = simd_shape(ty) else {
+        let Some((elem, n)) = self.simd_shape(ty) else {
             unreachable!("SIMD method receiver")
         };
         let (result, op) = match (name, args) {
@@ -420,28 +445,27 @@ impl Body<'_, '_> {
         };
         Ok(intrinsic(result, BuiltinOp::Simd(op), values))
     }
-}
-
-pub(super) fn has_simd_method(ty: &Type, name: &str) -> bool {
-    if matches!(ty, Type::Mask(_) | Type::Bool) {
-        return matches!(
-            name,
-            "select" | "any" | "all" | "count" | "first" | "to_bits" | "extract"
-        );
+    pub(super) fn has_simd_method(&self, ty: &Type, name: &str) -> bool {
+        if matches!(ty, Type::Mask(_) | Type::Bool) {
+            return matches!(
+                name,
+                "select" | "any" | "all" | "count" | "first" | "to_bits" | "extract"
+            );
+        }
+        (matches!(ty, Type::Simd(..)) || self.is_simd_lane(ty))
+            && matches!(
+                name,
+                "extract"
+                    | "replace"
+                    | "to_array"
+                    | "reduce_sum"
+                    | "reduce_wrapping_sum"
+                    | "reduce_min"
+                    | "reduce_max"
+                    | "store"
+                    | "masked_store"
+            )
     }
-    (matches!(ty, Type::Simd(..)) || ty.is_simd_lane())
-        && matches!(
-            name,
-            "extract"
-                | "replace"
-                | "to_array"
-                | "reduce_sum"
-                | "reduce_wrapping_sum"
-                | "reduce_min"
-                | "reduce_max"
-                | "store"
-                | "masked_store"
-        )
 }
 
 fn intrinsic(ty: Type, op: BuiltinOp, args: Vec<CheckedArgument>) -> (Type, C) {

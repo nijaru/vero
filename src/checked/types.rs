@@ -1438,22 +1438,19 @@ impl Type {
         }
     }
 
-    pub(crate) fn is_simd_lane(&self) -> bool {
-        matches!(
-            self,
-            Self::Int
-                | Self::UInt
-                | Self::I8
-                | Self::I16
-                | Self::I32
-                | Self::I64
-                | Self::U8
-                | Self::U16
-                | Self::U32
-                | Self::U64
-                | Self::F32
-                | Self::F64
-        )
+    /// The caller supplies the normalized type in its own generic environment.
+    pub(crate) fn is_simd_lane_in(&self, program: &CheckedProgram, env: &GenericParams) -> bool {
+        self.is_simd_lane()
+            || (matches!(
+                self,
+                Self::Param(_) | Self::AssocProj { .. } | Self::Opaque(..)
+            ) && collect_bound_traits(program, env, self)
+                .iter()
+                .any(|bound| bound.trait_id == program.builtins.simd_lane_trait))
+    }
+
+    fn is_simd_lane(&self) -> bool {
+        self.integer_layout().is_some() || matches!(self, Self::F32 | Self::F64)
     }
 
     pub(crate) fn integer_layout(&self) -> Option<(bool, u32)> {
@@ -1697,11 +1694,7 @@ fn implements_trait_depth(
         };
     }
     if target.args.is_empty() && target.trait_id == program.builtins.simd_lane_trait {
-        return ty.is_simd_lane()
-            || (matches!(
-                ty,
-                Type::Param(_) | Type::AssocProj { .. } | Type::Opaque(..)
-            ) && collect_bound_traits(program, env, &ty).contains(&target));
+        return ty.is_simd_lane_in(program, env);
     }
 
     if target.args.is_empty()
@@ -2094,12 +2087,12 @@ fn find_matching_impl_depth(
             continue;
         }
         let mut bindings = vec![None; imp.generics.params.len()];
-        if !unify_pattern(&imp.target_ty, receiver_ty, &mut bindings) {
+        if !unify_pattern(program, env, &imp.target_ty, receiver_ty, &mut bindings) {
             continue;
         }
         let mut ok = true;
         for (pat, arg) in imp.trait_ref.args.iter().zip(trait_args) {
-            if !unify_pattern(pat, arg, &mut bindings) {
+            if !unify_pattern(program, env, pat, arg, &mut bindings) {
                 ok = false;
                 break;
             }
@@ -2161,7 +2154,15 @@ fn check_impl_bounds(
 }
 
 /// Match `pattern` (which may contain `Type::Param(0..bindings.len())`) against `target`.
-pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>]) -> bool {
+pub fn unify_pattern(
+    program: &CheckedProgram,
+    env: &GenericParams,
+    pattern: &Type,
+    target: &Type,
+    bindings: &mut [Option<Type>],
+) -> bool {
+    let unify_pattern =
+        |a: &Type, b: &Type, slots: &mut [Option<Type>]| unify_pattern(program, env, a, b, slots);
     match (pattern, target) {
         (Type::Param(_), Type::Dyn(_) | Type::CVoid | Type::Const(_) | Type::Callable(_)) => false,
         (Type::Const(a), Type::Const(b)) => unify_const(a, b, bindings),
@@ -2184,7 +2185,7 @@ pub fn unify_pattern(pattern: &Type, target: &Type, bindings: &mut [Option<Type>
         (Type::Simd(a, n), Type::Simd(b, m)) => {
             unify_pattern(a, b, bindings) && unify_pattern(n, m, bindings)
         }
-        (Type::Simd(a, n), target) if target.is_simd_lane() => {
+        (Type::Simd(a, n), target) if target.is_simd_lane_in(program, env) => {
             let lane = unify_pattern(a, target, bindings);
             unify_pattern(n, &Type::const_integer(1), bindings) && lane
         }

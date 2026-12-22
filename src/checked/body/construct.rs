@@ -202,7 +202,7 @@ impl Body<'_, '_> {
                     ) {
                         let ty =
                             self.checker
-                                .simd_type(decl, raw_args, &mut self.env, expr.span)?;
+                                .simd_head(decl, raw_args, &mut self.env, expr.span)?;
                         return Ok(Some((decl, Some(simd_type_arguments(ty)))));
                     }
                     let args =
@@ -236,7 +236,7 @@ impl Body<'_, '_> {
                             .collect::<Result<Vec<_>>>()?;
                         let ty = self
                             .checker
-                            .simd_type(decl, &args, &mut self.env, expr.span)?;
+                            .simd_head(decl, &args, &mut self.env, expr.span)?;
                         return Ok(Some((decl, Some(simd_type_arguments(ty)))));
                     }
                     let args = if let Some(args) = self.written_generic_args(
@@ -427,7 +427,7 @@ impl Body<'_, '_> {
             };
             if !solved.is_empty() {
                 // The completed substitution is checked against every field below.
-                unify_pattern(&field.ty, &self.normalize(&value.ty), solved);
+                self.unify_pattern(&field.ty, &self.normalize(&value.ty), solved);
             }
             values.push((index, value));
         }
@@ -476,7 +476,7 @@ impl Body<'_, '_> {
                 for (i, (arg, ty)) in args.iter().zip(types).enumerate() {
                     let hint = partial_subst(ty, &solved);
                     let value = self.variant_argument(arg, hint.as_ref())?;
-                    unify_pattern(ty, &self.normalize(&value.ty), &mut solved);
+                    self.unify_pattern(ty, &self.normalize(&value.ty), &mut solved);
                     values.push((i, value));
                 }
                 values
@@ -800,9 +800,7 @@ pub(super) fn expr_to_ast_type(expr: &ast::Expr) -> Result<ast::Type> {
 fn simd_type_arguments(ty: Type) -> Vec<Type> {
     match ty {
         Type::Index(n) | Type::Mask(n) => vec![*n],
-        Type::Bool => vec![Type::const_integer(1)],
         Type::Simd(elem, n) => vec![*elem, *n],
-        elem if elem.is_simd_lane() => vec![elem, Type::const_integer(1)],
         _ => unreachable!("SIMD type head"),
     }
 }

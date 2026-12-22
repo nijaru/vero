@@ -710,6 +710,138 @@ fn main() { make[bool, 1](false); }
 }
 
 #[test]
+fn generic_lane_identity_survives_module_and_trait_boundaries() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    std::fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = \"lanes\"\nroot = \".\"\nentry = \".\"\n",
+    )
+    .unwrap();
+    std::fs::create_dir(root.join("ops")).unwrap();
+    std::fs::write(
+        root.join("ops/lib.vro"),
+        r#"
+import std.simd.{Simd, SimdLane, Mask}
+
+fn width[T, const N: int](x: Simd[T, N]) -> int { N }
+
+pub fn scalar[T: SimdLane](x: T) -> T {
+    assert(width(x) == 1)
+    var a = Simd[T, 1].splat(x).reduce_sum()
+    a += x.reduce_sum()
+    (a > x).select(a, x + x)
+}
+
+pub fn choose[T, const N: int](x: Simd[T, N], a: T) -> Simd[T, N] {
+    let m = x < a
+    let low = m.select(x, a)
+    let high = m.select(a, x)
+    let both = m.select(a, a)
+    high - low + both
+}
+
+pub trait Width { fn lanes(self) -> int }
+impl[const N: int] Width for Simd[f32, N] { fn lanes(self) -> int { N } }
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("main.vro"),
+        r#"
+import .ops.{scalar, choose, Width}
+import std.simd.Simd
+fn main() {
+    assert(scalar(4i32) == 8 and scalar(1.5f32) == 3.0)
+    assert(choose(2i32, 3i32) == 4)
+    let v = choose(Simd.from([1i32, 5, 8]), 4i32)
+    assert(v.to_array()[0] == 7 and v.to_array()[1] == 5 and v.to_array()[2] == 8)
+    assert(1.0f32.lanes() == 1 and Simd.from([1.0f32, 2.0]).lanes() == 2)
+}
+"#,
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_vero"))
+        .current_dir(root)
+        .arg("run")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    simd_reject(
+        "import std.simd.Simd\ntrait Mark { fn tag(self) -> int }\nimpl Mark for f32 { fn tag(self) -> int { 0 } }\nimpl[const N: int] Mark for Simd[f32, N] { fn tag(self) -> int { N } }",
+        "overlapping impl",
+    );
+    simd_reject("fn bad[T](x: T) -> T { x.reduce_sum() }", "unknown method");
+    simd_reject(
+        "import std.simd.Simd\nfn keep[T](x: Simd[T, 1]) -> T { x }\nfn main() { let _ = keep(true) }",
+        "bool does not implement SimdLane",
+    );
+}
+
+#[test]
+fn mask_selection_does_not_guard_arithmetic() {
+    let source = r#"
+import std.simd.Simd
+fn main() {
+    let v = Simd.from([2i32, 0])
+    let active = v != 0
+    let q = active.select(100 / v, 0)
+    assert(q.reduce_sum() == 50)
+}
+"#;
+    super::expect_failure(simd_cli("run", source), "division by zero");
+    simd_run(&source.replace("100 / v", "100 / active.select(v, 1)"));
+}
+
+#[test]
+fn partial_load_marks_only_source_lanes_even_when_fill_matches() {
+    simd_run(
+        r#"
+import std.simd.{Mask, Simd}
+
+fn tail[T, const N: int](data: Span[T], base: int, fill: T) -> (Simd[T, N], Mask[N]) {
+    Simd.load_partial(data, base, fill)
+}
+
+fn main() {
+    let data = [1u8, 0, 3, 0]
+    let (full, all) = tail[u8, 3](data, 1, 0)
+    assert(all.all() and (full == 0).count() == 2)
+    let (v, live) = Simd[u8, 3].load_partial(fill: 0, src: data, base: 2)
+    assert(live.to_bits() == 3 and (v == 0).count() == 2)
+    assert(((v == 0) & live).count() == 1)
+    let (empty, none) = Simd[u8, 3].load_partial(data, 4, 9)
+    assert(not none.any() and (empty == 9).all())
+    let (one, yes) = tail[u8, 1](data, 3, 9)
+    let (pad, no) = tail[u8, 1](data, 4, 9)
+    assert(yes and one == 0 and not no and pad == 9)
+    let (wide, valid) = Simd[u8, 64].load_partial(data, 0, 0)
+    assert(valid.count() == 4 and ((wide == 0) & valid).count() == 2)
+}
+"#,
+    );
+    for base in ["-1", "2"] {
+        super::expect_failure(
+            simd_cli(
+                "run",
+                &format!(
+                    "import std.simd.Simd\nfn main() {{ let _ = Simd[i32, 4].load_partial([1i32], {base}, 0) }}"
+                ),
+            ),
+            "out of bounds",
+        );
+    }
+    simd_reject(
+        "import std.simd.{Simd, Mask}\nfn bad(a: Span[i32]) -> (Simd[i32, 3], Mask[4]) { Simd.load_partial(a, 0, 0) }",
+        "expected",
+    );
+}
+
+#[test]
 fn simd_scalar_unification_broadcast_memory_and_masks() {
     let source = r#"
 import std.simd.{Mask, Simd}

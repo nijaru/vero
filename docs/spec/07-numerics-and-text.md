@@ -89,6 +89,9 @@ body. `Mask[N]` holds one boolean per lane and imposes the same width
 constraint. For `N == 1`, `Simd[T, 1]` normalizes canonically to `T` and
 `Mask[1]` normalizes canonically to `bool`, so a width-generic function over
 `Simd[T, N]` applies directly to scalars without wrapper conversions.
+This also holds for a generic `T: SimdLane`: a scalar argument of type
+`T` fixes an inferred width to one. An implementation for every width
+over a particular lane type overlaps an implementation for that scalar.
 Lane zero is stored first in `Simd`. For a
 scalar byte width `W`, lane `i` starts at byte `i * W`, the vector
 has size `N * W` and alignment `W`, and its representation has no
@@ -115,7 +118,8 @@ bitwise operators on `bool`); `and` and `or` remain short-circuiting
 `bool`-only control flow. `any()` and `all()` test the lanes, `count()` counts
 true lanes, `first()` returns the lowest true `Index[N]` if any, and
 `to_bits()` maps lane zero to the least significant bit. `mask.select(a, b)`
-chooses the true or false vector independently in each lane. Horizontal
+evaluates both arguments in ordinary call order, then chooses independently
+in each lane. It does not suppress a trap in either argument. Horizontal
 `reduce_sum` starts with lane zero and adds successive lanes. Under strict FP,
 the result is exactly `((v[0] + v[1]) + v[2]) + ...`, rounded at each addition.
 Integer `reduce_wrapping_sum` sums lanes modulo `2^width` and permits
@@ -125,7 +129,10 @@ fast-math policy that permits reassociation can change floating-point grouping.
 `Simd.load` and `Simd.store` access `N` contiguous elements with a checked
 range. `Simd.load_or` checks `0 <= base <= src.len()`, loads available lanes
 up to `src.len()`, and fills trailing lanes with the supplied scalar without
-reading past the end. Masked loads and stores perform no address calculation
+reading past the end. `Simd.load_partial` has the same checks and returns
+both that value and a mask with lane `i` true exactly when
+`i < src.len() - base`. This mask depends only on the range, not the fill.
+Masked loads and stores perform no address calculation
 or memory access for masked-off lanes; active lanes retain ordinary bounds
 and access checks. Scalar lowering is permitted. Native register width
 and C ABI compatibility are outside this representation contract.

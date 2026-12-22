@@ -119,10 +119,10 @@ impl Body<'_, '_> {
             (CallHint::Success(ty), Type::Result { ok, .. } | Type::Option(ok))
                 if !ty.is_erased_box() && *ty != Type::Void =>
             {
-                unify_pattern(ok, &self.normalize(ty), solved);
+                self.unify_pattern(ok, &self.normalize(ty), solved);
             }
             (CallHint::Exact(Some(ty)), _) => {
-                unify_pattern(template, &self.normalize(ty), solved);
+                self.unify_pattern(template, &self.normalize(ty), solved);
             }
             _ => {}
         }
@@ -300,7 +300,7 @@ impl Body<'_, '_> {
                                         (_, "splat") => &["value"],
                                         (_, "from") => &["lanes"],
                                         (_, "load") => &["src", "base"],
-                                        (_, "load_or") => &["src", "base", "fill"],
+                                        (_, "load_or" | "load_partial") => &["src", "base", "fill"],
                                         (_, "masked_load") => &["src", "base", "mask", "fallback"],
                                         _ => &[],
                                     };
@@ -634,7 +634,7 @@ impl Body<'_, '_> {
                                     )?,
                                     span,
                                 )?
-                            } else if super::simd::has_simd_method(&recv_ty, name) {
+                            } else if self.has_simd_method(&recv_ty, name) {
                                 let labels: &[&str] = match name.as_str() {
                                     "select" => &["if_true", "if_false"],
                                     "extract" if matches!(recv_ty, Type::Mask(_) | Type::Bool) => {
@@ -920,7 +920,7 @@ impl Body<'_, '_> {
                 }
             };
             let norm = self.normalize(&value.ty);
-            unify_pattern(&param.ty, &norm, &mut solved);
+            self.unify_pattern(&param.ty, &norm, &mut solved);
             checked.push(CheckedArgument {
                 parameter: 0,
                 acquisition,
@@ -1395,12 +1395,12 @@ impl Body<'_, '_> {
             for ((_, want), param) in template.params.iter().zip(parameters) {
                 if let Some(written) = &param.ty {
                     let ty = self.ty(written)?;
-                    unify_pattern(want, &self.normalize(&ty), solved);
+                    self.unify_pattern(want, &self.normalize(&ty), solved);
                 }
             }
             if let Some(written) = result {
                 let ty = self.ty(written)?;
-                unify_pattern(&template.result, &self.normalize(&ty), solved);
+                self.unify_pattern(&template.result, &self.normalize(&ty), solved);
             }
             return Ok(());
         }
@@ -1430,11 +1430,11 @@ impl Body<'_, '_> {
     ) -> bool {
         for ((_, want), (_, ty)) in template.params.iter().zip(&actual.params) {
             if partial_subst(want, solved).is_none() {
-                unify_pattern(want, &self.normalize(ty), solved);
+                self.unify_pattern(want, &self.normalize(ty), solved);
             }
         }
         partial_subst(&template.result, solved).is_some()
-            || unify_pattern(&template.result, &self.normalize(&actual.result), solved)
+            || self.unify_pattern(&template.result, &self.normalize(&actual.result), solved)
     }
 
     pub(super) fn map_arguments(
@@ -1501,7 +1501,7 @@ impl Body<'_, '_> {
                 if let Some((template, sig)) = self.boxed_callback_constraint(p, &known) {
                     self.infer_callback_types(template, &sig, solved);
                 } else {
-                    unify_pattern(&p.ty, &known, solved);
+                    self.unify_pattern(&p.ty, &known, solved);
                 }
             }
         }
@@ -1583,7 +1583,7 @@ impl Body<'_, '_> {
                             .iter()
                             .zip(&witness.args)
                             .all(|(template, actual)| {
-                                unify_pattern(template, actual, &mut candidate)
+                                self.unify_pattern(template, actual, &mut candidate)
                             })
                             .then_some(candidate)
                     });
@@ -1829,9 +1829,35 @@ impl Body<'_, '_> {
                 arg.value = self.erase_owner(arg.value, &target)?;
             }
         } else {
-            unify_arg_with_coercion(&param.ty, &actual, param.intent, solved);
+            self.unify_arg_with_coercion(&param.ty, &actual, param.intent, solved);
         }
         Ok(arg)
+    }
+
+    fn unify_arg_with_coercion(
+        &self,
+        param_ty: &Type,
+        arg_ty: &Type,
+        intent: ParamIntent,
+        solved: &mut [Option<Type>],
+    ) {
+        if !self.unify_pattern(param_ty, arg_ty, solved) {
+            match (intent, param_ty, arg_ty) {
+                (
+                    ParamIntent::Read,
+                    Type::Span(want),
+                    Type::Array { elem, .. } | Type::List(elem),
+                )
+                | (
+                    ParamIntent::Mut,
+                    Type::MutSpan(want),
+                    Type::Array { elem, .. } | Type::List(elem),
+                ) => {
+                    self.unify_pattern(want, elem, solved);
+                }
+                _ => {}
+            }
+        }
     }
 
     fn callback_argument(
@@ -2344,27 +2370,6 @@ pub(super) fn partial_subst_and_norm(
     solved: &[Option<Type>],
 ) -> Option<Type> {
     partial_subst(ty, solved).map(|t| t.normalize(program, env))
-}
-
-fn unify_arg_with_coercion(
-    param_ty: &Type,
-    arg_ty: &Type,
-    intent: ParamIntent,
-    solved: &mut [Option<Type>],
-) {
-    if !unify_pattern(param_ty, arg_ty, solved) {
-        match (intent, param_ty, arg_ty) {
-            (ParamIntent::Read, Type::Span(want), Type::Array { elem, .. } | Type::List(elem))
-            | (
-                ParamIntent::Mut,
-                Type::MutSpan(want),
-                Type::Array { elem, .. } | Type::List(elem),
-            ) => {
-                unify_pattern(want, elem, solved);
-            }
-            _ => {}
-        }
-    }
 }
 
 pub(super) fn argument_intent(source: &ast::Expr) -> (&ast::Expr, Option<ParamIntent>) {

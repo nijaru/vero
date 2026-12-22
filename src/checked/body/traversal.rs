@@ -235,7 +235,7 @@ impl Body<'_, '_> {
                 return None;
             }
             let mut solutions = vec![None; imp.generics.params.len()];
-            if !unify_pattern(&imp.target_ty, receiver, &mut solutions) {
+            if !self.unify_pattern(&imp.target_ty, receiver, &mut solutions) {
                 return None;
             }
             let subst: Vec<Type> = solutions.into_iter().collect::<Option<_>>()?;

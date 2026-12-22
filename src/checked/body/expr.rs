@@ -378,12 +378,12 @@ impl Body<'_, '_> {
                     let lhs_ty = self.normalize(&left.ty);
                     let right = if matches!(lhs_ty, Type::Simd(..)) {
                         self.simd_broadcast_operand(right, &lhs_ty)?
-                    } else if lhs_ty.is_simd_lane() && !untyped_number(right) {
+                    } else if self.is_simd_lane(&lhs_ty) && !untyped_number(right) {
                         self.numeric_operand(right, None)?
                     } else {
                         self.numeric_operand(right, Some(&left.ty))?
                     };
-                    let (left, right) = if lhs_ty.is_simd_lane()
+                    let (left, right) = if self.is_simd_lane(&lhs_ty)
                         && let Type::Simd(elem, _) = self.normalize(&right.ty)
                         && *elem == lhs_ty
                     {
@@ -755,7 +755,7 @@ impl Body<'_, '_> {
             ));
         }
         // Primitive comparisons and operators stay as direct BinaryOp.
-        let primitive_cmp = is_number(&lhs_ty) || matches!(lhs_ty, Type::Bool | Type::Str);
+        let primitive_cmp = self.is_simd_lane(&lhs_ty) || matches!(lhs_ty, Type::Bool | Type::Str);
         if matches!(op, Eq | Ne) && !primitive_cmp {
             if !lhs_ty.is_equal_in(self.program(), &self.env.generics) {
                 return Err(invalid(
@@ -864,7 +864,7 @@ impl Body<'_, '_> {
             return Ok(self.node(span, Type::Bool, C::Match(Box::new(cmp_call), arms)));
         }
 
-        if !is_number(&lhs_ty)
+        if !self.is_simd_lane(&lhs_ty)
             && !matches!(lhs_ty, Type::Simd(..))
             && !matches!(op, And | Or)
             && !comparison(op)
@@ -927,9 +927,9 @@ impl Body<'_, '_> {
         };
         let valid = match op {
             Eq | Ne | Lt | Le | Gt | Ge => {
-                is_number(left) || matches!(left, Type::Bool | Type::Str)
+                self.is_simd_lane(left) || matches!(left, Type::Bool | Type::Str)
             }
-            Add | Sub | Mul | Div => lane.is_some() || is_number(left),
+            Add | Sub | Mul | Div => lane.is_some() || self.is_simd_lane(left),
             Rem | Shl | Shr | BitAnd | BitOr | BitXor => {
                 lane.unwrap_or(left).integer_bounds().is_some()
             }

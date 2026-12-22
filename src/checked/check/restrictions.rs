@@ -647,6 +647,7 @@ fn total_builtin(op: &BuiltinOp, args: &[CheckedArgument]) -> bool {
             SimdOp::Load
             | SimdOp::Store
             | SimdOp::LoadOr
+            | SimdOp::LoadPartial
             | SimdOp::MaskedLoad
             | SimdOp::MaskedStore,
         ) => false,

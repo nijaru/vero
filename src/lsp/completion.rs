@@ -670,7 +670,7 @@ fn members(
             continue;
         }
         let mut bindings = vec![None; f.generics.params.len()];
-        if !types::unify_pattern(owner, ty, &mut bindings) {
+        if !types::unify_pattern(program, env, owner, ty, &mut bindings) {
             continue;
         }
         if let Some(args) = bindings.into_iter().collect::<Option<Vec<_>>>()
@@ -736,7 +736,7 @@ fn members(
                     .filter(|imp| imp.trait_ref.trait_id == id)
                     .any(|imp| {
                         let mut bindings = vec![None; imp.generics.params.len()];
-                        types::unify_pattern(&imp.target_ty, ty, &mut bindings)
+                        types::unify_pattern(program, env, &imp.target_ty, ty, &mut bindings)
                             && bindings
                                 .into_iter()
                                 .collect::<Option<Vec<_>>>()

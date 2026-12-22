@@ -343,6 +343,20 @@ impl Body<'_, '_> {
         &self.checker.checked
     }
 
+    fn unify_pattern(&self, pattern: &Type, target: &Type, bindings: &mut [Option<Type>]) -> bool {
+        unify_pattern(
+            self.program(),
+            &self.env.generics,
+            pattern,
+            target,
+            bindings,
+        )
+    }
+
+    fn is_simd_lane(&self, ty: &Type) -> bool {
+        ty.is_simd_lane_in(self.program(), &self.env.generics)
+    }
+
     fn is_copy(&self, ty: &Type) -> bool {
         ty.is_copy_in(self.program(), &self.env.generics)
     }

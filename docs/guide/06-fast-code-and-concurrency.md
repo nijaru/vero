@@ -66,11 +66,31 @@ fn main() {
 32
 ```
 
-The masked load never reads a fourth element. It substitutes zero, which
+`load_or` never reads a fourth element. It substitutes zero, which
 also fails the threshold test. `select` keeps 12 and 20. End column loans
 before pushing more rows. SIMD describes lane behavior, not a guarantee of
 one machine instruction. Checked sums can still trap on intermediate
 overflow. Compare against a scalar loop before choosing a lane width.
+
+A zero fill works for that sum, but what if you want to **count zeros**?
+Use `load_partial` and exclude the padding from the comparison result.
+
+```vero
+import std.simd.Simd
+
+fn main() {
+    let readings = [10i32, 0, 20]
+    let (lanes, active) = Simd[i32, 4].load_partial(readings, 0, 0)
+    print(((lanes == 0) & active).count())?
+}
+```
+
+```text
+1
+```
+
+Without `& active`, the comparison would count two zeros: the reading and
+one fill lane.
 
 ## Choose a storage lifetime
 

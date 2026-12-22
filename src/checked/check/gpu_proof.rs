@@ -837,7 +837,14 @@ impl Proof<'_> {
                 "possible individual-lane arithmetic trap in GPU kernel (including paths to a collective)",
             ));
         }
-        if matches!(ty, Type::Simd(lane, _) if lane.integer_bounds().is_some())
+        // A generic SimdLane can specialize to an integer, including at
+        // width one. No scalar interval proof is available for that case.
+        let unproved = match ty {
+            Type::Simd(lane, _) => !matches!(**lane, Type::F32 | Type::F64),
+            Type::Param(_) | Type::AssocProj { .. } | Type::Opaque(..) => true,
+            _ => false,
+        };
+        if unproved
             && matches!(
                 op,
                 BinaryOp::Add

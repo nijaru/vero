@@ -168,7 +168,7 @@ impl Body<'_, '_> {
                 && let Some(h) = &mut hint
                 && let Some(solved) = h.solved.as_deref_mut()
             {
-                unify_pattern(&h.params[i].1, &self.normalize(ty), solved);
+                self.unify_pattern(&h.params[i].1, &self.normalize(ty), solved);
             }
             annotations.push(annotation);
         }
@@ -182,7 +182,7 @@ impl Body<'_, '_> {
                     Some(err) => Type::result(ret.clone(), err.clone()),
                     None => ret.clone(),
                 };
-                unify_pattern(template, &self.normalize(&actual), solved);
+                self.unify_pattern(template, &self.normalize(&actual), solved);
             }
             (Some(ret), err)
         } else {

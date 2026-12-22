@@ -312,6 +312,19 @@ impl<'p> Function<'_, 'p> {
         bits
     }
 
+    fn mask_prefix(&mut self, ty: &Type, count: &Value) -> Value {
+        if *ty == Type::Bool {
+            let zero = self.int("i64", 0);
+            self.icmp("sgt", count, &zero)
+        } else {
+            let (_, n) = shape(ty);
+            self.simd_map(&self.ty(ty), n, |this, i| {
+                let idx = this.int("i64", i);
+                this.icmp("slt", &idx, count)
+            })
+        }
+    }
+
     pub(super) fn simd_operation(
         &mut self,
         op: SimdOp,
@@ -326,7 +339,7 @@ impl<'p> Function<'_, 'p> {
             values[arg.parameter] = Some(
                 if matches!(
                     (op, arg.parameter),
-                    (Load | LoadOr | MaskedLoad, 0) | (Store | MaskedStore, 1)
+                    (Load | LoadOr | LoadPartial | MaskedLoad, 0) | (Store | MaskedStore, 1)
                 ) {
                     self.sequence(&arg.value)?
                 } else {
@@ -362,18 +375,7 @@ impl<'p> Function<'_, 'p> {
                     a.clone()
                 }
             }
-            MaskPrefix => {
-                if *ty == Type::Bool {
-                    let zero = self.int("i64", 0);
-                    self.icmp("sgt", a, &zero)
-                } else {
-                    let (_, n) = shape(ty);
-                    self.simd_map(&self.ty(ty), n, |this, i| {
-                        let idx = this.int("i64", i);
-                        this.icmp("slt", &idx, a)
-                    })
-                }
-            }
+            MaskPrefix => self.mask_prefix(ty, a),
             MaskCount => {
                 if *arg_ty(0) == Type::Bool {
                     self.cast("zext", a, "i64")
@@ -628,13 +630,22 @@ impl<'p> Function<'_, 'p> {
                     self.unit()
                 }
             }
-            LoadOr => {
+            LoadOr | LoadPartial => {
+                let (lanes, mask) = match ty {
+                    Type::Tuple(fields) => (&fields[0], Some(&fields[1])),
+                    _ => (ty, None),
+                };
                 let (ptr, len) = self.view_parts(a);
                 // Unsigned comparison rejects both base < 0 and base > len.
                 let valid_base = self.icmp("ule", &values[1], &len);
-                self.require(&valid_base, span, "SIMD load_or base index out of bounds");
-                if !matches!(ty, Type::Simd(..)) {
-                    let lane_ir = self.ty(ty);
+                self.require(
+                    &valid_base,
+                    span,
+                    "SIMD partial load base index out of bounds",
+                );
+                let rem = self.op("sub", &len, &values[1]);
+                let loaded = if !matches!(lanes, Type::Simd(..)) {
+                    let lane_ir = self.ty(lanes);
                     let has = self.icmp("ult", &values[1], &len);
                     self.choose(
                         &has,
@@ -647,10 +658,9 @@ impl<'p> Function<'_, 'p> {
                     )
                     .unwrap()
                 } else {
-                    let (elem, n) = shape(ty);
+                    let (elem, n) = shape(lanes);
                     let lane_ir = self.ty(elem);
-                    let array = self.ty(ty);
-                    let rem = self.op("sub", &len, &values[1]);
+                    let array = self.ty(lanes);
                     let width = self.int("i64", n);
                     let full = self.icmp("uge", &rem, &width);
                     self.choose(
@@ -679,6 +689,14 @@ impl<'p> Function<'_, 'p> {
                         },
                     )
                     .unwrap()
+                };
+                if let Some(mask) = mask {
+                    let active = self.mask_prefix(mask, &rem);
+                    let pair = self.zero(&self.ty(ty));
+                    let pair = self.insert(&pair, 0, &loaded);
+                    self.insert(&pair, 1, &active)
+                } else {
+                    loaded
                 }
             }
             MaskedLoad => {

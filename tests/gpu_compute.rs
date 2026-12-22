@@ -287,6 +287,17 @@ fn generic_kernel_specializations_and_api() {
 #[test]
 fn generic_kernel_proofs_reject_unused_invalid_definitions() {
     let definitions = GENERIC.split("fn tile_case").next().unwrap();
+    let unchecked = definitions
+        .replace("import std.gpu", "import std.gpu\nimport std.simd.SimdLane")
+        .replace("T: Transfer + Copy", "T: Transfer + SimdLane")
+        .replace("x = value", "x = value + value");
+    let dir = fixture(&unchecked);
+    let result = cli(dir.path(), &["check", "main.vro"]);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        !result.status.success() && stderr.contains("arithmetic trap"),
+        "{stderr}"
+    );
     for (old, new, needle) in [
         ("T: Transfer + Copy", "T: Copy", "Transfer"),
         ("T: Transfer + Copy", "T: Transfer", "move"),

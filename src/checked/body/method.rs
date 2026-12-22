@@ -162,8 +162,8 @@ impl Body<'_, '_> {
                     }
                     _ => unreachable!(),
                 };
-                if !unify_pattern(owner, &target, &mut bindings)
-                    || receiver.is_some_and(|ty| !unify_pattern(ty, &target, &mut bindings))
+                if !self.unify_pattern(owner, &target, &mut bindings)
+                    || receiver.is_some_and(|ty| !self.unify_pattern(ty, &target, &mut bindings))
                 {
                     continue;
                 }
@@ -196,9 +196,9 @@ impl Body<'_, '_> {
                 continue;
             }
             let mut bindings = vec![None; f.generics.params.len()];
-            if !unify_pattern(owner, ty, &mut bindings)
+            if !self.unify_pattern(owner, ty, &mut bindings)
                 || receiver_pattern(f, owner)
-                    .is_some_and(|pattern| !unify_pattern(pattern, ty, &mut bindings))
+                    .is_some_and(|pattern| !self.unify_pattern(pattern, ty, &mut bindings))
             {
                 continue;
             }
@@ -421,7 +421,7 @@ impl Body<'_, '_> {
                                 return None;
                             }
                             let mut bindings = vec![None; imp.generics.params.len()];
-                            if !unify_pattern(&imp.target_ty, recv_ty, &mut bindings) {
+                            if !self.unify_pattern(&imp.target_ty, recv_ty, &mut bindings) {
                                 return None;
                             }
                             let subst: Vec<Type> = bindings.into_iter().collect::<Option<_>>()?;

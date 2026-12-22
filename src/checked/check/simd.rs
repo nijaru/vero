@@ -106,7 +106,9 @@ impl Checker<'_> {
         }
     }
 
-    pub(in crate::checked) fn simd_type(
+    /// Keep the checked head until associated operations have taken their
+    /// arguments. Only a value type collapses to its scalar at width one.
+    pub(in crate::checked) fn simd_head(
         &mut self,
         declaration: Declaration,
         args: &[TypeArgument],
@@ -131,7 +133,7 @@ impl Checker<'_> {
             _ => unreachable!("SIMD type declaration"),
         };
         self.require_simd_type(&ty, env, span)?;
-        Ok(ty.normalize(&self.checked, &env.generics))
+        Ok(ty.map_children(|t| t.normalize(&self.checked, &env.generics)))
     }
 
     pub(in crate::checked) fn require_simd_type(

@@ -546,7 +546,7 @@ impl Body<'_, '_> {
                             .filter(|imp| imp.trait_ref.trait_id == trait_id)
                             .any(|imp| {
                                 let mut bindings = vec![None; imp.generics.params.len()];
-                                unify_pattern(&imp.target_ty, ty, &mut bindings)
+                                self.unify_pattern(&imp.target_ty, ty, &mut bindings)
                                     && bindings
                                         .into_iter()
                                         .collect::<Option<Vec<_>>>()

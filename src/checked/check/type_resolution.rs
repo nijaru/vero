@@ -603,9 +603,9 @@ impl Checker<'_> {
                         | Declaration::RawSpan(_)
                         | Declaration::CVoid
                         | Declaration::CInteger(_) => self.ffi_type(decl, args, env, span)?,
-                        Declaration::Index | Declaration::Simd | Declaration::Mask => {
-                            self.simd_type(decl, args, env, span)?
-                        }
+                        Declaration::Index | Declaration::Simd | Declaration::Mask => self
+                            .simd_head(decl, args, env, span)?
+                            .normalize(&self.checked, &env.generics),
                         Declaration::Table(kind) => self.table_type(kind, args, env, span)?,
                         Declaration::Arena => {
                             if !args.is_empty() {

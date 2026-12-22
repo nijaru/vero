@@ -27,7 +27,9 @@ fn extract(self, index: Index[N]) -> bool
 
 `Mask.prefix(count)` enables lanes `0..count` (clamped to `0..=N`). `select`
 chooses `if_true` or `if_false` lane by lane and accepts a scalar `T` for
-either or both operands when `T` matches the vector lane type. `any` tests
+either or both operands when `T` matches the vector lane type. Both arguments
+are evaluated: `(v != 0).select(100 / v, 0)` still traps on a zero integer
+lane. Select safe divisors **before** dividing. `any` tests
 whether at least one lane is true; `all` requires every lane; `count` returns
 the number of true lanes; `first` returns the lowest true lane index or
 `None`. `extract` reads one lane. `to_bits` sets bit `i` for each true lane
@@ -54,6 +56,7 @@ fn reduce_max(self) -> T
 fn load(src: Span[T], base: int) -> Simd[T, N]
 fn store(self, mut dst: MutSpan[T], base: int) -> void
 fn load_or(src: Span[T], base: int, fill: T) -> Simd[T, N]
+fn load_partial(src: Span[T], base: int, fill: T) -> (Simd[T, N], Mask[N])
 fn masked_load(src: Span[T], base: int, mask: Mask[N],
     fallback: Simd[T, N]) -> Simd[T, N]
 fn masked_store(self, mut dst: MutSpan[T], base: int, mask: Mask[N]) -> void
@@ -72,7 +75,12 @@ smallest and largest lane, respectively. Floating min and max propagate NaN
 and order negative zero below positive zero. `load` and `store` check the
 contiguous range `base..base + N` once. `load_or` checks `0 <= base <= src.len()`,
 loads available lanes up to `src.len()`, and fills trailing lanes with `fill`
-without reading past the end. Masked loads and stores on host spans operate
+without reading past the end. `load_partial` returns the same lanes together
+with `Mask[N].prefix(src.len() - base)`. At the end of the span no lane is
+active. At width one the result is `(T, bool)`. Use this form when the fill
+could match a query or otherwise change a result.
+
+Masked loads and stores on host spans operate
 in host space: active lane `i` accesses element `base + i` with ordinary
 checked indexing, while inactive lanes evaluate no address, load the
 corresponding fallback lane, and leave destination memory untouched on store.

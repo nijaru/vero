@@ -102,7 +102,7 @@ impl Body<'_, '_> {
                     }
                     self.writable(&place)?;
                     let ty = self.normalize(&place.ty);
-                    if *op != "=" && !is_number(&ty) && !matches!(ty, Type::Simd(..)) {
+                    if *op != "=" && !self.is_simd_lane(&ty) && !matches!(ty, Type::Simd(..)) {
                         let op = binary_op(op.trim_end_matches('='), stmt.span)?;
                         self.require_operator(Operator::Binary(op), &ty, stmt.span)?;
                         let update = self

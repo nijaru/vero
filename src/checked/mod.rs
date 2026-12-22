@@ -1584,6 +1584,7 @@ pub enum SimdOp {
     Load,
     Store,
     LoadOr,
+    LoadPartial,
     MaskedLoad,
     MaskedStore,
 }
