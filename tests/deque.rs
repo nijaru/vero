@@ -177,8 +177,8 @@ fn deque_rejects_invalid_storage_and_element_access() {
             "method front requires Text to implement Copy",
         ),
         (
-            "let q = Deque[int].new(); let _ = q.span()",
-            "unknown method span",
+            "let q = Deque[int].new(); let _ = q[..]",
+            "type does not support indexing",
         ),
         (
             "var result = \"safe\"; { let q = Deque[Text].new(); if let item = q.inspect_front() { result = item.str() } }; assert(result == \"safe\")",

@@ -87,7 +87,7 @@ fn main() {
     assert(second == "two" and rest == "three\r")
     assert(first == "one")
     var bytes: Array[u8, 4] = [255, 13, 10, 1]
-    var data = bytes.span()
+    var data = bytes[..]
     let a = raw(mut data) ?? "".bytes()
     let b = data.next_line() ?? "".bytes()
     assert(b[0] == 1 and data.is_empty())
@@ -218,7 +218,7 @@ fn verify_file() -> ! AllocationError {
     var bytes: Bytes = Bytes.new()
     bytes.push(255)?
     assert(bytes.len() == 1 and bytes[0] == 255 and bytes.contains(255))
-    let Err(_) = Str.try_from_bytes(bytes.span()) else { assert(false); return }
+    let Err(_) = Str.try_from_bytes(bytes[..]) else { assert(false); return }
 }
 
 fn main() {
@@ -354,8 +354,12 @@ fn main() {
     for (k, v) in m { assert(k.str() == "city" and v.str() == "Lima4") }
     for k in m.keys() { assert(k.str() == "city") }
     for v in m.values() { assert(v.str() == "Lima4") }
-    for mut v in m.values_mut() { v = text("ok")? }
-    m.each_entry_mut(|k, mut v| {
+    {
+        var values = mut m.values()
+        for mut v in values { v = text("ready")? }
+    }
+    for mut v in m.values() { assert(v.str() == "ready"); v = text("ok")? }
+    m.each_entry(|k, mut v| {
         assert(k.str() == "city" and v.str() == "ok")
         v = text("done") catch _ => trap()
         .Stop

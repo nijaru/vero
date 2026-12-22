@@ -57,7 +57,7 @@ fn see(graph: Graph[Node], id: NodeId[Node]) -> PoolView[Node]? from graph {
 }
 
 fn edges_of(graph: Graph[Node], id: NodeId[Node]) -> Span[NodeId[Node]?]? from graph {
-    if let Some(n) = see(graph, id) { return Some(n.edges.span()) }
+    if let Some(n) = see(graph, id) { return Some(n.edges[..]) }
     None
 }
 
@@ -83,7 +83,7 @@ fn exercise() -> ! Stop {
         visited.insert(current, i) catch _ => assert(false)
         let n = see(graph, current) ?? fail .Done
         let copied = n
-        let edges = copied.edges.span()
+        let edges = copied.edges[..]
         let next = edges[0] ?? fail .Done
         assert(n.visits == 0)
         if let stored = graph.inspect(current) {
@@ -252,7 +252,7 @@ fn main() {
         let first = other.insert(i)?
         if let n = other.inspect(first) { assert(n == i) } else { assert(false) }
         if let Some(_) = other.get(live) { assert(false) }
-        for old in stale.span() {
+        for old in stale[..] {
             assert(old != first)
             if let Some(_) = other.get(old) { assert(false) }
         }
@@ -302,7 +302,7 @@ fn rejects_pool_loan_storage_and_visibility_violations() {
     }
     for (setup, use_after) in [
         ("", "assert(v.x[0] == 1)"),
-        ("let s = v.x.span()", "assert(s[0] == 1)"),
+        ("let s = v.x[..]", "assert(s[0] == 1)"),
     ] {
         reject(
             &format!(

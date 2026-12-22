@@ -302,7 +302,7 @@ impl Checker<'_> {
                 Read,
             ),
             (
-                "values_mut",
+                "values",
                 value.clone(),
                 EntryVisit::ValueMut,
                 b.each_mut_trait,
@@ -311,7 +311,7 @@ impl Checker<'_> {
             ),
         ] {
             let wrapper = self.collection_wrapper(
-                name,
+                if receiver == Mut { "MutValues" } else { name },
                 false,
                 true,
                 map_gen.clone(),
@@ -377,7 +377,7 @@ impl Checker<'_> {
             result: Type::Enum(b.control_enum, vec![]),
         }));
         let mut f = io_function(
-            "each_entry_mut",
+            "each_entry",
             params(&[("self", Mut, map.clone()), ("visit", Read, visitor)]),
             Type::Void,
             None,

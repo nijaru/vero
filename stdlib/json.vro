@@ -588,7 +588,7 @@ impl[S: TextSink] Writer[S] {
 
 impl Document {
     pub fn root(self) -> Value from self {
-        Value { source: self.source, nodes: self.nodes.span() }
+        Value { source: self.source, nodes: self.nodes[..] }
     }
 }
 

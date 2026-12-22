@@ -287,7 +287,7 @@ impl Checker<'_> {
             O::Span,
         );
         method(
-            "span_mut",
+            "span",
             buffer.clone(),
             Mut,
             1,

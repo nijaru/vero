@@ -64,18 +64,18 @@ impl[T] Span[T] {
 
 impl[T] MutSpan[T] {
     pub fn contains(self, target: T) -> bool where T: Equal {
-        self.span().contains(target)
+        self[..].contains(target)
     }
 }
 
 impl[T, const N: int] Array[T, N] {
     pub fn contains(self, target: T) -> bool where T: Equal {
-        self.span().contains(target)
+        self[..].contains(target)
     }
 }
 
 impl[T] List[T] {
     pub fn contains(self, target: T) -> bool where T: Equal {
-        self.span().contains(target)
+        self[..].contains(target)
     }
 }

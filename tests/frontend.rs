@@ -832,7 +832,7 @@ struct Edge {
 }
 
 fn slice_from(bytes: Span[u8], from: int, to: int) -> Span[u8] from bytes {
-    bytes.slice(from..to)
+    bytes[from..to]
 }
 
 fn echo(from: Str) -> Str from from {

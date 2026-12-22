@@ -706,6 +706,28 @@ pub enum ProjectionIntent {
 }
 
 impl CheckedFunction {
+    /// Only paired lending operations select a receiver by access. An
+    /// ordinary method with `mut self` still has a single, fixed contract.
+    pub(crate) fn builtin_projection_intent(&self) -> Option<ProjectionIntent> {
+        if !self.is_builtin {
+            return None;
+        }
+        let CheckedExprKind::Call(CallTarget::Builtin(op), _) = &self.body.tail.as_ref()?.kind
+        else {
+            return None;
+        };
+        match op {
+            BuiltinOp::MapView | BuiltinOp::Gpu(gpu::GpuOp::Span | gpu::GpuOp::SpanMut) => {
+                Some(if self.params.first()?.intent == ParamIntent::Mut {
+                    ProjectionIntent::Mut
+                } else {
+                    ProjectionIntent::Read
+                })
+            }
+            _ => None,
+        }
+    }
+
     /// Even a required projection can bypass its body on acquisition failure.
     pub fn guaranteed_yield(&self) -> bool {
         self.accessor.as_ref().unwrap().always && self.result_header_err.is_none()

@@ -3,49 +3,54 @@ use super::*;
 use crate::syntax::lexer::Literal;
 
 impl Body<'_, '_> {
+    pub(super) fn sequence_view(
+        base: &CheckedExpr,
+        elem: Type,
+        exclusive: bool,
+    ) -> Result<(Type, Acquisition)> {
+        if !exclusive {
+            return Ok((Type::Span(Box::new(elem)), Acquisition::Span));
+        }
+        if matches!(base.ty, Type::Span(_)) {
+            return Err(
+                Diagnostic::invalid("V1003", "cannot borrow a shared span exclusively")
+                    .at(base.span),
+            );
+        }
+        Ok((Type::MutSpan(Box::new(elem)), Acquisition::MutSpan))
+    }
+
     fn range_projection(
         &mut self,
         base: CheckedExpr,
         elem: Type,
-        range: CheckedExpr,
+        range: Option<CheckedExpr>,
         exclusive: bool,
         span: Span,
         expected: Option<&Type>,
     ) -> Result<CheckedExpr> {
-        let (ty, acquisition) = if exclusive {
-            if matches!(base.ty, Type::Span(_)) {
-                return Err(Diagnostic::invalid(
-                    "V1003",
-                    "cannot borrow a shared span exclusively",
-                )
-                .at(base.span));
-            }
+        let (ty, acquisition) = Self::sequence_view(&base, elem, exclusive)?;
+        if exclusive {
             self.reborrow_receiver(&base)?;
-            (Type::MutSpan(Box::new(elem)), Acquisition::MutSpan)
-        } else {
-            (Type::Span(Box::new(elem)), Acquisition::Span)
-        };
-        let args = vec![
-            CheckedArgument {
-                parameter: 0,
-                acquisition,
-                value: base,
-            },
-            CheckedArgument {
+        }
+        let mut args = vec![CheckedArgument {
+            parameter: 0,
+            acquisition,
+            value: base,
+        }];
+        let op = if let Some(range) = range {
+            args.push(CheckedArgument {
                 parameter: 1,
                 acquisition: Acquisition::Read,
                 value: range,
-            },
-        ];
-        self.finish_expr(
-            span,
-            ty,
-            C::Call(
-                CallTarget::Builtin(BuiltinOp::Slice { fallible: false }),
-                args,
-            ),
-            expected,
-        )
+            });
+            BuiltinOp::Slice { fallible: false }
+        } else if exclusive {
+            BuiltinOp::SpanMut
+        } else {
+            BuiltinOp::Span
+        };
+        self.finish_expr(span, ty, C::Call(CallTarget::Builtin(op), args), expected)
     }
 
     fn exclusive_projection(
@@ -54,29 +59,48 @@ impl Body<'_, '_> {
         expected: Option<&Type>,
         span: Span,
     ) -> Result<CheckedExpr> {
+        if argument_intent(source).1 == Some(ParamIntent::Mut) {
+            return Err(invalid(source.span, "duplicate mut on a projection"));
+        }
+        if let E::Propagate(inner) = &source.kind {
+            self.ensure_transfer(span)?;
+            let view = self.exclusive_projection(inner, None, inner.span)?;
+            let value = self.acquire_sum_value(view)?;
+            return self.propagate_value(value, expected, span);
+        }
         let mut expr = self.expr_with_access(source, expected, true)?;
-        if !Self::exclusive_range(source, &expr)
+        if !self.is_exclusive_projection(&expr)
             && Self::column_acquisition(&expr) != Some(Acquisition::MutSpan)
         {
             return Err(invalid(
                 span,
-                "mut expression requires a writable table column or sequence range",
+                "mut requires a writable range, table column, or lending operation",
             ));
         }
         expr.span = span;
         Ok(expr)
     }
 
-    pub(super) fn exclusive_range(mut source: &ast::Expr, value: &CheckedExpr) -> bool {
-        while let E::Group(inner) = &source.kind {
-            source = inner;
+    pub(super) fn is_exclusive_projection(&self, value: &CheckedExpr) -> bool {
+        match &value.kind {
+            C::Call(
+                CallTarget::Builtin(
+                    BuiltinOp::SpanMut
+                    | BuiltinOp::Slice { .. }
+                    | BuiltinOp::SplitAt
+                    | BuiltinOp::Table(TableOp::SpanMut | TableOp::SplitAt),
+                ),
+                args,
+            ) => matches!(args[0].acquisition, Acquisition::MutSpan | Acquisition::Mut),
+            C::Call(CallTarget::Builtin(BuiltinOp::Gpu(super::super::gpu::GpuOp::SpanMut)), _) => {
+                true
+            }
+            C::Call(CallTarget::Function(id, _), _) => {
+                self.program().functions[id.0].builtin_projection_intent()
+                    == Some(ProjectionIntent::Mut)
+            }
+            _ => false,
         }
-        matches!(source.kind, E::Index(..))
-            && matches!(value.ty, Type::MutSpan(_))
-            && matches!(
-                value.kind,
-                C::Call(CallTarget::Builtin(BuiltinOp::Slice { fallible: false }), _)
-            )
     }
 
     pub(super) fn finish_expr(
@@ -277,11 +301,21 @@ impl Body<'_, '_> {
                     .element()
                     .cloned()
                     .ok_or_else(|| invalid(span, "type does not support indexing"))?;
+                if matches!(
+                    arg.kind,
+                    E::Range {
+                        start: None,
+                        end: None,
+                        inclusive: false
+                    }
+                ) {
+                    return self.range_projection(base, ty, None, exclusive, span, expected);
+                }
                 // Infer the operand before choosing element or range access.
                 // An int hint here would force e.g. identity(range) to return int.
                 let index = self.index_operand(arg, None)?;
                 if matches!(self.normalize(&index.ty), Type::Range(elem) if *elem == Type::Int) {
-                    return self.range_projection(base, ty, index, exclusive, span, expected);
+                    return self.range_projection(base, ty, Some(index), exclusive, span, expected);
                 }
                 let index = self.widen_index(index);
                 self.expect(index.span, &index.ty, Some(&Type::Int))?;
@@ -343,7 +377,14 @@ impl Body<'_, '_> {
                 fields,
             } => return self.record(constructor, fields, expected, span),
             E::Call(callee, args) => {
-                return self.call(callee, args, CallHint::Exact(expected), span, None);
+                return self.call(
+                    callee,
+                    args,
+                    CallHint::Exact(expected),
+                    span,
+                    None,
+                    exclusive,
+                );
             }
             E::Unary("-", inner)
                 if matches!(
@@ -537,6 +578,7 @@ impl Body<'_, '_> {
                         CallHint::Exact(None),
                         source.span,
                         Some(projection),
+                        false,
                     )?;
                     if matches!(value.kind, C::WithProjection { .. }) {
                         self.expect(span, &value.ty, expected)?;
@@ -570,6 +612,7 @@ impl Body<'_, '_> {
                             CallHint::Exact(None),
                             source.span,
                             Some(projection),
+                            false,
                         )?;
                         if matches!(value.kind, C::WithProjection { .. }) {
                             self.scopes.pop();
@@ -603,122 +646,7 @@ impl Body<'_, '_> {
                 (ty, C::Match(Box::new(scrutinee), checked))
             }
             E::Loop { label, head, body } => {
-                let id = LoopId(self.next_loop);
-                self.next_loop += 1;
-                let pull_head = match head.as_ref() {
-                    LoopHead::Pull(pattern, marker, source) => {
-                        Some((pattern, Some(*marker), source))
-                    }
-                    LoopHead::For(pattern, source)
-                        if argument_intent(source).1 == Some(ParamIntent::Mut)
-                            && !matches!(pattern.kind, P::Access(..)) =>
-                    {
-                        Some((pattern, None, source))
-                    }
-                    _ => None,
-                };
-                let range = if pull_head.is_none()
-                    && let LoopHead::For(pattern, source) = head.as_ref()
-                {
-                    let (source, written) = argument_intent(source);
-                    let (pattern, mutable) = match &pattern.kind {
-                        P::Access(ast::Intent::Mut, inner) => (inner.as_ref(), true),
-                        P::Access(..) => {
-                            return Err(invalid(pattern.span, "invalid for binding intent"));
-                        }
-                        _ => (pattern, false),
-                    };
-                    let source = self.expr(source, None)?;
-                    if source.ty == Type::Never {
-                        return Ok(source);
-                    }
-                    if self.gpu_partition_element(&source.ty).is_some() {
-                        if !mutable || written.is_some() {
-                            return Err(invalid(
-                                source.span,
-                                "GPU partition requires a mutable iteration binding",
-                            ));
-                        }
-                    } else if !matches!(source.ty, Type::Range(_)) || mutable || written.is_some() {
-                        let value = self
-                            .traversal(id, label, pattern, mutable, written, source, body, span)?;
-                        if expected == Some(&Type::Void) {
-                            traversal::check_discard(&value)?;
-                        }
-                        self.expect(span, &value.ty, expected)?;
-                        return Ok(value);
-                    }
-                    Some(source)
-                } else {
-                    None
-                };
-                self.scopes.push(BTreeMap::new());
-                // The cursor initializer runs outside the loop. In particular,
-                // a transfer in a call argument cannot target this loop.
-                let (pull, cursor) = if let Some((pattern, marker, source)) = pull_head {
-                    let (condition, binding) = self.pull_condition(pattern, marker, source)?;
-                    (Some(condition), binding)
-                } else {
-                    (None, None)
-                };
-                let result = match head.as_ref() {
-                    LoopHead::Loop => expected.cloned(),
-                    _ => Some(Type::Void),
-                };
-                self.loops.push(LoopContext {
-                    id,
-                    label: label.clone(),
-                    breaks: false,
-                    result,
-                    induction: None,
-                    index_bounds: BTreeMap::new(),
-                });
-                let head = match head.as_ref() {
-                    LoopHead::Pull(..) => CheckedLoopHead::While(pull.unwrap()),
-                    LoopHead::For(..) if pull.is_some() => CheckedLoopHead::While(pull.unwrap()),
-                    LoopHead::Loop => CheckedLoopHead::Loop,
-                    LoopHead::While(condition) => {
-                        CheckedLoopHead::While(self.condition(condition)?)
-                    }
-                    LoopHead::For(pattern, _) => {
-                        let range = range.unwrap();
-                        let (pattern, elem, mutable) = if let Type::Range(elem) = &range.ty {
-                            (pattern, (**elem).clone(), false)
-                        } else if let Some(elem) = self.gpu_partition_element(&range.ty)
-                            && let P::Access(ast::Intent::Mut, inner) = &pattern.kind
-                        {
-                            (inner.as_ref(), elem, true)
-                        } else {
-                            return Err(invalid(
-                                range.span,
-                                "for requires an integer range or lane partition",
-                            ));
-                        };
-                        let pattern = self.pattern(pattern, &elem, mutable)?;
-                        if !self.irrefutable(&pattern) {
-                            return Err(invalid(pattern.span, "for pattern must be irrefutable"));
-                        }
-                        self.record_range_bound(&pattern, &range);
-                        CheckedLoopHead::For(pattern, range)
-                    }
-                };
-                let body = self.block(body, Some(&Type::Void), true)?;
-                self.scopes.pop();
-                let context = self.loops.pop().unwrap();
-                let ty = if matches!(head, CheckedLoopHead::Loop) && !context.breaks {
-                    Type::Never
-                } else {
-                    context.result.unwrap_or(Type::Void)
-                };
-                let kind = C::Loop(id, Box::new(head), body, Vec::new());
-                if let Some(binding) = cursor {
-                    let mut block = empty_block(span);
-                    block.statements.push(binding);
-                    block.tail = Some(Box::new(self.node(span, ty.clone(), kind)));
-                    (ty, C::Block(block))
-                } else {
-                    (ty, kind)
-                }
+                return self.loop_expr(label, head, body, span, expected);
             }
             E::Transfer { kind, label, value } => {
                 return self.transfer(kind, label.as_deref(), value.as_deref(), span);
@@ -730,6 +658,129 @@ impl Body<'_, '_> {
             self.checker.checked.unsafe_blocks.insert(resolved.id);
         }
         self.coerce_expr(resolved, expected)
+    }
+
+    fn loop_expr(
+        &mut self,
+        label: &Option<String>,
+        head: &LoopHead,
+        body: &ast::Block,
+        span: Span,
+        expected: Option<&Type>,
+    ) -> Result<CheckedExpr> {
+        let id = LoopId(self.next_loop);
+        self.next_loop += 1;
+        let pull_head = match head {
+            LoopHead::Pull(pattern, marker, source) => Some((pattern, Some(*marker), source)),
+            LoopHead::For(pattern, source)
+                if argument_intent(source).1 == Some(ParamIntent::Mut)
+                    && !matches!(pattern.kind, P::Access(..)) =>
+            {
+                Some((pattern, None, source))
+            }
+            _ => None,
+        };
+        let range = if pull_head.is_none()
+            && let LoopHead::For(pattern, source) = head
+        {
+            let (source, written) = argument_intent(source);
+            let (pattern, mutable) = match &pattern.kind {
+                P::Access(ast::Intent::Mut, inner) => (inner.as_ref(), true),
+                P::Access(..) => {
+                    return Err(invalid(pattern.span, "invalid for binding intent"));
+                }
+                _ => (pattern, false),
+            };
+            let source = self.expr_with_access(source, None, mutable)?;
+            if source.ty == Type::Never {
+                return Ok(source);
+            }
+            if self.gpu_partition_element(&source.ty).is_some() {
+                if !mutable || written.is_some() {
+                    return Err(invalid(
+                        source.span,
+                        "GPU partition requires a mutable iteration binding",
+                    ));
+                }
+            } else if !matches!(source.ty, Type::Range(_)) || mutable || written.is_some() {
+                let value =
+                    self.traversal(id, label, pattern, mutable, written, source, body, span)?;
+                if expected == Some(&Type::Void) {
+                    traversal::check_discard(&value)?;
+                }
+                self.expect(span, &value.ty, expected)?;
+                return Ok(value);
+            }
+            Some(source)
+        } else {
+            None
+        };
+        self.scopes.push(BTreeMap::new());
+        // The cursor initializer runs outside the loop. In particular,
+        // a transfer in a call argument cannot target this loop.
+        let (pull, cursor) = if let Some((pattern, marker, source)) = pull_head {
+            let (condition, binding) = self.pull_condition(pattern, marker, source)?;
+            (Some(condition), binding)
+        } else {
+            (None, None)
+        };
+        let result = match head {
+            LoopHead::Loop => expected.cloned(),
+            _ => Some(Type::Void),
+        };
+        self.loops.push(LoopContext {
+            id,
+            label: label.clone(),
+            breaks: false,
+            result,
+            induction: None,
+            index_bounds: BTreeMap::new(),
+        });
+        let head = match head {
+            LoopHead::Pull(..) => CheckedLoopHead::While(pull.unwrap()),
+            LoopHead::For(..) if pull.is_some() => CheckedLoopHead::While(pull.unwrap()),
+            LoopHead::Loop => CheckedLoopHead::Loop,
+            LoopHead::While(condition) => CheckedLoopHead::While(self.condition(condition)?),
+            LoopHead::For(pattern, _) => {
+                let range = range.unwrap();
+                let (pattern, elem, mutable) = if let Type::Range(elem) = &range.ty {
+                    (pattern, (**elem).clone(), false)
+                } else if let Some(elem) = self.gpu_partition_element(&range.ty)
+                    && let P::Access(ast::Intent::Mut, inner) = &pattern.kind
+                {
+                    (inner.as_ref(), elem, true)
+                } else {
+                    return Err(invalid(
+                        range.span,
+                        "for requires an integer range or lane partition",
+                    ));
+                };
+                let pattern = self.pattern(pattern, &elem, mutable)?;
+                if !self.irrefutable(&pattern) {
+                    return Err(invalid(pattern.span, "for pattern must be irrefutable"));
+                }
+                self.record_range_bound(&pattern, &range);
+                CheckedLoopHead::For(pattern, range)
+            }
+        };
+        let body = self.block(body, Some(&Type::Void), true)?;
+        self.scopes.pop();
+        let context = self.loops.pop().unwrap();
+        let ty = if matches!(head, CheckedLoopHead::Loop) && !context.breaks {
+            Type::Never
+        } else {
+            context.result.unwrap_or(Type::Void)
+        };
+        let kind = C::Loop(id, Box::new(head), body, Vec::new());
+        let (ty, kind) = if let Some(binding) = cursor {
+            let mut block = empty_block(span);
+            block.statements.push(binding);
+            block.tail = Some(Box::new(self.node(span, ty.clone(), kind)));
+            (ty, C::Block(block))
+        } else {
+            (ty, kind)
+        };
+        self.finish_expr(span, ty, kind, expected)
     }
 
     fn operator_call<const N: usize>(

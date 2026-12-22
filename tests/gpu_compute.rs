@@ -224,7 +224,7 @@ fn tile_case[const S: int](src: Span[u32], mut host: MutSpan[u32]) -> ! gpu.Erro
     let device = gpu.open()?
     let input = device.upload(src)?
     var output = device.allocate_zeroed[u32](host.len())?
-    var dst = output.span_mut()
+    var dst = mut output.span()
     device.submit(tile_copy, gpu.tiled[S, S]((1, 1)), input.span(), mut dst, 99u32)?.wait()?
     device.download_async(output.span(), mut host)?.wait()?
 }
@@ -232,13 +232,13 @@ fn tile_case[const S: int](src: Span[u32], mut host: MutSpan[u32]) -> ! gpu.Erro
 fn main() -> ! gpu.Error {
     let d = gpu.open()?
     var buffer = d.allocate_zeroed[u64](5)?
-    var xs = buffer.span_mut()
+    var xs = mut buffer.span()
     d.submit(fill[u64], gpu.linear(2), mut xs, 42)?.wait()?
     var out = [0u64; 5]
     d.download_async(buffer.span(), mut out)?.wait()?
     for x in out { assert(x == 42) }
     var floats = d.upload([2.0f32, 3.5, 4.0])?
-    var samples = floats.span_mut()
+    var samples = mut floats.span()
     d.submit(scale, gpu.linear(2), mut samples, 2.0f32)?.wait()?
     var scaled = [0.0f32; 3]
     d.download_async(floats.span(), mut scaled)?.wait()?
@@ -252,7 +252,7 @@ fn main() -> ! gpu.Error {
 
     let input = d.upload([7u8, 8, 9, 10])?
     var output = d.allocate_zeroed[u8](4)?
-    var dst = output.span_mut()
+    var dst = mut output.span()
     match d.submit(tile_copy[u8, 3], gpu.tiled[3, 3]((1, 1)), input.span(), mut dst, 0) {
         Ok(ticket) => { (take ticket).wait()?; assert(false) },
         Err(e) => assert(e == .Admission),

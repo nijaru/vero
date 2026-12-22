@@ -33,11 +33,11 @@ fn main() -> ! gpu.Error {
     let device = gpu.open()?
     var source = device.upload[f32](input)?
     var output = device.allocate_zeroed[f32](cells)?
-    var xs = source.span_mut()
+    var xs = mut source.span()
     let squared = device.submit(square, gpu.linear(cells), mut xs)?
     (take squared).wait()?
     let src = source.span()
-    var dst = output.span_mut()
+    var dst = mut output.span()
     let groups = ((width + side - 1) / side, (height + side - 1) / side)
     let transposed = device.submit(transpose, gpu.tiled[2, 2](groups), src, mut dst)?
     (take transposed).wait()?

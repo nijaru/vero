@@ -40,6 +40,9 @@ fn advance(mut bytes: MutSpan[u8]) {
     bytes = mut bytes[1..]
     bytes[0] = b'G'
 }
+fn checked_tail(mut page: MutSpan[u8], start: int) -> ! SliceError {
+    advance(mut page.try_slice(start..)?)
+}
 fn bound(mut calls: int, n: int) -> int {
     assert(calls == n)
     calls += 1
@@ -47,7 +50,7 @@ fn bound(mut calls: int, n: int) -> int {
 }
 fn counted(mut bytes: MutSpan[u8], mut calls: int) -> MutSpan[u8] from bytes {
     calls += 1
-    bytes.slice(0..)
+    mut bytes[..]
 }
 fn main() {
     var page: Array[u8, 8] = [b'P', 0, 2, b'A', b'B', 0, 0, 0]
@@ -61,7 +64,7 @@ fn main() {
     var calls = 0
     let f: fn(Span[u8]) -> int = length
     assert(f(counted(mut bytes, mut calls)) == 8 and calls == 1)
-    var (lo, hi) = counted(mut bytes, mut calls).slice(0..).split_at(4)
+    var (lo, hi) = mut counted(mut bytes, mut calls).split_at(4)
     assert(calls == 2)
     let kept = selected(true, lo, lo)
     hi[0] = 88
@@ -69,7 +72,7 @@ fn main() {
     bytes[2] = 6
     let Err(.ShortPayload) = payload_mut(mut bytes) else { assert(false); return }
     assert(page[3] == b'C')
-    var tail = page.span_mut().try_slice(4..).or_trap()
+    var tail = (mut page.try_slice(4..)).or_trap()
     tail[0] = b'D'
     assert(page[4] == b'D')
     let r = 1..=3
@@ -91,6 +94,14 @@ fn main() {
     assert(whole.len() == 8 and whole[3] == b'G')
     let part = counted(mut whole, mut calls)[bound(mut calls, 4)..bound(mut calls, 5)]
     assert(part.len() == 1 and calls == 6)
+    checked_tail(mut page, 4) catch _ => { assert(false); return }
+    assert(page[5] == b'G')
+    let Err(_) = checked_tail(mut page, 9) else { assert(false); return }
+    var (a, b) = mut page.split_at(mid: 5)
+    a[4] = b'A'
+    b[0] = b'B'
+    let shared = b.try_slice(..1).or_trap()
+    assert(shared[0] == b'B' and a[4] == b'A')
 }
 "#;
 
@@ -127,12 +138,9 @@ fn main() {
     let Err(.BadTag) = recover(mut bytes, true) else { assert(false); return }
 }
 "#;
-    let inline = "if page.len() != 8 { fail .WrongSize }\n    if page[0] != b'P' { fail .BadTag }\n    let end = 3 + page.read_be[u16](1).or_trap().widen[int]()\n    if end <= page.len() { return page.span().slice(3..end) }";
+    let inline = "if page.len() != 8 { fail .WrongSize }\n    if page[0] != b'P' { fail .BadTag }\n    let end = 3 + page.read_be[u16](1).or_trap().widen[int]()\n    if end <= page.len() { return page[3..end] }";
     let extracted = "match payload(page) {\n        .Ok(body) => return body,\n        .Err(.ShortPayload) => {},\n        .Err(other) => fail other,\n    }";
-    for (probe, recovered) in [
-        (inline, "page.span().slice(3..4)"),
-        (extracted, "payload(page)?"),
-    ] {
+    for (probe, recovered) in [(inline, "page[3..4]"), (extracted, "payload(page)?")] {
         let source = template
             .replace("READ_OR_RETURN", probe)
             .replace("READ_REPAIRED", recovered);
@@ -181,13 +189,13 @@ fn columns(mut rows: MutTableSpan[Row]) -> int { both(rows.x, rows.x) }
 fn copy_count[T: Copy](x: T) -> int { 1 }
 fn main() {
     var vals: Array[int, 3] = [1, 2, 3]
-    var xs = vals.span_mut()
+    var xs = mut vals[..]
     let r = Counter {}
     assert(direct(r, xs) == 3 and erased(r, xs) == 3 and qualified(r, xs) == 3)
     assert(copy_count[Span[int]](xs) == 1)
     var rows = Table[Row].new()
     rows.push(Row { x: 5 })?
-    var grid = rows.span_mut()
+    var grid = mut rows.span()
     assert(columns(mut grid) == 2)
 }
 "#).unwrap();
@@ -269,7 +277,29 @@ fn page_projections_share_validation_not_write_access() {
         "V1010",
         "write(a[..])",
     );
+    reject(
+        "fn write(mut dst: MutSpan[int]) {}\nfn main() { var a = [0]; write(mut (mut a[..])) }"
+            .into(),
+        "V1010",
+        "write(mut (mut",
+    );
     for (statement, code, at) in [
+        ("var t = mut mut a[..]", "V1010", "mut mut"),
+        ("let n = mut a.len()", "V1010", "mut a.len"),
+        ("var (l, r) = a.split_at(1)\n    l[0] = 2", "V1003", "l[0]"),
+        (
+            "var s = mut a[..]\n    var t = s.try_slice(..).or_trap()\n    t[0] = 2",
+            "V1003",
+            "t[0]",
+        ),
+        (
+            "var s = a[..]\n    let t = mut s.try_slice(..)",
+            "V1003",
+            "mut s.try_slice",
+        ),
+        ("let a2 = a.span()", "V1010", "a.span()"),
+        ("let a2 = a.span_mut()", "V1010", "a.span_mut()"),
+        ("let a2 = a.slice(..)", "V1010", "a.slice(..)"),
         (
             "var s = mut a[1..]\n    a[1] = 0\n    s[0] = 2",
             "V1004",
@@ -294,25 +324,16 @@ fn page_projections_share_validation_not_write_access() {
             "var t",
         ),
         (
-            "var s = a.span_mut().slice(1..)\n    a[1] = 0\n    s[0] = 2",
+            "var s = mut a[..]\n    var t = mut s[s[0]..]",
             "V1004",
-            "a[1] = 0",
+            "mut s[s[0]",
         ),
         (
-            "var s = a.span_mut().slice(a[0]..)\n    s[0] = 2",
-            "V1004",
-            "slice(a[0]",
-        ),
-        (
-            "let s = a.span_mut()\n    var t = s.slice(1..)",
+            "let s = mut a[..]\n    var t = mut s[1..]",
             "V1003",
-            "s.slice",
+            "mut s[",
         ),
-        (
-            "var s = [1, 2].span_mut().slice(1..)",
-            "V1003",
-            "[1, 2].span_mut",
-        ),
+        ("var s = mut [1, 2][1..]", "V1003", "mut [1, 2][1.."),
     ] {
         reject(
             format!("fn main() {{\n    var a = [1, 2]\n    {statement}\n}}"),
@@ -325,7 +346,7 @@ fn page_projections_share_validation_not_write_access() {
     for call in ["both([1, 2], borrowed)", "both(borrowed, bytes)"] {
         reject(
             format!(
-                "fn both[T](a: T, b: T) {{}}\nfn main() {{\n    let bytes = [1, 2]\n    let borrowed = bytes.span()\n    {call}\n}}"
+                "fn both[T](a: T, b: T) {{}}\nfn main() {{\n    let bytes = [1, 2]\n    let borrowed = bytes[..]\n    {call}\n}}"
             ),
             "V1010",
             call,
@@ -339,11 +360,11 @@ fn page_projections_share_validation_not_write_access() {
     ] {
         reject(
             format!(
-                "fn echo[T: Copy](x: T) -> T {{ x }}\nfn consume(take x: Span[u8]) {{}}\nfn length(x: Span[u8]) -> int {{ x.len() }}\nfn main() {{\n    var a: Array[u8, 2] = [0; 2]\n    var m = a.span_mut()\n    {statement}\n}}"
+                "fn echo[T: Copy](x: T) -> T {{ x }}\nfn consume(take x: Span[u8]) {{}}\nfn length(x: Span[u8]) -> int {{ x.len() }}\nfn main() {{\n    var a: Array[u8, 2] = [0; 2]\n    var m = mut a[..]\n    {statement}\n}}"
             ),
             code,
             statement,
         );
     }
-    reject("import .page.payload\nfn bad(fallback: Span[u8]) -> Span[u8] from fallback {\n    var local: Array[u8, 8] = [0; 8]\n    let m = local.span_mut()\n    payload(m) catch _ => fallback\n}\nfn main() {}\n".into(), "V1005", "payload(m)");
+    reject("import .page.payload\nfn bad(fallback: Span[u8]) -> Span[u8] from fallback {\n    var local: Array[u8, 8] = [0; 8]\n    let m = mut local[..]\n    payload(m) catch _ => fallback\n}\nfn main() {}\n".into(), "V1005", "payload(m)");
 }

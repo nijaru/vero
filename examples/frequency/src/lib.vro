@@ -34,7 +34,7 @@ fn finish(mut counts: Map[Text, int], mut pending: Bytes, tail: Span[u8]) -> ! P
         }
     } else {
         pending.extend(tail)?
-        add_word(mut counts, Str.try_from_bytes(pending.span())?)?
+        add_word(mut counts, Str.try_from_bytes(pending)?)?
         pending.clear()
     }
 }

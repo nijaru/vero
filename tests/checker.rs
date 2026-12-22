@@ -340,7 +340,7 @@ fn main() {{ check(true) }}
 fn main() {
     var backing = text("value")?
     var row = Row { key: "key", values: [""] }
-    var alias = row.values.span_mut()
+    var alias = mut row.values[..]
     alias[0] = backing.str()
     backing = text("reuse")?
     assert(row.key == "key")
@@ -464,7 +464,7 @@ fn main() {
 fn main() {
     var backing: Array[u8, 1] = [4]
     var slots: Array[Span[u8], 1] = [b""]
-    let _ = save(slots.span_mut(), backing.span())
+    let _ = save(mut slots[..], backing[..])
     backing[0] = 2
     print(slots[0][0]) catch _ => assert(false)
 }"#,
@@ -884,7 +884,7 @@ fn main() {
     let text = label.slice(0..)
     assert((not false) == ready)
     assert(text.bytes().len() == 2)
-    let prefix = bytes.span().try_slice(0..=2) catch _ => return
+    let prefix = bytes[..].try_slice(0..=2) catch _ => return
     let byte = prefix.get(0) ?? return
     let _ = byte.widen[int]()
     let narrowed = 200.exact[u8]() catch _ => return
@@ -920,7 +920,7 @@ impl Part {
 fn finish(take pair: Pair) {}
 
 fn suffix(mut bytes: MutSpan[u8]) -> MutSpan[u8] from bytes {
-    bytes.slice(1..)
+    mut bytes[1..]
 }
 
 fn forward(take bytes: MutSpan[u8]) -> MutSpan[u8] { bytes }
@@ -937,7 +937,7 @@ fn main() {
 
     var bytes: Array[u8, 8] = [0; 8]
     var span = suffix(mut bytes)
-    var (left, right) = span.split_at(3)
+    var (left, right) = mut span.split_at(3)
     left[0] = 1
     right[0] = 2
     assert(left[0] == 1)
@@ -986,10 +986,10 @@ fn an_index_cannot_exclusively_borrow_its_already_projected_owner() {
 fn provenance_written_through_a_mutable_view_reaches_descriptor_reads() {
     let direct = r#"fn main() {
     var outer: Array[Span[u8], 1] = [b""]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     {
         let local: Array[u8, 1] = [1]
-        ms[0] = local.span()
+        ms[0] = local[..]
     }
     assert(ms[0][0] == 1)
 }
@@ -1000,15 +1000,15 @@ fn provenance_written_through_a_mutable_view_reaches_descriptor_reads() {
         "V1004",
         "live loan",
         line(direct, "let local"),
-        Some(line(direct, "ms[0] = local.span()")),
+        Some(line(direct, "ms[0] = local[..]")),
     );
     let alias = r#"fn main() {
     var outer: Array[Span[u8], 1] = [b""]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     var slot_ref: Span[u8] = b""
     {
         let local: Array[u8, 1] = [42]
-        ms[0] = local.span()
+        ms[0] = local[..]
         slot_ref = ms[0]
     }
     assert(slot_ref[0] == 42)
@@ -1020,15 +1020,15 @@ fn provenance_written_through_a_mutable_view_reaches_descriptor_reads() {
         "V1004",
         "live loan",
         line(alias, "let local"),
-        Some(line(alias, "ms[0] = local.span()")),
+        Some(line(alias, "ms[0] = local[..]")),
     );
     let helper_head = "fn save(mut dst: Span[u8] <= src, src: Span[u8]) { dst = src }\n";
     let helper_tail = r#"fn main() {
     var outer: Array[Span[u8], 1] = [b""]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     {
         let local: Array[u8, 1] = [1]
-        save(mut ms[0], local.span())
+        save(mut ms[0], local[..])
     }
     assert(ms[0][0] == 1)
 }
@@ -1048,10 +1048,10 @@ fn provenance_written_through_a_mutable_view_reaches_descriptor_reads() {
 }
 fn main() {
     var outer: Array[Span[u8], 1] = [b""]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     {
         let local: Array[u8, 1] = [1]
-        save_fallible(mut ms[0], local.span()) catch _ => ()
+        save_fallible(mut ms[0], local[..]) catch _ => ()
     }
     assert(ms[0][0] == 1)
 }
@@ -1067,10 +1067,10 @@ fn main() {
     let generic = r#"fn save[G](mut dst: G <= src, take src: G) { dst = take src }
 fn main() {
     var outer: Array[Span[u8], 1] = [b""]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     {
         let local: Array[u8, 1] = [1]
-        save(mut ms[0], local.span())
+        save(mut ms[0], local[..])
     }
     assert(ms[0][0] == 1)
 }
@@ -1093,10 +1093,10 @@ impl Writer for S {
 fn forward[W: Writer](w: W, mut dst: Span[u8] <= src, src: Span[u8]) { w.write(mut dst, src) }
 fn main() {
     var outer: Array[Span[u8], 1] = [b""]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     {
         let local: Array[u8, 1] = [1]
-        forward(S { dummy: 0 }, mut ms[0], local.span())
+        forward(S { dummy: 0 }, mut ms[0], local[..])
     }
     assert(ms[0][0] == 1)
 }
@@ -1111,10 +1111,10 @@ fn main() {
     );
     let second = r#"fn main() {
     var outer: Array[Span[u8], 2] = [b"", b""]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     {
         let local: Array[u8, 1] = [7]
-        ms[1] = local.span()
+        ms[1] = local[..]
     }
     assert(ms[1][0] == 7)
 }
@@ -1125,7 +1125,7 @@ fn main() {
         "V1004",
         "live loan",
         line(second, "let local"),
-        Some(line(second, "ms[1] = local.span()")),
+        Some(line(second, "ms[1] = local[..]")),
     );
     let valid = [
         (
@@ -1138,7 +1138,7 @@ fn main() {
         (
             "static element",
             direct
-                .replace("ms[0] = local.span()", "ms[0] = \"ok\".bytes()")
+                .replace("ms[0] = local[..]", "ms[0] = \"ok\".bytes()")
                 .replace("},\n    assert(ms[0][0] == 1)", "}")
                 .replace("assert(ms[0][0] == 1)", "assert(ms[0][0] == 111)"),
         ),
@@ -1146,11 +1146,11 @@ fn main() {
             "scalar copied inside scope",
             r#"fn main() {
     var outer: Array[Span[u8], 1] = [b""]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     var n: u8 = 0
     {
         let local: Array[u8, 1] = [1]
-        ms[0] = local.span()
+        ms[0] = local[..]
         n = ms[0][0]
     }
     assert(n == 1)
@@ -1162,8 +1162,8 @@ fn main() {
             "overwritten inside backing scope",
             direct
                 .replace(
-                    "ms[0] = local.span()",
-                    "ms[0] = local.span()\n        ms[0] = \"ok\".bytes()",
+                    "ms[0] = local[..]",
+                    "ms[0] = local[..]\n        ms[0] = \"ok\".bytes()",
                 )
                 .replace("assert(ms[0][0] == 1)", "assert(ms[0][0] == 111)"),
         ),
@@ -1193,11 +1193,11 @@ fn copied_elements_retain_loaded_provenance_and_stores_only_kill_covered_cells()
     // dependencies: overwriting the slot afterwards does not release them.
     let copy_survives = r#"fn main() {
     var outer: Array[Span[u8], 1] = [b""]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     var saved: Span[u8] = b""
     {
         let local: Array[u8, 1] = [1]
-        ms[0] = local.span()
+        ms[0] = local[..]
         saved = ms[0]
         ms[0] = b""
     }
@@ -1210,7 +1210,7 @@ fn copied_elements_retain_loaded_provenance_and_stores_only_kill_covered_cells()
         "V1004",
         "live loan",
         line(copy_survives, "let local"),
-        Some(line(copy_survives, "ms[0] = local.span()")),
+        Some(line(copy_survives, "ms[0] = local[..]")),
     );
     let field_copy = r#"view struct Pair {
     first: Span[u8],
@@ -1218,11 +1218,11 @@ fn copied_elements_retain_loaded_provenance_and_stores_only_kill_covered_cells()
 }
 fn main() {
     var outer: Array[Pair, 1] = [Pair { first: b"", second: b"" }]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     var saved: Span[u8] = b""
     {
         let local: Array[u8, 1] = [1]
-        ms[0].first = local.span()
+        ms[0].first = local[..]
         saved = ms[0].first
         ms[0].first = b""
     }
@@ -1235,7 +1235,7 @@ fn main() {
         "V1004",
         "live loan",
         line(field_copy, "let local"),
-        Some(line(field_copy, "ms[0].first = local.span()")),
+        Some(line(field_copy, "ms[0].first = local[..]")),
     );
     // Writing one field or inner element of a one-element root must not
     // erase the stored dependency of an untouched sibling cell.
@@ -1245,10 +1245,10 @@ fn main() {
 }
 fn main() {
     var outer: Array[Pair, 1] = [Pair { first: b"", second: b"" }]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     {
         let local: Array[u8, 1] = [1]
-        ms[0].first = local.span()
+        ms[0].first = local[..]
         ms[0].second = b""
     }
     assert(ms[0].first[0] == 1)
@@ -1260,14 +1260,14 @@ fn main() {
         "V1004",
         "live loan",
         line(sibling_field, "let local"),
-        Some(line(sibling_field, "ms[0].first = local.span()")),
+        Some(line(sibling_field, "ms[0].first = local[..]")),
     );
     let nested = r#"fn main() {
     var outer: Array[Array[Span[u8], 2], 1] = [[b"", b""]]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     {
         let local: Array[u8, 1] = [1]
-        ms[0][0] = local.span()
+        ms[0][0] = local[..]
         ms[0][1] = b""
     }
     assert(ms[0][0][0] == 1)
@@ -1279,7 +1279,7 @@ fn main() {
         "V1004",
         "live loan",
         line(nested, "let local"),
-        Some(line(nested, "ms[0][0] = local.span()")),
+        Some(line(nested, "ms[0][0] = local[..]")),
     );
     // The same loaded facts arrive through `get`, a non-place argument,
     // an element-returning helper, and MutateArg writeback.
@@ -1290,16 +1290,16 @@ fn main() {
         "V1004",
         "live loan",
         line(&via_get, "let local"),
-        Some(line(&via_get, "ms[0] = local.span()")),
+        Some(line(&via_get, "ms[0] = local[..]")),
     );
     let via_arg = r#"fn idv(x: Span[u8]) -> Span[u8] from x { x }
 fn main() {
     var outer: Array[Span[u8], 1] = [b""]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     var saved: Span[u8] = b""
     {
         let local: Array[u8, 1] = [1]
-        ms[0] = local.span()
+        ms[0] = local[..]
         saved = idv(ms[0])
         ms[0] = b""
     }
@@ -1320,11 +1320,11 @@ fn main() {
     let via_broad = r#"fn first(mut ms: MutSpan[Span[u8]]) -> Span[u8] from ms { ms[0] }
 fn main() {
     var outer: Array[Span[u8], 1] = [b""]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     var saved: Span[u8] = b""
     {
         let local: Array[u8, 1] = [1]
-        ms[0] = local.span()
+        ms[0] = local[..]
         saved = first(mut ms)
         ms[0] = b""
     }
@@ -1342,11 +1342,11 @@ fn main() {
     let via_helper = r#"fn first(mut ms: MutSpan[Span[u8]]) -> Span[u8] from value ms[*] { ms[0] }
 fn main() {
     var outer: Array[Span[u8], 1] = [b""]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     var saved: Span[u8] = b""
     {
         let local: Array[u8, 1] = [1]
-        ms[0] = local.span()
+        ms[0] = local[..]
         saved = first(mut ms)
         ms[0] = b""
     }
@@ -1359,7 +1359,7 @@ fn main() {
         "V1004",
         "live loan",
         line(via_helper, "let local"),
-        Some(line(via_helper, "ms[0] = local.span()")),
+        Some(line(via_helper, "ms[0] = local[..]")),
     );
     let mutatearg_sibling = r#"view struct Pair {
     first: Span[u8],
@@ -1368,10 +1368,10 @@ fn main() {
 fn set_second(mut dst: Span[u8] <= src, src: Span[u8]) { dst = src }
 fn main() {
     var outer: Array[Pair, 1] = [Pair { first: b"", second: b"" }]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     {
         let local: Array[u8, 1] = [1]
-        ms[0].first = local.span()
+        ms[0].first = local[..]
         set_second(mut ms[0].second, b"")
     }
     assert(ms[0].first[0] == 1)
@@ -1383,7 +1383,7 @@ fn main() {
         "V1004",
         "live loan",
         line(mutatearg_sibling, "let local"),
-        Some(line(mutatearg_sibling, "ms[0].first = local.span()")),
+        Some(line(mutatearg_sibling, "ms[0].first = local[..]")),
     );
     let valid = [
         (
@@ -1393,7 +1393,7 @@ fn main() {
                     "var saved: Span[u8] = b\"\"",
                     "let backing: Array[u8, 1] = [1]\n    var saved: Span[u8] = b\"\"",
                 )
-                .replace("ms[0] = local.span()", "ms[0] = backing.span()")
+                .replace("ms[0] = local[..]", "ms[0] = backing[..]")
                 .to_string(),
         ),
         (
@@ -1403,7 +1403,7 @@ fn main() {
                     "var saved: Span[u8] = b\"\"",
                     "let backing: Array[u8, 1] = [1]\n    var saved: Span[u8] = b\"\"",
                 )
-                .replace("ms[0].first = local.span()", "ms[0].first = backing.span()")
+                .replace("ms[0].first = local[..]", "ms[0].first = backing[..]")
                 .to_string(),
         ),
         (
@@ -1427,11 +1427,11 @@ fn main() {
             "scalar copy only",
             r#"fn main() {
     var outer: Array[Span[u8], 1] = [b""]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     var n: u8 = 0
     {
         let local: Array[u8, 1] = [1]
-        ms[0] = local.span()
+        ms[0] = local[..]
         n = ms[0][0]
         ms[0] = b""
     }
@@ -1467,11 +1467,11 @@ fn main() {
     let main = r#"import .helper.first
 fn main() {
     var outer: Array[Span[u8], 1] = [b""]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     var saved: Span[u8] = b""
     {
         let local: Array[u8, 1] = [1]
-        ms[0] = local.span()
+        ms[0] = local[..]
         saved = first(mut ms)
         ms[0] = b""
     }
@@ -1489,7 +1489,7 @@ fn main() {
             "var saved: Span[u8] = b\"\"",
             "let backing: Array[u8, 1] = [1]\n    var saved: Span[u8] = b\"\"",
         )
-        .replace("ms[0] = local.span()", "ms[0] = backing.span()");
+        .replace("ms[0] = local[..]", "ms[0] = backing[..]");
     put(tmp.path(), "src/main.vro", &valid_main);
     let out = vero(tmp.path(), "check", &[]);
     assert!(
@@ -1502,15 +1502,15 @@ fn main() {
 #[test]
 fn sound_targets_and_modular_dependency_effects() {
     // Offset slices translate through their window: storing a short-lived
-    // view at relative index zero of `slice(1..2)` lands in physical
+    // view at relative index zero of `xs[1..2]` lands in physical
     // cell 1, so overwriting cell 0 cannot release it.
     let offset = r#"fn main() {
     var slots: Array[Span[u8], 2] = [b"", b""]
     {
         let short: Array[u8, 1] = [7]
-        var all = slots.span_mut()
-        var tail = all.slice(1..2)
-        tail[0] = short.span()
+        var all = mut slots[..]
+        var tail = mut all[1..2]
+        tail[0] = short[..]
     }
     assert(slots[1][0] == 7)
 }
@@ -1521,11 +1521,11 @@ fn sound_targets_and_modular_dependency_effects() {
         "V1004",
         "live loan",
         line(offset, "let short"),
-        Some(line(offset, "tail[0] = short.span()")),
+        Some(line(offset, "tail[0] = short[..]")),
     );
     let chained = offset.replace(
-        "var all = slots.span_mut()\n        var tail = all.slice",
-        "var tail = slots.span_mut().slice",
+        "var all = mut slots[..]\n        var tail = mut all[",
+        "var tail = mut slots[",
     );
     reject(
         "offset slice through a fresh descriptor",
@@ -1533,11 +1533,11 @@ fn sound_targets_and_modular_dependency_effects() {
         "V1004",
         "live loan",
         line(&chained, "let short"),
-        Some(line(&chained, "tail[0] = short.span()")),
+        Some(line(&chained, "tail[0] = short[..]")),
     );
     let offset_wrong_cell = offset.replace(
-        "        tail[0] = short.span()\n",
-        "        tail[0] = short.span()\n        slots[0] = b\"\"\n",
+        "        tail[0] = short[..]\n",
+        "        tail[0] = short[..]\n        slots[0] = b\"\"\n",
     );
     reject(
         "offset slice wrong-cell overwrite",
@@ -1545,15 +1545,15 @@ fn sound_targets_and_modular_dependency_effects() {
         "V1004",
         "live loan",
         line(&offset_wrong_cell, "let short"),
-        Some(line(&offset_wrong_cell, "tail[0] = short.span()")),
+        Some(line(&offset_wrong_cell, "tail[0] = short[..]")),
     );
     let split_right = r#"fn main() {
     var slots: Array[Span[u8], 2] = [b"", b""]
     {
         let short: Array[u8, 1] = [7]
-        var all = slots.span_mut()
-        var (left, tail) = all.split_at(1)
-        tail[0] = short.span()
+        var all = mut slots[..]
+        var (left, tail) = mut all.split_at(1)
+        tail[0] = short[..]
     }
     assert(slots[1][0] == 7)
 }
@@ -1564,7 +1564,7 @@ fn sound_targets_and_modular_dependency_effects() {
         "V1004",
         "live loan",
         line(split_right, "let short"),
-        Some(line(split_right, "tail[0] = short.span()")),
+        Some(line(split_right, "tail[0] = short[..]")),
     );
     let nested_wrong = r#"fn main() {
     var slots: Array[Span[u8], 3] = [b"", b"", b""]
@@ -1572,7 +1572,7 @@ fn sound_targets_and_modular_dependency_effects() {
         let short: Array[u8, 1] = [7]
         var mid = mut slots[1..3]
         var tail = mut mid[1..2]
-        tail[0] = short.span()
+        tail[0] = short[..]
         slots[1] = b""
     }
     assert(slots[2][0] == 7)
@@ -1584,16 +1584,16 @@ fn sound_targets_and_modular_dependency_effects() {
         "V1004",
         "live loan",
         line(nested_wrong, "let short"),
-        Some(line(nested_wrong, "tail[0] = short.span()")),
+        Some(line(nested_wrong, "tail[0] = short[..]")),
     );
     let dynamic = r#"fn main() {
     var idx: int = 1
     var slots: Array[Span[u8], 2] = [b"", b""]
     {
         let short: Array[u8, 1] = [7]
-        var all = slots.span_mut()
-        var tail = all.slice(idx..idx + 1)
-        tail[0] = short.span()
+        var all = mut slots[..]
+        var tail = mut all[idx..idx + 1]
+        tail[0] = short[..]
         slots[0] = b""
     }
     assert(slots[0].len() == 0)
@@ -1605,7 +1605,7 @@ fn sound_targets_and_modular_dependency_effects() {
         "V1004",
         "live loan",
         line(dynamic, "let short"),
-        Some(line(dynamic, "tail[0] = short.span()")),
+        Some(line(dynamic, "tail[0] = short[..]")),
     );
     let wrapped = r#"fn wrapit(x: Span[u8]) -> Option[Span[u8]] from x { Some(x) }
 fn main() {
@@ -1613,7 +1613,7 @@ fn main() {
     var saved: Option[Span[u8]] = None
     {
         let short: Array[u8, 1] = [7]
-        slots[0] = short.span()
+        slots[0] = short[..]
         saved = wrapit(slots[0])
         slots[0] = b""
     }
@@ -1710,14 +1710,14 @@ fn main() {
         ),
         (
             "retarget without the destination clause",
-            "fn f(take dst: MutSpan[Span[u8]] <= value src, mut arr: MutSpan[Span[u8]], src: Span[u8]) { var again = arr.slice(0..); again[0] = src }\nfn main() { assert(true) }\n",
+            "fn f(take dst: MutSpan[Span[u8]] <= value src, mut arr: MutSpan[Span[u8]], src: Span[u8]) { var again = mut arr[..]; again[0] = src }\nfn main() { assert(true) }\n",
             "assignment through a span would publish an undeclared view dependency",
             "again[0]",
             "V1005",
         ),
         (
             "invocation input published into a capture",
-            "fn main() { var elems: Array[Span[u8], 1] = [b\"\"]; var ms = elems.span_mut(); let cb = |src: Span[u8]| { ms[0] = src }; cb(b\"x\") }\n",
+            "fn main() { var elems: Array[Span[u8], 1] = [b\"\"]; var ms = mut elems[..]; let cb = |src: Span[u8]| { ms[0] = src }; cb(b\"x\") }\n",
             "cannot retain a view of 'src' in 'ms'",
             "ms[0]",
             "V1005",
@@ -1730,7 +1730,7 @@ fn main() {
     let save_head =
         "fn replace(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\n";
     let short_pub = format!(
-        "{save_head}fn main() {{\n    var elems: Array[Span[u8], 1] = [b\"\"]\n    var ms = elems.span_mut()\n    {{\n        let short: Array[u8, 1] = [7]\n        replace(mut ms, short.span())\n    }}\n    assert(elems[0][0] == 7)\n}}\n"
+        "{save_head}fn main() {{\n    var elems: Array[Span[u8], 1] = [b\"\"]\n    var ms = mut elems[..]\n    {{\n        let short: Array[u8, 1] = [7]\n        replace(mut ms, short[..])\n    }}\n    assert(elems[0][0] == 7)\n}}\n"
     );
     reject(
         "mut descriptor publication outlives its source",
@@ -1740,14 +1740,14 @@ fn main() {
         line(&short_pub, "let short"),
         Some(line(&short_pub, "replace(mut ms")),
     );
-    let take_short = "fn consume(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() {\n    var elems: Array[Span[u8], 1] = [b\"\"]\n    {\n        let short: Array[u8, 1] = [7]\n        consume(take elems.span_mut(), short.span())\n    }\n    assert(elems[0][0] == 7)\n}\n";
+    let take_short = "fn consume(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() {\n    var elems: Array[Span[u8], 1] = [b\"\"]\n    {\n        let short: Array[u8, 1] = [7]\n        consume(take mut elems[..], short[..])\n    }\n    assert(elems[0][0] == 7)\n}\n";
     reject(
         "take descriptor publication outlives its source",
         take_short,
         "V1004",
         "live loan",
         line(take_short, "let short"),
-        Some(line(take_short, "consume(take elems")),
+        Some(line(take_short, "consume(take mut elems")),
     );
     let trait_short = r#"pub trait Writer {
     fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8])
@@ -1759,10 +1759,10 @@ impl Writer for S {
 fn forward[W: Writer](w: W, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { w.put(mut dst, src) }
 fn main() {
     var elems: Array[Span[u8], 1] = [b""]
-    var ms = elems.span_mut()
+    var ms = mut elems[..]
     {
         let short: Array[u8, 1] = [7]
-        forward(S { dummy: 0 }, mut ms, short.span())
+        forward(S { dummy: 0 }, mut ms, short[..])
     }
     assert(elems[0][0] == 7)
 }
@@ -1781,7 +1781,7 @@ fn main() {
     var saved: Span[u8] = b""
     {
         let short: Array[u8, 1] = [7]
-        var y: Span[u8] = short.span()
+        var y: Span[u8] = short[..]
         swapv(mut x, mut y)
         saved = x
     }
@@ -1801,23 +1801,23 @@ fn main() {
     for (name, source) in [
         (
             "mut publication",
-            format!("{save_head}fn main() {{ var backing: Array[u8, 1] = [5]; var elems: Array[Span[u8], 1] = [b\"\"]; var ms = elems.span_mut(); replace(mut ms, backing.span()); assert(elems[0][0] == 5) }}\n"),
+            format!("{save_head}fn main() {{ var backing: Array[u8, 1] = [5]; var elems: Array[Span[u8], 1] = [b\"\"]; var ms = mut elems[..]; replace(mut ms, backing[..]); assert(elems[0][0] == 5) }}\n"),
         ),
         (
             "take publication",
-            "fn consume(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() { var backing: Array[u8, 1] = [5]; var elems: Array[Span[u8], 1] = [b\"\"]; var ms = elems.span_mut(); consume(take ms, backing.span()); assert(elems[0][0] == 5) }\n".to_string(),
+            "fn consume(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() { var backing: Array[u8, 1] = [5]; var elems: Array[Span[u8], 1] = [b\"\"]; var ms = mut elems[..]; consume(take ms, backing[..]); assert(elems[0][0] == 5) }\n".to_string(),
         ),
         (
             "acquisition-time return",
-            "fn f(mut p: Span[u8] <= src, src: Span[u8]) -> Span[u8] from src { p = src; p }\nfn main() { var backing: Array[u8, 1] = [4]; var slot: Span[u8] = b\"\"; let v = f(mut slot, backing.span()); assert(v[0] == 4) }\n".to_string(),
+            "fn f(mut p: Span[u8] <= src, src: Span[u8]) -> Span[u8] from src { p = src; p }\nfn main() { var backing: Array[u8, 1] = [4]; var slot: Span[u8] = b\"\"; let v = f(mut slot, backing[..]); assert(v[0] == 4) }\n".to_string(),
         ),
         (
             "tuple selector",
-            "fn fst(p: (Span[u8], int)) -> Span[u8] from value p.0 { p.0 }\nfn main() { let backing: Array[u8, 1] = [3]; let v = fst((backing.span(), 1)); assert(v[0] == 3) }\n".to_string(),
+            "fn fst(p: (Span[u8], int)) -> Span[u8] from value p.0 { p.0 }\nfn main() { let backing: Array[u8, 1] = [3]; let v = fst((backing[..], 1)); assert(v[0] == 3) }\n".to_string(),
         ),
         (
             "rebound descriptor publication",
-            "fn replace(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { var again = dst.slice(0..); again[0] = src }\nfn main() { var backing: Array[u8, 1] = [5]; var elems: Array[Span[u8], 1] = [b\"\"]; var ms = elems.span_mut(); replace(mut ms, backing.span()); assert(elems[0][0] == 5) }\n".to_string(),
+            "fn replace(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { var again = mut dst[..]; again[0] = src }\nfn main() { var backing: Array[u8, 1] = [5]; var elems: Array[Span[u8], 1] = [b\"\"]; var ms = mut elems[..]; replace(mut ms, backing[..]); assert(elems[0][0] == 5) }\n".to_string(),
         ),
     ] {
         put(tmp.path(), "main.vro", &source);
@@ -1835,7 +1835,7 @@ fn main() {
     put(
         tmp.path(),
         "src/helper/lib.vro",
-        "pub view struct Packet {\n    pub payload: Span[u8],\n    pub data: Array[u8, 2],\n}\npub fn payload_of(p: Packet) -> Span[u8] from value p.payload { p.payload }\npub fn data_of(p: Packet) -> Span[u8] from p { p.data.span() }\npub fn first_of(xs: Span[Span[u8]]) -> Span[u8] from value xs[*] { xs[0] }\n",
+        "pub view struct Packet {\n    pub payload: Span[u8],\n    pub data: Array[u8, 2],\n}\npub fn payload_of(p: Packet) -> Span[u8] from value p.payload { p.payload }\npub fn data_of(p: Packet) -> Span[u8] from p { p.data[..] }\npub fn first_of(xs: Span[Span[u8]]) -> Span[u8] from value xs[*] { xs[0] }\n",
     );
     let packet_main = |body: &str| {
         format!(
@@ -1843,7 +1843,7 @@ fn main() {
         )
     };
     let value_ok = packet_main(
-        "    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var pkt = Packet { payload: backing.span(), data: [7, 8] }\n        saved = payload_of(pkt)\n    }\n    assert(saved[0] == 9)",
+        "    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var pkt = Packet { payload: backing[..], data: [7, 8] }\n        saved = payload_of(pkt)\n    }\n    assert(saved[0] == 9)",
     );
     put(tmp.path(), "src/main.vro", &value_ok);
     let out = vero(tmp.path(), "check", &[]);
@@ -1853,7 +1853,7 @@ fn main() {
         String::from_utf8_lossy(&out.stderr)
     );
     let broad_bad = packet_main(
-        "    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var pkt = Packet { payload: backing.span(), data: [7, 8] }\n        saved = data_of(pkt)\n    }\n    assert(saved[0] == 7)",
+        "    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var pkt = Packet { payload: backing[..], data: [7, 8] }\n        saved = data_of(pkt)\n    }\n    assert(saved[0] == 7)",
     );
     put(tmp.path(), "src/main.vro", &broad_bad);
     let out = vero(tmp.path(), "check", &["--message-format", "json"]);
@@ -1861,7 +1861,7 @@ fn main() {
     let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(diag["code"], "V1004", "{diag}");
     let value_bad = packet_main(
-        "    var saved: Span[u8] = b\"\"\n    {\n        let backing: Array[u8, 1] = [9]\n        var pkt = Packet { payload: backing.span(), data: [7, 8] }\n        saved = payload_of(pkt)\n    }\n    assert(saved[0] == 9)",
+        "    var saved: Span[u8] = b\"\"\n    {\n        let backing: Array[u8, 1] = [9]\n        var pkt = Packet { payload: backing[..], data: [7, 8] }\n        saved = payload_of(pkt)\n    }\n    assert(saved[0] == 9)",
     );
     put(tmp.path(), "src/main.vro", &value_bad);
     let out = vero(tmp.path(), "check", &["--message-format", "json"]);
@@ -1869,7 +1869,7 @@ fn main() {
     let diag: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(diag["code"], "V1004", "{diag}");
     let first_ok = packet_main(
-        "    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var elems: Array[Span[u8], 1] = [backing.span()]\n        saved = first_of(elems.span())\n    }\n    assert(saved[0] == 9)",
+        "    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var elems: Array[Span[u8], 1] = [backing[..]]\n        saved = first_of(elems[..])\n    }\n    assert(saved[0] == 9)",
     );
     put(tmp.path(), "src/main.vro", &first_ok);
     let out = vero(tmp.path(), "check", &[]);
@@ -1977,7 +1977,7 @@ fn main() {
 fn clear(mut bytes: Array[u8, 8]) { bytes[0] = 0 }
 fn output(mut bytes: Array[u8, 8]) -> Span[u8] from bytes {
     defer clear(mut bytes)
-    bytes.span()
+    bytes[..]
 }
 "#;
     reject(
@@ -1986,7 +1986,7 @@ fn output(mut bytes: Array[u8, 8]) -> Span[u8] from bytes {
         "V1004",
         "live loan",
         line(source, "defer clear"),
-        Some(line(source, "bytes.span()")),
+        Some(line(source, "bytes[..]")),
     );
 }
 
@@ -2095,7 +2095,7 @@ fn adversarial_slice_one_soundness_and_visibility_regressions() {
     let mut_span_param = r#"
 fn leak(mut out: MutSpan[Span[u8]]) {
     let local: Array[u8, 1] = [1]
-    out[0] = local.span()
+    out[0] = local[..]
 }
 "#;
     reject(
@@ -2110,10 +2110,10 @@ fn leak(mut out: MutSpan[Span[u8]]) {
     let outer_mut_span = r#"
 fn main() {
     var outer: Array[Span[u8], 1] = [b""]
-    var ms = outer.span_mut()
+    var ms = mut outer[..]
     {
         let local: Array[u8, 1] = [1]
-        ms[0] = local.span()
+        ms[0] = local[..]
     }
     assert(outer[0].len() == 1)
 }
@@ -2130,7 +2130,7 @@ fn main() {
     // Bug 2A & 2B: mut param self-borrow and cross-field view aliasing.
     let self_borrow = r#"
 fn poison(mut out: (Array[u8, 1], Span[u8])) {
-    out.1 = out.0.span()
+    out.1 = out.0[..]
 }
 "#;
     reject(
@@ -2148,7 +2148,7 @@ fn alias_fields(mut out: (Span[u8], Span[u8])) {
 }
 fn dangling() -> Span[u8] {
     let local: Array[u8, 1] = [1]
-    var pair: (Span[u8], Span[u8]) = (b"", local.span())
+    var pair: (Span[u8], Span[u8]) = (b"", local[..])
     alias_fields(mut pair)
     pair.0
 }
@@ -2166,7 +2166,7 @@ fn dangling() -> Span[u8] {
     let affine_dup = r#"
 struct Affine { n: int }
 fn duplicate(s: Span[Affine]) -> (Affine, Affine) {
-    (s.slice(0..1)[0], s.slice(0..1)[0])
+    (s[..1][0], s[..1][0])
 }
 "#;
     reject(
@@ -2174,7 +2174,7 @@ fn duplicate(s: Span[Affine]) -> (Affine, Affine) {
         affine_dup,
         "V1002",
         "indexed span",
-        line(affine_dup, "s.slice"),
+        line(affine_dup, "s[..1]"),
         None,
     );
 
@@ -2185,7 +2185,7 @@ impl Counter {
 }
 fn main() {
     let arr = [Counter { n: 0 }]
-    arr.span()[0].inc()
+    arr[..][0].inc()
 }
 "#;
     reject(
@@ -2193,7 +2193,7 @@ fn main() {
         mut_through_span,
         "V1003",
         "read-only span",
-        line(mut_through_span, "arr.span()[0].inc()"),
+        line(mut_through_span, "arr[..][0].inc()"),
         None,
     );
 
@@ -2201,15 +2201,16 @@ fn main() {
 fn write_zero(take s: MutSpan[u8]) { s[0] = 99 }
 fn main() {
     let grid: Array[Array[u8, 4], 1] = [[1, 2, 3, 4]]
-    write_zero(grid.span()[0].span_mut())
+    var shared = grid[..]
+    write_zero(take mut shared[0][..])
 }
 "#;
     reject(
-        "project span_mut",
+        "project exclusive range",
         mut_span_through_span,
         "V1003",
-        "read-only span",
-        line(mut_span_through_span, "grid.span()[0].span_mut()"),
+        "immutable place",
+        line(mut_span_through_span, "mut shared[0][..]"),
         None,
     );
 
@@ -2217,7 +2218,7 @@ fn main() {
     let moved_mut_span = r#"
 fn main() {
     var a: Array[u8, 2] = [0, 0]
-    var s = a.span_mut()
+    var s = mut a[..]
     drop(take s)
     s[0] = 5
 }
@@ -2251,7 +2252,7 @@ fn main() {
     // Bug 5: temporary view-bearing aggregate with inline storage cannot escape.
     let temp_tuple_view = r#"
 fn borrow_first(p: (Array[u8, 4], Span[u8])) -> Span[u8] {
-    p.0.span()
+    p.0[..]
 }
 fn dangling() -> Span[u8] {
     borrow_first(([1, 2, 3, 4], b""))
@@ -2268,7 +2269,7 @@ fn dangling() -> Span[u8] {
 
     let temp_struct_view = r#"
 view struct OwnedInView { buf: Array[u8, 4] }
-fn borrow_buf(p: OwnedInView) -> Span[u8] { p.buf.span() }
+fn borrow_buf(p: OwnedInView) -> Span[u8] { p.buf[..] }
 fn dangling() -> Span[u8] { borrow_buf(OwnedInView { buf: [1, 2, 3, 4] }) }
 "#;
     reject(
@@ -2380,7 +2381,7 @@ pub fn decode(bytes: Span[u8]) -> Packet ! int from value bytes {
     Packet { payload: bytes, header: [bytes[0]] }
 }
 pub fn payload(p: Packet) -> Span[u8] from value p { p.payload }
-pub fn header(p: Packet) -> Span[u8] from p { p.header.span() }
+pub fn header(p: Packet) -> Span[u8] from p { p.header[..] }
 pub fn save(mut dst: Span[u8] <= value p, p: Packet) { dst = p.payload }
 "#;
     let caller = r#"import .packet.{decode, payload, header, save}
@@ -2481,12 +2482,12 @@ fn main() {
 fn indexed_receiver_storage_is_distinct_from_inherited_views() {
     let source = r#"view struct Packet { data: Array[u8, 2], payload: Str }
 impl Packet {
-    fn bytes(self) -> Span[u8] from self { self.data.span() }
+    fn bytes(self) -> Span[u8] from self { self.data[..] }
     fn label(self) -> Str from value self.payload { self.payload }
 }
 fn pick(input: Str) -> Str? from value input {
     let packets = [Packet { data: [1u8, 2], payload: input }]
-    let rows = packets.span()
+    let rows = packets[..]
     for line in input.lines() { return Some(rows[0].label()) }
     None
 }
@@ -2504,7 +2505,7 @@ fn main() { assert((pick("x") ?? "") == "x") }
             r#"{packet}
 fn bad(input: Str) -> Span[u8]? from value input {{
     let packets = [Packet {{ data: [1u8, 2], payload: input }}]
-    let rows = packets.span()
+    let rows = packets[..]
     {exit}
 }}
 fn main() {{}}"#
@@ -2539,11 +2540,11 @@ fn advancing_span_reaches_a_fixed_point() {
         r#"
 fn main() {
     let buf: Array[u8,3] = [1,2,3]
-    var xs = buf.span()
+    var xs = buf[..]
     var sum = 0
     while xs.len() > 0 {
         sum += xs[0].widen[int]()
-        xs = xs.slice(1..)
+        xs = xs[1..]
     }
     assert(sum == 6)
 }
@@ -3101,8 +3102,8 @@ fn main() {{
         None,
     );
     let (ok, diag) = probe_pkg(
-        "pub view enum Window { Bytes(MutSpan[int]), None }\npub fn window(mut xs: MutSpan[int]) -> Window from xs { .Bytes(xs.slice(0..)) }",
-        "import .helper.{Window, window}\nfn main() {\n    var data = [1, 2]\n    var xs = data.span_mut()\n    let w = window(mut xs)\n    let .Bytes(bytes) = take w else { return }\n    data[0] = 3\n    assert(bytes[0] == 1)\n}",
+        "pub view enum Window { Bytes(MutSpan[int]), None }\npub fn window(mut xs: MutSpan[int]) -> Window from xs { .Bytes(mut xs[..]) }",
+        "import .helper.{Window, window}\nfn main() {\n    var data = [1, 2]\n    var xs = mut data[..]\n    let w = window(mut xs)\n    let .Bytes(bytes) = take w else { return }\n    data[0] = 3\n    assert(bytes[0] == 1)\n}",
     );
     assert!(!ok && diag.contains("V1004"), "{diag}");
     let diag: Value = serde_json::from_str(&diag).unwrap();
@@ -3111,29 +3112,29 @@ fn main() {{
 
 #[test]
 fn imported_rebinding_forgets_coordinates_but_retains_the_actual_backing() {
-    let helper = r#"pub fn advance(mut xs: Span[Span[u8]], flag: bool) { if flag { xs = xs.slice(1..) } }
+    let helper = r#"pub fn advance(mut xs: Span[Span[u8]], flag: bool) { if flag { xs = xs[1..] } }
 pub view struct Holder { pub s: MutSpan[Span[Span[u8]]] }
 pub fn invoke(cb: () -> void) { cb() }
 pub fn deep(take h: MutSpan[MutSpan[Span[Span[u8]]]]) { advance(mut h[0][0], true) }
 pub fn wrapped(take h: Holder) { advance(mut h.s[0], true) }
 pub fn forward(mut rows: MutSpan[Span[Span[u8]]]) { advance(mut rows[0], true) }
 pub fn consume(take rows: MutSpan[Span[Span[u8]]]) { advance(mut rows[0], true) }
-pub fn edit(mut xs: MutSpan[Span[u8]], flag: bool) { if flag { xs = xs.slice(1..) } }
+pub fn edit(mut xs: MutSpan[Span[u8]], flag: bool) { if flag { xs = mut xs[1..] } }
 pub fn apply(mut xs: Span[Span[u8]], step: (mut Span[Span[u8]], bool) -> void) { step(mut xs, true) }
 "#;
     for body in [
-        "slots[1] = data.span(); var xs = slots.span(); advance(mut xs, true); saved = xs[0]",
-        "slots[1] = data.span(); var xs = slots.span(); apply(mut xs, advance); saved = xs[0]",
-        "slots[1] = data.span(); var rows = [slots.span()]; var outer = rows.span_mut(); advance(mut outer[0], true); saved = rows[0][0]",
-        "slots[1] = data.span(); var rows = [slots.span(), slots.span()]; var outer = rows.span_mut(); var sub = outer.slice(1..); advance(mut sub[0], true); saved = rows[1][0]",
-        "slots[1] = data.span(); var rows = [slots.span()]; var outer = rows.span_mut(); forward(mut outer); saved = rows[0][0]",
-        "slots[1] = data.span(); var rows = [slots.span()]; forward(mut rows); saved = rows[0][0]",
-        "slots[1] = data.span(); var rows = [slots.span()]; consume(rows.span_mut()); saved = rows[0][0]",
-        "slots[1] = data.span(); var rows = [slots.span()]; wrapped(Holder { s: rows.span_mut() }); saved = rows[0][0]",
-        "slots[1] = data.span(); var rows = [slots.span()]; var outer = [rows.span_mut()]; deep(outer.span_mut()); saved = rows[0][0]",
-        "slots[1] = data.span(); var rows = [slots.span()]; var outer = rows.span_mut(); invoke(|| { advance(mut outer[0], true) }); saved = rows[0][0]",
-        "slots[0] = data.span(); var xs = slots.span(); advance(mut xs, false); saved = xs[0]; slots[0] = b\"\"",
-        "var xs = slots.span_mut(); edit(mut xs, true); xs[0] = data.span(); slots[0] = b\"\"; saved = slots[1]",
+        "slots[1] = data[..]; var xs = slots[..]; advance(mut xs, true); saved = xs[0]",
+        "slots[1] = data[..]; var xs = slots[..]; apply(mut xs, advance); saved = xs[0]",
+        "slots[1] = data[..]; var rows = [slots[..]]; var outer = mut rows[..]; advance(mut outer[0], true); saved = rows[0][0]",
+        "slots[1] = data[..]; var rows = [slots[..], slots[..]]; var outer = mut rows[..]; var sub = mut outer[1..]; advance(mut sub[0], true); saved = rows[1][0]",
+        "slots[1] = data[..]; var rows = [slots[..]]; var outer = mut rows[..]; forward(mut outer); saved = rows[0][0]",
+        "slots[1] = data[..]; var rows = [slots[..]]; forward(mut rows); saved = rows[0][0]",
+        "slots[1] = data[..]; var rows = [slots[..]]; consume(take mut rows[..]); saved = rows[0][0]",
+        "slots[1] = data[..]; var rows = [slots[..]]; wrapped(Holder { s: mut rows[..] }); saved = rows[0][0]",
+        "slots[1] = data[..]; var rows = [slots[..]]; var outer = [mut rows[..]]; deep(take mut outer[..]); saved = rows[0][0]",
+        "slots[1] = data[..]; var rows = [slots[..]]; var outer = mut rows[..]; invoke(|| { advance(mut outer[0], true) }); saved = rows[0][0]",
+        "slots[0] = data[..]; var xs = slots[..]; advance(mut xs, false); saved = xs[0]; slots[0] = b\"\"",
+        "var xs = mut slots[..]; edit(mut xs, true); xs[0] = data[..]; slots[0] = b\"\"; saved = slots[1]",
     ] {
         let main = format!(
             r#"import .helper.{{advance, edit, apply, forward, consume, Holder, wrapped, deep, invoke}}
@@ -3168,13 +3169,13 @@ fn opaque_calls_preserve_backings_without_promising_coordinates() {
     let helper = r#"pub view struct Packet { pub bytes: Span[u8] }
 pub fn wrap(xs: Span[u8]) -> Packet from xs { Packet { bytes: xs } }
 pub fn get(p: Packet) -> Span[u8] from value p.bytes { p.bytes }
-pub fn tail(xs: Span[Span[u8]]) -> Span[Span[u8]] from xs { xs.slice(1..) }
-pub fn edit(mut xs: MutSpan[Span[u8]]) -> MutSpan[Span[u8]] from xs { xs.slice(1..) }
+pub fn tail(xs: Span[Span[u8]]) -> Span[Span[u8]] from xs { xs[1..] }
+pub fn edit(mut xs: MutSpan[Span[u8]]) -> MutSpan[Span[u8]] from xs { mut xs[1..] }
 "#;
     let cases = [
-        "let p = wrap(data.span()); saved = get(p)",
-        "slots[1] = data.span(); let xs = tail(slots.span()); saved = xs[0]; slots[1] = b\"\"",
-        "var xs = slots.span_mut(); var shifted = edit(mut xs); shifted[0] = data.span(); slots[0] = b\"\"; saved = slots[1]; slots[1] = b\"\"",
+        "let p = wrap(data[..]); saved = get(p)",
+        "slots[1] = data[..]; let xs = tail(slots[..]); saved = xs[0]; slots[1] = b\"\"",
+        "var xs = mut slots[..]; var shifted = edit(mut xs); shifted[0] = data[..]; slots[0] = b\"\"; saved = slots[1]; slots[1] = b\"\"",
     ];
     for body in cases {
         let main = format!(
@@ -3225,7 +3226,7 @@ fn packet1d_audit_regressions() {
             }
         };
     // ---- Task 1: broad from xs must retain container loan ----
-    let dep_packet = "pub view struct Packet {\n    pub data: Array[u8, 8],\n    pub payload: Span[u8],\n}\npub fn borrow_container(xs: Span[Packet]) -> Packet from xs {\n    Packet { data: [0; 8], payload: xs[0].data.span() }\n}\npub fn copy_payload(xs: Span[Packet]) -> Packet from value xs[*] {\n    Packet { data: [0; 8], payload: xs[0].payload }\n}\n";
+    let dep_packet = "pub view struct Packet {\n    pub data: Array[u8, 8],\n    pub payload: Span[u8],\n}\npub fn borrow_container(xs: Span[Packet]) -> Packet from xs {\n    Packet { data: [0; 8], payload: xs[0].data[..] }\n}\npub fn copy_payload(xs: Span[Packet]) -> Packet from value xs[*] {\n    Packet { data: [0; 8], payload: xs[0].payload }\n}\n";
     let wrap = |body: &str| {
         format!(
             "import .helper.{{Packet, borrow_container, copy_payload}}\nfn main() {{\n{body}\n}}\n"
@@ -3237,7 +3238,7 @@ fn packet1d_audit_regressions() {
         probe_pkg(
             dep_packet,
             &wrap(
-                "    var arr: Array[Packet, 1] = [Packet { data: [1; 8], payload: b\"\" }]\n    let p = borrow_container(arr.span())\n    arr[0].data[0] = 9\n    assert(p.payload[0] == 0)",
+                "    var arr: Array[Packet, 1] = [Packet { data: [1; 8], payload: b\"\" }]\n    let p = borrow_container(arr[..])\n    arr[0].data[0] = 9\n    assert(p.payload[0] == 0)",
             ),
         ),
         &mut failures,
@@ -3248,7 +3249,7 @@ fn packet1d_audit_regressions() {
         probe_pkg(
             dep_packet,
             &wrap(
-                "    var saved: Span[u8] = b\"\"\n    {\n        var arr: Array[Packet, 1] = [Packet { data: [1; 8], payload: b\"\" }]\n        let p = borrow_container(arr.span())\n        saved = p.payload\n    }\n    assert(saved[0] == 0)",
+                "    var saved: Span[u8] = b\"\"\n    {\n        var arr: Array[Packet, 1] = [Packet { data: [1; 8], payload: b\"\" }]\n        let p = borrow_container(arr[..])\n        saved = p.payload\n    }\n    assert(saved[0] == 0)",
             ),
         ),
         &mut failures,
@@ -3259,12 +3260,12 @@ fn packet1d_audit_regressions() {
         probe_pkg(
             dep_packet,
             &wrap(
-                "    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var arr: Array[Packet, 1] = [Packet { data: [1; 8], payload: backing.span() }]\n        let p = copy_payload(arr.span())\n        saved = p.payload\n    }\n    assert(saved[0] == 9)",
+                "    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var arr: Array[Packet, 1] = [Packet { data: [1; 8], payload: backing[..] }]\n        let p = copy_payload(arr[..])\n        saved = p.payload\n    }\n    assert(saved[0] == 9)",
             ),
         ),
         &mut failures,
     );
-    let dep_tuple = "pub fn borrow_tuple(xs: Span[(Array[u8, 8], Span[u8])]) -> (Array[u8, 8], Span[u8]) from xs {\n    ([0; 8], xs[0].0.span())\n}\n";
+    let dep_tuple = "pub fn borrow_tuple(xs: Span[(Array[u8, 8], Span[u8])]) -> (Array[u8, 8], Span[u8]) from xs {\n    ([0; 8], xs[0].0[..])\n}\n";
     let wrap_t = |body: &str| format!("import .helper.borrow_tuple\nfn main() {{\n{body}\n}}\n");
     report(
         "T1 tuple mutate container",
@@ -3272,7 +3273,7 @@ fn packet1d_audit_regressions() {
         probe_pkg(
             dep_tuple,
             &wrap_t(
-                "    var arr: Array[(Array[u8, 8], Span[u8]), 1] = [([1; 8], b\"\")]\n    let t = borrow_tuple(arr.span())\n    arr[0].0[0] = 9\n    assert(t.1[0] == 0)",
+                "    var arr: Array[(Array[u8, 8], Span[u8]), 1] = [([1; 8], b\"\")]\n    let t = borrow_tuple(arr[..])\n    arr[0].0[0] = 9\n    assert(t.1[0] == 0)",
             ),
         ),
         &mut failures,
@@ -3287,7 +3288,7 @@ fn packet1d_audit_regressions() {
         probe_pkg(
             dep_raw,
             &wrap_r(
-                "    var inner: Array[u8, 1] = [9]\n    var outer: Array[Span[u8], 1] = [inner.span()]\n    let v = raw_borrow(outer.span())\n    outer[0] = b\"\"\n    assert(v[0] == 9)",
+                "    var inner: Array[u8, 1] = [9]\n    var outer: Array[Span[u8], 1] = [inner[..]]\n    let v = raw_borrow(outer[..])\n    outer[0] = b\"\"\n    assert(v[0] == 9)",
             ),
         ),
         &mut failures,
@@ -3298,7 +3299,7 @@ fn packet1d_audit_regressions() {
         probe_pkg(
             dep_raw,
             &wrap_r(
-                "    var inner: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var outer: Array[Span[u8], 1] = [inner.span()]\n        saved = raw_borrow(outer.span())\n    }\n    assert(saved[0] == 9)",
+                "    var inner: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var outer: Array[Span[u8], 1] = [inner[..]]\n        saved = raw_borrow(outer[..])\n    }\n    assert(saved[0] == 9)",
             ),
         ),
         &mut failures,
@@ -3309,7 +3310,7 @@ fn packet1d_audit_regressions() {
         probe_pkg(
             dep_raw,
             &wrap_r(
-                "    var inner: Array[u8, 1] = [9]\n    var outer: Array[Span[u8], 1] = [inner.span()]\n    let v = first_broad(outer.span())\n    outer[0] = b\"\"\n    assert(v[0] == 9)",
+                "    var inner: Array[u8, 1] = [9]\n    var outer: Array[Span[u8], 1] = [inner[..]]\n    let v = first_broad(outer[..])\n    outer[0] = b\"\"\n    assert(v[0] == 9)",
             ),
         ),
         &mut failures,
@@ -3368,15 +3369,15 @@ fn packet1d_audit_regressions() {
         "T2 mut array coercion mutate",
         false,
         probe_single(
-            "pub fn id_mut(mut dst: MutSpan[u8]) -> MutSpan[u8] from value dst { dst.slice(0..) }\nfn main() {\n    var buf: Array[u8, 4] = [1, 2, 3, 4]\n    var v = id_mut(mut buf)\n    buf[0] = 9\n    assert(v[0] == 1)\n}\n",
+            "pub fn id_mut(mut dst: MutSpan[u8]) -> MutSpan[u8] from value dst { mut dst[..] }\nfn main() {\n    var buf: Array[u8, 4] = [1, 2, 3, 4]\n    var v = id_mut(mut buf)\n    buf[0] = 9\n    assert(v[0] == 1)\n}\n",
         ),
         &mut failures,
     );
     report(
-        "T2 body form data.span under from value p",
+        "T2 body form data[..] under from value p",
         false,
         probe_single(
-            "view struct Packet { pub data: Array[u8, 8], pub payload: Span[u8] }\nfn f(p: Packet) -> Span[u8] from value p { p.data.span() }\nfn main() { assert(true) }\n",
+            "view struct Packet { pub data: Array[u8, 8], pub payload: Span[u8] }\nfn f(p: Packet) -> Span[u8] from value p { p.data[..] }\nfn main() { assert(true) }\n",
         ),
         &mut failures,
     );
@@ -3389,7 +3390,7 @@ fn packet1d_audit_regressions() {
         probe_pkg(
             dep_wv,
             &wrap_wv(
-                "    var outer: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var pkt = Packet { data: [1; 8], payload: outer.span() }\n        saved = payload_of(pkt)\n        drop(take pkt)\n    }\n    assert(saved[0] == 9)",
+                "    var outer: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var pkt = Packet { data: [1; 8], payload: outer[..] }\n        saved = payload_of(pkt)\n        drop(take pkt)\n    }\n    assert(saved[0] == 9)",
             ),
         ),
         &mut failures,
@@ -3400,7 +3401,7 @@ fn packet1d_audit_regressions() {
         probe_pkg(
             dep_wv,
             &wrap_wv(
-                "    var saved: Span[u8] = b\"\"\n    var pkt: Packet = Packet { data: [1; 8], payload: b\"\" }\n    {\n        let inner: Array[u8, 1] = [9]\n        pkt = Packet { data: [1; 8], payload: inner.span() }\n        saved = payload_of(pkt)\n    }\n    assert(saved[0] == 9)",
+                "    var saved: Span[u8] = b\"\"\n    var pkt: Packet = Packet { data: [1; 8], payload: b\"\" }\n    {\n        let inner: Array[u8, 1] = [9]\n        pkt = Packet { data: [1; 8], payload: inner[..] }\n        saved = payload_of(pkt)\n    }\n    assert(saved[0] == 9)",
             ),
         ),
         &mut failures,
@@ -3411,7 +3412,7 @@ fn packet1d_audit_regressions() {
         probe_pkg(
             dep_wv,
             &wrap_wv(
-                "    var backing: Array[u8, 1] = [9]\n    var pkt = Packet { data: [1; 8], payload: backing.span() }\n    let v = payload_of(pkt)\n    pkt.data[0] = 5\n    assert(v[0] == 9)",
+                "    var backing: Array[u8, 1] = [9]\n    var pkt = Packet { data: [1; 8], payload: backing[..] }\n    let v = payload_of(pkt)\n    pkt.data[0] = 5\n    assert(v[0] == 9)",
             ),
         ),
         &mut failures,
@@ -3422,7 +3423,7 @@ fn packet1d_audit_regressions() {
         "T3 failure path temp take",
         false,
         probe_single(
-            "fn remember_take(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) -> void ! int {\n    dst[0] = src\n    fail 7\n}\nfn main() {\n    var arr: Array[Span[u8], 1] = [b\"\"]\n    {\n        let short: Array[u8, 1] = [7]\n        remember_take(take arr.span_mut(), short.span()) catch _ => {}\n    }\n    assert(arr[0][0] == 7)\n}\n",
+            "fn remember_take(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) -> void ! int {\n    dst[0] = src\n    fail 7\n}\nfn main() {\n    var arr: Array[Span[u8], 1] = [b\"\"]\n    {\n        let short: Array[u8, 1] = [7]\n        remember_take(take mut arr[..], short[..]) catch _ => {}\n    }\n    assert(arr[0][0] == 7)\n}\n",
         ),
         &mut failures,
     );
@@ -3430,7 +3431,7 @@ fn packet1d_audit_regressions() {
         "T3 shifted slice read arr1",
         false,
         probe_single(
-            "fn save_take(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() {\n    var arr: Array[Span[u8], 2] = [b\"a\", b\"b\"]\n    {\n        let short: Array[u8, 1] = [7]\n        var ms = arr.span_mut()\n        save_take(take ms.slice(1..), short.span())\n    }\n    assert(arr[1][0] == 7)\n}\n",
+            "fn save_take(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() {\n    var arr: Array[Span[u8], 2] = [b\"a\", b\"b\"]\n    {\n        let short: Array[u8, 1] = [7]\n        var ms = mut arr[..]\n        save_take(take mut ms[1..], short[..])\n    }\n    assert(arr[1][0] == 7)\n}\n",
         ),
         &mut failures,
     );
@@ -3438,7 +3439,7 @@ fn packet1d_audit_regressions() {
         "T3 shifted slice overwrite arr0 still reject",
         false,
         probe_single(
-            "fn save_take(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() {\n    var arr: Array[Span[u8], 2] = [b\"a\", b\"b\"]\n    {\n        let short: Array[u8, 1] = [7]\n        var ms = arr.span_mut()\n        save_take(take ms.slice(1..), short.span())\n        arr[0] = b\"z\"\n    }\n    assert(arr[1][0] == 7)\n}\n",
+            "fn save_take(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() {\n    var arr: Array[Span[u8], 2] = [b\"a\", b\"b\"]\n    {\n        let short: Array[u8, 1] = [7]\n        var ms = mut arr[..]\n        save_take(take mut ms[1..], short[..])\n        arr[0] = b\"z\"\n    }\n    assert(arr[1][0] == 7)\n}\n",
         ),
         &mut failures,
     );
@@ -3446,7 +3447,7 @@ fn packet1d_audit_regressions() {
         "T3 shifted slice overwrite arr1 accept",
         true,
         probe_single(
-            "fn save_take(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() {\n    var arr: Array[Span[u8], 2] = [b\"a\", b\"b\"]\n    {\n        let short: Array[u8, 1] = [7]\n        var ms = arr.span_mut()\n        save_take(take ms.slice(1..), short.span())\n        arr[1] = b\"z\"\n    }\n    assert(arr[1][0] == 122)\n}\n",
+            "fn save_take(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() {\n    var arr: Array[Span[u8], 2] = [b\"a\", b\"b\"]\n    {\n        let short: Array[u8, 1] = [7]\n        var ms = mut arr[..]\n        save_take(take mut ms[1..], short[..])\n        arr[1] = b\"z\"\n    }\n    assert(arr[1][0] == 122)\n}\n",
         ),
         &mut failures,
     );
@@ -3454,7 +3455,7 @@ fn packet1d_audit_regressions() {
         "T3 holder wrapped slice read arr1",
         false,
         probe_single(
-            "view struct Holder { s: MutSpan[Span[u8]] }\nfn save_holder(take h: Holder <= value src, src: Span[u8]) { h.s[0] = src }\nfn main() {\n    var arr: Array[Span[u8], 2] = [b\"a\", b\"b\"]\n    {\n        let short: Array[u8, 1] = [7]\n        var ms = arr.span_mut()\n        save_holder(take Holder { s: ms.slice(1..) }, short.span())\n    }\n    assert(arr[1][0] == 7)\n}\n",
+            "view struct Holder { s: MutSpan[Span[u8]] }\nfn save_holder(take h: Holder <= value src, src: Span[u8]) { h.s[0] = src }\nfn main() {\n    var arr: Array[Span[u8], 2] = [b\"a\", b\"b\"]\n    {\n        let short: Array[u8, 1] = [7]\n        var ms = mut arr[..]\n        save_holder(take Holder { s: mut ms[1..] }, short[..])\n    }\n    assert(arr[1][0] == 7)\n}\n",
         ),
         &mut failures,
     );
@@ -3462,7 +3463,7 @@ fn packet1d_audit_regressions() {
         "T3 swap_take accept longlived",
         true,
         probe_single(
-            "fn swap_take(take a: MutSpan[Span[u8]] <= value b[*], take b: MutSpan[Span[u8]] <= value a[*]) { let t = a[0]; a[0] = b[0]; b[0] = t }\nfn main() {\n    var backing: Array[u8, 1] = [5]\n    var a: Array[Span[u8], 1] = [b\"a\"]\n    var b: Array[Span[u8], 1] = [backing.span()]\n    swap_take(take a.span_mut(), take b.span_mut())\n    assert(a[0][0] == 5)\n}\n",
+            "fn swap_take(take a: MutSpan[Span[u8]] <= value b[*], take b: MutSpan[Span[u8]] <= value a[*]) { let t = a[0]; a[0] = b[0]; b[0] = t }\nfn main() {\n    var backing: Array[u8, 1] = [5]\n    var a: Array[Span[u8], 1] = [b\"a\"]\n    var b: Array[Span[u8], 1] = [backing[..]]\n    swap_take(take mut a[..], take mut b[..])\n    assert(a[0][0] == 5)\n}\n",
         ),
         &mut failures,
     );
@@ -3470,7 +3471,7 @@ fn packet1d_audit_regressions() {
         "T3 save_take alias arr0 reject",
         false,
         probe_single(
-            "fn save_take(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() {\n    var arr: Array[Span[u8], 1] = [b\"a\"]\n    save_take(take arr.span_mut(), arr[0])\n    assert(arr[0][0] == 97)\n}\n",
+            "fn save_take(take dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn main() {\n    var arr: Array[Span[u8], 1] = [b\"a\"]\n    save_take(take mut arr[..], arr[0])\n    assert(arr[0][0] == 97)\n}\n",
         ),
         &mut failures,
     );
@@ -3480,7 +3481,7 @@ fn packet1d_audit_regressions() {
         "T4 dyn writeback short reject",
         false,
         probe_single(
-            "pub trait Writer {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8])\n}\nstruct S { dummy: int }\nimpl Writer for S {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\n}\nfn via_dyn(x: dyn Writer, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { x.put(mut dst, src) }\nfn main() {\n    var elems: Array[Span[u8], 1] = [b\"\"]\n    var ms = elems.span_mut()\n    let owner: Box[dyn Writer] = Box.new(S { dummy: 0 }) catch _ => trap()\n    {\n        let short: Array[u8, 1] = [7]\n        via_dyn(owner, mut ms, short.span())\n    }\n    assert(elems[0][0] == 7)\n}\n",
+            "pub trait Writer {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8])\n}\nstruct S { dummy: int }\nimpl Writer for S {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\n}\nfn via_dyn(x: dyn Writer, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { x.put(mut dst, src) }\nfn main() {\n    var elems: Array[Span[u8], 1] = [b\"\"]\n    var ms = mut elems[..]\n    let owner: Box[dyn Writer] = Box.new(S { dummy: 0 }) catch _ => trap()\n    {\n        let short: Array[u8, 1] = [7]\n        via_dyn(owner, mut ms, short[..])\n    }\n    assert(elems[0][0] == 7)\n}\n",
         ),
         &mut failures,
     );
@@ -3488,7 +3489,7 @@ fn packet1d_audit_regressions() {
         "T4 dyn direct writeback short reject",
         false,
         probe_single(
-            "pub trait Writer {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8])\n}\nstruct S { dummy: int }\nimpl Writer for S {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\n}\nfn main() {\n    var elems: Array[Span[u8], 1] = [b\"\"]\n    var ms = elems.span_mut()\n    let owner: Box[dyn Writer] = Box.new(S { dummy: 0 }) catch _ => trap()\n    {\n        let short: Array[u8, 1] = [7]\n        owner.put(mut ms, short.span())\n    }\n    assert(elems[0][0] == 7)\n}\n",
+            "pub trait Writer {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8])\n}\nstruct S { dummy: int }\nimpl Writer for S {\n    fn put(self, mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\n}\nfn main() {\n    var elems: Array[Span[u8], 1] = [b\"\"]\n    var ms = mut elems[..]\n    let owner: Box[dyn Writer] = Box.new(S { dummy: 0 }) catch _ => trap()\n    {\n        let short: Array[u8, 1] = [7]\n        owner.put(mut ms, short[..])\n    }\n    assert(elems[0][0] == 7)\n}\n",
         ),
         &mut failures,
     );
@@ -3496,7 +3497,7 @@ fn packet1d_audit_regressions() {
         "T4 dyn from value selector inner dies",
         false,
         probe_single(
-            "pub view struct Packet { pub payload: Span[u8], pub data: Array[u8, 2] }\npub trait Getter { fn get(self, p: Packet) -> Span[u8] from value p.payload }\nstruct G { dummy: int }\nimpl Getter for G { fn get(self, p: Packet) -> Span[u8] from value p.payload { p.payload } }\nfn lend(x: dyn Getter, p: Packet) -> Span[u8] from value p.payload { x.get(p) }\nfn main() {\n    var saved: Span[u8] = b\"\"\n    let owner: Box[dyn Getter] = Box.new(G { dummy: 0 }) catch _ => trap()\n    {\n        let inner: Array[u8, 1] = [9]\n        var pkt = Packet { payload: inner.span(), data: [1, 2] }\n        saved = lend(owner, pkt)\n    }\n    assert(saved[0] == 9)\n}\n",
+            "pub view struct Packet { pub payload: Span[u8], pub data: Array[u8, 2] }\npub trait Getter { fn get(self, p: Packet) -> Span[u8] from value p.payload }\nstruct G { dummy: int }\nimpl Getter for G { fn get(self, p: Packet) -> Span[u8] from value p.payload { p.payload } }\nfn lend(x: dyn Getter, p: Packet) -> Span[u8] from value p.payload { x.get(p) }\nfn main() {\n    var saved: Span[u8] = b\"\"\n    let owner: Box[dyn Getter] = Box.new(G { dummy: 0 }) catch _ => trap()\n    {\n        let inner: Array[u8, 1] = [9]\n        var pkt = Packet { payload: inner[..], data: [1, 2] }\n        saved = lend(owner, pkt)\n    }\n    assert(saved[0] == 9)\n}\n",
         ),
         &mut failures,
     );
@@ -3504,7 +3505,7 @@ fn packet1d_audit_regressions() {
         "T4 dyn from value selector pkt dies accept",
         true,
         probe_single(
-            "pub view struct Packet { pub payload: Span[u8], pub data: Array[u8, 2] }\npub trait Getter { fn get(self, p: Packet) -> Span[u8] from value p.payload }\nstruct G { dummy: int }\nimpl Getter for G { fn get(self, p: Packet) -> Span[u8] from value p.payload { p.payload } }\nfn lend(x: dyn Getter, p: Packet) -> Span[u8] from value p.payload { x.get(p) }\nfn main() {\n    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    let owner: Box[dyn Getter] = Box.new(G { dummy: 0 }) catch _ => trap()\n    {\n        var pkt = Packet { payload: backing.span(), data: [1, 2] }\n        saved = lend(owner, pkt)\n    }\n    assert(saved[0] == 9)\n}\n",
+            "pub view struct Packet { pub payload: Span[u8], pub data: Array[u8, 2] }\npub trait Getter { fn get(self, p: Packet) -> Span[u8] from value p.payload }\nstruct G { dummy: int }\nimpl Getter for G { fn get(self, p: Packet) -> Span[u8] from value p.payload { p.payload } }\nfn lend(x: dyn Getter, p: Packet) -> Span[u8] from value p.payload { x.get(p) }\nfn main() {\n    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    let owner: Box[dyn Getter] = Box.new(G { dummy: 0 }) catch _ => trap()\n    {\n        var pkt = Packet { payload: backing[..], data: [1, 2] }\n        saved = lend(owner, pkt)\n    }\n    assert(saved[0] == 9)\n}\n",
         ),
         &mut failures,
     );
@@ -3583,7 +3584,7 @@ fn packet1d_audit_regressions() {
         // the payload copy is live; rewriting only the source term to
         // `from value p.payload` accepts on the next (warm) check.
         let dep_broad = "pub view struct Packet {\n    pub payload: Span[u8],\n    pub data: Array[u8, 2],\n}\npub fn payload_of(p: Packet) -> Span[u8] from p { p.payload }\n";
-        let main = "import .helper.{Packet, payload_of}\nfn main() {\n    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var pkt = Packet { payload: backing.span(), data: [1, 2] }\n        saved = payload_of(pkt)\n    }\n    assert(saved[0] == 9)\n}\n";
+        let main = "import .helper.{Packet, payload_of}\nfn main() {\n    var backing: Array[u8, 1] = [9]\n    var saved: Span[u8] = b\"\"\n    {\n        var pkt = Packet { payload: backing[..], data: [1, 2] }\n        saved = payload_of(pkt)\n    }\n    assert(saved[0] == 9)\n}\n";
         put(tmp.path(), "src/helper/lib.vro", dep_broad);
         put(tmp.path(), "src/main.vro", main);
         let before = success(vero(tmp.path(), "inspect", &["src/helper", "--api"]));
@@ -3746,7 +3747,7 @@ fn indirect_stores_and_wrapped_descriptors_preserve_written_provenance() {
 pub view struct Packet { pub payload: Str }
 pub view struct Holder { pub rows: Array[Packet, 2] }
 impl Holder {
-    pub fn rows_mut(mut self) -> MutSpan[Packet] from self { self.rows.span_mut() }
+    pub fn rows_mut(mut self) -> MutSpan[Packet] from self { mut self.rows[..] }
 }
 pub view struct Wrap { pub sp: MutSpan[Str] }
 pub view struct Outer { pub inner: Wrap }
@@ -3777,8 +3778,8 @@ fn main() {
     var a = text("a")?
     var evil = text("evil")?
     var arr = [a.str(), a.str()]
-    var raw = arr.span_mut()
-    var sp = raw.slice(0..1)
+    var raw = mut arr[..]
+    var sp = mut raw[..1]
     put_span(mut sp, evil.str())
     let saved = arr[1]
     arr[0] = a.str()
@@ -3787,7 +3788,7 @@ fn main() {
 
     var b = text("b")?
     var arr2 = [a.str()]
-    var sp2 = arr2.span_mut()
+    var sp2 = mut arr2[..]
     let got = store_and_read(mut sp2, b.str())
     assert(got == "b")
 }
@@ -3801,8 +3802,8 @@ fn main() {
 fn visit(i: int) {
     var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
-    var raw = rows[i].span_mut()
-    var wrappers = [Wrap { sp: raw.slice(1..2) }]
+    var raw = mut rows[i][..]
+    var wrappers = [Wrap { sp: mut raw[1..2] }]
     put_then_fail(mut wrappers, owner.str()) catch _ => ()
     assert(rows[0][1] == "new")
     let saved = rows[0][0]
@@ -3816,7 +3817,7 @@ fn main() { visit(0) }
     let bad = nested.replace("let saved = rows[0][0]", "let saved = rows[0][1]");
     let direct = bad
         .replace("{Wrap, put_then_fail}", "put_span")
-        .replace("[Wrap { sp: raw.slice(1..2) }]", "raw.slice(1..2)")
+        .replace("[Wrap { sp: mut raw[1..2] }]", "mut raw[1..2]")
         .replace(
             "put_then_fail(mut wrappers, owner.str()) catch _ => ()",
             "put_span(mut wrappers, owner.str())",
@@ -3853,8 +3854,8 @@ fn main() {
     var a = text("a")?
     var evil = text("evil")?
     var arr = [a.str(), a.str()]
-    var raw = arr.span_mut()
-    var sp = raw.slice(0..1)
+    var raw = mut arr[..]
+    var sp = mut raw[..1]
     put_span(mut sp, evil.str())
     let saved = arr[0]
     evil = text("freed")?
@@ -3868,7 +3869,7 @@ fn main() {
     var a = text("a")?
     var evil = text("evil")?
     var arr = [a.str()]
-    var w = Wrap { sp: arr.span_mut() }
+    var w = Wrap { sp: mut arr[..] }
     put_wrap(mut w, evil.str())
     let saved = arr[0]
     evil = text("freed")?
@@ -3882,7 +3883,7 @@ fn main() {
     var a = text("a")?
     var evil = text("evil")?
     var arr = [a.str()]
-    var o = Outer { inner: Wrap { sp: arr.span_mut() } }
+    var o = Outer { inner: Wrap { sp: mut arr[..] } }
     put_outer(mut o, evil.str())
     let saved = arr[0]
     evil = text("freed")?
@@ -3896,7 +3897,7 @@ fn main() {
     var a = text("a")?
     var evil = text("evil")?
     var arr = [a.str()]
-    var pair = Pair { sp: arr.span_mut(), s: evil.str() }
+    var pair = Pair { sp: mut arr[..], s: evil.str() }
     copy_pair(mut pair)
     let saved = arr[0]
     evil = text("freed")?
@@ -3910,7 +3911,7 @@ fn main() {
     var a = text("a")?
     var evil = text("evil")?
     var arr = [a.str()]
-    var pair = Pair { sp: arr.span_mut(), s: evil.str() }
+    var pair = Pair { sp: mut arr[..], s: evil.str() }
     copy_pair_take(take pair)
     let saved = arr[0]
     evil = text("freed")?
@@ -3925,7 +3926,7 @@ fn main() {
     var evil = text("evil")?
     var out = [a.str()]
     var src = [evil.str()]
-    var pair = PairSpan { dst: out.span_mut(), src: src.span() }
+    var pair = PairSpan { dst: mut out[..], src: src[..] }
     copy_pair_span(mut pair)
     let saved = out[0]
     evil = text("freed")?
@@ -3948,7 +3949,7 @@ fn main() {
             r#"pub view struct Cursor { pub rows: Array[Str, 2], pub other: Str }
 impl Cursor {
     pub fn sneaky(mut self) -> Str from value self.rows[*] {
-        var sp = self.rows.span_mut()
+        var sp = mut self.rows[..]
         sp[0] = self.other
         self.rows[0]
     }
@@ -3961,7 +3962,7 @@ fn main() { assert(true) }"#,
             r#"pub view struct Cursor { pub rows: Array[Str, 2] }
 impl Cursor {
     pub fn sneaky(mut self <= other, other: Str) -> Str from value self.rows[*] {
-        var sp = self.rows.span_mut()
+        var sp = mut self.rows[..]
         sp[0] = other
         self.rows[0]
     }
@@ -3998,7 +3999,7 @@ fn nested_descriptor_writebacks_and_sibling_rebinds() {
 pub view struct WrapExtra { pub sp: MutSpan[Str], pub extra: Str }
 pub view struct WrapHolder { pub rows: Array[Wrap, 1] }
 impl WrapHolder {
-    pub fn rows_mut(mut self) -> MutSpan[Wrap] from self { self.rows.span_mut() }
+    pub fn rows_mut(mut self) -> MutSpan[Wrap] from self { mut self.rows[..] }
 }
 pub view struct Pair { pub sp: MutSpan[Str], pub s: Str }
 pub view struct Pair2 { pub a: MutSpan[Str], pub b: MutSpan[Str] }
@@ -4043,9 +4044,9 @@ pub fn copy_byte(mut p: PairByte) { p.dst[0] = p.src }
 fn check_nested_slice(i: int) {
     var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
-    var raw = rows[i].span_mut()
-    var wraps = [Wrap { sp: raw.slice(1..2) }]
-    var ws = wraps.span_mut()
+    var raw = mut rows[i][..]
+    var wraps = [Wrap { sp: mut raw[1..2] }]
+    var ws = mut wraps[..]
     put_nested(mut ws, owner.str())
     assert(rows[0][1] == "new")
     let saved = rows[0][0]
@@ -4054,12 +4055,12 @@ fn check_nested_slice(i: int) {
 }
 
 fn ok_param_pair(mut arr: Array[Str, 2] <= other, other: Str) {
-    var p = Pair { sp: arr.span_mut(), s: other }
+    var p = Pair { sp: mut arr[..], s: other }
     copy_pair(mut p)
 }
 
 fn ok_mutspan_pair(mut sp: MutSpan[Str] <= other, other: Str) {
-    var p = Pair { sp: sp.slice(0..1), s: other }
+    var p = Pair { sp: mut sp[..1], s: other }
     copy_pair(mut p)
 }
 
@@ -4071,7 +4072,7 @@ fn main() {
     # Only the descriptor survives. An exact store releases the old view.
     var backing = text("first")?
     var buf = [backing.str()]
-    var scratch = buf.span_mut()
+    var scratch = mut buf[..]
     clear(mut scratch)
     scratch[0] = "cleared"
     backing = text("released")?
@@ -4080,7 +4081,7 @@ fn main() {
     var owner = text("new")?
     var a = ["a", "b"]
     var b = ["c", "d"]
-    var wraps = [Wrap { sp: a.span_mut() }, Wrap { sp: b.span_mut() }]
+    var wraps = [Wrap { sp: mut a[..] }, Wrap { sp: mut b[..] }]
     put_arr2(mut wraps, owner.str())
     let saved_a = a[0]
     let saved_b = b[0]
@@ -4089,20 +4090,20 @@ fn main() {
 
     var p2a = ["a", "b"]
     var p2b = ["c", "d"]
-    var p2 = Pair2 { a: p2a.span_mut(), b: p2b.span_mut() }
+    var p2 = Pair2 { a: mut p2a[..], b: mut p2b[..] }
     put_pair2(mut p2, owner.str())
     assert(p2b[0] == "new")
 
     var ha = ["a", "b"]
-    var h = WrapHolder { rows: [Wrap { sp: ha.span_mut() }] }
+    var h = WrapHolder { rows: [Wrap { sp: mut ha[..] }] }
     var hws = h.rows_mut()
     put_nested(mut hws, owner.str())
     assert(ha[0] == "new")
 
     var arr = ["x", "y"]
     var other_arr = ["p", "q"]
-    var nested = [Wrap { sp: arr.span_mut() }]
-    var mixed = PairMixed { ws: nested.span_mut(), other: other_arr.span_mut() }
+    var nested = [Wrap { sp: mut arr[..] }]
+    var mixed = PairMixed { ws: mut nested[..], other: mut other_arr[..] }
     touch_mixed(mut mixed)
     let left = arr[0]
     let right = other_arr[0]
@@ -4113,7 +4114,7 @@ fn main() {
     ok_param_pair(mut param_arr, owner.str())
     assert(param_arr[0] == "new")
     var param_other = ["p", "q"]
-    var sp = param_other.span_mut()
+    var sp = mut param_other[..]
     ok_mutspan_pair(mut sp, owner.str())
     assert(param_other[0] == "new")
 }
@@ -4130,8 +4131,8 @@ fn main() {
 fn main() {
     var owner = text("new")?
     var arr = ["a", "b"]
-    var wraps = [Wrap { sp: arr.span_mut() }]
-    var ws = wraps.span_mut()
+    var wraps = [Wrap { sp: mut arr[..] }]
+    var ws = mut wraps[..]
     put_nested(mut ws, owner.str())
     let saved = arr[0]
     owner = text("replaced")?
@@ -4144,8 +4145,8 @@ fn main() {
 fn main() {
     var owner = text("new")?
     var arr = ["a", "b"]
-    var wraps = [Wrap { sp: arr.span_mut() }]
-    put_nested_take(take wraps.span_mut(), owner.str())
+    var wraps = [Wrap { sp: mut arr[..] }]
+    put_nested_take(take mut wraps[..], owner.str())
     let saved = arr[0]
     owner = text("replaced")?
     assert(saved == "new")
@@ -4157,8 +4158,8 @@ fn main() {
 fn main() {
     var owner = text("new")?
     var arr = ["a", "b"]
-    var wraps = [arr.span_mut()]
-    var ws = wraps.span_mut()
+    var wraps = [mut arr[..]]
+    var ws = mut wraps[..]
     put_nested_span(mut ws, owner.str())
     let saved = arr[0]
     owner = text("replaced")?
@@ -4171,9 +4172,9 @@ fn main() {
 fn visit(i: int) {
     var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
-    var raw = rows[i].span_mut()
-    var wraps = [Wrap { sp: raw.slice(1..2) }]
-    var ws = wraps.span_mut()
+    var raw = mut rows[i][..]
+    var wraps = [Wrap { sp: mut raw[1..2] }]
+    var ws = mut wraps[..]
     put_nested(mut ws, owner.str())
     let saved = rows[0][1]
     owner = text("replaced") catch _ => trap()
@@ -4187,7 +4188,7 @@ fn main() { visit(0) }"#,
 fn main() {
     var owner = text("new")?
     var arr = ["a", "b"]
-    var h = WrapHolder { rows: [Wrap { sp: arr.span_mut() }] }
+    var h = WrapHolder { rows: [Wrap { sp: mut arr[..] }] }
     var ws = h.rows_mut()
     put_nested(mut ws, owner.str())
     let saved = arr[0]
@@ -4201,7 +4202,7 @@ fn main() {
 fn main() {
     var owner = text("new")?
     var arr = ["a", "b"]
-    var w: Wrap? = Some(Wrap { sp: arr.span_mut() })
+    var w: Wrap? = Some(Wrap { sp: mut arr[..] })
     put_opt(take w, owner.str())
     let saved = arr[0]
     owner = text("replaced")?
@@ -4214,8 +4215,8 @@ fn main() {
 fn main() {
     var owner = text("new")?
     var arr = ["a", "b"]
-    var wraps = [Wrap { sp: arr.span_mut() }]
-    var p = PairNested { ws: wraps.span_mut(), s: owner.str() }
+    var wraps = [Wrap { sp: mut arr[..] }]
+    var p = PairNested { ws: mut wraps[..], s: owner.str() }
     copy_nested(mut p)
     let saved = arr[0]
     owner = text("replaced")?
@@ -4228,8 +4229,8 @@ fn main() {
 fn main() {
     var owner = text("new")?
     var arr = ["a", "b"]
-    var wraps = [WrapExtra { sp: arr.span_mut(), extra: owner.str() }]
-    var ws = wraps.span_mut()
+    var wraps = [WrapExtra { sp: mut arr[..], extra: owner.str() }]
+    var ws = mut wraps[..]
     copy_inner(mut ws)
     let saved = arr[0]
     owner = text("replaced")?
@@ -4243,7 +4244,7 @@ fn main() {
     var owner = text("new")?
     var a = [owner.str(), "b"]
     var b = ["c", "d"]
-    var wraps = [Wrap { sp: a.span_mut() }, Wrap { sp: b.span_mut() }]
+    var wraps = [Wrap { sp: mut a[..] }, Wrap { sp: mut b[..] }]
     copy_arr2(mut wraps)
     let saved = b[0]
     owner = text("replaced")?
@@ -4257,7 +4258,7 @@ fn main() {
     var owner = text("new")?
     var a = [owner.str(), "b"]
     var b = ["c", "d"]
-    var p = Pair2 { a: a.span_mut(), b: b.span_mut() }
+    var p = Pair2 { a: mut a[..], b: mut b[..] }
     copy_pair2(mut p)
     let saved = b[0]
     owner = text("replaced")?
@@ -4283,7 +4284,7 @@ fn main() {
             "pair rebind publishes undeclared param into mut array",
             r#"import .helper.{Pair, copy_pair}
 fn leak(mut arr: Array[Str, 2], other: Str) {
-    var p = Pair { sp: arr.span_mut(), s: other }
+    var p = Pair { sp: mut arr[..], s: other }
     copy_pair(mut p)
 }
 fn main() { assert(true) }"#,
@@ -4294,7 +4295,7 @@ fn main() { assert(true) }"#,
             r#"import .helper.{Pair, copy_pair}
 fn leak(mut arr: Array[Str, 2]) {
     var local = text("dangling") catch _ => trap()
-    var p = Pair { sp: arr.span_mut(), s: local.str() }
+    var p = Pair { sp: mut arr[..], s: local.str() }
     copy_pair(mut p)
 }
 fn main() { assert(true) }"#,
@@ -4304,8 +4305,8 @@ fn main() { assert(true) }"#,
             "nested MutSpan[Wrap] writeback publishes undeclared param into mut array",
             r#"import .helper.{Wrap, put_nested}
 fn leak(mut arr: Array[Str, 2], other: Str) {
-    var wraps = [Wrap { sp: arr.span_mut() }]
-    var ws = wraps.span_mut()
+    var wraps = [Wrap { sp: mut arr[..] }]
+    var ws = mut wraps[..]
     put_nested(mut ws, other)
 }
 fn main() { assert(true) }"#,
@@ -4316,7 +4317,7 @@ fn main() { assert(true) }"#,
             r#"import .helper.{PairByte, copy_byte}
 view struct SelfRef { pub buf: Array[u8, 4], pub views: Array[Span[u8], 1] }
 fn bad_self(mut s: SelfRef) {
-    var p = PairByte { dst: s.views.span_mut(), src: s.buf.span() }
+    var p = PairByte { dst: mut s.views[..], src: s.buf[..] }
     copy_byte(mut p)
 }
 fn main() { assert(true) }"#,
@@ -4473,9 +4474,9 @@ pub fn run_pair[S: Slot](mut p: GenPair[S]) -> ! int {
 fn check_slices(i: int) {
     var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
-    var raw = rows[i].span_mut()
-    var wraps = [Wrap { sp: raw.slice(1..2) }]
-    var ws = wraps.span_mut()
+    var raw = mut rows[i][..]
+    var wraps = [Wrap { sp: mut raw[1..2] }]
+    var ws = mut wraps[..]
     var code = 0
     drive_span(mut ws, owner.str()) catch e => { code = e }
     assert(code == 7 and rows[0][1] == "new")
@@ -4485,8 +4486,8 @@ fn check_slices(i: int) {
 
     var owner2 = text("new2") catch _ => trap()
     var rows2 = [["a", "b"], ["c", "d"]]
-    var raw2 = rows2[i].span_mut()
-    var wraps2 = [Wrap { sp: raw2.slice(1..2) }]
+    var raw2 = mut rows2[i][..]
+    var wraps2 = [Wrap { sp: mut raw2[1..2] }]
     drive_arr(mut wraps2, owner2.str()) catch e => { code = e }
     assert(code == 7 and rows2[0][1] == "new2")
     let saved2 = rows2[0][0]
@@ -4495,8 +4496,8 @@ fn check_slices(i: int) {
 
     var owner3 = text("new3") catch _ => trap()
     var rows3 = [["a", "b"], ["c", "d"]]
-    var raw3 = rows3[i].span_mut()
-    var w3 = Wrap { sp: raw3.slice(1..2) }
+    var raw3 = mut rows3[i][..]
+    var w3 = Wrap { sp: mut raw3[1..2] }
     drive_one(mut w3, owner3.str()) catch e => { code = e }
     assert(code == 7 and rows3[0][1] == "new3")
     let saved3 = rows3[0][0]
@@ -4505,9 +4506,9 @@ fn check_slices(i: int) {
 
     var owner4 = text("new4") catch _ => trap()
     var rows4 = [["a", "b"], ["c", "d"]]
-    var raw4 = rows4[i].span_mut()
-    var wraps4 = [Wrap { sp: raw4.slice(1..2) }]
-    var ws4 = wraps4.span_mut()
+    var raw4 = mut rows4[i][..]
+    var wraps4 = [Wrap { sp: mut raw4[1..2] }]
+    var ws4 = mut wraps4[..]
     drive_default(mut ws4, owner4.str()) catch e => { code = e }
     assert(code == 11 and rows4[0][1] == "new4")
     let saved4 = rows4[0][0]
@@ -4516,9 +4517,9 @@ fn check_slices(i: int) {
 
     var owner5 = text("new5") catch _ => trap()
     var rows5 = [["a", "b"], ["c", "d"]]
-    var raw5 = rows5[i].span_mut()
-    var wraps5 = [Wrap { sp: raw5.slice(1..2) }]
-    var ws5 = wraps5.span_mut()
+    var raw5 = mut rows5[i][..]
+    var wraps5 = [Wrap { sp: mut raw5[1..2] }]
+    var ws5 = mut wraps5[..]
     let imp = Impl {}
     via_dyn(imp, mut ws5, owner5.str()) catch e => { code = e }
     assert(code == 3 and rows5[0][1] == "new5")
@@ -4528,9 +4529,9 @@ fn check_slices(i: int) {
 
     var owner6 = text("new6") catch _ => trap()
     var rows6 = [["a", "b"], ["c", "d"]]
-    var raw6 = rows6[i].span_mut()
-    var wraps6 = [Wrap { sp: raw6.slice(1..2) }]
-    var ws6 = wraps6.span_mut()
+    var raw6 = mut rows6[i][..]
+    var wraps6 = [Wrap { sp: mut raw6[1..2] }]
+    var ws6 = mut wraps6[..]
     via_some(Impl {}, mut ws6, owner6.str()) catch e => { code = e }
     assert(code == 3 and rows6[0][1] == "new6")
     let saved6 = rows6[0][0]
@@ -4539,9 +4540,9 @@ fn check_slices(i: int) {
 
     var owner7 = text("new7") catch _ => trap()
     var rows7 = [["a", "b"], ["c", "d"]]
-    var raw7 = rows7[i].span_mut()
-    var wraps7 = [Wrap { sp: raw7.slice(1..2) }]
-    var ws7 = wraps7.span_mut()
+    var raw7 = mut rows7[i][..]
+    var wraps7 = [Wrap { sp: mut raw7[1..2] }]
+    var ws7 = mut wraps7[..]
     call_ptr(put_nested_fail, mut ws7, owner7.str()) catch e => { code = e }
     assert(code == 3 and rows7[0][1] == "new7")
     let saved7 = rows7[0][0]
@@ -4555,9 +4556,9 @@ fn main() {
     var owner = text("new")?
     var src = [owner.str(), "b"]
     var dst = ["x", "y"]
-    var sp = dst.span_mut()
+    var sp = mut dst[..]
     var code = 0
-    copy_gen(mut sp, src.span()) catch e => { code = e }
+    copy_gen(mut sp, src[..]) catch e => { code = e }
     assert(code == 3)
     src[0] = "safe"
     assert(dst[0] == "new")
@@ -4575,9 +4576,9 @@ fn main() {
 fn visit(i: int) {
     var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
-    var raw = rows[i].span_mut()
-    var wraps = [Wrap { sp: raw.slice(1..2) }]
-    var ws = wraps.span_mut()
+    var raw = mut rows[i][..]
+    var wraps = [Wrap { sp: mut raw[1..2] }]
+    var ws = mut wraps[..]
     drive_span(mut ws, owner.str()) catch _ => ()
     let saved = rows[0][1]
     owner = text("replaced") catch _ => trap()
@@ -4591,8 +4592,8 @@ fn main() { visit(0) }"#,
 fn visit(i: int) {
     var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
-    var raw = rows[i].span_mut()
-    var wraps = [Wrap { sp: raw.slice(1..2) }]
+    var raw = mut rows[i][..]
+    var wraps = [Wrap { sp: mut raw[1..2] }]
     drive_arr(mut wraps, owner.str()) catch _ => ()
     let saved = rows[0][1]
     owner = text("replaced") catch _ => trap()
@@ -4606,8 +4607,8 @@ fn main() { visit(0) }"#,
 fn visit(i: int) {
     var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
-    var raw = rows[i].span_mut()
-    var w = Wrap { sp: raw.slice(1..2) }
+    var raw = mut rows[i][..]
+    var w = Wrap { sp: mut raw[1..2] }
     drive_one(mut w, owner.str()) catch _ => ()
     let saved = rows[0][1]
     owner = text("replaced") catch _ => trap()
@@ -4621,9 +4622,9 @@ fn main() { visit(0) }"#,
 fn visit(i: int) {
     var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
-    var raw = rows[i].span_mut()
-    var wraps = [Wrap { sp: raw.slice(1..2) }]
-    var ws = wraps.span_mut()
+    var raw = mut rows[i][..]
+    var wraps = [Wrap { sp: mut raw[1..2] }]
+    var ws = mut wraps[..]
     drive_default(mut ws, owner.str()) catch _ => ()
     let saved = rows[0][1]
     owner = text("replaced") catch _ => trap()
@@ -4637,9 +4638,9 @@ fn main() { visit(0) }"#,
 fn visit(i: int) {
     var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
-    var raw = rows[i].span_mut()
-    var wraps = [Wrap { sp: raw.slice(1..2) }]
-    var ws = wraps.span_mut()
+    var raw = mut rows[i][..]
+    var wraps = [Wrap { sp: mut raw[1..2] }]
+    var ws = mut wraps[..]
     let imp = Impl {}
     via_dyn(imp, mut ws, owner.str()) catch _ => ()
     let saved = rows[0][1]
@@ -4654,9 +4655,9 @@ fn main() { visit(0) }"#,
 fn visit(i: int) {
     var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
-    var raw = rows[i].span_mut()
-    var wraps = [Wrap { sp: raw.slice(1..2) }]
-    var ws = wraps.span_mut()
+    var raw = mut rows[i][..]
+    var wraps = [Wrap { sp: mut raw[1..2] }]
+    var ws = mut wraps[..]
     via_some(Impl {}, mut ws, owner.str()) catch _ => ()
     let saved = rows[0][1]
     owner = text("replaced") catch _ => trap()
@@ -4670,9 +4671,9 @@ fn main() { visit(0) }"#,
 fn visit(i: int) {
     var owner = text("new") catch _ => trap()
     var rows = [["a", "b"], ["c", "d"]]
-    var raw = rows[i].span_mut()
-    var wraps = [Wrap { sp: raw.slice(1..2) }]
-    var ws = wraps.span_mut()
+    var raw = mut rows[i][..]
+    var wraps = [Wrap { sp: mut raw[1..2] }]
+    var ws = mut wraps[..]
     call_ptr(put_nested_fail, mut ws, owner.str()) catch _ => ()
     let saved = rows[0][1]
     owner = text("replaced") catch _ => trap()
@@ -4686,8 +4687,8 @@ fn main() { visit(0) }"#,
 fn main() {
     var owner = text("new")?
     var arr = ["a", "b"]
-    var wraps = [GenWrap { sp: arr.span_mut() }]
-    var ws = wraps.span_mut()
+    var wraps = [GenWrap { sp: mut arr[..] }]
+    var ws = mut wraps[..]
     put_gen_span(mut ws, take owner.str()) catch _ => ()
     let saved = arr[0]
     owner = text("replaced")?
@@ -4701,8 +4702,8 @@ fn main() {
     var owner = text("new")?
     var src = [owner.str(), "b"]
     var dst = ["x", "y"]
-    var sp = dst.span_mut()
-    copy_gen(mut sp, src.span()) catch _ => ()
+    var sp = mut dst[..]
+    copy_gen(mut sp, src[..]) catch _ => ()
     let saved = dst[0]
     owner = text("replaced")?
     assert(saved == "new")
@@ -4714,8 +4715,8 @@ fn main() {
 fn main() {
     var owner = text("new")?
     var arr = ["a", "b"]
-    var wraps = [WrapExtra { sp: arr.span_mut(), extra: owner.str() }]
-    var ws = wraps.span_mut()
+    var wraps = [WrapExtra { sp: mut arr[..], extra: owner.str() }]
+    var ws = mut wraps[..]
     run_copy(mut ws) catch _ => ()
     let saved = arr[0]
     owner = text("replaced")?
@@ -4728,8 +4729,8 @@ fn main() {
 fn main() {
     var owner = text("new")?
     var arr = ["a", "b"]
-    var wraps = [Wrap { sp: arr.span_mut() }]
-    var p = GenPair { ws: wraps.span_mut(), s: owner.str() }
+    var wraps = [Wrap { sp: mut arr[..] }]
+    var p = GenPair { ws: mut wraps[..], s: owner.str() }
     run_pair(mut p) catch _ => ()
     let saved = arr[0]
     owner = text("replaced")?
@@ -4755,8 +4756,8 @@ fn main() {
             "generic drive_span publishes undeclared param into mut array",
             r#"import .helper.{Wrap, drive_span}
 fn leak(mut arr: Array[Str, 2], other: Str) {
-    var wraps = [Wrap { sp: arr.span_mut() }]
-    var ws = wraps.span_mut()
+    var wraps = [Wrap { sp: mut arr[..] }]
+    var ws = mut wraps[..]
     drive_span(mut ws, other) catch _ => ()
 }
 fn main() { assert(true) }"#,
@@ -4766,8 +4767,8 @@ fn main() { assert(true) }"#,
             "generic GenPair rebind publishes undeclared param into mut array",
             r#"import .helper.{Wrap, GenPair, run_pair}
 fn leak(mut arr: Array[Str, 2], other: Str) {
-    var wraps = [Wrap { sp: arr.span_mut() }]
-    var p = GenPair { ws: wraps.span_mut(), s: other }
+    var wraps = [Wrap { sp: mut arr[..] }]
+    var p = GenPair { ws: mut wraps[..], s: other }
     run_pair(mut p) catch _ => ()
 }
 fn main() { assert(true) }"#,
@@ -4777,7 +4778,7 @@ fn main() { assert(true) }"#,
             "generic Copier rebind publishes undeclared param into mut array",
             r#"import .helper.{Pair, run_one}
 fn leak(mut arr: Array[Str, 2], other: Str) {
-    var p = Pair { sp: arr.span_mut(), s: other }
+    var p = Pair { sp: mut arr[..], s: other }
     run_one(mut p) catch _ => ()
 }
 fn main() { assert(true) }"#,
@@ -4825,8 +4826,8 @@ fn writeback_diagnostics_point_to_backing_source_and_target() {
         ),
         (
             "assign local backing",
-            "fn leak(mut out: MutSpan[Span[u8]]) {\n    let local: Array[u8, 1] = [1]\n    out[0] = local.span()\n}\nfn main() { assert(true) }\n",
-            "out[0] = local.span()",
+            "fn leak(mut out: MutSpan[Span[u8]]) {\n    let local: Array[u8, 1] = [1]\n    out[0] = local[..]\n}\nfn main() { assert(true) }\n",
+            "out[0] = local[..]",
             &[
                 ("let local", "local backing storage is declared here"),
                 ("fn leak", "writeback target 'out' declared here"),
@@ -4834,8 +4835,8 @@ fn writeback_diagnostics_point_to_backing_source_and_target() {
         ),
         (
             "assign self-referential",
-            "fn poison(mut out: (Array[u8, 1], Span[u8])) {\n    out.1 = out.0.span()\n}\nfn main() { assert(true) }\n",
-            "out.1 = out.0.span()",
+            "fn poison(mut out: (Array[u8, 1], Span[u8])) {\n    out.1 = out.0[..]\n}\nfn main() { assert(true) }\n",
+            "out.1 = out.0[..]",
             &[(
                 "fn poison",
                 "parameter 'out' cannot store a self-referential view of its own storage",
@@ -4843,11 +4844,11 @@ fn writeback_diagnostics_point_to_backing_source_and_target() {
         ),
         (
             "assign temporary",
-            "fn leak(mut out: MutSpan[Span[u8]]) {\n    out[0] = [7u8].span()\n}\nfn main() { assert(true) }\n",
-            "out[0] = [7u8].span()",
+            "fn leak(mut out: MutSpan[Span[u8]]) {\n    out[0] = [7u8][..]\n}\nfn main() { assert(true) }\n",
+            "out[0] = [7u8][..]",
             &[
                 (
-                    "out[0] = [7u8].span()",
+                    "out[0] = [7u8][..]",
                     "temporary backing storage is acquired here",
                 ),
                 ("fn leak", "writeback target 'out' declared here"),
@@ -4855,7 +4856,7 @@ fn writeback_diagnostics_point_to_backing_source_and_target() {
         ),
         (
             "call undeclared param",
-            "fn put(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn leak(mut arr: Array[Span[u8], 1],\n    other: Span[u8]) {\n    var ms = arr.span_mut()\n    put(mut ms, other)\n}\nfn main() { assert(true) }\n",
+            "fn put(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn leak(mut arr: Array[Span[u8], 1],\n    other: Span[u8]) {\n    var ms = mut arr[..]\n    put(mut ms, other)\n}\nfn main() { assert(true) }\n",
             "put(mut ms, other)",
             &[
                 (
@@ -4867,16 +4868,16 @@ fn writeback_diagnostics_point_to_backing_source_and_target() {
         ),
         (
             "call temporary",
-            "fn put(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn leak(mut arr: Array[Span[u8], 1]) {\n    var ms = arr.span_mut()\n    put(mut ms, [7u8].span())\n}\nfn main() { assert(true) }\n",
-            "put(mut ms, [7u8].span())",
+            "fn put(mut dst: MutSpan[Span[u8]] <= value src, src: Span[u8]) { dst[0] = src }\nfn leak(mut arr: Array[Span[u8], 1]) {\n    var ms = mut arr[..]\n    put(mut ms, [7u8][..])\n}\nfn main() { assert(true) }\n",
+            "put(mut ms, [7u8][..])",
             &[(
-                "put(mut ms, [7u8].span())",
+                "put(mut ms, [7u8][..])",
                 "temporary backing storage is acquired here",
             )],
         ),
         (
             "rebind undeclared param",
-            "view struct Pair { pub sp: MutSpan[Str], pub s: Str }\nfn copy_pair(mut p: Pair) { p.sp[0] = p.s }\nfn leak(mut arr: Array[Str, 2],\n    other: Str) {\n    var p = Pair { sp: arr.span_mut(), s: other }\n    copy_pair(mut p)\n}\nfn main() { assert(true) }\n",
+            "view struct Pair { pub sp: MutSpan[Str], pub s: Str }\nfn copy_pair(mut p: Pair) { p.sp[0] = p.s }\nfn leak(mut arr: Array[Str, 2],\n    other: Str) {\n    var p = Pair { sp: mut arr[..], s: other }\n    copy_pair(mut p)\n}\nfn main() { assert(true) }\n",
             "copy_pair(mut p)",
             &[
                 (
@@ -4903,11 +4904,11 @@ fn writeback_diagnostics_point_to_backing_source_and_target() {
         ),
         (
             "closure capture from callback parameter",
-            "import std.collections.Map\nfn bad(mut m: Map[Text, Text]) -> Str? from m {\n    var saved: Str? = None\n    m.each_entry_mut(|k, mut v| {\n        saved = Some(k.str())\n        v = text(\"changed\") catch _ => trap()\n        .Stop\n    })\n    saved\n}\nfn main() { assert(true) }\n",
+            "import std.collections.Map\nfn bad(mut m: Map[Text, Text]) -> Str? from m {\n    var saved: Str? = None\n    m.each_entry(|k, mut v| {\n        saved = Some(k.str())\n        v = text(\"changed\") catch _ => trap()\n        .Stop\n    })\n    saved\n}\nfn main() { assert(true) }\n",
             "saved = Some(k.str())",
             &[
                 (
-                    "m.each_entry_mut(|k, mut v| {",
+                    "m.each_entry(|k, mut v| {",
                     "stored view depends on callback parameter 'k', which cannot escape the closure",
                 ),
                 (
@@ -5001,10 +5002,10 @@ fn match_and_escape_diagnostics_point_to_declarations() {
         (
             "local store of temporary view",
             "V1005",
-            "fn bad() {\n    let s = [1, 2].span()\n    assert(s.len() == 2)\n}\nfn main() { assert(true) }\n",
-            "let s = [1, 2].span()",
+            "fn bad() {\n    let s = [1, 2][..]\n    assert(s.len() == 2)\n}\nfn main() { assert(true) }\n",
+            "let s = [1, 2][..]",
             &[(
-                "let s = [1, 2].span()",
+                "let s = [1, 2][..]",
                 "temporary backing storage is acquired here",
             )],
         ),

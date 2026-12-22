@@ -1983,7 +1983,7 @@ impl Analyzer<'_> {
                             }
                         }
                         // A temporary or place-backed descriptor may be wrapped
-                        // in an aggregate (`Holder { s: ms.slice(1..) }`):
+                        // in an aggregate (`Holder { s: mut ms[1..] }`):
                         // resolve through each stored component prefix of the
                         // argument value that overlaps the mutated carriers.
                         let mut candidates: Vec<Path> = Vec::new();

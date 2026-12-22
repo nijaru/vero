@@ -111,8 +111,8 @@ See [generic requirements](05-generics-and-traits.md#check-once-generics-inferen
   mutation. While an element or view is lent, conflicting element access
   and operations that invalidate storage are forbidden.
   Arrays and lists support [call-site span views](02-ownership-and-borrowing.md#call-site-span-views).
-  `List[T].split_at(mut self, mid: int) -> (MutSpan[T], MutSpan[T]) from self`
-  checks the cut and lends two disjoint views of the initialized elements.
+  `xs.split_at(i)` lends two shared views. `mut xs.split_at(i)` lends
+  two disjoint exclusive views. Both check the cut.
 - `Map[K, V]` and `Set[T]` own their entries. Lookup borrows its query
   for hashing and equality. A `Map[Text, V]` or `Set[Text]` can look up a
   `Str` directly without constructing a `Text`. Insertion takes the key
@@ -240,17 +240,17 @@ fn advance(mut p: MutTableSpan[Particle], dt: f32) {
 fn example() -> ! AllocationError {
     var particles = Table[Particle].new()
     particles.push(Particle { x: 0.0, vx: 2.0 })?
-    var rows = particles.span_mut()
+    var rows = mut particles.span()
     advance(mut rows, 0.5)
 }
 ```
 
-`p.span()` returns a `TableSpan[T]` for reading and `p.span_mut()`
+`p.span()` returns a `TableSpan[T]` for reading and `mut p.span()`
 returns an exclusive `MutTableSpan[T]`. Field projections such as
 `p.x` and `p.vx` lend the corresponding columns within the selected
 range and carry table loans. Distinct columns are known disjoint.
-Both views support checked row splits. Splitting an exclusive range
-yields disjoint exclusive halves. See the [table API](../stdlib/collections.md#table).
+Use `p.split_at(i)` for shared row views or `mut p.split_at(i)` for
+disjoint exclusive halves. See the [table API](../stdlib/collections.md#table).
 An operation that invalidates a column loan, such as a `push` that
 can grow the table, is blocked while the column view is live. Reading
 a `Copy` scalar with `let v = p.x[i]` leaves no continuing loan.

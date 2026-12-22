@@ -241,9 +241,9 @@ fn main() {
         bytes.extend_reserved(b"AB")
         let suffix = b"CDE"
         let Err(.Refused) = bytes.extend(suffix) else { assert(false); return }
-        assert(bytes.span() == b"AB" and suffix == b"CDE")
+        assert(bytes[..] == b"AB" and suffix == b"CDE")
         let Ok(()) = bytes.extend(suffix) else { assert(false); return }
-        assert(bytes.span() == b"ABCDE")
+        assert(bytes[..] == b"ABCDE")
     }
     let Err((.Refused, writer)) = Writer.new_recover(Tracked { id: 17 }, 8) else {
         assert(false)

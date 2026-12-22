@@ -56,7 +56,7 @@ fn main() {
     rows.push(Reading { station: 1, value: 10 })?
     rows.push(Reading { station: 2, value: 12 })?
     rows.push(Reading { station: 1, value: 20 })?
-    let values = rows.span().value
+    let values = rows.value
     let lanes = Simd[i32, 4].load_or(values, 0, 0)
     print((lanes > 11).select(lanes, 0).reduce_sum())?
 }

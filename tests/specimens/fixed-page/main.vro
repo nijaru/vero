@@ -21,7 +21,7 @@ fn decode(input: Span[u8]) -> Page ! PageError from input {
     }
     let end = header_size + size
     Page {
-        payload: input.slice(header_size..end),
+        payload: input[header_size..end],
         padding: page_size - end,
     }
 }

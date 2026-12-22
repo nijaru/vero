@@ -1030,7 +1030,7 @@ fn retained_map_values_keep_the_same_loan_after_helper_extraction() {
         ("var map = Map[int, Str].new()", "map"),
         ("var maps = [Map[int, Str].new()]", "maps[0]"),
         (
-            "var maps = [Map[int, Str].new()]; var rows = maps.span_mut()",
+            "var maps = [Map[int, Str].new()]; var rows = mut maps[..]",
             "rows[0]",
         ),
     ]

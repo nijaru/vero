@@ -37,29 +37,29 @@ fn main() {
     assert(read_exact(mut src, mut empty).is_ok() and src.at == 0)
     var buf: Array[u8, 5] = [99; 5]
     let Err(.Read(.Stop)) = read_exact(mut src, mut buf) else { assert(false); return }
-    assert(src.at == 4 and buf.span() == b"abc\nc")
+    assert(src.at == 4 and buf[..] == b"abc\nc")
     let Err(.UnexpectedEof) = read_exact(mut src, mut buf) else { assert(false); return }
-    assert(buf.span().slice(0..3) == b"d\ne")
+    assert(buf[..3] == b"d\ne")
     for cap in [0, 1, 3, 8] {
         for raw in [false, true] {
             var interrupted = Reader.new(Source { at: 0, stop: 2 }, cap)?
             var dst: Array[u8, 4] = [33; 4]
-            assert(interrupted.read_line(mut dst)? == 2 and dst.span() == b"ab!!")
+            assert(interrupted.read_line(mut dst)? == 2 and dst[..] == b"ab!!")
             assert(interrupted.read(mut empty)? == 0 and interrupted.read_line(mut empty)? == 0)
             if raw {
                 let Err(.Stop) = interrupted.read(mut dst) else { assert(false); return }
             } else {
                 let Err(.Stop) = interrupted.read_line(mut dst) else { assert(false); return }
             }
-            assert(dst.span() == b"ab!!")
-            assert(interrupted.read_line(mut dst)? == 2 and dst.span() == b"c\n!!")
+            assert(dst[..] == b"ab!!")
+            assert(interrupted.read_line(mut dst)? == 2 and dst[..] == b"c\n!!")
         }
         var r = Reader.new(Source { at: 0, stop: -1 }, cap)?
         assert(r.read_line(mut empty)? == 0 and r.read(mut empty)? == 0)
         var pair: Array[u8, 2] = [0; 2]
-        assert(r.read_line(mut pair)? == 2 and pair.span() == b"ab")
-        assert(r.read_line(mut buf)? == 2 and buf.span().slice(0..2) == b"c\n")
-        assert(read_exact(mut r, mut pair).is_ok() and pair.span() == b"d\n")
+        assert(r.read_line(mut pair)? == 2 and pair[..] == b"ab")
+        assert(r.read_line(mut buf)? == 2 and buf[..2] == b"c\n")
+        assert(read_exact(mut r, mut pair).is_ok() and pair[..] == b"d\n")
         assert(r.read_line(mut buf)? == 1 and buf[0] == b'e')
         assert(r.read_line(mut buf)? == 0 and r.read(mut buf)? == 0)
         let inner = (take r).into_inner()
@@ -187,9 +187,9 @@ impl Read for Broken {
 
 fn main() {
     var input = stdin()
-    assert(frame(mut input)?.span() == b"hi")
+    assert(frame(mut input)?[..] == b"hi")
     var buffered = Reader.new(take input, 5)?
-    assert(frame(mut buffered)?.span() == b"ok")
+    assert(frame(mut buffered)?[..] == b"ok")
     let Err(.UnexpectedEof) = frame(mut buffered) else { assert(false); return }
     var tail: Array[u8, 1] = [0]
     assert(buffered.read(mut tail)? == 0)
@@ -204,7 +204,7 @@ fn main() {
     var stream = take peer
     client.write_all(b"xyz")?
     client.close()?
-    assert(frame(mut stream)?.span() == b"xy")
+    assert(frame(mut stream)?[..] == b"xy")
     let Err(.UnexpectedEof) = frame(mut stream) else { assert(false); return }
 }
 "#,
@@ -268,16 +268,16 @@ fn main() -> ! IoError {
     var f = File.open("data")?
     let Err(.InvalidInput) = f.seek(.Start(-1)) else { assert(false); return }
     var pair: Array[u8, 2] = [0; 2]
-    assert(read_exact(mut f, mut pair).is_ok() and pair.span() == b"aB")
+    assert(read_exact(mut f, mut pair).is_ok() and pair[..] == b"aB")
     assert(f.seek(SeekFrom.Current(-1))? == 1)
-    assert(read_exact(mut f, mut pair).is_ok() and pair.span() == b"Bc")
+    assert(read_exact(mut f, mut pair).is_ok() and pair[..] == b"Bc")
     assert(f.seek(.End(-1))? == 6)
     let Err(.UnexpectedEof) = read_exact(mut f, mut pair) else { assert(false); return }
-    assert(pair.span() == b"fc" and f.seek(.Start(0))? == 0)
+    assert(pair[..] == b"fc" and f.seek(.Start(0))? == 0)
     var buffered = Reader.new(take f, 16) catch _ => fail .Allocation
     var line: Array[u8, 8] = [0; 8]
-    assert(buffered.read_line(mut line)? == 4 and line.span().slice(0..4) == b"aBc\n")
-    assert(buffered.read(mut pair)? == 2 and pair.span() == b"de")
+    assert(buffered.read_line(mut line)? == 4 and line[..4] == b"aBc\n")
+    assert(buffered.read(mut pair)? == 2 and pair[..] == b"de")
     var inner = (take buffered).into_inner()
     assert(inner.seek(.Current(0))? == 7)
 }
@@ -304,14 +304,14 @@ fn main() -> ! IoError {
     cmd.stdin_bytes(input)?
     input[0] = 0
     let out = cmd.output()?
-    assert(out.status == 17 and out.stdout.span() == b"a b:A\0\xff")
+    assert(out.status == 17 and out.stdout[..] == b"a b:A\0\xff")
     let status: i32 = cmd.status()?
     assert(status == out.status)
     var visited = false
     let streamed = cmd.stream(|channel, chunk| {
         if not visited {
             let replay = cmd.output()?
-            assert(replay.stdout.span() == out.stdout.span())
+            assert(replay.stdout[..] == out.stdout[..])
             visited = true
         }
         Ok(.More)
@@ -319,25 +319,25 @@ fn main() -> ! IoError {
     assert(visited and streamed == Some(status))
     cmd.stdin_bytes(b"")?
     let empty = cmd.output()?
-    assert(empty.stdout.span() == b"a b:")
+    assert(empty.stdout[..] == b"a b:")
     var big = Command.new("/bin/sh", ["-c", "dd if=/dev/zero bs=4096 count=64 2>/dev/null; cat"])?
     let bytes = Bytes.filled(262144, 123) catch _ => fail .Allocation
-    big.stdin_bytes(bytes.span())?
+    big.stdin_bytes(bytes[..])?
     let captured = big.output()?
-    assert(captured.stdout.len() == 524288 and captured.stdout.span().slice(262144..) == bytes.span())
+    assert(captured.stdout.len() == 524288 and captured.stdout[262144..] == bytes[..])
     var count = 0
     let code = big.stream(|channel, chunk| { count += chunk.len(); Ok(.More) })?
     assert(code == Some(0) and count == 524288)
     var closed = Command.new("/bin/sh", ["-c", "exec 0<&-; exit 0"])?
-    closed.stdin_bytes(bytes.span())?
+    closed.stdin_bytes(bytes[..])?
     let Err(.BrokenPipe) = closed.output() else { assert(false); return }
     var blocked = Command.new("/bin/sleep", ["5"])?
-    blocked.stdin_bytes(bytes.span())?
+    blocked.stdin_bytes(bytes[..])?
     let Err(.Timeout) = blocked.status(timeout_ms: 100) else { assert(false); return }
     let Err(.InvalidInput) = cmd.env("A=B", "x") else { trap() }
     let Err(.Argument) = cmd.env("BREADTH", "bad\0value") else { trap() }
     let Err(.InvalidPath) = cmd.cwd("a\0b") else { trap() }
-    assert(cmd.output()?.stdout.span() == b"a b:")
+    assert(cmd.output()?.stdout[..] == b"a b:")
 }
 "#,
     );
@@ -518,7 +518,7 @@ fn count[T](xs: Span[T]) -> int {
 }
 fn main() {
     let data = [1, 2, 3, 4, 5]
-    let xs = data.span()
+    let xs = data[..]
     let pairs = xs.windows(2)
     var i = 0
     for pair in pairs {
@@ -530,17 +530,17 @@ fn main() {
     assert(xs.chunks(2).fold(0, |n, part| n * 10 + part.len()) == 221)
     assert(xs.chunks(int.max).fold(0, |n, part| n + part.len()) == 5)
     for _ in xs.windows(int.max) { assert(false) }
-    for _ in xs.slice(0..0).chunks(1) { assert(false) }
+    for _ in xs[..0].chunks(1) { assert(false) }
     let words = List.of(text("one")?, text("two")?, text("three")?)?
-    assert(count(words.span()) == 3)
-    for group in words.span().windows(2) { assert(group[0].str() == "one"); break }
+    assert(count(words[..]) == 3)
+    for group in words[..].windows(2) { assert(group[0].str() == "one"); break }
 }
 "#,
     );
     run(&dir);
     for method in ["chunks", "windows"] {
         let src = format!(
-            "fn main() {{\n var xs = List.of(1, 2)?\n let groups = xs.span().{method}(1)\n xs.clear()\n for x in groups {{ print(x[0]) catch _ => assert(false) }}\n}}"
+            "fn main() {{\n var xs = List.of(1, 2)?\n let groups = xs[..].{method}(1)\n xs.clear()\n for x in groups {{ print(x[0]) catch _ => assert(false) }}\n}}"
         );
         let rejection = vero(&project(&src), "check");
         assert!(!rejection.status.success());
@@ -549,7 +549,7 @@ fn main() {
             reason.contains("live loan") && reason.contains("xs.clear()"),
             "{reason}"
         );
-        let src = format!("fn main() {{ let x = [1]; let _ = x.span().{method}(0) }}");
+        let src = format!("fn main() {{ let x = [1]; let _ = x[..].{method}(0) }}");
         let trap = vero(&project(&src), "run");
         assert!(
             !trap.status.success()

@@ -130,10 +130,10 @@ import std.io.{ProgressWrite, ProgressError, write_all_progress}
 
 pub fn drain[W: ProgressWrite](mut sink: W, mut pending: Span[u8]) -> ! ProgressError[W.Error] {
     let n = write_all_progress(mut sink, pending) catch (error, accepted) => {
-        pending = pending.slice(accepted..)
+        pending = pending[accepted..]
         fail error
     }
-    pending = pending.slice(n..)
+    pending = pending[n..]
 }
 ```
 

@@ -334,7 +334,7 @@ fn atomics() {
     let Ok(previous) = addr.compare_exchange(null, p) else { assert(false); return }
     assert(previous == null and addr.load() == p)
     var data = [1u8, 2u8]
-    var bytes = data.span_mut()
+    var bytes = mut data[..]
     let target = bytes.as_mut_ptr()
     let empty = MutPtr[u8].null()
     let cell = Atomic[MutPtr[u8]].new(target)

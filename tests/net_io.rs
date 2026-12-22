@@ -86,7 +86,7 @@ fn echo(mut stream: TcpStream, addr: SocketAddr) -> ! IoError {
     assert(stream.peer_addr()? == addr)
     var buf: Array[u8, 1] = [0]
     assert(stream.read(mut buf)? == 1)
-    stream.write_all(buf.span())?
+    stream.write_all(buf[..])?
     stream.flush()?
 }
 
@@ -95,7 +95,7 @@ fn client(addr: SocketAddr, byte: u8) -> ! IoError {
     assert(socket.peer_addr()? == addr and socket.local_addr()?.port() != 0)
     sleep(Duration.ms(5)) catch _ => assert(false)
     let msg = [byte]
-    assert(socket.write_progress(msg.span())? == 1)
+    assert(socket.write_progress(msg[..])? == 1)
     var echo: Array[u8, 1] = [0]
     assert(socket.read(mut echo)? == 1 and echo[0] == byte)
     assert(socket.read(mut echo)? == 0)
@@ -197,7 +197,7 @@ fn cancel_progress() -> ! RunError {
     var accepted = 0
     scope s(deadline: Instant.now().after(Duration.ms(150))) {
         s.spawn(|| {
-            match write_all_progress(mut writer, payload.span()) {
+            match write_all_progress(mut writer, payload[..]) {
                 Err((.Write(.Cancelled), prefix)) => { accepted = prefix },
                 _ => assert(false),
             }
@@ -209,7 +209,7 @@ fn cancel_progress() -> ! RunError {
     scope drain(deadline: Instant.now().after(Duration.secs(5))) {
         drain.spawn(once || {
             var writer = take writer
-            writer.write_all(payload.span().slice(accepted..)) catch _ => assert(false)
+            writer.write_all(payload[accepted..]) catch _ => assert(false)
             writer.close() catch _ => assert(false)
             writer.close() catch _ => assert(false)
             let (count, outcome) = writer.write_some("?".bytes())
@@ -269,7 +269,7 @@ fn roundtrip(a: SocketAddr) -> ! RunError {
         })?;
         s.spawn(|| {
             sleep(Duration.ms(5)) catch _ => assert(false)
-            let n = client.send_to("ping".bytes().slice(..2), server_addr) catch _ => 0
+            let n = client.send_to("ping".bytes()[..2], server_addr) catch _ => 0
             assert(n == 2)
             var reply: Array[u8, 2] = [0; 2]
             let (n, peer) = client.recv_from(mut reply) catch _ => { assert(false); return }
@@ -599,7 +599,7 @@ fn partial_write_cycle() -> ! RunError {
     var accepted = 0
     scope s(deadline: Instant.now().after(Duration.ms(150))) {
         s.spawn(|| {
-            match write_all_progress(mut writer, payload.span()) {
+            match write_all_progress(mut writer, payload[..]) {
                 Err((.Write(.Cancelled), prefix)) => { accepted = prefix },
                 _ => assert(false),
             }
@@ -611,7 +611,7 @@ fn partial_write_cycle() -> ! RunError {
     scope drain(deadline: Instant.now().after(Duration.secs(5))) {
         drain.spawn(once || {
             var writer = take writer
-            writer.write_all(payload.span().slice(accepted..)) catch _ => assert(false)
+            writer.write_all(payload[accepted..]) catch _ => assert(false)
             writer.close() catch _ => assert(false)
         })?;
         loop {
@@ -690,7 +690,7 @@ fn echo_once(mut stream: TcpStream, addr: SocketAddr) -> ! IoError {
     assert(stream.peer_addr()? == addr)
     var buf: Array[u8, 1] = [0]
     assert(stream.read(mut buf)? == 1)
-    stream.write_all(buf.span())?
+    stream.write_all(buf[..])?
     stream.flush()?
 }
 
@@ -760,7 +760,7 @@ fn mixed() -> ! RunError {
                 with counter = started_counter.inspect() { counter.fetch_add(1); }
                 sleep(Duration.ms(400)) catch _ => assert(false)
                 let msg = [byte]
-                let written = socket.write_progress(msg.span()) catch _ => 0
+                let written = socket.write_progress(msg[..]) catch _ => 0
                 assert(written == 1)
                 var echo_buf: Array[u8, 1] = [0]
                 let got = socket.read(mut echo_buf) catch _ => 0

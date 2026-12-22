@@ -10,7 +10,7 @@ use vero::util::TempDir;
 const STORAGE: [&str; 6] = [
     r#"var xs = List[int].new()
     for i in 0..n { xs.push(value(i)) catch _ => assert(false) }
-    let parts = xs.span()
+    let parts = xs[..]
     for x in parts { total += x }"#,
     r#"var map = Map[int, int].new()
     var seen = Set[int].new()
@@ -22,7 +22,7 @@ const STORAGE: [&str; 6] = [
     for k in 0..5 { total += map.get(k) ?? 0 }"#,
     r#"var rows = Table[Row].new()
     for i in 0..n { rows.push(Row { x: value(i), offset: i }) catch _ => assert(false) }
-    var parts = rows.span_mut()
+    var parts = mut rows.span()
     for i in 0..parts.len() {
         parts.x[i] += parts.offset[i]
         total += parts.x[i] - i

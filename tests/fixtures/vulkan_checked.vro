@@ -72,7 +72,7 @@ fn main() -> ! gpu.Error {
     let config = Record { flag: true, pad: [0; 7], lanes: [42, -1], wide: -1099511627776 }
     let d = gpu.open()?
     var b = d.allocate_filled[Record](5, initial)?
-    var span = b.span_mut()
+    var span = mut b.span()
     # Discarding the ticket must quiesce before the loan retires.
     {
         let _ = d.submit(fill, gpu.linear(2), mut span, config)?

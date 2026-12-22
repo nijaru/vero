@@ -204,15 +204,15 @@ pure fn winner(xs: Span[int], score: pure (int) -> int) -> int? {
 
 fn main() {
     var config = [7]
-    let rule = capped(config.span())
+    let rule = capped(config[..])
     config[0] = 10
     let samples = [3, 7, 7, 2]
-    assert((winner(samples.span(), rule) ?? -1) == 1)
+    assert((winner(samples[..], rule) ?? -1) == 1)
     let rising = [3, 7, 9]
-    assert((winner(rising.span(), rule) ?? -1) == 1)
-    assert((winner(rising.span(), capped(config.span())) ?? -1) == 2)
+    assert((winner(rising[..], rule) ?? -1) == 1)
+    assert((winner(rising[..], capped(config[..])) ?? -1) == 2)
     scope s {
-        let Ok(h) = s.spawn_with(take rule, |r| winner(rising.span(), r)) else { assert(false); return }
+        let Ok(h) = s.spawn_with(take rule, |r| winner(rising[..], r)) else { assert(false); return }
         assert(((take h).join() ?? -1) == 1)
     }
 }

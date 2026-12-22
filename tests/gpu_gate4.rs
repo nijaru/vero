@@ -195,12 +195,12 @@ fn readback_loans_survive_ticket_discard_until_lexical_retirement() {
     }
     let early = MAIN.replace(
         "    (take squared).wait()?",
-        "    drop(take squared)\n    let _ = source.span_mut()",
+        "    drop(take squared)\n    let _ = mut source.span()",
     );
     fixture.write("main.vro", &early);
     fixture.reject(
         "main.vro",
-        "let _ = source.span_mut()",
+        "let _ = mut source.span()",
         "GPU loan protected through completion",
     );
 
@@ -458,7 +458,7 @@ fn main() -> ! gpu.Error {
     let other = gpu.open()?
     var data = d.allocate_filled[u8](3, 9)?
     var empty = d.allocate_zeroed[u8](0)?
-    var xs = data.span_mut()
+    var xs = mut data.span()
     match d.submit(reject_overflow, gpu.linear(1), mut xs) {
         Ok(h) => { (take h).wait()?; assert(false) },
         Err(e) => assert(e == .Admission),
@@ -467,7 +467,7 @@ fn main() -> ! gpu.Error {
         Ok(h) => { (take h).wait()?; assert(false) },
         Err(e) => assert(e == .Admission),
     }
-    var none = empty.span_mut()
+    var none = mut empty.span()
     d.submit(bump, gpu.linear(0), mut none)?.wait()?
     d.submit(bump, gpu.linear(5), mut xs)?.wait()?
     var short = [4u8; 2]
@@ -515,7 +515,7 @@ kernel[gpu] fn apply(grid: gpu.Grid[1, 1], mut xs: DeviceMutSpan[f32]) {
 fn main() -> ! gpu.Error {
     let d = gpu.open()?
     var data = d.upload[f32]([3.0])?
-    var xs = data.span_mut()
+    var xs = mut data.span()
     d.submit(apply, gpu.linear(1), mut xs)?.wait()?
     var host = [0.0f32]
     d.download_async(data.span(), mut host)?.wait()?
@@ -559,7 +559,7 @@ fn main() -> ! gpu.Error {
     let d = gpu.open()?
     var input = d.upload[f32]([7.0, 8.0])?
     var output = d.allocate_zeroed[f32](3)?
-    var dst = output.span_mut()
+    var dst = mut output.span()
     d.submit(copy_one, gpu.linear(4), input.span(), mut dst)?.wait()?
     var host = [0.0f32; 3]
     d.download_async(output.span(), mut host)?.wait()?
@@ -611,12 +611,12 @@ fn main() -> ! gpu.Error {
     let d = gpu.open()?
     var input = d.upload[f32]([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])?
     var output = d.allocate_filled[f32](7, -1.0)?
-    var xs = input.span_mut()
+    var xs = mut input.span()
     assert(xs.len() == 7)
     assert(xs.span().len() == 7)
     # More elements than lanes: the final cyclic visits must not be omitted.
     d.submit(square, gpu.tiled[1, 2]((3, 1)), mut xs)?.wait()?
-    var dst = output.span_mut()
+    var dst = mut output.span()
     d.submit(copy_masked, gpu.linear(2), input.span(), mut dst)?.wait()?
     var host = [0.0f32; 7]
     d.download_async(output.span(), mut host)?.wait()?

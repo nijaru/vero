@@ -103,11 +103,11 @@ impl Parser {
             return
         }
         let label = input.slice(name.start..name.end)
-        if let Some(i) = slot(input, self.parameters.span(), label) {
+        if let Some(i) = slot(input, self.parameters, label) {
             self.emit(.Argument(i))?
             return
         }
-        if let Some(i) = slot(input, self.free.span(), label) {
+        if let Some(i) = slot(input, self.free, label) {
             self.emit(.Capture(i))?
             return
         }
@@ -127,7 +127,7 @@ impl Parser {
             if not child.name(input) or input.slice(start..child.pos) == "fn" {
                 fail .ExpectedParameter(start)
             }
-            if slot(input, child.parameters.span(), input.slice(start..child.pos)).is_some() {
+            if slot(input, child.parameters, input.slice(start..child.pos)).is_some() {
                 fail .DuplicateParameter(start)
             }
             child.parameters.push(Name { start, end: child.pos })?

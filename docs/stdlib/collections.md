@@ -15,13 +15,8 @@
 
 `std.collections` also exports [`Box[T]`](memory.md#box) and the pool types from `std.mem`.
 
-On `Array[T, N]` and `List[T]`, these operations take constant time.
-
-```vero
-fn len(self) -> int
-fn span(self) -> Span[T] from self
-fn span_mut(mut self) -> MutSpan[T] from self
-```
+On arrays, lists and spans, `buf[..]` lends a shared view of all elements.
+Use `mut buf[..]` for an exclusive view of writable storage.
 
 Use `buf[start..]` to read a suffix and `mut buf[start..]` to write it in
 place. This works on arrays, lists and spans without copying elements.
@@ -44,8 +39,7 @@ For a whole buffer, calls at independently known span parameters can
 with `mut` for exclusive access. Both forms preserve the backing
 dependency and allocate no storage.
 
-`MutSpan[T].span(self) -> Span[T] from self` lends a shared view
-of the same range in constant time. Passing a mutable span directly to a
+On a `MutSpan[T]`, `buf[..]` reborrows the same range for reading. Passing a mutable span directly to a
 read `Span[T]` parameter makes that same shared reborrow. In either form
 the loan excludes overlapping writes until the shared view's last use. `Span[T]` and `MutSpan[T]` also provide `len(self) -> int` and
 `is_empty(self) -> bool`, plus `contains(self, target: T) -> bool` when
@@ -78,26 +72,35 @@ also provides `fill(mut self, value: T) -> void` to overwrite every element
 and `copy_from(mut self, src: Span[T]) -> void` to copy elements in order.
 `copy_from` traps if the lengths differ.
 
-`Span[T]` has `slice(self, range: Range[int])`
-returning `Span[T] from self` and `try_slice` returning
-`Span[T] ! SliceError from self`. `MutSpan[T]` provides the same methods
-with `mut self` and `MutSpan[T]` results. Both follow the
-[range checks below](text.md#slicing).
+### Recoverable slices and disjoint halves
+
+The same spelling works on arrays, lists and spans. A shared span
+cannot grant exclusive access. All results borrow the original storage.
+
+| Expression | Result |
+|---|---|
+| `xs.try_slice(r)` | `Span[T] ! SliceError` |
+| `mut xs.try_slice(r)` | `MutSpan[T] ! SliceError` |
+| `xs.split_at(i)` | `(Span[T], Span[T])` |
+| `mut xs.split_at(i)` | `(MutSpan[T], MutSpan[T])` |
+
+`try_slice` uses the [same bounds](../spec/07-numerics-and-text.md#slicing)
+as brackets but reports invalid bounds instead of trapping. Write
+`var tail = mut xs.try_slice(start..)?` to propagate the error.
+
+`split_at` lends `0..i` and `i..xs.len()` in constant time. It traps unless
+`0 <= i <= xs.len()`. Either half can be empty. Use it when both halves
+must stay live: separate ranges don't establish disjoint loans. The
+disjointness proof survives wrappers that expose the same checked split.
 
 ```vero
-# Array[T, N] and Span[T]
-fn split_at(self, mid: int) -> (Span[T], Span[T]) from self
-# List[T] and MutSpan[T]
-fn split_at(mut self, mid: int) -> (MutSpan[T], MutSpan[T]) from self
+fn main() {
+    var xs = [1, 2, 3, 4]
+    var (left, right) = mut xs.split_at(2)
+    right.copy_from(left)
+    assert(xs[2] == 1 and xs[3] == 2)
+}
 ```
-
-Both forms return disjoint views of `0..mid` and `mid..len()` in constant
-time and trap unless `0 <= mid <= len()`. Either half can be empty. To
-split a list for reading, use `list[..].split_at(mid)`. To write both
-halves of an array, use `(mut array[..]).split_at(mid)`. Prefer `split_at`
-when both halves must stay live: two separate range expressions do not
-establish that their loans are disjoint. Both views keep the source dependency. The disjointness proof survives wrappers that
-expose the same checked split.
 
 ### Span groups
 
@@ -275,32 +278,21 @@ fn push(mut self, take row: T) -> void ! AllocationError
 fn push_recover(mut self, take row: T) -> void ! (AllocationError, T)
 fn swap_remove(mut self, index: int) -> T
 fn span(self) -> TableSpan[T] from self
-fn span_mut(mut self) -> MutTableSpan[T] from self
 fn len(self) -> int
 ```
 
 A table owns one contiguous column per eligible row field. The table
 and both range views count rows with `len()` and test for zero rows with
-`is_empty()`. A visible
-field `f: F` projects to a `Span[F]` on a shared range or lends a
-`MutSpan[F]` from an exclusively accessed range, unless a shared `Span[F]`
-is requested. Distinct columns and checked disjoint row splits can be
-used concurrently. Shape changes require affected loans to end.
+`is_empty()`. Use `table.span()` for a shared `TableSpan[T]` and
+`mut table.span()` for a `MutTableSpan[T]`. A visible field `f: F`
+projects to a shared `Span[F]` with `rows.f`. Use `mut rows.f` to lend
+a writable column. Distinct columns can be used concurrently. Shape
+changes require affected loans to end.
 
-`TableSpan[T]` provides
-
-```vero
-fn split_at(self, mid: int) -> (TableSpan[T], TableSpan[T]) from self
-```
-
-`MutTableSpan[T]` provides
-
-```vero
-fn split_at(mut self, mid: int) -> (MutTableSpan[T], MutTableSpan[T]) from self
-```
-
-Both split the current range into `0..mid` and `mid..len()` in O(1),
-trapping unless `0 <= mid <= len()`. The exclusive halves are disjoint.
+On a table or row view, `rows.split_at(i)` returns two shared row views.
+`mut rows.split_at(i)` requires writable rows and returns two disjoint
+exclusive row views. Both split the current rows into `0..i` and
+`i..len()` in O(1), trapping unless `0 <= i <= len()`.
 
 Growth stages all required column storage before moving existing
 fields or publishing a new row count. Refusal releases staged storage
@@ -515,8 +507,7 @@ fn remove(mut self, key: K) -> Option[V]
 fn retain(mut self, keep: (K, V) -> bool) -> void
 fn keys(self) -> opaque Each[K] from self
 fn values(self) -> opaque Each[V] from self
-fn values_mut(mut self) -> opaque EachMut[V] from self
-fn each_entry_mut(mut self, visit: (K, mut V) -> Control) -> void
+fn each_entry(mut self, visit: (K, mut V) -> Control) -> void
 ```
 
 `Map[Text, V]` also accepts borrowed `Str` keys for `get`, `contains`,
@@ -567,9 +558,12 @@ the stored value by ownership, or returns `None` on a miss.
 copying or moving, even when `K` or `V` is affine) and `EachTake[(K, V)]`
 (consuming the map, transferring each visited pair by ownership, and
 destroying any unvisited entries once on `.Stop`). `keys` and `values`
-return zero-allocation scoped traversals borrowing `self`. `values_mut`
-and `each_entry_mut` borrow `mut self` to mutate stored values in place
-while keeping keys read-only and excluding structural changes. `Map[K, V]`
+return zero-allocation scoped traversals borrowing `self`. To update values,
+write `for mut v in map.values() { ... }`. The loop requests exclusive
+access. To name that traversal, use `var values = mut map.values()`
+(`opaque EachMut[V] from self`). Use `map.each_entry(|key, mut value| ...)`
+when the update also needs the key. Both keep keys read-only and exclude
+structural changes. `Map[K, V]`
 does not implement `EachMut[(K, V)]`, because mutating keys in place would
 violate [resident key stability](#resident-key-stability).
 

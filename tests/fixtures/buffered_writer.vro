@@ -27,7 +27,7 @@ impl Write for Sink {
         self.writes += 1
         if let Some(n) = self.fail_at {
             self.fail_at = None
-            self.data.extend(input.slice(0..n))?
+            self.data.extend(input[..n])?
             fail .Partial
         }
         self.data.extend(input)?
@@ -65,13 +65,13 @@ test "small writes coalesce and flush forwards even when empty" -> ! Refusal {
         assert(false);
         return
     }
-    assert(done.data.span() == b"abcdlarge!" and done.writes == 3 and done.flushes == 2)
+    assert(done.data[..] == b"abcdlarge!" and done.writes == 3 and done.flushes == 2)
     var inner = Writer.new(sink(), 16)?
     var outer = Writer.new(take inner, 8)?
     outer.write_all(b"nested")?
     outer.flush()?
     let nested = (take outer).discard().discard()
-    assert(nested.data.span() == b"nested" and nested.flushes == 1)
+    assert(nested.data[..] == b"nested" and nested.flushes == 1)
 }
 
 test "failed drains neither retry nor flush the inner output" -> ! Refusal {
@@ -85,7 +85,7 @@ test "failed drains neither retry nor flush the inner output" -> ! Refusal {
     }
     out.flush()?
     let recovered = (take out).discard()
-    assert(recovered.data.span() == b"ab" and recovered.writes == 1 and recovered.flushes == 1)
+    assert(recovered.data[..] == b"ab" and recovered.writes == 1 and recovered.flushes == 1)
     var blocked = sink()
     blocked.fail_at = Some(1)
     var batch = Writer.new(take blocked, 3)?
@@ -98,7 +98,7 @@ test "failed drains neither retry nor flush the inner output" -> ! Refusal {
         assert(false);
         return
     }
-    assert(original.data.span() == b"a" and original.writes == 1)
+    assert(original.data[..] == b"a" and original.writes == 1)
 }
 
 test "unwrapping returns the owner on refusal" -> ! Refusal {
@@ -110,7 +110,7 @@ test "unwrapping returns the owner on refusal" -> ! Refusal {
         assert(false);
         return
     }
-    assert(owner.data.span() == b"a" and owner.writes == 1)
+    assert(owner.data[..] == b"a" and owner.writes == 1)
 }
 
 test "zero capacity bypasses buffering and propagates flush errors" -> ! Refusal {
@@ -124,7 +124,7 @@ test "zero capacity bypasses buffering and propagates flush errors" -> ! Refusal
         return
     }
     let direct_sink = (take direct).discard()
-    assert(direct_sink.data.span() == b"x" and direct_sink.writes == 1 and direct_sink.flushes == 1)
+    assert(direct_sink.data[..] == b"x" and direct_sink.writes == 1 and direct_sink.flushes == 1)
 }
 
 struct ProgressSink {
@@ -173,7 +173,7 @@ test "a stalled drain leaves only the suffix for ordinary flush" -> ! Refusal {
     }
     out.flush()?
     let done = (take out).discard()
-    assert(done.calls == 3 and done.inner.data.span() == b"abc")
+    assert(done.calls == 3 and done.inner.data[..] == b"abc")
     assert(done.inner.writes == 1 and done.inner.flushes == 1)
 }
 
@@ -187,7 +187,7 @@ test "an error on the last pending byte leaves nothing to flush" -> ! Refusal {
     assert(reason.str() == "stopped")
     out.flush()?
     let done = (take out).discard()
-    assert(done.calls == 3 and done.inner.data.span() == b"abc")
+    assert(done.calls == 3 and done.inner.data[..] == b"abc")
     assert(done.inner.writes == 0 and done.inner.flushes == 1)
 }
 
@@ -208,7 +208,7 @@ test "progress retains the unaccepted suffix and resumes" -> ! (ProgressError[Te
         return
     }
     # Three pending bytes and X used progress. YZW fit and drained on unwrap.
-    assert(finished.inner.data.span() == b"abcXYZW")
+    assert(finished.inner.data[..] == b"abcXYZW")
     assert(finished.calls == 4 and finished.inner.writes == 1)
 }
 

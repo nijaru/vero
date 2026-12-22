@@ -260,7 +260,6 @@ fn upload[T: Transfer + Copy](self, input: Span[T]) -> DeviceBuffer[T] ! Error
 fn allocate_zeroed[T: Zeroable](self, n: int) -> DeviceBuffer[T] ! Error
 fn allocate_filled[T: Transfer + Copy](self, n: int, val: T) -> DeviceBuffer[T] ! Error
 fn span(self) -> DeviceSpan[T] from self
-fn span_mut(mut self) -> DeviceMutSpan[T] from self
 fn len(self) -> int
 ```
 
@@ -271,8 +270,8 @@ from a host span. `allocate_zeroed` uses the compiler-checked
 [`Zeroable` marker](../spec/08-concurrency-and-compute.md#memory-spaces-and-transfer)
 to initialize every element with its valid all-zero representation.
 `allocate_filled` repeats a valid value by
-its transferable representation. `span` and `span_mut` belong to
-`DeviceBuffer[T]` and produce shared and exclusive loans respectively.
+its transferable representation. On a `DeviceBuffer[T]`, `buffer.span()` lends a shared
+`DeviceSpan[T]` and `mut buffer.span()` lends an exclusive `DeviceMutSpan[T]`.
 Both span types count lengths in elements. An exclusive span
 cannot be duplicated. Device operations borrow the device handle for
 reading and manage admission and allocation through it.

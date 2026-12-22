@@ -121,6 +121,7 @@ impl Body<'_, '_> {
         written: Option<&[ast::TypeArgument]>,
         args: &[ast::Argument],
         span: Span,
+        exclusive: bool,
     ) -> Result<Option<(Type, C)>> {
         if !matches!(name, "read_le" | "read_be") && written.is_some() {
             return Ok(None);
@@ -169,28 +170,6 @@ impl Body<'_, '_> {
             }
             "len" if sequence => (BuiltinOp::Len, Type::Int, Acquisition::Read, None),
             "is_empty" if sequence => (BuiltinOp::IsEmpty, Type::Bool, Acquisition::Read, None),
-            "span" if let Some(elem) = elem => {
-                if !args.is_empty() {
-                    return Err(invalid(span, "incorrect method arity"));
-                }
-                return Ok(Some(Self::read_span_call(
-                    base.clone(),
-                    Box::new(elem.clone()),
-                )));
-            }
-            "span_mut"
-                if matches!(
-                    base.ty,
-                    Type::Array { .. } | Type::MutSpan(_) | Type::List(_)
-                ) =>
-            {
-                (
-                    BuiltinOp::SpanMut,
-                    Type::MutSpan(Box::new(elem.unwrap().clone())),
-                    Acquisition::MutSpan,
-                    None,
-                )
-            }
             "to_bits" if matches!(base.ty, Type::F32 | Type::F64) => (
                 BuiltinOp::ToBits,
                 if base.ty == Type::F32 {
@@ -219,44 +198,37 @@ impl Body<'_, '_> {
                     Some(&Type::Int),
                 )
             }
-            "slice" | "try_slice" if sequence => {
-                let access = if matches!(base.ty, Type::MutSpan(_)) {
-                    Acquisition::MutSpan
-                } else if matches!(base.ty, Type::Array { .. } | Type::List(_)) {
-                    Acquisition::Span
-                } else {
-                    Acquisition::Read
-                };
-                let ty = match &base.ty {
-                    Type::Array { elem, .. } | Type::List(elem) => Type::Span(elem.clone()),
-                    ty => ty.clone(),
-                };
+            "slice" | "try_slice" if base.ty == Type::Str => {
                 let fallible = name == "try_slice";
                 let ty = if fallible {
-                    Type::result(ty, Type::SliceError)
+                    Type::result(Type::Str, Type::SliceError)
                 } else {
-                    ty
-                };
-                (BuiltinOp::Slice { fallible }, ty, access, Some(&range))
-            }
-            "split_at" if elem.is_some() => {
-                let (ty, access) = if matches!(base.ty, Type::MutSpan(_) | Type::List(_)) {
-                    (
-                        Type::MutSpan(Box::new(elem.unwrap().clone())),
-                        Acquisition::MutSpan,
-                    )
-                } else {
-                    (
-                        Type::Span(Box::new(elem.unwrap().clone())),
-                        Acquisition::Span,
-                    )
+                    Type::Str
                 };
                 (
-                    BuiltinOp::SplitAt,
-                    Type::Tuple(vec![ty.clone(), ty]),
-                    access,
-                    Some(&Type::Int),
+                    BuiltinOp::Slice { fallible },
+                    ty,
+                    Acquisition::Read,
+                    Some(&range),
                 )
+            }
+            "try_slice" | "split_at" if let Some(elem) = elem => {
+                let (view, access) = Self::sequence_view(base, elem.clone(), exclusive)?;
+                if name == "try_slice" {
+                    (
+                        BuiltinOp::Slice { fallible: true },
+                        Type::result(view, Type::SliceError),
+                        access,
+                        Some(&range),
+                    )
+                } else {
+                    (
+                        BuiltinOp::SplitAt,
+                        Type::Tuple(vec![view.clone(), view]),
+                        access,
+                        Some(&Type::Int),
+                    )
+                }
             }
             "read_le" | "read_be"
                 if elem == Some(&Type::U8)

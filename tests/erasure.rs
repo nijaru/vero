@@ -579,7 +579,7 @@ fn main() {{}}
         r#"
 trait Read { fn bytes(self) -> Span[int] from self }
 struct Data { values: Array[int, 2] }
-impl Read for Data { fn bytes(self) { self.values.span() } }
+impl Read for Data { fn bytes(self) { self.values[..] } }
 fn lend(x: dyn Read) -> Span[int] from x { x.bytes() }
 fn bad() -> Span[int] {
     let owner: Box[dyn Read] = Box.new(Data { values: [1, 2] }) catch _ => trap()
@@ -607,7 +607,7 @@ fn erased_from_and_infallible_specialization_preserve_abi() {
         r#"
 trait Read { fn bytes(self) -> Span[int] from self }
 struct Data { values: Array[int, 2] }
-impl Read for Data { fn bytes(self) { self.values.span() } }
+impl Read for Data { fn bytes(self) { self.values[..] } }
 fn lend(x: dyn Read) -> Span[int] from x { x.bytes() }
 trait Counter { type Error; fn count(self) -> int ! Self.Error }
 impl Counter for int { type Error = never; fn count(self) { self } }

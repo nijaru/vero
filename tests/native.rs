@@ -191,7 +191,7 @@ test "u8 overflow" { let x: u8 = 255; let y = x + 1 }
 test "signed division overflow" { let x: i64 = -9223372036854775808; let y = x / -1 }
 test "zero divisor" { let x: i64 = 7; let y = x % 0 }
 test "negative array index" { let a = [4, 5]; let b = a[-1] }
-test "span index at length" { let a = [4, 5]; let b = a.span()[2] }
+test "span index at length" { let a = [4, 5]; let b = a[..][2] }
 test "reversed inclusive slice" { let a = [4, 5]; let b = a[1..=0] }
 test "inclusive slice too long" { var a = [4, 5]; let b = mut a[..=2] }
 test "open slice out of bounds" { let a = [4, 5]; let b = a[3..] }
@@ -327,12 +327,12 @@ struct Record { bytes: Array[u8, 8], id: i64 }
 enum Choice { Empty, Data(Record) }
 fn borrow(value: Choice) -> Span[u8] from value {
     match value {
-        .Data(record) => record.bytes.span(),
+        .Data(record) => record.bytes[..],
         .Empty => "".bytes(),
     }
 }
 fn set_first(mut bytes: MutSpan[u8]) {
-    var (left, right) = bytes.split_at(2)
+    var (left, right) = mut bytes.split_at(2)
     left[0] = 3
     right[0] = 9
     drop(take left)
@@ -355,9 +355,9 @@ fn main() {
     assert((data.read_be[u64](1) catch _ => 9) == 9)
     assert((data.read_le[u16](0) catch _ => 0) == 513)
     assert(data[1..=2].len() == 2)
-    assert(data.slice(8..).is_empty())
-    assert(data.slice(3..).len() == 5)
-    assert((data.try_slice(-1..) catch _ => data.slice(0..0)).len() == 0)
+    assert(data[8..].is_empty())
+    assert(data[3..].len() == 5)
+    assert((data.try_slice(-1..) catch _ => data[..0]).len() == 0)
     assert((data.get(7) ?? 0) == 8)
     assert((missing(data) ?? 6) == 6)
     assert((256.exact[u8]() catch _ => 5) == 5)
@@ -371,7 +371,7 @@ fn main() {
     var values: Array[u8, 4] = [5; 4]
     set_first(mut values)
     assert(values[0] == 3 and values[1] == 5 and values[2] == 9)
-    let descriptor = values.span_mut()
+    let descriptor = mut values[..]
     drop(take descriptor)
     var sum = 0
     for i in 1..=3 { sum += i }
@@ -1018,7 +1018,7 @@ fn uses_simd_stack() -> u64 {
 fn main() {
     var a = [10, 20]
     let b = [1, 2]
-    safe_add(mut a, b.span())
+    safe_add(mut a, b[..])
     assert(a[0] == 11 and a[1] == 22)
     let p = Ptr[int].null()
     with_raw_param(mut a, p)
@@ -1027,9 +1027,9 @@ fn main() {
     with_atomic(mut c)
     assert(c.load() == 1)
     let xs = [5]
-    unsafe { unsafe_add(mut a, xs.span().as_ptr()) }
+    unsafe { unsafe_add(mut a, xs[..].as_ptr()) }
     assert(a[0] == 17)
-    with_inline_unsafe(mut a, xs.span())
+    with_inline_unsafe(mut a, xs[..])
     assert(a[0] == 22)
     with_unsafe_fn_ptr(mut a, unsafe_inc)
     assert(a[0] == 25)

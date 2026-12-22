@@ -89,9 +89,9 @@ fn add_first(mut span: MutSpan[int]) { span[0] += 1 }
 fn first(span: Span[int]) -> int { span[0] }
 fn size[T](span: Span[T]) -> int { span.len() }
 fn split(mut xs: List[int], mid: int) -> (MutSpan[int], MutSpan[int]) from xs {
-    xs.split_at(mid)
+    mut xs.split_at(mid)
 }
-fn make_view(xs: List[int]) -> Span[int] from xs { xs.span() }
+fn make_view(xs: List[int]) -> Span[int] from xs { xs[..] }
 
 fn exercise() -> ! AllocationError {
     var xs: Items[int] = Items.new()
@@ -105,7 +105,7 @@ fn exercise() -> ! AllocationError {
     let shared = make_view(xs)
     assert(shared[1] == 1 and first(xs) == 40)
     add_first(mut xs)
-    var ms = xs.span_mut()
+    var ms = mut xs[..]
     ms[1] = 42
     var (left, right) = split(mut xs, 2)
     left[0] = 0
@@ -152,7 +152,7 @@ pub fn put(arena: Arena) -> ArenaVal[Record] ! AllocationError from arena {
     arena.alloc(Record { items: [9], secret: 10 })?
 }
 pub fn split(mut items: List[int], mid: int) -> (MutSpan[int], MutSpan[int]) from items {
-    items.split_at(mid)
+    mut items.split_at(mid)
 }
 "#,
     )
@@ -161,7 +161,7 @@ pub fn split(mut items: List[int], mid: int) -> (MutSpan[int], MutSpan[int]) fro
 fn main() {
     var arena = Arena.new(16)?
     let record = put(arena)?
-    let span = record.items.span()
+    let span = record.items[..]
     var items = List[int].new()
     items.push(span[0])?
     items.push(10)?
@@ -194,7 +194,7 @@ fn main() {
 
     // Opaque split results have separate authorities, not known offsets.
     // A reborrow of a sibling is fine; the same child or parent is not.
-    fs::write(&path, main.replace("right[0]", "right.slice(0..)[0]")).unwrap();
+    fs::write(&path, main.replace("right[0]", "right[..][0]")).unwrap();
     ok(vero(root, &["check"]));
     for rhs in ["left[0]", "items[1]"] {
         fs::write(&path, main.replace("right[0]", rhs)).unwrap();
@@ -206,7 +206,7 @@ fn main() {
         );
     }
 
-    fs::write(&path, main.replace("record.items.span()", "record.secret")).unwrap();
+    fs::write(&path, main.replace("record.items[..]", "record.secret")).unwrap();
     let private = vero(root, &["check"]);
     assert!(
         !private.status.success()
@@ -231,7 +231,7 @@ fn main() {}
             "V1004",
         ),
         (
-            "fn bad(mut arena: Arena) { let p = arena.alloc(Point { x: 7, items: [0] }) catch _ => trap(); let v = p.items.span(); arena.reset(); assert(v[0] == 0) }",
+            "fn bad(mut arena: Arena) { let p = arena.alloc(Point { x: 7, items: [0] }) catch _ => trap(); let v = p.items[..]; arena.reset(); assert(v[0] == 0) }",
             "V1004",
         ),
         (
@@ -247,7 +247,7 @@ fn main() {}
             "V1001",
         ),
         (
-            "fn bad(arena: Arena) { let span = (arena.alloc(Point { x: 7, items: [0] }) catch _ => trap()).items.span(); assert(span[0] == 0) }",
+            "fn bad(arena: Arena) { let span = (arena.alloc(Point { x: 7, items: [0] }) catch _ => trap()).items[..]; assert(span[0] == 0) }",
             "V1005",
         ),
         (
@@ -263,7 +263,7 @@ fn main() {}
             "V1005",
         ),
         (
-            "fn bad(mut xs: List[int]) { let span = xs.span(); xs.push(7) catch _ => assert(false); assert(span[0] == 7) }",
+            "fn bad(mut xs: List[int]) { let span = xs[..]; xs.push(7) catch _ => assert(false); assert(span[0] == 7) }",
             "V1004",
         ),
         (

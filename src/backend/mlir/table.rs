@@ -47,12 +47,19 @@ impl<'p> Function<'_, 'p> {
                 let valid = self.icmp("ule", &mid, &len);
                 self.require(&valid, span, "table split index out of bounds");
                 let right_len = self.op("sub", &len, &mid);
-                let left = self.table_view(&ir, &mid, columns.iter().map(|col| col.data.clone()));
+                // An owning table also stores capacity. Build each half
+                // using the result view layout, not the receiver layout.
+                let Type::Tuple(halves) = ty else {
+                    unreachable!()
+                };
+                let view_ir = self.ty(&halves[0]);
+                let left =
+                    self.table_view(&view_ir, &mid, columns.iter().map(|col| col.data.clone()));
                 let right_ptrs: Vec<_> = columns
                     .iter()
                     .map(|col| self.element_ptr(&col.data, &col.elem.ir, &mid))
                     .collect();
-                let right = self.table_view(&ir, &right_len, right_ptrs);
+                let right = self.table_view(&view_ir, &right_len, right_ptrs);
                 let tuple = self.zero(&self.ty(ty));
                 let tuple = self.insert(&tuple, 0, &left);
                 Some(self.insert(&tuple, 1, &right))

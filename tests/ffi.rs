@@ -309,7 +309,7 @@ test "raw operations" {
     assert(map.contains(p))
 
     var buf: Array[u8, 2] = [1, 2]
-    var bytes = buf.span_mut()
+    var bytes = mut buf[..]
     let ptr = bytes.as_mut_ptr()
     unsafe {
         assert(ptr.read() == 1)
@@ -381,7 +381,7 @@ fn rejects_erased_backing_and_overlapping_loans() {
     let shared = r#"
 fn bad() -> Span[u8] {
     let bytes: Array[u8, 1] = [1]
-    unsafe { Span.from_raw_parts(bytes, bytes.span().as_ptr(), 1) }
+    unsafe { Span.from_raw_parts(bytes, bytes[..].as_ptr(), 1) }
 }
 "#;
     let escape = rejects(shared, "returned view would escape");
@@ -400,7 +400,7 @@ fn bad(a: Span[u8], b: Span[u8]) -> Span[u8] from a {
     let exclusive = r#"
 fn bad() {
     var bytes: Array[u8, 1] = [1]
-    var owner = bytes.span_mut()
+    var owner = mut bytes[..]
     let p = owner.as_mut_ptr()
     var loan = unsafe { MutSpan.from_raw_parts(mut owner, p, 1) }
     owner[0] = 2
@@ -415,7 +415,7 @@ fn bad() {
     let acquisition_order = r#"
 fn bad() {
     var bytes: Array[u8, 1] = [1]
-    var owner = bytes.span_mut()
+    var owner = mut bytes[..]
     var loan = unsafe { MutSpan.from_raw_parts(mut owner, owner.as_mut_ptr(), 1) }
     loan[0] = 3
 }
@@ -641,7 +641,7 @@ import std.mem.MutPtr
 
 fn main() {
     var buf: Array[u32, 2] = [7, 0]
-    var cells = buf.span_mut()
+    var cells = mut buf[..]
     let ptr = cells.as_mut_ptr()
     unsafe {
         ptr.write_volatile(0xA5A5)

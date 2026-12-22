@@ -225,7 +225,7 @@ fn main() {
     var xs = List[int].new()
     assert(xs.first() == None and xs.last() == None)
     let Err(0) = xs.binary_search(3) else { assert(false); return }
-    assert(xs.span().position(|x| true) == None)
+    assert(xs[..].position(|x| true) == None)
     xs.insert(0, 3)?
     xs.insert(0, 1)?
     xs.insert(2, 7)?
@@ -240,27 +240,27 @@ fn main() {
     let Err(0) = search(xs, 1) else { assert(false); return }
     let Err(1) = search(xs, 5) else { assert(false); return }
     let Err(2) = search(xs, 8) else { assert(false); return }
-    let shared = xs.span()
+    let shared = xs[..]
     assert(shared.first() == Some(3) and shared.last() == Some(7))
     var calls = 0
     assert(shared.position(|n| { calls += 1; n > 1 }) == Some(0) and calls == 1)
-    var span = xs.span_mut()
+    var span = mut xs[..]
     span.fill(8)
     assert(span.first() == Some(8) and span.last() == Some(8))
     span.copy_from([2, 6])
     assert(span.position(|x| x == 6) == Some(1))
     let Ok(0) = span.binary_search(2) else { assert(false); return }
-    var (left, right) = xs.split_at(1)
-    left.copy_from(right.span())
+    var (left, right) = mut xs.split_at(1)
+    left.copy_from(right[..])
     assert(xs == List.of(6, 6)?)
     let words = List.of(text("cat")?, text("dog")?)?
     let Ok(1) = search(words, text("dog")?) else { assert(false); return }
-    assert(words.span().position(|s| s.str() == "owl") == None)
+    assert(words[..].position(|s| s.str() == "owl") == None)
     var empty = List[int].new()
-    var slice = empty.span_mut()
+    var slice = mut empty[..]
     assert(slice.first() == None and slice.last() == None)
     slice.fill(1)
-    slice.copy_from(xs.span().slice(0..0))
+    slice.copy_from(xs[..0])
 }
 "#,
     );
@@ -275,7 +275,7 @@ fn copy(mut xs: MutSpan[Str] <= value labels[*], labels: Span[Str]) { xs.copy_fr
 fn main() {
     let word = text("word")?
     var dst = ["", ""]
-    var span = dst.span_mut()
+    var span = mut dst[..]
     fill(mut span, word.str())
     assert(span.first() == Some("word"))
     let src = ["first", "last"]
@@ -524,12 +524,12 @@ impl Each[int, int] for Broken {
 }
 fn main() {
     let xs = List.of(1, 2, 3, 4)?
-    assert(total(xs) == 10 and total(xs.span()) == 10 and total(1..5) == 10)
+    assert(total(xs) == 10 and total(xs[..]) == 10 and total(1..5) == 10)
     assert(count(List.of(text("x")?)?) == 1)
     assert((0..0).fold(7, |a, n| a + n) == 7)
     let built = xs.fold(List[int].new(), |take a, n| { a.push(n) catch _ => assert(false); take a })
     assert(built == xs)
-    let Err(3) = checked(xs.span()) else { assert(false); return }
+    let Err(3) = checked(xs[..]) else { assert(false); return }
     let Err(3) = xs.try_fold(0, add) else { assert(false); return }
     let Ok(3) = (1..3).try_fold(0, add) else { assert(false); return }
     var calls = 0
@@ -558,7 +558,7 @@ test "negative insertion" -> ! AllocationError { var x = List.of(1)?; x.insert(-
 test "past end insertion" -> ! AllocationError { var x = List.of(1)?; x.insert(2, 2)? }
 test "negative removal" -> ! AllocationError { var x = List.of(1)?; let _ = x.remove(-1) }
 test "end removal" -> ! AllocationError { var x = List.of(1)?; let _ = x.remove(1) }
-test "unequal lengths" { var x = [0, 0]; var s = x.span_mut(); s.copy_from([1]) }
+test "unequal lengths" { var x = [0, 0]; var s = mut x[..]; s.copy_from([1]) }
 "#,
     );
     let out = vero(&dir, &["test"]);

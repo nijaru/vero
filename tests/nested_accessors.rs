@@ -403,7 +403,7 @@ impl Buffer {
 }
 fn leak(buffer: Buffer) -> Span[u8] from buffer {
     if let bytes = buffer.buffer() {
-        return bytes.span()
+        return bytes[..]
     }
     b""
 }
@@ -413,7 +413,7 @@ fn main() {}
     let diagnostic = reject(
         dir.path(),
         escape,
-        "return bytes.span()",
+        "return bytes[..]",
         "V1005",
         "yielded place would escape",
     );

@@ -77,7 +77,7 @@ fn sum(p: Span[int]) -> int {
     for r in 1..3 { n += p[r - 1] }
     n
 }
-fn main() { let p = [1]; assert(sum(p.slice(0..1)) == 1) }
+fn main() { let p = [1]; assert(sum(p[..1]) == 1) }
 "#;
     super::expect_failure(super::invoke("run", span, &[]), "index out of bounds");
 
@@ -1054,7 +1054,7 @@ fn main() {
     assert(one == -3.0)
     assert(damp_gain(2.0, 1.5) == 3.0)
     let raw: Array[f32, 5] = [-4.0, 2.0, 0.0, 4.0, -4.0]
-    let mapped = raw.span().map(|v| damp_gain(v, 1.5)).fold(0.0f32, |a, b| a + b)
+    let mapped = raw[..].map(|v| damp_gain(v, 1.5)).fold(0.0f32, |a, b| a + b)
     assert(mapped == 3.0)
 
     let vec = Simd[f32, 4].load(raw, 0)
@@ -1256,7 +1256,7 @@ fn main() {
     assert(find_first_negative(all_pos) == None)
 
     # Scalar width N == 1 unifies with T.
-    let (single_chunks, single_tail) = short.span().simd_chunks[1]()
+    let (single_chunks, single_tail) = short[..].simd_chunks[1]()
     assert(single_tail.is_empty())
     var s = 0i32
     for x in single_chunks {

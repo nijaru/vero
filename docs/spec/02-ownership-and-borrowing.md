@@ -75,7 +75,7 @@ leaves its new value in the original place.
 
 A fresh `MutSpan` or `MutTableSpan` can lend its backing storage directly
 without a named intermediate view. For example, `mut buf[n..]`
-keeps the exclusive loan of `buf`, and `rows.span_mut().split_at(i)` splits
+keeps the exclusive loan of `buf`, and `mut rows.split_at(i)` splits
 that loan between the results. The receiver is evaluated once, before the
 range or index. A named view still needs a writable binding for an exclusive
 reborrow. This rule does not make a temporary owner writable.
@@ -85,7 +85,15 @@ through it changes the elements of `buf`; reassigning the parameter changes
 only the temporary descriptor. In contrast, passing `mut tail` for a
 named `MutSpan` lets the callee replace that descriptor too.
 
-Dot calls borrow as declared. `cursor.next()?` needs a writable cursor
+For built-in operations that lend either shared or exclusive access,
+the expression selects the loan. `xs.split_at(i)` lends shared halves;
+`mut xs.split_at(i)` lends exclusive halves. The same distinction applies
+to `try_slice`, map values, and table and device buffer spans. A mutable
+iteration binding already requests exclusive access: write
+`for mut value in map.values() { ... }`. Neither the binding's `var` nor
+an expected result type selects exclusive access.
+
+Ordinary dot calls borrow as declared. `cursor.next()?` needs a writable cursor
 when the method declares `mut self`. The same exclusivity and lifetime
 checks apply as for a written `mut` argument. A method cannot implicitly
 move a named affine receiver. Use `(take input).lines()` to transfer
@@ -127,12 +135,12 @@ replacement, and vectorization.
 
 At a read parameter whose type is independently known to be `Span[T]`,
 an argument of type `Array[T, N]` or `List[T]` supplies the same view
-as `arg.span()`. Passing a `MutSpan[T]` to a read `Span[T]` parameter
-instead reborrows its elements as if the caller wrote `arg.span()`.
+as `arg[..]`. Passing a `MutSpan[T]` to a read `Span[T]` parameter
+instead reborrows its elements as if the caller wrote `arg[..]`.
 Neither operation transfers the owner or the mutable descriptor. At a
 `mut` parameter independently known to have type
 `MutSpan[T]`, `mut arg` borrows a writable array or list exclusively,
-as if the caller formed a local descriptor with `arg.span_mut()` and
+as if the caller formed a local descriptor with `mut arg[..]` and
 passed that descriptor with `mut`. Reassigning the descriptor changes
 only that local, while element writes change the original storage.
 
@@ -315,7 +323,7 @@ view struct Packet {
 }
 
 fn bytes(p: Packet) -> Span[u8] from p {
-    p.data.span()
+    p.data[..]
 }
 
 fn payload(p: Packet) -> Span[u8] from value p.payload {
@@ -508,8 +516,8 @@ without a length field and exposes its target through `access(mut self)`
 (`with mut v = m.access() { ... }`) and `inspect(self)` (`with v = m.inspect() { ... }`).
 Because `Mut[T]` carries an exclusive loan tracked by `from`, streaming
 adapters such as `json.Writer[S]` can borrow a caller's sink instead of
-taking ownership of it. Reborrow a mutable view to narrow access. A checked `split_at` on a list or mutable span yields two
-disjoint child views on success. The checker preserves their established
+taking ownership of it. Reborrow a mutable view to narrow access. A checked `mut xs.split_at(i)` yields two disjoint exclusive child views
+on success. The checker preserves their established
 disjointness while restricting the parent. A failed split yields no
 child loans. Two arbitrary runtime indices give no disjointness proof. A span's
 index is relative to the start of its current range. Slicing, splitting

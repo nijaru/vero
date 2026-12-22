@@ -196,7 +196,7 @@ fn main() {}
         (
             r#"fn main() {
     let array = [1]
-    let x = Mutex.new(array.span())
+    let x = Mutex.new(array[..])
 }
 "#,
             "let x",

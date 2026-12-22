@@ -126,7 +126,7 @@ impl[W: Write] Writer[W] {
     fn drain(mut self) -> ! W.Error {
         if not self.bytes.is_empty() {
             # An error may have accepted an unknown prefix. Never replay it.
-            let result = self.inner.write_all(self.bytes.span())
+            let result = self.inner.write_all(self.bytes)
             self.bytes.clear()
             (take result)?
         }
@@ -196,7 +196,7 @@ impl[W: Write + ProgressWrite] ProgressWrite for Writer[W] {
             return (input.len(), Ok(()))
         }
         # Progress on pending bytes never counts toward this offer.
-        io.write_all_progress(mut self.inner, self.bytes.span()) catch (error, accepted) => {
+        io.write_all_progress(mut self.inner, self.bytes) catch (error, accepted) => {
             self.drop_prefix(accepted)
             match take error {
                 .Write(err) => return (0, Err(take err)),

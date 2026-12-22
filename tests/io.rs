@@ -69,7 +69,7 @@ fn main() -> ! IoError {
     a.close()?
     let Err(.Write) = a.write_all(b"D") else { assert(false); return }
     let large: Array[u8, 4096] = [b'x'; 4096]
-    let Err(.Write) = b.write_all(large.span()) else { assert(false); return }
+    let Err(.Write) = b.write_all(large[..]) else { assert(false); return }
     b.close()?
 }
 "#,
@@ -397,10 +397,10 @@ fn resume_after_an_imported_helper_advances_the_pending_bytes() {
 
 pub fn drain[W: ProgressWrite](mut sink: W, mut pending: Span[u8]) -> ! ProgressError[W.Error] {
     let n = write_all_progress(mut sink, pending) catch (error, accepted) => {
-        pending = pending.slice(accepted..)
+        pending = pending[accepted..]
         fail error
     }
-    pending = pending.slice(n..)
+    pending = pending[n..]
 }
 "#,
     )
@@ -420,7 +420,7 @@ impl ProgressWrite for Sink {
     fn write_some(mut self, input: Span[u8]) -> (int, Result[void, int]) {
         self.calls += 1
         if self.calls == 1 {
-            self.data.extend(input.slice(0..self.stop)) catch _ => assert(false)
+            self.data.extend(input[..self.stop]) catch _ => assert(false)
             return (self.stop, Err(7))
         }
         self.data.extend(input) catch _ => assert(false)
@@ -438,9 +438,9 @@ fn main() -> ! ProgressError[int] {
             assert(false)
             return
         }
-        assert(pending == bytes.slice(stop..))
+        assert(pending == bytes[stop..])
         drain(mut sink, mut pending)?
-        assert(pending.is_empty() and sink.data.span() == bytes)
+        assert(pending.is_empty() and sink.data[..] == bytes)
         let expected_calls = if stop == bytes.len() { 1 } else { 2 }
         assert(sink.calls == expected_calls)
         backing = text("reuse") catch _ => trap()

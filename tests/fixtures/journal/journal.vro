@@ -31,7 +31,7 @@ fn scan(data: Span[u8], emit: bool) -> Scan ! Error {
     var count = 0
     for i in 0..data.len() {
         if data[i] == b'\n' {
-            let line = Str.try_from_bytes(data.slice(start..i)) catch _ => fail .BadRecord(start)
+            let line = Str.try_from_bytes(data[start..i]) catch _ => fail .BadRecord(start)
             let doc = parse(line, max_depth: 0, max_nodes: 1) catch e => fail record_error(start, e)
             let value = doc.root()
             if value.kind() != .String {
@@ -50,7 +50,7 @@ fn scan(data: Span[u8], emit: bool) -> Scan ! Error {
 
 pub fn replay(path: Str, limit: int) -> ! Error {
     let bytes = fs.read_bytes(path, max_bytes: limit)?
-    let result = scan(bytes.span(), true)?
+    let result = scan(bytes[..], true)?
     print("records:", result.count)?
     if result.end < bytes.len() {
         print("tail:", result.end)?
@@ -59,9 +59,9 @@ pub fn replay(path: Str, limit: int) -> ! Error {
 
 pub fn repair(path: Str, limit: int) -> ! Error {
     let bytes = fs.read_bytes(path, max_bytes: limit)?
-    let result = scan(bytes.span(), false)?
+    let result = scan(bytes[..], false)?
     if result.end < bytes.len() {
-        fs.write_bytes(path, bytes.span().slice(0..result.end), atomic: true)?
+        fs.write_bytes(path, bytes[..result.end], atomic: true)?
     }
 }
 
@@ -72,7 +72,7 @@ pub fn append(path: Str, message: Str, limit: int, sync: bool) -> ! Error {
     }
     let log = fs.File.open_append(path)?
     let bytes = fs.read_bytes(path, max_bytes: limit)?
-    let result = scan(bytes.span(), false)?
+    let result = scan(bytes[..], false)?
     if result.end != bytes.len() {
         fail .Tail(result.end)
     }

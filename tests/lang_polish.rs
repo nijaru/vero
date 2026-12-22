@@ -101,7 +101,7 @@ fn main() {
     xs.sort(by: |a, b| a.cmp(other: b))?
     xs.sort_unstable(by: |a, b| a.cmp(b))
     assert(xs.sort(by: |a, b| a.cmp(b)).is_ok())
-    assert(xs.span().try_slice(range: 0..1).is_ok())
+    assert(xs[..].try_slice(range: 0..1).is_ok())
     assert(xs.contains(target: 1))
     var m = Map[int, int].new()
     m.insert(key: 1, value: 2)?
@@ -314,7 +314,7 @@ fn main() {
     assert(apply(ys, |x| x + 2) == 18)
     assert(apply(xs, |x| x + 1) == 8)
     let words = List.of(text("four")?, text("two")?)?
-    assert(consume(sizes(words.span())) == 7)
+    assert(consume(sizes(words[..])) == 7)
     let lengths = sizes(take words)
     assert(consume(lengths) == 7)
     assert(consume(lengths) == 7)
@@ -427,7 +427,7 @@ fn main() {
 fn forward(take xs: some Each[int]) -> opaque Each[int] from value xs {
     (take xs).map(|n| n)
 }
-fn main() { var xs = List.of(1)?; let p = forward(xs.span()); xs.clear(); for n in p {} }"#,
+fn main() { var xs = List.of(1)?; let p = forward(xs[..]); xs.clear(); for n in p {} }"#,
         "live loan",
     );
     reject(

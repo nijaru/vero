@@ -37,7 +37,7 @@ impl Ledger {
         committed = true
     }
     pub fn entries(self) -> Span[Entry] {
-        self.entries.span()
+        self.entries[..]
     }
     pub fn balance(self) -> i64 {
         self.balance

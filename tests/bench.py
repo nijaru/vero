@@ -85,7 +85,7 @@ fn echo(mut peer: TcpStream) -> ! IoError {
     var byte: Array[u8, 1] = [0]
     for _ in 0..(operations / clients) {
         assert(peer.read(mut byte)? == 1)
-        peer.write_all(byte.span())?
+        peer.write_all(byte[..])?
     }
     assert(peer.read(mut byte)? == 0)
 }
@@ -107,7 +107,7 @@ fn request(addr: SocketAddr) -> ! IoError {
     var reply: Array[u8, 1] = [0]
     for i in 0..(operations / clients) {
         let byte = [(i % 251).exact[u8]().or_trap()]
-        peer.write_all(byte.span())?
+        peer.write_all(byte[..])?
         assert(peer.read(mut reply)? == 1 and reply[0] == byte[0])
     }
     peer.close()?

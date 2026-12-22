@@ -177,9 +177,9 @@ fn main() -> ! WireError {
     let Err(.Allocation(.Refused)) = encode(rows) else { assert(false); return }
     let bytes = encode(rows)?
     for _ in 0..3 {
-        let Err(.Allocation(.Refused)) = decode(bytes.span()) else { assert(false); return }
+        let Err(.Allocation(.Refused)) = decode(bytes[..]) else { assert(false); return }
     }
-    let back = decode(bytes.span())?
+    let back = decode(bytes[..])?
     drop(take bytes)
     assert(back[0].name.str() == "a" and back[1].size == 2)
 }

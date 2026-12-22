@@ -318,7 +318,7 @@ struct Processor {
 }
 
 impl Processor {
-    fn scan(read(input) self) -> Span[int] from self { self.bytes.span() }
+    fn scan(read(input) self) -> Span[int] from self { self.bytes[..] }
     fn clear(mut(input) self) { self.bytes[0] = 0 }
     fn charge(mut(accounting) self) { self.total += 1 }
 }
@@ -798,7 +798,7 @@ fn main() {
     var a = text(" alpha ")?
     var b = text(" beta ")?
     var nums = [1]
-    var r = Cursor { row: a.str(), next: b.str(), scratch: nums.span_mut() }
+    var r = Cursor { row: a.str(), next: b.str(), scratch: mut nums[..] }
     let saved = r.lookup("skip\nyes")
     r.reset()
     r.scratch[0] = 2
@@ -873,7 +873,7 @@ fn main() {
     var a = text(" alpha ")?
     var b = text(" beta ")?
     var nums = [1]
-    var r = Cursor { row: a.str(), next: b.str(), scratch: nums.span_mut() }
+    var r = Cursor { row: a.str(), next: b.str(), scratch: mut nums[..] }
     let saved = r.lookup("skip\nyes")
     r.reset()
     assert(r.scratch[0] == 3)
@@ -991,7 +991,7 @@ fn main() {
     var a = text(" alpha ")?
     var b = text(" beta ")?
     var nums = [1]
-    var r = Cursor { row: a.str(), next: b.str(), scratch: nums.span_mut() }
+    var r = Cursor { row: a.str(), next: b.str(), scratch: mut nums[..] }
     let saved = r.lookup("skip\nyes")
     r.reset()
     assert(r.scratch[0] == 3)
@@ -1070,8 +1070,8 @@ pub view struct Cursor {
     region meta { label }
 }
 impl Cursor {
-    pub fn rows_mut(mut(data) self) -> MutSpan[Str] from self { self.rows.span_mut() }
-    pub fn wrap_mut(mut(data) self) -> Wrap from self { Wrap { sp: self.rows.span_mut() } }
+    pub fn rows_mut(mut(data) self) -> MutSpan[Str] from self { mut self.rows[..] }
+    pub fn wrap_mut(mut(data) self) -> Wrap from self { Wrap { sp: mut self.rows[..] } }
     pub fn peek(read(work) self) -> Str from value self.scratch[*] { self.scratch[0] }
     pub fn text(read(data) self) -> Str from value self.row { self.row }
     pub fn from_rows(mut(data) self) { self.row = self.rows[0] }
@@ -1088,7 +1088,7 @@ fn main() {
         row: "r",
         next: "n",
         label: a.str(),
-        scratch: buf.span_mut(),
+        scratch: mut buf[..],
     }
     var sp = r.rows_mut()
     sp[0] = evil.str()
@@ -1230,7 +1230,7 @@ fn main() {
     let indirect = caller
         .replace(
             "var entry = Entry.empty()",
-            "var entries = [Entry.empty()]\n    var rows = entries.span_mut()",
+            "var entries = [Entry.empty()]\n    var rows = mut entries[..]",
         )
         .replace("entry.", "rows[0].")
         .replace("saved = rows[0]", "saved = entries[0]")
@@ -1359,7 +1359,7 @@ impl Cursor {
     var path = text("file")?
     var old = text("old")?
     var buf = ["empty"]
-    var cursor = Cursor { scratch: buf.span_mut(), file: old.str() }
+    var cursor = Cursor { scratch: mut buf[..], file: old.str() }
     cursor.advance(line.str(), path.str()) catch _ => {};
     let saved = cursor.scratch[0]
     cursor.scratch[0] = "cleared"
@@ -1388,7 +1388,7 @@ impl Cursor {
     let either = library
         .replace("file: Str", "file: MutSpan[Str]")
         .replace("self.file = path", "self.file[0] = path")
-        .replace("self.scratch[0] = line", "var dest = if line.is_empty() { self.file.slice(0..) } else { self.scratch.slice(0..) }\n        dest[0] = line");
+        .replace("self.scratch[0] = line", "var dest = if line.is_empty() { mut self.file[..] } else { mut self.scratch[..] }\n        dest[0] = line");
     reject(&either, "V1005", "writeback to region 'origin'");
     write(
         dir.path(),
@@ -1461,9 +1461,9 @@ fn invoke(cb: () -> void) { cb() }
 fn main() {
     var backing = [42]
     let other = [0]
-    var windows = Windows { input: backing.span(), output: other.span() }
+    var windows = Windows { input: backing[..], output: other[..] }
     windows.sync()
-    windows.input = other.span()
+    windows.input = other[..]
     assert(windows.output[0] == 42)
     backing[0] = 1
 }
@@ -1505,7 +1505,7 @@ impl Cursor {
 fn main() {
     var backing = text("first")?
     var buf = ["old"]
-    var cursor = Cursor { row: "old", scratch: buf.span_mut() }
+    var cursor = Cursor { row: "old", scratch: mut buf[..] }
     cursor.scratch[0] = backing.str()
     cursor.advance(true) catch _ => {};
     let saved = cursor.row

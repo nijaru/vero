@@ -617,10 +617,10 @@ fn spawn_with_keeps_writebacks_from_every_ordinary_capture() {
     let dir = temp();
     let source = r#"fn main() -> ! SpawnError {
     let empty: Array[int, 0] = []
-    var v = empty.span()
+    var v = empty[..]
     var backing = [1, 2]
     scope s {
-        let h = s.spawn_with(0, |x| { v = backing.span() }) catch (e, _) => fail e
+        let h = s.spawn_with(0, |x| { v = backing[..] }) catch (e, _) => fail e
         drop(take h)
     }
     backing[0] = 9
@@ -631,10 +631,10 @@ fn spawn_with_keeps_writebacks_from_every_ordinary_capture() {
     reject_source(
         dir.path(),
         &source.replace(
-            "0, |x| { v = backing.span()",
-            "List.of(1) catch _ => trap(), |x| { v = x.span()",
+            "0, |x| { v = backing[..]",
+            "List.of(1) catch _ => trap(), |x| { v = x[..]",
         ),
-        "v = x.span()",
+        "v = x[..]",
         &["view dependency"],
     );
     check_run(dir.path(), &source.replace("    backing[0] = 9\n", ""));
@@ -647,12 +647,12 @@ fn spawn_with_checks_input_and_preserves_other_admissions() {
         ("s.spawn_with(item, |x| {})", "requires take"),
         ("s.spawn_with(take item, || {})", "one task parameter"),
         ("s.spawn_with(take item, |mut x| {})", "one task parameter"),
-        ("s.spawn_with(item.span(), |x| {})", "Storable"),
+        ("s.spawn_with(item[..], |x| {})", "Storable"),
         (
             "s.spawn_with(take item, |x| { assert(item.len() == 1) })",
             "moved",
         ),
-        ("s.spawn_with(take item, |x| x.span())", "backing"),
+        ("s.spawn_with(take item, |x| x[..])", "backing"),
     ] {
         reject_source(
             dir.path(),
@@ -864,10 +864,10 @@ const JOIN_VIEW: &str = r#"
 fn main() -> void ! SpawnError {
     var backing = [21, 22]
     let empty: Array[int, 0] = []
-    var view_result = empty.span()
+    var view_result = empty[..]
     var answer = 0
     scope s {
-        let h = s.spawn(|| { (42, backing.span()) })?
+        let h = s.spawn(|| { (42, backing[..]) })?
         let (value, bytes) = (take h).join()
         answer = value
         view_result = bytes
@@ -918,7 +918,7 @@ fn through[T: Send](take item: T) -> T ! SpawnError from item {
 }
 fn main() -> void ! SpawnError {
     var backing = [42]
-    let view_result = through(backing.span())?
+    let view_result = through(backing[..])?
     assert(view_result[0] == 42)
     backing[0] = 43
 }
@@ -950,14 +950,14 @@ fn bad() -> void ! SpawnError {
     scope s {
         let h = s.spawn(|| {
             let local = [42]
-            local.span()
+            local[..]
         })?
         let v = (take h).join()
         assert(v[0] == 42)
     }
 }
 "#,
-        "local.span()",
+        "local[..]",
         &["returned view would escape its permitted backing storage"],
     );
     reject_source(
@@ -965,14 +965,14 @@ fn bad() -> void ! SpawnError {
         r#"
 fn bad() -> void ! SpawnError {
     let backing = [1]
-    let descriptors = [backing.span()]
+    let descriptors = [backing[..]]
     scope s {
-        let h = s.spawn(own || descriptors.span())?
+        let h = s.spawn(own || descriptors[..])?
         drop((take h).join())
     }
 }
 "#,
-        "own || descriptors.span()",
+        "own || descriptors[..]",
         &["returned view would escape its permitted backing storage"],
     );
 }
@@ -991,7 +991,7 @@ impl Drop for Receipt {
     }
 }
 fn receipt(mut ledger: Array[int, 1]) -> Receipt from ledger {
-    Receipt { ledger: ledger.span_mut() }
+    Receipt { ledger: mut ledger[..] }
 }
 fn exercise(mut ledger: Array[int, 1]) -> void ! SpawnError {
     defer { assert(ledger[0] == 8); ledger[0] += 1 }
@@ -1085,7 +1085,7 @@ fn disjoint_mutspan_split_can_be_updated_by_two_tasks() {
         dir.path(),
         r#"
 fn bump_pair(mut xs: MutSpan[u32]) -> void ! SpawnError {
-    var (left, right) = xs.split_at(1)
+    var (left, right) = mut xs.split_at(1)
     scope s {
         s.spawn(|| { left[0] = left[0].wrapping_add(1) })?
         s.spawn(|| { right[0] = right[0].wrapping_add(1) })?;

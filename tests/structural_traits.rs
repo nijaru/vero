@@ -43,8 +43,8 @@ fn main() {
     ordered(b"ab", b"abc")
     var a = [1, 2]
     var b = [1, 3]
-    var left = a.span_mut()
-    var right = b.span_mut()
+    var left = mut a[..]
+    var right = mut b[..]
     ordered(left, right)
     ordered(List.of(1, 2)?, List.of(1, 2, 0)?)
     let by_row = Map.of((List.of(1, 2)?, 42))?
@@ -256,7 +256,7 @@ fn exchanging_views_does_not_erase_the_backing() {
             r#"fn escape() -> Span[u8] {{
     var saved = b""
     let bytes = [65u8]
-    var local = bytes.span()
+    var local = bytes[..]
     {transfer}
     saved
 }}

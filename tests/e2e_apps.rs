@@ -767,7 +767,7 @@ fn main() { replace("one two") }
         r#"
 fn bad(i: int) {
     var words = ["first", "second"]
-    let borrowed = words.span()
+    let borrowed = words[..]
     words[i] = "overwrite"
     print(borrowed[0]) catch _ => assert(false)
 }

@@ -24,7 +24,7 @@ fn main() {
         n += 1
     }
     print(above(samples, 12), above(10..15, 12))?
-    let sum = total(samples.span()) catch _ => {
+    let sum = total(samples[..]) catch _ => {
         print("overflow")?
         return
     }
@@ -139,7 +139,7 @@ fn peaks(samples: Span[int], report: (int) -> void) via report {
 fn main() {
     let samples = [3, 7, 7, 2]
     var count = 0
-    peaks(samples.span(), |_| {
+    peaks(samples, |_| {
         count += 1
     })
     print(count)?

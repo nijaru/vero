@@ -69,14 +69,14 @@ impl Pull[Span[u8], ScanError] for Reader {
         if self.cursor == self.bytes.len() { fail .End }
         let i = self.cursor
         self.cursor += 1
-        Some(self.bytes.span().slice(i..self.cursor))
+        Some(self.bytes[i..self.cursor])
     }
 }
 pub fn stream_of(mut buf: Buf) -> opaque Pull[Span[u8], ScanError] from buf {
-    Reader { bytes: buf.bytes.span_mut(), cursor: 0 }
+    Reader { bytes: mut buf.bytes[..], cursor: 0 }
 }
 pub fn direct_reader(mut buf: Buf) -> void ! ScanError {
-    var reader = Reader { bytes: buf.bytes.span_mut(), cursor: 0 }
+    var reader = Reader { bytes: mut buf.bytes[..], cursor: 0 }
     let Some(first) = reader.find(|item| item[0] == 1)? else { assert(false); return }
     assert(first[0] == 1)
     let .Some(n) = reader.find_map(|item| Some(item[0]))? else { assert(false); return }
@@ -142,7 +142,7 @@ fn exercise() {
     assert(seen == 7)
     let .Some(x) = xs.find_map(|x| if x > 6 { Some(x + 1) } else { None }) else { assert(false); return }
     assert(x == 8)
-    let slice = xs.span()
+    let slice = xs[..]
     assert(not slice.find(|x| x == 9, |_| { assert(false) }))
     let .Some(x) = slice.find_map(double) else { assert(false); return }
     assert(x == 12)
@@ -309,7 +309,7 @@ fn rejects_opaque_identity_leaks_and_visit_escapes() {
         ),
         (
             "pub fn reader_fn(bytes: Span[u8]) -> (int) -> u8 from bytes { own |i| bytes[i] }",
-            "import .lib.reader_fn\nfn main() { var a: Array[u8, 2] = [1, 2]; let f = reader_fn(a.span()); a[0] = 9; assert(f(0) == 1) }",
+            "import .lib.reader_fn\nfn main() { var a: Array[u8, 2] = [1, 2]; let f = reader_fn(a[..]); a[0] = 9; assert(f(0) == 1) }",
             "loan",
         ),
         ("", "fn main() { let m = metric(1); let _ = m.n }", "field"),
@@ -329,7 +329,7 @@ fn rejects_opaque_identity_leaks_and_visit_escapes() {
             "expected opaque",
         ),
         (
-            "fn bad(mut buf: Buf) -> opaque Pull[Span[u8], ScanError] { Reader { bytes: buf.bytes.span_mut(), cursor: 0 } }",
+            "fn bad(mut buf: Buf) -> opaque Pull[Span[u8], ScanError] { Reader { bytes: mut buf.bytes[..], cursor: 0 } }",
             "",
             "opaque view result requires a `from`",
         ),

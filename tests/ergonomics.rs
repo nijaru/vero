@@ -832,7 +832,7 @@ fn sort_generic[T: Order](mut span: MutSpan[T]) -> ! AllocationError { span.sort
 fn main() {
     var table = Table[Cell].new()
     table.push(Cell { value: 5 })?
-    var rows = table.span_mut()
+    var rows = mut table.span()
     rows.value[0] += 2
     assert(table.value[0] == 7)
 
@@ -845,7 +845,7 @@ fn main() {
     var nums = List.from([3, 1, 2])?
     sort_generic(mut nums)?
     assert(nums[0] == 1 and nums[2] == 3)
-    var copy = List.from(nums.span())?
+    var copy = List.from(nums[..])?
     copy.reverse()
     assert(copy[0] == 3 and nums[0] == 1)
     var small = [3, 2, 1]
@@ -853,7 +853,7 @@ fn main() {
     small.sort()?
     small.sort(by: |a, b| Order.cmp(b, a))?
     assert(small[0] == 3 and small[2] == 1)
-    var span = small.span_mut()
+    var span = mut small[..]
     span.reverse()
     span.sort(by: |a, b| Order.cmp(a, b))?
     assert(span[0] == 1 and span[2] == 3)
@@ -906,7 +906,7 @@ fn main() {
     // hold a view of local storage, including through a span or a helper.
     for reorder in [
         "xs.reverse()",
-        "var s = xs.span_mut(); s.reverse()",
+        "var s = mut xs[..]; s.reverse()",
         "flip(mut xs)",
     ] {
         source(
@@ -934,7 +934,7 @@ fn main() {
         fn escape() -> Str {
             let owner = text("local") catch _ => trap()
             var xs = [["static", owner.str()]]
-            var s = xs.span_mut()
+            var s = mut xs[..]
             s[0].reverse()
             xs[0][0]
         }

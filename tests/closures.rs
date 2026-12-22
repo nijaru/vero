@@ -188,7 +188,7 @@ fn empty_bounds_are_checked_not_elided() {
         "fn bad[T: Copy](s: Str, control: T) -> Str { s }",
         "trait Label { fn label(self, s: Str) -> Str from () }\nstruct Test {}\nimpl Label for Test { fn label(self, s: Str) -> Str { s } }",
         "fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { f(s) }\nfn bad(s: Str) -> Str from () { apply(\"\", |x| s) }",
-        "fn prefix(xs: List[int], n: int) -> Span[int] { xs.span().slice(..n) }\nfn bad() -> Span[int] { let list = List.of(1, 2) catch _ => trap(); prefix(list, 1) }",
+        "fn prefix(xs: List[int], n: int) -> Span[int] { xs[..n] }\nfn bad() -> Span[int] { let list = List.of(1, 2) catch _ => trap(); prefix(list, 1) }",
     ] {
         reject(
             &format!("{source}\nfn main() {{}}"),
@@ -1169,7 +1169,7 @@ fn rejects_invalid_once_moves_and_function_value_formation() {
         "cannot move out of a borrowed parameter",
     );
     reject(
-        "fn main() { let xs = [1]; let segment = xs.span(); let cb = own || segment.len() }",
+        "fn main() { let xs = [1]; let segment = xs[..]; let cb = own || segment.len() }",
         "V1005",
         "owning capture requires program-long view backing",
     );
@@ -1340,7 +1340,7 @@ fn main() {
 fn main() {
     let local = text("dead")?
     var arr = ["a", "b"]
-    var sp = arr.span_mut()
+    var sp = mut arr[..]
     for _ in [1] { sp[0] = local.str() }
     drop(take local)
     assert(arr[0] == "dead")
@@ -1355,7 +1355,7 @@ view struct Wrap { pub sp: MutSpan[Str] }
 fn main() {
     let local = text("dead")?
     var arr = [local.str(), "ok"]
-    let w = Wrap { sp: arr.span_mut() }
+    let w = Wrap { sp: mut arr[..] }
     var saved: Str? = None
     for _ in [1] { saved = Some(w.sp[0]) }
     drop(take local)

@@ -11,6 +11,7 @@ impl Body<'_, '_> {
         explicit: Option<&[Type]>,
         args: &[ast::Argument],
         span: Span,
+        exclusive: bool,
     ) -> Result<Option<(Type, C)>> {
         use TableKind::*;
         use TableOp::*;
@@ -20,17 +21,25 @@ impl Body<'_, '_> {
         // `Span` and `SplitAt` retain the same receiver dependency as their
         // sequence counterparts. An exclusive split refines it into two regions.
         let (op, ty, access, param) = match (kind, name) {
-            (Owned, "span") => (Span, Type::Table(Shared, row), Acquisition::Read, None),
-            (Owned, "span_mut") => (SpanMut, Type::Table(Exclusive, row), Acquisition::Mut, None),
+            (Owned, "span") if !exclusive => {
+                (Span, Type::Table(Shared, row), Acquisition::Read, None)
+            }
+            (Owned, "span") => (SpanMut, Type::Table(Exclusive, row), Acquisition::Mut, None),
             (Owned, "swap_remove") => (
                 SwapRemove,
                 *row,
                 Acquisition::Mut,
                 Some(("index", ParamIntent::Read, Type::Int)),
             ),
-            (Shared | Exclusive, "split_at") => {
-                let view = Type::Table(kind, row);
-                let access = if kind == Shared {
+            (_, "split_at") => {
+                if exclusive && kind == Shared {
+                    return Err(invalid(
+                        span,
+                        "cannot split a shared table span exclusively",
+                    ));
+                }
+                let view = Type::Table(if exclusive { Exclusive } else { Shared }, row);
+                let access = if !exclusive {
                     Acquisition::Read
                 } else {
                     Acquisition::Mut
@@ -90,18 +99,8 @@ impl Body<'_, '_> {
         };
         let (field, ty) = self.field(row, name, span)?;
         let expected = expected.map(|ty| self.normalize(ty));
-        let wants_mut = exclusive || matches!(expected, Some(Type::MutSpan(_)));
-        let writable = self.reborrow_receiver(&base);
-        let is_exclusive_view = *kind == TableKind::Exclusive;
-        // A named immutable descriptor can still lend a shared column.
-        let can_mutate = writable.is_ok();
-        let ty = if *kind != TableKind::Shared
-            && (wants_mut
-                || (is_exclusive_view && can_mutate && !matches!(expected, Some(Type::Span(_)))))
-        {
-            if !can_mutate {
-                writable?;
-            }
+        let ty = if exclusive && *kind != TableKind::Shared {
+            self.reborrow_receiver(&base)?;
             Type::MutSpan(Box::new(ty))
         } else {
             Type::Span(Box::new(ty))
@@ -113,24 +112,6 @@ impl Body<'_, '_> {
             span,
             expected.as_ref(),
         )
-    }
-
-    pub(super) fn share_column(expr: &mut CheckedExpr) {
-        let Type::MutSpan(elem) = &expr.ty else {
-            return;
-        };
-        let projection = match &mut expr.kind {
-            C::Place(place) => place.projections.last_mut(),
-            C::Project(_, projection) => Some(projection),
-            _ => None,
-        };
-        if let Some(Projection::Column(_, ty)) = projection {
-            expr.ty = Type::Span(elem.clone());
-            ty.clone_from(&expr.ty);
-            if let C::Place(place) = &mut expr.kind {
-                place.ty.clone_from(&expr.ty);
-            }
-        }
     }
 
     pub(super) fn column_acquisition(expr: &CheckedExpr) -> Option<Acquisition> {

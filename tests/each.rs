@@ -122,7 +122,7 @@ impl Pull[Span[u8], ScanError] for Reader {
         }
         let start = self.cursor
         self.cursor += 1
-        Some(self.buffer.slice(start..self.cursor))
+        Some(self.buffer[start..self.cursor])
     }
 }
 
@@ -328,7 +328,7 @@ fn exercise() {
 
     var xs = [1, 2, 3]
     for mut x in xs { x *= 2 }
-    let shared = xs.span()
+    let shared = xs[..]
     assert(count(shared) == 12)
     var total = 0
     for x in xs {
@@ -337,7 +337,7 @@ fn exercise() {
         if x == 4 { break }
     }
     assert(total == 4)
-    var window = xs.span_mut()
+    var window = mut xs[..]
     for mut x in window { x += 1 }
     assert(count(xs) == 15)
     var range_sum = 0
@@ -451,9 +451,9 @@ fn main() {
     drop(take c)
     assert(saved == "backing")
     let items = [1,2]
-    let empty = first(items.slice(0..0), text("empty")?)
+    let empty = first(items[..0], text("empty")?)
     assert(empty.str() == "empty")
-    let found = first(items.span(), text("found")?)
+    let found = first(items[..], text("found")?)
     assert(found.str() == "found")
 }
 "#,
@@ -550,7 +550,7 @@ fn main() {
         (
             r#"fn bad() -> Str? {
     let words = [text("local") catch _ => trap()]
-    let items = words.span()
+    let items = words[..]
     for line in "x".lines() { return Some(items[0].str()) }
     None
 }"#,
@@ -787,7 +787,7 @@ fn main() {
     run_one(9)
     let xs = [1]
     let pair = Pair { answer: Token { id: 3 }, other: Token { id: 4 } }
-    let result = first(xs.slice(0..0), take pair)
+    let result = first(xs[..0], take pair)
     print(result.id) catch _ => assert(false)
 }
 "#,
@@ -1209,7 +1209,7 @@ impl Drop for Counter {
 }
 
 fn counter(mut cell: Array[int, 1], id: int) -> Counter from cell {
-    Counter { cell: cell.span_mut(), id: id }
+    Counter { cell: mut cell[..], id: id }
 }
 
 struct OwnedToken {
@@ -2253,7 +2253,7 @@ impl Pull[Span[u8]] for BufCursor {
     fn next(mut self) -> Span[u8]? {
         if self.done { return None }
         self.done = true
-        Some(self.data.span())
+        Some(self.data[..])
     }
 }
 fn pick(mut c: BufCursor, min_arr: Array[u8, 1]) -> Span[u8]? from c {

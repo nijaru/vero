@@ -22,7 +22,7 @@ const COUNTS: &str = r#"
 view struct Counter { cell: MutSpan[int] }
 impl Drop for Counter { fn drop(mut self) { self.cell[0] += 1 } }
 fn counter(mut cell: Array[int, 1]) -> Counter from cell {
-    Counter { cell: cell.span_mut() }
+    Counter { cell: mut cell[..] }
 }
 fn consume[T](take value: T) {}
 fn count_of(c: Counter) -> int { c.cell[0] }
@@ -653,7 +653,7 @@ impl Drop for Counter {
 }
 
 fn counter(mut cell: Array[int, 1], id: int) -> Counter from cell {
-    Counter { cell: cell.span_mut(), id: id }
+    Counter { cell: mut cell[..], id: id }
 }
 
 impl Equal for Counter {

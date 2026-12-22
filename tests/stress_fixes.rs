@@ -228,8 +228,8 @@ fn main() {
         ),
         (
             r#"fn bad(mut a: MutSpan[int] <= src, mut b: MutSpan[int] <= src, mut src: MutSpan[int]) {
-            a = src.slice(0..)
-            b = src.slice(0..)
+            a = mut src[..]
+            b = mut src[..]
         }"#,
             "conflicts with a live loan",
         ),
@@ -386,11 +386,11 @@ struct Row { x: int, y: int }
 fn main() {
     var table = Table[Row].new()
     table.push(Row { x: 1, y: 2 })?
-    var x = table.span_mut().x
+    var x = mut table.x
     x[0] = 3
-    var rows = table.span_mut()
-    var xs = rows.x
-    var ys = rows.y
+    var rows = mut table.span()
+    var xs = mut rows.x
+    var ys = mut rows.y
     xs[0] += 1
     ys[0] += xs[0]
     assert(xs[0] == 4 and ys[0] == 6)
@@ -404,9 +404,9 @@ fn main() {
         r#"
 struct Row { x: int, y: int }
 fn bad(mut table: Table[Row]) {
-    var rows = table.span_mut()
-    var x1 = rows.x
-    var x2 = rows.x
+    var rows = mut table.span()
+    var x1 = mut rows.x
+    var x2 = mut rows.x
     x1[0] = x2[0]
 }
 "#,
@@ -437,7 +437,7 @@ fn main() {
     xs.swap(0, 2)
     assert(xs[0].id == 3 and xs[2].id == 1)
     xs.swap(1, 1)
-    var s = xs.span_mut()
+    var s = mut xs[..]
     s.swap(0, 1)
     s.swap(2, 2)
     assert(s[0].id == 2 and s[1].id == 3 and s[2].id == 1)
@@ -452,7 +452,7 @@ fn main() {
     assert_eq!(f.run(), "1\n3\n2\n4\n5\n");
     for body in [
         "var a = List.of(1)?; a.swap(0, -1)",
-        "var a = [1]; var s = a.span_mut(); s.swap(1, 1)",
+        "var a = [1]; var s = mut a[..]; s.swap(1, 1)",
         "var a = [1]; a.swap(-1, 0)",
     ] {
         f.source(&format!("fn main() {{ {body} }}"));
@@ -536,10 +536,10 @@ fn main() {
     }
     # Leave a single owner in the unpaired run until the final merge.
     items.push(Item { key: 16, ordinal: 2048 })?
-    var rows = items.span_mut()
+    var rows = mut items[..]
     rows.sort(by: |a, b| { print("compare") catch _ => assert(false); Order.cmp(a.key, b.key) })?
     print("sorted") catch _ => assert(false)
-    var ints = numbers.span_mut()
+    var ints = mut numbers[..]
     ints.sort()?
     for i in 0..2048 {
         assert(rows[i].key == i / 128)

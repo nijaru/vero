@@ -277,8 +277,8 @@ fn main() -> ! gpu.Error {
     let d = gpu.open()?
     var a = d.allocate_zeroed[u32](9)?
     var b = d.allocate_zeroed[u64](4)?
-    var x = a.span_mut()
-    var y = b.span_mut()
+    var x = mut a.span()
+    var y = mut b.span()
     d.submit(fill, gpu.tiled[3, 3]((1, 1)), mut x, 8u32)?.wait()?
     d.submit(fill[u64, 2], gpu.tiled[2, 2]((1, 1)), mut y, 7)?.wait()?
     if let Some(target) = compute.accelerator() { compute_all(target) catch _ => {} }

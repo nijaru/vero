@@ -24,7 +24,7 @@ impl Write for Limited {
         } else {
             input.len()
         }
-        let Ok(prefix) = Str.try_from_bytes(input.slice(0..n)) else {
+        let Ok(prefix) = Str.try_from_bytes(input[..n]) else {
             assert(false);
             return
         }

@@ -57,7 +57,7 @@ fn deliver[S: ProgressWrite](mut sink: S, data: Span[u8], retry: (S.Error) -> bo
     }
     if let .Write(reason) = error {
         if accepted < data.len() and retry(reason) {
-            let _ = write_all_progress(mut sink, data.slice(accepted..)) catch failure => {
+            let _ = write_all_progress(mut sink, data[accepted..]) catch failure => {
                 let (last, more) = take failure
                 fail (take last, accepted + more)
             }

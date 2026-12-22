@@ -187,9 +187,14 @@ exclusive. The receiver is acquired once before evaluating the bounds
 from left to right. Omitted starts mean zero; `xs[..]` spans all elements.
 A named range works the same way as a range literal.
 
+For recoverable bounds errors, `xs.try_slice(r)` returns
+`Span[T] ! SliceError` and `mut xs.try_slice(r)` returns
+`MutSpan[T] ! SliceError`. In `mut xs.try_slice(r)?` the exclusive
+projection is selected before propagating a failure.
+
 `Str.slice(range) -> Str from self` and
 `Str.try_slice(range) -> Str ! SliceError from self` use byte offsets.
-`Span[T]` and `MutSpan[T]` use element offsets. All three take `Range[int]`.
+Arrays, lists and spans use element offsets. All take `Range[int]`.
 `a..b` has exclusive end `b`, `a..` ends at `len`, and `a..=b` includes `b`.
 The normalized bounds must satisfy `0 <= start <= end <= len`. For an
 inclusive range, first require `0 <= a <= b < len`, then use `b + 1` as

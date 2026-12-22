@@ -182,10 +182,16 @@ impl Body<'_, '_> {
         name: &str,
         span: Span,
         missing_bound: &mut Option<Diagnostic>,
+        exclusive: bool,
     ) -> Result<Option<(FnId, Vec<Option<Type>>)>> {
         'candidate: for &fn_id in self.program().inherent_methods(name) {
             let idx = fn_id.0;
             let f = &self.program().functions[idx];
+            if f.builtin_projection_intent()
+                .is_some_and(|intent| (intent == ProjectionIntent::Mut) != exclusive)
+            {
+                continue;
+            }
             if f.is_builtin && !f.is_pub && f.span.file != span.file {
                 continue;
             }

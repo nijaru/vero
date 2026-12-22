@@ -31,7 +31,7 @@ impl Wire {
             let byte = self.chunk[self.pos]
             self.pos += 1
             if byte == b'\n' {
-                let line = Str.try_from_bytes(bytes.span()) catch _ => fail .InvalidUtf8
+                let line = Str.try_from_bytes(bytes[..]) catch _ => fail .InvalidUtf8
                 return Some(text(line) catch _ => fail .Allocation)
             }
             bytes.push(byte) catch _ => fail .Allocation

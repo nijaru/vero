@@ -76,7 +76,7 @@ impl Body<'_, '_> {
                 value.span = inner.span;
                 Ok(value)
             }
-            E::Call(callee, args) => self.call(callee, args, hint, inner.span, None),
+            E::Call(callee, args) => self.call(callee, args, hint, inner.span, None, false),
             _ => self.expr(inner, None),
         }
     }

@@ -417,7 +417,7 @@ fn main() {{}}
     let caller = r#"import .storage.Counter
 fn bad(mut records: Array[Counter, 2]) -> Span[Counter] from records {
     defer { with mut n = records[0].value() { n += 1 } }
-    records.span()
+    records[..]
 }
 fn main() {}
 "#;
@@ -579,8 +579,8 @@ impl Route {
 fn main() {
     var bytes: Array[u8, 2] = [65, 66]
     var routes = [Route.new(b"old")]
-    var entries = routes.span_mut()
-    with mut slot = entries[0].target() { slot = bytes.span() }
+    var entries = mut routes[..]
+    with mut slot = entries[0].target() { slot = bytes[..] }
     assert(routes[0].saved()[1] == b'B')
 }
 "#;
@@ -619,7 +619,7 @@ fn update(mut page: Page) -> ! Stop {
 }
 fn main() {
     var bytes: Array[u8, 2] = [65, 66]
-    var page = Page { bytes: bytes.span(), count: 0 }
+    var page = Page { bytes: bytes[..], count: 0 }
     update(mut page) catch _ => {}
     assert(page.count == 6)
     with mut n = page.hits() {
@@ -723,7 +723,7 @@ fn snapshot[T: Display](field: Field[T]) -> Text ! AllocationError {
 fn main() {
     var bytes: Array[u8, 2] = [65, 66]
     let owner = text("head")?
-    let field = Field[Page] { value: Page { payload: bytes.span(), label: owner.str() } }
+    let field = Field[Page] { value: Page { payload: bytes[..], label: owner.str() } }
     with page = field.inspect() {
         let payload = page.bytes()
         assert(payload[0] == b'A')
@@ -1184,7 +1184,7 @@ fn main() {
     var slot = Slot.new(true)
     if let mut bytes = slot.buffer() {
         bytes = [4, 5]
-        let child = bytes.span()
+        let child = bytes[..]
         bytes[0] = 6
         assert(child[0] == 4)
     }
@@ -1312,7 +1312,7 @@ fn yielded_backing_cannot_escape_even_when_receiver_is_a_declared_origin() {
     let caller = r#"import .storage.{Slot}
 fn leak(mut slot: Slot) -> Span[u8] from slot {
     if let mut bytes = slot.buffer() {
-        return bytes.span()
+        return bytes[..]
     }
     b""
 }
@@ -1322,7 +1322,7 @@ fn main() {}
         &package(SLOT, caller),
         "V1005",
         "yielded place would escape",
-        line(caller, "return bytes.span()"),
+        line(caller, "return bytes[..]"),
     );
     assert_eq!(diagnostic["related"][0]["line"], line(caller, "if let"));
 
@@ -1344,9 +1344,9 @@ fn main() {}
     assert_eq!(diagnostic["related"][0]["line"], line(caller, "if let"));
 
     for body in [
-        "if let mut bytes = slot.buffer() { escaped = bytes.span() }",
+        "if let mut bytes = slot.buffer() { escaped = bytes[..] }",
         "if let mut parent = slot.whole() {
-            if let mut bytes = parent.buffer() { escaped = bytes.span() }
+            if let mut bytes = parent.buffer() { escaped = bytes[..] }
             assert(escaped.len() == 2)
         }",
     ] {
@@ -1364,7 +1364,7 @@ fn main() {{
             &package(SLOT, &caller),
             "V1005",
             "yielded place would escape",
-            line(&caller, "escaped = bytes.span()"),
+            line(&caller, "escaped = bytes[..]"),
         );
     }
 }
@@ -1382,7 +1382,7 @@ struct Unit {}
 enum Err { Stop }
 
 fn update(mut xs: List[Text], i: int, suffix: Str) -> bool ! Err {
-    var sp = xs.span_mut()
+    var sp = mut xs[..]
     if let mut slot = sp.entry(i) {
         if suffix == "bad" {
             fail .Stop
@@ -1405,13 +1405,13 @@ fn read_len(sp: Span[Text], i: int) -> int {
 
 fn main() {
     var xs = List[Text].of(text("alpha")?, text("beta")?)?
-    let sp = xs.span()
+    let sp = xs[..]
     assert(read_len(sp, 0) == 5)
     assert(read_len(sp, 1) == 4)
     assert(read_len(sp, -1) == -1)
     assert(read_len(sp, 2) == -1)
 
-    var ms = xs.span_mut()
+    var ms = mut xs[..]
     if let item = ms.inspect(1) {
         assert(item.str() == "beta")
     } else {
@@ -1435,7 +1435,7 @@ fn main() {
     assert(xs[0].str() == "alpha")
 
     let units = List[Unit].of(Unit {}, Unit {})?
-    let usp = units.span()
+    let usp = units[..]
     var hits = 0
     if let _u = usp.inspect(1) { hits += 1 }
     if let _u = usp.inspect(2) { hits += 10 }
@@ -1458,13 +1458,13 @@ fn main() {
 
     for (source, code, msg, site) in [
         (
-            "fn main() {\n    var xs = [text(\"a\")?, text(\"b\")?]\n    let sp = xs.span()\n    if let item = sp.inspect(0) {\n        xs[0] = text(\"freed\")?\n        assert(item.str() == \"a\")\n    }\n}\n",
+            "fn main() {\n    var xs = [text(\"a\")?, text(\"b\")?]\n    let sp = xs[..]\n    if let item = sp.inspect(0) {\n        xs[0] = text(\"freed\")?\n        assert(item.str() == \"a\")\n    }\n}\n",
             "V1004",
             "conflicts with a live loan",
             "xs[0] = text(\"freed\")?",
         ),
         (
-            "fn main() {\n    var xs = [text(\"a\")?, text(\"b\")?]\n    var sp = xs.span_mut()\n    if let mut item = sp.entry(0) {\n        let _ = xs[1].len()\n        item = text(\"c\")?\n    }\n}\n",
+            "fn main() {\n    var xs = [text(\"a\")?, text(\"b\")?]\n    var sp = mut xs[..]\n    if let mut item = sp.entry(0) {\n        let _ = xs[1].len()\n        item = text(\"c\")?\n    }\n}\n",
             "V1004",
             "conflicts with a live loan",
             "let _ = xs[1].len()",
@@ -1476,25 +1476,25 @@ fn main() {
             "return Some(item.str())",
         ),
         (
-            "fn main() {\n    var xs = [text(\"a\")?]\n    let sp = xs.span()\n    if let mut item = sp.inspect(0) {\n        item = text(\"b\")?\n    }\n}\n",
+            "fn main() {\n    var xs = [text(\"a\")?]\n    let sp = xs[..]\n    if let mut item = sp.inspect(0) {\n        item = text(\"b\")?\n    }\n}\n",
             "V1010",
             "projection binding intent",
             "if let mut item",
         ),
         (
-            "fn main() {\n    let xs = [text(\"a\")?]\n    let sp = xs.span()\n    if let mut item = sp.entry(0) {\n        item = text(\"b\")?\n    }\n}\n",
+            "fn main() {\n    let xs = [text(\"a\")?]\n    let sp = xs[..]\n    if let mut item = sp.entry(0) {\n        item = text(\"b\")?\n    }\n}\n",
             "V1010",
             "unknown method entry",
             "sp.entry(0)",
         ),
         (
-            "fn main() {\n    var xs = [text(\"a\")?]\n    var sp = xs.span_mut()\n    if let mut item = sp.entry(0) {\n        drop(take item)\n    }\n}\n",
+            "fn main() {\n    var xs = [text(\"a\")?]\n    var sp = mut xs[..]\n    if let mut item = sp.entry(0) {\n        drop(take item)\n    }\n}\n",
             "V1002",
             "cannot move out of a borrowed pattern binding",
             "drop(take item)",
         ),
         (
-            "fn main() {\n    let xs = [text(\"a\")?]\n    let sp = xs.span()\n    with item = sp.inspect(0) {\n        assert(item.len() == 1)\n    }\n}\n",
+            "fn main() {\n    let xs = [text(\"a\")?]\n    let sp = xs[..]\n    with item = sp.inspect(0) {\n        assert(item.len() == 1)\n    }\n}\n",
             "V1010",
             "accessor can skip the body; use if let",
             "sp.inspect(0)",

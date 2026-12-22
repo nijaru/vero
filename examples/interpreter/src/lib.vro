@@ -92,7 +92,7 @@ impl Session {
                 fail .WrongArity(at, closure.arity, args.len())
             }
             with body = closure.body.inspect() {
-                return self.run(.Call(args, closure.captures.span()), body, depth + 1, mut budget)?
+                return self.run(.Call(args, closure.captures[..]), body, depth + 1, mut budget)?
             }
         }
     }
@@ -152,7 +152,7 @@ impl Session {
                         fail .InvalidProgram
                     }
                     let base = stack.len() - count - 1
-                    let args = stack.span().slice(base + 1..)
+                    let args = stack[base + 1..]
                     let result = self.call(stack[base], args, at, depth, mut budget)?
                     stack.truncate(base)
                     take result

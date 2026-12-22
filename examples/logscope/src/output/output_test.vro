@@ -114,7 +114,7 @@ test "a table preview leaves the full sorted report available for JSON" -> ! Out
     summary.add(LogRecord.parse("2 INFO api 200 3 ok")?)?
     let rows = (take summary).report()?
     var preview = TextBuilder.new()
-    write_table(mut preview, rows.slice(0..1))?
+    write_table(mut preview, rows[..1])?
     assert(preview.str().starts_with("SERVICE  REQUESTS"))
     assert(preview.str().contains("\napi ") and not preview.str().contains("warehouse"))
     var all = TextBuilder.new()

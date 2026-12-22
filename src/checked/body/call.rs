@@ -135,6 +135,7 @@ impl Body<'_, '_> {
         context: CallHint<'_>,
         span: Span,
         projection: Option<ProjectionUse<'_>>,
+        exclusive: bool,
     ) -> Result<CheckedExpr> {
         let expected = context.exact();
         if matches!(&callee.kind, E::Name(name) if self.find_local(name).is_some())
@@ -544,13 +545,14 @@ impl Body<'_, '_> {
                             }
                             let mut missing_bound = None;
                             let mut inherent =
-                                self.inherent(&recv_ty, name, span, &mut missing_bound)?;
+                                self.inherent(&recv_ty, name, span, &mut missing_bound, exclusive)?;
                             let (base, recv_ty) = if let Type::Box(elem) = &recv_ty
                                 && !recv_ty.is_erased_box()
                                 && inherent.is_none()
                                 && !self.has_box_trait_method(&base.ty, name, span)
                             {
-                                inherent = self.inherent(elem, name, span, &mut missing_bound)?;
+                                inherent =
+                                    self.inherent(elem, name, span, &mut missing_bound, exclusive)?;
                                 (self.box_payload(base)?, (**elem).clone())
                             } else {
                                 (base, recv_ty)
@@ -602,9 +604,14 @@ impl Body<'_, '_> {
                                     context,
                                     span,
                                 )?
-                            } else if let Some(res) =
-                                self.table_method(&base, name, explicit_presence, args, span)?
-                            {
+                            } else if let Some(res) = self.table_method(
+                                &base,
+                                name,
+                                explicit_presence,
+                                args,
+                                span,
+                                exclusive,
+                            )? {
                                 res
                             } else if let Some(res) = self.raw_method_with_generics(
                                 &base, name, written, args, expected, span,
@@ -664,8 +671,8 @@ impl Body<'_, '_> {
                                     expected,
                                     span,
                                 )?
-                            } else if let Some(res) =
-                                self.try_builtin_method(&base, name, written, args, span)?
+                            } else if let Some(res) = self
+                                .try_builtin_method(&base, name, written, args, span, exclusive)?
                             {
                                 res
                             } else {
@@ -2032,7 +2039,16 @@ impl Body<'_, '_> {
         param_decl: Option<(Span, &str)>,
     ) -> Result<CheckedArgument> {
         let expected = context.exact();
-        let (source, written) = argument_intent(source);
+        let (source, written) = match argument_intent(source) {
+            // In f(mut xs.try_slice(r)?) the projection acquires the loan
+            // before propagation; f receives the fresh success descriptor.
+            (operand, Some(ParamIntent::Mut))
+                if intent == ParamIntent::Mut && matches!(operand.kind, E::Propagate(_)) =>
+            {
+                (source, None)
+            }
+            other => other,
+        };
         let intent_error = || {
             attach_param(
                 Diagnostic::invalid(
@@ -2049,6 +2065,9 @@ impl Body<'_, '_> {
         };
         if written.is_some_and(|written| written != intent) {
             return Err(intent_error());
+        }
+        if written == Some(ParamIntent::Mut) && matches!(source.kind, E::Unary("mut", _)) {
+            return Err(invalid(source.span, "duplicate mut on a projection"));
         }
         let view = span_requested
             && matches!(
@@ -2127,9 +2146,6 @@ impl Body<'_, '_> {
                 return Err(intent_error());
             }
         }
-        if intent == ParamIntent::Read && span_requested {
-            Self::share_column(&mut value);
-        }
         if span_requested
             && intent == ParamIntent::Read
             && let Type::MutSpan(elem) = &value.ty
@@ -2137,7 +2153,7 @@ impl Body<'_, '_> {
                 |ty| matches!(ty, Type::Span(want) if self.normalize(elem) == self.normalize(want)),
             )
         {
-            // Give the reborrow its own node, just like an explicit .span().
+            // Give the reborrow its own node, just like an explicit [..].
             let span = value.span;
             let elem = elem.clone();
             let (ty, kind) = Self::read_span_call(value, elem);
@@ -2207,7 +2223,7 @@ impl Body<'_, '_> {
         let acquisition = match intent {
             ParamIntent::Read => coercion.unwrap_or(Acquisition::Read),
             ParamIntent::Mut => {
-                if written.is_some() && !Self::exclusive_range(source, &value) {
+                if written.is_some() && !self.is_exclusive_projection(&value) {
                     let place = value.place().ok_or_else(|| {
                         attach_param(
                             invalid(value.span, "mut argument requires a writable place"),

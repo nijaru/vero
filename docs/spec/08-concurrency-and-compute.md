@@ -49,7 +49,7 @@ parent. Checked splits of `MutSpan` and disjoint named struct
 
 ```vero
 fn bump_pair(mut xs: MutSpan[u32]) -> void ! SpawnError {
-    var (left, right) = xs.split_at(1)
+    var (left, right) = mut xs.split_at(1)
     scope s {
         s.spawn(|| { left[0] = left[0].wrapping_add(1) })?
         s.spawn(|| { right[0] = right[0].wrapping_add(1) })?;

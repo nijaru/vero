@@ -85,7 +85,7 @@ fn main() {
     var xs = [Token { name: text("miss")? }, Token { name: text("hit")? }, Token { name: text("stop")? }]
     assert(xs.contains(target))
     assert(has(xs, target))
-    assert(xs.span_mut().contains(target))
+    assert((mut xs[..]).contains(target))
     var list = List[Token].new()
     assert(not list.contains(target))
     list.push(Token { name: text("hit")? })?
@@ -176,9 +176,9 @@ fn main() {
     assert(BitAnd.bit_and(6, 3) == 2 and BitOr.bit_or(4, 3) == 7)
     assert(Shl.shl(3, 2) == 12 and Shr.shr(12, 2) == 3)
     let xs = [take a, take b]
-    assert(sum(Bytes { n: 1 }, xs.span()).n == 43)
+    assert(sum(Bytes { n: 1 }, xs[..]).n == 43)
     let ints = [17, 25]
-    assert(sum(0, ints.span()) == 42)
+    assert(sum(0, ints[..]) == 42)
     assert(le(1, 2) and not le(2, 1))
     let nan = 0.0 / 0.0
     assert(not le(nan, nan) and not le(nan, 1.0))
@@ -277,7 +277,7 @@ pub fn get[T](take r: Entry[T]) -> T { take r.value }
 pub type Count = int
 pub type Page[const N: int] = Array[u8, N]
 pub type BytesView = Span[u8]
-pub fn whole(page: Page[3]) -> BytesView from page { page.span() }
+pub fn whole(page: Page[3]) -> BytesView from page { page[..] }
 pub type Dup[T: Copy] = (T, T)
 "#,
     );
@@ -592,7 +592,7 @@ fn generic_bodies_check_return_and_writeback_dependencies_once() {
 fn leak() -> Span[int] {
     let a = [99]
     let b = [24]
-    first(a.span(), b.span())
+    first(a[..], b[..])
 }
 "#,
     );
@@ -613,10 +613,10 @@ fn leak() -> Span[int] {
 }
 fn main() {
     let backing = [0]
-    var out = backing.span()
+    var out = backing[..]
     {
         let local = [24]
-        save(mut out, local.span())
+        save(mut out, local[..])
     }
     assert(out[0] == 24)
 }
@@ -656,10 +656,10 @@ pub fn first[T: Copy](x: T, y: T) -> T from x { x }
 
 fn main() {
     let backing = [99]
-    let shared = backing.span()
+    let shared = backing[..]
     let forwarded = {
         let other = [24]
-        let pair = (forward_copy(first(shared, other.span())), 0)
+        let pair = (forward_copy(first(shared, other[..])), 0)
         transfer(pair)
     }
     assert(forwarded.0[0] == 99)
@@ -670,7 +670,7 @@ fn main() {
     assert(snapshot == 9 and number == 10)
 
     var writable = [1]
-    let span = writable.span_mut()
+    let span = mut writable[..]
     var moved = transfer(take span)
     moved[0] = 7
     assert(writable[0] == 7)
@@ -688,7 +688,7 @@ fn main() {
 fn leak() -> Span[int] {
     let a = [99]
     let b = [24]
-    first(a.span(), b.span())
+    first(a[..], b[..])
 }
 fn main() {}
 "#,
@@ -723,7 +723,7 @@ pub fn wrap[T](take x: T) -> Wrapper[T] {
         r#"import .boxes.wrap
 fn main() {
     let a = [99]
-    let _ = wrap(a.span())
+    let _ = wrap(a[..])
 }
 "#,
     );
@@ -927,7 +927,7 @@ impl Drop for Token {
 fn dispose[T](take value: T) {}
 fn main() {
     var count = [0]
-    dispose(Token { count: count.span_mut() })
+    dispose(Token { count: mut count[..] })
     assert(count[0] == 1)
 }
 "#,
@@ -1963,7 +1963,7 @@ fn main() {
 view struct Counter { cell: MutSpan[int] }
 impl Drop for Counter { fn drop(mut self) { self.cell[0] += 1 } }
 fn counter(mut cell: Array[int, 1]) -> Counter from cell {
-    Counter { cell: cell.span_mut() }
+    Counter { cell: mut cell[..] }
 }
 struct Token { v: int }
 impl Drop for Token { fn drop(mut self) { } }

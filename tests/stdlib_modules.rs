@@ -726,17 +726,17 @@ fn integer_bytes_and_unaligned_reads_are_host_independent() {
 fn exercise() -> ! SliceError {
     let bytes = "_abcdefgh".bytes()
     let pair: Array[u8, 2] = 0x6162u16.to_be_bytes()
-    assert(pair.span() == b"ab")
+    assert(pair[..] == b"ab")
     let word = (-2i32).to_le_bytes()
-    assert(word.span() == b"\xfe\xff\xff\xff")
+    assert(word[..] == b"\xfe\xff\xff\xff")
     let signed = i16.min.to_be_bytes()
-    assert(signed.span() == b"\x80\x00")
+    assert(signed[..] == b"\x80\x00")
     let single = (-1i8).to_le_bytes()
     assert(single[0] == 255)
     let wide = bytes.read_be[u64](1)?.to_le_bytes()
-    assert(wide.span() == b"hgfedcba")
+    assert(wide[..] == b"hgfedcba")
     let full = u64.max.to_be_bytes()
-    assert(full.span().read_be[u64](0)? == u64.max)
+    assert(full[..].read_be[u64](0)? == u64.max)
     let native = int.min.to_le_bytes()
     assert(native.len() == 8 and native[7] == 128)
     assert(bytes.read_be[u16](1)? == 0x6162)
@@ -747,13 +747,13 @@ fn exercise() -> ! SliceError {
     assert(bytes.read_le[u64](1)? == 0x6867666564636261)
     assert(bytes.read_be[u16](7)? == 0x6768 and bytes.read_le[u32](5)? == 0x68676665)
     let neg_word = (-2i32).to_le_bytes()
-    assert(neg_word.span().read_le[i32](0)? == -2i32)
+    assert(neg_word[..].read_le[i32](0)? == -2i32)
     let neg_wide = (-42i64).to_be_bytes()
-    assert(neg_wide.span().read_be[i64](0)? == -42i64)
+    assert(neg_wide[..].read_be[i64](0)? == -42i64)
     let f32_bytes = 1.5f32.to_bits().to_le_bytes()
-    assert(f32_bytes.span().read_le[f32](0)? == 1.5f32)
+    assert(f32_bytes[..].read_le[f32](0)? == 1.5f32)
     let f64_bytes = (-3.25f64).to_bits().to_be_bytes()
-    assert(f64_bytes.span().read_be[f64](0)? == -3.25f64)
+    assert(f64_bytes[..].read_be[f64](0)? == -3.25f64)
     let Err(_) = bytes.read_be[u16](-1) else { assert(false); return }
     let Err(_) = bytes.read_le[u16](int.min) else { assert(false); return }
     let Err(_) = bytes.read_be[u32](int.max) else { assert(false); return }
@@ -831,7 +831,7 @@ fn main() {
     let ys = repeated(9, -1)?
     assert(ys[0] == -1 and ys[8] == -1)
     var tail = [6, 7, 8]
-    let Ok(()) = add(mut xs, tail.span().slice(1..)) else { assert(false); return }
+    let Ok(()) = add(mut xs, tail[1..]) else { assert(false); return }
     tail[1] = 0
     assert(xs.len() == 10 and xs[7] == 4 and xs[8] == 7 and xs[9] == 8)
     xs.extend(ys)?
@@ -840,7 +840,7 @@ fn main() {
     bytes.extend_reserved(b"")
     assert(bytes.capacity() == 0)
     bytes.extend(b"a\x00b")?
-    assert(bytes.span() == b"a\x00b")
+    assert(bytes[..] == b"a\x00b")
     let Ok(zs) = List[int].filled(3, 5) else { assert(false); return }
     assert(zs.len() == 3 and zs[2] == 5)
     let Err(.Refused) = List[int].filled(int.max, 5) else { assert(false); return }
@@ -878,20 +878,17 @@ fn main() {
             "var xs = Bytes.new(); xs.extend(b\"x\")",
             "Result must be used",
         ),
-        (
-            "var xs = Bytes.new(); xs.extend_reserved(xs.span())",
-            "V1004",
-        ),
+        ("var xs = Bytes.new(); xs.extend_reserved(xs[..])", "V1004"),
         (
             "var xs = List[int].new(); xs.reserve(1)",
             "Result must be used",
         ),
         (
-            "var xs = List.of(1)?; let saved = xs.span(); xs.extend(saved)?",
+            "var xs = List.of(1)?; let saved = xs[..]; xs.extend(saved)?",
             "V1004",
         ),
         (
-            "var xs = List.of(1)?; let saved = xs.span(); xs.reserve(10)?; print(saved[0]) catch _ => assert(false)",
+            "var xs = List.of(1)?; let saved = xs[..]; xs.reserve(10)?; print(saved[0]) catch _ => assert(false)",
             "V1004",
         ),
     ] {
@@ -1384,7 +1381,7 @@ mod hosted {
         let Err(.Argument) = Command.new("/bin/sh", ["-c", "nul\0"]) else { trap() }
         let Err(.Argument) = printf.arg("nul\0") else { trap() }
         printf.arg("ok")?
-        assert(printf.output()?.stdout.span() == b"a b; $PWDok")
+        assert(printf.output()?.stdout[..] == b"a b; $PWDok")
     }
 
     fn main() -> void ! IoError { verify_env()?; verify_child()? }
@@ -1826,7 +1823,7 @@ fn drop_header(data: Span[u8]) -> Span[u8]? from data {
 
 fn main() {
     let raw: Array[u8, 12] = [255, 254, b':', b'a', b'b', 0, b'a', b'b', b'c', b'\n', 255, 0]
-    let bytes = raw.span()
+    let bytes = raw[..]
     assert(bytes.starts_with(b"\xff\xfe:"))
     assert(not bytes.starts_with(b"abc"))
     assert(bytes.ends_with(b"\n\xff\0"))

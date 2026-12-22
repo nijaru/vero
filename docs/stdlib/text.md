@@ -103,7 +103,7 @@ without UTF-8 validation. `Span[u8].lines` applies the same `b'\n'` / `b'\r'` ru
 `Span[u8].split` visits `k + 1` byte spans around `sep`, and
 `Span[u8].split_once` returns `(before, after)` around the first `sep`
 (or last with `reverse: true`) with `from self`. Because `Bytes` is `List[u8]`, callers can invoke these
-through `.span()` or at a `Span[u8]` parameter without copying.
+through `bytes[..]` or at a `Span[u8]` parameter without copying.
 
 To keep lines across calls, advance a mutable view instead of borrowing
 a scoped visit. These methods are on the views, not their owners:
@@ -116,7 +116,7 @@ fn next_line(mut self, crlf: bool = false) -> Str? from value self
 fn next_line(mut self, crlf: bool = false) -> Span[u8]? from value self
 ```
 
-With `var rest = text.str()` or `var rest = bytes.span()`, each
+With `var rest = text.str()` or `var rest = bytes[..]`, each
 `rest.next_line()` returns the next line under the same rules as `lines()`
 and replaces `rest` with the unconsumed suffix. Pass `crlf: true` to
 normalize CRLF on that call. A final lone `\r` stays
@@ -214,7 +214,7 @@ a fixed-width type rather than the target-sized `int` or `uint`.
 ```vero
 var packet = Bytes.new()
 packet.extend(258u16.to_be_bytes())?
-assert(packet.span() == b"\x01\x02")
+assert(packet[..] == b"\x01\x02")
 ```
 
 ### Endian byte reads

@@ -724,9 +724,9 @@ fn main() {
     var config = text("new")?
     var shards = [Map[int, Str].new(), Map[int, Str].new()]
     with mut v = shards[1].entry_or_insert(1, "old") { assert(v == "old") }?
-    var window = shards.span_mut()
+    var window = mut shards[..]
     let Err(7) = update(mut window, 1, config.str()) else { assert(false); return }
-    let rows = shards.span()
+    let rows = shards[..]
     var result = ""
     if let v = rows[1].inspect(1) { result = v }
     drop(take shards)
@@ -845,9 +845,9 @@ fn checker_rejects_map_loan_and_storage_violations() {
     for (intent, accessor) in [("mut ", "entry"), ("", "inspect")] {
         reject(
             &format!(
-                "fn bad({intent}map: Map[int, Array[u8, 1]]) -> Span[u8] from map {{\n    if let {intent}v = map.{accessor}(1) {{\n        return v.span()\n    }}\n    b\"\"\n}}"
+                "fn bad({intent}map: Map[int, Array[u8, 1]]) -> Span[u8] from map {{\n    if let {intent}v = map.{accessor}(1) {{\n        return v[..]\n    }}\n    b\"\"\n}}"
             ),
-            "return v.span()",
+            "return v[..]",
             "yielded place would escape",
         );
     }
