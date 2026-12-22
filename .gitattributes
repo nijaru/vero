@@ -1,0 +1,8 @@
+# Generated Tree-sitter parser artifacts (do not skew GitHub language stats or PR diffs)
+editors/tree-sitter-vero/src/parser.c linguist-generated=true
+editors/tree-sitter-vero/src/grammar.json linguist-generated=true
+editors/tree-sitter-vero/src/node-types.json linguist-generated=true
+editors/tree-sitter-vero/src/tree_sitter/** linguist-generated=true
+
+# Disambiguate .rs files from RenderScript in GitHub Linguist
+*.rs linguist-language=Rust
