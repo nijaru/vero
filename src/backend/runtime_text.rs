@@ -853,12 +853,15 @@ fn search_packed_pair(
             }
             i += 32;
         }
-        if i + 15 <= max_start {
-            let a0 = vld1q_u8(ptr.add(i));
-            let b0 = vld1q_u8(ptr.add(i + offset));
+        // End the final load at the last valid start. Overlapping lanes
+        // have already failed verification, so cannot change the first hit.
+        while i <= max_start {
+            let base = i.min(max_start - 15);
+            let a0 = vld1q_u8(ptr.add(base));
+            let b0 = vld1q_u8(ptr.add(base + offset));
             let m0 = vandq_u8(vceqq_u8(a0, vfirst), vceqq_u8(b0, vother));
             if vmaxvq_u8(m0) != 0 {
-                if let Some(done) = check_candidates(i, to_u16_mask(m0)) {
+                if let Some(done) = check_candidates(base, to_u16_mask(m0)) {
                     return done;
                 }
             }
@@ -892,15 +895,18 @@ fn search_packed_pair(
             }
             i += 32;
         }
-        if i + 15 <= max_start {
-            let a0 = _mm_loadu_si128(ptr.add(i).cast());
-            let b0 = _mm_loadu_si128(ptr.add(i + offset).cast());
+        // End the final load at the last valid start. Overlapping lanes
+        // have already failed verification, so cannot change the first hit.
+        while i <= max_start {
+            let base = i.min(max_start - 15);
+            let a0 = _mm_loadu_si128(ptr.add(base).cast());
+            let b0 = _mm_loadu_si128(ptr.add(base + offset).cast());
             let bits = _mm_movemask_epi8(_mm_and_si128(
                 _mm_cmpeq_epi8(a0, vfirst),
                 _mm_cmpeq_epi8(b0, vother),
             )) as u32;
             if bits != 0 {
-                if let Some(done) = check_candidates(i, bits) {
+                if let Some(done) = check_candidates(base, bits) {
                     return done;
                 }
             }
@@ -908,14 +914,6 @@ fn search_packed_pair(
         }
     }
 
-    // Fewer than 16 candidate start positions remain.
-    while i <= max_start {
-        if text[i] == first && text[i + offset] == other && (n == 2 || text[i..].starts_with(needle))
-        {
-            return Some(i);
-        }
-        i += 1;
-    }
     None
 }
 
@@ -1089,12 +1087,9 @@ fn delimiter_scan_distinguishes_a_final_match_from_exhaustion() {
 #[cfg(test)]
 #[test]
 fn packed_pair_covers_every_lane_and_adversarial_candidates() {
-    // Exercise 32-byte loop, 16-byte step, and scalar tail across every lane.
+    // Exercise every overlap of the final vector with the preceding 16/32-byte step.
     for needle in [b"ab".as_slice(), b"fn ".as_slice(), b"aaa".as_slice(), b"abcde".as_slice()] {
-        for len in [needle.len(), 16, 31, 32, 47, 48, 64, 95] {
-            if len < needle.len() {
-                continue;
-            }
+        for len in needle.len()..=96 {
             let base = vec![b'x'; len];
             assert_eq!(find_subslice(&base, needle), None);
             for at in 0..=len - needle.len() {
