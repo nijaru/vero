@@ -1,9 +1,46 @@
 # Vero
 
-Vero is a compiled, memory-safe systems programming language designed for
-proportional complexity. Simple tools read like straightforward code, while
-zero-copy views, explicit error handling, and CPU/GPU data-parallelism scale
-without lifetime annotations or a garbage collector.
+A compiled, memory-safe systems language built for proportional complexity.
+
+[Learn Vero](docs/guide/README.md) · [Specification](docs/spec/README.md) · [Standard Library](docs/stdlib/README.md) · [Examples](examples/README.md) · [Contributing](CONTRIBUTING.md)
+
+Vero is a general-purpose native programming language for CLI tools, libraries,
+concurrent services, and data-parallel CPU/GPU compute. This repository contains
+the compiler, standard library, language server (`vero lsp`), and documentation.
+
+**The complexity a programmer encounters should be proportional to the problem
+they are solving.** Simple tools should read like straightforward code, without
+choosing a scheduler or writing lifetime annotations. Demanding code should
+scale to zero-copy views, explicit allocation, concurrency, and wide SIMD or GPU
+kernels in the same language—with mutation, ownership, failure, and cost visible
+from public signatures alone.
+
+> *Vero `0.0.1` is experimental and under active development. Syntax, standard
+> library APIs, and tooling change freely before `1.0`.*
+
+## Why Vero?
+
+- **Safe and zero-copy without lifetimes.** Functions read by default, mutate in
+  place with `mut`, and transfer ownership with `take`. Dependent views (`Str`,
+  `Span[T]`, `MutSpan[T]`, `Mut[T]`) track backing storage through `from`
+  clauses on public signatures—no `'a` lifetime parameters and no garbage
+  collector.
+- **Explicit errors and defined numerics.** Recoverable failures are typed
+  values (`T ! E`) propagated with `?` or handled with `catch`; broken invariants
+  trap explicitly via `.or_trap()` or `trap()`. Integer arithmetic is checked in
+  every build mode, and scalar and SIMD conversions share `widen[D]()`,
+  `exact[D]()`, and `round_to[D]()`.
+- **One language from scalars to GPUs.** `Simd[T, 1]` is `T`, so one generic
+  formula runs on scalars and vectors (`1..=64` lanes) and lowers through
+  MLIR/LLVM, Metal, Vulkan/SPIR-V, and CUDA.
+- **One checked program for people and tools.** Generics check once against
+  their declared bounds. `vero check`, `vero fmt`, `vero test`,
+  `vero inspect --api`, and `vero lsp` all report the same checked semantics.
+
+## At a glance
+
+Dependent views let functions slice and return borrowed data without copying or
+introducing lifetime parameters, while recoverable errors stay explicit values:
 
 ```vero
 fn split_host(endpoint: Str) -> (Str, Str) from endpoint {
@@ -17,12 +54,8 @@ fn main() {
 }
 ```
 
-`Str` is a borrowed UTF-8 view. The `from endpoint` clause tells the compiler
-and callers that the returned slices depend on `endpoint`—zero copies, no `'a`
-lifetime parameters.
-
-The same language scales to data-parallel compute. Because `Simd[T, 1]` is `T`,
-one generic function runs on both scalars and wide vectors:
+The same language scales to data-parallel numeric code—one width-generic
+function runs on both a single `u8` and a 4-lane vector:
 
 ```vero
 import std.simd.Simd
@@ -37,25 +70,6 @@ fn main() {
     print(scalar, vector)?
 }
 ```
-
-## Key ideas
-
-- **Mutable value semantics and dependent views.** Parameters read by default,
-  mutate in place with `mut`, and transfer ownership with `take`. Zero-copy
-  views (`Str`, `Span[T]`, `MutSpan[T]`, `Mut[T]`) are checked from public
-  signatures alone.
-- **Explicit errors and traps.** Recoverable failures are typed values
-  (`T ! E`) propagated with `?` or handled with `catch`. Broken invariants
-  abort explicitly at the call site via `.or_trap()` or `trap()`.
-- **Defined numerics and legible cost.** Integer arithmetic is checked in every
-  build mode. Scalar and SIMD conversions share three methods: `widen[D]()`
-  (statically lossless), `exact[D]()` (fallible), and `round_to[D]()` (IEEE
-  rounding). Copies, allocations, and blocking stay visible at the call site.
-- **Check-once generics and unified tooling.** Generics check once against
-  declared bounds. `vero check`, `vero fmt`, `vero test`, `vero inspect`, and
-  `vero lsp` all read the same checked program.
-- **CPU and GPU compute.** Portable SIMD (`1..=64` lanes) and explicit GPU
-  kernels compile through MLIR/LLVM, Metal, Vulkan/SPIR-V, and CUDA.
 
 ## Quick start
 
@@ -89,9 +103,6 @@ Common commands:
 - `vero lsp` — run the language server over stdio ([editor setup](editors/README.md)).
 
 ## Platform support
-
-Vero `0.0.1` is experimental and under active development. Syntax, standard
-library APIs, and tooling change freely before `1.0`.
 
 | Target | Status |
 | --- | --- |

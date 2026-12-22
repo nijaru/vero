@@ -1,5 +1,8 @@
 # Vero documentation
 
+Start with [Learn Vero](guide/README.md) for a guided introduction, or jump
+straight to the language specification and standard library reference.
+
 - [Learn Vero](guide/README.md) — six-chapter tutorial covering ownership,
   views, error handling, generics, packages, SIMD, and concurrency.
 - [Language specification](spec/README.md) — authoritative semantics for syntax,
