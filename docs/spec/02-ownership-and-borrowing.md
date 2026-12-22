@@ -123,7 +123,7 @@ replacement, and vectorization.
 At a read parameter whose type is independently known to be `Span[T]`,
 an argument of type `Array[T, N]` or `List[T]` supplies the same view
 as `arg.span()`. Passing a `MutSpan[T]` to a read `Span[T]` parameter
-instead reborrows its elements as if the caller wrote `arg.as_span()`.
+instead reborrows its elements as if the caller wrote `arg.span()`.
 Neither operation transfers the owner or the mutable descriptor. At a
 `mut` parameter independently known to have type
 `MutSpan[T]`, `mut arg` borrows a writable array or list exclusively,

@@ -169,20 +169,13 @@ impl Body<'_, '_> {
             }
             "len" if sequence => (BuiltinOp::Len, Type::Int, Acquisition::Read, None),
             "is_empty" if sequence => (BuiltinOp::IsEmpty, Type::Bool, Acquisition::Read, None),
-            "span" | "as_span"
-                if matches!(base.ty, Type::MutSpan(_))
-                    || (name == "span"
-                        && matches!(
-                            base.ty,
-                            Type::Array { .. } | Type::Span(_) | Type::List(_)
-                        )) =>
-            {
+            "span" if let Some(elem) = elem => {
                 if !args.is_empty() {
                     return Err(invalid(span, "incorrect method arity"));
                 }
                 return Ok(Some(Self::read_span_call(
                     base.clone(),
-                    Box::new(elem.unwrap().clone()),
+                    Box::new(elem.clone()),
                 )));
             }
             "span_mut"

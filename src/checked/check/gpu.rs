@@ -299,7 +299,7 @@ impl Checker<'_> {
             O::SpanMut,
         );
         method(
-            "as_span",
+            "span",
             mut_span.clone(),
             Read,
             1,

@@ -251,7 +251,7 @@ fn main() {
     assert(span.position(|x| x == 6) == Some(1))
     let Ok(0) = span.binary_search(2) else { assert(false); return }
     var (left, right) = xs.split_at(1)
-    left.copy_from(right.as_span())
+    left.copy_from(right.span())
     assert(xs == List.of(6, 6)?)
     let words = List.of(text("cat")?, text("dog")?)?
     let Ok(1) = search(words, text("dog")?) else { assert(false); return }

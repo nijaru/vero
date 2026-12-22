@@ -64,7 +64,7 @@ impl[T] Span[T] {
 
 impl[T] MutSpan[T] {
     pub fn contains(self, target: T) -> bool where T: Equal {
-        self.as_span().contains(target)
+        self.span().contains(target)
     }
 }
 

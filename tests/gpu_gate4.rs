@@ -613,7 +613,7 @@ fn main() -> ! gpu.Error {
     var output = d.allocate_filled[f32](7, -1.0)?
     var xs = input.span_mut()
     assert(xs.len() == 7)
-    assert(xs.as_span().len() == 7)
+    assert(xs.span().len() == 7)
     # More elements than lanes: the final cyclic visits must not be omitted.
     d.submit(square, gpu.tiled[1, 2]((3, 1)), mut xs)?.wait()?
     var dst = output.span_mut()

@@ -457,7 +457,7 @@ impl PrepareDecimal for Fixed {
             start -= 1
             digits[start] = b'-'
         }
-        let Ok(text) = Str.try_from_bytes(digits.as_span().slice(start..end)) else {
+        let Ok(text) = Str.try_from_bytes(digits.span().slice(start..end)) else {
             assert(false);
             return Decimal { text: "", zeros: 0 }
         }

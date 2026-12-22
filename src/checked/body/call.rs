@@ -2128,7 +2128,7 @@ impl Body<'_, '_> {
                 |ty| matches!(ty, Type::Span(want) if self.normalize(elem) == self.normalize(want)),
             )
         {
-            // Give the reborrow its own node, just like an explicit .as_span().
+            // Give the reborrow its own node, just like an explicit .span().
             let span = value.span;
             let elem = elem.clone();
             let (ty, kind) = Self::read_span_call(value, elem);

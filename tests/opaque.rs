@@ -69,7 +69,7 @@ impl Pull[Span[u8], ScanError] for Reader {
         if self.cursor == self.bytes.len() { fail .End }
         let i = self.cursor
         self.cursor += 1
-        Some(self.bytes.as_span().slice(i..self.cursor))
+        Some(self.bytes.span().slice(i..self.cursor))
     }
 }
 pub fn stream_of(mut buf: Buf) -> opaque Pull[Span[u8], ScanError] from buf {

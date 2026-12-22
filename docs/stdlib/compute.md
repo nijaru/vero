@@ -178,7 +178,7 @@ tile uses `Index[R]` for its row and `Index[C]` for its column.
 shared and exclusive contiguous device regions, respectively. Both
 expose `len(self) -> int` on the host for describing launch or
 transfer regions. Only executing device code can directly index
-their elements. `DeviceMutSpan[T].as_span(self) -> DeviceSpan[T] from self`
+their elements. `DeviceMutSpan[T].span(self) -> DeviceSpan[T] from self`
 lends the same range for shared access in constant time, excluding
 overlapping writes while the resulting view is live.
 

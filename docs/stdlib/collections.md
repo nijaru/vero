@@ -23,12 +23,14 @@ fn span(self) -> Span[T] from self
 fn span_mut(mut self) -> MutSpan[T] from self
 ```
 
-Calls at independently known span parameters can
+Use `buf.span().slice(start..)` to read a suffix and
+`buf.span_mut().slice(start..)` to write it in place. Neither copies elements.
+For a whole buffer, calls at independently known span parameters can
 [form these views automatically](../spec/02-ownership-and-borrowing.md#call-site-span-views),
 with `mut` for exclusive access. Both forms preserve the backing
 dependency and allocate no storage.
 
-`MutSpan[T].as_span(self) -> Span[T] from self` lends a shared view
+`MutSpan[T].span(self) -> Span[T] from self` lends a shared view
 of the same range in constant time. Passing a mutable span directly to a
 read `Span[T]` parameter makes that same shared reborrow. In either form
 the loan excludes overlapping writes until the shared view's last use. `Span[T]` and `MutSpan[T]` also provide `len(self) -> int` and

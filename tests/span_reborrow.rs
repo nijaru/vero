@@ -96,10 +96,10 @@ fn main() {
     let Err(.BadTag) = recover(mut bytes, true) else { assert(false); return }
 }
 "#;
-    let inline = "if page.len() != 8 { fail .WrongSize }\n    if page[0] != b'P' { fail .BadTag }\n    let end = 3 + page.read_be[u16](1).or_trap().widen[int]()\n    if end <= page.len() { return page.as_span().slice(3..end) }";
+    let inline = "if page.len() != 8 { fail .WrongSize }\n    if page[0] != b'P' { fail .BadTag }\n    let end = 3 + page.read_be[u16](1).or_trap().widen[int]()\n    if end <= page.len() { return page.span().slice(3..end) }";
     let extracted = "match payload(page) {\n        .Ok(body) => return body,\n        .Err(.ShortPayload) => {},\n        .Err(other) => fail other,\n    }";
     for (probe, recovered) in [
-        (inline, "page.as_span().slice(3..4)"),
+        (inline, "page.span().slice(3..4)"),
         (extracted, "payload(page)?"),
     ] {
         let source = template
