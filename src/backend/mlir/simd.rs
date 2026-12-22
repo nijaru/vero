@@ -213,6 +213,31 @@ impl<'p> Function<'_, 'p> {
         self.unpack_vector(&result, &a.ir, &lane, n)
     }
 
+    pub(super) fn vector_checked_add(
+        &mut self,
+        ty: &Type,
+        a: &Value,
+        b: &Value,
+        span: Span,
+    ) -> Value {
+        let (elem, n) = shape(ty);
+        let lane = self.ty(elem);
+        let left = self.pack_vector(a, &lane, n);
+        let right = self.pack_vector(b, &lane, n);
+        let (sum, flags) = self.integer_with_overflow(BinaryOp::Add, ty, &left, &right);
+        // A lane-wise add has one trap site, unlike a horizontal reduction.
+        let overflow = self.value(
+            "i1",
+            format_args!(
+                "\"llvm.intr.vector.reduce.or\"({}) : ({}) -> i1",
+                flags.name, flags.ir
+            ),
+        );
+        let valid = self.invert(&overflow);
+        self.require(&valid, span, "integer overflow");
+        self.unpack_vector(&sum, &a.ir, &lane, n)
+    }
+
     fn vector_constant(&mut self, ir: &str, value: &str) -> Value {
         self.constant(
             ir,

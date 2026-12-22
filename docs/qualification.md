@@ -46,8 +46,9 @@ establish that a kernel runs correctly on hardware.
   all destinations follow from the signature. Shared reads through
   [borrowed pattern bindings](../tests/accessors.rs) keep the original
   owner protected through cleanup. This does not grant mutable access.
-- Native SIMD reduces integer minima and maxima with vectors. Checked
-  sums still add in order to preserve intermediate overflow traps.
+- Native SIMD reduces integer minima and maxima with vectors. Some lane-wise
+  additions [combine overflow checks](design/simd.md#checked-addition-follow-up).
+  Checked horizontal sums still add in order to preserve intermediate overflow traps.
   Strict floating-point sums must preserve rounding order.
 - Blocked-I/O cancellation and mixed socket load have regression tests.
   100,000 concurrent connections is a measurement goal, not a capacity claim.

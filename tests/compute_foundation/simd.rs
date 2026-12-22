@@ -594,6 +594,32 @@ fn main() {
 }
 
 #[test]
+fn checked_vector_add_tests_every_lane_before_returning() {
+    let source = r#"
+import std.simd.Simd
+fn main() {
+    let a = Simd.from([i32.max, i32.min, -1, 1])
+    let b = Simd.from([0i32, 0, 1, -1])
+    let c = (a + b).to_array()
+    assert(c[0] == i32.max and c[1] == i32.min and c[2] == 0 and c[3] == 0)
+    let unsigned = Simd[u8, 32].splat(254) + 1
+    assert(unsigned.to_array()[31] == 255)
+}
+"#;
+    simd_run(source);
+    let ir = simd_mlir(source);
+    assert_eq!(ir.matches("llvm.intr.vector.reduce.or").count(), 2);
+    for expression in [
+        "Simd.from([0i32, i32.min, 0, 0]) + (-1i32)",
+        "Simd.from([0i32, 0, 0, i32.max]) + 1",
+        "Simd[u8, 32].splat(0).replace(Index.from(31), 255) + 1",
+    ] {
+        let source = format!("import std.simd.Simd\nfn main() {{ let _ = {expression} }}");
+        super::expect_failure(simd_cli("run", &source), "integer overflow");
+    }
+}
+
+#[test]
 fn simd_active_out_of_bounds_and_lane_overflow_trap() {
     for first in ["false", "true"] {
         let out_of_bounds = simd_cli(

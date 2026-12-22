@@ -213,9 +213,8 @@ return the output buffer. Compare borrowing the sink with retaining one
 writer across records. Check incomplete rows, partial writes, recovery
 and explicit flush without adding a per-record staging buffer.
 
-Profile parsing separately from traversal and dense output. The measured
-[checked-add cost](design/simd.md#arithmetic-controls) motivates better
-lowering, not a change to overflow semantics. Keep LLVM and MLIR for native
+Profile parsing separately from traversal and dense output. [Vector overflow checks](design/simd.md#checked-addition-follow-up)
+now cover selected native shapes without changing overflow semantics. Keep LLVM and MLIR for native
 code; preserve failure, cleanup and safe access.
 
 | Stage | Evidence needed to move on |

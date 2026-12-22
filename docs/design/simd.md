@@ -468,6 +468,24 @@ These were hot-buffer controls at `b70db8a`, not application benchmarks:
 medians. Integer inputs stayed within ±1,000,000. Each operation was checked
 against a C reference with the same arithmetic order.
 
+### Checked addition follow-up
+
+Native lowering combines per-lane overflow flags into one trap decision for
+128- and 256-bit integer vectors with lanes up to 32 bits. This changes
+neither the trap site nor the order of a horizontal sum. On macOS arm64
+(M3 Max, LLVM 23, opt 2), an in-place loop over 1,680 `i32` elements took
+21.46 → 13.29 ms at width 4 and 22.67 → 11.38 ms at width 8. At width 4
+the loop used NEON `add` and `sqadd` rather than per-lane `adds` and overflow
+branches. Forcing the vector path at width 7 instead increased the median
+from 22.77 to 42.15 ms. Widths 3 and 7 retain the scalar path; both stayed
+within 1% of baseline in the final comparison.
+
+These are medians of 11 interleaved process runs per build against
+`3122331`, after warmup. Each run added `b[i] = i - 840` into an initially
+zero array 60,000 times and checked every result. This measures hot arrays,
+not streaming throughput. The shape cutoff is a lowering heuristic, not a
+recommended logical width or a timing claim for other targets.
+
 ## Remaining proposals
 
 1. **Verify `Span.chunks[N]()` / `MutSpan.chunks_mut[N]()` codegen** under

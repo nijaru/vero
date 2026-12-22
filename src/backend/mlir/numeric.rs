@@ -123,14 +123,18 @@ impl Function<'_, '_> {
         a: &Value,
         b: &Value,
     ) -> (Value, Value) {
-        let sign = if signed(ty) { "s" } else { "u" };
+        let (elem, flag) = match ty {
+            Type::Simd(elem, n) => (elem.as_ref(), format!("vector<{}xi1>", n.array_length())),
+            _ => (ty, "i1".into()),
+        };
+        let sign = if signed(elem) { "s" } else { "u" };
         let name = match op {
             BinaryOp::Add => "add",
             BinaryOp::Sub => "sub",
             BinaryOp::Mul => "mul",
             _ => unreachable!(),
         };
-        let ir = layout::aggregate([a.ir.clone(), "i1".into()]);
+        let ir = layout::aggregate([a.ir.clone(), flag.clone()]);
         let pair = self.value(
             &ir,
             format_args!(
@@ -138,7 +142,7 @@ impl Function<'_, '_> {
                 a.name, b.name, a.ir, a.ir,
             ),
         );
-        (self.extract(&pair, 0, &a.ir), self.extract(&pair, 1, "i1"))
+        (self.extract(&pair, 0, &a.ir), self.extract(&pair, 1, &flag))
     }
 
     pub(super) fn binary(
@@ -161,6 +165,14 @@ impl Function<'_, '_> {
                 Sub if matches!(elem, Type::F32 | Type::F64) => Some("fsub"),
                 Mul if matches!(elem, Type::F32 | Type::F64) => Some("fmul"),
                 Div if matches!(elem, Type::F32 | Type::F64) => Some("fdiv"),
+                // Limit overflow reduction to one or two full 128-bit groups.
+                // Odd shapes and 64-bit lanes can cost more than scalar branches.
+                Add if elem.integer_layout().is_some_and(|(_, bits)| {
+                    bits <= 32 && matches!(n * u64::from(bits), 128 | 256)
+                }) =>
+                {
+                    return self.vector_checked_add(ty, a, b, span);
+                }
                 Shl => return self.vector_shift(true, ty, a, b, span),
                 Shr => return self.vector_shift(false, ty, a, b, span),
                 _ => None,
