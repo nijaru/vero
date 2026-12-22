@@ -42,6 +42,7 @@ pub enum Fragment {
 }
 
 const KEYWORDS: &[&str] = &[
+    "_",
     "and",
     "as",
     "break",

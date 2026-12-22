@@ -688,7 +688,7 @@ impl Server<'_> {
             }
             let replacement = if method == "textDocument/rename" {
                 let new = params["newName"].as_str().ok_or(bad_params)?;
-                if !lexer::is_identifier(new) || new == "_" || !crate::checked::binds_local(new) {
+                if !lexer::is_identifier(new) || !crate::checked::binds_local(new) {
                     return Ok(Value::Null);
                 }
                 Some(new)

@@ -488,7 +488,10 @@ impl Body<'_, '_> {
             borrowed: false,
             span,
         });
-        self.scopes.last_mut().unwrap().insert(name.into(), id);
+        // A discard still has storage and cleanup, but no lexical binding.
+        if name != "_" {
+            self.scopes.last_mut().unwrap().insert(name.into(), id);
+        }
         id
     }
 

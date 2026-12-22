@@ -782,7 +782,7 @@ impl Checker<'_> {
         env.infer_signature_constraints = expected_trait.is_none();
         let mut params = Vec::with_capacity(f.parameters.len());
         for (index, p) in f.parameters.iter().enumerate() {
-            if names.insert(p.name.as_str(), index).is_some() {
+            if p.name != "_" && names.insert(p.name.as_str(), index).is_some() {
                 return Err(invalid(p.span, "duplicate parameter"));
             }
             let regions = regions::receiver(

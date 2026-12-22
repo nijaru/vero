@@ -296,7 +296,7 @@ fn tombstones() -> ! AllocationError {
     table.insert(8u8, 10)?
     table.insert(9u8, 11)?
     assert(table.len() == 2 and table.remove(9u8) == Some(11))
-    table.retain(|k, v| false)
+    table.retain(|_, _| false)
     table.clear()
     assert(table.is_empty() and not table.contains(8u8))
 }

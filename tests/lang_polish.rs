@@ -37,6 +37,40 @@ fn reject(source: &str, reason: &str) {
 }
 
 #[test]
+fn discarded_parameters_keep_argument_order_and_ownership_but_bind_no_name() {
+    let dir = project(
+        r#"
+struct Token { id: int }
+impl Drop for Token { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
+fn make(id: int) -> Token { print(id) catch _ => assert(false); Token { id } }
+fn consume(take _: Token, take _: Token) { print(0) catch _ => assert(false) }
+fn apply(f: (_: int, _: int) -> int) -> int { f(1, 2) }
+fn main() {
+    let _count = 3
+    assert(apply(|_, _| _count) == 3)
+    consume(make(1), make(2))
+}
+"#,
+    );
+    let out = vero(&dir, "run");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"1\n2\n0\n2\n1\n");
+    for source in [
+        "fn f(_: int) -> int { _ }",
+        "fn f() { let g = |_: int| _ }",
+        "fn f(_: int) {}\nfn main() { f(_: 1) }",
+        "fn f(_: Str) -> Str from _ { \"\" }",
+    ] {
+        reject(source, "`_` discards a binding");
+    }
+    reject("fn f(x: int, x: int) {}", "duplicate parameter");
+    reject(
+        "fn f() { let g = |x: int, x: int| x }",
+        "duplicate closure parameter",
+    );
+}
+
+#[test]
 fn intrinsic_labels_bind_operands_without_reordering_effects() {
     run(&project(
         r#"

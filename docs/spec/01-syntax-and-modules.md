@@ -5,6 +5,12 @@
 Source is UTF-8. Identifiers are case-sensitive ASCII letters, digits, and
 underscores. The first character must be a letter or underscore. Reserved
 keywords and primitive type spellings cannot name ordinary identifiers.
+A lone `_` is a discard, not an identifier. It can repeat in patterns and
+in parameter lists of functions, closures and callable types. It introduces
+no name for the body, argument labels or dependency clauses. Discarding
+a parameter name does not change argument evaluation, passing intent,
+borrowing or cleanup. Names such as `_count` are ordinary identifiers.
+
 Contextual keywords (`where`, `from`, `value`, `read`, `test`, `accessor`, `always`,
 `with`, `yield`, `pure`, `via` and `requires`) have special meaning only in their
 grammatical positions. For example, `from` introduces a dependency clause

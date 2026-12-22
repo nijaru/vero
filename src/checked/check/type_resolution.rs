@@ -251,7 +251,7 @@ impl Checker<'_> {
             let mut names = BTreeMap::new();
             let mut params = Vec::new();
             for (i, p) in parameters.iter().enumerate() {
-                if names.insert(p.name.as_str(), i).is_some() {
+                if p.name != "_" && names.insert(p.name.as_str(), i).is_some() {
                     return Err(invalid(p.span, "duplicate callable input name"));
                 }
                 params.push(CheckedParam {

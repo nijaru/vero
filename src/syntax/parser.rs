@@ -178,7 +178,19 @@ impl<'a> Parser<'a> {
                 self.bump();
                 Ok(name.clone())
             }
+            Kind::Keyword("_") => {
+                Err(self.error("`_` discards a binding and cannot be used as a name"))
+            }
             _ => Err(self.error("expected an identifier")),
+        }
+    }
+
+    fn parameter_name(&mut self) -> Result<String> {
+        self.newline();
+        if self.eat("_") {
+            Ok("_".into())
+        } else {
+            self.name()
         }
     }
 
@@ -927,7 +939,8 @@ impl<'a> Parser<'a> {
                             token.kind,
                             Kind::Ident(_)
                                 | Kind::Literal(_)
-                                | Kind::Symbol("(" | "_")
+                                | Kind::Symbol("(")
+                                | Kind::Keyword("_")
                                 | Kind::Keyword(
                                     "self"
                                         | "Self"
@@ -992,7 +1005,7 @@ impl<'a> Parser<'a> {
             };
             ("self".into(), ty)
         } else {
-            let name = self.name()?;
+            let name = self.parameter_name()?;
             let ty = if self.eat_after_lines(":") {
                 Some(self.ty()?)
             } else if scope == DeclScope::TraitImpl {
@@ -1142,7 +1155,7 @@ impl<'a> Parser<'a> {
                         .get(p.pos + 1)
                         .is_some_and(|t| Self::word(t) == Some(":"))
                     {
-                        let name = p.name()?;
+                        let name = p.parameter_name()?;
                         p.expect(":")?;
                         name
                     } else {
@@ -1774,7 +1787,8 @@ impl<'a> Parser<'a> {
                 }
                 Some("with")
                     if self.tokens.get(self.pos + 1).is_some_and(|t| {
-                        matches!(t.kind, Kind::Ident(_)) || Self::word(t) == Some("mut")
+                        matches!(t.kind, Kind::Ident(_))
+                            || matches!(Self::word(t), Some("mut" | "_"))
                     }) =>
                 {
                     self.bump();
@@ -2070,7 +2084,7 @@ impl<'a> Parser<'a> {
             self.expect("|")?;
             self.list("|", |p| {
                 let intent = p.intent();
-                let name = p.name()?;
+                let name = p.parameter_name()?;
                 let ty = p.eat(":").then(|| p.ty()).transpose()?;
                 Ok(ClosureParam { name, intent, ty })
             })?
