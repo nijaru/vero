@@ -3,17 +3,15 @@ use super::{Function, Type, UNIT, Value, VariantId, layout};
 use crate::checked::{CallTarget, CheckedArgument, CheckedExprKind, FnId, MapDispatch, MapOp};
 
 const PTR: &str = "!llvm.ptr";
-const EMPTY: u8 = 0;
-const OCCUPIED: u8 = 1;
-const TOMBSTONE: u8 = 2;
-// Each slot starts with next/previous pointers. The allocation ends with
-// the same two links (a circular list sentinel) and a tombstone count.
+// Circular order links also encode state: a live slot has two non-null
+// links (possibly to the sentinel). A tombstone retains only its previous
+// link, never dereferenced. An empty slot has two null links.
+// The allocation ends with the sentinel links and a tombstone count.
 const TRAILER_BYTES: u64 = 24;
-const STATE: usize = 2;
-pub(super) const HASH: usize = 3;
-pub(super) const PAIR: usize = 4;
-pub(super) const KEY: usize = 5;
-pub(super) const VALUE: usize = 6;
+pub(super) const HASH: usize = 2;
+pub(super) const PAIR: usize = 3;
+pub(super) const KEY: usize = 4;
+pub(super) const VALUE: usize = 5;
 
 pub(super) struct Table {
     pub data: Value,
@@ -390,10 +388,7 @@ impl<'p> Function<'_, 'p> {
                 )
             },
             |this| {
-                let state = this.map_slot_field(vacant, slots, STATE);
-                let state = this.load(&state, "i8");
-                let tombstone = this.int("i8", TOMBSTONE);
-                let reused = this.icmp("eq", &state, &tombstone);
+                let reused = this.map_tombstone(vacant);
                 let reused = this.cast("zext", &reused, "i64");
                 let ptr = this.map_deleted(table, slots);
                 let deleted = this.load(&ptr, "i64");
@@ -420,7 +415,6 @@ impl<'p> Function<'_, 'p> {
         self.store(&hash_ptr, hash);
         self.store(&key_ptr, key);
         self.store(&value_ptr, value);
-        self.map_set_state(slot, slots, OCCUPIED);
         value_ptr
     }
 
@@ -429,7 +423,6 @@ impl<'p> Function<'_, 'p> {
             [
                 Type::CaptureAddress,
                 Type::CaptureAddress,
-                Type::U8,
                 Type::U64,
                 Type::Tuple(vec![key.clone(), value.clone()]),
             ]
@@ -465,10 +458,12 @@ impl<'p> Function<'_, 'p> {
         self.gep(ptr, &slots.ir, &path, "")
     }
 
-    fn map_set_state(&mut self, slot: &Value, slots: &layout::Layout, state: u8) {
-        let ptr = self.map_slot_field(slot, slots, STATE);
-        let state = self.int("i8", state);
-        self.store(&ptr, &state);
+    // Only called for a vacant slot.
+    fn map_tombstone(&mut self, slot: &Value) -> Value {
+        let back = self.gep(slot, PTR, "1", "");
+        let prev = self.load(&back, PTR);
+        let null = self.zero(PTR);
+        self.icmp("ne", &prev, &null)
     }
 
     pub(super) fn map_probe(
@@ -498,10 +493,8 @@ impl<'p> Function<'_, 'p> {
             let index = this.op("add", hash, &step);
             let index = this.op("and", &index, &mask);
             let slot = this.element_ptr(&table.data, &slots.ir, &index);
-            let tag = this.map_slot_field(&slot, slots, STATE);
-            let state = this.load(&tag, "i8");
-            let occupied = this.int("i8", OCCUPIED);
-            let live = this.icmp("eq", &state, &occupied);
+            let link = this.load(&slot, PTR);
+            let live = this.icmp("ne", &link, &null);
             let compare = this.label();
             let available = this.label();
             let next = this.label();
@@ -541,9 +534,8 @@ impl<'p> Function<'_, 'p> {
             let first = this.icmp("eq", &earlier, &null);
             let candidate = this.select(&first, &slot, &earlier);
             this.store(&vacant, &candidate);
-            let empty = this.int("i8", EMPTY);
-            let stop = this.icmp("eq", &state, &empty);
-            this.conditional(&stop, done, next);
+            let deleted = this.map_tombstone(&slot);
+            this.conditional(&deleted, next, done);
             this.begin(next);
         });
         Probe {
@@ -671,7 +663,8 @@ impl<'p> Function<'_, 'p> {
         let prev = self.load(&back, PTR);
         let next = self.load(slot, PTR);
         self.map_link(&prev, &next);
-        self.map_set_state(slot, slots, TOMBSTONE);
+        let null = self.zero(PTR);
+        self.store(slot, &null);
         let one = self.int("i64", 1);
         let len_ptr = self.gep(map, layout::MAP, "0, 1", "");
         let len = self.load(&len_ptr, "i64");
@@ -705,11 +698,12 @@ impl<'p> Function<'_, 'p> {
         self.store(&deleted, &zero);
         self.counted(&table.cap, |this, i| {
             let slot = this.element_ptr(&table.data, &slots.ir, &i);
-            let tag = this.map_slot_field(&slot, &slots, STATE);
-            let state = this.load(&tag, "i8");
-            this.map_set_state(&slot, &slots, EMPTY);
-            let occupied = this.int("i8", OCCUPIED);
-            let live = this.icmp("eq", &state, &occupied);
+            let link = this.load(&slot, PTR);
+            let null = this.zero(PTR);
+            let live = this.icmp("ne", &link, &null);
+            this.store(&slot, &null);
+            let back = this.gep(&slot, PTR, "1", "");
+            this.store(&back, &null);
             let drop = this.label();
             let next = this.label();
             this.conditional(&live, drop, next);

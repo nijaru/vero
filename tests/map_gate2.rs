@@ -254,8 +254,7 @@ fn update_index(mut index: Index, key: int) -> void ! CountError {
 
 fn tombstones() -> ! AllocationError {
     var table = Map[u8, int].new()
-    # FNV has an odd multiplier, so these keys visit every home slot in
-    # the initial eight-slot allocation. Leave no empty terminator.
+    # Cycle through distinct home slots, leaving tombstones between rebuilds.
     for i in 0..8 {
         let key = i.exact[u8]().or_trap()
         table.insert(key, i)?
@@ -267,6 +266,17 @@ fn tombstones() -> ! AllocationError {
     if let mut v = table.entry(8u8) { assert(false) }
     table.insert(8u8, 42)?
     assert(table.len() == 1 and table.get(8u8) == Some(42))
+    table.insert(9u8, 17)?
+    assert(table.remove(8u8) == Some(42))
+    # Reset both live and deleted slots before reusing the allocation.
+    table.clear()
+    assert(not table.contains(9u8))
+    table.insert(8u8, 10)?
+    table.insert(9u8, 11)?
+    assert(table.len() == 2 and table.remove(9u8) == Some(11))
+    assert(table.remove(8u8) == Some(10))
+    table.clear()
+    assert(table.is_empty() and not table.contains(8u8))
 }
 
 fn exercise() -> ! AllocationError {
