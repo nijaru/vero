@@ -1097,6 +1097,15 @@ fn main() {
 
 #[test]
 fn discarded_traversal_points_to_the_loop_and_explains_propagation() {
+    let visit = "fn bad() { let path = args(); for _? in path {} }";
+    let diag = reject(
+        PRODUCER,
+        &format!("import std.env.args\n{visit}"),
+        "for x in source { ... }?",
+    );
+    assert_eq!(diag["primary"]["col"], visit.rfind("path").unwrap() + 1);
+    assert!(diag["message"].as_str().unwrap().contains("in mut cursor"));
+
     let pull = "fn bad(mut r: Reader) -> ! ScanError { for item in mut r {} }";
     let diag = reject(
         PRODUCER,

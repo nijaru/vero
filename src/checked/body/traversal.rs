@@ -162,7 +162,11 @@ impl Body<'_, '_> {
             _ => {
                 return Err(invalid(
                     span,
-                    "use 'in mut cursor' for a named cursor or supply a fresh cursor call",
+                    if marker.is_some() && intent.is_none() && is_place(source) {
+                        "`for x?` advances a cursor: use `for x? in mut cursor { ... }`; for a fallible Each source use `for x in source { ... }?`"
+                    } else {
+                        "use 'in mut cursor' for a named cursor or supply a fresh cursor call"
+                    },
                 ));
             }
         };
