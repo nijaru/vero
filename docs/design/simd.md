@@ -31,7 +31,7 @@ surface imposes heavy ceremony and leaves key gaps:
   wrappers.
 - **Duplicated scalar tails.** A width-generic `Simd[f32, N]` function cannot
   be called on a plain `f32` or passed to `Span.map`. Earlier work in
-  [compute.md](compute.md#change-the-calculation-once) already showed how
+  prior compute studies already showed how
   duplicating a formula between a vectorized loop and a scalar tail causes
   silent divergence after an ordinary edit.
 - **Missing structural vocabulary.** There is no target-width query or
@@ -128,7 +128,7 @@ and scalar representation) settles cleanly in favor of **Candidate A**:
   normalizes canonically to `bool`.
 - **Candidate B (Rejected):** Keeping `Simd[T, 1]` distinct from `T` forces
   either formula duplication between SIMD loops and scalar tails (reintroducing
-  the drift bug from [compute.md](compute.md#change-the-calculation-once)) or
+  the scalar/vector drift bug) or
   `Simd[T, 1].splat(x)` / `.extract(Index.from(0))` noise at every scalar call.
 
 Checking all four edge cases against Vero’s rules confirms Candidate A is
@@ -334,7 +334,7 @@ lookup (`swizzle` on `Simd[u8, 16]` with dynamic lane indices, plus
 
 ### 3. Portable damped gain across scalar `map`, CPU SIMD, and GPU
 
-This revisits the exact edit from [compute.md](compute.md#change-the-calculation-once)
+This revisits the shared scalar/vector edit
 where damping negative velocities caused a duplicated SIMD loop and scalar tail
 to produce different results on the same input.
 
@@ -378,7 +378,7 @@ formula duplication.
 
 `damp_gain` cannot be called directly on `f32`. The caller must either
 duplicate the formula for scalars (reintroducing the drift bug from
-[compute.md](compute.md#change-the-calculation-once)) or wrap every scalar
+duplicating scalar and vector helpers) or wrap every scalar
 call:
 
 ```text

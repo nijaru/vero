@@ -227,7 +227,7 @@ repair and command failures.
 
 ## Reduction order checks
 
-The [momentum edit and integer control](design/compute.md#can-an-imported-helper-promise-the-same-total)
+The momentum edit and integer control
 matched adjacent pairing on CPU and Metal on macOS arm64, and on CPU
 and software Vulkan (Lavapipe) in a Linux amd64 container. Both runs used
 LLVM 23, optimization levels 0 and 2, and `VERO_WORKERS` set to 1 and 4.
@@ -340,7 +340,7 @@ Indirect calls and other calling conventions need separate evidence.
 
 [Ledger’s batch edit](../examples/ledger/README.md#retry-a-batch) rolls back
 the book on failure, but an input source may have advanced. Similarly,
-[output recovery](comparisons.md#distinguish-cleanup-from-completion)
+[output recovery](comparisons.md#errors-and-invariants)
 must account for bytes already accepted.
 The [caller regression](../tests/e2e_apps.rs) checks that an imported
 label keeps its backing live and that moving its use clears the diagnostic.

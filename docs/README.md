@@ -1,28 +1,29 @@
 # Vero documentation
 
-Vero is experimental and unreleased. [Install and run](../README.md#install-and-run),
-then follow the [language guide](guide/README.md) or explore the
-[examples](../examples/README.md). The [specimens](specimens/README.md)
-include larger programs and edits the compiler should reject.
+Start with [Install and run](../README.md#install-and-run), then follow the
+[language guide](guide/README.md) or explore [examples](../examples/README.md)
+and [specimens](specimens/README.md).
 
-## Use Vero
+## Reference
 
-| Question | Reference |
+| Document | Owns |
 | --- | --- |
-| How do I check, run, test or inspect a package? | [CLI and project layout](spec/09-representation-and-tooling.md#project-and-target-selection) · [Editor setup](../editors/README.md) |
-| What does a program mean? | [Language specification](spec/README.md) |
-| What does an operation cost and what happens on failure? | [Standard library by module](stdlib.md) |
-| Which targets and features have been tested? | [Implementation and qualification](qualification.md#implementation-and-qualification) · [Compatibility](roadmap.md#compatibility) |
+| [Constitution](constitution.md) | Language thesis, product goals, and how design trade-offs are judged. |
+| [Specification](spec/README.md) | Authoritative language semantics (chapters 1–9). |
+| [Standard library](stdlib.md) | Module APIs, ownership, runtime costs, and failure contracts. |
+| [Qualification](qualification.md#implementation-and-qualification) | Verified targets, test coverage, and known gaps. |
+| [Roadmap](roadmap.md#active-sprint--days) | Active priorities, milestones, review gates, and release criteria. |
 
-## Review or change the language
+## Design and comparisons
 
-The [constitution](constitution.md) sets the goals. [Design 11](design/next.md)
-is the adopted target, not a description of today's compiler. The
-[design studies](design/README.md#review-a-choice) compare alternatives.
-The [roadmap](roadmap.md#active-sprint--days) owns priorities and open work.
+| Document | Owns |
+| --- | --- |
+| [Active design proposals](design/README.md) | Open proposals not yet promoted to `spec/` or `stdlib/`. |
+| [Cross-language comparisons](comparisons.md#find-a-decision) | How Vero's choices compare against Rust, Zig, Swift, Go, Hylo, Mojo, Odin, Blood, and Gleam. |
+| [Design witnesses](design-witnesses.md) | Executable acceptance and rejection examples for core language rules. |
+| [Test guide](../tests/README.md#verify-a-checkout) | How to run frontend, native, sanitizer, GPU, and doctest suites. |
+| [Editor setup](../editors/README.md) | `vero lsp`, Zed, VS Code, and grammar assets. |
 
-Check a change against the [cross-module cases](roadmap.md#language-design-review),
-[acceptance and rejection examples](design-witnesses.md), [application results](qualification.md)
-and [other languages](comparisons.md#find-a-decision). Keep proposals in
-`design/`. Update the owning `spec/` or `stdlib/` page when a rule changes,
-then [verify the implementation and examples](../tests/README.md#verify-a-checkout).
+Keep unsettled alternatives in `docs/design/`. When a rule changes, update the
+owning `spec/` or `stdlib/` page and run `python3 tests/check_docs.py` and
+`python3 scripts/verify.py --doctests`.

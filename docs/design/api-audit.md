@@ -12,8 +12,8 @@ owns current signatures. These are the cases to check before changing them.
   retries an owner after ring growth fails. Both need a fallible push;
   only the latter needs the rejected item. The [table test](../../src/backend/table_tests.rs)
   refuses a second column after staging the first. Neither call may
-  publish a partial row. [Bulk transfer](../comparisons.md#recover-the-actual-item-on-refusal)
-  needs no recovery variant when the caller still owns both lists.
+  publish a partial row. Bulk transfer needs no recovery variant when the
+  caller still owns both lists.
 - **Does a hit require an owned key?** [Frequency](../../examples/frequency/src/lib.vro)
   probes with a borrowed word. On a hit it checks overflow before updating
   the count. On a miss it copies the key and hashes again. Compare a
@@ -92,5 +92,5 @@ For asynchronous work, distinguish refusal before admission, cancellation
 while waiting and completion after acceptance. The [task tests](../../tests/scope_gate3.rs)
 separate returning an input from dropping captures, and joining a task from
 draining its descendants. [Channels](../../tests/mutex_channel.rs) distinguish
-closure from timeout. [Device completion](completion.md) determines when
+closure from timeout. [Device completion](../spec/08-concurrency-and-compute.md#host-visibility) determines when
 storage is reusable, independently of host control flow.
