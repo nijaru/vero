@@ -1207,10 +1207,9 @@ fn main() -> void ! SpawnError {
     );
 }
 
-const STREAM_MANIFEST: &str = include_str!("../docs/specimens/streaming-processor/vero.toml");
-const STREAM_MAIN: &str = include_str!("../docs/specimens/streaming-processor/main.vro");
-const STREAM_PROCESSOR: &str =
-    include_str!("../docs/specimens/streaming-processor/processor/lib.vro");
+const STREAM_MANIFEST: &str = include_str!("specimens/streaming-processor/vero.toml");
+const STREAM_MAIN: &str = include_str!("specimens/streaming-processor/main.vro");
+const STREAM_PROCESSOR: &str = include_str!("specimens/streaming-processor/processor/lib.vro");
 
 fn streaming_processor() -> TempDir {
     let dir = temp();
@@ -1228,7 +1227,7 @@ fn streaming_processor_progress_write_and_deliver_run_natively() {
     write(
         dir.path(),
         "main_test.vro",
-        include_str!("../docs/specimens/streaming-processor/main_test.vro"),
+        include_str!("specimens/streaming-processor/main_test.vro"),
     );
     let out = vero(dir.path(), &["test"]);
     assert!(out.stdout.starts_with(b"pass "), "{out:?}");

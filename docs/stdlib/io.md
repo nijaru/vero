@@ -1,6 +1,6 @@
 # I/O, queries and buffering
 
-[Standard library](../stdlib.md) · [`std.io`](#stdio) · [`std.query`](#stdquery) · [`std.buffer`](#stdbuffer)
+[Standard library](README.md) · [`std.io`](#stdio) · [`std.query`](#stdquery) · [`std.buffer`](#stdbuffer)
 
 ## `std.io`
 

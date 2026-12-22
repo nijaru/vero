@@ -90,10 +90,12 @@ def check_links(root, paths):
 def maintained_paths(root):
     guides = (
         "AGENTS.md",
+        "CONTRIBUTING.md",
         "README.md",
         "examples/README.md",
         "editors/README.md",
         "tests/README.md",
+        "tests/specimens/README.md",
     )
     return sorted(
         {
@@ -104,6 +106,7 @@ def maintained_paths(root):
         | set(root.glob("examples/*/README.md"))
         | set(root.glob("editors/*/README.md"))
         | set(root.glob("tests/fixtures/*/README.md"))
+        | set(root.glob("tests/specimens/*/README.md"))
         | {root / name for name in guides}
     )
 

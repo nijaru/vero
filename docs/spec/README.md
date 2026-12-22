@@ -1,9 +1,8 @@
 # Vero language specification
 
 This is the language the current compiler targets. See the
-[guide](../guide/README.md) for runnable introductions, the
-[qualification record](../qualification.md) for tested support, and
-[active design studies](../design/README.md) for open proposals.
+[guide](../guide/README.md) for runnable introductions and
+[platform support](../../README.md#platform-support) for verified targets.
 
 Vero uses mutable value semantics and dependent views. A program can
 change an owner in place or lend access to part of it without cloning,
@@ -57,5 +56,5 @@ control wherever those rules apply in the specification.
 | [8. Concurrency and compute](08-concurrency-and-compute.md) | Task scopes, target capabilities, memory spaces, and completion |
 | [9. Representation and tooling](09-representation-and-tooling.md) | Checked representation, optimization, diagnostics, and tooling |
 
-[Standard library APIs and conventions](../stdlib.md) describe the library
+[Standard library APIs and conventions](../stdlib/README.md) describe the library
 operations used with these language rules.

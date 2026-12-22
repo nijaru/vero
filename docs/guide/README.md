@@ -4,7 +4,7 @@ Start with a line of meter readings. By chapter 6 you'll have split a
 program into modules, tested its error paths and used a channel to hand
 an owned batch to another task.
 
-[Install Vero and LLVM 23](../../README.md#install-and-run). In an empty
+[Install Vero and LLVM 23](../../README.md#quick-start). In an empty
 directory outside a package, save one program at a time as `main.vro`:
 
 ```sh
@@ -28,5 +28,5 @@ tests requires the native tools.
 For a complete application, follow a transaction through
 [Ledger](../../examples/ledger/README.md) or analyze multiple files in
 [Logscope](../../examples/logscope/README.md). Look up API costs in the
-[standard library](../stdlib.md) and language rules in the
+[standard library](../stdlib/README.md) and language rules in the
 [specification](../spec/README.md).

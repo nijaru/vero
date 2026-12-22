@@ -1,0 +1,57 @@
+# Contributing to Vero
+
+Vero is experimental (`0.0.1`) and unreleased. Syntax, standard library APIs,
+and compiler internals evolve freely without backward-compatibility shims.
+
+## Prerequisites
+
+- **Rust 1.99+** (with `rustfmt` and `clippy`) for checking, formatting,
+  inspection, and the frontend test suite.
+- **LLVM 23 with MLIR** (`mlir-translate`, `llvm-link`, `opt`, `clang`,
+  `llvm-ar`) for native compilation, running Vero programs, and native tests:
+  - **macOS (Homebrew):** `brew install llvm@23`
+  - **Gentoo:** `llvm-core/mlir:23` alongside LLVM and Clang 23
+  - **Debian / Ubuntu (LLVM 23 apt repo):** `mlir-23-tools` alongside Clang and LLVM 23
+
+If the LLVM 23 tools are not on `PATH` or in a standard system location, point
+`LLVM_BIN_DIR` at the LLVM 23 `bin` directory.
+
+## Verification
+
+Start with the quick gate (no LLVM required):
+
+```sh
+python3 scripts/verify.py --quick
+```
+
+Run broader suites as needed:
+
+```sh
+python3 scripts/verify.py                         # Full host suite (macOS arm64 / Linux x86-64)
+python3 scripts/verify.py --doctests              # Compile and run Markdown documentation examples
+python3 scripts/verify.py --sanitizers            # Native suites under ASan and UBSan
+python3 scripts/verify.py --linux --arch amd64    # Linux x86-64 + software Vulkan (Lavapipe)
+python3 scripts/verify.py --editors               # Tree-sitter grammar, VS Code, and Zed checks
+```
+
+See [tests/README.md](tests/README.md) for suite selection, differential tests,
+and GPU qualification details.
+
+## Repository layout
+
+- `src/` — compiler frontend, checker, checked IR, MLIR/LLVM and GPU backends, CLI, and LSP
+- `stdlib/` — Vero standard library sources
+- `docs/` — public [guide](docs/guide/README.md), [specification](docs/spec/README.md), and [standard library reference](docs/stdlib/README.md)
+- `examples/` — public teaching examples
+- `tests/` — compiler integration suites, fixtures, and [specimens](tests/specimens/README.md)
+- `editors/` — Tree-sitter grammar, Zed extension, and VS Code extension
+
+## Documentation checks
+
+After editing documentation or examples, verify both links and executable code
+blocks:
+
+```sh
+python3 tests/check_docs.py
+python3 scripts/verify.py --doctests
+```

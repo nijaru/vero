@@ -173,7 +173,7 @@ def release_vero(env):
 def bench_cli(vero, root, env, samples=SAMPLES):
     kv = root / "kv-server"
     shutil.copytree(
-        REPO / "docs/specimens/kv-server", kv,
+        REPO / "tests/specimens/kv-server", kv,
         ignore=shutil.ignore_patterns(".vero-cache", "build"),
     )
     server = kv / "server"

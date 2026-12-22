@@ -5,7 +5,7 @@ The Rust frontend uses Rust's test harness. Language programs belong in readable
 accept/reject tables and generated boundary cases can remain beside their assertions.
 Use [examples](../examples/README.md) to teach an idiom or a useful program.
 Give readers a command, expected output and an edit they can try. The
-[specimens](../docs/specimens/README.md) explain contracts that span several
+[specimens](specimens/README.md) explain contracts that span several
 features. Keep the smallest reproducer for a bug in the suite that owns the
 behavior, even when a larger program exposed it.
 
@@ -39,7 +39,7 @@ Run affected suites locally from the repository root. Add checks by change:
 
 | Change | Additional checks |
 | --- | --- |
-| Cross-cutting or release candidate | Full macOS arm64 and Linux x86-64 runs. For release, complete the [release checks](../docs/roadmap.md#what-would-make-v001-ready). |
+| Cross-cutting or release candidate | Full macOS arm64 and Linux x86-64 runs (`python3 scripts/verify.py` and `--linux`). |
 | Ownership, runtime or FFI | [Host and Linux sanitizers](#native-correctness-checks). Only Linux checks leaks. Neither instruments the Rust runtime archive. |
 | Lowering or formatting | Run `--suite differential_prop` once. It [checks both versions](#native-correctness-checks). |
 | GPU runtime | [Both GPU suites on the target backend](#gpu-qualification). |
@@ -129,8 +129,8 @@ alongside intentional changes.
 
 To investigate an older caller, pass a trusted examples directory:
 `python3 scripts/verify.py --installed /path/to/checkout/examples`.
-This is optional until the first release. Then use the published examples
-as the [baseline](../docs/roadmap.md#compatibility).
+This is optional until the first release; thereafter use the published examples
+as the compatibility baseline.
 
 ## Native correctness checks
 
@@ -172,8 +172,7 @@ program, and `vero,ignore` for illustrations requiring external context.
 
 ## Suites
 
-Start with the [coverage map](../docs/qualification.md#what-the-tests-cover).
-For the complete list, run `ls tests/*.rs` from the repository root. Each top-level `tests/NAME.rs` is a Cargo test
+For the complete list of suites, run `ls tests/*.rs` from the repository root. Each top-level `tests/NAME.rs` is a Cargo test
 target (`--suite NAME`). Keep internal backend probes beside the implementation
 when a source program cannot expose the invariant.
 

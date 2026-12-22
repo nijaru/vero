@@ -1,6 +1,6 @@
 # JSON
 
-[Standard library](../stdlib.md)
+[Standard library](README.md)
 
 ## `std.json`
 

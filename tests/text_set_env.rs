@@ -120,7 +120,7 @@ fn main() {
 fn log_aggregator_and_storage_specimens() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
-    let specimens = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specimens");
+    let specimens = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/specimens");
     fs::write(root.join("north.log"), "I boot\nE timeout\nI retry\n").unwrap();
     fs::write(root.join("south.log"), "E refused\nI ready\n").unwrap();
     let manifest = specimens.join("log-aggregator/vero.toml");

@@ -7,7 +7,7 @@ use vero::diag::SourceMap;
 use vero::pkg::{self, Mode, Target};
 use vero::util::TempDir;
 
-const FIXED_PAGE: &str = include_str!("../docs/specimens/fixed-page/main.vro");
+const FIXED_PAGE: &str = include_str!("specimens/fixed-page/main.vro");
 const ESCAPE: &str = r#"
 fn escape() -> Page ! PageError {
     let local: Array[u8, 8] = [b'P', 0, 2, b'A', b'B', 0, 0, 0]
@@ -137,7 +137,7 @@ fn optional_arguments_require_a_known_exact_payload() {
 
 #[test]
 fn fixed_page_checks_and_inspects_through_the_cli() {
-    let path = "docs/specimens/fixed-page/main.vro";
+    let path = "tests/specimens/fixed-page/main.vro";
     assert_eq!(success(vero(repo(), "check", &[path])), "");
     let overview = success(vero(repo(), "inspect", &[path]));
     let decode = success(vero(repo(), "inspect", &[path, "--decl", "decode"]));

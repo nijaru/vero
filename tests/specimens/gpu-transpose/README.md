@@ -6,7 +6,7 @@ must produce five rows of three values, beginning with `[1, 36, 121]`
 and ending with `[25, 100, 225]`. The host checks every cell.
 
 Run `vero check` here to check the kernels without a device. `vero run`
-requires a [GPU backend](../../qualification.md#implementation-and-qualification).
+requires a [GPU backend](../../../README.md#platform-support).
 The program exits silently on success and propagates `gpu.Error` on
 failure. It does not fall back to a CPU transpose.
 
@@ -62,4 +62,4 @@ The launch uses device spans and bounded workgroup scratch. The host
 arrays coerce to spans at upload, readback, and verification. The
 readback's exclusive span still borrows the host array until `wait`.
 The program uploads once and downloads once.
-[Direct GPU kernels](../../spec/08-concurrency-and-compute.md#direct-gpu-kernels)
+[Direct GPU kernels](../../../docs/spec/08-concurrency-and-compute.md#direct-gpu-kernels)

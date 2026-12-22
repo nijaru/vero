@@ -457,7 +457,7 @@ fn dependency_body_rechecks_only_dependency_and_rebuilds_native_output() {
 mod specimen;
 
 fn copy_kv_server(root: &Path) {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specimens/kv-server");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/specimens/kv-server");
     specimen::copy_dir(&source, root);
 }
 

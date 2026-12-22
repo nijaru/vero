@@ -5,20 +5,23 @@ description: Use when implementing or qualifying accepted Vero behavior in the c
 
 # Implement and qualify Vero behavior
 
-1. Check the [test map](../../../docs/qualification.md#what-the-tests-cover),
-   the affected [spec](../../../docs/spec/README.md), [standard APIs](../../../docs/stdlib.md)
-   and relevant [witnesses](../../../docs/design-witnesses.md). A witness is an
-   expectation, not proof of support. Use [language-contracts](../language-contracts/SKILL.md)
+1. Check the affected [spec](../../../docs/spec/README.md),
+   [standard APIs](../../../docs/stdlib/README.md),
+   [specimens](../../../tests/specimens/README.md), and private qualification
+   and witness records in `~/github/nijaru/knowledge/projects/vero/`
+   (`qualification.md`, `design/witnesses.md`). A witness is an expectation, not
+   proof of support. Use [language-contracts](../language-contracts/SKILL.md)
    for an unsettled rule.
 2. Pick a complete caller and an edit with an observable difference. Name
-   the success, rejection, recovery and cleanup behavior that matters. Trace
-   the required path through the frontend, checker, lowering and runtime.
+   the success, rejection, recovery, and cleanup behavior that matters. Trace
+   the required path through the frontend, checker, lowering, and runtime.
    Fix missing facts where they originate. No blanket copying, hidden clones,
-   erased loans, private-body privileges or alternative execution paths.
+   erased loans, private-body privileges, or alternative execution paths.
 3. Keep one checked program. Check generics once under declared bounds;
    specialize checked facts, not source. Preserve argument order, backing
-   and writeback dependencies, protected outgoing values, drops and task or
-   device completion. Test changes to the shared path outside the motivating case.
+   and writeback dependencies, protected outgoing values, drops, and task or
+   device completion. Test changes to the shared path outside the motivating
+   case.
 4. Exercise the [real CLI or editor entry point](../../../docs/spec/09-representation-and-tooling.md#project-and-target-selection)
    and [affected suites](../../../tests/README.md). Use a separate module when
    the caller relies on an interface. Run intended rejections through the
@@ -28,9 +31,10 @@ description: Use when implementing or qualifying accepted Vero behavior in the c
    [require the intended backend](../../../tests/README.md#gpu-qualification)
    in both suites; a Linux container run only exercises software Vulkan.
 5. For performance work, verify the output and timed region before comparing
-   optimized builds. Record workload, target, variability and safety settings.
-   Inspect optimized code or measure phases before attributing a gap to lowering.
-   Measure check/build latency when the change affects the edit loop.
-6. Reconcile affected [roadmap](../../../docs/roadmap.md) and [comparison](../../../docs/comparisons.md#compare-by-workload)
-   claims with the routes actually run. Distinguish compiler support from
-   hardware qualification. Report unrun targets explicitly.
+   optimized builds. Record workload, target, variability, and safety settings.
+   Inspect optimized code or measure phases before attributing a gap to
+   lowering. Measure check/build latency when the change affects the edit loop.
+6. Reconcile affected claims in `~/github/nijaru/knowledge/projects/vero/`
+   (`roadmap.md`, `qualification.md`, `research/comparisons.md`) with the routes
+   actually run. Distinguish compiler support from hardware qualification.
+   Report unrun targets explicitly.

@@ -39,7 +39,7 @@ fn expect_failure(out: Output, needle: &str) {
 
 #[test]
 fn physics_table_energy_runs_natively() {
-    let specimen = include_str!("../docs/specimens/physics-table/main.vro");
+    let specimen = include_str!("specimens/physics-table/main.vro");
     let energy = specimen.split("portable fn energy").nth(1).unwrap();
     let energy = &energy[..energy.find("\n}\n").unwrap() + 2];
     let source = format!(

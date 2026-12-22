@@ -21,7 +21,7 @@ The collection imports in `codec.vro` are file-local. The server imports `Comman
 `handle_command` from its `handler` submodule.
 Cross-package access enters through a dependency root's `pub` declarations
 and `pub import` re-exports. Both libraries expose their APIs directly with
-`pub`. [Module and import rules](../../spec/01-syntax-and-modules.md#modules-imports-and-visibility)
+`pub`. [Module and import rules](../../../docs/spec/01-syntax-and-modules.md#modules-imports-and-visibility)
 
 ## Writes and lookups
 
@@ -72,7 +72,7 @@ frame. `checksum` checks the empty CRC and a known vector. `server` runs
 `server_put_get_flow`, `lost_reply_does_not_undo_write` and
 `deadline_cancels_blocked_send`.
 
-The [integration suite](../../../tests/kv_server.rs) checks the packages,
+The [integration suite](../../kv_server.rs) checks the packages,
 runs the server, and exercises the rejection cases below.
 
 ## Rejection witnesses

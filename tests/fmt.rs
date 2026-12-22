@@ -447,7 +447,7 @@ fn check_result(root: &Path, target: &[&str]) -> (bool, Vec<(String, String, Str
 #[test]
 fn specimens_roundtrip_in_copies() {
     let temp = fixture();
-    let specimens = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specimens");
+    let specimens = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/specimens");
     for entry in fs::read_dir(&specimens).unwrap() {
         let entry = entry.unwrap();
         if !entry.file_type().unwrap().is_dir() {

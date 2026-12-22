@@ -130,7 +130,7 @@ fn specimen_files(root: &Path, files: &mut Vec<PathBuf>) {
 
 #[test]
 fn specimen_workloads_parse() {
-    let root = repo().join("docs/specimens");
+    let root = repo().join("tests/specimens");
     let mut files = Vec::new();
     specimen_files(&root, &mut files);
     files.sort();
@@ -179,7 +179,7 @@ fn real_manifest_graphs_and_standalone_hir() {
         ("log-aggregator", &["log-aggregator"][..], 2),
         ("streaming-processor", &["streaming-processor"][..], 2),
     ] {
-        let directory = repo().join("docs/specimens").join(relative);
+        let directory = repo().join("tests/specimens").join(relative);
         let graph = pkg::load(
             repo(),
             None,
@@ -231,7 +231,7 @@ fn real_manifest_graphs_and_standalone_hir() {
             assert_eq!(program.integer_constants[&id], 15);
         }
     }
-    let fixed = repo().join("docs/specimens/fixed-page/main.vro");
+    let fixed = repo().join("tests/specimens/fixed-page/main.vro");
     let graph = pkg::load(repo(), Some(&fixed), None, target(), Mode::Compile).unwrap();
     let real = fixed.canonicalize().unwrap();
     let package = graph.root_package();

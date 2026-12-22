@@ -38,4 +38,4 @@ and constructs a span in constant time, with zero heap allocation and
 zero payload copies. A checked big-endian read decodes the length, and the
 size and payload checks establish the slice bounds. The array coerces to
 a shared span at the call to `inspect`. The program needs no hosted I/O
-or scheduler. [Dependent views](../../spec/02-ownership-and-borrowing.md#dependent-views)
+or scheduler. [Dependent views](../../../docs/spec/02-ownership-and-borrowing.md#dependent-views)

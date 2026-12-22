@@ -1,6 +1,6 @@
 # SIMD and device compute
 
-[Standard library](../stdlib.md) · [`std.simd`](#stdsimd) · [`std.compute` and `std.gpu`](#stdcompute-and-stdgpu)
+[Standard library](README.md) · [`std.simd`](#stdsimd) · [`std.compute` and `std.gpu`](#stdcompute-and-stdgpu)
 
 ## `std.simd`
 
@@ -254,7 +254,7 @@ Consume the handle with `wait()` to observe the result and release those
 loans, even on failure. An admitted job can leave completed writes in place;
 typed destinations remain initialized and valid. Discarding the handle
 does not release the loans early. The enclosing scope still drains the work.
-The [transpose specimen](../specimens/gpu-transpose/main.vro) explicitly waits
+The [transpose specimen](../../tests/specimens/gpu-transpose/main.vro) explicitly waits
 after each kernel before reusing its buffers and again before reading the
 host result.
 

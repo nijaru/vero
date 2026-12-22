@@ -110,7 +110,7 @@ def configure_llvm(args, temp):
 
 
 def sources():
-    trees = ("examples", "stdlib", "docs/specimens", "tests/fixtures")
+    trees = ("examples", "stdlib", "tests/specimens", "tests/fixtures")
     return sorted(path for tree in trees for path in Path(tree).rglob("*.vro"))
 
 

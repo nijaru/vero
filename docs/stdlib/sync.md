@@ -1,6 +1,6 @@
 # Concurrency and time
 
-[Standard library](../stdlib.md) · [`std.sync`](#stdsync) · [Task admission](#task-admission) · [`std.time`](#stdtime) · [Bounded channels](#bounded-channels)
+[Standard library](README.md) · [`std.sync`](#stdsync) · [Task admission](#task-admission) · [`std.time`](#stdtime) · [Bounded channels](#bounded-channels)
 
 ## `std.sync`
 

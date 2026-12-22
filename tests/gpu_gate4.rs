@@ -7,9 +7,9 @@ mod gpu;
 use gpu::{gpu_command, gpu_required};
 use vero::util::TempDir;
 
-const MAIN: &str = include_str!("../docs/specimens/gpu-transpose/main.vro");
-const KERNELS: &str = include_str!("../docs/specimens/gpu-transpose/kernels/lib.vro");
-const MANIFEST: &str = include_str!("../docs/specimens/gpu-transpose/vero.toml");
+const MAIN: &str = include_str!("specimens/gpu-transpose/main.vro");
+const KERNELS: &str = include_str!("specimens/gpu-transpose/kernels/lib.vro");
+const MANIFEST: &str = include_str!("specimens/gpu-transpose/vero.toml");
 struct Fixture(TempDir);
 impl Fixture {
     fn new(main: &str, kernels: &str) -> Self {
@@ -84,7 +84,7 @@ fn refused(output: Output, expected: &str) {
 #[test]
 fn unchanged_specimen_qualifies_and_exports_admission() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
-    let specimen = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs/specimens/gpu-transpose");
+    let specimen = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/specimens/gpu-transpose");
     let manifest = specimen.join("vero.toml");
     let manifest = manifest.to_str().unwrap();
     ok(cli(dir.path(), &["check", "--manifest", manifest]));

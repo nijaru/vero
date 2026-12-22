@@ -5,14 +5,14 @@ are executable contract witnesses driven by assertions rather than
 interactive applications; the KV specimen is an in-process channel worker
 without a network listener. Each
 directory contains a program and its supporting modules or packages.
-The [specification](../spec/README.md) defines the required behavior.
-See the [test guide](../../tests/README.md) for executable checks and the
-[roadmap](../roadmap.md) for platform coverage.
+The [specification](../../docs/spec/README.md) defines the required behavior.
+See the [test guide](../README.md) for executable checks and
+[platform support](../../README.md#platform-support) for target status.
 
-After [installing Vero](../../README.md#install-and-run), change into a
+After [installing Vero](../../README.md#quick-start), change into a
 specimen’s directory. For fixed page, request arena and physics table,
 use `vero check main.vro` and `vero run main.vro` in
-[standalone mode](../spec/09-representation-and-tooling.md#project-and-target-selection).
+[standalone mode](../../docs/spec/09-representation-and-tooling.md#project-and-target-selection).
 For the other programs use `vero check` and `vero run` in the directory
 containing `vero.toml` (`server` for KV). The log and streaming programs
 need the input files shown in their guides. GPU transpose needs a device

@@ -3,7 +3,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 use vero::util::TempDir;
 
-const SPECIMEN: &str = include_str!("../docs/specimens/physics-table/main.vro");
+const SPECIMEN: &str = include_str!("specimens/physics-table/main.vro");
 const MANIFEST: &str = "[package]\nname = \"physics-table\"\nroot = \".\"\nentry = \".\"\n";
 
 fn cli(dir: &Path, args: &[&str]) -> Output {
@@ -54,7 +54,7 @@ fn physics_table_qualifies_unchanged() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
     let actual =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specimens/physics-table/main.vro");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/specimens/physics-table/main.vro");
     let actual = actual.to_str().unwrap();
     success(cli(root, &["check", actual]));
     success(cli(root, &["run", actual]));

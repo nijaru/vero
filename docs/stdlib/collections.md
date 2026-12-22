@@ -1,6 +1,6 @@
 # Collections and traversal
 
-[Standard library](../stdlib.md) · [List](#list) · [Deque](#deque) · [Table](#table) · [Map](#map-entries) · [Set](#set-membership)
+[Standard library](README.md) · [List](#list) · [Deque](#deque) · [Table](#table) · [Map](#map-entries) · [Set](#set-membership)
 
 ## `std.collections`
 

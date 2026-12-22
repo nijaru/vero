@@ -1,6 +1,6 @@
 # Text and formatting
 
-[Standard library](../stdlib.md) · [`std.text`](#stdtext) · [`std.fmt`](#stdfmt)
+[Standard library](README.md) · [`std.text`](#stdtext) · [`std.fmt`](#stdfmt)
 
 ## `std.text`
 

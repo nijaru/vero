@@ -29,7 +29,7 @@ use specimen::copy_dir;
 fn kv_server_all_packages_check_test_run_and_build() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
-    let specimen = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specimens/kv-server");
+    let specimen = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/specimens/kv-server");
     let kv = root.join("specimen");
     copy_dir(&specimen, &kv);
 
@@ -120,7 +120,7 @@ fn kv_server_all_packages_check_test_run_and_build() {
 fn kv_server_client_error_wakes_parked_worker_with_outer_sender_live() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
-    let kv = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specimens/kv-server");
+    let kv = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/specimens/kv-server");
     let dst = root.join("kv-server");
     copy_dir(&kv, &dst);
 
@@ -185,7 +185,7 @@ test "client_error_wakes_parked_worker_with_outer_sender_live" {
 fn kv_server_and_log_aggregator_readme_rejection_witnesses() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = dir.path();
-    let specimens = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specimens");
+    let specimens = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/specimens");
 
     // 1. Private helper import across package boundary rejects.
     let priv_case = root.join("private-import");

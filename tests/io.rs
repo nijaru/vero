@@ -189,7 +189,7 @@ fn main() -> ! IoError {
 }
 "#;
 
-const SPECIMEN: &str = include_str!("../docs/specimens/streaming-processor/processor/lib.vro");
+const SPECIMEN: &str = include_str!("specimens/streaming-processor/processor/lib.vro");
 
 #[test]
 fn file_lines_cross_module_gate_and_refill() {

@@ -1,6 +1,6 @@
 # Memory and foreign interfaces
 
-[Standard library](../stdlib.md) · [`std.ffi`](#stdffi) · [`std.mem`](#stdmem)
+[Standard library](README.md) · [`std.ffi`](#stdffi) · [`std.mem`](#stdmem)
 
 ## `std.ffi`
 

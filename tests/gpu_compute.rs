@@ -37,7 +37,7 @@ fn physics_table_verifies_a_discovered_gpu_on_hardware() {
         return;
     }
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let path = root.join("docs/specimens/physics-table/main.vro");
+    let path = root.join("tests/specimens/physics-table/main.vro");
     let source = fs::read_to_string(&path).unwrap();
     let witness = source.replace(
         "if let Some(target) = compute.accelerator() {",

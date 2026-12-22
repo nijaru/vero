@@ -17,7 +17,7 @@ one of these packages from input to output:
 
 ## Single-file programs
 
-After [installing Vero](../README.md#install-and-run), run these commands
+After [installing Vero](../README.md#quick-start), run these commands
 from the repository root:
 
 ```sh
@@ -53,4 +53,4 @@ Change a copy of a file, predict the output and run it again.
 For the rules behind the examples, see [ownership and borrowing](../docs/spec/02-ownership-and-borrowing.md)
 and [control flow and errors](../docs/spec/04-control-and-errors.md). For
 lower-level contract witnesses covering SIMD, GPU readback, arenas, channels,
-and C FFI, see [docs/specimens](../docs/specimens/README.md).
+and C FFI, see [tests/specimens](../tests/specimens/README.md).

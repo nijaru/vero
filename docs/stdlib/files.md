@@ -1,6 +1,6 @@
 # Files and paths
 
-[Standard library](../stdlib.md) · [`std.fs`](#stdfs) · [`std.path`](#stdpath)
+[Standard library](README.md) · [`std.fs`](#stdfs) · [`std.path`](#stdpath)
 
 ## `std.fs`
 

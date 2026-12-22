@@ -1,6 +1,6 @@
 # Prelude and core traits
 
-[Standard library](../stdlib.md) · [Naming and API conventions](#naming-and-api-conventions) · [Core traits](#core-traits)
+[Standard library](README.md) · [Naming and API conventions](#naming-and-api-conventions) · [Core traits](#core-traits)
 
 ## Naming and API conventions
 

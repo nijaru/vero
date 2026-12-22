@@ -2820,7 +2820,7 @@ mod tests {
     #[test]
     fn square_and_transpose() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let p = checked(&root.join("docs/specimens/gpu-transpose/main.vro"));
+        let p = checked(&root.join("tests/specimens/gpu-transpose/main.vro"));
         let p = &p.checked;
         assert_eq!(p.gpu.kernels.len(), 2);
         for (&id, k) in &p.gpu.kernels {

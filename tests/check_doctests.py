@@ -12,9 +12,8 @@ PATTERNS = (
     "README.md",
     "docs/guide/*.md",
     "docs/spec/*.md",
-    "docs/stdlib.md",
     "docs/stdlib/*.md",
-    "docs/specimens/*/README.md",
+    "tests/specimens/*/README.md",
     "examples/README.md",
     "examples/*/README.md",
 )

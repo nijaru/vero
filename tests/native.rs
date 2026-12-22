@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 use vero::pkg::Target;
 use vero::util::{TempDir, base64_encode, sha256_hex16};
 
-const FIXED_PAGE: &str = include_str!("../docs/specimens/fixed-page/main.vro");
+const FIXED_PAGE: &str = include_str!("specimens/fixed-page/main.vro");
 
 fn temp() -> TempDir {
     TempDir::new(&std::env::temp_dir()).unwrap()

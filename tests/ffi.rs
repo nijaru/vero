@@ -193,7 +193,7 @@ extern "C" fn explicit_publication() -> i64 { 123 }
 fn checksum_specimen_checks_tests_builds_and_links_from_a_dependent_entry() {
     let dir = temp();
     let root = dir.path();
-    let specimen = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/specimens/kv-server/checksum");
+    let specimen = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/specimens/kv-server/checksum");
     write(
         root,
         "checksum/vero.toml",

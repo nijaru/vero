@@ -272,5 +272,5 @@ fn main() {
 justify the pointer's validity. An arbitrary `Str` need not have a
 terminator and may contain an interior NUL. For Vero text, use `len()`.
 
-For larger programs, follow the [physics table](../specimens/physics-table/README.md)
-or the [KV server](../specimens/kv-server/README.md). [Back to Learn Vero](README.md).
+For larger programs, follow the [physics table](../../tests/specimens/physics-table/README.md)
+or the [KV server](../../tests/specimens/kv-server/README.md). [Back to Learn Vero](README.md).

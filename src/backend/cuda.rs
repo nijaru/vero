@@ -153,7 +153,7 @@ __device__ unsigned long long atomicAdd(unsigned long long*, unsigned long long)
     fn cuda_direct_square_and_transpose() {
         assert!(Dialect::for_target(TRIPLE) == Some(Dialect::Cuda));
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let text = lower_linux(&root.join("docs/specimens/gpu-transpose/main.vro"));
+        let text = lower_linux(&root.join("tests/specimens/gpu-transpose/main.vro"));
         let shaders = sources(&text);
         assert_eq!(shaders.len(), 2);
         assert!(

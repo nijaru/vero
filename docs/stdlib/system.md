@@ -1,6 +1,6 @@
 # Networking, environment and processes
 
-[Standard library](../stdlib.md) · [`std.net`](#stdnet) · [`std.env`](#stdenv) · [`std.process`](#stdprocess)
+[Standard library](README.md) · [`std.net`](#stdnet) · [`std.env`](#stdenv) · [`std.process`](#stdprocess)
 
 ## `std.net`
 

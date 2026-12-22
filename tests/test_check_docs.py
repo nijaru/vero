@@ -24,7 +24,8 @@ class DocumentationLinks(unittest.TestCase):
             (root / "AGENTS.md").touch()
             guides = [
                 "README.md",
-                "docs/comparisons.md",
+                "CONTRIBUTING.md",
+                "docs/README.md",
                 "docs/guide/README.md",
                 "docs/guide/01-tour.md",
                 ".agents/skills/example/SKILL.md",
@@ -33,6 +34,8 @@ class DocumentationLinks(unittest.TestCase):
                 "editors/README.md",
                 "editors/zed-vero/README.md",
                 "tests/fixtures/inventory/README.md",
+                "tests/specimens/README.md",
+                "tests/specimens/fixed-page/README.md",
                 "tests/README.md",
             ]
             for name in guides:

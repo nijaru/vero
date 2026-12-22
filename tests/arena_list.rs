@@ -18,7 +18,7 @@ fn ok(output: Output) {
 #[test]
 fn arena_point_and_request_work() {
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();
-    let specimen = include_str!("../docs/specimens/request-arena/main.vro");
+    let specimen = include_str!("specimens/request-arena/main.vro");
     let request = specimen.split_once("struct Node").unwrap().0;
     let work = specimen.split_once("@derive(Debug)").unwrap().1;
     let work = work.split_once("fn node(").unwrap().0;

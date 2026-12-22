@@ -370,4 +370,4 @@ current compiler requires `import std.collections.Each`. A `for` loop and
 the helpers `any`, `all`, `find`, `find_map`, `fold`, `try_fold`, `map` and
 `filter` need no such import.
 
-See [standard library APIs and conventions](../stdlib.md).
+See [standard library APIs and conventions](../stdlib/README.md).

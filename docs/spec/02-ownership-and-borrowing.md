@@ -702,9 +702,6 @@ Neither grant promises to replace the old value.
   A caller snapshots the incoming dependencies before applying any effects.
   A broader wrapper loses precision; it cannot hide a possible source.
 
-See the [cross-module checks](../design-witnesses.md#paired-regional-updates)
-and [compiler status](../qualification.md#implementation-limits).
-
 ## Partial field moves and readiness
 
 A partial move out of an owned aggregate makes the selected place

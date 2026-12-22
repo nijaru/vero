@@ -1,7 +1,7 @@
 # Vero editor support
 
 Vero source files use `.vro`. For diagnostics and navigation,
-[install Vero](../README.md#install-and-run) and check `vero lsp --help`
+[install Vero](../README.md#quick-start) and check `vero lsp --help`
 in the editor's terminal. The editor starts `vero lsp` over stdio; you don't
 need to start a separate server. Highlighting works without the compiler.
 
@@ -144,14 +144,14 @@ cd editors/tree-sitter-vero
 tree-sitter generate
 tree-sitter test
 node test/queries.js
-find ../../examples ../../stdlib ../../docs/specimens ../../tests/fixtures \
+find ../../examples ../../stdlib ../../tests/specimens ../../tests/fixtures \
   -name '*.vro' -type f | sort | tree-sitter parse --paths /dev/stdin --stat --quiet
 
 for query in queries/*.scm; do
   cmp "$query" "../zed-vero/languages/vero/${query##*/}"
   tree-sitter query --quiet "$query" \
-    ../../docs/specimens/kv-server/server/src/main.vro \
-    ../../docs/specimens/gpu-transpose/kernels/lib.vro \
+    ../../tests/specimens/kv-server/server/src/main.vro \
+    ../../tests/specimens/gpu-transpose/kernels/lib.vro \
     ../../stdlib/*.vro ../../tests/fixtures/journal/*.vro \
     ../../tests/fixtures/inventory/src/*/lib.vro
 done

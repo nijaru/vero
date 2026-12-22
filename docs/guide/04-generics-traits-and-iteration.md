@@ -109,7 +109,7 @@ next 3
 For `for line? in file.lines()`, the `?` checks each read, including the
 one that tests for EOF. A file cursor may reuse the same bytes on its
 next step. Finish with a borrowed line before advancing or copy what must
-survive. See the [streaming processor](../specimens/streaming-processor/README.md).
+survive. See the [streaming processor](../../tests/specimens/streaming-processor/README.md).
 
 ## Separate the decision from the action
 

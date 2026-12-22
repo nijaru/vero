@@ -386,7 +386,7 @@ fn rejects_pool_loan_storage_and_visibility_violations() {
 #[test]
 fn request_arena_specimen_qualifies_and_rejects_early_reset() {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let specimen = manifest_dir.join("docs/specimens/request-arena/main.vro");
+    let specimen = manifest_dir.join("tests/specimens/request-arena/main.vro");
     let source = fs::read_to_string(&specimen).unwrap();
 
     let dir = TempDir::new(&std::env::temp_dir()).unwrap();

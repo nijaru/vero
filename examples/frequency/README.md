@@ -3,7 +3,7 @@
 Frequency counts whitespace-separated words from `stdin` and prints each word
 with its count in order of first appearance.
 
-After [installing Vero](../../README.md#install-and-run), run these commands
+After [installing Vero](../../README.md#quick-start), run these commands
 from `examples/frequency`:
 
 ```sh

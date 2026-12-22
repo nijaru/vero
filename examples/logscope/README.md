@@ -4,7 +4,7 @@ Logscope combines request logs from several hosts. Use `summary` to spot a
 service with slow requests or server errors, `filter` to read its original
 log lines, and `json` to pass the same statistics to another program.
 
-After [installing Vero](../../README.md#install-and-run), run these commands
+After [installing Vero](../../README.md#quick-start), run these commands
 from `examples/logscope` with the included [east](east.log) and [west](west.log)
 logs:
 

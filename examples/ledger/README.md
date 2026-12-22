@@ -4,7 +4,7 @@ Ledger starts each run with an empty book. Pass one `label:cents` argument
 per posting, positive for credits and negative for debits. Ledger prints
 the entries in order and the balance only if every posting succeeds.
 
-After [installing Vero](../../README.md#install-and-run), run these commands
+After [installing Vero](../../README.md#quick-start), run these commands
 from `examples/ledger`:
 
 ```sh

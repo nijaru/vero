@@ -52,7 +52,7 @@ Each scan visit reads the refill buffer directly. After traversal
 releases the cursor, `File` attempts a best-effort close in `Drop`.
 
 The mock sink accepts `DO` and reports an interruption in the same call.
-[`write_all_progress`](../../stdlib/io.md#exact-write-progress) reports both
+[`write_all_progress`](../../../docs/stdlib/io.md#exact-write-progress) reports both
 the error and the two accepted bytes. The caller decides which errors
 allow a retry: `deliver` offers `NE` once for an interruption, but never
 retries a full sink. If the retry fails, the returned count includes both

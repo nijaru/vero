@@ -98,4 +98,4 @@ entries update in place through `entry` when linking nodes. The walk
 inspects each reachable node and outgoing edge once. A head index advances
 through the list without removing entries, so the queue doubles as the
 returned visit order. The list and set each store one ID per visited node.
-See the [arena and pool contracts](../../spec/03-data-and-containers.md#scoped-arena).
+See the [arena and pool contracts](../../../docs/spec/03-data-and-containers.md#scoped-arena).
