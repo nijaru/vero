@@ -46,6 +46,7 @@ These operations take O(N) work and allocate no storage on the heap.
 fn splat(value: T) -> Simd[T, N]
 fn from(lanes: Array[T, N]) -> Simd[T, N]
 fn to_array(self) -> Array[T, N]
+fn widen[D](self) -> Simd[D, N]
 fn extract(self, lane: Index[N]) -> T
 fn replace(self, lane: Index[N], value: T) -> Simd[T, N]
 fn reduce_sum(self) -> T
@@ -65,6 +66,12 @@ fn masked_store(self, mut dst: MutSpan[T], base: int, mask: Mask[N]) -> void
 Use `Simd.splat(value)` or `Simd[T, N].load(src, base)` when the expected
 vector type does not already supply `T` and `N`. For example, with
 `v: Simd[u64, N]`, `v >> 64` traps, whereas `v.wrapping_shr(64)` returns `v`.
+
+Widen before the operation that needs the larger range. For two byte
+vectors, `(a.widen[i32]() * b.widen[i32]()).reduce_sum()` computes a dot
+product in `i32`. Even 64 products of 255 by 255 fit. Widening the product
+instead would still multiply in `u8` and could trap. The [widening rule](../spec/07-numerics-and-text.md#defined-numerics)
+is identical for one byte and a block of bytes.
 
 Value-only operations are `portable` on CPU and GPU. `replace` returns
 a vector with the selected lane replaced. `reduce_sum` uses the scalar

@@ -188,7 +188,7 @@ operators (`==`, `!=`, `<`, `<=`, `>`, `>=`) returning `Mask[N]`, same-lane
 scalar broadcasting, `Mask.select`/`prefix`/`count`/`first`, `Simd.from`/
 `to_array`/`load`/`store`/`load_or`/`load_partial`, `reduce_wrapping_sum`, and a full-mask
 contiguous fast path on `masked_store`. Remaining SIMD items (proven-length
-`chunks`/`chunks_mut`, `preferred_width`, permutations/casts, and internal
+`chunks`/`chunks_mut`, `preferred_width`, permutations, lossy conversions and internal
 vector ABI) stay in [design/simd.md](design/simd.md) to be driven by the
 JSON-query application. The [block iteration controls](design/simd.md#tail-and-iteration-controls)
 use ordinary `Each`; no new loop syntax or standard block adapter is adopted.
@@ -197,18 +197,21 @@ The [directory cursors](stdlib/files.md) now lend a name with an optional
 no-follow kind hint. The search control streams unsorted traversal and
 collects paths only for sorting. A scalar JSON Lines query now exercises
 borrowed records, nested object and array iteration, escaped keys and
-recovery after malformed input. It emits selected source slices, so it
-does not yet test constructing and serializing new objects.
+recovery after malformed input. It can emit selected source slices or build
+new JSON Lines objects with [`json.Writer`](stdlib/json.md). The dense
+output control checks escaped keys and values, failures during a row and
+at final flush, and memory use as the number of fixed-size records grows.
 
-Next, compare caller-facing designs assuming equally capable implementations:
+[Widening](spec/07-numerics-and-text.md#defined-numerics) now uses
+`x.widen[i32]()` for a scalar or any lane count. The byte dot product
+covers width one and a padded tail. Changing an imported producer from
+`u8` to `u32` rejects the conversion at the caller rather than adding a trap.
 
-1. Widen byte lanes for accumulation in a numerical kernel. Compare the
-   scalar and vector spelling, then change the source type across a module
-   boundary. Lossless conversions should stay simple; a newly lossy conversion
-   must require an explicit policy. Check width one and a multi-lane tail.
-2. Extend JSON projection to construct and serialize new objects. Compare
-   borrowed and decoded fields, malformed-record recovery, output failures
-   and memory scaling with the raw projection control.
+Next, compare ownership at the JSON writer boundary. The writer owns its
+sink for one document, so even recursive traversal helpers must take and
+return the output buffer. Compare borrowing the sink with retaining one
+writer across records. Check incomplete rows, partial writes, recovery
+and explicit flush without adding a per-record staging buffer.
 
 Profile parsing separately from traversal and dense output. The measured
 [checked-add cost](design/simd.md#arithmetic-controls) motivates better

@@ -32,7 +32,11 @@ portable fn probe(x: i32) -> (u64, int, int, u64, int, u64) {
     } else {
         -2147483647i32
     }
-    (bits, first, count, one, index, (sum == expected).to_bits())
+    let wide = Simd.from([x, -1i32]).widen[i64]()
+    let bytes = Simd.from([255u8, 1, 2]).widen[i32]()
+    let signed_ok = wide.reduce_wrapping_sum() == x.widen[i64]().wrapping_sub(1)
+    let correct = signed_ok and bytes.reduce_wrapping_sum() == 258 and u32.max.widen[i64]() == 4294967295i64
+    (bits, first, count, one, index, (sum == expected and correct).to_bits())
 }
 
 fn verify(target: compute.Target) -> ! compute.Error {

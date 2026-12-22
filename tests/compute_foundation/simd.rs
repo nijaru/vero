@@ -783,6 +783,101 @@ fn main() {
 }
 
 #[test]
+fn widening_preserves_shape_and_checks_the_producer_range() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    std::fs::write(
+        root.join("vero.toml"),
+        "[package]\nname = \"samples\"\nroot = \".\"\nentry = \".\"\n",
+    )
+    .unwrap();
+    std::fs::create_dir(root.join("sensor")).unwrap();
+    let sensor = root.join("sensor/lib.vro");
+    let producer =
+        "import std.simd.Simd\npub fn samples() -> Simd[u8, 3] { Simd.from([255u8, 1, 2]) }";
+    std::fs::write(&sensor, producer).unwrap();
+    std::fs::write(
+        root.join("main.vro"),
+        r#"
+import .sensor.samples
+import std.simd.Simd
+fn dot[const N: int](a: Simd[u8, N], b: Simd[u8, N]) -> i32 {
+    (a.widen[i32]() * b.widen[i32]()).reduce_sum()
+}
+fn main() {
+    assert(samples().widen[i32]().reduce_sum() == 258)
+    assert(dot(255u8, 255u8) == 65025)
+    let v = Simd[u8, 3].load_or([255u8, 2], 0, 0)
+    assert(dot(v, v) == 65029)
+}
+"#,
+    )
+    .unwrap();
+    let cli = |action: &str| {
+        Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(root)
+            .arg(action)
+            .output()
+            .unwrap()
+    };
+    let output = cli("run");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::write(sensor, producer.replace("u8", "u32")).unwrap();
+    let output = cli("check");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success()
+            && stderr.contains("cannot widen u32 to i32")
+            && stderr.contains("main.vro:"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn widening_is_exact_before_arithmetic() {
+    let source = r#"
+import std.simd.Simd
+fn main() {
+    let a = Simd.from([-128i8, 127, -1]).widen[i16]()
+    assert(a.reduce_sum() == -2)
+    let b = Simd[u32, 64].splat(u32.max).widen[u64]()
+    assert(b.reduce_sum() == 274877906880u64)
+    assert(u32.max.widen[i64]() == 4294967295i64)
+    let f = Simd.from([-0.0f32, 0.25]).widen[f64]().to_array()
+    assert(f[0].to_bits() == 9223372036854775808u64 and f[1] == 0.25)
+}
+"#;
+    simd_run(source);
+    let ir = simd_mlir(source);
+    assert!(ir.contains("vector<3xi8> to vector<3xi16>"));
+    for (src, dst) in [
+        ("i8", "u16"),
+        ("u16", "i16"),
+        ("i32", "i32"),
+        ("u32", "u8"),
+        ("f64", "f32"),
+        ("i32", "f64"),
+    ] {
+        simd_reject(
+            &format!("fn bad(x: {src}) {{ let _ = x.widen[{dst}]() }}"),
+            &format!("cannot widen {src} to {dst}"),
+        );
+    }
+    simd_reject(
+        "fn bad(x: u8) { let _ = x.widen() }",
+        "one destination lane type",
+    );
+    simd_reject(
+        "import std.simd.Simd\nfn bad[T](x: Simd[T, 3]) { let _ = x.widen[i32]() }",
+        "cannot widen T",
+    );
+}
+
+#[test]
 fn mask_selection_does_not_guard_arithmetic() {
     let source = r#"
 import std.simd.Simd

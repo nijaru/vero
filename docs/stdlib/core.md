@@ -71,6 +71,7 @@ such as `Failure.Input` can supply the callback. `ok_or` turns `Some(x)` into
 For `T` in `int`, `uint`, `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`:
 
 ```vero
+fn widen[D](self) -> D
 fn try_add(self, rhs: T) -> T ! NumericError
 fn try_sub(self, rhs: T) -> T ! NumericError
 fn try_mul(self, rhs: T) -> T ! NumericError
@@ -78,6 +79,10 @@ fn saturating_add(self, rhs: T) -> T
 fn saturating_sub(self, rhs: T) -> T
 fn saturating_mul(self, rhs: T) -> T
 ```
+
+Use `x.widen[i32]()` to require a [statically lossless widening](../spec/07-numerics-and-text.md#defined-numerics).
+If an upstream change makes the source range too large, the call fails to
+check. Use `i32.try_from(x)` to handle an out-of-range integer at runtime.
 
 When the mathematical result falls outside the range of `T`, `try_`
 returns a `NumericError` and `saturating_` clamps to the nearest endpoint.

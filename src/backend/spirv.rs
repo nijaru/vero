@@ -2174,6 +2174,41 @@ impl Body<'_, '_> {
                     self.extract(read(0)?, 0, &e.ty)
                 };
             }
+            SimdOp::Widen => {
+                let input = read(0)?;
+                let src = lanes(types[0]).map_or(types[0], |(t, _)| t);
+                let (dest, n) = lanes(&e.ty).unwrap_or((&e.ty, 1));
+                let st = self.m.ty(dest, e.span)?;
+                let convert = |s: &mut Self, x| {
+                    if *src == Type::F32 {
+                        return s.strict(FloatOp::Round, dest, src, &[x]);
+                    }
+                    // Subword integers are already sign/zero extended to 32 bits.
+                    Ok(if wide(dest) && signed(src) {
+                        s.op(Op::SConvert, st, &[x])
+                    } else if wide(dest) {
+                        let u = s.m.int(true, false);
+                        let value = s.op(Op::UConvert, u, &[x]);
+                        if signed(dest) {
+                            s.op(Op::Bitcast, st, &[value])
+                        } else {
+                            value
+                        }
+                    } else if signed(dest) != signed(src) {
+                        s.op(Op::Bitcast, st, &[x])
+                    } else {
+                        x
+                    })
+                };
+                return if n == 1 {
+                    convert(self, input)
+                } else {
+                    self.map_lanes(&e.ty, n, |s, i| {
+                        let x = s.extract(input, i, src)?;
+                        convert(s, x)
+                    })
+                };
+            }
             SimdOp::ToArray => {
                 return if matches!(types[0], Type::Simd(..)) {
                     read(0)

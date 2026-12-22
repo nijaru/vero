@@ -942,6 +942,7 @@ impl Proof<'_> {
                 | SimdOp::MaskFirst
                 | SimdOp::FromArray
                 | SimdOp::ToArray
+                | SimdOp::Widen
                 | SimdOp::Splat
                 | SimdOp::Compare(_)
                 | SimdOp::Select

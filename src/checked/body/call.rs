@@ -647,14 +647,7 @@ impl Body<'_, '_> {
                                     _ => &[],
                                 };
                                 intrinsic_call(args, labels, 1, |ordered| {
-                                    self.simd_method(
-                                        &base,
-                                        name,
-                                        explicit_presence,
-                                        ordered,
-                                        expected,
-                                        span,
-                                    )
+                                    self.simd_method(&base, name, written, ordered, expected, span)
                                 })?
                             } else if let Some(op) =
                                 MathOp::named(name).filter(|op| op.supports(&recv_ty))

@@ -1048,6 +1048,20 @@ impl Emit<'_, '_> {
                     format!("{}.data[0]", v[0])
                 });
             }
+            SimdOp::Widen => {
+                return if let Type::Simd(dest, n) = &e.ty {
+                    let lane = self.metal.ty(dest, e.span)?;
+                    self.map_lanes(&e.ty, n.array_length(), e.span, |i| {
+                        format!("static_cast<{lane}>({}.data[{i}])", v[0])
+                    })
+                } else {
+                    Ok(format!(
+                        "static_cast<{}>({})",
+                        self.metal.ty(&e.ty, e.span)?,
+                        v[0]
+                    ))
+                };
+            }
             SimdOp::ToArray => {
                 return if matches!(arg_ty(0), Type::Simd(..)) {
                     Ok(v[0].clone())

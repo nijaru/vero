@@ -34,7 +34,18 @@ Two `Index` operands in ordinary integer arithmetic compute an `int`
 result. Arithmetic still uses the usual checked `int` rules.
 `Tile` indexing uses the original `Index[R]` and `Index[C]` types.
 
-Other numeric conversions are explicit. For integer inputs, `T.from(x)`
+Other numeric conversions are explicit. `x.widen[D]()` evaluates `x` once
+and preserves its value without a range check. For integers, `D` must have
+more bits and include the entire source range. Thus `u8` can widen to
+`i16`, but `i8` cannot widen to `u16`, even for a positive constant.
+The only floating widening is `f32` to `f64`, preserving signed zero,
+infinities and NaNs under the floating rules below. Widening does not
+cross between integers and floats. The destination lane must be explicit.
+For `Simd[T, N]` the same rule applies independently to every lane and
+returns `Simd[D, N]`. A generic definition must establish the rule without
+specialization; `T: SimdLane` alone is insufficient.
+
+For integer inputs, `T.from(x)`
 traps if `x` is outside the destination integer range. `T.try_from(x)`
 returns a `NumericError` instead. Wrapping and saturating arithmetic do
 not change conversion rules.

@@ -366,6 +366,25 @@ impl<'p> Function<'_, 'p> {
                     a.clone()
                 }
             }
+            Widen => {
+                let (src, n) = match arg_ty(0) {
+                    t @ Type::Simd(..) => shape(t),
+                    t => (t, 1),
+                };
+                let op = match src.integer_layout() {
+                    Some((true, _)) => "sext",
+                    Some((false, _)) => "zext",
+                    None => "fpext",
+                };
+                if let Type::Simd(dest, _) = ty {
+                    let input = self.pack_vector(a, &self.ty(src), n);
+                    let lane = self.ty(dest);
+                    let result = self.cast(op, &input, &format!("vector<{n}x{lane}>"));
+                    self.unpack_vector(&result, &self.ty(ty), &lane, n)
+                } else {
+                    self.cast(op, a, &self.ty(ty))
+                }
+            }
             ToArray => {
                 if !matches!(arg_ty(0), Type::Simd(..)) {
                     let array_ir = self.ty(ty);

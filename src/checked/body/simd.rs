@@ -284,12 +284,12 @@ impl Body<'_, '_> {
         &mut self,
         receiver: &CheckedExpr,
         name: &str,
-        explicit_fn_args: Option<&[Type]>,
+        written: Option<&[ast::TypeArgument]>,
         args: &[&ast::Expr],
         expected: Option<&Type>,
         span: Span,
     ) -> Result<(Type, C)> {
-        if explicit_fn_args.is_some() {
+        if name != "widen" && written.is_some() {
             return Err(invalid(
                 span,
                 "a SIMD method takes no explicit type arguments",
@@ -402,6 +402,33 @@ impl Body<'_, '_> {
                 },
                 SimdOp::ToArray,
             ),
+            ("widen", []) => {
+                let Some([ast::TypeArgument::Type(dest)]) = written else {
+                    return Err(invalid(
+                        span,
+                        "widen requires one destination lane type, e.g. widen[i32]()",
+                    ));
+                };
+                let dest = self.ty(dest)?;
+                let lossless = match (elem.integer_bounds(), dest.integer_bounds()) {
+                    (Some((lo, hi)), Some((min, max))) => min <= lo && hi < max,
+                    _ => elem == Type::F32 && dest == Type::F64,
+                };
+                if !lossless {
+                    return Err(invalid(
+                        span,
+                        format!(
+                            "cannot widen {} to {}: expected a wider integer covering the entire source range, or f32 to f64",
+                            elem.display_in(self.program(), &self.env.generics),
+                            dest.display_in(self.program(), &self.env.generics),
+                        ),
+                    ));
+                }
+                (
+                    self.normalize(&Type::Simd(Box::new(dest), Box::new(n))),
+                    SimdOp::Widen,
+                )
+            }
             ("reduce_sum", []) => (elem, SimdOp::ReduceSum),
             ("reduce_wrapping_sum", []) => {
                 if elem.integer_layout().is_none() {
@@ -458,6 +485,7 @@ impl Body<'_, '_> {
                 "extract"
                     | "replace"
                     | "to_array"
+                    | "widen"
                     | "reduce_sum"
                     | "reduce_wrapping_sum"
                     | "reduce_min"

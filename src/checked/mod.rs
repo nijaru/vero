@@ -1572,6 +1572,7 @@ pub enum SimdOp {
     MaskFirst,
     FromArray,
     ToArray,
+    Widen,
     Splat,
     Compare(BinaryOp),
     Select,
