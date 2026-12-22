@@ -200,9 +200,19 @@ borrowed records, nested object and array iteration, escaped keys and
 recovery after malformed input. It emits selected source slices, so it
 does not yet test constructing and serializing new objects.
 
-Next, compare projection with reserialization, measure dense output and
-memory scaling, and profile parsing separately from traversal before
-adopting more [SIMD APIs](design/simd.md). Keep LLVM and MLIR for native
+Next, compare caller-facing designs assuming equally capable implementations:
+
+1. Widen byte lanes for accumulation in a numerical kernel. Compare the
+   scalar and vector spelling, then change the source type across a module
+   boundary. Lossless conversions should stay simple; a newly lossy conversion
+   must require an explicit policy. Check width one and a multi-lane tail.
+2. Extend JSON projection to construct and serialize new objects. Compare
+   borrowed and decoded fields, malformed-record recovery, output failures
+   and memory scaling with the raw projection control.
+
+Profile parsing separately from traversal and dense output. The measured
+[checked-add cost](design/simd.md#arithmetic-controls) motivates better
+lowering, not a change to overflow semantics. Keep LLVM and MLIR for native
 code; preserve failure, cleanup and safe access.
 
 | Stage | Evidence needed to move on |
