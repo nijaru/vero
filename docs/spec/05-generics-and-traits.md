@@ -424,8 +424,11 @@ bound without fixing its associated error. See [core traits](../stdlib/core.md#c
 For nominal operands these are homogeneous operations on `Storable`
 values. There is no overload search, implicit conversion or arbitrary
 output type. Built-in scalar, Index and SIMD rules are unchanged.
-Compound assignment evaluates its left place once, holds exclusive
-access, and replaces the value after successful computation.
+Compound assignment evaluates its left place once before the right operand.
+The right operand may read that place (`x += x`, `i += offsets[i]`) but
+cannot move it, change it, or invalidate its storage. The write requires
+exclusive access, so an overlapping borrow cannot survive the update.
+If the right operand fails and propagates the error, no write occurs.
 `==` calls `Equal.eq` and `!=` negates it. Ordering operators test
 `PartialOrder.partial_cmp`, with all ordering predicates false for
 an unordered pair. `Order` supplies the total-order implementation of

@@ -54,7 +54,8 @@ impl Builder<'_> {
                         });
                     }
                     let footprint = if op.is_some() {
-                        // The address and exclusive access survive RHS evaluation.
+                        // Pin the selected place through the RHS. Assign checks
+                        // exclusive access only when the result is written.
                         let footprint = this.place(place);
                         let out = Slot::Update(value.id);
                         this.emit(Event::Access {
@@ -63,7 +64,7 @@ impl Builder<'_> {
                             access: Access {
                                 place: footprint.clone(),
                                 deref_projections: this.deref_projections(place),
-                                acquisition: Acquisition::Mut,
+                                acquisition: Acquisition::Read,
                                 span: place.span,
                                 carry: false,
                                 descriptor: false,

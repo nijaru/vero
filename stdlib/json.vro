@@ -789,8 +789,7 @@ impl Value {
                         assert(false)
                         0
                     }
-                    let written = write_scalar(mut scratch[used..], code)
-                    used += written
+                    used += write_scalar(mut scratch[used..], code)
                     start = pos
                 } else {
                     pos += 1

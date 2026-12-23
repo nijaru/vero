@@ -88,6 +88,38 @@ fn reject(
     }
 }
 
+#[test]
+fn compound_update_pins_the_place_but_allows_reads_until_writeback() {
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(
+        tmp.path(),
+        "main.vro",
+        "fn main() { var i = 0; var a = [1, 2]; i += i; i += a[i]; a[i] += a[i] }",
+    );
+    success(vero(tmp.path(), "check", &["main.vro"]));
+
+    reject(
+        "read retained across update",
+        "fn main() {\n    var a = [1, 2]\n    let saved = a[..]\n    a[0] += saved[0]\n    assert(saved[0] == 1)\n}",
+        "V1004",
+        "conflicts with a live loan",
+        4,
+        Some(3),
+    );
+    for rhs in ["change(mut a[0])", "a.pop().or_trap()"] {
+        reject(
+            rhs,
+            &format!(
+                "fn change(mut n: int) -> int {{ n = 1; 1 }}\nfn main() -> ! AllocationError {{\n    var a = List[int].new()\n    a.push(0)?\n    a[0] +=\n        {rhs}\n}}"
+            ),
+            "V1004",
+            "conflicts with a live loan",
+            6,
+            Some(5),
+        );
+    }
+}
+
 fn line(source: &str, containing: &str) -> usize {
     source
         .lines()
