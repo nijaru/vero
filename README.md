@@ -1,5 +1,7 @@
 # Vero
 
+*In Vero, veritas*
+
 A native language for scalable software.
 
 [Learn Vero](docs/guide/README.md) · [Specification](docs/spec/README.md) · [Standard Library](docs/stdlib/README.md) · [Examples](examples/README.md) · [Contributing](CONTRIBUTING.md)
