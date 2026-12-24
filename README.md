@@ -1,6 +1,6 @@
 # Vero
 
-*In Vero, veritas*
+*In vero, veritas*
 
 A native language for scalable software.
 
