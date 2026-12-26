@@ -341,6 +341,16 @@ pub(super) fn carrier_paths(
         .collect()
 }
 
+pub(super) fn carrier_shared_only(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+) -> Vec<(Path, bool)> {
+    map_carriers_with(program, generics, ty, &|leaf| {
+        only_shared_backing(program, generics, leaf)
+    })
+}
+
 // A descriptor of dependent elements may also carry loans reached
 // through those elements. The outer component alone cannot distinguish them.
 pub(super) fn single_exclusive_descriptor(

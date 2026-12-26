@@ -893,6 +893,182 @@ fn sequence_reorder_on_mut_span_widens_element_dependencies() {
 }
 
 #[test]
+fn opaque_carrier_preserves_per_loan_shared_and_exclusive_authority() {
+    let source = r#"pub trait Cursor {
+    fn step(mut self) -> (Span[u8] from self) ! (Span[u8] from value self)
+    fn tick(mut self) -> int
+}
+
+view struct OwnedCursor {
+    buf: Array[u8, 4],
+    label: Span[u8],
+    count: int,
+}
+
+impl Cursor for OwnedCursor {
+    fn step(mut self) -> (Span[u8] from self) ! (Span[u8] from value self) {
+        self.count += 1
+        if self.count == 1 {
+            return self.buf[0..1]
+        }
+        fail self.label
+    }
+    fn tick(mut self) -> int {
+        self.count += 1
+        self.count
+    }
+}
+
+view struct BorrowedCursor {
+    buf: MutSpan[u8],
+    label: Span[u8],
+    count: int,
+}
+
+impl Cursor for BorrowedCursor {
+    fn step(mut self) -> (Span[u8] from self) ! (Span[u8] from value self) {
+        self.count += 1
+        if self.count == 1 {
+            return self.buf[0..1]
+        }
+        fail self.label
+    }
+    fn tick(mut self) -> int {
+        self.count += 1
+        self.count
+    }
+}
+
+fn open_owned(label: Span[u8]) -> opaque Cursor from value label {
+    OwnedCursor { buf: [b'a', b'b', b'c', b'd'], label: label, count: 0 }
+}
+
+fn open_borrowed(take slot: MutSpan[u8], label: Span[u8]) -> opaque Cursor from (value slot, value label) {
+    BorrowedCursor { buf: take slot, label: label, count: 0 }
+}
+
+fn step_len[C: Cursor](mut c: C) -> int ! (Span[u8] from value c) {
+    let w = c.step()?
+    return w.len()
+}
+
+fn take_and_tick[C: Cursor](take c: C) -> int {
+    var cursor = take c
+    cursor.tick()
+}
+
+fn mut_to_shared(mut s: Array[u8, 4]) -> Span[u8] from s {
+    s[..]
+}
+
+fn main() {
+    var input: Array[u8, 4] = [b'w', b'e', b's', b't']
+    let saved_input = input[..]
+    var owned = open_owned(input[..])
+    let n1 = owned.tick()
+    assert(saved_input[0] == b'w' and n1 == 1)
+    let _first = step_len(mut owned) catch _ => return
+    match step_len(mut owned) {
+        Ok(_) => (),
+        Err(lbl) => {
+            let _again = step_len(mut owned) catch _ => 0
+            assert(lbl[0] == b'w')
+        }
+    }
+
+    var slot_buf: Array[u8, 4] = [b'a', b'b', b'c', b'd']
+    let saved_west = input[..]
+    let slot = mut slot_buf[..]
+    var mixed = open_borrowed(take slot, input[..])
+    let n2 = mixed.tick()
+    assert(saved_west[0] == b'w' and n2 == 1)
+    let n3 = take_and_tick(take mixed)
+    assert(saved_west[0] == b'w' and n3 == 2)
+
+    var src_arr: Array[u8, 4] = [b'm', b'u', b't', b's']
+    var mut_view = mut src_arr[..]
+    {
+        let sh1 = mut_view[..]
+        let sh2 = mut_view[..]
+        var from_reborrow = open_owned(sh1)
+        let n4 = from_reborrow.tick()
+        assert(sh2[0] == b'm' and n4 == 1)
+    }
+    mut_view[0] = b'z'
+
+    var mut_src: Array[u8, 4] = [b'r', b'o', b'u', b't']
+    let downgraded = mut_to_shared(mut mut_src)
+    let peer = downgraded[..]
+    var from_downgraded = open_owned(downgraded)
+    let n5 = from_downgraded.tick()
+    assert(peer[0] == b'r' and n5 == 1)
+}"#;
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(tmp.path(), "main.vro", source);
+    success(vero(tmp.path(), "check", &["main.vro"]));
+
+    let mutate_shared = source.replace(
+        "let _first = step_len(mut owned) catch _ => return",
+        "input[0] = b'!'\n    let _first = step_len(mut owned) catch _ => return",
+    );
+    reject(
+        "mutating shared backing of opaque cursor",
+        &mutate_shared,
+        "V1004",
+        "live loan",
+        line(&mutate_shared, "input[0] = b'!'"),
+        Some(line(&mutate_shared, "var owned = open_owned(input[..])")),
+    );
+
+    let alias_exclusive = source.replace(
+        "let n2 = mixed.tick()",
+        "let bad = slot_buf[..]\n    let n2 = mixed.tick()\n    assert(bad[0] == b'a')",
+    );
+    reject(
+        "aliasing exclusive slot backing of mixed opaque cursor",
+        &alias_exclusive,
+        "V1004",
+        "live loan",
+        line(&alias_exclusive, "let bad = slot_buf[..]"),
+        Some(line(&alias_exclusive, "let slot = mut slot_buf[..]")),
+    );
+
+    let mutate_reborrow_parent = source.replace(
+        "let n4 = from_reborrow.tick()",
+        "mut_view[0] = b'x'\n    let n4 = from_reborrow.tick()",
+    );
+    reject(
+        "mutating original MutSpan while opaque cursor holds shared reborrow",
+        &mutate_reborrow_parent,
+        "V1004",
+        "live loan",
+        line(&mutate_reborrow_parent, "mut_view[0] = b'x'"),
+        None,
+    );
+
+    let refill_borrowed_err = source.replace(
+        "let n3 = take_and_tick(take mixed)",
+        r#"let _m1 = step_len(mut mixed) catch _ => return
+    match step_len(mut mixed) {
+        Ok(_) => (),
+        Err(lbl) => {
+            let _m2 = step_len(mut mixed) catch _ => 0
+            assert(lbl[0] == b'w')
+        }
+    }
+    let n3 = take_and_tick(take mixed)"#,
+    );
+    reject(
+        "refilling mixed opaque cursor while whole-value error may retain exclusive slot",
+        &refill_borrowed_err,
+        "V1004",
+        "live loan",
+        line(&refill_borrowed_err, "let _m2 = step_len"),
+        None,
+    );
+}
+
+#[test]
 fn active_loan_rejects_mutation_but_last_use_ends_the_loan() {
     let before_main = FIXED_PAGE.split_once("fn main").unwrap().0;
     let source = format!(

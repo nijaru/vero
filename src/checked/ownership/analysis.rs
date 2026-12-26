@@ -1113,6 +1113,7 @@ impl Analyzer<'_> {
                                 parent.span = span_key(*span);
                                 parent.exclusive =
                                     exclusive && !*shared_backing && !parent.shared_capture;
+                                parent.shared_capture |= !exclusive || *shared_backing;
                             }
                             dependency
                         })
@@ -1149,7 +1150,7 @@ impl Analyzer<'_> {
                                 id,
                                 backing: place.clone(),
                                 exclusive,
-                                shared_capture: false,
+                                shared_capture: !exclusive,
                                 lifetime_only: *lifetime_only,
                                 span: span_key(*span),
                                 parents: BTreeSet::new(),
@@ -1172,7 +1173,7 @@ impl Analyzer<'_> {
                                     id,
                                     backing,
                                     exclusive,
-                                    shared_capture: false,
+                                    shared_capture: !exclusive || parent.shared_capture,
                                     lifetime_only: *lifetime_only,
                                     span: span_key(*span),
                                     parents,
@@ -1201,7 +1202,7 @@ impl Analyzer<'_> {
                                 id,
                                 backing: actual,
                                 exclusive,
-                                shared_capture: false,
+                                shared_capture: !exclusive,
                                 lifetime_only: *lifetime_only,
                                 span: span_key(*span),
                                 parents,
@@ -1998,6 +1999,7 @@ impl Analyzer<'_> {
                                     // while mutations still conflict.
                                     if shared_dest && let Some(loan) = &mut entry.loan {
                                         loan.exclusive = false;
+                                        loan.shared_capture = true;
                                     }
                                     target.insert(entry);
                                 }
@@ -2959,6 +2961,7 @@ impl Analyzer<'_> {
                             }
                             if path == result && dep.role == DependencyRole::Provenance {
                                 loan.exclusive = false;
+                                loan.shared_capture = true;
                             }
                         }
                         Some(dep)

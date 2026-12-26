@@ -398,9 +398,9 @@ fn incoming_views(
     origin: BackingOrigin,
     id: LoanId,
 ) -> Dependencies {
-    carrier_paths(program, generics, ty)
+    loans::carrier_shared_only(program, generics, ty)
         .into_iter()
-        .map(|component| {
+        .map(|(component, shared_only)| {
             let mut path = component.clone();
             path.push(Part::Referent);
             Dependency {
@@ -409,7 +409,7 @@ fn incoming_views(
                     id,
                     backing: Footprint { root, path },
                     exclusive: false,
-                    shared_capture: false,
+                    shared_capture: shared_only,
                     lifetime_only: matches!(ty, Type::ArenaVal(_)),
                     span: span_key(span),
                     parents: BTreeSet::new(),
