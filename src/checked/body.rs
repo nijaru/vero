@@ -136,6 +136,11 @@ pub(super) fn check(
     } else {
         Exit::Return
     };
+    let is_drop = body
+        .env
+        .impl_trait
+        .as_ref()
+        .is_some_and(|(trait_id, _)| *trait_id == body.checker.checked.builtins.drop_trait);
     ownership::check(
         &mut body.checker.checked,
         &body.env.generics,
@@ -147,6 +152,7 @@ pub(super) fn check(
         body.accessor
             .as_ref()
             .is_some_and(|(_, contract)| contract.always),
+        is_drop,
         &ownership::CaptureBindings::default(),
         &[],
         None,

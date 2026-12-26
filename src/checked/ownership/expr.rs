@@ -1317,6 +1317,7 @@ impl Builder<'_> {
     fn mutate_arguments(&mut self, args: &[CheckedArgument], target: &CallTarget) {
         for arg in args {
             let opaque = !matches!(target, CallTarget::Builtin(_));
+            let reorder = matches!(target, CallTarget::Builtin(BuiltinOp::SequenceReorder(_)));
             let (sources, grants) = regions::call_writebacks(self.program, target, arg.parameter);
             let accesses = || regions::receiver_accesses(grants, arg.value.span);
             // A writable view can move an array's dependencies between
@@ -1326,7 +1327,7 @@ impl Builder<'_> {
                 && matches!(arg.value.ty, Type::Array { .. })
                 && let Some(place) = self.places.get(&arg.value.id).cloned()
             {
-                self.writeback(place, &arg.value, &[], Vec::new(), opaque);
+                self.writeback(place, &arg.value, &[], Vec::new(), opaque || reorder);
             } else if arg.acquisition == Acquisition::Mut
                 && let Some(place) = self.places.get(&arg.value.id).cloned()
                 && !matches!(
@@ -1391,9 +1392,23 @@ impl Builder<'_> {
             }
             // Run element rebinding after declared writebacks so nested
             // descriptors keep their pre-call slice bounds during writeback
-            // resolution.
+            // resolution. Sequence reorders permute one level of elements
+            // without mutating any nested descriptor's referent.
             if opaque {
                 self.rebind_elements(&arg.value, arg.acquisition, grants);
+            } else if reorder
+                && arg.acquisition == Acquisition::MutSpan
+                && let Type::MutSpan(elem) = arg.value.ty.normalize(self.program, self.generics)
+                && elem.may_carry_view(self.program, self.generics)
+            {
+                self.emit(Event::RebindElements {
+                    sources: Vec::new(),
+                    argument: arg.value.id,
+                    path: Vec::new(),
+                    elem,
+                    span: arg.value.span,
+                    recurse: false,
+                });
             }
         }
     }

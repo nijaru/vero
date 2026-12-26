@@ -286,6 +286,7 @@ enum Event {
         path: Path,
         elem: Box<Type>,
         span: Span,
+        recurse: bool,
     },
     MutateArg {
         /// Caller place for place arguments; `None` for temporary
@@ -431,6 +432,7 @@ pub(super) fn check(
     block: &mut CheckedBlock,
     exit: Exit,
     require_yield: bool,
+    is_drop: bool,
     capture_bindings: &CaptureBindings,
     once_captures: &[LocalId],
     task_inputs: Option<TaskInputs>,
@@ -477,6 +479,7 @@ pub(super) fn check(
         from,
         task_inputs: builder.task_inputs.as_ref(),
         captures: capture_bindings,
+        is_drop,
     };
     let states = analyzer.solve(entry, initial)?;
     let mut partial_initializations = BTreeSet::new();
@@ -939,4 +942,5 @@ struct Analyzer<'a> {
     locals: &'a [CheckedLocal],
     from: &'a [DependencySource],
     task_inputs: Option<&'a TaskInputs>,
+    is_drop: bool,
 }

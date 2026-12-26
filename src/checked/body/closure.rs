@@ -576,6 +576,11 @@ impl Body<'_, '_> {
             source.param += env_len;
             source
         }));
+        let is_drop = child
+            .env
+            .impl_trait
+            .as_ref()
+            .is_some_and(|(trait_id, _)| *trait_id == child.program().builtins.drop_trait);
         let mut effects = ownership::check(
             &mut child.checker.checked,
             &child.env.generics,
@@ -585,6 +590,7 @@ impl Body<'_, '_> {
             &mut body,
             exit,
             false,
+            is_drop,
             &bindings,
             &once_captures,
             task_inputs,

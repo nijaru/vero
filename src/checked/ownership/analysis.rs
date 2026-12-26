@@ -335,6 +335,35 @@ impl Analyzer<'_> {
         false
     }
 
+    fn is_drop_external(&self, dest: &Footprint, resolved_or_direct: bool) -> Option<usize> {
+        if !self.is_drop {
+            return None;
+        }
+        let (index, _) = self.parameter(dest.root)?;
+        if dest.path.contains(&Part::Referent) || !resolved_or_direct {
+            Some(index)
+        } else {
+            None
+        }
+    }
+
+    fn drop_redistribute_violation(&self, index: usize, span: Span) -> Diagnostic {
+        let param = &self.params[index];
+        let mut error = Diagnostic::invalid(
+            "V1005",
+            "Drop cannot call an operation that may redistribute view dependencies in surviving storage",
+        )
+        .at(span);
+        error.related.push((
+            param.span,
+            format!(
+                "surviving storage reached through '{}' declared here",
+                param.name
+            ),
+        ));
+        error
+    }
+
     fn allowed_for_param(&self, dep: &Dependency, index: usize, _descriptor: bool) -> bool {
         match dep.origin {
             BackingOrigin::Known(Origin::Static) => true,
@@ -1360,7 +1389,45 @@ impl Analyzer<'_> {
                     && canonicals.len() == 1
                     && Self::is_exact_path(&canonicals[0].path);
                 if let Some(all_states) = all_states {
+                    if self.is_drop && *alias {
+                        let external_alias = state
+                            .values
+                            .get(&slot)
+                            .into_iter()
+                            .flatten()
+                            .filter(|d| d.role == DependencyRole::Alias)
+                            .find_map(|d| {
+                                let backing = &d.loan.as_ref()?.backing;
+                                let (index, _) = self.parameter(backing.root)?;
+                                backing.path.contains(&Part::Referent).then_some(index)
+                            });
+                        if let Some(index) = external_alias
+                            && let Some(dep) = incoming.iter().find(|dep| {
+                                !matches!(dep.origin, BackingOrigin::Known(Origin::Static))
+                            })
+                        {
+                            return Err(self.writeback_violation(
+                                index,
+                                dep,
+                                *span,
+                                "Drop cannot publish a view dependency into surviving storage",
+                            ));
+                        }
+                    }
                     for canonical in &canonicals {
+                        if let Some(index) =
+                            self.is_drop_external(canonical, direct || resolved_complete)
+                            && let Some(dep) = incoming.iter().find(|dep| {
+                                !matches!(dep.origin, BackingOrigin::Known(Origin::Static))
+                            })
+                        {
+                            return Err(self.writeback_violation(
+                                index,
+                                dep,
+                                *span,
+                                "Drop cannot publish a view dependency into surviving storage",
+                            ));
+                        }
                         if let Some((index, param)) = self.parameter(canonical.root) {
                             if direct && self.captures.exit_slots.contains(&param.local) {
                                 self.check_visit_result(all_states, &incoming, *span)?;
@@ -1761,6 +1828,7 @@ impl Analyzer<'_> {
                 path,
                 elem,
                 span,
+                recurse,
             } => {
                 // Follow writable descriptors through the caller's actual store.
                 // Recursive view types need only visit each backing cell once.
@@ -1823,9 +1891,11 @@ impl Analyzer<'_> {
                         } else {
                             vec![Vec::new()]
                         };
-                        let nested_targets: Vec<_> =
-                            loans::mutable_elements(self.program, self.generics, &dest_ty)
-                                .collect();
+                        let nested_targets: Vec<_> = if *recurse {
+                            loans::mutable_elements(self.program, self.generics, &dest_ty).collect()
+                        } else {
+                            Vec::new()
+                        };
                         let exact_descriptor = !descriptor_path
                             .iter()
                             .any(|part| matches!(part, Part::Index(None)));
@@ -1864,6 +1934,19 @@ impl Analyzer<'_> {
                             (cell_deps, views)
                         };
                         self.widen_carriers(state, &dest, &[], &dest_carriers, Some(*argument));
+                        if validate && let Some(index) = self.is_drop_external(&dest, true) {
+                            if let Some(dep) = forwarded.iter().find(|dep| {
+                                !matches!(dep.origin, BackingOrigin::Known(Origin::Static))
+                            }) {
+                                return Err(self.writeback_violation(
+                                    index,
+                                    dep,
+                                    *span,
+                                    "Drop cannot publish a view dependency into surviving storage",
+                                ));
+                            }
+                            return Err(self.drop_redistribute_violation(index, *span));
+                        }
                         let shared_dest =
                             loans::only_shared_backing(self.program, self.generics, &elem)
                                 || loans::only_shared_backing(
@@ -1993,15 +2076,17 @@ impl Analyzer<'_> {
                             stripped
                         }
                     };
+                    let mut resolved_complete = direct;
                     let mut destinations: Vec<(Footprint, Vec<Path>)> = match place {
                         Some(place) if direct => vec![(place.clone(), carriers.clone())],
                         Some(place) => {
-                            if let Some((finals, _, _)) = self.resolve_deref(
+                            if let Some((finals, _, complete)) = self.resolve_deref(
                                 state,
                                 state.values.get(&Slot::Local(place.root)),
                                 &place.path,
                                 deref_projections,
                             ) {
+                                resolved_complete = complete;
                                 finals
                                     .into_iter()
                                     .map(|(fp, _, exact_step)| {
@@ -2014,6 +2099,7 @@ impl Analyzer<'_> {
                                     })
                                     .collect()
                             } else {
+                                resolved_complete = false;
                                 let first = deref_projections[0];
                                 backing
                                     .into_iter()
@@ -2162,18 +2248,32 @@ impl Analyzer<'_> {
                     }
                     for (destination, dest_carriers) in destinations {
                         let destination = self.canonical_footprint(&destination);
-                        if validate
-                            && let Some((index, _)) = self.parameter(destination.root)
-                            && let Some(dep) = published
-                                .iter()
-                                .find(|dep| !self.allowed_for_param(dep, index, direct))
-                        {
-                            return Err(self.writeback_violation(
-                                index,
-                                dep,
-                                *span,
-                                "call would publish an undeclared or self-referential writeback dependency",
-                            ));
+                        if validate {
+                            if let Some(index) =
+                                self.is_drop_external(&destination, resolved_complete)
+                                && let Some(dep) = published.iter().find(|dep| {
+                                    !matches!(dep.origin, BackingOrigin::Known(Origin::Static))
+                                })
+                            {
+                                return Err(self.writeback_violation(
+                                    index,
+                                    dep,
+                                    *span,
+                                    "Drop cannot publish a view dependency into surviving storage",
+                                ));
+                            }
+                            if let Some((index, _)) = self.parameter(destination.root)
+                                && let Some(dep) = published
+                                    .iter()
+                                    .find(|dep| !self.allowed_for_param(dep, index, direct))
+                            {
+                                return Err(self.writeback_violation(
+                                    index,
+                                    dep,
+                                    *span,
+                                    "call would publish an undeclared or self-referential writeback dependency",
+                                ));
+                            }
                         }
                         let target = state
                             .values
@@ -2199,23 +2299,36 @@ impl Analyzer<'_> {
                 // Rebinding a descriptor does not require a new backing.
                 // Keep the original possibility and a shifted one, including
                 // when the descriptor itself lives in an indirectly named cell.
-                let mut slots = vec![(place.clone(), true)];
+                let mut slots = vec![(place.clone(), true, deref_projections.is_empty())];
                 if rebind.is_some()
                     && !deref_projections.is_empty()
-                    && let Some((targets, _, _)) = self.resolve_deref(
+                    && let Some((targets, _, complete)) = self.resolve_deref(
                         state,
                         state.values.get(&slot),
                         &place.path,
                         deref_projections,
                     )
                 {
-                    slots.extend(targets.into_iter().map(|(fp, _, exact)| (fp, exact)));
+                    slots.extend(
+                        targets
+                            .into_iter()
+                            .map(|(fp, _, exact)| (fp, exact, complete)),
+                    );
                 }
-                for (dest, exact) in slots {
+                let multi_cell =
+                    carriers.len() > 1 || carriers.iter().any(|c| !Self::is_exact_path(c));
+                for (dest, exact, resolved_or_direct) in slots {
                     // Sources and carriers are relative to the receiver, not
                     // the descriptor used to reach it. A coarse target may
                     // cover an enclosing aggregate instead.
                     let selected = if exact { sources.as_slice() } else { &[] };
+                    if validate
+                        && rebind.is_some()
+                        && (!exact || multi_cell)
+                        && let Some(index) = self.is_drop_external(&dest, resolved_or_direct)
+                    {
+                        return Err(self.drop_redistribute_violation(index, *span));
+                    }
                     self.widen_carriers(state, &dest, selected, carriers, *rebind);
                 }
             }

@@ -104,6 +104,7 @@ impl Builder<'_> {
                     path,
                     elem,
                     span: value.span,
+                    recurse: true,
                 });
             }
         }
@@ -531,7 +532,7 @@ pub(super) fn writeback_source(
     component: &[Part],
 ) -> bool {
     if sources.is_empty() {
-        starts_with(component, &place.path)
+        paths_overlap(program, &place.path, component)
     } else {
         // Opaque dependencies on an ancestor may back any selected member.
         sources

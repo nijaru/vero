@@ -536,6 +536,363 @@ fn replace_through_mut_span_tracks_exact_and_dynamic_targets() {
 }
 
 #[test]
+fn drop_cannot_publish_or_redistribute_view_dependencies() {
+    let invalid = [
+        (
+            "direct sibling store",
+            r#"view struct Evil { dst: MutSpan[Span[u8]], src: Span[u8] }
+impl Drop for Evil { fn drop(mut self) { self.dst[0] = self.src } }
+fn main() {}"#,
+            "self.dst[0] = self.src",
+            "Drop cannot publish",
+        ),
+        (
+            "single-descriptor element copy",
+            r#"view struct Guard { dst: MutSpan[Span[u8]] }
+impl Drop for Guard { fn drop(mut self) { self.dst[0] = self.dst[1] } }
+fn main() {}"#,
+            "self.dst[0] = self.dst[1]",
+            "Drop cannot publish",
+        ),
+        (
+            "single-descriptor reorder",
+            r#"view struct Guard { dst: MutSpan[Span[u8]] }
+impl Drop for Guard { fn drop(mut self) { self.dst.swap(0, 1) } }
+fn main() {}"#,
+            "self.dst.swap(0, 1)",
+            "Drop cannot call an operation",
+        ),
+        (
+            "broad helper on mut self",
+            r#"view struct Evil { dst: MutSpan[Span[u8]], src: Span[u8] }
+fn helper(mut e: Evil) { e.dst[0] = e.src }
+impl Drop for Evil { fn drop(mut self) { helper(mut self) } }
+fn main() {}"#,
+            "helper(mut self)",
+            "Drop cannot publish",
+        ),
+        (
+            "broad helper on mut self.dst",
+            r#"view struct Guard { dst: MutSpan[Span[u8]] }
+fn helper(mut s: MutSpan[Span[u8]]) { s[0] = s[1] }
+impl Drop for Guard { fn drop(mut self) { helper(mut self.dst) } }
+fn main() {}"#,
+            "helper(mut self.dst)",
+            "Drop cannot call an operation",
+        ),
+        (
+            "nested descriptor store",
+            r#"view struct Inner { dst: MutSpan[Span[u8]] }
+view struct Outer { inner: Inner, src: Span[u8] }
+impl Drop for Outer { fn drop(mut self) { self.inner.dst[0] = self.src } }
+fn main() {}"#,
+            "self.inner.dst[0] = self.src",
+            "Drop cannot publish",
+        ),
+        (
+            "local reborrow alias store",
+            r#"view struct Evil { dst: MutSpan[Span[u8]], src: Span[u8] }
+impl Drop for Evil {
+    fn drop(mut self) {
+        var sub = mut self.dst[..]
+        sub[0] = self.src
+    }
+}
+fn main() {}"#,
+            "sub[0] = self.src",
+            "Drop cannot publish",
+        ),
+        (
+            "local reborrow passed to take helper",
+            r#"view struct Guard { dst: MutSpan[Span[u8]] }
+fn evil(take s: MutSpan[Span[u8]]) { s[0] = s[1] }
+impl Drop for Guard {
+    fn drop(mut self) {
+        let sub = mut self.dst[..]
+        evil(take sub)
+    }
+}
+fn main() {}"#,
+            "evil(take sub)",
+            "Drop cannot call an operation",
+        ),
+        (
+            "replace into external cell",
+            r#"view struct Evil { dst: MutSpan[Span[u8]], src: Span[u8] }
+impl Drop for Evil {
+    fn drop(mut self) {
+        drop(replace(mut self.dst[0], self.src))
+    }
+}
+fn main() {}"#,
+            "drop(replace(mut self.dst[0], self.src))",
+            "Drop cannot publish",
+        ),
+        (
+            "generic non-storable carrier",
+            r#"view struct Guard[T: Copy] { dst: MutSpan[T], extra: T }
+impl[T: Copy] Drop for Guard[T] {
+    fn drop(mut self) {
+        self.dst[0] = self.extra
+    }
+}
+fn main() {}"#,
+            "self.dst[0] = self.extra",
+            "Drop cannot publish",
+        ),
+        (
+            "closure inside drop",
+            r#"view struct Evil { dst: MutSpan[Span[u8]], src: Span[u8] }
+impl Drop for Evil {
+    fn drop(mut self) {
+        let f = || { self.dst[0] = self.src }
+        f()
+    }
+}
+fn main() {}"#,
+            "let f = || { self.dst[0] = self.src }",
+            "Drop cannot publish",
+        ),
+        (
+            "defer inside drop",
+            r#"view struct Evil { dst: MutSpan[Span[u8]], src: Span[u8] }
+impl Drop for Evil {
+    fn drop(mut self) {
+        defer { self.dst[0] = self.src }
+    }
+}
+fn main() {}"#,
+            "defer { self.dst[0] = self.src }",
+            "Drop cannot publish",
+        ),
+        (
+            "yielding accessor inside drop",
+            r#"view struct Holder { s: Span[u8] }
+impl Holder {
+    accessor always slot(mut self) -> mut Span[u8] {
+        yield mut self.s
+    }
+}
+view struct Evil { dst: MutSpan[Holder], src: Span[u8] }
+impl Drop for Evil {
+    fn drop(mut self) {
+        with mut x = self.dst[0].slot() {
+            x = self.src
+        }
+    }
+}
+fn main() {}"#,
+            "x = self.src",
+            "Drop cannot publish",
+        ),
+        (
+            "explicit writeback helper",
+            r#"fn put(mut slot: Span[u8] <= value v, v: Span[u8]) { slot = v }
+view struct Evil { dst: MutSpan[Span[u8]], src: Span[u8] }
+impl Drop for Evil {
+    fn drop(mut self) {
+        put(mut self.dst[0], self.src)
+    }
+}
+fn main() {}"#,
+            "put(mut self.dst[0], self.src)",
+            "Drop cannot publish",
+        ),
+        (
+            "multi-carrier element helper",
+            r#"view struct Pair { a: Span[u8], b: Span[u8] }
+fn flip(mut p: Pair) { p.a = p.b }
+view struct Evil { dst: MutSpan[Pair] }
+impl Drop for Evil {
+    fn drop(mut self) {
+        flip(mut self.dst[0])
+    }
+}
+fn main() {}"#,
+            "flip(mut self.dst[0])",
+            "Drop cannot call an operation",
+        ),
+        (
+            "wildcard array element reorder",
+            r#"view struct Guard { dst: MutSpan[Array[Span[u8], 2]] }
+impl Drop for Guard {
+    fn drop(mut self) {
+        self.dst[0].swap(0, 1)
+    }
+}
+fn main() {}"#,
+            "self.dst[0].swap(0, 1)",
+            "Drop cannot call an operation",
+        ),
+    ];
+
+    for (name, source, needle, fragment) in invalid {
+        reject(name, source, "V1005", fragment, line(source, needle), None);
+    }
+
+    let valid = [
+        (
+            "static literal write with unrelated metadata",
+            r#"view struct SafeDrop { dst: MutSpan[Span[u8]], meta: Span[u8] }
+impl Drop for SafeDrop {
+    fn drop(mut self) {
+        self.dst[0] = b"ok"
+    }
+}
+fn main() {
+    var cells: Array[Span[u8], 1] = [b""]
+    {
+        var local: Array[u8, 4] = [b'x', b'y', b'z', b'w']
+        let ms = mut cells[..]
+        let _g = SafeDrop { dst: take ms, meta: local[..] }
+    }
+    assert(cells[0][0] == b'o')
+}"#,
+        ),
+        (
+            "narrowed scalar helper with metadata guard",
+            r#"fn clear_flag(mut flag: bool) { flag = false }
+view struct Guard { dst: MutSpan[Span[u8]], meta: Span[u8], active: bool }
+impl Drop for Guard {
+    fn drop(mut self) {
+        clear_flag(mut self.active)
+    }
+}
+fn main() {
+    var cells: Array[Span[u8], 1] = [b"ok"]
+    {
+        var local: Array[u8, 2] = [b'h', b'i']
+        let ms = mut cells[..]
+        let _g = Guard { dst: take ms, meta: local[..], active: true }
+    }
+    assert(cells[0][0] == b'o')
+}"#,
+        ),
+        (
+            "generic storable carrier",
+            r#"view struct Guard[T: Storable + Copy] { dst: MutSpan[T], extra: T }
+impl[T: Storable + Copy] Drop for Guard[T] {
+    fn drop(mut self) {
+        self.dst[0] = self.extra
+    }
+}
+fn main() {}"#,
+        ),
+        (
+            "local scratch reorder and single-carrier clear helper",
+            r#"fn clear(mut s: Span[u8]) { s = b"" }
+view struct Guard { dst: MutSpan[Span[u8]], meta: Span[u8] }
+impl Drop for Guard {
+    fn drop(mut self) {
+        var scratch: Array[Span[u8], 2] = [self.meta, b"ok"]
+        scratch.swap(0, 1)
+        clear(mut self.dst[0])
+    }
+}
+fn main() {}"#,
+        ),
+        (
+            "inline owned array mutated through local span",
+            r#"view struct LocalInline { arr: Array[Span[u8], 2], src: Span[u8] }
+impl Drop for LocalInline {
+    fn drop(mut self) {
+        var ms = mut self.arr[..]
+        ms[0] = self.src
+    }
+}
+fn main() {}"#,
+        ),
+    ];
+
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    for (i, (name, source)) in valid.iter().enumerate() {
+        let file = format!("valid_{i}.vro");
+        put(tmp.path(), &file, source);
+        let out = vero(tmp.path(), "check", &[&file]);
+        assert!(
+            out.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
+#[test]
+fn sequence_reorder_on_mut_span_widens_element_dependencies() {
+    for op in [
+        "ms.swap(0, 1)",
+        "ms.reverse()",
+        "ms.sort_unstable(|a, b| a[0].cmp(b[0]))",
+    ] {
+        let source = format!(
+            r#"fn main() {{
+    var cells: Array[Span[u8], 2] = [b"ok", b"ok"]
+    {{
+        var local: Array[u8, 4] = [b'D', b'E', b'A', b'D']
+        var ms = mut cells[..]
+        ms[1] = local[..]
+        {op}
+        ms[1] = b"ok"
+    }}
+    assert(cells[0][0] == b'D')
+}}"#
+        );
+        reject(
+            op,
+            &source,
+            "V1004",
+            "live loan",
+            line(&source, "var local"),
+            Some(line(&source, "ms[1] = local[..]")),
+        );
+    }
+
+    let subspan = r#"fn main() {
+    var cells: Array[Span[u8], 3] = [b"ok", b"ok", b"ok"]
+    {
+        var local: Array[u8, 4] = [b'D', b'E', b'A', b'D']
+        var tail = mut cells[1..3]
+        tail[1] = local[..]
+        tail.swap(0, 1)
+        tail[1] = b"ok"
+    }
+    assert(cells[1][0] == b'D')
+}"#;
+    reject(
+        "bounded subspan swap",
+        subspan,
+        "V1004",
+        "live loan",
+        line(subspan, "var local"),
+        Some(line(subspan, "tail[1] = local[..]")),
+    );
+
+    let valid = r#"fn main() {
+    var cells: Array[Span[u8], 2] = [b"aa", b"bb"]
+    var ms = mut cells[..]
+    ms.swap(0, 1)
+    ms.reverse()
+    assert(cells[0][0] == b'a')
+
+    var a: Array[Span[u8], 1] = [b"ok"]
+    var b: Array[Span[u8], 1] = [b"ok"]
+    {
+        var local: Array[u8, 4] = [b'D', b'E', b'A', b'D']
+        b[0] = local[..]
+        {
+            var arr = [mut a[..], mut b[..]]
+            arr.swap(0, 1)
+        }
+        b[0] = b"ok"
+    }
+    assert(a[0][0] == b'o')
+}"#;
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(tmp.path(), "main.vro", valid);
+    success(vero(tmp.path(), "check", &["main.vro"]));
+}
+
+#[test]
 fn active_loan_rejects_mutation_but_last_use_ends_the_loan() {
     let before_main = FIXED_PAGE.split_once("fn main").unwrap().0;
     let source = format!(
