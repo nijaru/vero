@@ -905,6 +905,48 @@ fn join_delivers_a_value_and_its_view_outlives_the_registrar() {
 }
 
 #[test]
+fn replacing_a_ticket_preserves_the_handle_and_result_dependencies_separately() {
+    let dir = temp();
+    let source = r#"
+fn main() -> void ! SpawnError {
+    var data = [1]
+    var buf = mut data[..]
+    scope s {
+        let task = s.spawn(|| take buf)?
+        var slots: Array[TaskHandle[MutSpan[int]]?, 2] = [None, None]
+        drop(replace(mut slots[0], Some(take task)))
+        let Some(h) = replace(mut slots[0], None) else { return }
+        buf = (take h).join()
+    }
+    buf[0] = 2
+}
+"#;
+    write(dir.path(), "main.vro", source);
+    success(vero(dir.path(), &["check", "main.vro"]));
+    reject_source(
+        dir.path(),
+        &source.replace("    buf[0] = 2", "    data[0] = 3\n    buf[0] = 2"),
+        "data[0] = 3",
+        &["conflicts with a live loan"],
+    );
+    reject_source(
+        dir.path(),
+        r#"
+fn main() -> void ! SpawnError {
+    var escaped: TaskHandle[int]? = None
+    scope s {
+        var slot = Some(s.spawn(|| 1)?)
+        escaped = replace(mut slot, None)
+    }
+    drop(take escaped)
+}
+"#,
+        "var slot = Some(s.spawn",
+        &["cannot escape"],
+    );
+}
+
+#[test]
 fn generic_task_delivers_a_moved_view_with_the_published_dependency() {
     let dir = temp();
     check_run(

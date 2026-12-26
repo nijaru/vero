@@ -1185,6 +1185,7 @@ impl Analyzer<'_> {
                 span,
                 requires_live,
                 alias,
+                replaced,
             } => {
                 let slot = Slot::Local(place.root);
                 let resolved = self.resolve_deref(
@@ -1236,6 +1237,14 @@ impl Analyzer<'_> {
                             }
                         }
                     }
+                }
+                if let Some(out) = replaced {
+                    // Load the stored value, not the temporary reborrow of
+                    // the destination or a cross product of result carriers.
+                    let prior = state.values.get(&slot);
+                    let loaded = self.load_through(state, prior, &place.path, deref_projections);
+                    let old = self.loaded_values(prior, place, &loaded);
+                    state.values.insert(*out, old);
                 }
                 let incoming = state.values.get(value).cloned().unwrap_or_default();
                 if validate
@@ -3288,6 +3297,10 @@ impl Event {
             | Self::GpuAdmit { out, .. }
             | Self::GpuWait { out, .. }
             | Self::Spawn(scope::Spawn { out, .. }) => Some(*out),
+            Self::Assign {
+                replaced: Some(out),
+                ..
+            } => Some(*out),
             Self::Assign {
                 place,
                 alias: false,

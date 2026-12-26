@@ -212,6 +212,8 @@ enum Event {
         span: Span,
         requires_live: bool,
         alias: bool,
+        /// `replace` returns the previous value instead of dropping it.
+        replaced: Option<Slot>,
     },
     BindProjection {
         local: LocalId,

@@ -538,6 +538,27 @@ impl Builder<'_> {
                 }
                 self.cleanup.pop();
                 self.emit(Event::Use(all));
+                // Only the prelude exchange guarantees an exact transfer. Keep
+                // the argument loans through evaluation, then use the same
+                // strong/weak store and publication checks as assignment.
+                if carries
+                    && matches!(target, CallTarget::Function(f, _) if *f == self.program.builtins.replace)
+                    && let Some(dst) = args.iter().find(|a| a.parameter == 0)
+                    && let Some(place) = dst.value.place()
+                    && let Some(footprint) = self.places.get(&dst.value.id)
+                {
+                    let value = args.iter().find(|a| a.parameter == 1).unwrap();
+                    self.emit(Event::Assign {
+                        place: footprint.clone(),
+                        deref_projections: self.deref_projections(place),
+                        value: Slot::Expr(value.value.id),
+                        span: dst.value.span,
+                        requires_live: true,
+                        alias: self.locals[place.root.0].borrowed,
+                        replaced: Some(out),
+                    });
+                    return;
+                }
                 // Raw intrinsics may borrow a descriptor or an owner, but do
                 // not write back through those checked borrows.
                 if !matches!(

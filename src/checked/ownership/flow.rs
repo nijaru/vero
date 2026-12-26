@@ -99,6 +99,7 @@ impl Builder<'_> {
                         span: place.span,
                         requires_live: op.is_some() || this.projects_owned_storage(place),
                         alias: this.locals[place.root.0].borrowed,
+                        replaced: None,
                     });
                 }),
                 CheckedStmt::Defer(id, expr) => self

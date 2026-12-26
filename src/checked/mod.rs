@@ -88,6 +88,7 @@ pub struct Builtins {
     pub allocation_error_enum: EnumId,
     pub(crate) map_insert: FnId,
     pub(crate) list_push: FnId,
+    pub(crate) replace: FnId,
     pub order_trait: TraitId,
     pub partial_order_trait: TraitId,
     operator_traits: [TraitId; operators::OPERATORS.len()],

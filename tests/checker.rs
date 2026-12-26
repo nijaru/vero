@@ -293,6 +293,48 @@ fn escape_keeps_the_causal_backing_through_coercion_result_and_propagation() {
 }
 
 #[test]
+fn replace_overwrites_only_a_definite_destination() {
+    let source = r#"fn main() {
+    var a = [1]
+    var b = [2]
+    let empty: Array[int, 0] = []
+    var slots = [a[..], empty[..]]
+    let old = replace(mut slots[0], b[..])
+    assert(old[0] == 1)
+    a[0] = 3
+    assert(slots[0][0] == 2)
+}"#;
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(tmp.path(), "main.vro", source);
+    success(vero(tmp.path(), "check", &["main.vro"]));
+
+    for (edit, write, borrow) in [
+        (
+            source.replace(
+                "let old = replace(mut slots[0]",
+                "let i = 1\n    let old = replace(mut slots[i]",
+            ),
+            "a[0] = 3",
+            "var slots",
+        ),
+        (
+            source.replace("a[0] = 3", "b[0] = 3"),
+            "b[0] = 3",
+            "let old",
+        ),
+    ] {
+        reject(
+            "live slot",
+            &edit,
+            "V1004",
+            "live loan",
+            line(&edit, write),
+            Some(line(&edit, borrow)),
+        );
+    }
+}
+
+#[test]
 fn active_loan_rejects_mutation_but_last_use_ends_the_loan() {
     let before_main = FIXED_PAGE.split_once("fn main").unwrap().0;
     let source = format!(

@@ -451,6 +451,7 @@ impl Checker<'_> {
                 f.params[1].writeback_from.push(old);
             } else {
                 f.from_sources.push(old);
+                self.checked.builtins.replace = id;
             }
             self.standard
                 .entry("prelude")
