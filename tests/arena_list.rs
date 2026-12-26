@@ -192,17 +192,30 @@ fn main() {
     ok(vero(root, &["build", "-o", "app"]));
     ok(Command::new(root.join("app")).output().unwrap());
 
-    // Opaque split results have separate authorities, not known offsets.
-    // A reborrow of a sibling is fine; the same child or parent is not.
-    fs::write(&path, main.replace("right[0]", "right[..][0]")).unwrap();
-    ok(vero(root, &["check"]));
-    for rhs in ["left[0]", "items[1]"] {
+    // Split siblings are disjoint. A temporary read of the same child
+    // also ends before writeback, but a retained view still conflicts.
+    for rhs in ["right[..][0]", "left[0]"] {
         fs::write(&path, main.replace("right[0]", rhs)).unwrap();
+        ok(vero(root, &["check"]));
+    }
+    for (edit, line) in [
+        (main.replace("right[0]", "items[1]"), 11),
+        (
+            main.replace(
+                "left[0] += right[0]",
+                "let saved = left[..]\n    left[0] += saved[0]\n    assert(saved[0] == 9)",
+            ),
+            12,
+        ),
+    ] {
+        fs::write(&path, &edit).unwrap();
         let out = vero(root, &["check", "--message-format", "json"]);
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(
-            !out.status.success() && err.contains("V1004") && err.contains("\"line\":11"),
-            "{rhs}: {err}"
+            !out.status.success()
+                && err.contains("V1004")
+                && err.contains(&format!("\"line\":{line}")),
+            "{edit}: {err}"
         );
     }
 
