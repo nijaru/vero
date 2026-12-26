@@ -639,7 +639,15 @@ impl Analyzer<'_> {
                 // observe the place as moved from this point onward.
                 if validate {
                     self.ready(state, place, *span)?;
-                    self.conflict(node, state, place, *span, true, &BTreeSet::new())?;
+                    self.conflict(
+                        node,
+                        state,
+                        place,
+                        *span,
+                        true,
+                        &BTreeSet::new(),
+                        Via::Direct,
+                    )?;
                 }
                 state.protected.insert(place.clone(), *span);
             }
@@ -989,7 +997,15 @@ impl Analyzer<'_> {
                         let backing = alias_backing(*origin, loan, &place.path);
                         let mut authority = loan.parents.clone();
                         authority.insert(loan.id);
-                        self.conflict(node, state, &backing, *span, exclusive, &authority)?;
+                        self.conflict(
+                            node,
+                            state,
+                            &backing,
+                            *span,
+                            exclusive,
+                            &authority,
+                            Via::Direct,
+                        )?;
                     }
                     if moving && place.path.iter().any(|part| matches!(part, Part::Index(_))) {
                         return Err(Diagnostic::invalid(
@@ -1005,9 +1021,18 @@ impl Analyzer<'_> {
                         *span,
                         exclusive || moving,
                         &BTreeSet::new(),
+                        Via::Direct,
                     )?;
                     for (actual, authority) in &dereference {
-                        self.conflict(node, state, actual, *span, exclusive || moving, authority)?;
+                        self.conflict(
+                            node,
+                            state,
+                            actual,
+                            *span,
+                            exclusive || moving,
+                            authority,
+                            Via::Deref(place, deref_projections),
+                        )?;
                     }
                     if moving {
                         for dep in &values {
@@ -1037,6 +1062,7 @@ impl Analyzer<'_> {
                                     *span,
                                     loan.exclusive || (!*shared_backing && !loan.shared_capture),
                                     &authority,
+                                    Via::Value(place, &dep.component),
                                 )?;
                             }
                         }
@@ -1075,6 +1101,7 @@ impl Analyzer<'_> {
                                     *span,
                                     borrow.exclusive,
                                     &borrow.parents,
+                                    Via::Value(place, &dep.component),
                                 )?;
                             }
                         }
@@ -1215,9 +1242,25 @@ impl Analyzer<'_> {
                         self.ready(state, place, *span)?;
                     }
                     self.check_field_restoration(state, place, *span)?;
-                    self.conflict(node, state, place, *span, true, &BTreeSet::new())?;
+                    self.conflict(
+                        node,
+                        state,
+                        place,
+                        *span,
+                        true,
+                        &BTreeSet::new(),
+                        Via::Direct,
+                    )?;
                     for (actual, authority) in &dereference {
-                        self.conflict(node, state, actual, *span, true, authority)?;
+                        self.conflict(
+                            node,
+                            state,
+                            actual,
+                            *span,
+                            true,
+                            authority,
+                            Via::Deref(place, deref_projections),
+                        )?;
                     }
                     if *alias {
                         for dep in state
@@ -1233,7 +1276,15 @@ impl Analyzer<'_> {
                                 let mut authority = parent.parents.clone();
                                 authority.insert(parent.id);
                                 let backing = alias_backing(dep.origin, parent, &place.path);
-                                self.conflict(node, state, &backing, *span, true, &authority)?;
+                                self.conflict(
+                                    node,
+                                    state,
+                                    &backing,
+                                    *span,
+                                    true,
+                                    &authority,
+                                    Via::Direct,
+                                )?;
                             }
                         }
                     }
@@ -1390,6 +1441,7 @@ impl Analyzer<'_> {
                         self.locals[id.0].span,
                         true,
                         &BTreeSet::new(),
+                        Via::Direct,
                     )?;
                 }
                 state.values.remove(&Slot::Local(*id));
@@ -1524,7 +1576,17 @@ impl Analyzer<'_> {
                     )?;
                 }
             }
-            Event::ReadIndex { source, span, part } => {
+            Event::ReadIndex {
+                source,
+                single_descriptor,
+                span,
+                part,
+            } => {
+                let via = if *single_descriptor {
+                    Via::Span(*source)
+                } else {
+                    Via::Direct
+                };
                 // A non-place element load materializes the landed cell's
                 // current facts into the descriptor slot (prefixed by the
                 // index part, which the following projection strips), so
@@ -1534,11 +1596,11 @@ impl Analyzer<'_> {
                     for (place, authority) in
                         dereferenced(state.values.get(source), &[Part::Index(None)], [0])
                     {
-                        self.conflict(node, state, &place, *span, false, &authority)?;
+                        self.conflict(node, state, &place, *span, false, &authority, via)?;
                     }
                     if let Some((_, targets, _)) = &loaded {
                         for (place, authority) in targets {
-                            self.conflict(node, state, place, *span, false, authority)?;
+                            self.conflict(node, state, place, *span, false, authority, via)?;
                         }
                     }
                 }
@@ -3120,6 +3182,43 @@ impl Analyzer<'_> {
         None
     }
 
+    // Only a single, statically identified exclusive descriptor can
+    // select one of its possible loans. A wildcard cell, opaque value or
+    // aggregate may hold several borrowers at once.
+    fn same_descriptor(&self, via: Via<'_>, slot: Slot, dep: &Dependency) -> bool {
+        if dep.role != DependencyRole::Provenance {
+            return false;
+        }
+        let (place, base, suffix) = match via {
+            Via::Direct => return false,
+            Via::Span(source) => return slot == source && dep.component.is_empty(),
+            Via::Deref(place, [index]) => (place, &place.path[..*index], &[][..]),
+            Via::Deref(..) => return false,
+            Via::Value(place, suffix) => (place, place.path.as_slice(), suffix),
+        };
+        if slot != Slot::Local(place.root)
+            || dep.component.strip_prefix(base) != Some(suffix)
+            || !Self::is_exact_path(&dep.component)
+        {
+            return false;
+        }
+        let mut ty = self.locals[place.root.0].ty.clone();
+        for part in &dep.component {
+            // A span index reaches another holder, even with a constant index.
+            if matches!(part, Part::Index(_))
+                && !matches!(
+                    ty.normalize(self.program, self.generics),
+                    Type::Array { .. }
+                )
+            {
+                return false;
+            }
+            ty = self.step_type(&ty, part);
+        }
+        loans::single_exclusive_descriptor(self.program, self.generics, &ty)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn conflict(
         &self,
         node: Node,
@@ -3128,6 +3227,7 @@ impl Analyzer<'_> {
         site: Span,
         exclusive: bool,
         authority: &BTreeSet<LoanId>,
+        via: Via<'_>,
     ) -> Result<()> {
         if let Some((_, exit)) = state
             .protected
@@ -3223,6 +3323,25 @@ impl Analyzer<'_> {
                 && !split_siblings(authority, active)
                 && overlaps(self.program, actual, &active.backing)
             {
+                // A merge retains all possible backing against outsiders.
+                // Suppress only the competing fact in the selected carrier,
+                // never its loan ID in another holder or a registered job.
+                if active.exclusive
+                    && !active.lifetime_only
+                    && let Some((slot, dep)) = holder
+                    && self.same_descriptor(via, *slot, dep)
+                    && state.values[slot].iter().any(|peer| {
+                        peer.role == DependencyRole::Provenance
+                            && peer.component == dep.component
+                            && peer.loan.as_ref().is_some_and(|loan| {
+                                loan.exclusive
+                                    && !loan.lifetime_only
+                                    && authority.contains(&loan.id)
+                            })
+                    })
+                {
+                    continue;
+                }
                 let message = regions::conflict_message(self.program, actual, &active.backing);
                 let mut error = Diagnostic::invalid("V1004", message).at(site);
                 let (file, start, end) = active.span;
@@ -3253,6 +3372,18 @@ impl Analyzer<'_> {
         }
         Ok(())
     }
+}
+
+/// Where this access got its authority, distinct from the backing it targets.
+#[derive(Clone, Copy)]
+enum Via<'a> {
+    Direct,
+    /// A component of a loaded or moved value.
+    Value(&'a Footprint, &'a [Part]),
+    /// The descriptor before a typed index or column projection.
+    Deref(&'a Footprint, &'a [usize]),
+    /// Indexing a non-place span expression.
+    Span(Slot),
 }
 
 // A checked split establishes disjointness even when neither child

@@ -341,6 +341,20 @@ pub(super) fn carrier_paths(
         .collect()
 }
 
+// A descriptor of dependent elements may also carry loans reached
+// through those elements. The outer component alone cannot distinguish them.
+pub(super) fn single_exclusive_descriptor(
+    program: &CheckedProgram,
+    generics: &GenericParams,
+    ty: &Type,
+) -> bool {
+    matches!(
+        ty.normalize(program, generics),
+        Type::MutSpan(elem) | Type::Mut(elem) | Type::Table(TableKind::Exclusive, elem)
+            if !elem.may_carry_view(program, generics)
+    )
+}
+
 // Exclusive descriptors returned together must be disjoint. This proof
 // comes from the result type, not a guess about a callee's split offset.
 pub(super) fn result_carriers(

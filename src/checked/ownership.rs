@@ -270,6 +270,7 @@ enum Event {
     },
     ReadIndex {
         source: Slot,
+        single_descriptor: bool,
         span: Span,
         part: Part,
     },

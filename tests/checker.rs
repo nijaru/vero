@@ -293,6 +293,77 @@ fn escape_keeps_the_causal_backing_through_coercion_result_and_propagation() {
 }
 
 #[test]
+fn alternative_exclusive_views_are_not_simultaneous_borrows() {
+    let source = r#"fn update(flag: bool) {
+    var a = [1]
+    assert((if flag { mut a[..] } else { mut a[..] })[0] == 1)
+    var selected = if flag { mut a[..] } else { mut a[..] }
+    selected[0] = 2
+    assert(selected[0] == 2)
+    var slot = Some(take selected)
+    for _ in 0..3 {
+        drop(replace(mut slot, None))
+        let next = mut a[..]
+        slot = Some(take next)
+    }
+}
+fn main() { update(true); update(false) }"#;
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(tmp.path(), "main.vro", source);
+    success(vero(tmp.path(), "check", &["main.vro"]));
+
+    for (edit, write, borrow) in [
+        (
+            source.replace("selected[0] = 2", "a[0] = 3\n    selected[0] = 2"),
+            "a[0] = 3",
+            "var selected",
+        ),
+        (
+            source.replace(
+                "selected[0] = 2",
+                "let prefix = selected[..]\n    selected[0] = 2\n    assert(prefix[0] == 1)",
+            ),
+            "selected[0] = 2",
+            "let prefix",
+        ),
+    ] {
+        reject(
+            "competing access",
+            &edit,
+            "V1004",
+            "live loan",
+            line(&edit, write),
+            Some(line(&edit, borrow)),
+        );
+    }
+}
+
+#[test]
+fn exclusive_views_in_sibling_cells_still_compete() {
+    for index in ["0", "i"] {
+        let source = format!(
+            r#"fn update(i: int) {{
+    var data = [1]
+    var parent = mut data[..]
+    let child = mut parent[..]
+    var both = [take parent, take child]
+    both[{index}][0] = 2
+    assert(both[1][0] == 1)
+}}
+fn main() {{ update(0) }}"#
+        );
+        reject(
+            "parent and child in one array",
+            &source,
+            "V1004",
+            "live loan",
+            line(&source, "][0] = 2"),
+            Some(line(&source, "let child")),
+        );
+    }
+}
+
+#[test]
 fn replace_overwrites_only_a_definite_destination() {
     let source = r#"fn main() {
     var a = [1]

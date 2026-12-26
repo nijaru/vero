@@ -281,11 +281,7 @@ impl Builder<'_> {
                 if matches!(part, Part::Index(_))
                     && matches!(source.ty, Type::Span(_) | Type::MutSpan(_))
                 {
-                    self.emit(Event::ReadIndex {
-                        source: Slot::Expr(source.id),
-                        span,
-                        part,
-                    });
+                    self.read_index(source, span, part);
                 }
                 self.set(out, vec![(vec![], Slot::Expr(source.id), vec![part])]);
             }
@@ -323,6 +319,19 @@ impl Builder<'_> {
                 });
             }
         }
+    }
+
+    fn read_index(&mut self, source: &CheckedExpr, span: Span, part: Part) {
+        self.emit(Event::ReadIndex {
+            source: Slot::Expr(source.id),
+            single_descriptor: loans::single_exclusive_descriptor(
+                self.program,
+                self.env(),
+                &source.ty,
+            ),
+            span,
+            part,
+        });
     }
 
     pub(super) fn expr(&mut self, expr: &mut CheckedExpr) {
@@ -455,11 +464,7 @@ impl Builder<'_> {
                 if matches!(part, Part::Index(_))
                     && matches!(source.ty, Type::Span(_) | Type::MutSpan(_))
                 {
-                    self.emit(Event::ReadIndex {
-                        source: Slot::Expr(source.id),
-                        span,
-                        part,
-                    });
+                    self.read_index(source, span, part);
                 }
                 self.finish_value(
                     out,
