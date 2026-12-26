@@ -406,6 +406,136 @@ fn replace_overwrites_only_a_definite_destination() {
 }
 
 #[test]
+fn replace_through_mut_param_checks_writeback() {
+    let source = r#"fn exchange(mut dst: Span[int] <= next, next: Span[int]) -> Span[int] from dst {
+    replace(mut dst, next)
+}
+fn main() {
+    var a = [1]
+    var b = [2]
+    var slot = a[..]
+    let old = exchange(mut slot, b[..])
+    assert(old[0] == 1)
+    assert(slot[0] == 2)
+}"#;
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(tmp.path(), "main.vro", source);
+    success(vero(tmp.path(), "check", &["main.vro"]));
+
+    let undeclared = source.replace("mut dst: Span[int] <= next", "mut dst: Span[int]");
+    reject(
+        "undeclared writeback in replace",
+        &undeclared,
+        "V1005",
+        "publish an undeclared",
+        line(&undeclared, "replace(mut dst, next)"),
+        None,
+    );
+
+    let local_escape = r#"fn bad(mut dst: Span[int]) -> Span[int] from dst {
+    let local = [9]
+    replace(mut dst, local[..])
+}
+fn main() {
+    var a = [1]
+    var slot = a[..]
+    let old = bad(mut slot)
+    assert(old[0] == 1)
+}"#;
+    reject(
+        "local view published via replace",
+        local_escape,
+        "V1005",
+        "publish an undeclared",
+        line(local_escape, "replace(mut dst, local[..])"),
+        None,
+    );
+
+    let live_old = source
+        .replace("assert(old[0] == 1)", "a[0] = 3\n    assert(old[0] == 1)")
+        .replace("assert(slot[0] == 2)", "");
+    reject(
+        "mutate backing of returned old view",
+        &live_old,
+        "V1004",
+        "live loan",
+        line(&live_old, "a[0] = 3"),
+        Some(line(&live_old, "let old = exchange")),
+    );
+
+    let live_new = source.replace("assert(slot[0] == 2)", "b[0] = 3\n    assert(slot[0] == 2)");
+    reject(
+        "mutate writeback backing published through replace",
+        &live_new,
+        "V1004",
+        "live loan",
+        line(&live_new, "b[0] = 3"),
+        Some(line(&live_new, "let old = exchange")),
+    );
+}
+
+#[test]
+fn replace_through_mut_span_tracks_exact_and_dynamic_targets() {
+    let source = r#"fn main() {
+    var a = [1]
+    var b = [2]
+    let empty: Array[int, 0] = []
+    var slots = [empty[..], empty[..]]
+    var ms = mut slots[..]
+    drop(replace(mut ms[0], a[..]))
+    let old = replace(mut ms[0], b[..])
+    assert(old[0] == 1)
+    a[0] = 3
+    assert(ms[0][0] == 2)
+}"#;
+    let tmp = TempDir::new(&std::env::temp_dir()).unwrap();
+    put(tmp.path(), "main.vro", source);
+    success(vero(tmp.path(), "check", &["main.vro"]));
+
+    let dynamic = source.replace(
+        "let old = replace(mut ms[0], b[..])",
+        "let i = 1\n    let old = replace(mut ms[i], b[..])",
+    );
+    reject(
+        "dynamic index through mut span does not kill slot 0",
+        &dynamic,
+        "V1004",
+        "live loan",
+        line(&dynamic, "a[0] = 3"),
+        Some(line(&dynamic, "drop(replace(mut ms[0], a[..]))")),
+    );
+
+    let mutate_new = source.replace("a[0] = 3", "b[0] = 3");
+    reject(
+        "mutate incoming backing stored through mut span",
+        &mutate_new,
+        "V1004",
+        "live loan",
+        line(&mutate_new, "b[0] = 3"),
+        Some(line(&mutate_new, "let old = replace")),
+    );
+
+    let local_escape = r#"fn main() {
+    var a = [1]
+    var slots = [a[..]]
+    var ms = mut slots[..]
+    {
+        let local = [9]
+        drop(replace(mut ms[0], local[..]))
+    }
+    assert(ms[0][0] == 9)
+}"#;
+    reject(
+        "local view stored via replace through mut span",
+        local_escape,
+        "V1004",
+        "live loan",
+        line(local_escape, "let local = [9]"),
+        Some(line(local_escape, "drop(replace(mut ms[0], local[..]))")),
+    );
+}
+
+#[test]
 fn active_loan_rejects_mutation_but_last_use_ends_the_loan() {
     let before_main = FIXED_PAGE.split_once("fn main").unwrap().0;
     let source = format!(
