@@ -1,0 +1,386 @@
+use super::*;
+use crate::checked::{BinaryOp as B, Type, UnaryOp, VariantId, VariantPayload};
+use crate::mir::{Inst, MirConstantValue as C, StoreTarget};
+
+fn integer(t: &Type) -> bool {
+    matches!(
+        t,
+        Type::Int
+            | Type::UInt
+            | Type::I8
+            | Type::I16
+            | Type::I32
+            | Type::I64
+            | Type::U8
+            | Type::U16
+            | Type::U32
+            | Type::U64
+            | Type::Index(_)
+    )
+}
+fn element(t: &Type) -> Option<&Type> {
+    match t {
+        Type::Array { elem, .. }
+        | Type::Span(elem)
+        | Type::MutSpan(elem)
+        | Type::List(elem)
+        | Type::Deque(elem) => Some(elem),
+        _ => None,
+    }
+}
+
+impl<E: MirTypeEnv, P: Phase> BodyVerifier<'_, E, P> {
+    fn variant(
+        &self,
+        t: &Type,
+        id: VariantId,
+        field: Option<usize>,
+        result: Option<&Type>,
+    ) -> bool {
+        let payload = match (t, id) {
+            (Type::Option(_), VariantId::None) => return field.is_none(),
+            (Type::Option(t), VariantId::Some)
+            | (Type::Result { ok: t, .. }, VariantId::Ok)
+            | (Type::Result { err: t, .. }, VariantId::Err) => t.as_ref(),
+            (Type::Enum(e, args), VariantId::Enum(owner, i)) if *e == owner => {
+                let Some(v) = self
+                    .env
+                    .program()
+                    .enums
+                    .get(e.0)
+                    .and_then(|e| e.variants.get(i))
+                else {
+                    return false;
+                };
+                let Some(i) = field else { return true };
+                let ty = match &v.payload {
+                    VariantPayload::Unit => None,
+                    VariantPayload::Tuple(ts) => ts.get(i),
+                    VariantPayload::Record(fs) => fs.get(i).map(|f| &f.ty),
+                };
+                return ty.is_some_and(|t| Some(&t.substitute(args)) == result);
+            }
+            _ => return false,
+        };
+        field.is_none() || (field == Some(0) && Some(payload) == result)
+    }
+    pub(super) fn valid_signature(&self, i: &Inst) -> bool {
+        let b = self.body;
+        let s = &b.semantics;
+        let ty = |v: ValueId| &b.values[v].ty;
+        let val = |v: ValueId| ty(v).as_value().map(|t| self.env.checked_type(t));
+        let place = |p| self.env.checked_type(&b.places[p].ty);
+        let result = i.result.map(ty);
+        let out = i.result.and_then(val);
+        let boolean = Some(&Type::Bool);
+        let deadline_ty = |v| matches!(val(v),Some(Type::Struct(id,args)) if args.is_empty() && self.env.program().structs.get(id.0).is_some_and(|s|s.name=="Instant"));
+        if matches!(result, Some(MirTy::PendingExit(_)))
+            && !matches!(
+                i.kind,
+                InstKind::BeginExit { .. }
+                    | InstKind::ForwardPending { .. }
+                    | InstKind::PrepareCrossing { .. }
+                    | InstKind::ExtractPendingPayload { .. }
+            )
+        {
+            return false;
+        }
+        match &i.kind {
+            InstKind::Constant(id) => {
+                let c = &s.constants[*id];
+                let t = self.env.checked_type(&c.ty);
+                if let Some(MirTy::SiteTag(open)) = result {
+                    return matches!(c.value,C::Int(n) if n>=0 && n<i128::from(s.opens[*open].yield_site_count))
+                        && *t == Type::Int;
+                }
+                out == Some(t)
+                    && match &c.value {
+                        C::Bool(_) => *t == Type::Bool,
+                        C::Int(_) => integer(t),
+                        C::Unit => *t == Type::Void,
+                        C::FloatBits { is_f32, bits } => {
+                            if *is_f32 {
+                                *t == Type::F32 && *bits <= u64::from(u32::MAX)
+                            } else {
+                                *t == Type::F64
+                            }
+                        }
+                        C::NullPtr => matches!(t, Type::RawPtr(..) | Type::CaptureAddress),
+                        C::FunctionAddress(_) => {
+                            matches!(t, Type::FnPointer(_) | Type::Callable(_))
+                        }
+                        C::Str(_) => *t == Type::Str,
+                        C::Bytes(_) => element(t) == Some(&Type::U8),
+                        C::Symbolic(_) => true,
+                    }
+            }
+            InstKind::Unary(op, v) => {
+                out == val(*v)
+                    && out.is_some_and(|t| match op {
+                        UnaryOp::Not => *t == Type::Bool,
+                        UnaryOp::BitNot => integer(t),
+                        UnaryOp::Negate => {
+                            integer(t)
+                                || matches!(
+                                    t,
+                                    Type::F32 | Type::F64 | Type::Simd(..) | Type::Param(_)
+                                )
+                        }
+                    })
+            }
+            InstKind::Binary(op, l, r) => {
+                let (Some(a), Some(z)) = (val(*l), val(*r)) else {
+                    return false;
+                };
+                match op {
+                    B::And | B::Or => a == z && *a == Type::Bool && out == boolean,
+                    B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge => a == z && out == boolean,
+                    B::Shl | B::Shr => integer(a) && integer(z) && out == Some(a),
+                    B::BitAnd | B::BitOr | B::BitXor => a == z && integer(a) && out == Some(a),
+                    _ => {
+                        a == z
+                            && out == Some(a)
+                            && (integer(a)
+                                || matches!(
+                                    a,
+                                    Type::F32 | Type::F64 | Type::Simd(..) | Type::Param(_)
+                                ))
+                    }
+                }
+            }
+            InstKind::Acquire(id) => out == Some(place(s.accesses[*id].place)),
+            InstKind::PresentAddress {
+                address,
+                activation,
+            } => {
+                val(*address) == Some(&Type::CaptureAddress)
+                    && matches!(result,Some(MirTy::PlaceRef(t)) if t==&b.locals[s.opens[*activation].binding].ty)
+            }
+            InstKind::AddressOf(p) => {
+                matches!(result,Some(MirTy::PlaceRef(t)) if t==&b.places[*p].ty)
+            }
+            InstKind::Store(id) => {
+                let plan = &s.stores[*id];
+                if result.is_some() {
+                    return false;
+                }
+                match plan.target {
+                    StoreTarget::Place(p) => {
+                        let dst = &b.places[p];
+                        plan.op.is_none()
+                            && (val(plan.value) == Some(place(p))
+                                || (dst.projections.is_empty()
+                                    && (b.locals[dst.root].borrowed
+                                        || matches!(
+                                            b.locals[dst.root].kind,
+                                            LocalKind::ProjectionBinding { .. }
+                                        ))
+                                    && matches!(ty(plan.value),MirTy::PlaceRef(t) if t==&dst.ty)))
+                    }
+                    StoreTarget::Address(v) => {
+                        matches!(ty(v),MirTy::PlaceRef(t) if ty(plan.value).as_value()==Some(t))
+                    }
+                }
+            }
+            InstKind::LoadIndex { base, index, .. } => {
+                val(*index).is_some_and(integer) && out.is_some() && out == element(place(*base))
+            }
+            InstKind::StoreIndex {
+                base, index, value, ..
+            } => {
+                result.is_none()
+                    && val(*index).is_some_and(integer)
+                    && val(*value).is_some()
+                    && val(*value) == element(place(*base))
+            }
+            InstKind::MakeSpan { place: p, mutable } => {
+                matches!(
+                    (mutable, out),
+                    (true, Some(Type::MutSpan(_))) | (false, Some(Type::Span(_)))
+                ) && out.and_then(element) == element(place(*p))
+            }
+            InstKind::IsVariant { value, variant } => {
+                out == boolean && val(*value).is_some_and(|t| self.variant(t, *variant, None, None))
+            }
+            InstKind::VariantField {
+                value,
+                variant,
+                field,
+            } => {
+                out.is_some()
+                    && val(*value).is_some_and(|t| self.variant(t, *variant, Some(*field), out))
+            }
+            InstKind::Spawn {
+                registrar,
+                task_env,
+                ..
+            } => {
+                val(*registrar) == Some(&Type::Scope)
+                    && matches!(
+                        val(*task_env),
+                        Some(
+                            Type::Tuple(_)
+                                | Type::Closure(_)
+                                | Type::Callable(_)
+                                | Type::FnPointer(_)
+                        )
+                    )
+                    && matches!(out, Some(Type::Result { ok, err }) if matches!(&**ok, Type::TaskHandle(_)) && match &**err {
+                        Type::Enum(..) => true,
+                        // spawn_with returns the first prepared capture on refusal.
+                        Type::Tuple(pair) => {
+                            let first = match val(*task_env) {
+                                Some(Type::Tuple(fields)) => fields.first(),
+                                Some(Type::Closure(shape)) => shape.fields.first().map(|(_, ty)| ty),
+                                _ => None,
+                            };
+                            matches!(pair.as_slice(), [Type::Enum(..), item] if Some(item) == first)
+                        }
+                        _ => false,
+                    })
+            }
+            InstKind::JoinTask(v) => {
+                matches!(val(*v),Some(Type::TaskHandle(t)) if out==Some(t.as_ref()))
+            }
+            InstKind::Effect(op) => {
+                result.is_none()
+                    && match *op {
+                        ObligationOp::EnterScope { deadline, .. } => {
+                            deadline.is_none_or(deadline_ty)
+                        }
+                        ObligationOp::EnterCancelContext { slot, deadline } => {
+                            matches!(b.locals[slot].kind, LocalKind::CancelContext { .. })
+                                && deadline_ty(deadline)
+                        }
+                        ObligationOp::ExitCancelContext { slot } => {
+                            matches!(b.locals[slot].kind, LocalKind::CancelContext { .. })
+                        }
+                        ObligationOp::DropValue { value } | ObligationOp::ReportError { value } => {
+                            val(value).is_some()
+                        }
+                        ObligationOp::EndProjection {
+                            activation,
+                            binding,
+                        } => s.opens[activation].binding == binding,
+                        _ => true,
+                    }
+            }
+            InstKind::Call(id) => {
+                let plan = &s.calls[*id];
+                let t = &plan.return_ty;
+                use crate::mir::MirCallTarget;
+                let valid_args = |params: &[(crate::checked::ParamIntent, Type)], ret: &Type| {
+                    if params.len() != plan.args.len() || ret != self.env.checked_type(t) {
+                        return false;
+                    }
+                    let mut seen = BTreeSet::new();
+                    plan.args.iter().all(|a| {
+                        let Some((intent, expected)) = params.get(a.parameter) else { return false; };
+                        if !seen.insert(a.parameter) { return false; }
+                        let actual = match ty(a.value) {
+                            MirTy::PlaceRef(t) if crate::mir::lower::indirect_input(*intent, expected) => self.env.checked_type(t),
+                            MirTy::Value(t) if intent.access() != crate::checked::ParamIntent::Mut || matches!(expected, Type::Dyn(_) | Type::MutSpan(_)) => self.env.checked_type(t),
+                            _ => return false,
+                        };
+                        actual == expected || matches!((actual, expected), (Type::MutSpan(a), Type::Span(b)) if a == b)
+                    })
+                };
+                if let MirCallTarget::Function { id, type_args } = &plan.target {
+                    let Some(callee) = self.env.program().functions.get(id.0) else {
+                        return false;
+                    };
+                    let substitutions: Vec<_> = type_args
+                        .iter()
+                        .map(|t| self.env.checked_type(t).clone())
+                        .collect();
+                    let instantiate = |ty: &Type| {
+                        if substitutions.is_empty() {
+                            ty.clone()
+                        } else {
+                            ty.substitute(&substitutions)
+                        }
+                    };
+                    let params: Vec<_> = callee
+                        .params
+                        .iter()
+                        .map(|p| (p.intent, instantiate(&p.ty)))
+                        .collect();
+                    if !valid_args(&params, &instantiate(&callee.call_type())) {
+                        return false;
+                    }
+                } else if let MirCallTarget::Callable { callee, direct } = &plan.target {
+                    let valid = match (direct, val(*callee)) {
+                        (Some(id), Some(Type::Tuple(fields))) => {
+                            let Some(function) = self.env.program().functions.get(id.0) else {
+                                return false;
+                            };
+                            let Some(explicit) = function.params.get(fields.len()..) else {
+                                return false;
+                            };
+                            let environment = match b.values[*callee].kind {
+                                ValueKind::Inst { block, inst } => b.blocks[block]
+                                    .instructions
+                                    .iter()
+                                    .find(|i| i.id == inst)
+                                    .and_then(|i| match i.kind {
+                                        InstKind::MakeEnvironment(id) => Some(&s.environments[id]),
+                                        _ => None,
+                                    }),
+                                ValueKind::BlockParam { .. } => None,
+                            };
+                            for (index, (field, p)) in
+                                fields.iter().zip(&function.params).enumerate()
+                            {
+                                if *field != Type::CaptureAddress {
+                                    if field != &p.ty {
+                                        return false;
+                                    }
+                                    continue;
+                                }
+                                if let Some(env) = environment {
+                                    let Some(capture) = env.captures.get(index) else {
+                                        return false;
+                                    };
+                                    if !matches!(ty(capture.value), MirTy::PlaceRef(t) | MirTy::Value(t) if self.env.checked_type(t) == &p.ty)
+                                    {
+                                        return false;
+                                    }
+                                } else if !crate::mir::lower::indirect_input(p.intent, &p.ty) {
+                                    return false;
+                                }
+                            }
+                            let params: Vec<_> =
+                                explicit.iter().map(|p| (p.intent, p.ty.clone())).collect();
+                            valid_args(&params, &function.call_type())
+                        }
+                        (None, Some(Type::FnPointer(sig) | Type::Callable(sig))) => {
+                            valid_args(&sig.params, &sig.result)
+                        }
+                        (None, Some(Type::Closure(shape))) => {
+                            valid_args(&shape.signature.params, &shape.signature.result)
+                        }
+                        _ => false,
+                    };
+                    if !valid {
+                        return false;
+                    }
+                }
+                if self.env.is_void(t) {
+                    result.is_none()
+                } else {
+                    out == Some(self.env.checked_type(t))
+                }
+            }
+            InstKind::MakeEnvironment(id) => {
+                out == Some(self.env.checked_type(&s.environments[*id].env_ty))
+            }
+            InstKind::Aggregate(..) | InstKind::Project { .. } => out.is_some(),
+            InstKind::Device(_) => result.is_none(),
+            // Checked against their route signatures in the pending verifier.
+            InstKind::BeginExit { .. }
+            | InstKind::PrepareCrossing { .. }
+            | InstKind::ForwardPending { .. }
+            | InstKind::ExtractPendingPayload { .. } => true,
+        }
+    }
+}

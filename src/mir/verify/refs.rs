@@ -1,0 +1,290 @@
+//! Validate even orphaned plans. Nothing here indexes by an unchecked ID.
+use super::{VerifyErrorKind, inst_uses, term_uses};
+use crate::mir::*;
+
+type Failure = (VerifyErrorKind, String);
+fn check<I: Idx, T>(arena: &IndexVec<I, T>, id: I) -> Result<(), Failure> {
+    if arena.get(id).is_some() {
+        Ok(())
+    } else {
+        Err((
+            VerifyErrorKind::MissingSemanticPlan,
+            format!("out of bounds: {id:?}"),
+        ))
+    }
+}
+
+pub(super) fn validate<T: Clone, P: Phase>(b: &Body<T, P>) -> Result<(), Failure> {
+    let s = &b.semantics;
+    let origin = |id| check(&b.source.spans, id);
+    let value = |id| check(&b.values, id);
+    let local = |id| check(&b.locals, id);
+    let block = |id| check(&b.blocks, id);
+    let open =
+        |id| check(&s.opens, id).map_err(|(_, msg)| (VerifyErrorKind::ActivationAffinity, msg));
+    let edge = |e: &Edge| {
+        block(e.target)?;
+        e.arguments.iter().copied().try_for_each(value)
+    };
+    let ty = |t: &MirTy<T>| match t {
+        MirTy::PendingExit(id) => check(&s.pending_specs, *id),
+        MirTy::SiteTag(id) => open(*id),
+        _ => Ok(()),
+    };
+    block(b.entry)?;
+    let mut params = BTreeSet::new();
+    for l in b.locals.iter() {
+        origin(l.origin)?;
+        if let LocalKind::Param { index, .. } = l.kind
+            && (index >= b.param_count || !params.insert(index))
+        {
+            return Err((
+                VerifyErrorKind::InvalidCfg,
+                "duplicate or invalid parameter index".into(),
+            ));
+        }
+        if let LocalKind::ProjectionBinding { activation } = l.kind {
+            open(activation)?
+        }
+    }
+    for p in b.places.iter() {
+        local(p.root)?;
+        for proj in &p.projections {
+            if let PlaceProjection::Index { index, .. } = proj {
+                value(*index)?
+            }
+        }
+    }
+    for scope in b.scopes.iter() {
+        origin(scope.origin)?;
+        if let Some(id) = scope.parent {
+            check(&b.scopes, id)?
+        }
+    }
+    for o in b.obligations.iter() {
+        check(&b.scopes, o.scope)?;
+        match o.kind {
+            ObligationKind::AccessorActivation(id) => open(id)?,
+            ObligationKind::DropLocal(id)
+            | ObligationKind::TaskScope(id)
+            | ObligationKind::GpuScope(id)
+            | ObligationKind::CancelContext(id) => local(id)?,
+        }
+    }
+    if let Structure::Structured(tree) = &b.structure {
+        for &id in &tree.cleanup_entries {
+            block(id)?;
+        }
+        for (&h, r) in &tree.markers {
+            block(h)?;
+            match *r {
+                Region::Selection { merge } => block(merge)?,
+                Region::Loop {
+                    merge, continuing, ..
+                } => {
+                    block(merge)?;
+                    block(continuing)?
+                }
+            }
+        }
+    }
+    for p in s.accesses.iter() {
+        check(&b.places, p.place)?
+    }
+    for p in s.stores.iter() {
+        value(p.value)?;
+        match p.target {
+            StoreTarget::Place(id) => check(&b.places, id)?,
+            StoreTarget::Address(v) => value(v)?,
+        }
+    }
+    for p in s.calls.iter() {
+        for a in &p.args {
+            value(a.value)?
+        }
+        match p.target {
+            MirCallTarget::Callable { callee, .. } => value(callee)?,
+            MirCallTarget::Builtin(
+                MirBuiltinOp::GpuDownload { registrar } | MirBuiltinOp::GpuSubmit { registrar, .. },
+            ) => local(registrar)?,
+            _ => {}
+        }
+    }
+    for p in s.environments.iter() {
+        for c in &p.captures {
+            value(c.value)?
+        }
+    }
+    for p in s.exit_sites.iter() {
+        origin(p.origin)?
+    }
+    for p in s.checked_ops.iter() {
+        origin(p.origin)?;
+        p.operands.iter().copied().try_for_each(value)?
+    }
+    for p in s.traps.iter() {
+        origin(p.origin)?
+    }
+    for p in s.pending_specs.iter() {
+        if p.routes.is_empty() {
+            return Err((
+                VerifyErrorKind::PendingExitViolation,
+                "empty pending spec".into(),
+            ));
+        }
+        for r in &p.routes {
+            if let Some(t) = &r.payload_ty {
+                ty(t)?
+            }
+        }
+        for &slot in &p.allowed_gpu_slots {
+            local(slot)?;
+            if !matches!(b.locals[slot].kind, LocalKind::GpuRegistrar { .. }) {
+                return Err((
+                    VerifyErrorKind::DrainViolation,
+                    "invalid allowed GPU slot".into(),
+                ));
+            }
+        }
+    }
+    for p in s.opens.iter() {
+        local(p.binding)?;
+        check(&s.pending_specs, p.pending_spec)?;
+        edge(&p.provider_entry)?
+    }
+    for p in s.yields.iter() {
+        open(p.activation)?;
+        value(p.address)?;
+        edge(&p.caller_body)?
+    }
+    for p in s.resumes.iter() {
+        open(p.activation)?;
+        p.pending
+            .into_iter()
+            .chain(p.site_tag)
+            .try_for_each(value)?;
+        for t in &p.targets {
+            edge(&t.edge)?
+        }
+    }
+    for p in s.dispatches.iter() {
+        check(&s.pending_specs, p.spec)?;
+        p.pending.into_iter().try_for_each(value)?;
+        for a in &p.arms {
+            if a.route_index as usize >= s.pending_specs[p.spec].routes.len() {
+                return Err((
+                    VerifyErrorKind::PendingExitViolation,
+                    "dispatch route out of bounds".into(),
+                ));
+            }
+            edge(&a.edge)?
+        }
+    }
+    let mut ids = BTreeMap::new();
+    for (bb, blk) in b.blocks.iter_enumerated() {
+        blk.params.iter().copied().try_for_each(value)?;
+        for inst in &blk.instructions {
+            origin(inst.origin)?;
+            if inst.id.0 >= b.next_inst || ids.insert(inst.id, (bb, inst.result)).is_some() {
+                return Err((
+                    VerifyErrorKind::SsaViolation,
+                    format!("invalid instruction ID {:?}", inst.id),
+                ));
+            }
+            inst.result.into_iter().try_for_each(value)?;
+            inst_uses(b, &inst.kind).into_iter().try_for_each(value)?;
+            match inst.kind {
+                InstKind::Constant(i) => check(&s.constants, i)?,
+                InstKind::Acquire(i) => check(&s.accesses, i)?,
+                InstKind::Store(i) => check(&s.stores, i)?,
+                InstKind::Call(i) => check(&s.calls, i)?,
+                InstKind::MakeEnvironment(i) => check(&s.environments, i)?,
+                InstKind::AddressOf(i)
+                | InstKind::MakeSpan { place: i, .. }
+                | InstKind::StoreIndex { base: i, .. }
+                | InstKind::LoadIndex { base: i, .. } => check(&b.places, i)?,
+                InstKind::BeginExit { site, spec, .. } => {
+                    check(&s.exit_sites, site)?;
+                    check(&s.pending_specs, spec)?
+                }
+                InstKind::PrepareCrossing { scope, .. } => local(scope)?,
+                InstKind::ForwardPending {
+                    from_spec, to_spec, ..
+                } => {
+                    check(&s.pending_specs, from_spec)?;
+                    check(&s.pending_specs, to_spec)?
+                }
+                InstKind::ExtractPendingPayload { spec, .. } => check(&s.pending_specs, spec)?,
+                InstKind::Effect(ref op) => match *op {
+                    ObligationOp::EnterScope { registrar, .. }
+                    | ObligationOp::CancelScope { registrar }
+                    | ObligationOp::DrainScope { registrar } => local(registrar)?,
+                    ObligationOp::InitGpuScope { slot }
+                    | ObligationOp::DrainGpu { slot, .. }
+                    | ObligationOp::EnterCancelContext { slot, .. }
+                    | ObligationOp::ExitCancelContext { slot } => local(slot)?,
+                    ObligationOp::StorageDead { local: id }
+                    | ObligationOp::DropLocal { local: id } => local(id)?,
+                    ObligationOp::EndProjection {
+                        activation,
+                        binding,
+                    } => {
+                        open(activation)?;
+                        local(binding)?
+                    }
+                    ObligationOp::ProtectPlace { place, site } => {
+                        check(&b.places, place)?;
+                        check(&s.exit_sites, site)?
+                    }
+                    ObligationOp::DropValue { .. } | ObligationOp::ReportError { .. } => {}
+                },
+                InstKind::PresentAddress { activation, .. } => open(activation)?,
+                InstKind::Unary(..)
+                | InstKind::Binary(..)
+                | InstKind::Aggregate(..)
+                | InstKind::Project { .. }
+                | InstKind::Spawn { .. }
+                | InstKind::JoinTask(_)
+                | InstKind::IsVariant { .. }
+                | InstKind::VariantField { .. }
+                | InstKind::Device(_) => {}
+            }
+        }
+        match blk.terminator {
+            Terminator::Checked { operation, .. } => check(&s.checked_ops, operation)?,
+            Terminator::OpenAccessor(id) => open(id)?,
+            Terminator::AccessorYield(id) => check(&s.yields, id)?,
+            Terminator::Resume(id) => check(&s.resumes, id)?,
+            Terminator::DispatchPending(id) => check(&s.dispatches, id)?,
+            Terminator::Trap(id) => check(&s.traps, id)?,
+            Terminator::Branch { .. }
+            | Terminator::SwitchVariant { .. }
+            | Terminator::Goto(_)
+            | Terminator::Return(_)
+            | Terminator::Unreachable => {}
+        }
+        term_uses(b, &blk.terminator)
+            .into_iter()
+            .try_for_each(value)?;
+        for e in blk.terminator.edges(s) {
+            edge(e)?
+        }
+    }
+    for (v, d) in b.values.iter_enumerated() {
+        origin(d.origin)?;
+        ty(&d.ty)?;
+        let valid = match d.kind {
+            ValueKind::Inst { block, inst } => ids.get(&inst) == Some(&(block, Some(v))),
+            ValueKind::BlockParam { block: bb, index } => {
+                b.blocks.get(bb).and_then(|x| x.params.get(index as usize)) == Some(&v)
+            }
+        };
+        if !valid {
+            return Err((
+                VerifyErrorKind::SsaViolation,
+                format!("invalid definition for {v:?}"),
+            ));
+        }
+    }
+    Ok(())
+}

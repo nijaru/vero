@@ -1,0 +1,649 @@
+//! LLVM 23 native qualification. The control uses the production MLIR pipeline.
+mod stage1;
+
+use std::path::Path;
+use std::process::{Command, Output};
+use vero::backend::{self, Rustc, Tools, llvm};
+use vero::util::TempDir;
+
+fn run(binary: &Path, case: Case) -> Output {
+    let mut command = Command::new(binary);
+    let harness = matches!(case, Case::Harness | Case::Receipt(_));
+    let receipt = binary.with_extension("receipt");
+    if let Case::Receipt(reason) = case {
+        command
+            .env("VERO_GPU_BACKEND", "vulkan")
+            .env("VK_DRIVER_FILES", LAVAPIPE)
+            .env("VERO_GATE4_RECEIPT", &receipt)
+            .env("VERO_GATE4_HOLD", format!("1:publish:{reason}"));
+    } else {
+        command.env("VERO_GPU_BACKEND", "disabled");
+    }
+    let confirmation = binary.with_extension("confirm");
+    if harness {
+        command
+            .env("VERO_TEST_INDEX", "0")
+            .env("VERO_TEST_CONFIRM_PATH", &confirmation);
+    }
+    let output = command.output().unwrap();
+    if harness {
+        assert_eq!(
+            std::fs::read(confirmation).unwrap_or_default(),
+            b"VERO\x01\0\0\0\0\0\0\0\0\0\0\0\0",
+            "{output:?}"
+        );
+    }
+    if let Case::Receipt(reason) = case {
+        let log = std::fs::read_to_string(receipt).unwrap();
+        assert!(
+            log.contains(&format!("gate=publish release={reason}"))
+                && log.contains("copies=3 live=0"),
+            "{log}"
+        );
+    }
+    output
+}
+
+const LAVAPIPE: &str = "/usr/share/vulkan/icd.d/lvp_icd.json";
+
+#[derive(Clone, Copy)]
+enum Case {
+    Hello,
+    Success,
+    Trap(&'static str),
+    ReportedTrap(&'static [u8]),
+    Error(&'static [u8]),
+    Output(&'static [u8]),
+    Harness,
+    Receipt(&'static str),
+}
+
+fn qualify((program, sources): stage1::Program, case: Case) -> String {
+    let required = std::env::var("VERO_REQUIRE_LLVM").as_deref() == Ok("1");
+    let only = std::env::var("VERO_LLVM_ONLY").as_deref() == Ok("1");
+    if let Err(reason) = llvm::discover_tools() {
+        assert!(!required, "{reason}");
+        eprintln!("skipping native qualification: {reason}");
+        return llvm::lower_to_llvm_ir(&program, &sources, "", "").unwrap();
+    }
+    if !only && let Err(reason) = Tools::discover() {
+        assert!(!required, "MLIR control required: {reason}");
+        eprintln!("skipping native qualification: {reason}");
+        return llvm::lower_to_llvm_ir(&program, &sources, "", "").unwrap();
+    }
+    let mut unoptimized = String::new();
+    let harness = matches!(case, Case::Harness | Case::Receipt(_));
+    let tests = harness.then_some(&[0usize][..]);
+    for level in [0, 2] {
+        let compiler = Rustc::probe().with_program_opt(level);
+        let temp = TempDir::new(&std::env::temp_dir()).unwrap();
+        let (binary, ir) =
+            llvm::build_executable_via_llvm(&program, &sources, &[], temp.path(), &compiler, tests)
+                .unwrap();
+        assert!(!ir.contains("!llvm."));
+        if level == 0 {
+            unoptimized = ir;
+        }
+        let direct = run(&binary, case);
+        assert_eq!(
+            direct.stdout,
+            match case {
+                Case::Hello => &b"Vero\n"[..],
+                Case::Output(bytes) => bytes,
+                _ => b"",
+            },
+            "-O{level}: {direct:?}"
+        );
+        if let Case::Error(stderr) = case {
+            assert_eq!(direct.status.code(), Some(1), "{direct:?}");
+            assert_eq!(direct.stderr, stderr, "{direct:?}");
+        } else if let Case::ReportedTrap(report) = case {
+            assert!(
+                !direct.status.success() && direct.stderr.starts_with(report),
+                "{direct:?}"
+            );
+            assert!(
+                String::from_utf8_lossy(&direct.stderr[report.len()..]).contains("explicit trap"),
+                "{direct:?}"
+            );
+        } else if let Case::Trap(message) = case {
+            assert!(!direct.status.success());
+            assert!(
+                String::from_utf8_lossy(&direct.stderr).contains(message),
+                "{direct:?}"
+            );
+        } else {
+            assert!(
+                direct.status.success() && direct.stderr.is_empty(),
+                "-O{level}: {direct:?}"
+            );
+        }
+        if only {
+            continue;
+        }
+        let mlir = TempDir::new(temp.path()).unwrap();
+        let control = if let Some(indices) = tests {
+            backend::build_test_harness(
+                &program,
+                &sources,
+                &[],
+                indices,
+                mlir.path(),
+                &compiler,
+                None,
+            )
+            .unwrap()
+        } else {
+            let control = mlir.path().join("control");
+            backend::build_with_artifact(&program, &sources, &[], &control, &compiler, None)
+                .unwrap();
+            control
+        };
+        assert_eq!(direct, run(&control, case), "-O{level}");
+    }
+    unoptimized
+}
+
+#[test]
+fn hello() {
+    qualify(stage1::hello(), Case::Hello);
+}
+#[test]
+fn checked_loop() {
+    qualify(stage1::check(stage1::LOOP), Case::Success);
+}
+#[test]
+fn bounds_trap() {
+    qualify(
+        stage1::check(&stage1::LOOP.replace("sum_range(a, 4)", "sum_range(a, 5)")),
+        Case::Trap("index out of bounds"),
+    );
+}
+#[test]
+fn protected_result() {
+    qualify(stage1::check(stage1::DEFER), Case::Success);
+}
+#[test]
+fn singleton() {
+    qualify(stage1::check(stage1::SINGLETON), Case::Success);
+}
+#[test]
+fn nested_main() {
+    qualify(stage1::check(&stage1::nested()), Case::Success);
+}
+#[test]
+fn nested_harness() {
+    qualify(stage1::check(&stage1::nested()), Case::Harness);
+}
+#[test]
+fn generic_callback() {
+    qualify(stage1::callback(), Case::Success);
+}
+#[test]
+fn nested_mapper() {
+    qualify(stage1::check(stage1::MAPPER), Case::Success);
+}
+#[test]
+fn portable_helper() {
+    qualify(stage1::check(stage1::PORTABLE), Case::Success);
+}
+
+#[test]
+fn gpu_unavailable() {
+    qualify(
+        stage1::check(
+            r#"import std.gpu
+fn main() {
+    let Err(error) = gpu.open() else { trap() }
+    match error { .Unavailable => assert(true)
+        _ => trap() }
+}"#,
+        ),
+        Case::Success,
+    );
+}
+
+#[test]
+fn gpu_ordinary_receipt() {
+    let source = r#"import std.gpu
+fn download() -> int {
+    var host = [0u32; 2]
+    let d = gpu.open() catch _ => return 37
+    let src = d.upload.[u32]([4u32, 9]) catch _ => trap()
+    let copy = d.download_async(src.span(), mut host) catch _ => trap()
+    drop(take copy)
+    var scratch = [0u32; 2]
+    for i in 0..2 {
+        let ticket = d.download_async(src.span(), mut scratch) catch _ => trap()
+        (take ticket).wait() catch _ => trap()
+    }
+    return 38
+}
+fn main() { assert(download() == 37) }
+test "early" { assert(download() == 37) }"#;
+    let ir = if Path::new(LAVAPIPE).exists() {
+        // The retirement probe holds read 1 until reads 2 and 3 have completed.
+        // A pre-cancelled crossing must pass reason 2, not the ordinary zero.
+        let cancelled = source
+            .replace("var host", "scope s {\n    var host")
+            .replace("return 38", "s.cancel()\n    return 38\n    }")
+            .replace("== 37", "== 38");
+        qualify(stage1::check(&cancelled), Case::Receipt("cancel"));
+        let void = cancelled
+            .replace("download() -> int", "download()")
+            .replace("return 37", "trap()")
+            .replace("return 38", "return")
+            .replace("assert(download() == 38)", "download()");
+        qualify(stage1::check(&void), Case::Receipt("cancel"));
+        let failure = source
+            .replace("download() -> int", "download() -> int ! int")
+            .replace("return 37", "trap()")
+            .replace("return 38", "fail 45")
+            .replace("download() == 37", "(download() catch e => e) == 45");
+        qualify(stage1::check(&failure), Case::Receipt("error"));
+        qualify(
+            stage1::check(&source.replace("== 37", "== 38")),
+            Case::Receipt("drain"),
+        )
+    } else {
+        qualify(stage1::check(source), Case::Harness)
+    };
+    assert!(ir.contains("call void @__vero_gpu_drain"));
+}
+
+#[test]
+fn singleton_payload_and_linear_growth() {
+    let sizes = [2, 4, 8].map(|n| {
+        let ir = qualify(stage1::check(&stage1::nested_exits(n)), Case::Success);
+        assert!(!ir.contains("switch i32"));
+        [
+            ir.lines().filter(|l| l.ends_with(':')).count(),
+            ir.lines().filter(|l| l.starts_with("  ")).count(),
+        ]
+    });
+    for i in 0..2 {
+        let delta = sizes[1][i] - sizes[0][i];
+        assert!(delta > 0);
+        assert_eq!(sizes[2][i] - sizes[1][i], 2 * delta, "{sizes:?}");
+    }
+}
+
+#[test]
+fn distinct_forward_routes() {
+    let source = stage1::SINGLETON
+        .split("fn bump")
+        .next()
+        .unwrap()
+        .to_owned()
+        + r#"
+fn read(mut a: Cell, mut b: Cell, mode: int) -> int ! bool {
+    with mut x = a.value() {
+        if mode == 0 { fail false }
+        with mut y = b.value() {
+            if mode == 1 { return x + y }
+            if mode == 2 { fail true }
+        }
+        return 100
+    }
+}
+fn main() {
+    var a = Cell { n: 12 }
+    var b = Cell { n: 25 }
+    assert((read(mut a, mut b, 1) catch _ => -1) == 37)
+    let Err(e) = read(mut a, mut b, 2) else { trap() }
+    assert(e)
+    assert(a.n == 14 and b.n == 27)
+}"#;
+    let program = stage1::check(&source);
+    let native = vero::lower::specialize(&program.0).unwrap();
+    let mir = vero::mir::lower::build_specialized_module(&native.checked);
+    assert!(mir.functions.values().any(|b| b.0.blocks.iter().flat_map(|b| &b.instructions).any(|inst|matches!(&inst.kind,vero::mir::InstKind::ForwardPending{route_map,..} if route_map.iter().any(|(src,dst)| src!=dst)))));
+    let ir = qualify(program, Case::Success);
+    assert!(ir.contains("forward_join"));
+}
+
+#[test]
+fn multi_yield() {
+    qualify(
+        stage1::check(
+            r#"struct Pair { x: int, y: int }
+impl Pair {
+    accessor pick(mut self, side: bool) -> mut int {
+        if side { yield mut self.x } else { yield mut self.y }
+    }
+}
+fn read(mut c: Pair, side: bool) -> int {
+    if let mut v = c.pick(side) { if v > 0 { return v } }
+    return 0
+}
+fn main() {
+    var p = Pair { x: 7, y: 9 }
+    assert(read(mut p, true) == 7)
+    assert(read(mut p, false) == 9)
+}"#,
+        ),
+        Case::Success,
+    );
+}
+
+#[test]
+fn borrowed_sum() {
+    qualify(
+        stage1::check(
+            r#"fn read(item: Option[Text]) -> bool {
+    if let Some(other) = item { assert(other.str() == "borrow") }
+    return match item { Some(t) => t.str() == "borrow"
+        None => false }
+}
+fn main() { let owned = Some(text("borrow") catch _ => trap())
+    assert(read(owned))
+    drop(take owned)
+}"#,
+        ),
+        Case::Success,
+    );
+}
+
+#[test]
+fn moved_text() {
+    qualify(
+        stage1::check(
+            r#"fn pass(take owner: Text) -> Text { return take owner }
+fn main() {
+    let owned = text("retained") catch _ => trap()
+    let returned = pass(take owned)
+    assert(returned.str() == "retained")
+    drop(take returned)
+}"#,
+        ),
+        Case::Success,
+    );
+}
+
+#[test]
+fn drop_paths_and_overwrite() {
+    qualify(
+        stage1::check(
+            r#"struct Token { name: Text }
+impl Drop for Token { fn drop(mut self) { print(self.name.str()) catch _ => trap() } }
+fn token(s: Str) -> Token { return Token { name: text(s) catch _ => trap() } }
+struct Pair { left: Token, right: Token }
+fn pass(take owner: Token) -> Token { return take owner }
+fn main() {
+    var p = Pair { left: token("a"), right: token("b") }
+    let first = pass(take p.left)
+    p.left = token("c")
+    p.right = token("d")
+    drop(take first)
+    let nested = Some(([token("e"), token("f")], token("g")))
+    drop(take nested)
+}"#,
+        ),
+        Case::Output(b"b\na\ng\nf\ne\nd\nc\n"),
+    );
+}
+
+#[test]
+fn captured_task_and_result_drop() {
+    let ir = qualify(
+        stage1::check(
+            r#"struct Token { n: int }
+impl Drop for Token { fn drop(mut self) { assert(self.n == 42); print("result") catch _ => trap() } }
+fn pass(take h: TaskHandle[Token]) -> TaskHandle[Token] from h { return take h }
+fn main() {
+    var n = 2
+    let input = [40, 1]
+    scope s {
+        let h = s.spawn(|| { n += input[0]; return Token { n: n } }) catch _ => trap()
+        let moved = pass(take h)
+        drop(take moved)
+    }
+    assert(n == 42)
+}"#,
+        ),
+        Case::Output(b"result\n"),
+    );
+    assert!(
+        ir.lines()
+            .any(|l| l.contains("call ptr @__vero_scope_spawn") && l.contains("ptr @vero_drop_"))
+    );
+}
+
+#[test]
+fn refused_task() {
+    qualify(
+        stage1::check(
+            r#"struct Token { n: int }
+impl Drop for Token { fn drop(mut self) { print("released") catch _ => trap() } }
+fn main() {
+    scope s {
+        s.cancel()
+        var item = Token { n: 41 }
+        let Err(_) = s.spawn(take(item) || { item.n += 1 }) else { trap() }
+        let pending = Token { n: 42 }
+        let Err((.Refused, recovered)) = s.spawn_with(take pending, |x| take x) else { trap() }
+        assert(recovered.n == 42)
+        drop(take recovered)
+    }
+}"#,
+        ),
+        Case::Output(b"released\nreleased\n"),
+    );
+}
+
+#[test]
+fn direct_capture() {
+    qualify(
+        stage1::check(
+            r#"fn main() {
+    let pair = [10, 32]
+    let add = |i: int| pair[0] + pair[i]
+    assert(add(1) == 42)
+    var n = 1
+    let advance = |delta: int| { n += delta; return n }
+    assert(advance(10) == 11)
+    assert(advance(31) == 42)
+}"#,
+        ),
+        Case::Success,
+    );
+}
+
+#[test]
+fn abandoned_temporaries() {
+    qualify(
+        stage1::check(
+            r#"struct Token { name: Text }
+impl Drop for Token { fn drop(mut self) { print(self.name.str()) catch _ => trap() } }
+fn token(s: Str) -> Token { return Token { name: text(s) catch _ => trap() } }
+fn failer() -> ! int { fail 9 }
+fn discard(take t: Token, n: int) { assert(n == 0) }
+fn exercise() -> ! int {
+    let lexical = token("lexical")
+    defer { print("defer") catch _ => trap() }
+    let _ = token("wildcard")
+    discard(token("arg"), { failer()?; 0 })
+}
+fn main() { exercise() catch e => assert(e == 9) }"#,
+        ),
+        Case::Output(b"wildcard\narg\ndefer\nlexical\n"),
+    );
+}
+
+#[test]
+fn full_expression_and_guard_owners() {
+    qualify(
+        stage1::check(
+            r#"struct Token { name: Text }
+impl Drop for Token { fn drop(mut self) { print(self.name.str()) catch _ => trap() } }
+fn token(s: Str) -> Token { return Token { name: text(s) catch _ => trap() } }
+fn label(t: Token) -> Str from t { return t.name.str() }
+fn failer() -> ! int { fail 9 }
+fn exercise() -> ! int {
+    print(label(token("view"))) catch _ => trap()
+    match token("guard") {
+        _ if { failer()?; true } => {},
+        _ => {},
+    }
+}
+fn main() { exercise() catch e => assert(e == 9) }"#,
+        ),
+        Case::Output(b"view\nview\nguard\n"),
+    );
+}
+
+#[test]
+fn accessor_argument_survives_early_return() {
+    qualify(
+        stage1::check(
+            r#"struct Token { name: Text }
+impl Drop for Token { fn drop(mut self) { print(self.name.str()) catch _ => trap() } }
+fn token(s: Str) -> Token { return Token { name: text(s) catch _ => trap() } }
+struct Cell { n: int }
+impl Cell {
+    accessor always value(mut self, t: Token) -> mut int {
+        defer {
+            print("resume") catch _ => trap()
+            print(t.name.str()) catch _ => trap()
+        }
+        yield mut self.n
+    }
+}
+fn read(mut c: Cell) -> int {
+    defer { print("outer") catch _ => trap() }
+    with mut x = c.value(token("argument")) {
+        let inner = token("body")
+        return x
+    }
+}
+fn main() { var c = Cell { n: 1 }; assert(read(mut c) == 1) }"#,
+        ),
+        Case::Output(b"body\nresume\nargument\nargument\nouter\n"),
+    );
+}
+
+#[test]
+fn catch_and_defer_temporary_owners() {
+    qualify(
+        stage1::check(
+            r#"struct Token { n: int }
+impl Drop for Token { fn drop(mut self) { print(if self.n == 1 { "catch" } else { "defer" }) catch _ => trap() } }
+fn observe(t: Token) { print("read") catch _ => trap() }
+fn recover(t: Token) -> int { observe(t); return t.n }
+fn failer() -> int ! int { fail 9 }
+fn body(n: int) { assert(n == 1); print("body") catch _ => trap() }
+fn main() {
+    defer { print("end") catch _ => trap() }
+    defer observe(Token { n: 2 })
+    body(failer() catch _ => recover(Token { n: 1 }))
+}"#,
+        ),
+        Case::Output(b"read\ncatch\nbody\nread\ndefer\nend\n"),
+    );
+}
+
+#[test]
+fn fresh_mutable_argument() {
+    qualify(
+        stage1::check(stage1::FRESH_MUT),
+        Case::Output(b"1\n2\ndone\n"),
+    );
+}
+
+#[test]
+fn report_precedes_trapping_drop() {
+    qualify(
+        stage1::check(
+            r#"struct Problem { pub code: int }
+impl Drop for Problem { fn drop(mut self) { trap() } }
+fn bad() -> ! Problem { fail Problem { code: 7 } }
+fn main() { bad()? }"#,
+        ),
+        Case::ReportedTrap(b"Problem { code: 7 }\n"),
+    );
+}
+
+#[test]
+fn report_error() {
+    for header in ["", " -> ! int"] {
+        qualify(
+            stage1::check(&format!(
+                "fn failer() -> ! int {{ fail 9 }}\nfn main(){header} {{ failer()? }}"
+            )),
+            Case::Error(b"9\n"),
+        );
+    }
+}
+
+#[test]
+fn array_to_mutable_span() {
+    qualify(stage1::check(stage1::MUT_SPAN), Case::Success);
+}
+
+#[test]
+fn temporary_span() {
+    qualify(stage1::check(stage1::SPAN), Case::Success);
+}
+#[test]
+fn pending_cleanup_accessor() {
+    qualify(stage1::check(stage1::DEFER_PICK), Case::Success);
+}
+#[test]
+fn nested_pattern() {
+    qualify(stage1::check(stage1::PATTERN), Case::Success);
+}
+#[test]
+fn mutable_gpu_span() {
+    qualify(stage1::check(stage1::MUT_GPU), Case::Success);
+}
+#[test]
+fn linear_task_cancellation() {
+    stage1::deep_fixture(|| {
+        for n in [2, 4, 8, 16] {
+            let ir = qualify(stage1::check(&stage1::task_exits(n)), Case::Success);
+            assert_eq!(ir.matches("call void @__vero_scope_cancel(").count(), n);
+        }
+    });
+}
+
+#[test]
+fn checked_arithmetic() {
+    for (expr, case) in [
+        ("(-9223372036854775807 - 1) % -1", Case::Success),
+        ("1 >> -1", Case::Trap("shift count out of bounds")),
+        ("1 << 63", Case::Trap("left shift overflow")),
+        ("9223372036854775807 + 1", Case::Trap("integer overflow")),
+    ] {
+        qualify(
+            stage1::check(&format!("fn main() {{ assert(({expr}) == 0) }}")),
+            case,
+        );
+    }
+}
+
+#[test]
+fn assignment_order() {
+    qualify(
+        stage1::check(
+            r#"fn bump(mut i: int) -> int { i += 1; return i }
+fn main() {
+    var i = 0
+    var xs = [0, 0, 0]
+    xs[bump(mut i)] = bump(mut i)
+    assert(xs[2] == 1 and i == 2)
+}"#,
+        ),
+        Case::Success,
+    );
+    qualify(
+        stage1::check(
+            r#"fn bump() -> int { trap() }
+fn oob() -> int { return 2 }
+fn main() {
+    var xs = [0, 0]
+    xs[oob()] += bump()
+}"#,
+        ),
+        Case::Trap("index out of bounds"),
+    );
+}

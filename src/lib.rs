@@ -5,6 +5,7 @@ pub mod diag;
 pub mod hir;
 pub mod lower;
 pub mod lsp;
+pub mod mir;
 pub mod pkg;
 pub mod syntax;
 pub mod util;

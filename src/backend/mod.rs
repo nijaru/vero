@@ -7,6 +7,7 @@ mod deque_tests;
 mod erasure_tests;
 mod gpu_abi;
 mod layout;
+pub mod llvm;
 #[cfg(test)]
 mod map_tests;
 mod metal;
@@ -207,7 +208,12 @@ fn publisher_lock(root: &Path, key: &str) -> Option<fs::File> {
 }
 
 pub fn prepare_runtime(source: &str) -> Result<Runtime, String> {
-    prepare_runtime_for_target(source, false, false, &Rustc::probe())
+    prepare_runtime_for_target(
+        source,
+        false,
+        RuntimeTarget::Mlir { library: false },
+        &Rustc::probe(),
+    )
 }
 
 /// One invocation's runtime compiler identity, shared by the artifact and runtime keys.
@@ -253,10 +259,15 @@ impl Rustc {
     }
 }
 
+enum RuntimeTarget {
+    Mlir { library: bool },
+    DirectLlvm,
+}
+
 fn prepare_runtime_for_target(
     source: &str,
     gpu: bool,
-    library: bool,
+    target: RuntimeTarget,
     compiler: &Rustc,
 ) -> Result<Runtime, String> {
     if !cfg!(all(
@@ -301,7 +312,13 @@ fn prepare_runtime_for_target(
     // rustc --verbose includes its normalized host triple (including GNU vs
     // musl). Darwin also folds the deployment target into the emitted triple.
     let deployment = std::env::var_os("MACOSX_DEPLOYMENT_TARGET").unwrap_or_default();
-    let hot = compiler.program_opt != 0;
+    let library = matches!(target, RuntimeTarget::Mlir { library: true });
+    // Direct LLVM links the archive, not extracted runtime bitcode.
+    let hot = matches!(target, RuntimeTarget::Mlir { .. }) && compiler.program_opt != 0;
+    let discover = |extract| match target {
+        RuntimeTarget::Mlir { .. } => Tools::for_build(library, hot, extract),
+        RuntimeTarget::DirectLlvm => llvm::discover_tools(),
+    };
     let sanitize = compiler
         .sanitize
         .to_str()
@@ -339,7 +356,7 @@ fn prepare_runtime_for_target(
         if let Some((directory, triple, data_layout, native_libraries)) = cached {
             return Ok(Runtime {
                 directory,
-                tools: Tools::for_build(library, hot, false)?,
+                tools: discover(false)?,
                 sanitize,
                 triple,
                 data_layout,
@@ -399,7 +416,7 @@ fn prepare_runtime_for_target(
         .map_err(|error| format!("cannot invoke runtime Rust compiler: {error}"))?;
     // Tool discovery does not depend on runtime artifacts. Always collect the
     // runtime child, even when discovery fails, before releasing staging.
-    let tools = Tools::for_build(library, hot, hot);
+    let tools = discover(hot);
     let output = checked_output(runtime.wait_with_output(), "runtime Rust compiler")?;
     let diagnostics = String::from_utf8_lossy(&output.stderr);
     let native_libraries = diagnostics
@@ -1611,8 +1628,13 @@ fn native(
     })?;
     let gpu = mono.checked.gpu.compute_runtime || !mono.checked.gpu.types.is_empty();
     let runtime = crate::util::time_phase("backend::prepare_runtime", || {
-        prepare_runtime_for_target(include_str!("runtime.rs"), gpu, library, compiler)
-            .map_err(native_error)
+        prepare_runtime_for_target(
+            include_str!("runtime.rs"),
+            gpu,
+            RuntimeTarget::Mlir { library },
+            compiler,
+        )
+        .map_err(native_error)
     })?;
     let mono_entry = match entry {
         mlir::Entry::Executable(_) => {
@@ -1862,6 +1884,27 @@ fn trap_message(output: &Output) -> String {
     }
 }
 
+/// Build the native harness without running its selected cases.
+pub fn build_test_harness(
+    program: &CheckedProgram,
+    sources: &SourceMap,
+    libraries: &[String],
+    tests: &[usize],
+    directory: &Path,
+    compiler: &Rustc,
+    cache: Option<&crate::cache::Native<'_>>,
+) -> DiagnosticResult<PathBuf> {
+    native(
+        program,
+        sources,
+        libraries,
+        mlir::Entry::Tests(tests),
+        directory,
+        compiler,
+        cache,
+    )
+}
+
 pub fn test(
     program: &CheckedProgram,
     sources: &SourceMap,
@@ -1886,11 +1929,11 @@ pub fn test(
     {
         staged
     } else {
-        native(
+        build_test_harness(
             program,
             sources,
             libraries,
-            mlir::Entry::Tests(&tests),
+            &tests,
             directory.path(),
             compiler,
             artifact.as_ref(),
