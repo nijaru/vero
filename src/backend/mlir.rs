@@ -261,7 +261,13 @@ fn scalar_leaf(f: &crate::checked::CheckedFunction) -> bool {
         }
         match &e.kind {
             Expr::Literal(_) => true,
-            Expr::Place(p) => p.projections.is_empty(),
+            // Only fixed offsets, never indexing, columns or box indirection.
+            Expr::Place(p) => {
+                p.projections.len() <= 2
+                    && p.projections
+                        .iter()
+                        .all(|p| matches!(p, Projection::Field(_)))
+            }
             _ if depth == 0 => false,
             Expr::Unary(_, x) => small(x, depth - 1),
             Expr::Binary(_, x, y) => small(x, depth - 1) && small(y, depth - 1),
@@ -325,7 +331,16 @@ fn stable_fn_symbols(program: &CheckedProgram, sources: &SourceMap) -> Vec<Strin
             .map(|p| parameter_abi(program, p))
             .collect();
         let ret = layout::of(program, &function.call_type()).ir;
-        let base_key = format!("{file}::{}({})::{ret}", function.name, params.join(","));
+        // Closure display names contain a diagnostic byte offset. Group by
+        // file and ABI instead; the ordinal below uses lexical order, never
+        // the offset itself. The native index breaks ties between instances
+        // of one literal whose distinct type arguments erase to the same ABI.
+        let name = if function.name.starts_with("closure@") {
+            "closure@"
+        } else {
+            &function.name
+        };
+        let base_key = format!("{file}::{name}({})::{ret}", params.join(","));
         let hash = crate::util::sha256_hex16(base_key.as_bytes());
         groups
             .entry(hash)
@@ -353,7 +368,7 @@ impl<'p> Module<'p> {
         test_entry: bool,
         external_symbols: bool,
         fn_symbols: Option<&'p [String]>,
-        cyclic: &'p BTreeSet<usize>,
+        cyclic: &'p [bool],
     ) -> Self {
         let program = &native.checked;
         Self {
@@ -401,7 +416,7 @@ impl<'p> Module<'p> {
         let function = &self.program.functions[index];
         let ret = function.call_type();
         let mut emitter = Function::new(self, ret);
-        if emitter.module.cyclic.contains(&index) {
+        if emitter.module.cyclic[index] {
             emitter.inline_attr = " attributes {passthrough = [\"noinline\"]}";
         } else if mask_operator(function) {
             emitter.inline_attr = " attributes {passthrough = [\"alwaysinline\"]}";
@@ -629,7 +644,7 @@ struct Module<'p> {
     net_runtime: bool,
     host_runtime: bool,
     gpu_runtime: bool,
-    cyclic: &'p BTreeSet<usize>,
+    cyclic: &'p [bool],
     gpu_dialect: Option<super::shader::Dialect>,
     ffi: ffi::Foreign,
     external_symbols: bool,
@@ -919,27 +934,29 @@ fn call_graph(program: &CheckedProgram) -> Vec<BTreeSet<usize>> {
 fn recursive_unit_owners(
     program: &CheckedProgram,
     edges: &[BTreeSet<usize>],
-    cyclic: &BTreeSet<usize>,
+    cyclic: &[bool],
 ) -> Vec<usize> {
     let mut neighbors = vec![Vec::new(); edges.len()];
-    let mut pending: Vec<_> = cyclic.iter().copied().collect();
-    let mut seen = cyclic.clone();
+    let roots = (0..edges.len()).filter(|&i| cyclic[i]);
+    let mut pending: Vec<_> = roots.clone().collect();
+    let mut seen = cyclic.to_vec();
     while let Some(caller) = pending.pop() {
         for &callee in &edges[caller] {
             if program.functions[callee].params.iter().any(indirect) {
                 neighbors[caller].push(callee);
                 neighbors[callee].push(caller);
-                if seen.insert(callee) {
+                if !seen[callee] {
+                    seen[callee] = true;
                     pending.push(callee);
                 }
             }
         }
     }
     let mut owners: Vec<_> = (0..edges.len()).collect();
-    for &root in cyclic {
+    for root in roots {
         pending.push(root);
         while let Some(node) = pending.pop() {
-            if seen.remove(&node) {
+            if std::mem::take(&mut seen[node]) {
                 owners[node] = root;
                 pending.extend(&neighbors[node]);
             }
@@ -954,26 +971,75 @@ fn recursive_unit_owners(
 /// block, which blocks sibling-call code generation. A direct self-call
 /// still loop-transforms in `opt`. Call semantics do not change; whether a
 /// frame is reused remains LLVM's decision.
-fn cyclic_functions(edges: &[BTreeSet<usize>]) -> BTreeSet<usize> {
-    let mut cyclic = BTreeSet::new();
-    for start in 0..edges.len() {
-        if edges[start].contains(&start) {
-            cyclic.insert(start);
+fn cyclic_functions(edges: &[BTreeSet<usize>]) -> Vec<bool> {
+    // Iterative Tarjan: a long call chain must not consume the compiler's
+    // stack. Each frame retains its next unvisited edge.
+    let n = edges.len();
+    let mut index = vec![usize::MAX; n];
+    let mut low = vec![0; n];
+    let mut active = vec![false; n];
+    let mut cyclic = vec![false; n];
+    let mut stack = Vec::new();
+    let mut frames = Vec::new();
+    let mut next = 0;
+    for root in 0..n {
+        if index[root] != usize::MAX {
             continue;
         }
-        let mut seen = BTreeSet::new();
-        let mut work: Vec<usize> = edges[start].iter().copied().collect();
-        while let Some(node) = work.pop() {
-            if node == start {
-                cyclic.insert(start);
-                break;
+        frames.push((root, edges[root].iter()));
+        while let Some((v, children)) = frames.last_mut() {
+            let v = *v;
+            if index[v] == usize::MAX {
+                index[v] = next;
+                low[v] = next;
+                next += 1;
+                stack.push(v);
+                active[v] = true;
             }
-            if seen.insert(node) {
-                work.extend(edges[node].iter().copied());
+            if let Some(&w) = children.next() {
+                if index[w] == usize::MAX {
+                    frames.push((w, edges[w].iter()));
+                } else if active[w] {
+                    low[v] = low[v].min(index[w]);
+                    cyclic[v] |= v == w;
+                }
+                continue;
+            }
+            frames.pop();
+            if let Some(&(parent, _)) = frames.last() {
+                low[parent] = low[parent].min(low[v]);
+            }
+            if low[v] == index[v] {
+                let multiple = stack.last() != Some(&v);
+                loop {
+                    let w = stack.pop().unwrap();
+                    active[w] = false;
+                    cyclic[w] |= multiple;
+                    if w == v {
+                        break;
+                    }
+                }
             }
         }
     }
     cyclic
+}
+
+#[test]
+fn only_recursive_components_are_cyclic() {
+    let classify = |graph: &[&[usize]]| {
+        let edges: Vec<_> = graph
+            .iter()
+            .map(|row| row.iter().copied().collect())
+            .collect();
+        cyclic_functions(&edges)
+    };
+    assert_eq!(classify(&[&[1, 2], &[2], &[]]), [false; 3]);
+    assert_eq!(
+        classify(&[&[0], &[2], &[1, 3], &[4], &[], &[2]]),
+        [true, true, true, false, false, false]
+    );
+    assert_eq!(classify(&[&[1, 2], &[0], &[1]]), [true; 3]);
 }
 
 fn abi_type(ir: &str) -> Option<&str> {

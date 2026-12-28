@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod cgu_tests;
 mod cuda;
 #[cfg(test)]
 mod deque_tests;
@@ -31,16 +33,19 @@ use std::time::{Instant, SystemTime};
 const RUNTIME_CACHE_LIMIT: usize = 4;
 const ARCHIVE: &str = "libvero_runtime.a";
 const HOT_BC: &str = "vero_hot.bc";
+const HOT_FLAGS: &str = "vero_hot.flags";
 // Slim the runtime once. Force specialization of the branches selected by
 // constant radix, cursor mode and scalar kind, even at -O1.
+const HOT_ROOTS: &str = concat!(
+    "__vero_hash_write,__vero_text_view,",
+    "__vero_compare_bytes,__vero_str_boundary,__vero_parse_int,__vero_parse_f32,",
+    "__vero_parse_f64,__vero_text_find,__vero_split_next,__vero_format_integer,",
+    "__vero_format_radix"
+);
 const HOT_PASSES: &[&str] = &[
     "-passes=internalize,globaldce,forceattrs",
-    concat!(
-        "-internalize-public-api-list=__vero_hash_write,__vero_text_view,",
-        "__vero_compare_bytes,__vero_str_boundary,__vero_parse_int,__vero_parse_f32,",
-        "__vero_parse_f64,__vero_text_find,__vero_split_next,__vero_format_integer,",
-        "__vero_format_radix"
-    ),
+    "-internalize-public-api-list",
+    HOT_ROOTS,
     "-force-attribute=__vero_parse_int:alwaysinline",
     "-force-attribute=__vero_split_next:alwaysinline",
     "-force-attribute=__vero_format_integer:alwaysinline",
@@ -144,7 +149,14 @@ fn prune_runtime_cache(root: &Path, active: &Path) {
 
 fn fingerprints(dir: &Path, hot: bool) -> Option<String> {
     let mut records = String::new();
-    for file in [Some(ARCHIVE), hot.then_some(HOT_BC)].into_iter().flatten() {
+    for file in [
+        Some(ARCHIVE),
+        hot.then_some(HOT_BC),
+        hot.then_some(HOT_FLAGS),
+    ]
+    .into_iter()
+    .flatten()
+    {
         // The archive includes libstd. Verify every byte without keeping a
         // second copy of the entire archive in the compiler's heap.
         let input = fs::File::open(dir.join(file)).ok()?;
@@ -419,6 +431,10 @@ fn prepare_runtime_for_target(
             .split_inclusive("\n\n")
             .filter(|block| !block.starts_with("module asm"))
             .collect();
+        write(
+            &directory.path().join(HOT_FLAGS),
+            runtime_flags(&ir).as_deref().unwrap_or("link"),
+        )?;
         write(&runtime_ir, &ir)?;
         execute(
             tools
@@ -627,6 +643,69 @@ fn compile_with_ffi(
     Ok(executable)
 }
 
+// Preserve rustc's actual target settings (PIC, RtLibUseGOT, uwtable, ...)
+// rather than guessing from the triple. LLVM concatenates repeated named
+// metadata lists. Only transplant self-contained integer flags; leave more
+// complex metadata or conflicting keys to the real linker.
+fn runtime_flags(ir: &str) -> Option<String> {
+    let (_, metadata) = ir.split_once("\n!llvm.module.flags = !{")?;
+    let (ids, definitions) = metadata.split_once('}')?;
+    let mut flags = String::new();
+    for id in ids.split(", ") {
+        let (_, value) = definitions.split_once(&format!("\n{id} = !{{i32 "))?;
+        let value = value.lines().next()?;
+        let (behavior, key_value) = value.split_once(", !\"")?;
+        let (key, number) = key_value.split_once("\", i32 ")?;
+        let number = number.strip_suffix('}')?.parse::<u32>().ok()?;
+        if key.contains('"') {
+            return None;
+        }
+        // LLVM's Min merge (notably PIC Level) treats an absent flag in
+        // the destination as zero, not as the runtime's value.
+        let merged = if behavior == "8" { 0 } else { number };
+        flags.push_str(&format!("!{{i32 {behavior}, !\"{key}\", i32 {merged}}}\n"));
+    }
+    Some(flags)
+}
+
+fn standalone_ir(ir: &str, flags: &str) -> Option<String> {
+    // Translation declares every primitive, even in CGUs with no uses.
+    if flags == "link"
+        || ir.lines().any(|line| {
+            !line.starts_with("declare ")
+                && line.split('@').skip(1).any(|reference| {
+                    reference.starts_with("__vero_")
+                        && HOT_ROOTS.split(',').any(|root| reference.starts_with(root))
+                })
+        })
+    {
+        return None;
+    }
+    let mut result = ir.to_owned();
+    let first = ir
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix('!')?
+                .split_once(" = ")?
+                .0
+                .parse::<usize>()
+                .ok()
+        })
+        .max()
+        .map_or(0, |i| i + 1);
+    for (i, value) in flags.lines().enumerate() {
+        let key = value.split('"').nth(1)?;
+        if ir.contains(&format!("!\"{key}\"")) {
+            return None;
+        }
+        let id = first + i;
+        result.push_str(&format!(
+            "\n!llvm.module.flags = !{{!{id}}}\n!{id} = {value}\n"
+        ));
+    }
+    Some(result)
+}
+
 fn compile_cgu_object(
     runtime: &Runtime,
     stem: &str,
@@ -682,18 +761,27 @@ fn compile_cgu_object(
         if address {
             native.args(["-mllvm", "-force-attribute=sanitize_address"]);
         }
-        let linked = directory.join(format!("{stem}.bc"));
-        execute(
-            tools
-                .command("llvm-link")
-                .args(["--internalize", "--only-needed"])
-                .arg(&translated)
-                .arg(runtime.directory.path().join(HOT_BC))
-                .arg("-o")
-                .arg(&linked),
-            "hot runtime linker",
-        )?;
-        linked
+        let ir =
+            fs::read_to_string(&translated).map_err(|e| format!("cannot read LLVM IR: {e}"))?;
+        let flags = fs::read_to_string(runtime.directory.path().join(HOT_FLAGS))
+            .map_err(|e| format!("cannot read runtime flags: {e}"))?;
+        if let Some(standalone) = standalone_ir(&ir, &flags) {
+            write(&translated, &standalone)?;
+            translated
+        } else {
+            let linked = directory.join(format!("{stem}.bc"));
+            execute(
+                tools
+                    .command("llvm-link")
+                    .args(["--internalize", "--only-needed"])
+                    .arg(&translated)
+                    .arg(runtime.directory.path().join(HOT_BC))
+                    .arg("-o")
+                    .arg(&linked),
+                "hot runtime linker",
+            )?;
+            linked
+        }
     };
     execute(
         native.arg("-c").arg(&translated).arg("-o").arg(&object),
@@ -1110,9 +1198,14 @@ fn codegen_units(source: &str, helper: Option<&str>) -> Vec<(String, String)> {
         dir.path().join("main.vro")
     };
     fs::write(&input, source).unwrap();
+    split_units(dir.path(), &input, None)
+}
+
+#[cfg(test)]
+fn split_units(root: &Path, input: &Path, runtime: Option<&Runtime>) -> Vec<(String, String)> {
     let graph = crate::pkg::load(
-        dir.path(),
-        Some(&input),
+        root,
+        Some(input),
         None,
         crate::pkg::Target::host(),
         crate::pkg::Mode::Compile,
@@ -1123,9 +1216,16 @@ fn codegen_units(source: &str, helper: Option<&str>) -> Vec<(String, String)> {
     let checked = crate::checked::check_package(&hir, &graph).unwrap();
     let native = crate::lower::specialize(&checked).unwrap();
     let entry = mlir::Entry::Executable(native.checked.entry.unwrap());
-    mlir::lower_cgus_with_ffi(&native, &sources, entry, "", "", false)
-        .unwrap()
-        .0
+    mlir::lower_cgus_with_ffi(
+        &native,
+        &sources,
+        entry,
+        runtime.map_or("", Runtime::triple),
+        runtime.map_or("", Runtime::data_layout),
+        runtime.is_some(),
+    )
+    .unwrap()
+    .0
 }
 
 #[test]
@@ -1959,6 +2059,7 @@ mod runtime_cache_tests {
         };
         let triple = format!("{}-unknown-{os}", std::env::consts::ARCH);
         fs::write(path.join(HOT_BC), b"ir").unwrap();
+        fs::write(path.join(HOT_FLAGS), b"link").unwrap();
         let records = fingerprints(&path, true).unwrap();
         fs::write(
             path.join("meta.txt"),

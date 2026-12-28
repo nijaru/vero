@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 // Bump when checked facts, cache keys, or native output semantics change.
-const COMPILER_SCHEMA_VERSION: u32 = 4;
+const COMPILER_SCHEMA_VERSION: u32 = 5;
 const NATIVE_ARTIFACT_LIMIT: usize = 8;
 const CGU_OBJECT_LIMIT: usize = 256;
 static DISABLED: AtomicBool = AtomicBool::new(false);
