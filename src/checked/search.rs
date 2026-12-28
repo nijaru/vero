@@ -255,12 +255,12 @@ impl Checker<'_> {
             let (name, body) = if map {
                 (
                     "$map_pull",
-                    "fn body() { let Some(item) = source.next()? else { return None }; Some(f(item)) }",
+                    "fn body() { let Some(item) = source.next()? else { return None }; return Some(f(item)) }",
                 )
             } else {
                 (
                     "$filter_pull",
-                    "fn body() { for item? in mut source { if pred(item) { return Some(take item) } }; None }",
+                    "fn body() { for let Some(item) = source.next()? { if pred(item) { return Some(take item) } }; return None }",
                 )
             };
             (name, Type::Option(Box::new(out.clone())), body)
@@ -384,7 +384,7 @@ impl Checker<'_> {
         for (trait_id, intent) in self.checked.builtins.search_traits() {
             let pull = intent == ParamIntent::Mut;
             let (iteration, propagate) = if pull {
-                ("item? in mut self", "")
+                ("let Some(item) = self.next()?", "")
             } else {
                 ("item in self", "?")
             };
@@ -402,15 +402,15 @@ impl Checker<'_> {
                             for {iteration} {{
                                 if pred(item) == {decisive} {{ return {decisive} }}
                             }}{propagate}
-                            {empty}
+                            return {empty}
                         }}"
                         )
                     }
                     "find" if pull => "fn body() {
-                        for item? in mut self {
+                        for let Some(item) = self.next()? {
                             if pred(item) { return Some(take item) }
                         }
-                        None
+                        return None
                     }"
                     .into(),
                     "find" => "fn body() {
@@ -422,7 +422,7 @@ impl Checker<'_> {
                                 break
                             }
                         }?
-                        found
+                        return found
                     }"
                     .into(),
                     "find_map" => format!(
@@ -434,24 +434,24 @@ impl Checker<'_> {
                                 break
                             }}
                         }}{propagate}
-                        found
+                        return found
                     }}"
                     ),
                     "fold" if pull => "fn body() {
                         var acc = take init
-                        for item? in mut self { acc = step(take acc, item) }
-                        take acc
+                        for let Some(item) = self.next()? { acc = step(take acc, item) }
+                        return take acc
                     }"
                     .into(),
                     "try_fold" if pull => "fn body() {
                         var acc = take init
-                        for item? in mut self {
+                        for let Some(item) = self.next()? {
                             match step(take acc, item) {
                                 Ok(next) => { acc = take next },
                                 Err(err) => return Err(take err),
                             }
                         }
-                        Ok(take acc)
+                        return Ok(take acc)
                     }"
                     .into(),
                     "fold" | "try_fold" => {
@@ -479,11 +479,11 @@ impl Checker<'_> {
                             "fn body() {{
                             var state: {ty}? = Some({init})
                             for item in self {{
-                                let Some({pattern}) = replace(mut state, None) else {{ loop {{}} }}
+                                let Some({pattern}) = replace(mut state, None) else {{ for {{}} }}
                                 {step}
                             }}?
-                            let Some(result) = take state else {{ loop {{}} }}
-                            take result
+                            let Some(result) = take state else {{ for {{}} }}
+                            return take result
                         }}"
                         )
                     }

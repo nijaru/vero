@@ -57,7 +57,7 @@ use super::types::{collect_bound_traits, stable_traversal, unify_pattern};
 use super::*;
 use CheckedExprKind as C;
 use CheckedPatternKind as Pat;
-use ast::{Condition, ExprKind as E, LoopHead, PatternKind as P, StmtKind};
+use ast::{Condition, ExprKind as E, ForHead, PatternKind as P, StmtKind};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn check(
@@ -111,12 +111,9 @@ pub(super) fn check(
         widen_index_at: None,
     };
     for p in params {
-        body.local(&p.name, p.ty.clone(), p.intent != ParamIntent::Read, p.span);
+        body.bind_local(&p.name, p.ty.clone(), p.intent != ParamIntent::Read, p.span)?;
     }
-    let hint = body.return_hint(&ret);
-    let mut block = body.block(source, hint.as_ref(), true)?;
-    let return_span = block.tail.as_ref().map_or(source.span, |tail| tail.span);
-    body.infer_hidden(&ret, &block.ty, return_span)?;
+    let mut block = body.callable_block(source)?;
     if let Type::Opaque(id, _) = &ret
         && body.program().opaques[id.0].hidden.is_none()
     {
@@ -257,6 +254,7 @@ struct Scope {
 // locals, and expose the active HIR environment to the shared trait resolver.
 struct Scopes<'h> {
     frames: Vec<Scope>,
+    callable_start: usize,
     active: &'h std::cell::Cell<Option<Span>>,
     outer: Option<Span>,
 }
@@ -265,6 +263,7 @@ impl Clone for Scopes<'_> {
     fn clone(&self) -> Self {
         Self {
             frames: self.frames.clone(),
+            callable_start: self.callable_start,
             active: self.active,
             outer: self.active.get(),
         }
@@ -281,6 +280,7 @@ impl<'h> Scopes<'h> {
     fn new(active: &'h std::cell::Cell<Option<Span>>) -> Self {
         Self {
             frames: vec![Scope::default()],
+            callable_start: 0,
             active,
             outer: active.take(),
         }
@@ -501,6 +501,46 @@ impl Body<'_, '_> {
 
     fn ty(&mut self, ty: &ast::Type) -> Result<Type> {
         self.checker.ty_in(ty, &mut self.env)
+    }
+
+    fn callable_block(&mut self, source: &ast::Block) -> Result<CheckedBlock> {
+        let block = self.block(source, None, true)?;
+        if block.ty != Type::Never {
+            let span = source.tail.as_ref().map_or(source.span, |e| e.span);
+            if self.ret == Type::Void
+                && let Some(tail) = &block.tail
+            {
+                scope::check_discard(tail)?;
+                traversal::check_discard(tail)?;
+                self.check_must_use(tail)?;
+            }
+            if self.ret != Type::Void || block.ty != Type::Void {
+                return Err(invalid(
+                    span,
+                    "a value requires an explicit `return`; only unit can fall through",
+                ));
+            }
+        }
+        Ok(block)
+    }
+
+    fn bind_local(&mut self, name: &str, ty: Type, mutable: bool, span: Span) -> Result<LocalId> {
+        if name != "_"
+            && let Some(id) = self.scopes.frames[self.scopes.callable_start..]
+                .iter()
+                .rev()
+                .find_map(|scope| scope.locals.get(name))
+        {
+            let mut error = invalid(
+                span,
+                format!("binding '{name}' would hide an existing local or parameter"),
+            );
+            error
+                .related
+                .push((self.locals[id.0].span, "previous binding here".into()));
+            return Err(error);
+        }
+        Ok(self.local(name, ty, mutable, span))
     }
 
     fn local(&mut self, name: &str, ty: Type, mutable: bool, span: Span) -> LocalId {

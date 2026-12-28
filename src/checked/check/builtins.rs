@@ -4,7 +4,6 @@ impl Checker<'_> {
     pub(super) fn register_builtins(&mut self) {
         let span = builtin_span();
         let unit_variant = |name: &str| CheckedVariant {
-            from: false,
             name: name.into(),
             payload: VariantPayload::Unit,
             span,
@@ -542,7 +541,7 @@ impl Checker<'_> {
                 sat.inherent_on = Some(ty.clone());
                 let body = format!(
                     "fn body() {{
-                    match self.try_{suffix}(other) {{
+                    return match self.try_{suffix}(other) {{
                         Ok(x) => x,
                         Err(_) => {limit},
                     }}
@@ -572,7 +571,7 @@ impl Checker<'_> {
         method(
             "trailing_zeros",
             false,
-            "(~self & self.wrapping_sub(1)).count_ones()",
+            "return (~self & self.wrapping_sub(1)).count_ones()",
         );
         // Smear the highest set bit downwards. Sign extension changes no
         // bits above that bit, even for a negative input.
@@ -580,7 +579,7 @@ impl Checker<'_> {
         for shift in (0..bits.ilog2()).map(|n| 1 << n) {
             leading.push_str(&format!("x = x | x.wrapping_shr({shift}); "));
         }
-        leading.push_str("(~x).count_ones()");
+        leading.push_str("return (~x).count_ones()");
         method("leading_zeros", false, &leading);
         let swap = if bits == 8 {
             "self".into()
@@ -596,7 +595,7 @@ impl Checker<'_> {
                 .collect::<Vec<_>>()
                 .join(" | ")
         };
-        method("swap_bytes", false, &swap);
+        method("swap_bytes", false, &format!("return {swap}"));
         // Clear the sign extension from the right-shifted half. Both
         // wrapping shifts mask their counts, including zero and T.min.
         method(
@@ -605,13 +604,13 @@ impl Checker<'_> {
             &format!(
                 "let zero: {scalar} = 0
             let right = zero.wrapping_sub(count)
-            self.wrapping_shl(count) | (self.wrapping_shr(right) & ~(~zero).wrapping_shl(count))"
+            return self.wrapping_shl(count) | (self.wrapping_shr(right) & ~(~zero).wrapping_shl(count))"
             ),
         );
         method(
             "rotate_right",
             true,
-            &format!("let zero: {scalar} = 0; self.rotate_left(zero.wrapping_sub(count))"),
+            &format!("let zero: {scalar} = 0; return self.rotate_left(zero.wrapping_sub(count))"),
         );
     }
 
@@ -710,70 +709,70 @@ impl Checker<'_> {
             "is_some",
             None,
             Type::Bool,
-            "match self { Some(_) => true, None => false }",
+            "return match self { Some(_) => true, None => false }",
         );
         method(
             &option,
             "is_none",
             None,
             Type::Bool,
-            "match self { Some(_) => false, None => true }",
+            "return match self { Some(_) => false, None => true }",
         );
         method(
             &result,
             "is_ok",
             None,
             Type::Bool,
-            "match self { Ok(_) => true, Err(_) => false }",
+            "return match self { Ok(_) => true, Err(_) => false }",
         );
         method(
             &result,
             "is_err",
             None,
             Type::Bool,
-            "match self { Ok(_) => false, Err(_) => true }",
+            "return match self { Ok(_) => false, Err(_) => true }",
         );
         method(
             &option,
             "map",
             Some(callback(t.clone(), e.clone())),
             mapped_option.clone(),
-            "match take self { Some(x) => Some(f(take x)), None => None }",
+            "return match take self { Some(x) => Some(f(take x)), None => None }",
         );
         method(
             &option,
             "and_then",
             Some(callback(t.clone(), mapped_option.clone())),
             mapped_option,
-            "match take self { Some(x) => f(take x), None => None }",
+            "return match take self { Some(x) => f(take x), None => None }",
         );
         method(
             &option,
             "ok_or",
             Some(e.clone()),
             result.clone(),
-            "match take self { Some(x) => Ok(take x), None => Err(take err) }",
+            "return match take self { Some(x) => Ok(take x), None => Err(take err) }",
         );
         method(
             &result,
             "map",
             Some(callback(t.clone(), u.clone())),
             mapped.clone(),
-            "match take self { Ok(x) => Ok(f(take x)), Err(e) => Err(take e) }",
+            "return match take self { Ok(x) => Ok(f(take x)), Err(e) => Err(take e) }",
         );
         method(
             &result,
             "map_err",
             Some(callback(e, u.clone())),
             Type::result(t.clone(), u),
-            "match take self { Ok(x) => Ok(take x), Err(e) => Err(f(take e)) }",
+            "return match take self { Ok(x) => Ok(take x), Err(e) => Err(f(take e)) }",
         );
         method(
             &result,
             "and_then",
             Some(callback(t, mapped.clone())),
             mapped,
-            "match take self { Ok(x) => f(take x), Err(e) => Err(take e) }",
+            "return match take self { Ok(x) => f(take x), Err(e) => Err(take e) }",
         );
     }
 

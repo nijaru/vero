@@ -384,14 +384,6 @@ impl Checker<'_> {
         }
     }
 
-    pub(in crate::checked) fn note_from_variant(&self, span: Span, id: EnumId, index: usize) {
-        self.references.borrow_mut().push(inspect::SourceReference {
-            span,
-            spelling: None,
-            target: inspect::SourceTarget::FromVariant(id, index),
-        });
-    }
-
     pub(in crate::checked) fn note_variant(
         &self,
         span: Span,

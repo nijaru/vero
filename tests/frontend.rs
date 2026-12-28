@@ -516,7 +516,7 @@ b'\xFF' b"\x00\t\'\"\\" "Z\u{fc}rich" f"\u{7B}{{{Record { x: "}" }}}}" ?? ? .. .
 #[test]
 fn precedence_newlines_and_type_operators() {
     use ast::{DeclKind, ExprKind, StmtKind, TypeKind};
-    let text = "fn check(a: int) -> int? ! Error {\n    let x = left ?? fail .Missing\n    let y = not a < b and ready\n    let z = (a\n + b) *\n 3\n    z\n}\nfn discard() { 1;\n}\n";
+    let text = "fn check(a: int) -> int? ! Error {\n    let x = left ?? fail .Missing\n    let y = not a < b and ready\n    let z = (a\n + b) *\n 3\n    return z\n}\nfn discard() { 1;\n}\n";
     let file = diagnostic(syntax::parse(text, FileId(0)), text);
     let DeclKind::Function(f) = &file.declarations[0].kind else {
         panic!()
@@ -531,7 +531,7 @@ fn precedence_newlines_and_type_operators() {
     );
     assert!(
         matches!(&body.statements[1].kind, StmtKind::Binding { value, .. }
-        if matches!(&value.kind, ExprKind::Binary("and", lhs, _) if matches!(&lhs.kind, ExprKind::Unary("not", cmp) if matches!(cmp.kind, ExprKind::Binary("<", _, _)))))
+        if matches!(&value.kind, ExprKind::Binary("and", lhs, _) if matches!(&lhs.kind, ExprKind::Binary("<", unary, _) if matches!(unary.kind, ExprKind::Unary("not", _)))))
     );
     assert!(body.tail.is_some());
     let DeclKind::Function(f) = &file.declarations[1].kind else {
@@ -542,9 +542,6 @@ fn precedence_newlines_and_type_operators() {
         "fn f(x: T??) {}",
         "fn f(x: int ! Error) {}",
         "type Saved = int ! Error",
-        "fn f(step: (int) -> int ! Error) {}",
-        "fn f(step: () -> ! Error) {}",
-        "fn f() -> (pure (int) -> int ! Error) + Send ! Setup {}",
         "fn f() -> int ! Error ! Setup {}",
         "fn f() { 1 < 2 < 3 }",
         "fn f() { 0..= }",
@@ -552,6 +549,106 @@ fn precedence_newlines_and_type_operators() {
         "@repr(C) fn f() {}",
     ] {
         assert!(syntax::parse(bad, FileId(0)).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn removed_forms_and_callable_boundaries() {
+    let dir = fixture();
+    let check = |source: &str| {
+        write(dir.path(), "main.vro", source);
+        std::process::Command::new(env!("CARGO_BIN_EXE_vero"))
+            .current_dir(dir.path())
+            .args(["check", "main.vro"])
+            .output()
+            .unwrap()
+    };
+    for (source, message) in [
+        ("fn main() { while true {} }", "V0301"),
+        ("fn main() { loop {} }", "loop requires"),
+        ("fn main() { for x? in mut cursor {} }", "V0301"),
+        ("enum E { @from A(int) }\nfn main() {}", "V0301"),
+        ("fn main() { let x = 1; take (x) }", "after capture list"),
+        ("fn main() { let x = 1; take\n(x) }", "after capture list"),
+        (
+            "fn main() { a catch e => fail b catch _ => c }",
+            "group nested recovery",
+        ),
+        (
+            "fn main() { let jobs = 1; scope jobs {} }",
+            "hide an existing",
+        ),
+        (
+            "fn main() { let f = |n: int| { let n = 0; return n } }",
+            "hide an existing",
+        ),
+        (
+            "fn main() { a catch _ => b catch _ => c }",
+            "group nested recovery",
+        ),
+        ("fn main() { let x = 1; let x = 2 }", "hide an existing"),
+        (
+            "fn f(x: int) { if true { let x = 1 } }\nfn main() {}",
+            "hide an existing",
+        ),
+        (
+            "fn f(x: int) { for x in [1] {} }\nfn main() {}",
+            "hide an existing",
+        ),
+        (
+            "fn f(x: int) { match Some(1) { Some(x) => (), None => () } }\nfn main() {}",
+            "hide an existing",
+        ),
+        ("fn f() -> int { 1 }\nfn main() {}", "explicit `return`"),
+        ("fn f() -> int {}\nfn main() {}", "explicit `return`"),
+        ("fn main() { let f = |n: int| { n } }", "explicit `return`"),
+        (
+            "enum E { A(int) }\nfn g() -> ! int { fail 1 }\nfn f() -> ! E { g()? }\nfn main() {}",
+            "cannot propagate int as E",
+        ),
+    ] {
+        let out = check(source);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(message),
+            "{source}: {out:?}"
+        );
+    }
+    let out = check(
+        r#"fn choose(x: int) -> int {
+    let f = |x: int| x + 1
+    let g = |x: int| { return x }
+    let h = || { let x = 1; return x }
+    { let result = f(x) }
+    { let result = g(x) }
+    return match Some(x) { Some(n) => if n > 0 { n } else { 0 }, None => 0 }
+}
+fn main() { let loop = 1; let while = choose(loop) }
+"#,
+    );
+    assert!(out.status.success(), "{out:?}");
+}
+
+#[test]
+fn range_binds_between_arithmetic_and_comparison() {
+    use ast::{DeclKind, ExprKind};
+    let source = "fn f() { 1 + 2..3 * 4 == ..5 and ok }";
+    let file = diagnostic(syntax::parse(source, FileId(0)), source);
+    let DeclKind::Function(f) = &file.declarations[0].kind else {
+        panic!()
+    };
+    let ExprKind::Binary("and", cmp, _) = &f.body.as_ref().unwrap().tail.as_ref().unwrap().kind
+    else {
+        panic!()
+    };
+    let ExprKind::Binary("==", left, right) = &cmp.kind else {
+        panic!()
+    };
+    assert!(
+        matches!(&left.kind, ExprKind::Range { start: Some(a), end: Some(b), .. } if matches!(a.kind, ExprKind::Binary("+", ..)) && matches!(b.kind, ExprKind::Binary("*", ..)))
+    );
+    assert!(matches!(right.kind, ExprKind::Range { start: None, .. }));
+    for handler in ["(b catch _ => c)", "{ b catch _ => c }"] {
+        syntax::parse(&format!("fn f() {{ a catch _ => {handler} }}"), FileId(0)).unwrap();
     }
 }
 
@@ -634,9 +731,9 @@ fn choose[const N: int = 8](
     let a = [0; N]
     let b = [0, 1, 2]
     let n = a[0] + b[0]
-    let x = map[dyn Visit[int]](n) catch _ => { 0 }
+    let x = map.[dyn Visit[int]](n) catch _ => { 0 }
     let y = f"{{x}} {Location { x, y: 1 }}"
-    'outer: loop {
+    'outer: for {
         let Some(value) = opt()
         else { break 'outer }
         if let .Invalid { position } = value {
@@ -644,19 +741,19 @@ fn choose[const N: int = 8](
         } else if n > 0 {
             continue 'outer
         }
-        while let Some(item) = next() { defer close(item) }
+        for let Some(item) = next() { defer close(item) }
         for mut value in b { value += 1 }?
-        for value? in mut cursor { consume(value) }
+        for value in mut cursor { consume(value) }
         match x {
             -10..=0 => continue 'outer,
             _ if run(n) => break 'outer,
             _ => {},
         }
     }
-    let handler = own |x: int| -> int ! Error { x }
+    let handler = own |x: int| -> int ! Error { return x }
     unsafe { indirect(handler) }
     scope s(deadline: get_deadline()) { s.spawn(|| {}) }
-    None
+    return None
 }
 
 test "fallible" -> void ! Error { check()? }
@@ -702,7 +799,7 @@ test "fallible" -> void ! Error { check()? }
     let StmtKind::Expression(outer) = &block.statements[5].kind else {
         panic!()
     };
-    let ExprKind::Loop { label, body, .. } = &outer.kind else {
+    let ExprKind::For { label, body, .. } = &outer.kind else {
         panic!()
     };
     assert_eq!(label.as_deref(), Some("outer"));

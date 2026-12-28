@@ -304,7 +304,7 @@ impl Body<'_, '_> {
                 .push((accessor, span));
         }
         self.scopes.push(BTreeMap::new());
-        let binding = self.local(name, ty, mutable, pattern.span);
+        let binding = self.bind_local(name, ty, mutable, pattern.span)?;
         self.locals[binding.0].borrowed = true;
         self.projection_roots.insert(binding, root);
         let body = self.block(body, Some(&Type::Void), true)?;

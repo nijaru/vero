@@ -4,18 +4,18 @@ import std.text as strings
 
 fn component_end(bytes: Span[u8]) -> int {
     var end = bytes.len()
-    while end > 0 and bytes[end - 1] == b'/' {
+    for end > 0 and bytes[end - 1] == b'/' {
         end -= 1
     }
-    end
+    return end
 }
 
 fn component_start(bytes: Span[u8], end: int) -> int {
     var start = end
-    while start > 0 and bytes[start - 1] != b'/' {
+    for start > 0 and bytes[start - 1] != b'/' {
         start -= 1
     }
-    start
+    return start
 }
 
 fn extension_dot(bytes: Span[u8], start: int, end: int) -> int? {
@@ -23,18 +23,18 @@ fn extension_dot(bytes: Span[u8], start: int, end: int) -> int? {
         return None
     }
     var i = end
-    while i > start + 1 {
+    for i > start + 1 {
         i -= 1
         if bytes[i] == b'.' {
             return Some(i)
         }
     }
-    None
+    return None
 }
 
 pub fn is_absolute(p: Str) -> bool {
     let bytes = p.bytes()
-    not bytes.is_empty() and bytes[0] == b'/'
+    return not bytes.is_empty() and bytes[0] == b'/'
 }
 
 pub fn join(base: Str, part: Str) -> Text ! AllocationError {
@@ -50,7 +50,7 @@ pub fn join(base: Str, part: Str) -> Text ! AllocationError {
     } else {
         "/"
     }
-    strings.join([base, part], separator)?
+    return strings.join([base, part], separator)?
 }
 
 # Keep source offsets rather than copying names or storing dependent views.
@@ -61,9 +61,9 @@ pub fn clean(path: Str) -> Text ! AllocationError {
     var parents = 0
     let bytes = path.bytes()
     var pos = 0
-    while pos < path.len() {
+    for pos < path.len() {
         let start = pos
-        while pos < path.len() and bytes[pos] != b'/' {
+        for pos < path.len() and bytes[pos] != b'/' {
             pos += 1
         }
         let part = path.slice(start..pos)
@@ -101,7 +101,7 @@ pub fn clean(path: Str) -> Text ! AllocationError {
     if out.is_empty() {
         out.append(".")?
     }
-    (take out).finish()
+    return (take out).finish()
 }
 
 pub fn with_extension(path: Str, ext: Str) -> Text ! AllocationError {
@@ -118,7 +118,7 @@ pub fn with_extension(path: Str, ext: Str) -> Text ! AllocationError {
     } else {
         "."
     }
-    strings.join([path.slice(0..stop), dot, ext, path.slice(end..)], "")?
+    return strings.join([path.slice(0..stop), dot, ext, path.slice(end..)], "")?
 }
 
 pub fn parent(p: Str) -> Str? from p {
@@ -129,7 +129,7 @@ pub fn parent(p: Str) -> Str? from p {
         return None
     }
     let parent_end = max(1, component_end(bytes[..start]))
-    Some(p.slice(0..parent_end))
+    return Some(p.slice(0..parent_end))
 }
 
 pub fn file_name(p: Str) -> Str? from p {
@@ -139,7 +139,7 @@ pub fn file_name(p: Str) -> Str? from p {
         return None
     }
     let start = component_start(bytes, end)
-    Some(p.slice(start..end))
+    return Some(p.slice(start..end))
 }
 
 pub fn extension(p: Str) -> Str? from p {
@@ -149,7 +149,7 @@ pub fn extension(p: Str) -> Str? from p {
     let Some(dot) = extension_dot(bytes, start, end) else {
         return None
     }
-    Some(p.slice(dot + 1..end))
+    return Some(p.slice(dot + 1..end))
 }
 
 pub fn stem(p: Str) -> Str? from p {
@@ -160,5 +160,5 @@ pub fn stem(p: Str) -> Str? from p {
     }
     let start = component_start(bytes, end)
     let stop = extension_dot(bytes, start, end) ?? end
-    Some(p.slice(start..stop))
+    return Some(p.slice(start..stop))
 }

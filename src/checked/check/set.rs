@@ -252,7 +252,7 @@ impl Checker<'_> {
             r#"fn body() {
                 if self.len() > other.len() { return false }
                 for item in self { if not other.contains(item) { return false } }
-                true
+                return true
             }"#,
         );
         // Producing another owner from shared inputs must not implicitly
@@ -282,7 +282,7 @@ impl Checker<'_> {
                     Some(allocation.clone()),
                 ),
                 storable.clone(),
-                &format!("fn body() {{ var out = Set.[T].new(); {body}; take out }}"),
+                &format!("fn body() {{ var out = Set.[T].new(); {body}; return take out }}"),
             );
         }
         for (name, item, visit, trait_id, receiver, intent) in [
@@ -465,13 +465,13 @@ impl Checker<'_> {
             t.clone(),
             bounded(&[b.copy_trait]),
             b.infallible_try_clone(),
-            "fn body() { self }",
+            "fn body() { return self }",
         );
         self.collection_method(
             t.clone(),
             bounded(&[b.clone_trait]),
             b.infallible_try_clone(),
-            "fn body() { self.clone() }",
+            "fn body() { return self.clone() }",
         );
     }
 

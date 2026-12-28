@@ -98,7 +98,7 @@ fn test_harness_reuses_code_but_reruns_the_selected_cases() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let (lib, app) = pair(
         temp.path(),
-        "pub fn expected() -> Str { \"one\" }\n",
+        "pub fn expected() -> Str { return \"one\" }\n",
         "fn main() {}\n",
     );
     let suite = r#"
@@ -149,7 +149,7 @@ test "other case" { assert(true) }
     // A different single-case harness also dispatches ordinal zero.
     success(run("other case"));
     assert_eq!(artifacts(&app).len(), 2);
-    fs::write(lib, "pub fn expected() -> Str { \"two\" }\n").unwrap();
+    fs::write(lib, "pub fn expected() -> Str { return \"two\" }\n").unwrap();
     success(run("fixture"));
     assert_eq!(artifacts(&app).len(), 3);
     fs::write(file, suite.replace("== expected()", "!= expected()")).unwrap();
@@ -163,7 +163,7 @@ fn bundled_source_resolves_through_facades_and_preserves_cache_reuse() {
     let lib_source = r#"
 import std as bundled
 pub import .inner.*
-pub fn label(p: Str) -> Str? from p { bundled.path.stem(p) }
+pub fn label(p: Str) -> Str? from p { return bundled.path.stem(p) }
 "#;
     let (lib, app) = pair(
         temp.path(),
@@ -173,7 +173,7 @@ import lib.{label, lexical}
 fn main() -> i64 {
     assert(lexical.is_absolute("/file"))
     let name = label("some/file.txt") ?? ""
-    name.len().widen[i64]()
+    return name.len().widen.[i64]()
 }
 "#,
     );
@@ -183,8 +183,9 @@ fn main() -> i64 {
         "pub import std.path as lexical\n",
     );
     let api = vero(&temp.path().join("lib"), &["inspect", "--api"]);
-    let artifact: Value = serde_json::from_slice(&api.stdout).unwrap();
+    let stdout = api.stdout.clone();
     success(api);
+    let artifact: Value = serde_json::from_slice(&stdout).unwrap();
     assert!(
         artifact["module_exports"]
             .as_array()
@@ -246,14 +247,18 @@ fn native_reuse_follows_the_resolved_imports_not_the_package_inventory() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let (lib, app) = pair(
         temp.path(),
-        "pub fn value() -> i64 { 17 }",
-        "fn main() -> i64 { import lib.value; value() }",
+        "pub fn value() -> i64 { return 17 }",
+        "fn main() -> i64 { import lib.value; return value() }",
     );
-    let sibling = write(&app, "src/tools/lib.vro", "pub fn count() -> i64 { 1 }");
+    let sibling = write(
+        &app,
+        "src/tools/lib.vro",
+        "pub fn count() -> i64 { return 1 }",
+    );
     let other = write(
         temp.path(),
         "lib/src/other/lib.vro",
-        "pub fn value() -> i64 { 29 }",
+        "pub fn value() -> i64 { return 29 }",
     );
     let run = || vero(&app, &["run"]);
     let initial = run();
@@ -262,8 +267,8 @@ fn native_reuse_follows_the_resolved_imports_not_the_package_inventory() {
     let record = entries[0].join("build.json");
     age(&record);
 
-    fs::write(sibling, "pub fn count() -> i64 { 2 }").unwrap();
-    fs::write(other, "pub fn value() -> i64 { 31 }").unwrap();
+    fs::write(sibling, "pub fn count() -> i64 { return 2 }").unwrap();
+    fs::write(other, "pub fn value() -> i64 { return 31 }").unwrap();
     success(vero(&app, &["build", "-o", "restored"]));
     assert_eq!(
         Command::new(app.join("restored")).status().unwrap().code(),
@@ -275,7 +280,7 @@ fn native_reuse_follows_the_resolved_imports_not_the_package_inventory() {
     // A newly loaded module matters even when the caller's local import stays put.
     fs::write(lib, "pub import .other.value").unwrap();
     assert_eq!(run().status.code(), Some(31));
-    let added = write(&app, "src/extra.vro", "fn broken() -> i64 { false }");
+    let added = write(&app, "src/extra.vro", "fn broken() -> i64 { return false }");
     let stale = run();
     let fresh = vero(&app, &["run", "--no-cache"]);
     assert!(!fresh.status.success());
@@ -288,11 +293,11 @@ fn native_reuse_follows_the_resolved_imports_not_the_package_inventory() {
 #[test]
 fn equivalent_lowering_reuses_one_binary_but_checks_every_edit() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
-    let library = "pub fn value() -> i64 { 17 }\nfn unused() -> i64 { 23 }\n";
+    let library = "pub fn value() -> i64 { return 17 }\nfn unused() -> i64 { return 23 }\n";
     let (lib, app) = pair(
         temp.path(),
         library,
-        "import lib.value\nfn main() -> i64 { value() }",
+        "import lib.value\nfn main() -> i64 { return value() }",
     );
     let run = || vero(&app, &["run"]);
     assert_eq!(run().status.code(), Some(17));
@@ -331,11 +336,11 @@ fn equivalent_lowering_reuses_one_binary_but_checks_every_edit() {
 #[test]
 fn native_reuse_preserves_trap_locations_after_line_edits() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
-    let body = "pub fn value(n: i64) -> i64 { 10 / n }";
+    let body = "pub fn value(n: i64) -> i64 { return 10 / n }";
     let (lib, app) = pair(
         temp.path(),
         body,
-        "import lib.value\nfn main() -> i64 { value(0) }",
+        "import lib.value\nfn main() -> i64 { return value(0) }",
     );
     for line in 1..=2 {
         fs::write(&lib, format!("{}{body}", "\n".repeat(line - 1))).unwrap();
@@ -350,11 +355,11 @@ fn native_reuse_preserves_trap_locations_after_line_edits() {
 #[test]
 fn dependency_body_rechecks_only_dependency_and_rebuilds_native_output() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
-    let lib_v1 = "fn hidden() -> i64 { 17 }\npub fn value() -> i64 { hidden() }\n";
+    let lib_v1 = "fn hidden() -> i64 { return 17 }\npub fn value() -> i64 { return hidden() }\n";
     let (lib, app) = pair(
         temp.path(),
         lib_v1,
-        "import lib.{value}\nfn main() -> i64 { value() }\n",
+        "import lib.{value}\nfn main() -> i64 { return value() }\n",
     );
     let check = || success(vero(&app, &["check"]));
     check();
@@ -397,7 +402,7 @@ fn dependency_body_rechecks_only_dependency_and_rebuilds_native_output() {
     assert_eq!(mtime(&native_record), OLD, "native cache miss");
 
     age_check_record();
-    fs::write(&lib, lib_v1.replace("{ 17 }", "{\n    29\n}")).unwrap();
+    fs::write(&lib, lib_v1.replace("{ return 17 }", "{\n    return 29\n}")).unwrap();
     check();
     assert_eq!(check_mtime(), old, "a private body edit rechecked the app");
     assert_eq!(record(&check_record), original);
@@ -433,8 +438,8 @@ fn dependency_body_rechecks_only_dependency_and_rebuilds_native_output() {
     fs::write(
         &lib,
         lib_v1.replace(
-            "pub fn value() -> i64 { hidden() }",
-            "pub fn value() -> bool { hidden() == 17 }",
+            "pub fn value() -> i64 { return hidden() }",
+            "pub fn value() -> bool { return hidden() == 17 }",
         ),
     )
     .unwrap();
@@ -566,7 +571,7 @@ fn no_cache_bypasses_check_build_and_runtime_caches() {
 
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();
-    write(root, "main.vro", "fn main() -> i64 { 42 }\n");
+    write(root, "main.vro", "fn main() -> i64 { return 42 }\n");
     let marker = root.join("runtime-compiled");
     let wrapper = write(
         root,
@@ -627,9 +632,9 @@ fn no_cache_bypasses_check_build_and_runtime_caches() {
 fn native_artifacts_evict_the_least_recently_used_entry() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
     let root = temp.path();
-    let source = write(root, "lib.vro", "pub fn value() -> i64 { 0 }\n");
+    let source = write(root, "lib.vro", "pub fn value() -> i64 { return 0 }\n");
     let mut entries = Vec::new();
-    let program = |n| format!("pub fn value() -> i64 {{ {n} }}\n");
+    let program = |n| format!("pub fn value() -> i64 {{ return {n} }}\n");
     let build = || success(vero(root, &["build", "lib.vro", "-o", "out.a"]));
     for n in 0..8 {
         fs::write(&source, program(n)).unwrap();
@@ -686,14 +691,14 @@ fn native_artifacts_evict_the_least_recently_used_entry() {
 #[test]
 fn changed_backing_and_inferred_suspension_invalidate_cached_callers() {
     let temp = TempDir::new(&std::env::temp_dir()).unwrap();
-    let from_left = "pub fn choose(left: Str, right: Str) -> Str from left { left }\n";
+    let from_left = "pub fn choose(left: Str, right: Str) -> Str from left { return left }\n";
     let (lib, app) = pair(
         temp.path(),
         from_left,
         r#"import lib.{choose}
 fn select(src: Str) -> Str from src {
     let local = text("local") catch _ => trap()
-    choose(src, local.str())
+    return choose(src, local.str())
 }
 "#,
     );
@@ -702,7 +707,7 @@ fn select(src: Str) -> Str from src {
     let before = record(&deps);
     fs::write(
         &lib,
-        from_left.replace("from left { left }", "from right { right }"),
+        from_left.replace("from left { return left }", "from right { return right }"),
     )
     .unwrap();
     let rejected = vero(&app, &["check", "--message-format", "json"]);
@@ -758,7 +763,7 @@ pub struct Cursor { pos: int, cleanups: int }
 impl Pull[int] for Cursor {
     fn next(mut self) -> int? {
         self.pos += 1
-        Some(self.pos)
+        return Some(self.pos)
     }
 }
 fn finish(mut c: Cursor) { c.cleanups += 1 }
@@ -820,7 +825,7 @@ fn rename_edits_only_exact_local_identifiers_in_the_open_revision() {
     let uri = uri(&file);
     let mut client = Client::launch(temp.path());
     let line = "fn main(){ let note=\"😀 value\"; let value=1; assert(value==value) }";
-    let text = format!("fn other(value:int)->int {{ value }}\r\n{line}\r\n");
+    let text = format!("fn other(value:int)->int {{ return value }}\r\n{line}\r\n");
     client.open(&uri, &text);
     assert_eq!(client.diagnostics(&uri)["diagnostics"], json!([]));
     let decl = column(line, "value=1");
@@ -878,10 +883,10 @@ fn stdio_lsp_queries_and_live_utf16_diagnostics() {
     let text = concat!(
         "const BASE:i64=1\r\n",
         "struct Item { value: i64 }\r\n",
-        "impl Item { fn get(self)->i64{ self.value } }\r\n",
+        "impl Item { fn get(self)->i64{ return self.value } }\r\n",
         "enum Choice { Alpha }\r\n",
         "trait Read { fn get(self) -> i64 }\r\n",
-        "fn add(n:i64)->i64{n+1}\r\n",
+        "fn add(n:i64)->i64{return n+1}\r\n",
         "fn main(){ let note=\"😀\"; let value=add(BASE); assert(value==2) }\r\n",
         "test \"smoke\" { assert(add(BASE)==2) }\r\n",
     );
@@ -934,14 +939,18 @@ fn stdio_lsp_queries_and_live_utf16_diagnostics() {
             "BASE",
             "Item",
             "impl Item",
+            "get",
             "Choice",
             "Read",
+            "get",
             "add",
             "main",
             "smoke"
         ]
     );
-    assert_eq!(symbols[5]["selectionRange"], range(5, 3, 6));
+    assert_eq!(symbols[3]["selectionRange"], range(2, 15, 18));
+    assert_eq!(symbols[6]["selectionRange"], range(4, 16, 19));
+    assert_eq!(symbols[7]["selectionRange"], range(5, 3, 6));
     let edits = client.request("textDocument/formatting", document.clone());
     let canonical = vero::syntax::format(text, vero::diag::FileId(0)).unwrap();
     assert_eq!(
@@ -964,7 +973,7 @@ fn stdio_lsp_queries_and_live_utf16_diagnostics() {
     let start = column(invalid.lines().nth(6).unwrap(), "true");
     assert_eq!(error["range"], range(6, start, start + 4));
 
-    let moved = "struct Item { value: int }\nfn consume(take item: Item) -> int { item.value }\nfn main() {\n    let item = Item { value: 1 }\n    consume(take item)\n    assert(item.value == 1)\n}\n";
+    let moved = "struct Item { value: int }\nfn consume(take item: Item) -> int { return item.value }\nfn main() {\n    let item = Item { value: 1 }\n    consume(take item)\n    assert(item.value == 1)\n}\n";
     client.change(&uri, 3, moved);
     let error = &client.diagnostics(&uri)["diagnostics"][0];
     assert_eq!(error["code"], "V1001");
@@ -1027,10 +1036,10 @@ fn retained_map_values_keep_the_same_loan_after_helper_extraction() {
     let main = uri(&write(root, "src/main.vro", "fn main() {}\n"));
     let mut client = Client::launch(root);
     for (index, (setup, receiver)) in [
-        ("var map = Map[int, Str].new()", "map"),
-        ("var maps = [Map[int, Str].new()]", "maps[0]"),
+        ("var map = Map.[int, Str].new()", "map"),
+        ("var maps = [Map.[int, Str].new()]", "maps[0]"),
         (
-            "var maps = [Map[int, Str].new()]; var rows = mut maps[..]",
+            "var maps = [Map.[int, Str].new()]; var rows = mut maps[..]",
             "rows[0]",
         ),
     ]
@@ -1092,7 +1101,7 @@ fn lsp_resolves_unsaved_cross_module_and_new_file_overlays() {
         "[package]\nname = 'editor'\nentry = 'src'\n",
     );
     let main = "import .helper as helper\nfn main() { let value = helper.fetch() }\n";
-    let helper = "pub fn fetch() -> i64 { 2 }\n";
+    let helper = "pub fn fetch() -> i64 { return 2 }\n";
     let main_uri = uri(&write(root, "src/main.vro", main));
     let helper_file = write(root, "src/helper/file.vro", helper);
     let helper_uri = uri(&helper_file);
@@ -1108,7 +1117,7 @@ fn lsp_resolves_unsaved_cross_module_and_new_file_overlays() {
     assert_eq!(module, json!({"uri": helper_uri, "range": range(0, 0, 0)}));
     let def = client.request("textDocument/definition", use_site.clone());
     assert_eq!(def, json!({"uri": helper_uri, "range": range(0, 7, 12)}));
-    client.open(&helper_uri, "\npub fn fetch() -> bool { true }\n");
+    client.open(&helper_uri, "\npub fn fetch() -> bool { return true }\n");
     assert_eq!(client.diagnostics(&helper_uri)["diagnostics"], json!([]));
     let hover = client.request("textDocument/hover", use_site.clone());
     assert!(
@@ -1216,13 +1225,13 @@ pub enum State {
 pub fn require_count(
     amount: int,
 ) -> int {
-    amount
+    return amount
 }
 "#;
     let main = r#"import .model.{Inner, State, Store, require_count}
 
 fn inspect_state(s: State) -> int {
-    match s {
+    return match s {
         .Ready => 0,
         .Pending(n) => n,
     }

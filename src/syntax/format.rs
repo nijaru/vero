@@ -231,11 +231,6 @@ impl<'a> Layout<'a> {
                     self.vertical(decl.span, Group::Items, true);
                     for variant in variants {
                         self.hint(variant.span.start).lines = 1;
-                        if variant.from.is_some() {
-                            let attr = self.tokens[&variant.span.start].next.unwrap();
-                            let name = self.tokens[&attr].next.unwrap();
-                            self.hint(name).join = true;
-                        }
                         match &variant.payload {
                             VariantPayload::Tuple(types) => types.iter().for_each(|ty| self.ty(ty)),
                             VariantPayload::Record(fields) => self.fields(fields, false),
@@ -671,11 +666,11 @@ impl<'a> Layout<'a> {
                     self.arm(arm);
                 }
             }
-            ExprKind::Loop { head, body, .. } => {
+            ExprKind::For { head, body, .. } => {
                 match head.as_ref() {
-                    LoopHead::Loop => {}
-                    LoopHead::While(cond) => self.condition(cond),
-                    LoopHead::For(pat, value) | LoopHead::Pull(pat, _, value) => {
+                    ForHead::Repeat => {}
+                    ForHead::Condition(cond) => self.condition(cond),
+                    ForHead::In(pat, value) => {
                         self.pattern(pat);
                         self.expr(value);
                     }

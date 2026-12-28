@@ -17,16 +17,16 @@ pub struct Ledger {
 }
 
 impl Ledger {
-    pub fn new() -> Self { Ledger { balance: 0, limit: 9, events: 0, marker: 1 } }
+    pub fn new() -> Self { return Ledger { balance: 0, limit: 9, events: 0, marker: 1 } }
     pub fn charge(mut(accounting) read(policy) self) {
         if self.balance < self.ceiling() { self.balance += 1 }
     }
-    fn ceiling(read(policy) self) -> int { self.limit }
+    fn ceiling(read(policy) self) -> int { return self.limit }
     pub fn record(read(policy) mut(audit) self) { self.events += self.ceiling() }
     pub fn set_limit(mut(policy) self, n: int) { self.limit = n }
-    pub fn policy_limit(read(policy) self) -> int { self.ceiling() }
+    pub fn policy_limit(read(policy) self) -> int { return self.ceiling() }
     pub fn reset_all(mut self) { self = Ledger.new() }
-    pub fn totals(self) -> (int, int, int) { (self.balance, self.events, self.marker) }
+    pub fn totals(self) -> (int, int, int) { return (self.balance, self.events, self.marker) }
     pub accessor entry(mut(accounting) read(policy) self) -> mut int {
         if self.ceiling() > 0 { yield mut self.balance }
     }
@@ -35,7 +35,7 @@ impl Ledger {
 
 pub fn run_two(a: () -> void, b: () -> void) { a(); b() }
 fn touch(mut n: int) { n += 1 }
-fn read_ledger(ledger: Ledger) -> int { ledger.limit }
+fn read_ledger(ledger: Ledger) -> int { return ledger.limit }
 "#;
 
 fn temp() -> TempDir {
@@ -161,11 +161,11 @@ fn rejects_invalid_region_declarations_and_signatures() {
 fn regional_self_checks_direct_transitive_and_captured_access() {
     for (method, message) in [
         (
-            "fn bad(mut(accounting) self) -> int { self.limit }",
+            "fn bad(mut(accounting) self) -> int { return self.limit }",
             "requires read(policy)",
         ),
         (
-            "fn bad(mut(accounting) self) -> int { self.ceiling() }",
+            "fn bad(mut(accounting) self) -> int { return self.ceiling() }",
             "requires read(policy)",
         ),
         (
@@ -181,19 +181,19 @@ fn regional_self_checks_direct_transitive_and_captured_access() {
             "requires mut(policy)",
         ),
         (
-            "fn bad(mut(accounting) read(policy) self) -> int { self.marker }",
+            "fn bad(mut(accounting) read(policy) self) -> int { return self.marker }",
             "field marker is outside",
         ),
         (
-            "fn bad(mut(accounting, audit) read(policy) self) -> (int, int, int) { self.totals() }",
+            "fn bad(mut(accounting, audit) read(policy) self) -> (int, int, int) { return self.totals() }",
             "whole self access",
         ),
         (
-            "fn bad(mut(accounting) self) -> Ledger { self }",
+            "fn bad(mut(accounting) self) -> Ledger { return self }",
             "whole self access",
         ),
         (
-            "fn bad(mut(accounting) self) -> int { read_ledger(self) }",
+            "fn bad(mut(accounting) self) -> int { return read_ledger(self) }",
             "whole self access",
         ),
         (
@@ -276,10 +276,10 @@ struct Processor[T] {
 }
 
 impl[T] Processor[T] {
-    fn count(read(input) self) -> int { self.input.size }
+    fn count(read(input) self) -> int { return self.input.size }
     fn charge(mut(accounting) self) { self.total += 1 }
-    fn totals(self) -> (int, int) { (self.input.size, self.total) }
-    fn all(read(input, accounting) self) -> (int, int) { self.totals() }
+    fn totals(self) -> (int, int) { return (self.input.size, self.total) }
+    fn all(read(input, accounting) self) -> (int, int) { return self.totals() }
 }
 
 fn main() {
@@ -318,7 +318,7 @@ struct Processor {
 }
 
 impl Processor {
-    fn scan(read(input) self) -> Span[int] from self { self.bytes[..] }
+    fn scan(read(input) self) -> Span[int] from self { return self.bytes[..] }
     fn clear(mut(input) self) { self.bytes[0] = 0 }
     fn charge(mut(accounting) self) { self.total += 1 }
 }
@@ -352,16 +352,16 @@ pub struct Record {
     region stats { count }
 }
 impl Record {
-    pub fn new() -> Record { Record { row: text(" result ") catch _ => trap(), count: 0 } }
-    pub fn text(read(data) self) -> Str from self { self.row.str() }
-    pub fn hits(read(stats) self) -> int { self.count }
+    pub fn new() -> Record { return Record { row: text(" result ") catch _ => trap(), count: 0 } }
+    pub fn text(read(data) self) -> Str from self { return self.row.str() }
+    pub fn hits(read(stats) self) -> int { return self.count }
     pub fn charge(mut(stats) self) { self.count += 1 }
     pub fn replace(mut(data) self) { self.row = text("changed") catch _ => trap() }
     pub fn find(read(data) self, keys: Str) -> Str? from self {
         for key in keys.lines() {
             if key == "yes" { return Some(self.text().trim()) }
         }
-        None
+        return None
     }
 }
 "#;
@@ -369,7 +369,7 @@ impl Record {
 fn main() {
     var r = Record.new()
     let keys = "no\nyes"
-    let saved: Str? = 'found: loop {
+    let saved: Str? = 'found: for {
         for key in keys.lines() {
             defer { r.charge() }
             if key == "yes" { break 'found Some(r.text().trim()) }
@@ -492,11 +492,11 @@ struct Row {
     region stats { count }
 }
 impl Row {
-    fn hits(read(stats) self) -> int { self.count }
+    fn hits(read(stats) self) -> int { return self.count }
 }
 fn main() {
     var r = Row { text: text("saved")?, count: 0 }
-    let saved: Str? = 'found: loop {
+    let saved: Str? = 'found: for {
         for key in "yes".lines() {
             if r.hits() == 0 { break 'found Some(r.text.str()) }
         }
@@ -527,7 +527,7 @@ fn getter_liveness_follows_the_receiver_grant_not_the_result_selector() {
     region body { value }
 }
 impl Row {
-    pub fn name(read(header) self) -> Str from value self.key { self.key }
+    pub fn name(read(header) self) -> Str from value self.key { return self.key }
 }
 "#;
     let main = r#"import .rows.Row
@@ -577,9 +577,9 @@ fn regional_value_source_forwards_private_views_not_receiver_storage() {
     region diagnostics { note }
 }
 impl Row {
-    pub fn new(name: Str) -> Self from value name { Row { name, note: "" } }
+    pub fn new(name: Str) -> Self from value name { return Row { name, note: "" } }
     pub fn record(mut(diagnostics) self <= value note, note: Str) { self.note = note }
-    pub fn name(read(data) self) -> Str from value self { self.name }
+    pub fn name(read(data) self) -> Str from value self { return self.name }
 }
 "#;
     let caller = r#"import .rows.Row
@@ -641,17 +641,17 @@ view struct Record {
     region stats { count }
 }
 impl Record {
-    fn text(read(data) self) -> Str from value self.row { self.row }
-    fn hits(read(stats) self) -> int { self.count }
+    fn text(read(data) self) -> Str from value self.row { return self.row }
+    fn hits(read(stats) self) -> int { return self.count }
 }
 "#;
     for lookup in [
         "Some(r.text().trim())",
-        r#"'found: loop {
+        r#"'found: for {
             for key in "yes".lines() { break 'found Some(r.text().trim()) }
             break None
         }"#,
-        r#"'found: loop {
+        r#"'found: for {
             for key in "yes".lines() {
                 if r.hits() == 0 { break 'found Some(r.row.trim()) }
             }
@@ -685,7 +685,7 @@ pub view struct Cursor {
 }
 impl Cursor {
     pub fn advance(mut(data) read(pending) self) { self.row = self.next }
-    pub fn text(read(data) self) -> Str from value self.row { self.row }
+    pub fn text(read(data) self) -> Str from value self.row { return self.row }
     pub fn reset(mut(data) self) { self.row = "reset" }
 }
 pub fn lookup(mut r: Cursor, keys: Str) -> Str? from value r {
@@ -693,7 +693,7 @@ pub fn lookup(mut r: Cursor, keys: Str) -> Str? from value r {
         if key == "skip" { r.advance(); continue }
         return Some(r.text().trim())
     }
-    None
+    return None
 }
 "#;
     let main = r#"import .rows.{Cursor, lookup}
@@ -707,7 +707,7 @@ fn main() {
 }"#;
     let inline = main.replace(
         r#"lookup(mut r, "skip\nyes")"#,
-        r#"'found: loop {
+        r#"'found: for {
         for key in "skip\nyes".lines() {
             if key == "skip" { r.advance(); continue }
             defer { r.reset() }
@@ -782,14 +782,14 @@ pub view struct Cursor {
 }
 impl Cursor {
     pub fn advance(mut(data) read(pending) self) { self.row = self.next }
-    pub fn text(read(data) self) -> Str from value self.row { self.row }
+    pub fn text(read(data) self) -> Str from value self.row { return self.row }
     pub fn reset(mut(data) self) { self.row = "reset" }
     pub fn lookup(mut(data) read(pending) self, keys: Str) -> Str? from (value self.row, value self.next) {
         for key in keys.lines() {
             if key == "skip" { self.advance(); continue }
             return Some(self.text().trim())
         }
-        None
+        return None
     }
 }
 "#;
@@ -855,7 +855,7 @@ pub view struct Cursor {
     region pending { next }
 }
 impl Cursor {
-    pub fn text(read(data) self) -> Str from value self.row { self.row }
+    pub fn text(read(data) self) -> Str from value self.row { return self.row }
     pub fn reset(mut(data) self) { self.row = "reset" }
     pub fn charge(mut(work) self) { self.scratch[0] += 1 }
     pub fn lookup(read(data) mut(work) self, keys: Str) -> Str? from value self.row {
@@ -864,7 +864,7 @@ impl Cursor {
             defer { self.charge() }
             return Some(self.text().trim())
         }
-        None
+        return None
     }
 }
 "#;
@@ -883,7 +883,7 @@ fn main() {
 }"#;
     let inline = main.replace(
         r#"r.lookup("skip\nyes")"#,
-        r#"'found: loop {
+        r#"'found: for {
         for key in "skip\nyes".lines() {
             if key == "skip" { r.charge(); continue }
             defer { r.charge() }
@@ -925,7 +925,7 @@ fn main() {
     reject(&replaced, "V1005", "returned view would escape");
     for load in ["self.row", "self.text()"] {
         let direct = format!(
-            "{}        Some({load})\n    }}\n}}",
+            "{}        return Some({load})\n    }}\n}}",
             replaced.split_once("        for key").unwrap().0
         );
         reject(&direct, "V1005", "returned view would escape");
@@ -973,7 +973,7 @@ pub view struct Cursor {
 }
 impl Cursor {
     pub fn advance(mut(data) read(pending) self) { self.row = self.next }
-    pub fn text(read(data) self) -> Str from value self.row { self.row }
+    pub fn text(read(data) self) -> Str from value self.row { return self.row }
     pub fn reset(mut(data) self) { self.row = "reset" }
     pub fn charge(mut(work) self) { self.scratch[0] += 1 }
     pub fn lookup(mut(data) read(pending) mut(work) self, keys: Str) -> Str? from (value self.row, value self.next) {
@@ -982,7 +982,7 @@ impl Cursor {
             defer { self.charge() }
             return Some(self.text().trim())
         }
-        None
+        return None
     }
 }
 "#;
@@ -1000,7 +1000,7 @@ fn main() {
 }"#;
     let inline = main.replace(
         r#"r.lookup("skip\nyes")"#,
-        r#"'found: loop {
+        r#"'found: for {
         for key in "skip\nyes".lines() {
             if key == "skip" { r.advance(); r.charge(); continue }
             defer { r.charge() }
@@ -1070,10 +1070,10 @@ pub view struct Cursor {
     region meta { label }
 }
 impl Cursor {
-    pub fn rows_mut(mut(data) self) -> MutSpan[Str] from self { mut self.rows[..] }
-    pub fn wrap_mut(mut(data) self) -> Wrap from self { Wrap { sp: mut self.rows[..] } }
-    pub fn peek(read(work) self) -> Str from value self.scratch[*] { self.scratch[0] }
-    pub fn text(read(data) self) -> Str from value self.row { self.row }
+    pub fn rows_mut(mut(data) self) -> MutSpan[Str] from self { return mut self.rows[..] }
+    pub fn wrap_mut(mut(data) self) -> Wrap from self { return Wrap { sp: mut self.rows[..] } }
+    pub fn peek(read(work) self) -> Str from value self.scratch[*] { return self.scratch[0] }
+    pub fn text(read(data) self) -> Str from value self.row { return self.row }
     pub fn from_rows(mut(data) self) { self.row = self.rows[0] }
     pub fn charge(mut(work) self) { self.scratch[0] = "done" }
 }
@@ -1124,7 +1124,7 @@ fn main() {
     // An indirect store through a regional span cannot be hidden behind an
     // incoming `value self.rows[*]` return contract.
     let sneaky_method = format!(
-        "{library}\nimpl Cursor {{\n    pub fn sneaky(mut(data) read(work) self) -> Str from value self.rows[*] {{\n        var sp = self.rows_mut()\n        sp[0] = self.peek()\n        self.rows[0]\n    }}\n}}\n"
+        "{library}\nimpl Cursor {{\n    pub fn sneaky(mut(data) read(work) self) -> Str from value self.rows[*] {{\n        var sp = self.rows_mut()\n        sp[0] = self.peek()\n        return self.rows[0]\n    }}\n}}\n"
     );
     reject(&sneaky_method, "V1005", "returned view would escape");
 
@@ -1143,7 +1143,7 @@ impl Cursor {{
             if key == \"b\" {{ self.from_rows(); continue }}
             return Some(self.text().trim())
         }}
-        None
+        return None
     }}
 }}
 "
@@ -1162,9 +1162,9 @@ fn paired_writebacks_keep_region_sources_separate_on_both_exits() {
 }
 fn store(mut dst: Str <= value src, src: Str) { dst = src }
 impl Entry {
-    pub fn empty() -> Self { Entry { text: "", file: "" } }
-    pub fn text(read(content) self) -> Str from value self { self.text }
-    pub fn file(read(origin) self) -> Str from value self { self.file }
+    pub fn empty() -> Self { return Entry { text: "", file: "" } }
+    pub fn text(read(content) self) -> Str from value self { return self.text }
+    pub fn file(read(origin) self) -> Str from value self { return self.file }
     pub fn set(mut(content <= value line) mut(origin <= value path) self, line: Str, path: Str, stop: bool) -> ! int {
         if line.is_empty() { fail 1 }
         store(mut self.text, line)
@@ -1653,8 +1653,9 @@ fn main() {
 #[test]
 fn regional_receiver_diagnostics_point_to_receiver_and_region() {
     // Missing read grant: receiver first, then the region declaration.
-    let source =
-        format!("{LEDGER}\nimpl Ledger {{ fn bad(mut(accounting) self) -> int {{ self.limit }} }}");
+    let source = format!(
+        "{LEDGER}\nimpl Ledger {{ fn bad(mut(accounting) self) -> int {{ return self.limit }} }}"
+    );
     let diag = diag_json(&source);
     assert_eq!(diag["code"], "V1003", "{diag}");
     assert_eq!(
@@ -1713,7 +1714,7 @@ fn regional_receiver_diagnostics_point_to_receiver_and_region() {
 
     // Whole-self access: only the receiver declaration is cited.
     let source = format!(
-        "{LEDGER}\nimpl Ledger {{ fn bad(mut(accounting) self) -> (int, int, int) {{ self.totals() }} }}"
+        "{LEDGER}\nimpl Ledger {{ fn bad(mut(accounting) self) -> (int, int, int) {{ return self.totals() }} }}"
     );
     let diag = diag_json(&source);
     assert_eq!(diag["code"], "V1003", "{diag}");
@@ -1745,7 +1746,7 @@ struct Store {
     region stats { total }
 }
 impl Store {
-    fn name_str(read(meta) self) -> Str from self { self.name.str() }
+    fn name_str(read(meta) self) -> Str from self { return self.name.str() }
     fn set_name(mut(meta) self, take t: Text) { self.name = take t }
     fn bump(mut(stats) self) { self.total += 1 }
 }
@@ -1757,7 +1758,7 @@ view struct ViewStore {
     region stats { count }
 }
 impl ViewStore {
-    fn current(read(data) self) -> Str from value self.row { self.row }
+    fn current(read(data) self) -> Str from value self.row { return self.row }
     fn bump(mut(stats) self) { self.count += 1 }
 }
 "#;
@@ -1776,7 +1777,7 @@ fn via_view_store(input: Str) -> Str? from value input {
     }
     vs.bump()
     assert(vs.count == 3)
-    saved
+    return saved
 }
 
 fn main() {
@@ -1859,7 +1860,7 @@ fn bad() -> Str? {
         store.bump()
         saved = Some(store.name_str())
     }
-    saved
+    return saved
 }
 fn main() {}
 "#,
@@ -1876,7 +1877,7 @@ fn bad(input: Str) -> Str? from value input {
         vs.bump()
         saved = Some(vs.current())
     }
-    saved
+    return saved
 }
 fn main() {}
 "#,

@@ -12,5 +12,5 @@ fn body() {
     if crlf {
         return Some(head.strip_suffix("\r") ?? head)
     }
-    Some(head)
+    return Some(head)
 }

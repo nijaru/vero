@@ -241,7 +241,11 @@ impl<'p> Function<'_, 'p> {
                     } else {
                         self.payload(&sum, &value.ty, bad)
                     };
-                    self.cleanup_transfer(cleanup, *exit, payload);
+                    let payload_ty = match &value.ty {
+                        Type::Result { err, .. } => err.as_ref(),
+                        _ => &Type::Void,
+                    };
+                    self.cleanup_transfer(cleanup, *exit, payload, payload_ty);
                     self.begin(success);
                 }
                 self.payload(&sum, &value.ty, good)
@@ -272,24 +276,6 @@ impl<'p> Function<'_, 'p> {
                             drop::owns_value(value),
                         );
                         this.arms(&input, std::slice::from_ref(handler.as_ref()), None, &ir)
-                    },
-                );
-            }
-            Expr::ReportOrReturn(input, exit) => {
-                let sum = self.expr(input)?;
-                let Type::Result { err, .. } = &input.ty else {
-                    unreachable!()
-                };
-                let success = self.tag_is(&sum, VariantId::Ok);
-                return self.choose(
-                    &success,
-                    &ir,
-                    |this| Some(this.payload(&sum, &input.ty, VariantId::Ok)),
-                    |this| {
-                        let error = this.payload(&sum, &input.ty, VariantId::Err);
-                        this.report(&error, err, None);
-                        this.drop_value(&error, err);
-                        this.expr(exit)
                     },
                 );
             }
@@ -361,7 +347,7 @@ impl<'p> Function<'_, 'p> {
                     Some(value) => self.expr(value)?,
                     None => self.unit(),
                 };
-                self.cleanup_transfer(cleanup, exit, payload);
+                self.cleanup_transfer(cleanup, exit, payload, value.map_or(&Type::Void, |v| &v.ty));
                 return None;
             }
         };

@@ -4,18 +4,18 @@ fn body() {
         n = (parts.len() - 1).try_mul(sep.len()) catch _ => fail .Refused
     }
     var i = 0
-    while i < parts.len() {
+    for i < parts.len() {
         n = n.try_add(parts[i].len()) catch _ => fail .Refused
         i += 1
     }
     var out = TextBuilder.with_capacity(n)?
     i = 0
-    while i < parts.len() {
+    for i < parts.len() {
         if i != 0 {
             out.append(sep)?
         }
         out.append(parts[i])?
         i += 1
     }
-    (take out).finish()
+    return (take out).finish()
 }

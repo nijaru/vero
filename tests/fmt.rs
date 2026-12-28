@@ -50,7 +50,7 @@ fn tree(source: &str) -> Vec<String> {
         result.push(line.into());
         if matches!(line.trim(), "span: Span {" | "Span {") {
             // Keep the field/option shape, but ignore offsets, including
-            // spans nested in optional source annotations such as @from.
+            // spans nested in optional source annotations.
             let end = format!("{}}},", &line[..line.len() - line.trim_start().len()]);
             assert!(lines.by_ref().any(|line| line == end));
             result.push(end);
@@ -67,13 +67,23 @@ fn roundtrip(source: &str) -> String {
 }
 
 #[test]
+fn ranges_and_grouped_handlers_keep_their_operands() {
+    let formatted = roundtrip("fn f(){let x=a+1..b*2==c and d;return x catch _=>(y catch _=>z)}");
+    assert!(formatted.contains("a + 1..b * 2 == c and d"), "{formatted}");
+    assert!(
+        formatted.contains("catch _ => (y catch _ => z)"),
+        "{formatted}"
+    );
+}
+
+#[test]
 fn canonical_layout_and_check_mode() {
     assert_eq!(
-        roundtrip("fn scan(){for line ? in mut cursor{print(line)}}"),
-        "fn scan() {\n    for line? in mut cursor {\n        print(line)\n    }\n}\n"
+        roundtrip("fn scan(){for line in mut cursor{print(line)}}"),
+        "fn scan() {\n    for line in mut cursor {\n        print(line)\n    }\n}\n"
     );
-    const MESSY: &str = "\r\n @ derive ( Copy ) pub struct  Cell{n :int,pub region state{n}};\r\nfn  a ( x :int )->int{let y=( x+  1 ); y *-2 }\r\n\r\n";
-    const CANONICAL: &str = "@derive(Copy)\npub struct Cell {\n    n: int,\n    pub region state { n }\n};\n\nfn a(x: int) -> int {\n    let y = (x + 1);\n    y * -2\n}\n";
+    const MESSY: &str = "\r\n @ derive ( Copy ) pub struct  Cell{n :int,pub region state{n}};\r\nfn  a ( x :int )->int{let y=( x+  1 ); return y *-2 }\r\n\r\n";
+    const CANONICAL: &str = "@derive(Copy)\npub struct Cell {\n    n: int,\n    pub region state { n }\n};\n\nfn a(x: int) -> int {\n    let y = (x + 1);\n    return y * -2\n}\n";
     assert_eq!(roundtrip(MESSY), CANONICAL);
     assert_eq!(roundtrip(" \r\n \t "), "\n");
     assert_eq!(
@@ -222,7 +232,7 @@ let x= 1; # binding
 
  # standalone paragraph
 
-match x{0=>{ 0 # inner tail
+return match x{0=>{ 0 # inner tail
 }, # zero arm
 _=>x, # other arm
 }}
@@ -239,7 +249,7 @@ fn a() -> int { # block opening
 
     # standalone paragraph
 
-    match x {
+    return match x {
         0 => {
             0 # inner tail
         }, # zero arm
@@ -267,10 +277,10 @@ fn b() {
 
 #[test]
 fn generic_parameters_attach_to_function_signatures() {
-    let source = "fn make[T: Trait[Pair[int, int]]] () {}\n\nimpl[T] (T, T) { fn pick[const N: int] (self) { make[T] () } }";
+    let source = "fn make[T: Trait[Pair[int, int]]] () {}\n\nimpl[T] (T, T) { fn pick[const N: int] (self) { make.[T] () } }";
     assert_eq!(
         roundtrip(source),
-        "fn make[T: Trait[Pair[int, int]]]() {}\n\nimpl[T] (T, T) {\n    fn pick[const N: int](self) {\n        make[T]()\n    }\n}\n"
+        "fn make[T: Trait[Pair[int, int]]]() {}\n\nimpl[T] (T, T) {\n    fn pick[const N: int](self) {\n        make.[T]()\n    }\n}\n"
     );
 }
 
@@ -282,10 +292,10 @@ import ... .example.{write as out,*}
 pub region slot{x}}
 enum E{One(int),Two{readback: int},Three}
 trait T {fn f(read(slot) self,x:mut (int)->int)->int;type A}
-impl T for Rec { fn f(read(slot) self, x) {x(self.x)};type A=int }
+impl T for Rec { fn f(read(slot) self, x) {return x(self.x)};type A=int }
 extern "C" fn exit_process(n:int)
-portable fn p(from:int)->int {comptime if true {1} else {0}+from}
-pub pure fn increases(old:int,next:int)->bool{next>old}
+portable fn p(from:int)->int {return comptime if true {1} else {0}+from}
+pub pure fn increases(old:int,next:int)->bool{return next>old}
 fn apply(action:(int)->void)via action{action(3)}
 kernel [gpu] fn k(x:int)
   requires (x>0)
@@ -301,7 +311,7 @@ fn g(from:int)->int {
     let c=scope run(deadline: limit) {helper(a)}
     let Some(d)=c
     else {return 2}
-    if implies(d)
+    return if implies(d)
     {3}
     else if implies(4){4} else {5}
 }
@@ -316,7 +326,7 @@ fn boundaries() {
     [0]
 }
 fn multi() { let r = (x + y
- ..-z); let closure = |x: Array[int, (a | b)] | x; let tuple = (x,); let space = [1; 4] }
+ ..-z); let closure = |x: Array[int, const (a | b)] | x; let tuple = (x,); let space = [1; 4] }
 "#;
     let output = roundtrip(source);
     for spelling in [
@@ -337,17 +347,17 @@ fn multi() { let r = (x + y
 }
 
 #[test]
-fn native_execution_distinguishes_discard_and_tail() {
+fn native_execution_distinguishes_discard_and_return() {
     let temp = fixture();
     let root = temp.path();
-    let source = "fn ignore(x:int){x;}\nfn identity(x:int)->int{x}\nfn branch(flag:bool)->int{if flag{1}else{2}}\nfn select(n:int)->int{match n {0=>{3}, _=>{4},}}\nfn main(){ignore(5);assert(identity(7)==7);assert(branch(true)==1);assert(branch(false)==2);assert(select(0)==3);assert(select(6)==4);if true{1}else{2};match 0 {0=>3,_=>4,};}\n";
+    let source = "fn ignore(x:int){x;}\nfn identity(x:int)->int{return x}\nfn branch(flag:bool)->int{return if flag{1}else{2}}\nfn select(n:int)->int{return match n {0=>{3}, _=>{4},}}\nfn main(){ignore(5);assert(identity(7)==7);assert(branch(true)==1);assert(branch(false)==2);assert(select(0)==3);assert(select(6)==4);if true{1}else{2};match 0 {0=>3,_=>4,};}\n";
     write(root, "main.vro", source);
     success(invoke(root, "check", &["main.vro"]));
     success(invoke(root, "fmt", &["main.vro"]));
     let formatted = fs::read_to_string(root.join("main.vro")).unwrap();
     assert_eq!(tree(source), tree(&formatted));
     assert!(formatted.contains("fn ignore(x: int) {\n    x;\n}"));
-    assert!(formatted.contains("fn identity(x: int) -> int {\n    x\n}"));
+    assert!(formatted.contains("fn identity(x: int) -> int {\n    return x\n}"));
     success(invoke(root, "check", &["main.vro"]));
     success(invoke(root, "run", &["main.vro"]));
 }

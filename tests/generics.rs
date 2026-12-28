@@ -126,28 +126,28 @@ fn imported_operator_witnesses_read_affine_values_and_preserve_partial_order() {
         "src/helper/lib.vro",
         r#"import std.ops.{Add, Neg, BitNot, BitXor, PartialOrder, Ordering}
 pub struct Bytes { pub n: int }
-impl Add for Bytes { fn add(self, other: Self) -> Self { Bytes { n: self.n + other.n } } }
-impl Neg for Bytes { fn neg(self) -> Self { Bytes { n: -self.n } } }
-pub fn plus[T: Add](x: T, y: T) -> T { x + y }
-pub fn minus[T: Neg](x: T) -> T { -x }
-pub fn invert[T: BitNot](x: T) -> T { ~x }
-pub fn bits[T: BitXor](x: T, y: T) -> T { x ^ y }
+impl Add for Bytes { fn add(self, other: Self) -> Self { return Bytes { n: self.n + other.n } } }
+impl Neg for Bytes { fn neg(self) -> Self { return Bytes { n: -self.n } } }
+pub fn plus[T: Add](x: T, y: T) -> T { return x + y }
+pub fn minus[T: Neg](x: T) -> T { return -x }
+pub fn invert[T: BitNot](x: T) -> T { return ~x }
+pub fn bits[T: BitXor](x: T, y: T) -> T { return x ^ y }
 pub fn sum[T: Add](take initial: T, xs: Span[T]) -> T {
     var acc = take initial
     for x in xs { acc += x }
-    take acc
+    return take acc
 }
 pub struct Token { pub n: int }
 impl Drop for Token { fn drop(mut self) { print(self.n) catch _ => assert(false) } }
-impl Add for Token { fn add(self, other: Self) -> Self { Token { n: self.n + other.n } } }
-pub fn le[T: PartialOrder](a: T, b: T) -> bool { a <= b }
-pub fn compare[T: PartialOrder](a: T, b: T) -> Ordering? { PartialOrder.partial_cmp(a, b) }
-pub fn total[T: Order](a: T, b: T) -> Ordering? { a.partial_cmp(b) }
+impl Add for Token { fn add(self, other: Self) -> Self { return Token { n: self.n + other.n } } }
+pub fn le[T: PartialOrder](a: T, b: T) -> bool { return a <= b }
+pub fn compare[T: PartialOrder](a: T, b: T) -> Ordering? { return PartialOrder.partial_cmp(a, b) }
+pub fn total[T: Order](a: T, b: T) -> Ordering? { return a.partial_cmp(b) }
 pub struct Rank { pub n: int }
 impl PartialOrder for Rank {
     fn partial_cmp(self, other: Self) -> Ordering? {
         if self.n < 0 or other.n < 0 { return None }
-        Some(Order.cmp(self.n, other.n))
+        return Some(Order.cmp(self.n, other.n))
     }
 }
 "#,
@@ -157,8 +157,8 @@ impl PartialOrder for Rank {
         "src/main.vro",
         r#"import .helper.{Bytes, plus, minus, invert, bits, sum, Token, le, compare, total, Rank}
 import std.ops.{Add, Sub, Mul, Div, Rem, BitAnd, BitOr, Shl, Shr}
-fn index(mut log: int) -> int { log = log * 10 + 1; 0 }
-fn step(mut log: int) -> int { log = log * 10 + 2; 3 }
+fn index(mut log: int) -> int { log = log * 10 + 1; return 0 }
+fn step(mut log: int) -> int { log = log * 10 + 2; return 3 }
 fn main() {
     let a = Bytes { n: 17 }
     let b = Bytes { n: 25 }
@@ -167,6 +167,9 @@ fn main() {
     assert(Add.add(a,b).n == 42)
     assert(minus(a).n == -17)
     assert(plus(17,25) == 42)
+    var doubled = 21
+    doubled += doubled
+    assert(doubled == 42)
     assert(plus(1.25,2.25) == 3.5)
     assert(minus(1.25) == -1.25)
     assert(invert(0) == -1)
@@ -207,12 +210,15 @@ fn main() {
 
     for (source, message) in [
         (
-            "fn bad[T: Copy](a: T, b: T) -> T { a + b }",
+            "fn bad[T: Copy](a: T, b: T) -> T { return a + b }",
             "does not implement Add",
         ),
-        ("fn bad(x: u8) -> u8 { minus(x) }", "does not implement Neg"),
         (
-            "fn bad(x: f64) -> f64 { invert(x) }",
+            "fn bad(x: u8) -> u8 { return minus(x) }",
+            "does not implement Neg",
+        ),
+        (
+            "fn bad(x: f64) -> f64 { return invert(x) }",
             "does not implement BitNot",
         ),
         (
@@ -220,19 +226,15 @@ fn main() {
             "conflicts with a live loan",
         ),
         (
-            "fn bad(mut x: int) { x += x }",
-            "conflicts with a live loan",
-        ),
-        (
-            "fn bad(x: Bytes, y: int) -> Bytes { x + y }",
+            "fn bad(x: Bytes, y: int) -> Bytes { return x + y }",
             "expected Bytes",
         ),
         (
-            "view struct Ref { s: Str }\nimpl Add for Ref { fn add(self, other: Self) -> Self { Ref { s: \"\" } } }",
+            "view struct Ref { s: Str }\nimpl Add for Ref { fn add(self, other: Self) -> Self { return Ref { s: \"\" } } }",
             "requires supertrait Storable",
         ),
         (
-            "@derive(Equal, Order)\nstruct Key { n: int }\nimpl PartialOrder for Key { fn partial_cmp(self, other: Self) -> Ordering? { None } }",
+            "@derive(Equal, Order)\nstruct Key { n: int }\nimpl PartialOrder for Key { fn partial_cmp(self, other: Self) -> Ordering? { return None } }",
             "conflicting impl of PartialOrder",
         ),
     ] {

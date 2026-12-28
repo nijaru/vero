@@ -196,7 +196,7 @@ impl Body<'_, '_> {
             reporting: false,
             checker: self.checker,
             env: self.env.clone(),
-            infer_return: ret_hint.is_none() && captures.is_some() && task.is_none(),
+            infer_return: ret_hint.is_none(),
             ret: ret_hint.clone().unwrap_or(Type::Void),
             defining_opaque: None,
             err: err.clone(),
@@ -235,6 +235,7 @@ impl Body<'_, '_> {
                 local.mutable = true;
             }
         }
+        child.scopes.callable_start = child.scopes.len();
         child.scopes.push(BTreeMap::new());
         let mut explicit = Vec::new();
         for (i, (p, annotation)) in parameters.iter().zip(annotations).enumerate() {
@@ -267,15 +268,7 @@ impl Body<'_, '_> {
             });
         }
         let body = if let E::Block(block) = &source.kind {
-            let checked = child.block_statements(block)?;
-            if let Some(tail) = &block.tail
-                && checked.ty != Type::Never
-            {
-                let value = child.value(tail, ret_hint.as_ref())?;
-                child.complete_block(checked, value, ret_hint.as_ref(), block.span)?
-            } else {
-                child.finish_block(checked, block, ret_hint.as_ref(), true)?
-            }
+            child.callable_block(block)?
         } else {
             let value = child.value(source, ret_hint.as_ref())?;
             let mut body = empty_block(source.span);
@@ -283,13 +276,12 @@ impl Body<'_, '_> {
             body.tail = Some(Box::new(value));
             body
         };
-        let ret =
-            if ret_hint.is_none() && !child.infer_return && captures.is_some() && task.is_none() {
-                child.expect(source.span, &body.ty, Some(&child.ret))?;
-                child.ret.clone()
-            } else {
-                ret_hint.unwrap_or_else(|| body.ty.clone())
-            };
+        let ret = if ret_hint.is_none() && !child.infer_return {
+            child.expect(source.span, &body.ty, Some(&child.ret))?;
+            child.ret.clone()
+        } else {
+            ret_hint.unwrap_or_else(|| body.ty.clone())
+        };
         child.finish_closure(
             span,
             source.span,

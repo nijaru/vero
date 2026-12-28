@@ -64,8 +64,8 @@ impl Body<'_, '_> {
                     ),
                 ))
             }
-            E::Loop { label, head, body } => {
-                let LoopHead::For(pattern, range) = head.as_ref() else {
+            E::For { label, head, body } => {
+                let ForHead::In(pattern, range) = head.as_ref() else {
                     return Err(invalid(
                         form.span,
                         "comptime for requires a half-open range L..N",

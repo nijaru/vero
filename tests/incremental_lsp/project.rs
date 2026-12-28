@@ -35,16 +35,15 @@ fn symbols(client: &mut Client, file: &str) -> Value {
 }
 
 #[test]
-fn pull_marker_tracks_the_same_error_tag_as_an_explicit_step() {
+fn cursor_steps_require_exact_errors_after_a_provider_edit() {
     let temp = project();
     let root = temp.path();
-    let lib = "pub enum Problem { @from Input(int) }\n";
-    let source = r#"import .feed.Problem
-struct Cursor {}
-impl Cursor { fn next(mut self) -> int? ! int { fail 1 } }
-fn scan(mut cursor: Cursor) -> ! Problem {
-    for n ? in mut cursor { break }
-    let _ = cursor.next()?
+    let lib =
+        "pub enum Problem { Input(int) }\npub fn next() -> int? ! Problem { fail .Input(1) }\n";
+    let source = r#"import .feed.{Problem, next}
+fn scan() -> ! Problem {
+    for let Some(n) = next()? { break }
+    let _ = next()?
 }
 fn main() {}
 "#;
@@ -53,27 +52,19 @@ fn main() {}
     let mut client = Client::launch(root);
     client.open(&file, source);
     client.open(&provider, lib);
-    for line in [4, 5] {
-        let col = source.lines().nth(line).unwrap().find('?').unwrap();
-        let hover = client.request("textDocument/hover", at(&file, line, col));
-        assert!(
-            hover["contents"]["value"]
-                .as_str()
-                .unwrap()
-                .contains("@from Problem.Input(int)"),
-            "{hover}"
-        );
-    }
-    client.change(&provider, 2, &lib.replace("@from ", ""));
+    assert_eq!(reports(&mut client, &file)[&file], json!([]));
+    client.change(
+        &provider,
+        2,
+        &lib.replace("! Problem { fail .Input(1)", "! int { fail 1"),
+    );
     let report = reports(&mut client, &provider);
     let error = &report[&file][0];
-    assert_eq!(error["range"], range(4, 10, 11), "{error}");
-    assert!(
-        error["message"]
-            .as_str()
-            .unwrap()
-            .contains("cannot propagate int as Problem")
-    );
+    assert_eq!(error["range"], range(2, 22, 29), "{error}");
+    assert_eq!(error["message"], "cannot propagate int as Problem");
+    let mapped = source.replace("next()?", "next() catch e => fail .Input(e)");
+    client.change(&file, 2, &mapped);
+    assert_eq!(reports(&mut client, &file)[&file], json!([]));
     client.finish();
 }
 
@@ -83,7 +74,7 @@ fn borrowing_a_diagnostic_requires_a_provider_edit_before_the_reader_is_frozen()
     let root = temp.path();
     let owned = r#"pub view enum Problem { Bad(Text) }
 pub fn decode(line: Str) -> int ! Problem {
-    int.parse(line) catch _ => fail .Bad(text(line) catch _ => trap())
+    return int.parse(line) catch _ => fail .Bad(text(line) catch _ => trap())
 }
 "#;
     let main = r#"import .record.decode
@@ -141,14 +132,14 @@ pub enum Score { Invalid }
 pub enum Revised { Negative, Invalid }
 pub fn prepare(limit: int) -> (pure (int) -> Result[int, Score]) + Send ! Setup {
     if limit < 0 { fail .Negative }
-    own |x| if x < 0 { Err(.Invalid) } else { Ok(x + limit) }
+    return own |x| if x < 0 { Err(.Invalid) } else { Ok(x + limit) }
 }
 "#;
     let source = r#"import .record.{prepare, Setup, Score}
-enum Failure { @from Build(Setup), @from Call(Score) }
+enum Failure { Build(Setup), Call(Score) }
 fn apply(limit: int) -> int ! Failure {
-    let rule = prepare(limit)?
-    rule(3)?
+    let rule = prepare(limit) catch e => fail .Build(take e)
+    return rule(3) catch e => fail .Call(take e)
 }
 fn main() {}
 "#;
@@ -167,7 +158,10 @@ fn main() {}
         let errors = report[&file].as_array().unwrap();
         assert_eq!(errors.len(), 1, "{report:?}");
         assert_eq!(errors[0]["range"]["start"]["line"], line);
-        assert_eq!(errors[0]["message"], "cannot propagate Revised as Failure");
+        assert!(
+            errors[0]["message"].as_str().unwrap().contains("Revised"),
+            "{errors:?}"
+        );
     }
     client.finish();
 }
@@ -176,14 +170,14 @@ fn main() {}
 fn scoring_policy_keeps_its_contract_across_private_edits() {
     let temp = project();
     let root = temp.path();
-    let policy = r#"fn exceeds(old: int, next: int) -> bool { next > old }
+    let policy = r#"fn exceeds(old: int, next: int) -> bool { return next > old }
 pub pure fn improves(old: int?, next: int) -> bool {
-    if let Some(value) = old { exceeds(value, next) } else { true }
+    return if let Some(value) = old { exceeds(value, next) } else { true }
 }
 
 pub fn capped(config: Span[int]) -> (pure (int) -> int) + Send {
     let limit = config[0]
-    own |x| if x > limit { limit } else { x }
+    return own |x| if x > limit { limit } else { x }
 }
 "#;
     let path = write(root, "src/policy/lib.vro", policy);
@@ -199,7 +193,7 @@ pure fn winner(xs: Span[int], score: pure (int) -> int) -> int? {
         best = Some(value)
         position = Some(i)
     }
-    position
+    return position
 }
 
 fn main() {
@@ -244,16 +238,19 @@ fn main() {
     assert_eq!(original, verify());
 
     let retained = changed.replace("let limits = [config[0]]", "let limits = config");
-    let logging = policy.replace("next > old", "print(1) catch _ => {}; next > old");
+    let logging = policy.replace(
+        "return next > old",
+        "print(1) catch _ => {}; return next > old",
+    );
     let noisy_rule = policy.replace(
         "own |x| if x > limit { limit } else { x }",
-        "own |x| { print(x) catch _ => assert(false); x }",
+        "own |x| { print(x) catch _ => assert(false); return x }",
     );
     let local = format!(
         "import std.sync.Shared\n{}",
         policy.replace(
-            "own |x| if x > limit { limit } else { x }",
-            "let local = Shared.new(limit) catch _ => trap()\n    own |x| { let _ = local.share(); x }"
+            "return own |x| if x > limit { limit } else { x }",
+            "let local = Shared.new(limit) catch _ => trap()\n    return own |x| { let _ = local.share(); return x }"
         )
     );
     for (version, edit, expected) in [
@@ -343,7 +340,7 @@ fn a_new_dependency_sibling_refreshes_only_its_importers_in_a_large_package() {
     let root = temp.path();
     let main = "import .model.value\nfn main() { assert(value() == 1) }\n";
     let caller = uri(&write(root, "src/main.vro", main));
-    let model = "pub fn value() -> int { FRESH }\n";
+    let model = "pub fn value() -> int { return FRESH }\n";
     let dep = uri(&write(root, "src/model/lib.vro", model));
     let mut client = Client::launch(root);
     for i in 0..100 {
@@ -442,7 +439,7 @@ fn watched_changes_are_batched_scoped_and_clear_deleted_reports() {
         );
         reports(client, &caller)
     };
-    let good = "pub fn answer() -> int { 7 }\n";
+    let good = "pub fn answer() -> int { return 7 }\n";
     let helper = write(root, "src/helper/lib.vro", good);
     let dep = uri(&helper);
     assert_eq!(
@@ -454,7 +451,7 @@ fn watched_changes_are_batched_scoped_and_clear_deleted_reports() {
         reports(&mut client, &caller),
         BTreeMap::from([(unrelated.clone(), json!([]))])
     );
-    fs::write(&helper, "pub fn answer() -> int { false }\n").unwrap();
+    fs::write(&helper, "pub fn answer() -> int { return false }\n").unwrap();
     let changed = watch(&mut client, &dep, 2);
     assert_eq!(changed[&dep][0]["code"], "V1010");
     assert!(!changed.contains_key(&unrelated));
@@ -615,7 +612,7 @@ fn complete(client: &mut Client, file: &str, text: &str) -> BTreeMap<String, u64
     items
 }
 
-const MODEL: &str = "pub struct Item { pub count: int }\nimpl Item { pub fn get(self) -> int { self.count }; fn hidden(self) {} }\npub trait Read { fn read(self) -> int }\nimpl Read for Item { fn read(self) -> int { self.count } }\npub fn make() -> Item { Item { count: 1 } }\npub enum State { Ready, Pending(int) }\nfn secret() {}\n";
+const MODEL: &str = "pub struct Item { pub count: int }\nimpl Item { pub fn get(self) -> int { return self.count }; fn hidden(self) {} }\npub trait Read { fn read(self) -> int }\nimpl Read for Item { fn read(self) -> int { return self.count } }\npub fn make() -> Item { return Item { count: 1 } }\npub enum State { Ready, Pending(int) }\nfn secret() {}\n";
 
 #[test]
 fn completion_uses_scope_receiver_visibility_and_context_even_on_first_open() {
@@ -663,7 +660,7 @@ fn completion_uses_scope_receiver_visibility_and_context_even_on_first_open() {
     for body in [
         "fn run(arg: Item) { arg.| }",
         "fn run() { let x = create(); x.| }",
-        "fn run() -> int { create().| }",
+        "fn run() -> int { return create().| }",
         "fn run(arg: Item) { arg.ge|",
         "struct Holder { item: Item }\nfn run(h: Holder) { h.item.| }",
         "fn run(arg: Item) { let n: int = arg.| }",
@@ -676,7 +673,7 @@ fn completion_uses_scope_receiver_visibility_and_context_even_on_first_open() {
     }
     let arm = check(
         prefix,
-        "fn run(s: State) -> int { match s { .Ready => 0, .Pending(n) => { let local = 2; |n + local } } }",
+        "fn run(s: State) -> int { return match s { .Ready => 0\n.Pending(n) => { let local = 2; |n + local } } }",
     );
     assert_eq!(arm.get("n"), Some(&6));
     assert_eq!(arm.get("local"), Some(&6));
@@ -699,8 +696,9 @@ fn completion_uses_scope_receiver_visibility_and_context_even_on_first_open() {
         assert_eq!(std.get(name), Some(&9));
     }
     for body in [
-        "fn run() -> State { .| }",
-        "fn run(s: State) -> int { match s { .| => 0 } }",
+        "fn run() -> State { return .| }",
+        "fn run(s: State) -> int { return match s { .| => 0 } }",
+        "fn run(s: State) -> int { return match s { .Ready => 0\n.| => 1 } }",
         "fn run() { let s: State = .| }",
         "fn run() { let _: State = .| }",
         "fn pick(s: State) {}\nfn run() { pick(.|) }",
@@ -792,7 +790,7 @@ fn last_good_assists_completion_but_not_diagnostics_or_rename() {
     let temp = project();
     let root = temp.path();
     let dep = uri(&write(root, "src/model/lib.vro", MODEL));
-    let text = "import .model.Item\nfn run(arg: Item) -> int { arg.|count }\n";
+    let text = "import .model.Item\nfn run(arg: Item) -> int { return arg.|count }\n";
     let file = uri(&write(root, "src/main.vro", &text.replace('|', "")));
     let mut client = Client::launch(root);
     client.open(&file, &text.replace('|', ""));
@@ -816,7 +814,8 @@ fn last_good_assists_completion_but_not_diagnostics_or_rename() {
         complete(&mut client, &file, &incomplete).get("count"),
         Some(&5)
     );
-    assert_eq!(symbols(&mut client, &file)[0]["name"], "run");
+    // An incomplete member selection cannot publish the last good header.
+    assert_eq!(symbols(&mut client, &file), json!([]));
     assert!(
         client
             .request("textDocument/prepareRename", at(&file, 1, 4))
@@ -831,10 +830,9 @@ fn rename_checks_all_participating_callers_and_preserves_aliases() {
     let root = temp.path();
     let model = format!("{MODEL}pub const LIMIT: int = 10\npub type Size = int\n");
     let decl = uri(&write(root, "src/model/lib.vro", &model));
-    let main = "import .model.{Item, make, State, Read, LIMIT, Size}\nfn run(x: Item, state: State) -> Size { let item = make(); item.count + x.count + LIMIT }\n";
+    let main = "import .model.{Item, make, State, Read, LIMIT, Size}\nfn run(x: Item, state: State) -> Size { let item = make(); return item.count + x.count + LIMIT }\n";
     let caller = uri(&write(root, "src/main.vro", main));
-    let other =
-        "import ..model.{make as create, Item}\nfn use_it() -> int { let x = create(); x.count }\n";
+    let other = "import ..model.{make as create, Item}\nfn use_it() -> int { let x = create(); return x.count }\n";
     let other_uri = uri(&write(root, "src/other/lib.vro", other));
     let mut client = Client::launch(root);
     client.open(&decl, &model);
@@ -889,12 +887,12 @@ fn field_rename_selects_labels_not_locals_or_unrelated_fields_and_rejects_captur
     let root = temp.path();
     let model = "pub struct Item { pub count: int, pub other: int, region stats { count } }\npub const BASE: int = 3\n";
     let def = uri(&write(root, "src/model/lib.vro", model));
-    let app = "import .model.{Item, BASE}\nstruct Elsewhere { count: int }\nfn run(count: int, unrelated: Elsewhere) -> int {\n    let item = Item { count: count, other: 0 }\n    let Item { count: copy, other: _ } = item\n    let shadow = 4\n    item.count + copy + unrelated.count + BASE + shadow\n}\n";
+    let app = "import .model.{Item, BASE}\nstruct Elsewhere { count: int }\nfn run(count: int, unrelated: Elsewhere) -> int {\n    let item = Item { count: count, other: 0 }\n    let Item { count: copy, other: _ } = item\n    let shadow = 4\n    return item.count + copy + unrelated.count + BASE + shadow\n}\n";
     let caller = uri(&write(root, "src/main.vro", app));
     let mut client = Client::launch(root);
     client.open(&caller, app);
     assert_eq!(client.diagnostics(&caller)["diagnostics"], json!([]));
-    let mut pos = at(&caller, 6, 10);
+    let mut pos = at(&caller, 6, 17);
     pos["newName"] = json!("total");
     let change = client.request("textDocument/rename", pos.clone());
     assert_eq!(
@@ -902,7 +900,7 @@ fn field_rename_selects_labels_not_locals_or_unrelated_fields_and_rejects_captur
         json!([
             {"range":range(3,22,27),"newText":"total"},
             {"range":range(4,15,20),"newText":"total"},
-            {"range":range(6,9,14),"newText":"total"}
+            {"range":range(6,16,21),"newText":"total"}
         ]),
         "{change}"
     );
@@ -918,7 +916,7 @@ fn field_rename_selects_labels_not_locals_or_unrelated_fields_and_rejects_captur
 #[test]
 fn local_rename_preserves_shorthand_labels_and_verifies_the_overlay() {
     let temp = project();
-    let text = "struct Reading { amount: int }\nfn read() -> Reading {\n    let amount = 1\n    Reading { amount }\n}\n";
+    let text = "struct Reading { amount: int }\nfn read() -> Reading {\n    let amount = 1\n    return Reading { amount }\n}\n";
     let file = uri(&write(temp.path(), "src/main.vro", text));
     let mut client = Client::launch(temp.path());
     client.open(&file, text);
@@ -930,7 +928,7 @@ fn local_rename_preserves_shorthand_labels_and_verifies_the_overlay() {
         edits["changes"][&file],
         json!([
             {"range":range(2,8,14),"newText":"price"},
-            {"range":range(3,14,20),"newText":"amount: price"}
+            {"range":range(3,21,27),"newText":"amount: price"}
         ])
     );
     let explicit = text.replace("Reading { amount }", "Reading { amount: amount }");
@@ -939,7 +937,7 @@ fn local_rename_preserves_shorthand_labels_and_verifies_the_overlay() {
     let edits = client.request("textDocument/rename", pos);
     assert_eq!(
         edits["changes"][&file][1],
-        json!({"range":range(3,22,28),"newText":"price"})
+        json!({"range":range(3,29,35),"newText":"price"})
     );
     // A disk edit not yet reported by the watcher invalidates verification.
     write(temp.path(), "src/broken.vro", "fn broken() { missing() }\n");

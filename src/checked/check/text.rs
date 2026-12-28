@@ -268,7 +268,7 @@ impl Checker<'_> {
             r#"fn body() {
             var out = TextBuilder.new()
             value.display(mut out)?
-            (take out).finish()
+            return (take out).finish()
         }"#,
         );
         let id = self.push_io_function(snapshot);
@@ -295,7 +295,6 @@ impl Checker<'_> {
             variants: variants
                 .iter()
                 .map(|name| CheckedVariant {
-                    from: false,
                     name: (*name).into(),
                     payload: VariantPayload::Unit,
                     span: builtin_span(),
@@ -614,18 +613,18 @@ impl Checker<'_> {
             "len",
             builder.clone(),
             Type::Int,
-            "fn body() { self.str().len() }",
+            "fn body() { return self.str().len() }",
         );
         self.text_body(
             "is_empty",
             builder,
             Type::Bool,
-            "fn body() { self.len() == 0 }",
+            "fn body() { return self.len() == 0 }",
         );
         self.collection_body(
             io_function("into_bytes", params(&take_text), bytes, Some(alloc)),
             GenericParams::default(),
-            "fn body() { (take self).into_bytes_recover() catch (err, _) => fail err }",
+            "fn body() { return (take self).into_bytes_recover() catch (err, _) => fail err }",
         );
         self.register_string_methods();
         let error = Type::Enum(b.allocation_error_enum, vec![]);
@@ -650,7 +649,7 @@ impl Checker<'_> {
             r#"fn body() {
             var out = TextBuilder.new()
             f(mut out)?
-            (take out).finish()
+            return (take out).finish()
         }"#,
         );
         let id = self.push_io_function(build);
@@ -664,14 +663,14 @@ impl Checker<'_> {
                     "len",
                     owner.clone(),
                     Type::Int,
-                    "fn body() { self.str().len() }",
+                    "fn body() { return self.str().len() }",
                 );
             }
             self.text_body(
                 "is_empty",
                 owner,
                 Type::Bool,
-                &format!("fn body() {{ {expr} == 0 }}"),
+                &format!("fn body() {{ return {expr} == 0 }}"),
             );
         }
         self.register_arg_each(Type::Args, str.clone(), Some(utf8), "self.get(i)?");
@@ -782,7 +781,7 @@ impl Checker<'_> {
             &mut f,
             r#"fn body() {
             var i = 0
-            while i < self.items.len() {
+            for i < self.items.len() {
                 let left = self.items.len() - i
                 if self.sliding and left < self.size { return }
                 let end = i + min(left, self.size)
@@ -807,7 +806,7 @@ impl Checker<'_> {
         self.check_io_body(
             &mut boundary,
             "fn body() {
-                match self.get(index) {
+                return match self.get(index) {
                     Some(byte) => (byte & 0xc0) != 0x80,
                     None => index == self.len(),
                 }
@@ -835,13 +834,13 @@ impl Checker<'_> {
             if head >= 128 {
                 let mask: u8 = if head < 224 { 31 } else if head < 240 { 15 } else { 7 }
                 code = (head & mask).widen.[u32]()
-                while n < bytes.len() and (bytes[n] & 192) == 128 {
+                for n < bytes.len() and (bytes[n] & 192) == 128 {
                     code = (code << 6) | (bytes[n] & 63).widen.[u32]()
                     n += 1
                 }
             }
             self = self.slice(n..)
-            Some(code)
+            return Some(code)
         }"#,
         );
         self.push_io_function(next);
@@ -1065,7 +1064,7 @@ impl Checker<'_> {
             &mut f,
             r#"fn body() {
             var i = 0
-            while i >= 0 {
+            for i >= 0 {
                 let Some((part, next)) = self.split_next(i) else { return }
                 if visit(part) == .Stop { return }
                 i = next
@@ -1103,7 +1102,7 @@ impl Checker<'_> {
             &format!(
                 r#"fn body() {{
             var i = 0
-            loop {{
+            for {{
                 let Some(item) = {get} else {{ return }}
                 if visit(item) == .Stop {{ return }}
                 i += 1

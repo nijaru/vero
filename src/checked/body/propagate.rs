@@ -1,8 +1,6 @@
 use super::call::CallHint;
 use super::*;
 
-type ErrorVariant = (Type, EnumId, usize);
-
 impl Body<'_, '_> {
     fn reportable(&self, ty: &Type) -> bool {
         ty.implements_trait(
@@ -212,7 +210,6 @@ impl Body<'_, '_> {
         expected: Option<&Type>,
         span: Span,
     ) -> Result<CheckedExpr> {
-        let mut conversion = None;
         let (ty, failure) = match self.normalize(&value.ty) {
             Type::Result { ok, err } if *err == Type::Never => (*ok, None),
             Type::Result { ok, err } if self.reporting => {
@@ -225,16 +222,7 @@ impl Body<'_, '_> {
                         ),
                     ));
                 }
-                // Keep both payloads in the full expression. Binding the
-                // error in a synthetic match arm would require its backing
-                // to outlive a local, even though reporting retains nothing.
-                let exit = self.route_exit(span, Exit::Return, None);
-                return self.finish_expr(
-                    span,
-                    *ok,
-                    C::ReportOrReturn(Box::new(value), Box::new(exit)),
-                    expected,
-                );
+                (*ok, Some(Exit::Report))
             }
             Type::Result { ok, err } => {
                 let error_name = || err.display_in(self.program(), &self.env.generics);
@@ -249,27 +237,13 @@ impl Body<'_, '_> {
                     .hint("Handle the error with `catch` or declare a fallible return type.")
                 })?;
                 if *err != target {
-                    let Some((id, index)) = self.error_variant(&target, &err) else {
-                        let source = error_name();
-                        let target = target.display_in(self.program(), &self.env.generics);
-                        return Err(invalid(
-                            span,
-                            format!("cannot propagate {source} as {target}"),
-                        )
-                        .hint(
+                    let source = error_name();
+                    let target = target.display_in(self.program(), &self.env.generics);
+                    return Err(
+                        invalid(span, format!("cannot propagate {source} as {target}")).hint(
                             "Use `catch` to handle the error or map it to the declared error type.",
-                        ));
-                    };
-                    // The parser ends the propagation span at the ASCII `?`.
-                    self.checker.note_from_variant(
-                        Span {
-                            start: span.end - 1,
-                            ..span
-                        },
-                        id,
-                        index,
+                        ),
                     );
-                    conversion = Some((target, id, index));
                 }
                 (*ok, Some(Exit::Fail))
             }
@@ -287,9 +261,9 @@ impl Body<'_, '_> {
             _ => return Err(invalid(span, "? requires a Result or Option operand")),
         };
         if let Some(exit) = failure
-            && (self.visit.is_some() || conversion.is_some())
+            && self.visit.is_some()
         {
-            let result = self.route_propagation(span, ty, value, exit, conversion)?;
+            let result = self.route_propagation(span, ty, value, exit)?;
             return self.coerce_expr(result, expected);
         }
         self.finish_expr(
@@ -304,37 +278,12 @@ impl Body<'_, '_> {
         )
     }
 
-    fn error_variant(&self, target: &Type, source: &Type) -> Option<(EnumId, usize)> {
-        let Type::Enum(id, args) = target else {
-            return None;
-        };
-        let mut matches = self.program().enums[id.0]
-            .variants
-            .iter()
-            .enumerate()
-            .filter(|(_, variant)| {
-                variant.from
-                    && match &variant.payload {
-                        VariantPayload::Tuple(types) => {
-                            self.normalize(&types[0].substitute(args)) == *source
-                        }
-                        _ => unreachable!("validated @from variant"),
-                    }
-            });
-        let (index, _) = matches.next()?;
-        if matches.next().is_some() {
-            return None;
-        }
-        Some((*id, index))
-    }
-
     fn route_propagation(
         &mut self,
         span: Span,
         ok: Type,
         value: CheckedExpr,
         exit: Exit,
-        conversion: Option<ErrorVariant>,
     ) -> Result<CheckedExpr> {
         // Only the failure needs a routed transfer. Keep the success path
         // intact, including a projection body that forwards a yield.
@@ -345,15 +294,6 @@ impl Body<'_, '_> {
         let slot = self.local("$failure", *err, false, span);
         let error = self.slot_expr(slot, span);
         let error = self.own(error)?;
-        let error = if let Some((target, id, index)) = conversion {
-            self.node(
-                span,
-                target,
-                C::Variant(VariantId::Enum(id, index), vec![(0, error)]),
-            )
-        } else {
-            error
-        };
         let failure = CheckedArm {
             pattern: self.slot_pattern(slot, span),
             guard: None,

@@ -5,7 +5,7 @@ import std.mem.AllocationError
 @derive(Debug)
 pub enum LogError {
     File(IoError),
-    @from Allocation(AllocationError),
+    Allocation(AllocationError),
     InvalidCount
 }
 
@@ -16,21 +16,21 @@ pub struct Tally {
 
 impl Tally {
     pub fn new() -> Tally {
-        Tally { counts: Map[u8, int].new(), releases: 0 }
+        return Tally { counts: Map.[u8, int].new(), releases: 0 }
     }
     fn add(mut self, level: u8) -> ! LogError {
         with mut n = self.counts.entry_or_insert(level, 0) {
             n = checked_total(n, 1)?
-        }?
+        } catch e => fail .Allocation(e)
     }
     pub fn set(mut self, key: u8, count: int) -> ! LogError {
-        self.counts.set(key, count)?
+        self.counts.set(key, count) catch e => fail .Allocation(e)
     }
     pub fn get(self, key: u8) -> int? {
-        self.counts.get(key)
+        return self.counts.get(key)
     }
     pub fn release_count(self) -> int {
-        self.releases
+        return self.releases
     }
     pub accessor entry_mut(mut self, key: u8) -> mut int {
         if let mut v = self.counts.entry(key) {
@@ -46,7 +46,7 @@ pub fn checked_total(n: int, amount: int) -> int ! LogError {
     if n < 0 or amount < 0 or n > int.max - amount {
         fail .InvalidCount
     }
-    n + amount
+    return n + amount
 }
 
 fn level_of(line: Str) -> u8? {
@@ -57,19 +57,19 @@ fn level_of(line: Str) -> u8? {
     if level == b'E' or level == b'I' {
         return Some(level)
     }
-    None
+    return None
 }
 
 pub fn scan(path: Str) -> (int, int) ! LogError {
     var file = File.open(path) catch e => fail .File(e)
     var counts = Tally.new()
     var lines = file.lines()
-    while let Some(line) = lines.next() catch e => fail .File(e) {
+    for let Some(line) = lines.next() catch e => fail .File(e) {
         if let Some(level) = level_of(line) {
             counts.add(level)?
         }
     }
     let info = counts.get(b'I') ?? 0
     let errors = counts.get(b'E') ?? 0
-    (info, errors)
+    return (info, errors)
 }

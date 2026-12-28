@@ -115,7 +115,7 @@ fn function_values_and_callback_types_enforce_lending() {
         check(&source.replace(untrusted, r#"words("r", "k")"#));
     }
     let source = format!(
-        "{WORDS}{MAKE}{EXTRACT}\nfn apply(e: (take x: Words lends(next.Some.Err from value x)) -> Str from value x, take q: Words) -> Str from value q {{ e(take q) }}\nfn main() {{ let q = {untrusted}\n let _ = apply(extract, take q)\n}}"
+        "{WORDS}{MAKE}{EXTRACT}\nfn apply(e: (take x: Words lends(next.Some.Err from value x)) -> Str from value x, take q: Words) -> Str from value q {{ return e(take q) }}\nfn main() {{ let q = {untrusted}\n let _ = apply(extract, take q)\n}}"
     );
     reject(&source, "required next.Some.Err bound");
     reject(
@@ -174,16 +174,16 @@ fn trait_requirements_apply_at_generic_and_dynamic_calls() {
 fn result_context_is_not_an_implicit_success_wrapper() {
     for ret in ["Result[int, int]", "int ! int"] {
         let source = format!(
-            "fn read() -> int ! int {{ 3 }}\nfn invoke(f: () -> {ret}) -> Result[int, int] {{ f() }}\nfn main() {{ let _ = invoke(|| read())\n}}"
+            "fn read() -> int ! int {{ return 3 }}\nfn invoke(f: () -> {ret}) -> Result[int, int] {{ return f() }}\nfn main() {{ let _ = invoke(|| read())\n}}"
         );
         for body in [
             "read()",
-            "{ read() }",
-            "{ let x = read()?; Ok(x) }",
-            "-> int ! int { read()? }",
+            "{ return read() }",
+            "{ let x = read()?; return Ok(x) }",
+            "-> int ! int { return read()? }",
             "Ok(3)",
-            "-> int ! int { 3 }",
-            "-> Result[int, int] { Ok(3) }",
+            "-> int ! int { return 3 }",
+            "-> Result[int, int] { return Ok(3) }",
         ] {
             check(&source.replace("|| read()", &format!("|| {body}")));
         }
@@ -506,10 +506,13 @@ fn captured_publication_is_checked_at_formation() {
     );
     for source in [
         source.clone(),
-        source.replace("extract(take q)", "{ let tmp = take q; extract(take tmp) }"),
         source.replace(
             "extract(take q)",
-            "{ let a = take q; let b = take a; extract(take b) }",
+            "{ let tmp = take q; return extract(take tmp) }",
+        ),
+        source.replace(
+            "extract(take q)",
+            "{ let a = take q; let b = take a; return extract(take b) }",
         ),
         source.replace(
             "own once || extract(take q)",
@@ -567,7 +570,7 @@ fn main() {{}}"#
 #[test]
 fn bundled_specializations_and_trace_isolation() {
     check(
-        "import std.json\nimport std.path\nimport std.fmt\nfn identity[T](take x: T) -> T from value x { take x }\nfn main() { let _ = identity(3)\n}\n",
+        "import std.json\nimport std.path\nimport std.fmt\nfn identity[T](take x: T) -> T from value x { return take x }\nfn main() { let _ = identity(3)\n}\n",
     );
 }
 // The device branch must pass MLIR verification even though the CPU

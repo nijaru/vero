@@ -239,6 +239,7 @@ struct Cursor<'a> {
     start: usize,
     end: usize,
     dot: bool,
+    subject: Option<&'a Token>,
 }
 
 impl<'a> Cursor<'a> {
@@ -261,6 +262,7 @@ impl<'a> Cursor<'a> {
             start,
             end,
             dot,
+            subject: None,
         }
     }
 
@@ -289,35 +291,6 @@ impl<'a> Cursor<'a> {
         start
     }
 
-    // A leading dot at a match arm is a pattern, not a value expression.
-    fn match_subject(&self) -> Option<&Token> {
-        let mut tokens = self.tokens.iter().rev().filter(|t| t.kind != Kind::Newline);
-        let last = tokens.next()?;
-        if !matches!(last.kind, Kind::Symbol("{" | ",")) {
-            return None;
-        }
-        if last.kind == Kind::Symbol(",") {
-            let mut depth = 0;
-            tokens.find(|token| match token.kind {
-                Kind::Symbol("{") if depth == 0 => true,
-                Kind::Symbol("{") => {
-                    depth -= 1;
-                    false
-                }
-                Kind::Symbol("}") => {
-                    depth += 1;
-                    false
-                }
-                _ => false,
-            })?;
-        }
-        let subject = tokens.next()?;
-        tokens
-            .take_while(|t| !matches!(t.kind, Kind::Symbol(";" | "{" | "}")))
-            .any(|t| token_name(t, "match"))
-            .then_some(subject)
-    }
-
     fn repair(&self, text: &str) -> String {
         let start = if self.receiver().is_some() {
             self.receiver_start()
@@ -325,20 +298,20 @@ impl<'a> Cursor<'a> {
             self.start
         };
         let tail = &text[self.end..];
-        let mut repaired = if self.match_subject().is_some() {
+        let mut repaired = if self.subject.is_some() {
             let arm = if tail.trim_start().starts_with("=>") {
                 "_"
             } else {
-                "_ => loop {}"
+                "_ => for {}"
             };
             format!("{}{arm}{tail}", &text[..start])
         } else if self.receiver().is_none() {
-            format!("{}loop {{}}{tail}", &text[..start])
+            format!("{}for {{}}{tail}", &text[..start])
         } else {
             // An ignored binding reads even a non-Copy parameter, while a
             // divergent tail fits any contextual type at the incomplete site.
             format!(
-                "{}{PROBE}{}; loop {{}} }}{tail}",
+                "{}{PROBE}{}; for {{}} }}{tail}",
                 &text[..start],
                 &text[start..self.start]
             )
@@ -386,7 +359,20 @@ impl Server<'_> {
             return json!([]);
         };
         let tokens = outline::tokens(&source.text, FileId(0));
-        let cursor = Cursor::new(&tokens, offset);
+        let mut cursor = Cursor::new(&tokens, offset);
+        if let Some(file) = analysis.sources.find(path)
+            && let Some(tree) = analysis.recovery.get(&file)
+            && let Some((_, subject)) = tree
+                .match_heads
+                .iter()
+                .find(|(head, _)| head.start as usize == cursor.start)
+        {
+            cursor.subject = cursor
+                .tokens
+                .iter()
+                .rev()
+                .find(|t| t.span.end == subject.end);
+        }
         let names = self.candidates(path, analysis, &cursor, &source.text);
         json!(
             names
@@ -569,7 +555,7 @@ fn expected_enum(
         Type::Enum(id, _) => Some(*id),
         _ => None,
     };
-    if let Some(subject) = cursor.match_subject() {
+    if let Some(subject) = cursor.subject {
         return program
             .inspected_exprs
             .iter()

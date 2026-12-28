@@ -170,7 +170,9 @@ impl Checker<'_> {
         self.collection_body(
             io_function(name, params(&inputs), result, Some(error)),
             bounds,
-            &format!("fn body() {{ self.{recover}(take {param}) catch (err, _) => fail err }}"),
+            &format!(
+                "fn body() {{ return self.{recover}(take {param}) catch (err, _) => fail err }}"
+            ),
         )
     }
 
@@ -214,8 +216,8 @@ impl Checker<'_> {
         let write = ("self", Mut, owner.clone());
         let copy = || bounds(Some(b.copy_trait));
         for (name, source) in [
-            ("first", "fn body() { self.get(0) }"),
-            ("last", "fn body() { self.get(self.len() - 1) }"),
+            ("first", "fn body() { return self.get(0) }"),
+            ("last", "fn body() { return self.get(self.len() - 1) }"),
         ] {
             let mut f = io_function(
                 name,
@@ -244,7 +246,7 @@ impl Checker<'_> {
             r#"fn body() {
                 var lo = 0
                 var hi = self.len()
-                while lo < hi {
+                for lo < hi {
                     let mid = lo + (hi - lo) / 2
                     let order = self[mid].cmp(target)
                     if order == .Equal { return mid }
@@ -272,7 +274,7 @@ impl Checker<'_> {
                     var i = self.len()
                     assert(index >= 0 and index <= i)
                     self.push(take value)?
-                    while i > index {
+                    for i > index {
                         self.swap(i, i - 1)
                         i -= 1
                     }
@@ -290,7 +292,7 @@ impl Checker<'_> {
                     let last = self.len() - 1
                     assert(index >= 0 and index <= last)
                     for i in index..last { self.swap(i, i + 1) }
-                    self.swap_remove(last)
+                    return self.swap_remove(last)
                 }"#,
             );
             // Move survivors to the prefix. All rejected owners remain in the
@@ -325,7 +327,7 @@ impl Checker<'_> {
                 bounds(None),
                 r#"fn body() {
                     for i in 0..self.len() { if pred(self[i]) { return Some(i) } }
-                    None
+                    return None
                 }"#,
             );
         }
@@ -416,7 +418,7 @@ impl Checker<'_> {
                     let order = self[i].cmp(other[i])
                     if order != .Equal { return order }
                 }
-                self.len().cmp(other.len())
+                return self.len().cmp(other.len())
             }"#,
             );
             self.collection_method(
@@ -428,7 +430,7 @@ impl Checker<'_> {
                     let Some(order) = self[i].partial_cmp(other[i]) else { return None }
                     if order != .Equal { return Some(order) }
                 }
-                Some(self.len().cmp(other.len()))
+                return Some(self.len().cmp(other.len()))
             }"#,
             );
             if !matches!(owner, Type::Array { .. }) {

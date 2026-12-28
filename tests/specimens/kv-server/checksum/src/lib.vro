@@ -6,9 +6,9 @@ pub fn crc32(data: Span[u8]) -> u32 {
     if data.len() == 0 {
         return 0
     }
-    unsafe {
+    return unsafe {
         # zlib reads the initialized span synchronously and retains no pointer.
-        crc32_z(0, data.as_ptr(), data.len().exact[CSize]().or_trap()).exact[u32]().or_trap()
+        crc32_z(0, data.as_ptr(), data.len().exact.[CSize]().or_trap()).exact.[u32]().or_trap()
     }
 }
 

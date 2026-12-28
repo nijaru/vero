@@ -128,12 +128,11 @@ impl Body<'_, '_> {
         Ok((Type::Opaque(id, types), C::Closure(captures)))
     }
 
-    // A pull loop is a while-let, not a visit. Only a fresh cursor needs
+    // A pull loop is a conditional loop, not a visit. Only a fresh cursor needs
     // storage in the enclosing block; a named cursor is advanced in place.
     pub(super) fn pull_condition(
         &mut self,
         pattern: &ast::Pattern,
-        marker: Option<Span>,
         source: &ast::Expr,
     ) -> Result<(CheckedCondition, Option<CheckedStmt>)> {
         self.ensure_transfer(pattern.span)?;
@@ -163,11 +162,7 @@ impl Body<'_, '_> {
             _ => {
                 return Err(invalid(
                     span,
-                    if marker.is_some() && intent.is_none() && is_place(source) {
-                        "`for x?` advances a cursor: use `for x? in mut cursor { ... }`; for a fallible Each source use `for x in source { ... }?`"
-                    } else {
-                        "use 'in mut cursor' for a named cursor or supply a fresh cursor call"
-                    },
+                    "use 'in mut cursor' for a named cursor or supply a fresh cursor call",
                 ));
             }
         };
@@ -184,21 +179,12 @@ impl Body<'_, '_> {
         {
             return Err(invalid(span, "cursor loop requires next(mut self)"));
         }
-        let value = match (marker, &step.ty) {
-            (Some(marker), Type::Result { ok, .. }) if matches!(**ok, Type::Option(_)) => {
-                self.propagate_value(step, None, marker)?
-            }
-            (None, Type::Option(_)) => step,
-            (None, Type::Result { .. }) => {
+        let value = match &step.ty {
+            Type::Option(_) => step,
+            Type::Result { .. } => {
                 return Err(invalid(
                     span,
-                    "fallible cursor requires `for x? in mut cursor` or `while let Some(x) = cursor.next() catch e => ...`",
-                ));
-            }
-            (Some(_), _) => {
-                return Err(invalid(
-                    span,
-                    "fallible loop requires next(mut self) returning an optional item or an error",
+                    "handle a fallible step with `for let Some(x) = cursor.next() catch e => ...`",
                 ));
             }
             _ => {

@@ -104,7 +104,6 @@ impl Checker<'_> {
                 .map(|(index, tag)| {
                     assert_eq!(index, tag as usize);
                     CheckedVariant {
-                        from: false,
                         name: format!("{tag:?}"),
                         payload: VariantPayload::Unit,
                         span: builtin_span(),
@@ -125,7 +124,6 @@ impl Checker<'_> {
                         "Flush",
                     ]
                     .map(|name| CheckedVariant {
-                        from: false,
                         name: name.into(),
                         payload: VariantPayload::Unit,
                         span: builtin_span(),
@@ -205,7 +203,6 @@ impl Checker<'_> {
             name: "SeekFrom".into(),
             variants: ["Start", "Current", "End"]
                 .map(|name| CheckedVariant {
-                    from: false,
                     name: name.into(),
                     payload: VariantPayload::Tuple(vec![Type::Int]),
                     span,

@@ -133,7 +133,6 @@ pub struct Region {
 #[derive(Clone, Debug)]
 pub struct Variant {
     pub name: String,
-    pub from: Option<Span>,
     pub span: Span,
     pub payload: VariantPayload,
 }
@@ -416,9 +415,9 @@ pub enum ExprKind {
         scrutinee: Box<Expr>,
         arms: Vec<Arm>,
     },
-    Loop {
+    For {
         label: Option<String>,
-        head: Box<LoopHead>,
+        head: Box<ForHead>,
         body: Block,
     },
     Transfer {
@@ -443,11 +442,10 @@ pub enum ExprKind {
 }
 
 #[derive(Clone, Debug)]
-pub enum LoopHead {
-    Loop,
-    While(Condition),
-    For(Pattern, Expr),
-    Pull(Pattern, Span, Expr),
+pub enum ForHead {
+    Repeat,
+    Condition(Condition),
+    In(Pattern, Expr),
 }
 
 #[derive(Clone, Debug)]

@@ -20,7 +20,7 @@ fn decode(input: Span[u8]) -> Page ! PageError from input {
         fail .ShortPayload
     }
     let end = header_size + size
-    Page {
+    return Page {
         payload: input[header_size..end],
         padding: page_size - end,
     }
@@ -35,7 +35,7 @@ fn inspect(input: Span[u8]) -> u8 ! PageError {
     let page = decode(input)?
     assert(page.padding == 3)
     assert(page.payload.len() == 2)
-    page.payload[0]
+    return page.payload[0]
 }
 
 fn main() {

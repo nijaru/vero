@@ -9,7 +9,7 @@ impl Drop for Token {
 }
 
 fn token(id: int) -> Token {
-    Token { id }
+    return Token { id }
 }
 
 struct Pair[T] {
@@ -23,14 +23,14 @@ struct Mail {
 }
 
 fn mail(base: int) -> Mail {
-    Mail { payload: Pair { left: token(base), right: token(base + 1) }, receipt: token(base + 2) }
+    return Mail { payload: Pair { left: token(base), right: token(base + 1) }, receipt: token(base + 2) }
 }
 
 fn deliver(take m: Mail, refuse: bool) -> Token ! Token {
     if refuse {
         fail take m.payload.left
     }
-    take m.payload.right
+    return take m.payload.right
 }
 
 fn overwrite(branch: bool) {
@@ -60,7 +60,7 @@ fn replacement(refuse: bool) -> Token ! int {
     if refuse {
         fail 7
     }
-    token(53)
+    return token(53)
 }
 
 fn failed_restore() -> ! int {
@@ -78,7 +78,7 @@ fn next(refuse: bool) -> int ! int {
     if refuse {
         fail 8
     }
-    0
+    return 0
 }
 
 fn temporary(refuse: bool) -> ! int {
@@ -86,7 +86,7 @@ fn temporary(refuse: bool) -> ! int {
 }
 
 fn first[T](take pair: Pair[T]) -> T {
-    take pair.left
+    return take pair.left
 }
 
 struct Slot {

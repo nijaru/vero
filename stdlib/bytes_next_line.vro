@@ -12,5 +12,5 @@ fn body() {
     if crlf and not head.is_empty() and head[head.len() - 1] == b'\r' {
         return Some(head[..head.len() - 1])
     }
-    Some(head)
+    return Some(head)
 }

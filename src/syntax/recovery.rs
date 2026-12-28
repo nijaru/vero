@@ -123,6 +123,8 @@ pub struct Recovery {
     pub headers: Vec<Header>,
     pub transfers: Vec<Transfer>,
     pub arms: Vec<Span>,
+    /// Pattern start and scrutinee, including arms still being edited.
+    pub match_heads: Vec<(Span, Span)>,
     pub catches: Vec<Handler>,
     pub roles: Vec<(Role, Span)>,
     pub withheld: Vec<String>,

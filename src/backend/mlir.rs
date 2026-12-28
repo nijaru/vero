@@ -828,7 +828,7 @@ fn collect_expr(expr: &CheckedExpr, out: &mut BTreeSet<usize>, count: usize) {
             }
             collect_expr(&arm.body, out, count);
         }
-        Expr::Coalesce(lhs, rhs) | Expr::ReportOrReturn(lhs, rhs) => {
+        Expr::Coalesce(lhs, rhs) => {
             collect_expr(lhs, out, count);
             collect_expr(rhs, out, count);
         }

@@ -591,8 +591,7 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                 let mut names = BTreeSet::new();
                 checker.checked.enums[index.0].variants = variants
                     .iter()
-                    .enumerate()
-                    .map(|(ordinal, variant)| {
+                    .map(|variant| {
                         if !names.insert(&variant.name) {
                             return Err(invalid(variant.span, "duplicate enum variant"));
                         }
@@ -613,24 +612,8 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
                                 VariantPayload::Record(checked)
                             }
                         };
-                        if let Some(attribute) = variant.from {
-                            if !matches!(&payload, VariantPayload::Tuple(types) if types.len() == 1)
-                            {
-                                return Err(invalid(
-                                    variant.span,
-                                    "@from requires a single-payload tuple variant",
-                                ));
-                            }
-                            checker
-                                .checked
-                                .source_index
-                                .from_variants
-                                .insert((index, ordinal), variant.span);
-                            checker.note_from_variant(attribute, index, ordinal);
-                        }
                         Ok(CheckedVariant {
                             name: variant.name.clone(),
-                            from: variant.from.is_some(),
                             payload,
                             span: variant.span,
                         })
@@ -1131,13 +1114,6 @@ fn check_with(seed: Checker<'_>, hir: &Program, graph: &PackageGraph) -> Result<
 
     // Pass 4c: Validate derives (now that all impls exist), supertraits, and assoc bounds.
     checker.validate_bounds = true;
-    for (&id, &entry) in &declarations {
-        if let (DeclKind::Enum { variants, .. }, Declaration::Enum(index)) =
-            (&hir.declaration(id).kind, entry)
-        {
-            checker.validate_from_variants(index, variants)?;
-        }
-    }
     checker.validate_derives()?;
     checker.validate_zeroable_derives()?;
     checker.validate_explicit_copy()?;
@@ -2186,6 +2162,23 @@ fn collect_expr_refs(
 ) {
     let b = &program.builtins;
     collect_type_fns(&expr.ty, program, fns, 0);
+    if matches!(
+        expr.kind,
+        CheckedExprKind::Propagate {
+            failure: Some(Exit::Report),
+            ..
+        } | CheckedExprKind::Transfer {
+            exit: Exit::Report,
+            ..
+        }
+    ) {
+        traits.extend([
+            b.debug_trait,
+            b.display_trait,
+            b.text_sink_trait,
+            b.write_trait,
+        ]);
+    }
     match &expr.kind {
         CheckedExprKind::Literal(_)
         | CheckedExprKind::Const(_)
@@ -2272,14 +2265,6 @@ fn collect_expr_refs(
             collect_expr_refs(rhs, program, fns, traits);
         }
         CheckedExprKind::Coalesce(lhs, rhs) => {
-            collect_expr_refs(lhs, program, fns, traits);
-            collect_expr_refs(rhs, program, fns, traits);
-        }
-        CheckedExprKind::ReportOrReturn(lhs, rhs) => {
-            traits.push(b.debug_trait);
-            traits.push(b.display_trait);
-            traits.push(b.text_sink_trait);
-            traits.push(b.write_trait);
             collect_expr_refs(lhs, program, fns, traits);
             collect_expr_refs(rhs, program, fns, traits);
         }

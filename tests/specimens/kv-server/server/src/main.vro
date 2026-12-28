@@ -6,7 +6,7 @@ import .handler.{Command, Reply, handle_command}
 
 @derive(Debug)
 enum FlowError {
-    @from Storage(AllocationError),
+    Storage(AllocationError),
     Admission,
     Channel,
     Send(SendError[Command]),
@@ -17,14 +17,14 @@ enum FlowError {
 }
 
 fn run_flow() -> void ! FlowError {
-    var store: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new())?
+    var store: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new()) catch e => fail .Storage(e)
     scope s {
-        let (cmd_tx, cmd_rx) = Channel[Command].bounded(4) catch _ => fail .Channel
-        var (rep_tx, rep_rx) = Channel[Reply].bounded(4) catch _ => fail .Channel
+        let (cmd_tx, cmd_rx) = Channel.[Command].bounded(4) catch _ => fail .Channel
+        var (rep_tx, rep_rx) = Channel.[Reply].bounded(4) catch _ => fail .Channel
         let worker = s.spawn(own || {
             var store = take store
             var cmd_rx = take cmd_rx
-            while let Some(cmd) = cmd_rx.recv() catch _ => break {
+            for let Some(cmd) = cmd_rx.recv() catch _ => break {
                 if let .Stop = cmd {
                     break
                 }
@@ -35,18 +35,18 @@ fn run_flow() -> void ! FlowError {
         let val = "Zürich"
         let checksum = crc32(val.bytes())
         cmd_tx.send(.Put {
-            key: text("city")?,
-            val: text(val)?,
+            key: text("city") catch e => fail .Storage(e),
+            val: text(val) catch e => fail .Storage(e),
             checksum,
         }) catch e => fail .Send(take e)
         let bad_val = "Basel"
         cmd_tx.send(.Put {
-            key: text("city")?,
-            val: text(bad_val)?,
+            key: text("city") catch e => fail .Storage(e),
+            val: text(bad_val) catch e => fail .Storage(e),
             checksum: crc32(bad_val.bytes()) ^ 1,
         }) catch e => fail .Send(take e)
-        cmd_tx.send(.Get { key: text("city")? }) catch e => fail .Send(take e)
-        cmd_tx.send(.Get { key: text("missing")? }) catch e => fail .Send(take e)
+        cmd_tx.send(.Get { key: text("city") catch e => fail .Storage(e) }) catch e => fail .Send(take e)
+        cmd_tx.send(.Get { key: text("missing") catch e => fail .Storage(e) }) catch e => fail .Send(take e)
         (take cmd_tx).close()
         let Some(.Stored(count)) = rep_rx.recv() catch e => fail .Receive(e) else {
             fail .UnexpectedReply
@@ -74,18 +74,18 @@ test "server_put_get_flow" -> void ! FlowError {
 }
 
 test "lost_reply_does_not_undo_write" -> void ! FlowError {
-    var store: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new())?
-    var (tx, rx) = Channel[Reply].bounded(1) catch _ => fail .Channel
+    var store: Box[dyn Store[Error = StoreError] + Send] = Box.new(MemoryStore.new()) catch e => fail .Storage(e)
+    var (tx, rx) = Channel.[Reply].bounded(1) catch _ => fail .Channel
     let reply = handle_command(mut store, .Put {
-        key: text("city")?,
-        val: text("Zürich")?,
+        key: text("city") catch e => fail .Storage(e),
+        val: text("Zürich") catch e => fail .Storage(e),
         checksum: crc32("Zürich".bytes()),
     })
     rx.close()
     let Err(.Closed(.Stored(1))) = tx.send(take reply) else {
         fail .UnexpectedReply
     }
-    let .Value(Some(value)) = handle_command(mut store, .Get { key: text("city")? }) else {
+    let .Value(Some(value)) = handle_command(mut store, .Get { key: text("city") catch e => fail .Storage(e) }) else {
         fail .UnexpectedReply
     }
     drop(take store)
@@ -93,11 +93,11 @@ test "lost_reply_does_not_undo_write" -> void ! FlowError {
 }
 
 test "deadline_cancels_blocked_send" -> void ! FlowError {
-    var (tx, rx) = Channel[Command].bounded(1) catch _ => fail .Channel
+    var (tx, rx) = Channel.[Command].bounded(1) catch _ => fail .Channel
     tx.send(.Stop) catch e => fail .Send(take e)
     let cmd: Command = .Put {
-        key: text("city")?,
-        val: text("Zürich")?,
+        key: text("city") catch e => fail .Storage(e),
+        val: text("Zürich") catch e => fail .Storage(e),
         checksum: 42,
     }
     scope s(deadline: Instant.now().after(Duration.ms(1))) {

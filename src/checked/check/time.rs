@@ -112,13 +112,13 @@ impl Checker<'_> {
         );
         self.primitive_flag(now, true);
         for (owner, name, ret, body) in [
-            (d.clone(), "as_us", Type::U64, "self.as_ns() / 1000"),
-            (d, "as_secs", Type::U64, "self.as_ns() / 1000000000"),
+            (d.clone(), "as_us", Type::U64, "return self.as_ns() / 1000"),
+            (d, "as_secs", Type::U64, "return self.as_ns() / 1000000000"),
             (
                 wall,
                 "unix_secs",
                 Type::I64,
-                "let n = self.unix_nanos(); let s = n / 1000000000; if n % 1000000000 < 0 { s - 1 } else { s }",
+                "let n = self.unix_nanos(); let s = n / 1000000000; return if n % 1000000000 < 0 { s - 1 } else { s }",
             ),
         ] {
             let mut f = io::io_function(
@@ -619,7 +619,7 @@ impl<'a> Calls<'a> {
                 self.projection(p);
             }
             Repeat(e, _) | Unary(_, e) | Propagate { value: e, .. } => self.expr(e),
-            Binary(_, a, b) | Coalesce(a, b) | ReportOrReturn(a, b) => {
+            Binary(_, a, b) | Coalesce(a, b) => {
                 self.expr(a);
                 self.expr(b);
             }

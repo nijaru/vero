@@ -458,15 +458,21 @@ impl Ceiling<'_> {
                 self.optional(start.as_deref())?;
                 self.optional(end.as_deref())
             }
+            C::Propagate {
+                failure: Some(Exit::Report),
+                ..
+            }
+            | C::Transfer {
+                exit: Exit::Report, ..
+            } if self.limit != Limit::Portable => {
+                Err(invalid(span, "implicit error reporting is not pure"))
+            }
             C::Propagate { value, .. } => self.expr(value),
             C::Catch(value, arm) => {
                 self.expr(value)?;
                 self.arm(arm)
             }
-            C::ReportOrReturn(..) if self.limit != Limit::Portable => {
-                Err(invalid(span, "implicit error reporting is not pure"))
-            }
-            C::Coalesce(left, right) | C::ReportOrReturn(left, right) => {
+            C::Coalesce(left, right) => {
                 self.expr(left)?;
                 self.expr(right)
             }

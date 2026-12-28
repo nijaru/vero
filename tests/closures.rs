@@ -48,16 +48,16 @@ fn independent_results_survive_helper_extraction_and_callback_adaptation() {
     fs::create_dir_all(root.join("src/labels")).unwrap();
     let helper = root.join("src/labels/lib.vro");
     let library = r#"pub fn label(s: Str) -> Str from () {
-    if s.is_empty() { "empty" } else { "present" }
+    return if s.is_empty() { "empty" } else { "present" }
 }
-pub fn labels(s: Str) -> (Str from value s, Str from ()) { (s, "present") }
+pub fn labels(s: Str) -> (Str from value s, Str from ()) { return (s, "present") }
 pub fn decode(s: Str) -> (Str from value s) ! (Str from ()) {
     if s.is_empty() { fail "empty" }
-    s
+    return s
 }
-pub fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { f(s) }
-pub fn suffix(s: Str, offset: int) -> Str { s.slice(offset..) }
-pub fn flag(ok: bool) -> Str { if ok { "yes" } else { "no" } }
+pub fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { return f(s) }
+pub fn suffix(s: Str, offset: int) -> Str { return s.slice(offset..) }
+pub fn flag(ok: bool) -> Str { return if ok { "yes" } else { "no" } }
 "#;
     fs::write(&helper, library).unwrap();
     fs::write(
@@ -67,15 +67,15 @@ import std.text.Text
 fn independent() -> Str {
     let local = text("word") catch _ => trap()
     let (_, second) = labels(local.str())
-    second
+    return second
 }
 fn classify() -> Str {
     let local = text("word") catch _ => trap()
-    apply(local.str(), label)
+    return apply(local.str(), label)
 }
 fn status() -> Str {
     let ok = true
-    flag(ok)
+    return flag(ok)
 }
 fn main() {
     assert(independent() == "present")
@@ -114,7 +114,7 @@ fn main() {
         root.join("src/main.vro"),
         r#"import .labels.label
 import std.text.Text
-fn describe() -> Str { let local = text("word") catch _ => trap(); label(local.str()) }
+fn describe() -> Str { let local = text("word") catch _ => trap(); return label(local.str()) }
 fn main() { assert(describe() == "present") }
 "#,
     )
@@ -138,15 +138,15 @@ fn main() { assert(describe() == "present") }
 fn elision_distinguishes_direct_loans_forwarding_and_independent_errors() {
     let dir = temp();
     let root = dir.path();
-    let provider = r#"pub fn forward[T](take item: T) -> T { take item }
+    let provider = r#"pub fn forward[T](take item: T) -> T { return take item }
 pub fn first[E](line: Str, accept: (Str) -> bool) -> Str? ! E {
     if accept(line) { return Some(line) }
-    None
+    return None
 }
-pub fn both(line: Str, fallback: Str) -> Str { "ok" }
+pub fn both(line: Str, fallback: Str) -> Str { return "ok" }
 pub trait Source { fn word(self) -> Str? }
 pub struct Doc { bytes: Text }
-impl Source for Doc { fn word(self) -> Str? from self { Some(self.bytes.str()) } }
+impl Source for Doc { fn word(self) -> Str? from self { return Some(self.bytes.str()) } }
 "#;
     fs::write(root.join("main.vro"), provider).unwrap();
     let api = success(vero(root, &["inspect", "--api", "main.vro"]));
@@ -167,12 +167,12 @@ fn main() {
         "does not allow its result to borrow from 'line'",
     );
     reject(
-        "view struct Row { word: Str }\nfn borrowed(take row: Row) -> Str { row.word }",
+        "view struct Row { word: Str }\nfn borrowed(take row: Row) -> Str { return row.word }",
         "V1005",
         "include 'value row'",
     );
     reject(
-        "fn either(line: Str, fallback: Str) -> Str { line }",
+        "fn either(line: Str, fallback: Str) -> Str { return line }",
         "V1005",
         "include 'value line'",
     );
@@ -181,14 +181,14 @@ fn main() {
 #[test]
 fn empty_bounds_are_checked_not_elided() {
     for source in [
-        "fn bad(s: Str) -> Str from () { s }",
-        "fn bad(s: Str) -> (Str from s, Str from ()) { (\"ok\", s) }",
+        "fn bad(s: Str) -> Str from () { return s }",
+        "fn bad(s: Str) -> (Str from s, Str from ()) { return (\"ok\", s) }",
         "fn bad(s: Str) -> (Str from s) ! (Str from ()) { fail s }",
-        "fn bad[T](take x: T) -> T from () { take x }",
-        "fn bad[T: Copy](s: Str, control: T) -> Str { s }",
-        "trait Label { fn label(self, s: Str) -> Str from () }\nstruct Test {}\nimpl Label for Test { fn label(self, s: Str) -> Str { s } }",
-        "fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { f(s) }\nfn bad(s: Str) -> Str from () { apply(\"\", |x| s) }",
-        "fn prefix(xs: List[int], n: int) -> Span[int] { xs[..n] }\nfn bad() -> Span[int] { let list = List.of(1, 2) catch _ => trap(); prefix(list, 1) }",
+        "fn bad[T](take x: T) -> T from () { return take x }",
+        "fn bad[T: Copy](s: Str, control: T) -> Str { return s }",
+        "trait Label { fn label(self, s: Str) -> Str from () }\nstruct Test {}\nimpl Label for Test { fn label(self, s: Str) -> Str { return s } }",
+        "fn apply(s: Str, f: (x: Str) -> Str from ()) -> Str from () { return f(s) }\nfn bad(s: Str) -> Str from () { return apply(\"\", |x| s) }",
+        "fn prefix(xs: List[int], n: int) -> Span[int] { return xs[..n] }\nfn bad() -> Span[int] { let list = List.of(1, 2) catch _ => trap(); return prefix(list, 1) }",
     ] {
         reject(
             &format!("{source}\nfn main() {{}}"),
@@ -197,17 +197,17 @@ fn empty_bounds_are_checked_not_elided() {
         );
     }
     reject(
-        "fn broad(s: Str) -> Str { \"ok\" }\nfn main() { let f: fn(x: Str) -> Str from () = broad }",
+        "fn broad(s: Str) -> Str { return \"ok\" }\nfn main() { let f: fn(x: Str) -> Str from () = broad }",
         "V1010",
         "erase a return backing dependency",
     );
     reject(
-        "fn bad(s: Str) -> int from () { 1 }\nfn main() {}",
+        "fn bad(s: Str) -> int from () { return 1 }\nfn main() {}",
         "V1010",
         "requires a result that can carry a view",
     );
     reject(
-        "fn bad(s: Str) -> (Str from (), Str) from () { (s, s) }\nfn main() {}",
+        "fn bad(s: Str) -> (Str from (), Str) from () { return (s, s) }\nfn main() {}",
         "V1010",
         "cannot combine",
     );
@@ -228,16 +228,16 @@ fn callable_dependencies_bind_each_invocation_not_the_environment() {
     )
     .unwrap();
     fs::create_dir_all(root.join("src/helper")).unwrap();
-    fs::write(root.join("src/helper/lib.vro"), r#"pub fn apply(s: Str, f: (x: Str) -> Str from value x) -> Str from value s { f(s) }
-pub fn first(a: Str, b: Str) -> Str from value a { a }
-pub fn pass(a: Str, b: Str, f: (x: Str, y: Str) -> Str from value x) -> Str from value a { f(a, b) }
+    fs::write(root.join("src/helper/lib.vro"), r#"pub fn apply(s: Str, f: (x: Str) -> Str from value x) -> Str from value s { return f(s) }
+pub fn first(a: Str, b: Str) -> Str from value a { return a }
+pub fn pass(a: Str, b: Str, f: (x: Str, y: Str) -> Str from value x) -> Str from value a { return f(a, b) }
 pub fn save(mut dst: Str <= value s, s: Str) { dst = s }
 pub fn publish(mut dst: Str <= value s, s: Str, f: (mut out: Str <= value input, input: Str) -> void) { f(mut dst, s) }
-pub fn id(x: Str) -> Str from value x { x }
-pub fn pair(a: Str, b: Str) -> (Str from value a, Str from value b) { (a, b) }
+pub fn id(x: Str) -> Str from value x { return x }
+pub fn pair(a: Str, b: Str) -> (Str from value a, Str from value b) { return (a, b) }
 pub fn project(a: Str, b: Str, f: (x: Str, y: Str) -> (Str from value x, Str from value y)) -> Str from value a {
     let (first, _) = f(a, b)
-    first
+    return first
 }
 "#).unwrap();
     let path = root.join("src/main.vro");
@@ -255,7 +255,7 @@ fn main() {
     let z = pass(a.str(), b.str(), first)
     let w = project(a.str(), b.str(), pair)
     let tag = 42
-    let v = apply(a.str(), |input| { assert(tag == 42); input })
+    let v = apply(a.str(), |input| { assert(tag == 42); return input })
     let inferred = first
     let r = inferred(a.str(), b.str())
     drop(take b)
@@ -294,7 +294,7 @@ fn main() {
         assert_eq!(diag["primary"]["line"], 5, "{diag}");
     }
     reject(
-        "fn apply(s: Str, f: (x: Str) -> Str from value x) -> Str from value s { f(s) }\nfn bad(a: Str, b: Str) -> Str from value a { apply(a, |x| b) }\nfn main() {}",
+        "fn apply(s: Str, f: (x: Str) -> Str from value x) -> Str from value s { return f(s) }\nfn bad(a: Str, b: Str) -> Str from value a { return apply(a, |x| b) }\nfn main() {}",
         "V1005",
         "returned view would escape",
     );
@@ -318,9 +318,9 @@ fn callback_signatures_supply_context_across_arguments() {
     fs::write(
         root.join("app/helpers/lib.vro"),
         r#"
-pub fn apply[T, R: Storable](project: (T) -> R, x: T) -> R { project(x) }
-pub fn combine[T](f: (int, T) -> int, x: T) -> int { f(10, x) }
-pub fn merge[T: Storable](f: (T, T) -> T, a: T, b: T) -> T { f(a, b) }
+pub fn apply[T, R: Storable](project: (T) -> R, x: T) -> R { return project(x) }
+pub fn combine[T](f: (int, T) -> int, x: T) -> int { return f(10, x) }
+pub fn merge[T: Storable](f: (T, T) -> T, a: T, b: T) -> T { return f(a, b) }
 pub fn relay[T: Storable, E: Storable](project: (int) -> Result[T?, E], consume: (T) -> void) -> ! E {
     if let Some(item) = project(7)? { consume(item) }
 }
@@ -330,8 +330,8 @@ pub fn relay[T: Storable, E: Storable](project: (int) -> Result[T?, E], consume:
     fs::write(
         root.join("app/main.vro"),
         r#"import .helpers.{apply, combine, merge, relay}
-fn widen(x: u8) -> int { x.widen.[int]() }
-fn narrow(n: int) -> u8? ! int { Some(n.exact.[u8]().or_trap()) }
+fn widen(x: u8) -> int { return x.widen.[int]() }
+fn narrow(n: int) -> u8? ! int { return Some(n.exact.[u8]().or_trap()) }
 fn callbacks() -> ! int {
     var sum = 0
     let stored = |n: int| narrow(n)
@@ -339,7 +339,7 @@ fn callbacks() -> ! int {
     relay(consume: |x| { sum += widen(x) }, project: narrow)?
     relay(consume: |x| { sum += widen(x) }, project: stored)?
     relay(consume: |x| { sum += widen(x) }, project: pointer)?
-    relay(consume: |x| { sum += widen(x) }, project: |n| -> u8? ! int { narrow(n)? })?
+    relay(consume: |x| { sum += widen(x) }, project: |n| -> u8? ! int { return narrow(n)? })?
     assert(sum == 28)
 }
 trait Apply {
@@ -348,12 +348,12 @@ trait Apply {
 }
 struct Runner {}
 impl Apply for Runner {
-    fn apply[T, R: Storable](self, f: (T) -> R, x: T) -> R { f(x) }
-    fn both[T](self, a: (T) -> int, b: (T) -> int, x: T) -> int { a(x) + b(x) }
+    fn apply[T, R: Storable](self, f: (T) -> R, x: T) -> R { return f(x) }
+    fn both[T](self, a: (T) -> int, b: (T) -> int, x: T) -> int { return a(x) + b(x) }
 }
 fn via[A: Apply](runner: A, byte: u8) -> int {
     assert(runner.both(|x| widen(x), |y: u8| widen(y), 7) == 14)
-    runner.apply(|n| n.widen.[int](), byte)
+    return runner.apply(|n| n.widen.[int](), byte)
 }
 fn main() {
     let Ok(()) = callbacks() else { assert(false); return }
@@ -382,7 +382,7 @@ fn main() {
     let typed = apply(|n: u8| n.widen.[int]() + 1, 9)
     let mixed = combine(|base, n: u8| base + n.widen.[int](), 11)
     let merged = merge(|a, b: u8| if a < b { 1 } else { 2 }, 5, 6)
-    let by_result = merge(|a, b| -> u8 { a + b }, 3, 4)
+    let by_result = merge(|a, b| -> u8 { return a + b }, 3, 4)
     assert(merged == 1u8 and by_result == 7u8)
     assert(named == 7 and stored == 8 and typed == 10 and mixed == 21)
 }"#,
@@ -402,13 +402,13 @@ fn inferred_callbacks_still_require_a_consistent_contract() {
     );
     reject(
         &format!(
-            "{send}\nfn main() {{ var sum = 0; send(|n| {{ sum += n.widen.[int]() }}, || -> u8 {{ sum.exact.[u8]().or_trap() }}) }}"
+            "{send}\nfn main() {{ var sum = 0; send(|n| {{ sum += n.widen.[int]() }}, || -> u8 {{ return sum.exact.[u8]().or_trap() }}) }}"
         ),
         "V1004",
         "conflicts with a live loan",
     );
     reject(
-        "fn apply[T](f: (T) -> int, x: T) -> int { f(x) }\nfn main() { let byte: u8 = 7; let y = apply(|x: bool| 1, byte) }",
+        "fn apply[T](f: (T) -> int, x: T) -> int { return f(x) }\nfn main() { let byte: u8 = 7; let y = apply(|x: bool| 1, byte) }",
         "V1010",
         "expected (u8) -> int",
     );
@@ -439,7 +439,7 @@ fn inferred_callbacks_still_require_a_consistent_contract() {
             "expected (int, u8) -> int",
         ),
         (
-            "fn run[T](f: (x: T, y: Str) -> Str from value y) {}\nfn left(x: Str, y: Str) -> Str from value x { x }\nfn main() { run(left) }",
+            "fn run[T](f: (x: T, y: Str) -> Str from value y) {}\nfn left(x: Str, y: Str) -> Str from value x { return x }\nfn main() { run(left) }",
             "from value arg1",
         ),
     ] {
@@ -465,7 +465,7 @@ fn action_restrictions_follow_the_declared_operation() {
     }
     for (source, message) in [
         (
-            "pub fn helper() -> int { 1 }\npure fn bad() -> int { helper() }",
+            "pub fn helper() -> int { return 1 }\npure fn bad() -> int { return helper() }",
             "action restriction",
         ),
         (
@@ -485,8 +485,8 @@ pure fn discard(take e: Problem) {}"#,
         ),
         (
             r#"struct Tag { n: int }
-impl Equal for Tag { fn eq(self, other: Self) -> bool { print(self.n) catch _ => trap(); true } }
-pure fn same(a: Tag, b: Tag) -> bool { a == b }"#,
+impl Equal for Tag { fn eq(self, other: Self) -> bool { print(self.n) catch _ => trap(); return true } }
+pure fn same(a: Tag, b: Tag) -> bool { return a == b }"#,
             "pure contract",
         ),
         (
@@ -508,16 +508,16 @@ pure fn bad() -> int ! Error { fail .Fault }"#,
 fn pure_invocation_is_checked_at_formation_and_survives_storage() {
     let dir = temp();
     let program = r#"
-pure fn increment(x: int) -> int { x + 1 }
-fn named() -> (pure (int) -> int) + Send { increment }
-pure fn apply[T](x: T, f: pure (T) -> int) -> int { f(x) }
+pure fn increment(x: int) -> int { return x + 1 }
+fn named() -> (pure (int) -> int) + Send { return increment }
+pure fn apply[T](x: T, f: pure (T) -> int) -> int { return f(x) }
 fn reader(limit: int) -> (pure (int) -> Result[int, int]) + Send ! int {
     if limit < 0 { fail 1 }
     print("prepared") catch _ => assert(false)
-    own |x| -> Result[int, int] { if x > limit { Err(2) } else { Ok(x) } }
+    return own |x| -> Result[int, int] { return if x > limit { Err(2) } else { Ok(x) } }
 }
 fn choose(left: bool) -> pure (a: Str, b: Str) -> Str from (value a, value b) {
-    own |a, b| if left { a } else { b }
+    return own |a, b| if left { a } else { b }
 }
 fn main() {
     let n = 4
@@ -554,14 +554,14 @@ fn main() {
     reject(
         &program.replace(
             "|x| x + n",
-            "|x| { print(x) catch _ => assert(false); x + n }",
+            "|x| { print(x) catch _ => assert(false); return x + n }",
         ),
         "V1010",
         "pure contract",
     );
     reject(
         &program
-            .replace("|x| x + n", "|x| { n += 1; x + n }")
+            .replace("|x| x + n", "|x| { n += 1; return x + n }")
             .replace("let n = 4", "var n = 4"),
         "V1010",
         "mutable caller access",
@@ -657,7 +657,7 @@ pub fn find(input: Str, accept: mut (Str) -> bool) -> bool {
     for row in input.lines() {
         if matches(row) { return true }
     }
-    false
+    return false
 }
 "#,
     )
@@ -666,21 +666,21 @@ pub fn find(input: Str, accept: mut (Str) -> bool) -> bool {
         root.join("src/main.vro"),
         r#"import .search.find
 struct Stats { seen: int, files: int }
-fn missing(row: Str) -> bool { row.is_empty() }
+fn missing(row: Str) -> bool { return row.is_empty() }
 fn lookup(key: Str) -> int {
     var stats = Stats { seen: 0, files: 0 }
     let project = |row: Str| {
         stats.seen += 1
-        row == key
+        return row == key
     }
     if not find("a\nb", project) {
         stats.files += 1
         assert(find("c\nd\nlate", project))
     }
     stats.seen += 10
-    stats.seen + stats.files
+    return stats.seen + stats.files
 }
-fn both_read(a: () -> int, b: () -> int) -> int { a() + b() }
+fn both_read(a: () -> int, b: () -> int) -> int { return a() + b() }
 fn call_int(f: (int) -> void, x: int) { f(x) }
 fn apply_nested(cb: (int) -> void) {
     let w1 = |x: int| cb(x + 1)
@@ -697,7 +697,7 @@ fn run_deferred() -> int {
         again()
         step()
     }
-    runs
+    return runs
 }
 fn main() {
     let owner = text("d")?
@@ -806,15 +806,15 @@ fn main() {
 
 #[test]
 fn fail_targets_the_outer_result_but_only_a_fallible_header_wraps_success() {
-    let invoke = "fn invoke(f: () -> Result[Result[int, int], int]) -> Result[Result[int, int], int] { f() }";
+    let invoke = "fn invoke(f: () -> Result[Result[int, int], int]) -> Result[Result[int, int], int] { return f() }";
     let dir = temp();
     let cases = r#"
 fn main() {
     assert(invoke(|| fail 7) == Err(7))
-    assert(invoke(|| -> Result[Result[int, int], int] { Ok(Err(7)) }) == Ok(Err(7)))
+    assert(invoke(|| -> Result[Result[int, int], int] { return Ok(Err(7)) }) == Ok(Err(7)))
     assert(invoke(|| -> Result[Result[int, int], int] { return Err(7) }) == Err(7))
-    assert(invoke(|| -> Result[Result[int, int], int] { Err(7) }) == Err(7))
-    assert(invoke(|| -> Result[int, int] ! int { Err(7) }) == Ok(Err(7)))
+    assert(invoke(|| -> Result[Result[int, int], int] { return Err(7) }) == Err(7))
+    assert(invoke(|| -> Result[int, int] ! int { return Err(7) }) == Ok(Err(7)))
     assert(invoke(|| -> Result[int, int] ! int { fail 7 }) == Err(7))
 }
 "#;
@@ -844,15 +844,15 @@ fn failure_stays_in_the_policy_across_extraction_and_storage() {
     fs::create_dir_all(root.join("src/policy")).unwrap();
     let path = root.join("src/policy/lib.vro");
     let provider = r#"pub type Check = Result[bool, int]
-pub fn run[T](x: T, test: (T) -> Check) -> Check { test(x) }
+pub fn run[T](x: T, test: (T) -> Check) -> Check { return test(x) }
 pub fn named(n: int) -> Check {
     if n < 0 { fail n }
-    Ok(n == 2)
+    return Ok(n == 2)
 }
 pub fn stored(limit: int) -> Box[own (int) -> Check] ! AllocationError {
-    Box.new(own |n| -> Check {
+    return Box.new(own |n| -> Check {
         if n < 0 { fail n }
-        Ok(n == limit)
+        return Ok(n == limit)
     })?
 }"#;
     fs::write(&path, provider).unwrap();
@@ -866,7 +866,7 @@ fn main() {
         let result = run(n, |v| {
             defer { checked += 1 }
             if v < 0 { fail v }
-            Ok(v == 2)
+            return Ok(v == 2)
         })
         assert(checked == 1)
         assert(result == named(n) and result == policy(n))
@@ -896,10 +896,10 @@ fn main() {
 fn closure_local_return_contextual_propagation_and_visit_writeback() {
     let dir = temp();
     fs::write(dir.path().join("main.vro"), r#"
-fn use_callback(f: (int) -> Result[int, int], n: int) -> Result[int, int] { f(n) }
+fn use_callback(f: (int) -> Result[int, int], n: int) -> Result[int, int] { return f(n) }
 fn parse(n: int) -> int ! int {
     if n < 0 { fail 42 }
-    n + 1
+    return n + 1
 }
 fn visit(xs: Span[u8], cb: (Span[u8]) -> void) { cb(xs) }
 struct Pair { visited: int, accumulated: int }
@@ -910,10 +910,10 @@ fn main() {
     disjoint(mut pair.visited, || { defer add(mut pair.accumulated) })
     assert(pair.visited == 3)
     assert(pair.accumulated == 3)
-    let .Ok(n) = use_callback(|x| -> Result[int, int] { if x == 0 { return Ok(5) }; Ok(parse(x)?) }, 0) else { assert(false); return }
+    let .Ok(n) = use_callback(|x| -> Result[int, int] { if x == 0 { return Ok(5) }; return Ok(parse(x)?) }, 0) else { assert(false); return }
     assert(n == 5)
-    let .Err(n) = use_callback(|x| -> Result[int, int] { Ok(parse(x)?) }, -1) else { assert(false); return }
-    assert(n == 42)
+    let .Err(reason) = use_callback(|x| -> Result[int, int] { return Ok(parse(x)?) }, -1) else { assert(false); return }
+    assert(reason == 42)
     var count = 0
     var saved = b"old"
     let xs: Array[u8, 1] = [7]
@@ -931,7 +931,7 @@ fn borrowing_another_capture_does_not_extend_owned_temporary_storage() {
         r#"fn main() {
     let item = List.of(1) catch _ => trap()
     let n = 1
-    let data = (take(item) || { assert(n == 1); item[..] })()
+    let data = (take(item) || { assert(n == 1); return item[..] })()
     assert(data[0] == 1)
 }
 "#,
@@ -973,8 +973,8 @@ fn main() {
     );
     reject(
         r#"
-fn visit(xs: Span[u8], cb: (Span[u8]) -> Span[u8]) -> Span[u8] { cb(xs) }
-fn bad() -> Span[u8] { let xs: Array[u8, 1] = [7]; visit(xs, |item| item) }
+fn visit(xs: Span[u8], cb: (Span[u8]) -> Span[u8]) -> Span[u8] { return cb(xs) }
+fn bad() -> Span[u8] { let xs: Array[u8, 1] = [7]; return visit(xs, |item| item) }
 fn main() {}
 "#,
         "V1005",
@@ -1014,12 +1014,12 @@ fn owned_parameter_interfaces_store_forward_and_destroy_concrete_environments() 
         root.join("src/actions/lib.vro"),
         r#"pub fn twice(f: own (int) -> int) -> int {
     let saved = f
-    saved(1) + saved(2)
+    return saved(1) + saved(2)
 }
-pub fn advance(f: own mut () -> int) -> int { f() + f() }
-pub fn finish(f: own once () -> int) -> int { f() }
-pub fn forward(f: own () -> int) -> int { finish(take f) }
-pub fn keep(f: own () -> int) -> () -> int { f }
+pub fn advance(f: own mut () -> int) -> int { return f() + f() }
+pub fn finish(f: own once () -> int) -> int { return f() }
+pub fn forward(f: own () -> int) -> int { return finish(take f) }
+pub fn keep(f: own () -> int) -> () -> int { return f }
 pub fn discard(f: own once () -> int) {}
 "#,
     )
@@ -1029,10 +1029,10 @@ pub fn discard(f: own once () -> int) {}
         r#"import .actions.{twice, advance, finish, forward, keep, discard}
 struct Token { n: int }
 impl Drop for Token { fn drop(mut self) { print("drop", self.n) catch _ => assert(false) } }
-fn use_token(take t: Token) -> int { t.n }
-fn read_token(t: Token) -> int { t.n }
-fn bump(mut t: Token) -> int { t.n += 1; t.n }
-fn inc(n: int) -> int { n + 1 }
+fn use_token(take t: Token) -> int { return t.n }
+fn read_token(t: Token) -> int { return t.n }
+fn bump(mut t: Token) -> int { t.n += 1; return t.n }
+fn inc(n: int) -> int { return n + 1 }
 fn main() {
     assert(twice(inc) == 5)
     let offset = 4
@@ -1092,7 +1092,7 @@ fn owned_parameters_reject_scoped_captures_wrong_modes_and_reuse() {
         "use of moved",
     );
     reject(
-        "fn save(f: own () -> int) {}\nfn main() { let x = 1; save(own mut || { x += 1; x }) }",
+        "fn save(f: own () -> int) {}\nfn main() { let x = 1; save(own mut || { x += 1; return x }) }",
         "V1010",
         "expected",
     );
@@ -1105,11 +1105,11 @@ fn owned_and_once_environments_and_native_function_values() {
         dir.path().join("main.vro"),
         r#"
 struct Owner { n: int }
-fn consume(take x: Owner) -> int { x.n }
-fn call_once(cb: once () -> int) -> int { cb() }
-fn inc(x: int) -> int { x + 1 }
-fn dec(x: int) -> int { x - 1 }
-fn change(mut ptr: fn(int) -> int) -> int { ptr = dec; 21 }
+fn consume(take x: Owner) -> int { return x.n }
+fn call_once(cb: once () -> int) -> int { return cb() }
+fn inc(x: int) -> int { return x + 1 }
+fn dec(x: int) -> int { return x - 1 }
+fn change(mut ptr: fn(int) -> int) -> int { ptr = dec; return 21 }
 fn main() {
     let data = Owner { n: 7 }
     assert(call_once(once || consume(take data)) == 7)
@@ -1123,7 +1123,7 @@ fn main() {
     assert(size() == 5)
     assert(size() == 5)
     let count = 3
-    var step = own mut || { count += 1; count }
+    var step = own mut || { count += 1; return count }
     assert(step() == 4)
     assert(step() == 5)
     assert(count == 3)
@@ -1135,7 +1135,7 @@ fn main() {
     assert(apply(inc, 4) == 5)
     assert(apply(double, 4) == 8)
 }
-fn apply(f: (int) -> int, x: int) -> int { f(x) }
+fn apply(f: (int) -> int, x: int) -> int { return f(x) }
 "#,
     )
     .unwrap();
@@ -1149,7 +1149,7 @@ fn rejects_invalid_once_moves_and_function_value_formation() {
         "V1001",
         "use of moved",
     );
-    let owners = "struct Owner { n: int }\nfn consume(take x: Owner) -> int { x.n }\n";
+    let owners = "struct Owner { n: int }\nfn consume(take x: Owner) -> int { return x.n }\n";
     reject(
         &format!(
             "{owners}fn main() {{ let x = Owner {{ n: 1 }}; let cb = own || consume(take x) }}"
@@ -1159,7 +1159,7 @@ fn rejects_invalid_once_moves_and_function_value_formation() {
     );
     reject(
         &format!(
-            "{owners}fn main() {{ let x = Owner {{ n: 1 }}; let cb = own once || {{ consume(take x); consume(take x) }} }}"
+            "{owners}fn main() {{ let x = Owner {{ n: 1 }}; let cb = own once || {{ consume(take x); return consume(take x) }} }}"
         ),
         "V1001",
         "use of moved",
@@ -1194,7 +1194,7 @@ fn rejects_invalid_once_moves_and_function_value_formation() {
         "requires a capture-free closure",
     );
     reject(
-        "fn sub(x: Str, y: Str) -> Str from x { x }\nfn main() { let ptr: fn(a: Str, b: Str) -> Str from b = sub }",
+        "fn sub(x: Str, y: Str) -> Str from x { return x }\nfn main() { let ptr: fn(a: Str, b: Str) -> Str from b = sub }",
         "V1010",
         "erase a return backing dependency",
     );
@@ -1222,7 +1222,7 @@ struct Ledger {
 
 impl Ledger {
     fn left_str(read(left) self) -> Str from self {
-        self.a.str()
+        return self.a.str()
     }
     fn set_right(mut(right) self, take t: Text) {
         self.b = take t
@@ -1237,7 +1237,7 @@ fn via_for(input: Str) -> Str? from value input {
             saved = Some(input)
         }
     }
-    saved
+    return saved
 }
 
 fn via_sort(input: Str) -> Str? from value input {
@@ -1247,9 +1247,9 @@ fn via_sort(input: Str) -> Str? from value input {
         if a > b {
             saved = Some(input)
         }
-        a.cmp(b)
+        return a.cmp(b)
     }) catch _ => trap()
-    saved
+    return saved
 }
 
 fn via_nested(input: Str) -> Str? from value input {
@@ -1259,7 +1259,7 @@ fn via_nested(input: Str) -> Str? from value input {
             saved = Some(input)
         }
     }
-    saved
+    return saved
 }
 
 fn via_selector(input: Str) -> Str? from value input {
@@ -1269,7 +1269,7 @@ fn via_selector(input: Str) -> Str? from value input {
     for _ in [1] {
         saved = Some(pair.first)
     }
-    saved
+    return saved
 }
 
 fn via_declared_param(mut out: Str? <= value src, src: Str) {
@@ -1330,7 +1330,7 @@ fn bad(input: Str) -> Str? from value input {
     let local = text("dead") catch _ => trap()
     var saved: Str? = None
     for _ in [1] { saved = Some(local.str()) }
-    saved
+    return saved
 }
 fn main() {}
 "#,
@@ -1397,7 +1397,7 @@ fn main() {
         r#"
 struct Ledger { pub a: Text, pub b: Text, region left { a } }
 impl Ledger {
-    fn left_str(read(left) self) -> Str from self { self.a.str() }
+    fn left_str(read(left) self) -> Str from self { return self.a.str() }
     fn set_left(mut(left) self, take t: Text) { self.a = take t }
 }
 fn main() {
@@ -1435,7 +1435,7 @@ fn bad(input: Str) -> Str? from value input {
         let inner = text("dead") catch _ => trap()
         for _ in [2] { saved = Some(inner.str()) }
     }
-    saved
+    return saved
 }
 fn main() {}
 "#,
@@ -1473,7 +1473,7 @@ fn main() {
     xs.sort(by: |a, b| {
         if step == 0 { saved = Some(buf.str()) } else { buf = text("freed") catch _ => trap() }
         step += 1
-        a.cmp(b)
+        return a.cmp(b)
     }) catch _ => trap()
     assert(saved == Some("hi"))
 }

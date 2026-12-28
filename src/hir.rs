@@ -560,11 +560,11 @@ impl BodySites<'_> {
                     self.expr(other);
                 }
             }
-            Loop { head, body, .. } => {
+            For { head, body, .. } => {
                 match &**head {
-                    ast::LoopHead::Loop => {}
-                    ast::LoopHead::While(c) => self.condition(c),
-                    ast::LoopHead::For(_, e) | ast::LoopHead::Pull(_, _, e) => self.expr(e),
+                    ast::ForHead::Repeat => {}
+                    ast::ForHead::Condition(c) => self.condition(c),
+                    ast::ForHead::In(_, e) => self.expr(e),
                 }
                 self.block(body);
             }

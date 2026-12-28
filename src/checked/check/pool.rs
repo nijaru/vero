@@ -57,7 +57,6 @@ impl Checker<'_> {
             variants: ["Allocation", "Exhausted"]
                 .into_iter()
                 .map(|name| CheckedVariant {
-                    from: false,
                     name: name.into(),
                     payload: VariantPayload::Unit,
                     span: builtin_span(),

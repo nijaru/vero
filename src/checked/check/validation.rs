@@ -1,36 +1,6 @@
 use super::*;
 
 impl Checker<'_> {
-    pub(super) fn validate_from_variants(&self, id: EnumId, source: &[ast::Variant]) -> Result<()> {
-        let item = &self.checked.enums[id.0];
-        let mut seen = Vec::new();
-        for (source, variant) in source.iter().zip(&item.variants).filter(|(_, v)| v.from) {
-            let VariantPayload::Tuple(types) = &variant.payload else {
-                unreachable!()
-            };
-            let normalized = types[0].normalize(&self.checked, &item.generics);
-            for (prior, span) in &seen {
-                if types::payloads_overlap(prior, &normalized, item.generics.params.len()) {
-                    let payload = normalized.display_in(&self.checked, &item.generics);
-                    let message = if prior == &normalized {
-                        format!("duplicate @from payload type: {payload}")
-                    } else {
-                        let first = prior.display_in(&self.checked, &item.generics);
-                        format!(
-                            "overlapping @from payload types: {first} and {payload} are not guaranteed to be distinct"
-                        )
-                    };
-                    let mut error = invalid(source.span, message)
-                        .hint("Remove `@from` from one variant and construct it explicitly in a `catch` handler.");
-                    error.related.push((*span, "first @from case here".into()));
-                    return Err(error);
-                }
-            }
-            seen.push((normalized, source.span));
-        }
-        Ok(())
-    }
-
     pub(super) fn validate_trait_cycles(&self) -> Result<()> {
         for start in 0..self.checked.traits.len() {
             let mut visited = BTreeSet::new();

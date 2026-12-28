@@ -324,7 +324,6 @@ impl Checker<'_> {
             generics: GenericParams::default(),
             variants: variants
                 .map(|name| CheckedVariant {
-                    from: false,
                     name: name.into(),
                     payload: VariantPayload::Unit,
                     span: builtin_span(),
@@ -501,7 +500,7 @@ impl Checker<'_> {
             r#"
             fn body() {
                 var stream = self.start_stream(timeout_ms)?
-                loop {
+                for {
                     let Some((channel, chunk)) = stream.next()? else {
                         return Some(stream.finish()?)
                     }

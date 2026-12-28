@@ -282,7 +282,13 @@ impl<'p> Function<'_, 'p> {
         Some(())
     }
 
-    pub(super) fn cleanup_transfer(&mut self, steps: &[CleanupStep], exit: Exit, value: Value) {
+    pub(super) fn cleanup_transfer(
+        &mut self,
+        steps: &[CleanupStep],
+        exit: Exit,
+        value: Value,
+        payload_ty: &Type,
+    ) {
         // An exit payload is evaluated before all cleanup. A resumed accessor
         // joins several exits, so an SSA value from one exit cannot dominate
         // its continuation. Save it in a per-exit stack slot across the join.
@@ -322,7 +328,14 @@ impl<'p> Function<'_, 'p> {
                 None if resumes => self.unit(),
                 None => value,
             };
-            self.transfer(exit, payload);
+            if exit == Exit::Report {
+                self.report(&payload, payload_ty, None);
+                self.drop_value(&payload, payload_ty);
+                let unit = self.unit();
+                self.transfer(Exit::Return, unit);
+            } else {
+                self.transfer(exit, payload);
+            }
         }
     }
 
@@ -354,6 +367,7 @@ impl<'p> Function<'_, 'p> {
                     self.ret(&result);
                 }
             }
+            Exit::Report => unreachable!("entry reporting follows cleanup"),
             Exit::Break(id) => self.jump_with(self.frame.loops[&id].end, &value),
             Exit::Continue(id) => self.jump(self.frame.loops[&id].next),
         }

@@ -61,7 +61,9 @@ impl Body<'_, '_> {
             }
         };
         self.scopes.push(BTreeMap::new());
-        let registrar = name.map(|name| self.local(name, Type::Scope, false, span));
+        let registrar = name
+            .map(|name| self.bind_local(name, Type::Scope, false, span))
+            .transpose()?;
         if let Some(id) = registrar {
             self.registrars.push((id, self.loops.len()));
         }

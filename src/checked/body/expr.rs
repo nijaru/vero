@@ -652,8 +652,8 @@ impl Body<'_, '_> {
                 self.exhaustive(&scrutinee.ty, &checked, span, "non-exhaustive match")?;
                 (ty, C::Match(Box::new(scrutinee), checked))
             }
-            E::Loop { label, head, body } => {
-                return self.loop_expr(label, head, body, span, expected);
+            E::For { label, head, body } => {
+                return self.for_expr(label, head, body, span, expected);
             }
             E::Transfer { kind, label, value } => {
                 return self.transfer(kind, label.as_deref(), value.as_deref(), span);
@@ -667,10 +667,10 @@ impl Body<'_, '_> {
         self.coerce_expr(resolved, expected)
     }
 
-    fn loop_expr(
+    fn for_expr(
         &mut self,
         label: &Option<String>,
-        head: &LoopHead,
+        head: &ForHead,
         body: &ast::Block,
         span: Span,
         expected: Option<&Type>,
@@ -678,17 +678,16 @@ impl Body<'_, '_> {
         let id = LoopId(self.next_loop);
         self.next_loop += 1;
         let pull_head = match head {
-            LoopHead::Pull(pattern, marker, source) => Some((pattern, Some(*marker), source)),
-            LoopHead::For(pattern, source)
+            ForHead::In(pattern, source)
                 if argument_intent(source).1 == Some(ParamIntent::Mut)
                     && !matches!(pattern.kind, P::Access(..)) =>
             {
-                Some((pattern, None, source))
+                Some((pattern, source))
             }
             _ => None,
         };
         let range = if pull_head.is_none()
-            && let LoopHead::For(pattern, source) = head
+            && let ForHead::In(pattern, source) = head
         {
             let (source, written) = argument_intent(source);
             let (pattern, mutable) = match &pattern.kind {
@@ -725,14 +724,14 @@ impl Body<'_, '_> {
         self.scopes.push(BTreeMap::new());
         // The cursor initializer runs outside the loop. In particular,
         // a transfer in a call argument cannot target this loop.
-        let (pull, cursor) = if let Some((pattern, marker, source)) = pull_head {
-            let (condition, binding) = self.pull_condition(pattern, marker, source)?;
+        let (pull, cursor) = if let Some((pattern, source)) = pull_head {
+            let (condition, binding) = self.pull_condition(pattern, source)?;
             (Some(condition), binding)
         } else {
             (None, None)
         };
         let result = match head {
-            LoopHead::Loop => expected.cloned(),
+            ForHead::Repeat => expected.cloned(),
             _ => Some(Type::Void),
         };
         self.loops.push(LoopContext {
@@ -744,11 +743,10 @@ impl Body<'_, '_> {
             index_bounds: BTreeMap::new(),
         });
         let head = match head {
-            LoopHead::Pull(..) => CheckedLoopHead::While(pull.unwrap()),
-            LoopHead::For(..) if pull.is_some() => CheckedLoopHead::While(pull.unwrap()),
-            LoopHead::Loop => CheckedLoopHead::Loop,
-            LoopHead::While(condition) => CheckedLoopHead::While(self.condition(condition)?),
-            LoopHead::For(pattern, _) => {
+            ForHead::In(..) if pull.is_some() => CheckedLoopHead::While(pull.unwrap()),
+            ForHead::Repeat => CheckedLoopHead::Loop,
+            ForHead::Condition(condition) => CheckedLoopHead::While(self.condition(condition)?),
+            ForHead::In(pattern, _) => {
                 let range = range.unwrap();
                 let (pattern, elem, mutable) = if let Type::Range(elem) = &range.ty {
                     (pattern, (**elem).clone(), false)

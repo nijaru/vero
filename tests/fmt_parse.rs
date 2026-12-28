@@ -74,7 +74,7 @@ fn float_parse_requires_a_single_str_and_no_type_arguments() {
             "incorrect number of numeric parsing arguments",
         ),
         ("f64.parse(1)", "expected Str"),
-        ("f64.parse[int](\"1\")", "take no type arguments"),
+        ("f64.parse.[int](\"1\")", "take no type arguments"),
     ] {
         let out = vero("check", &format!("fn main() {{ let _ = {call} }}\n"));
         let err = String::from_utf8_lossy(&out.stderr);
@@ -157,7 +157,7 @@ fn refusing_a_fragment_stops_the_field_and_later_rendering() {
 import std.fmt
 @derive(Copy)
 struct Never {}
-impl fmt.Width for Never { fn display_width(self) -> int { 1 } }
+impl fmt.Width for Never { fn display_width(self) -> int { return 1 } }
 impl Display for Never {
     fn display[S: TextSink](self, mut sink: S) -> ! S.Error { assert(false) }
 }

@@ -207,7 +207,7 @@ impl Body<'_, '_> {
                 if !names.insert(name.clone()) {
                     return Err(invalid(span, "duplicate pattern binding"));
                 }
-                Pat::Bind(self.local(name, ty.clone(), mutable, span))
+                Pat::Bind(self.bind_local(name, ty.clone(), mutable, span)?)
             }
             P::Path { .. } | P::Constructor(..) => {
                 let (head, parts) = match &pattern.kind {

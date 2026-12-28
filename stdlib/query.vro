@@ -10,7 +10,7 @@ pub enum QueryError {
 pub fn max_by[S: Pull[Str, IoError]](mut input: S, key: (Str) -> int, where: (Str) -> bool = |_| true) -> Text? ! QueryError {
     var best = TextBuilder.new()
     var score: int? = None
-    while let Some(line) = input.next() catch e => fail .Read(take e) {
+    for let Some(line) = input.next() catch e => fail .Read(take e) {
         if not where(line) {
             continue
         }
@@ -27,5 +27,5 @@ pub fn max_by[S: Pull[Str, IoError]](mut input: S, key: (Str) -> int, where: (St
     if score.is_some() {
         return Some((take best).finish())
     }
-    None
+    return None
 }

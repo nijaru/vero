@@ -13,6 +13,49 @@ fn vero(dir: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
+#[test]
+fn entry_failure_outlives_cleanup_and_cannot_borrow_local_storage() {
+    let dir = TempDir::new(&std::env::temp_dir()).unwrap();
+    let root = dir.path();
+    let file = root.join("main.vro");
+    fs::write(
+        &file,
+        r#"import std.io.{stderr, Write}
+fn cleanup() {
+    var out = stderr()
+    out.write_all("cleanup\n".bytes()) catch _ => trap()
+}
+fn bad() -> ! int { fail 42 }
+fn main() { defer cleanup(); bad()? }
+"#,
+    )
+    .unwrap();
+    let out = vero(root, &["run", "main.vro"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(out.stderr, b"cleanup\n42\n", "{out:?}");
+
+    for (header, body) in [
+        ("", "bad(local.str())?"),
+        ("", "for n in [1] { bad(local.str())? }"),
+        (" -> ! Str", "fail local.str()"),
+    ] {
+        fs::write(
+            &file,
+            format!(
+                r#"fn bad(s: Str) -> ! Str from s {{ fail s }}
+fn main(){header} {{ let local = text("local") catch _ => trap(); {body} }}
+"#
+            ),
+        )
+        .unwrap();
+        let out = vero(root, &["check", "main.vro"]);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("V1005"),
+            "{out:?}"
+        );
+    }
+}
+
 fn success(output: Output) {
     assert!(output.status.success(), "{output:?}");
     assert!(output.stderr.is_empty(), "{output:?}");
@@ -22,10 +65,10 @@ const COUNTS: &str = r#"
 view struct Counter { cell: MutSpan[int] }
 impl Drop for Counter { fn drop(mut self) { self.cell[0] += 1 } }
 fn counter(mut cell: Array[int, 1]) -> Counter from cell {
-    Counter { cell: mut cell[..] }
+    return Counter { cell: mut cell[..] }
 }
 fn consume[T](take value: T) {}
-fn count_of(c: Counter) -> int { c.cell[0] }
+fn count_of(c: Counter) -> int { return c.cell[0] }
 view struct Holder { item: Counter }
 fn conditional(cond: bool, mut cell: Array[int, 1]) {
     let x = counter(mut cell)
@@ -115,7 +158,7 @@ fn fresh_mutable_arguments_drop_the_current_owner_once_on_every_exit() {
         r#"
 struct Token { id: int }
 impl Drop for Token { fn drop(mut self) { print(self.id) catch _ => assert(false) } }
-fn make() -> Token { print("make") catch _ => assert(false); Token { id: 1 } }
+fn make() -> Token { print("make") catch _ => assert(false); return Token { id: 1 } }
 fn later() -> int ! int { print("later") catch _ => assert(false); fail 7 }
 fn replace(mut t: Token, n: int) -> ! int {
     t = Token { id: 2 }
@@ -143,9 +186,9 @@ fn main() {
 const ORDER: &str = r#"
 struct Token { mask: int, id: int }
 impl Drop for Token { fn drop(mut self) { mark(self.mask, self.id) } }
-fn token(mask: int, id: int) -> Token { Token { mask: mask, id: id } }
+fn token(mask: int, id: int) -> Token { return Token { mask: mask, id: id } }
 fn touch(t: Token) {}
-impl Equal for Token { fn eq(self, other: Self) -> bool { self.id == other.id } }
+impl Equal for Token { fn eq(self, other: Self) -> bool { return self.id == other.id } }
 @derive(Equal)
 enum Compared { Full(Token), Empty }
 fn compare(mask: int) {
@@ -167,7 +210,7 @@ fn exits(mask: int, route: int) -> ! int {
 }
 fn loop_exit(mask: int, continuing: bool) {
     var go = true
-    while go {
+    for go {
         let x = token(mask, 0)
         defer mark(mask, 1)
         let y = token(mask, 2)
@@ -535,29 +578,9 @@ fn recursive_scan_preserves_cleanup_across_the_final_call() {
 
     // Native backend qualification, not a source guarantee. Read the input at
     // runtime so a fixed recursion depth cannot disappear by constant folding.
+    success(vero(dir, &["build", "-o", "scan"]));
     for mode in ["deep", "mutual", "mutual-result"] {
         for refuse in [false, true] {
-            if refuse {
-                // Spelling out the final return must not lose the optimization.
-                // The direct-Result pair already spells its tail call that way.
-                let mut variant = source.to_string();
-                let tails: &[&str] = match mode {
-                    "mutual-result" => &[],
-                    "mutual" => &[
-                        "    mutual_odd(input, at + 1, take ledger)?",
-                        "    mutual_even(input, at + 1, take ledger)?",
-                    ],
-                    _ => &["    per_entry(input, at + 1, take ledger)?"],
-                };
-                for tail in tails {
-                    assert_eq!(variant.matches(tail).count(), 1, "{tail}");
-                    variant = variant.replace(tail, &format!("    return {}", tail.trim()));
-                }
-                fs::write(&main, variant).unwrap();
-            } else {
-                fs::write(&main, source).unwrap();
-            }
-            success(vero(dir, &["build", "-o", "scan"]));
             let mut input = vec![b'+'; 65536];
             if refuse {
                 input.push(b'?');
@@ -653,12 +676,12 @@ impl Drop for Counter {
 }
 
 fn counter(mut cell: Array[int, 1], id: int) -> Counter from cell {
-    Counter { cell: mut cell[..], id: id }
+    return Counter { cell: mut cell[..], id: id }
 }
 
 impl Equal for Counter {
     fn eq(self, other: Self) -> bool {
-        self.id == other.id
+        return self.id == other.id
     }
 }
 

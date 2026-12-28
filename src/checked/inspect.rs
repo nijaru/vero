@@ -883,11 +883,7 @@ fn declaration(
                         VariantPayload::Tuple(types) => json!({"kind": "tuple", "types": types.iter().map(|ty| display_with(g, ty)).collect::<Vec<_>>()}),
                         VariantPayload::Record(parts) => json!({"kind": "record", "fields": fields(g, parts)}),
                     };
-                    let mut case = json!({"name": variant.name, "payload": payload});
-                    if variant.from {
-                        case["attributes"] = json!(["from"]);
-                    }
-                    case
+                    json!({"name": variant.name, "payload": payload})
                 })
                 .collect();
             let view = if item.is_view { "view " } else { "" };

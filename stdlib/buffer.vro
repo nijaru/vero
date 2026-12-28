@@ -11,14 +11,14 @@ pub struct Reader[R: Read] {
 
 impl[R: Read] Reader[R] {
     pub fn new(take inner: R, capacity: int) -> Self ! AllocationError {
-        Self.new_recover(take inner, capacity) catch (error, _) => fail error
+        return Self.new_recover(take inner, capacity) catch (error, _) => fail error
     }
     pub fn new_recover(take inner: R, capacity: int) -> Self ! (AllocationError, R) {
         let bytes = Bytes.filled(capacity, 0) catch e => fail (e, take inner)
-        Self { pending: None, inner: take inner, bytes: take bytes, start: 0, end: 0 }
+        return Self { pending: None, inner: take inner, bytes: take bytes, start: 0, end: 0 }
     }
     pub fn into_inner(take self) -> R {
-        take self.inner
+        return take self.inner
     }
     fn refill(mut self) -> ! R.Error {
         if self.start == self.end {
@@ -51,14 +51,14 @@ impl[R: Read] Reader[R] {
         self.refill()?
         let limit = min(buf.len(), self.end - self.start)
         var n = 0
-        while n < limit {
+        for n < limit {
             n += 1
             if self.bytes[self.start + n - 1] == b'\n' {
                 break
             }
         }
         self.copy_prefix(mut buf, n)
-        n
+        return n
     }
     pub fn read_line(mut self, mut buf: MutSpan[u8]) -> int ! R.Error {
         if buf.is_empty() {
@@ -66,7 +66,7 @@ impl[R: Read] Reader[R] {
         }
         self.check_pending()?
         var used = 0
-        while used < buf.len() {
+        for used < buf.len() {
             let n = self.fragment(mut buf[used..]) catch error => {
                 if used == 0 {
                     fail take error
@@ -82,7 +82,7 @@ impl[R: Read] Reader[R] {
                 break
             }
         }
-        used
+        return used
     }
 }
 
@@ -101,12 +101,12 @@ impl[R: Read] Read for Reader[R] {
         self.refill()?
         let n = min(buf.len(), self.end - self.start)
         self.copy_prefix(mut buf, n)
-        n
+        return n
     }
 }
 
 pub fn stdout(capacity: int = 8192) -> Writer[io.Stdout] ! AllocationError {
-    Writer.new(io.stdout(), capacity)?
+    return Writer.new(io.stdout(), capacity)?
 }
 
 pub struct Writer[W] {
@@ -117,11 +117,11 @@ pub struct Writer[W] {
 
 impl[W: Write] Writer[W] {
     pub fn new(take inner: W, capacity: int) -> Self ! AllocationError {
-        Self.new_recover(take inner, capacity) catch (error, _) => fail error
+        return Self.new_recover(take inner, capacity) catch (error, _) => fail error
     }
     pub fn new_recover(take inner: W, capacity: int) -> Self ! (AllocationError, W) {
         let bytes = Bytes.with_capacity(capacity) catch err => fail (err, take inner)
-        Self { inner: take inner, bytes: take bytes, capacity }
+        return Self { inner: take inner, bytes: take bytes, capacity }
     }
     fn drain(mut self) -> ! W.Error {
         if not self.bytes.is_empty() {
@@ -142,7 +142,7 @@ impl[W: Write] Writer[W] {
         }
         let keep = total - count
         var i = 0
-        while i < keep {
+        for i < keep {
             let byte = self.bytes[count + i]
             self.bytes[i] = byte
             i += 1
@@ -152,10 +152,10 @@ impl[W: Write] Writer[W] {
     pub fn into_inner(take self) -> W ! (W.Error, W) {
         var writer = take self
         writer.drain() catch err => fail (take err, take writer.inner)
-        take writer.inner
+        return take writer.inner
     }
     pub fn discard(take self) -> W {
-        take self.inner
+        return take self.inner
     }
 }
 
@@ -208,7 +208,7 @@ impl[W: Write + ProgressWrite] ProgressWrite for Writer[W] {
             return self.inner.write_some(input)
         }
         self.bytes.extend_reserved(input)
-        (input.len(), Ok(()))
+        return (input.len(), Ok(()))
     }
 }
 

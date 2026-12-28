@@ -4,7 +4,7 @@ import std.io.IoError
 @derive(Debug)
 enum RunError {
     Spawn,
-    @from Log(LogError),
+    Log(LogError),
     Output(IoError),
 }
 
@@ -49,14 +49,14 @@ fn check_projection_cleanup() -> ! LogError {
 }
 
 fn main() -> ! RunError {
-    check_projection_cleanup()?
+    check_projection_cleanup() catch e => fail .Log(take e)
     scope jobs {
         let north_task = jobs.spawn(|| scan("north.log")) catch _ => fail .Spawn
         let south_task = jobs.spawn(|| scan("south.log")) catch _ => fail .Spawn
-        let north = (take north_task).join()?
-        let south = (take south_task).join()?
-        let info = checked_total(north.0, south.0)?
-        let errors = checked_total(north.1, south.1)?
+        let north = (take north_task).join() catch e => fail .Log(take e)
+        let south = (take south_task).join() catch e => fail .Log(take e)
+        let info = checked_total(north.0, south.0) catch e => fail .Log(take e)
+        let errors = checked_total(north.1, south.1) catch e => fail .Log(take e)
         print("I", info).map_err(RunError.Output)?
         print("E", errors).map_err(RunError.Output)?
     }

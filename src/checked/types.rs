@@ -2426,25 +2426,6 @@ fn unify_const(
     }
 }
 
-/// Unlike independent impl headers, both payloads use the same enum
-/// binders. Unresolved projections may coincide even with unrelated types;
-/// do not use their spelling as evidence of disjointness.
-pub(super) fn payloads_overlap(a: &Type, b: &Type, params: usize) -> bool {
-    fn abstract_projections(ty: &Type, env: &mut Vec<Option<Type>>) -> Type {
-        if matches!(ty, Type::AssocProj { .. }) {
-            let i = env.len();
-            env.push(None);
-            Type::Param(i)
-        } else {
-            ty.map_children(|t| abstract_projections(t, env))
-        }
-    }
-    let mut env = vec![None; params];
-    let a = abstract_projections(a, &mut env);
-    let b = abstract_projections(b, &mut env);
-    unify_two(&a, &b, &mut env)
-}
-
 /// First-order unification to test whether two generic impl headers can overlap.
 pub fn types_overlap(a: &[Type], a_params: usize, b: &[Type], b_params: usize) -> bool {
     if a.len() != b.len() {

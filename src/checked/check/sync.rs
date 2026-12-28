@@ -25,7 +25,6 @@ impl Checker<'_> {
             variants: variants
                 .iter()
                 .map(|name| CheckedVariant {
-                    from: false,
                     name: (*name).into(),
                     payload: VariantPayload::Unit,
                     span: builtin_span(),

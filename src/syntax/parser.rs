@@ -428,7 +428,6 @@ impl<'a> Parser<'a> {
             let Ok(pattern) = p.pattern() else {
                 return false;
             };
-            p.eat("?");
             p.newline();
             p.at("in")
                 || matches!(pattern.kind, PatternKind::Record(..))
@@ -664,14 +663,6 @@ impl<'a> Parser<'a> {
                 self.expect("{")?;
                 let variants = self.list("}", |p| {
                     let start = p.token().span;
-                    let from = if p.eat("@") {
-                        p.expect("from")?;
-                        let attribute = p.span(start);
-                        p.newline();
-                        Some(attribute)
-                    } else {
-                        None
-                    };
                     let name = p.name()?;
                     let payload = if p.eat("(") {
                         VariantPayload::Tuple(p.list(")", Self::ty)?)
@@ -682,7 +673,6 @@ impl<'a> Parser<'a> {
                     };
                     Ok(Variant {
                         name,
-                        from,
                         span: p.span(start),
                         payload,
                     })
@@ -1845,7 +1835,7 @@ impl<'a> Parser<'a> {
             ));
         }
         if matches!(self.token().kind, Kind::Literal(_)) {
-            return Ok(TypeArgument::Constant(self.prefix(Layout::Delimited)?));
+            return Ok(TypeArgument::Constant(self.prefix(Layout::Delimited, 0)?));
         }
         let ty = self.component_type()?;
         Ok(
@@ -2110,7 +2100,7 @@ impl<'a> Parser<'a> {
                 kind: ExprKind::Missing,
             });
         }
-        let mut left = self.prefix(layout)?;
+        let mut left = self.prefix(layout, minimum)?;
         let mut previous_nonassociative = None;
         // Bound the height of left-nested ASTs as well as recursive grammar calls.
         for _ in 0..256 {
@@ -2202,6 +2192,9 @@ impl<'a> Parser<'a> {
             if precedence < minimum {
                 return Ok(left);
             }
+            if precedence == RECOVERY && previous_nonassociative == Some(RECOVERY) {
+                return Err(self.error("group nested recovery with parentheses or a block"));
+            }
             if matches!(op, ".." | "..=") && matches!(left.kind, ExprKind::Range { .. })
                 || previous_nonassociative == Some(precedence)
             {
@@ -2248,7 +2241,7 @@ impl<'a> Parser<'a> {
                     Box::new(self.expression(layout, precedence + 1)?),
                 ),
             };
-            if matches!(precedence, 3 | 7) {
+            if matches!(precedence, RECOVERY | COMPARISON | RANGE) {
                 previous_nonassociative = Some(precedence);
             }
             left = Expr {
@@ -2287,7 +2280,7 @@ impl<'a> Parser<'a> {
             || (!layout.record() && self.at("{"))
     }
 
-    fn prefix(&mut self, layout: Layout) -> Result<Expr> {
+    fn prefix(&mut self, layout: Layout, minimum: u8) -> Result<Expr> {
         let start = self.token().span;
         let kind = match &self.token().kind {
             Kind::Literal(literal) => {
@@ -2323,7 +2316,7 @@ impl<'a> Parser<'a> {
             Kind::Label(label) => {
                 self.bump();
                 self.expect(":")?;
-                self.loop_expr(Some(label.clone()))?
+                self.for_expr(Some(label.clone()))?
             }
             _ => match Self::word(self.token()) {
                 Some("(") => self.parenthesized()?,
@@ -2339,7 +2332,7 @@ impl<'a> Parser<'a> {
                         self.bump();
                     }
                     let end = if self.has_range_end(layout, inclusive) {
-                        Some(Box::new(self.expression(layout, 4)?))
+                        Some(Box::new(self.expression(layout, RANGE + 1)?))
                     } else if inclusive {
                         return Err(self.error("inclusive range requires an end"));
                     } else {
@@ -2359,11 +2352,18 @@ impl<'a> Parser<'a> {
                 {
                     self.closure(layout)?
                 }
-                Some("take") if self.starts_capture_list() => self.closure(layout)?,
+                Some("take")
+                    if self.tokens[self.pos + 1..]
+                        .iter()
+                        .find(|t| t.kind != Kind::Newline)
+                        .and_then(Self::word)
+                        == Some("(") =>
+                {
+                    self.closure(layout)?
+                }
                 Some("-" | "~" | "mut" | "take" | "not") => {
                     let op = static_word(self.bump());
-                    let binding = if op == "not" { 7 } else { 15 };
-                    ExprKind::Unary(op, Box::new(self.expression(layout, binding)?))
+                    ExprKind::Unary(op, Box::new(self.expression(layout, 15)?))
                 }
                 Some("with")
                     if self.tokens.get(self.pos + 1).is_some_and(|t| {
@@ -2382,7 +2382,7 @@ impl<'a> Parser<'a> {
                     }
                 }
                 Some("if") => self.if_expr()?,
-                Some("while" | "for" | "loop") => self.loop_expr(None)?,
+                Some("for") => self.for_expr(None)?,
                 Some("match") => {
                     self.bump();
                     let scrutinee = Box::new(self.expression(Layout::ControlHead, 0)?);
@@ -2392,6 +2392,7 @@ impl<'a> Parser<'a> {
                     self.arm_depth += 1;
                     let arms = self.list("}", |p| {
                         let errors = p.errors.len();
+                        p.tree.match_heads.push((p.token().span, scrutinee.span));
                         let arm = p.arm(Layout::Statement, true)?;
                         if !first && errors == p.errors.len() {
                             p.tree.arms.push(arm.pattern.span.join(arm.body.span));
@@ -2417,7 +2418,10 @@ impl<'a> Parser<'a> {
                     {
                         None
                     } else {
-                        Some(Box::new(self.expression(layout, 0)?))
+                        // A transfer in a handler cannot absorb a second recovery.
+                        Some(Box::new(
+                            self.expression(layout, minimum.min(RECOVERY + 1))?,
+                        ))
                     };
                     if kind == "return" {
                         self.transfer(start, value.as_ref().map(|v| v.span));
@@ -2460,7 +2464,7 @@ impl<'a> Parser<'a> {
                     let start = self.token().span;
                     let kind = match Self::word(self.token()) {
                         Some("if") => self.nested(Self::if_expr)?,
-                        Some("for") => self.nested(|p| p.loop_expr(None))?,
+                        Some("for") => self.nested(|p| p.for_expr(None))?,
                         _ => return Err(self.error("comptime requires if or for")),
                     };
                     ExprKind::Comptime(Box::new(Expr {
@@ -2628,42 +2632,30 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn loop_expr(&mut self, label: Option<String>) -> Result<ExprKind> {
+    fn for_expr(&mut self, label: Option<String>) -> Result<ExprKind> {
         self.newline();
         let start = self.token().span;
-        let head = if self.eat("loop") {
-            LoopHead::Loop
-        } else if self.eat("while") {
-            LoopHead::While(self.condition()?)
+        self.expect("for")?;
+        let head = if self.at("{") {
+            ForHead::Repeat
+        } else if self.at("let") || !self.for_pattern() {
+            ForHead::Condition(self.condition()?)
         } else {
-            self.expect("for")?;
-            if self.at("{") {
-                LoopHead::Loop
-            } else if self.at("let") || !self.for_pattern() {
-                LoopHead::While(self.condition()?)
-            } else {
-                let pattern = self.pattern()?;
-                let pull = self.at("?").then(|| self.bump().span);
-                if !self.eat("in") {
-                    self.report(self.error("expected `in`"));
-                }
-                let source = self.expression(Layout::ControlHead, 0)?;
-                if let Some(marker) = pull {
-                    LoopHead::Pull(pattern, marker, source)
-                } else {
-                    LoopHead::For(pattern, source)
-                }
+            let pattern = self.pattern()?;
+            if !self.eat("in") {
+                self.report(self.error("expected `in`"));
             }
+            ForHead::In(pattern, self.expression(Layout::ControlHead, 0)?)
         };
         let body = self.block()?;
         match head {
-            LoopHead::While(Condition::Let(..)) => {
+            ForHead::Condition(Condition::Let(..)) => {
                 self.tree.roles.push((Role::ForLet, self.span(start)))
             }
-            LoopHead::For(..) => self.tree.roles.push((Role::ForIn, self.span(start))),
+            ForHead::In(..) => self.tree.roles.push((Role::ForIn, self.span(start))),
             _ => (),
         }
-        Ok(ExprKind::Loop {
+        Ok(ExprKind::For {
             label,
             head: Box::new(head),
             body,
@@ -2684,7 +2676,7 @@ impl<'a> Parser<'a> {
                 self.bump();
             }
         }
-        let body = self.expression(layout, 0)?;
+        let body = self.expression(layout, if allow_guard { 0 } else { RECOVERY + 1 })?;
         Ok(Arm {
             pattern,
             guard,
@@ -2692,38 +2684,15 @@ impl<'a> Parser<'a> {
         })
     }
 
-    // `take (place)` is a move unless a closure parameter list follows.
-    fn starts_capture_list(&self) -> bool {
-        let mut tokens = self.tokens[self.pos + 1..].iter();
-        if tokens.next().and_then(Self::word) != Some("(") {
-            return false;
-        }
-        for token in tokens.by_ref() {
-            match token.kind {
-                Kind::Symbol(")") => {
-                    // Keep a written parameter in closure recovery when
-                    // the opening bar was deleted during an edit.
-                    return match tokens.next().map(|t| &t.kind) {
-                        Some(Kind::Symbol("|" | "||")) => true,
-                        Some(Kind::Ident(_)) => {
-                            matches!(tokens.next().and_then(Self::word), Some("|" | ":" | ","))
-                        }
-                        _ => false,
-                    };
-                }
-                Kind::Ident(_) | Kind::Symbol(",") | Kind::Newline => {}
-                _ => return false,
-            }
-        }
-        false
-    }
-
     fn closure(&mut self, layout: Layout) -> Result<ExprKind> {
         let start = self.token().span;
         let errors = self.errors.len();
         let captures = if self.eat("take") {
+            self.newline();
             self.expect("(")?;
-            Some(self.list(")", Self::name)?)
+            let names = self.list(")", Self::name)?;
+            self.newline();
+            Some(names)
         } else {
             None
         };
@@ -2737,7 +2706,11 @@ impl<'a> Parser<'a> {
             Vec::new()
         } else {
             if !self.eat("|") {
-                self.report(self.error("expected `|`"));
+                self.report(self.error(if captures.is_some() {
+                    "expected `|parameters|` or `||` after capture list; use `take value` to move a value"
+                } else {
+                    "expected `|`"
+                }));
             }
             self.list("|", |p| {
                 written.push(p.token().span);
@@ -2826,6 +2799,10 @@ fn static_word(token: &Token) -> &'static str {
     }
 }
 
+const RECOVERY: u8 = 1;
+const COMPARISON: u8 = 7;
+const RANGE: u8 = 8;
+
 fn infix(token: &Token) -> Option<(&'static str, u8)> {
     let (Kind::Symbol(op) | Kind::Keyword(op)) = token.kind else {
         return None;
@@ -2837,12 +2814,11 @@ fn infix(token: &Token) -> Option<(&'static str, u8)> {
         "&" => 11,
         "^" => 10,
         "|" => 9,
-        "==" | "!=" | "<" | "<=" | ">" | ">=" | "implements" => 7,
+        ".." | "..=" => RANGE,
+        "==" | "!=" | "<" | "<=" | ">" | ">=" | "implements" => COMPARISON,
         "and" => 5,
         "or" => 4,
-        ".." | "..=" => 3,
-        "??" => 2,
-        "catch" => 1,
+        "catch" | "??" => RECOVERY,
         _ => return None,
     };
     Some((op, precedence))

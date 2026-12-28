@@ -720,7 +720,7 @@ impl Builder<'_> {
                         VariantId::Err
                     };
                     self.refine(value, failure_tag, true);
-                    let payload = if *failure == Exit::Fail {
+                    let payload = if matches!(failure, Exit::Fail | Exit::Report) {
                         self.project(out, source, payload_path(VariantId::Err));
                         Some(out)
                     } else {
@@ -771,7 +771,7 @@ impl Builder<'_> {
                 self.jump(join);
                 self.current = Some(join);
             }
-            Coalesce(left, right) | ReportOrReturn(left, right) => {
+            Coalesce(left, right) => {
                 let (present, absent) = if matches!(left.ty, Type::Option(_)) {
                     (VariantId::Some, VariantId::None)
                 } else {

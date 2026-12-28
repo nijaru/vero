@@ -15,7 +15,7 @@ pub enum Reply {
 }
 
 pub fn handle_command(mut store: dyn Store[Error = StoreError], take cmd: Command) -> Reply {
-    match take cmd {
+    return match take cmd {
         .Put { key, val, checksum } => {
             if crc32(val.bytes()) != checksum {
                 return .Failed(.InvalidFrame)

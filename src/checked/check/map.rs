@@ -105,7 +105,6 @@ impl Checker<'_> {
             is_order: false,
             generics: GenericParams::default(),
             variants: vec![CheckedVariant {
-                from: false,
                 name: "Refused".into(),
                 payload: VariantPayload::Unit,
                 span,

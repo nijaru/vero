@@ -47,7 +47,9 @@ impl Checker<'_> {
         f.generics = io::binder("T", vec![io::trait_ref(b.storable_trait)]);
         self.check_io_body(
             &mut f,
-            &format!("fn body() {{ {name}.[T].new_recover(take v) catch (err, _) => fail err }}"),
+            &format!(
+                "fn body() {{ return {name}.[T].new_recover(take v) catch (err, _) => fail err }}"
+            ),
         );
         self.push_io_function(f);
     }

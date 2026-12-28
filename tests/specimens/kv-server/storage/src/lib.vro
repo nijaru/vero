@@ -1,6 +1,6 @@
 @derive(Debug)
 pub enum StoreError {
-    @from Storage(AllocationError),
+    Storage(AllocationError),
     TooLarge,
     InvalidFrame,
     KeyMissing
@@ -19,7 +19,7 @@ pub struct MemoryStore {
 
 impl MemoryStore {
     pub fn new() -> MemoryStore {
-        MemoryStore { entries: Map[Text, Text].new() }
+        return MemoryStore { entries: Map.[Text, Text].new() }
     }
 }
 
@@ -29,21 +29,21 @@ impl Store for MemoryStore {
         if let value = self.entries.inspect(key) {
             return Some(value.clone())
         }
-        None
+        return None
     }
     fn put(mut self, take key: Text, take val: Text) -> void ! StoreError {
         check_record(key, val)?
-        self.entries.insert(take key, take val)?
+        self.entries.insert(take key, take val) catch e => fail .Storage(e)
     }
     fn len(self) -> int {
-        self.entries.len()
+        return self.entries.len()
     }
 }
 
 test "memory_store_roundtrip" -> void ! StoreError {
     var store = MemoryStore.new()
-    store.put(text("city")?, text("Oslo")?)?
-    store.put(text("city")?, text("Lima")?)?
+    store.put(text("city") catch e => fail .Storage(e), text("Oslo") catch e => fail .Storage(e))?
+    store.put(text("city") catch e => fail .Storage(e), text("Lima") catch e => fail .Storage(e))?
     assert(store.len() == 1)
     let Some(value) = store.get("city")? else {
         fail .KeyMissing
@@ -55,13 +55,13 @@ test "memory_store_roundtrip" -> void ! StoreError {
 
 test "oversized_replacement_preserves_record" -> ! StoreError {
     var store = MemoryStore.new()
-    let bytes = Bytes.filled(max_field_size + 1, b'x')?
+    let bytes = Bytes.filled(max_field_size + 1, b'x') catch e => fail .Storage(e)
     let Ok(oversized) = Str.try_from_bytes(bytes) else {
         fail .InvalidFrame
     }
     let limit = oversized.slice(1..)
-    store.put(text("key")?, text(limit)?)?
-    let Err(.TooLarge) = store.put(text("key")?, text(oversized)?) else {
+    store.put(text("key") catch e => fail .Storage(e), text(limit) catch e => fail .Storage(e))?
+    let Err(.TooLarge) = store.put(text("key") catch e => fail .Storage(e), text(oversized) catch e => fail .Storage(e)) else {
         fail .InvalidFrame
     }
     let value = store.get("key")? ?? fail .KeyMissing

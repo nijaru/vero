@@ -3,12 +3,12 @@ import std.ops.{CloneError, Equal}
 impl[T: TryClone + Storable] TryClone for List[T] {
     type Error = CloneError[T.Error]
     fn try_clone(self) -> Self ! Self.Error {
-        var out = List.[T].with_capacity(self.len())?
+        var out = List.[T].with_capacity(self.len()) catch err => fail .Storage(err)
         for i in 0..self.len() {
             let item = self[i].try_clone() catch e => fail .Item(take e)
-            out.push(take item)?
+            out.push(take item) catch err => fail .Storage(err)
         }
-        take out
+        return take out
     }
 }
 
@@ -17,33 +17,33 @@ impl[T: TryClone + Storable] TryClone for Box[T] {
     fn try_clone(self) -> Self ! Self.Error {
         with value = self.inspect() {
             let item = value.try_clone() catch e => fail .Item(take e)
-            return Box.[T].new(take item)?
+            return Box.[T].new(take item) catch err => fail .Storage(err)
         }
     }
 }
 
 impl u8 {
     pub fn is_ascii_digit(self) -> bool {
-        self >= b'0' and self <= b'9'
+        return self >= b'0' and self <= b'9'
     }
     pub fn is_ascii_whitespace(self) -> bool {
-        self == b' ' or self == b'\t' or self == b'\n' or self == 12 or self == b'\r'
+        return self == b' ' or self == b'\t' or self == b'\n' or self == 12 or self == b'\r'
     }
     pub fn is_ascii_alphabetic(self) -> bool {
-        (self >= b'A' and self <= b'Z') or (self >= b'a' and self <= b'z')
+        return (self >= b'A' and self <= b'Z') or (self >= b'a' and self <= b'z')
     }
     pub fn is_ascii_alphanumeric(self) -> bool {
-        self.is_ascii_alphabetic() or self.is_ascii_digit()
+        return self.is_ascii_alphabetic() or self.is_ascii_digit()
     }
     pub fn to_ascii_lowercase(self) -> u8 {
-        if self >= b'A' and self <= b'Z' {
+        return if self >= b'A' and self <= b'Z' {
             self + 32
         } else {
             self
         }
     }
     pub fn to_ascii_uppercase(self) -> u8 {
-        if self >= b'a' and self <= b'z' {
+        return if self >= b'a' and self <= b'z' {
             self - 32
         } else {
             self
@@ -58,24 +58,24 @@ impl[T] Span[T] {
                 return true
             }
         }
-        false
+        return false
     }
 }
 
 impl[T] MutSpan[T] {
     pub fn contains(self, target: T) -> bool where T: Equal {
-        self[..].contains(target)
+        return self[..].contains(target)
     }
 }
 
 impl[T, const N: int] Array[T, N] {
     pub fn contains(self, target: T) -> bool where T: Equal {
-        self[..].contains(target)
+        return self[..].contains(target)
     }
 }
 
 impl[T] List[T] {
     pub fn contains(self, target: T) -> bool where T: Equal {
-        self[..].contains(target)
+        return self[..].contains(target)
     }
 }

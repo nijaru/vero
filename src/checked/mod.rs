@@ -435,7 +435,6 @@ pub struct CheckedEnum {
 #[derive(Clone, Debug)]
 pub struct CheckedVariant {
     pub name: String,
-    pub from: bool,
     pub payload: VariantPayload,
     pub span: Span,
 }
@@ -1086,8 +1085,6 @@ pub enum CheckedExprKind {
     },
     Catch(Box<CheckedExpr>, Box<CheckedArm>),
     Coalesce(Box<CheckedExpr>, Box<CheckedExpr>),
-    /// Yield Ok, or report and destroy Err before taking the checked exit.
-    ReportOrReturn(Box<CheckedExpr>, Box<CheckedExpr>),
     If(
         Box<CheckedCondition>,
         CheckedBlock,
@@ -1287,6 +1284,7 @@ pub enum Exit {
     Return,
     ReturnOk,
     ReturnNone,
+    Report,
     Fail,
     Break(LoopId),
     Continue(LoopId),
